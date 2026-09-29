@@ -87,16 +87,16 @@ Runtime Capsule 更新模型（中文说明）：
   归属歧义绝不发信号，只记录诊断并释放旧记录，必要时由用户手工关闭残留。
   `spawn()` 成功但 identity 尚未来得及持久化时仍有一个有界的 best-effort
   残留窗口；不会用 sidecar、parent-death helper 或隐藏监控器扩大协议。
-That generated instruction file is updated only while it still carries the
-Morpheus managed marker; user-managed replacement content is left intact.
-It also maintains `~/.morpheus/self-project.json` as a system `/self` project
-record whose workspace is the same Morpheus source workspace. The Electron IPC
-contract exposes `getSelfProject` and `startSelfCommand` for a dedicated self
-command surface. Press Cmd+P in the desktop app to open that `/self` input;
-submitting it sends the provided task text to a `/self` project thread in the
-source workspace. App startup and thread-list refresh ensure a real `/self` root
-exists, and that root is shown in the ordinary project tree so it can be
-selected from the normal sidebar.
+  That generated instruction file is updated only while it still carries the
+  Morpheus managed marker; user-managed replacement content is left intact.
+  It also maintains `~/.morpheus/self-project.json` as a system `/self` project
+  record whose workspace is the same Morpheus source workspace. The Electron IPC
+  contract exposes `getSelfProject` and `startSelfCommand` for a dedicated self
+  command surface. Press Cmd+P in the desktop app to open that `/self` input;
+  submitting it sends the provided task text to a `/self` project thread in the
+  source workspace. App startup and thread-list refresh ensure a real `/self` root
+  exists, and that root is shown in the ordinary project tree so it can be
+  selected from the normal sidebar.
 
 Desktop release automation lives in `.github/workflows/desktop-release.yml`.
 Pushing a tag like `desktop-v1.2.3` builds and uploads GitHub Release assets:
@@ -125,14 +125,17 @@ Screen Recording and Accessibility approval are still granted by macOS to the
 installed, signed app identity in System Settings; they are not replaced by
 external computer-use permissions or by the cloned source workspace.
 
-The agent-facing Computer Use entrypoint is the MCP server in
-`scripts/morpheus-computer-use-mcp.mjs`. The legacy repository CLI entrypoint has
-been removed so model-facing validation and installed helper behavior use the
-same supported surface.
+The agent-facing installed Computer Use entrypoint is the Swift-native MCP
+server in `Root Worker Computer Use.app`. The helper app is the macOS
+permission subject and owns the MCP stdio server, session map, policy/audit
+projection, and native observe/action backend. The repository
+`scripts/morpheus-computer-use-mcp.mjs` remains a development/test harness, but
+packaged helper config no longer launches Node or the Electron
+`ComputerUseManager` as the installed runtime owner.
 
 The MCP server exposes session, observation, text lookup, action, stop, and
-permission-status tools backed by the shared Electron `ComputerUseManager`,
-native macOS helper, and overlay bridge. Actions include `move`, `click`,
+permission-status tools backed by the Swift helper and native macOS backend.
+Actions include `move`, `click`,
 `doubleClick`, `rightClick`, `scroll`, `findText`, `clickText`, `pressText`,
 `setText`, `key`, `hotkey`, `type`, `drag`, `wait`, and `stop`. `move` remains
 agent-cursor evidence only and does not move the macOS system cursor. `wait`

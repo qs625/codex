@@ -41,18 +41,7 @@ function writeComputerUseHelperSources(workspace, sourceAppDir) {
   fs.mkdirSync(assetsDir, { recursive: true });
   fs.mkdirSync(electronDir, { recursive: true });
   fs.writeFileSync(path.join(assetsDir, "morpheus-icon.icns"), "icon");
-  fs.writeFileSync(
-    path.join(scriptsDir, "morpheus-computer-use-mcp.mjs"),
-    "export {}\n",
-  );
-  fs.writeFileSync(
-    path.join(electronDir, "computerUse.cjs"),
-    "module.exports = {}\n",
-  );
-  fs.writeFileSync(
-    path.join(electronDir, "computerUseOverlayBridge.cjs"),
-    "module.exports = {}\n",
-  );
+  fs.writeFileSync(path.join(scriptsDir, ".keep"), "");
   fs.writeFileSync(
     path.join(electronDir, "computerUseMacNative.swift"),
     "// native bridge",
@@ -70,25 +59,25 @@ HELPER_CONTENTS_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 HELPER_BUNDLE_DIR="$(CDPATH= cd -- "$HELPER_CONTENTS_DIR/.." && pwd)"
 SERVER_DIR="$HELPER_CONTENTS_DIR/Resources/server"
 PAYLOAD_FILE="$HELPER_CONTENTS_DIR/Resources/payload-electron-path"
-if [ -f "$PAYLOAD_FILE" ]; then
-  PAYLOAD_ELECTRON="$(cat "$PAYLOAD_FILE")"
-else
-  PAYLOAD_ELECTRON="$HELPER_CONTENTS_DIR/../../../../MacOS/${APP_NAME}"
-fi
 export MORPHEUS_COMPUTER_USE_HELPER_MODE="packaged-helper-app"
 export MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_ID="${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"
 export MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH="$HELPER_BUNDLE_DIR"
 export MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE="$HELPER_CONTENTS_DIR/MacOS/${COMPUTER_USE_HELPER_APP_NAME}"
-export MORPHEUS_COMPUTER_USE_MANAGER_MODULE="$SERVER_DIR/computerUse.cjs"
-export MORPHEUS_COMPUTER_USE_OVERLAY_BRIDGE_MODULE="$SERVER_DIR/computerUseOverlayBridge.cjs"
 export MORPHEUS_COMPUTER_USE_NATIVE_HELPER_EXECUTABLE="$HELPER_CONTENTS_DIR/MacOS/${COMPUTER_USE_HELPER_APP_NAME}"
-export MORPHEUS_COMPUTER_USE_NATIVE_INVOCATION_MODE="launchservices-service-socket"
-SERVICE_TMP_DIR="\${TMPDIR:-/tmp}"
-export MORPHEUS_COMPUTER_USE_SERVICE_SOCKET_PATH="$SERVICE_TMP_DIR/morpheus-computer-use-service-test/service.sock"
+export MORPHEUS_COMPUTER_USE_NATIVE_INVOCATION_MODE="swift-native-mcp-server"
 export MORPHEUS_COMPUTER_USE_NATIVE_SCRIPT="$SERVER_DIR/${COMPUTER_USE_NATIVE_SCRIPT_FILE}"
-export ELECTRON_RUN_AS_NODE=1
 if [ "$#" -eq 0 ] || [ "$1" = "mcp-server" ]; then
-  exec "$PAYLOAD_ELECTRON" "$SERVER_DIR/morpheus-computer-use-mcp.mjs"
+  while IFS= read -r line; do
+    case "$line" in
+      *'"method":"initialize"'*|*'"method": "initialize"'*)
+        printf '%s\\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"morpheus-computer-use","version":"0.1.0"},"capabilities":{"tools":{}}}}'
+        ;;
+      *'"method":"tools/list"'*|*'"method": "tools/list"'*)
+        printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"computer.start_session"},{"name":"computer.observe"},{"name":"computer.find_text"},{"name":"computer.act"},{"name":"computer.stop"},{"name":"computer.permissions_status"}]}}'
+        ;;
+    esac
+  done
+  exit 0
 fi
 printf '%s\\n' native-helper
 `,
@@ -106,7 +95,11 @@ function writeHelperApp(
   } = {},
 ) {
   const contentsDir = path.join(appPath, "Contents");
-  const executable = path.join(contentsDir, "MacOS", COMPUTER_USE_HELPER_APP_NAME);
+  const executable = path.join(
+    contentsDir,
+    "MacOS",
+    COMPUTER_USE_HELPER_APP_NAME,
+  );
   fs.mkdirSync(path.dirname(executable), { recursive: true });
   fs.writeFileSync(
     path.join(contentsDir, "Info.plist"),
@@ -125,18 +118,6 @@ function writeHelperApp(
   if (serverMarker != null) {
     const serverDir = path.join(contentsDir, "Resources", "server");
     fs.mkdirSync(serverDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(serverDir, "morpheus-computer-use-mcp.mjs"),
-      `mcp ${serverMarker}\n`,
-    );
-    fs.writeFileSync(
-      path.join(serverDir, "computerUse.cjs"),
-      `manager ${serverMarker}\n`,
-    );
-    fs.writeFileSync(
-      path.join(serverDir, "computerUseOverlayBridge.cjs"),
-      `overlay ${serverMarker}\n`,
-    );
     fs.writeFileSync(
       path.join(serverDir, COMPUTER_USE_NATIVE_SCRIPT_FILE),
       `native ${serverMarker}\n`,
@@ -177,7 +158,10 @@ function fakeSignedMachO({
       BigInt(codeContent.length + signatureContent.length),
       commandOffset + 32,
     );
-    content.writeBigUInt64LE(BigInt(headerSize + commandsSize), commandOffset + 40);
+    content.writeBigUInt64LE(
+      BigInt(headerSize + commandsSize),
+      commandOffset + 40,
+    );
     content.writeBigUInt64LE(
       BigInt(codeContent.length + signatureContent.length),
       commandOffset + 48,
@@ -212,7 +196,10 @@ function fakeFatSignedMachO({ isFat64 = false, slices }) {
     content.writeUInt32BE(3, archOffset + 4);
     if (isFat64) {
       content.writeBigUInt64BE(BigInt(offsets[index]), archOffset + 8);
-      content.writeBigUInt64BE(BigInt(sliceBuffers[index].length), archOffset + 16);
+      content.writeBigUInt64BE(
+        BigInt(sliceBuffers[index].length),
+        archOffset + 16,
+      );
       content.writeUInt32BE(0, archOffset + 24);
       content.writeUInt32BE(0, archOffset + 28);
     } else {
@@ -417,9 +404,7 @@ test("worker bundle preserves a source read failure and cleans the raw destinati
       if (sourcePath.endsWith("installedArtifactUpdate.cjs")) {
         throw readFailure;
       }
-      return fs.readFileSync(
-        path.join(__dirname, path.basename(sourcePath)),
-      );
+      return fs.readFileSync(path.join(__dirname, path.basename(sourcePath)));
     },
   };
   const destinationFs = new Proxy(fs, {
@@ -562,9 +547,7 @@ test("Electron worker bundle reads packaged sources and writes a raw loadable bu
     readFileSync(sourcePath) {
       assert.ok(sourcePath.startsWith(`${packagedSourceDirectory}${path.sep}`));
       sourceReads.push(sourcePath);
-      return fs.readFileSync(
-        path.join(__dirname, path.basename(sourcePath)),
-      );
+      return fs.readFileSync(path.join(__dirname, path.basename(sourcePath)));
     },
   };
   const destinationFs = new Proxy(fs, {
@@ -634,10 +617,7 @@ test("Electron worker bundle reads packaged sources and writes a raw loadable bu
         resourcesPath: null,
       },
       {
-        workerPath: path.join(
-          bundlePath,
-          "installedArtifactUpdateWorker.cjs",
-        ),
+        workerPath: path.join(bundlePath, "installedArtifactUpdateWorker.cjs"),
       },
     ),
     null,
@@ -648,7 +628,12 @@ test("artifact update worker uses source workspace producer for update", async (
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-worker-source-"));
   try {
     const packagedWorkerDir = path.join(root, "packaged", "electron");
-    const sourceAppDir = path.join(root, "source", "apps", "root-worker-prototype");
+    const sourceAppDir = path.join(
+      root,
+      "source",
+      "apps",
+      "root-worker-prototype",
+    );
     const sourceWorkerDir = path.join(sourceAppDir, "electron");
     fs.mkdirSync(packagedWorkerDir, { recursive: true });
     fs.mkdirSync(sourceWorkerDir, { recursive: true });
@@ -685,7 +670,9 @@ test("artifact update worker uses source workspace producer for update", async (
             ok: true,
             result: {
               operation: options.workerData.operation,
-              sourceProducer: producer.includes("source workspace producer marker"),
+              sourceProducer: producer.includes(
+                "source workspace producer marker",
+              ),
             },
           });
           this.emit("exit", 0);
@@ -713,7 +700,11 @@ test("stagePayloadResources installs app-server, defaults, native bridge, and Co
     const sourceAppDir = path.join(workspace, "apps", "root-worker-prototype");
     const appServer = path.join(root, "source-app-server");
     const compact = path.join(root, "source-compact.md");
-    const native = path.join(sourceAppDir, "electron", "computerUseMacNative.swift");
+    const native = path.join(
+      sourceAppDir,
+      "electron",
+      "computerUseMacNative.swift",
+    );
     fs.writeFileSync(appServer, "binary", { mode: 0o755 });
     fs.writeFileSync(compact, "prompt");
     writeComputerUseHelperSources(workspace, sourceAppDir);
@@ -729,7 +720,10 @@ test("stagePayloadResources installs app-server, defaults, native bridge, and Co
       target,
       { compileNativeHelper: compileFakeNativeHelper, fsOps: fs },
     );
-    assert.equal(fs.readFileSync(path.join(target, "bin", "app-server"), "utf8"), "binary");
+    assert.equal(
+      fs.readFileSync(path.join(target, "bin", "app-server"), "utf8"),
+      "binary",
+    );
     assert.equal(
       fs.readFileSync(
         path.join(target, "default-config", "compact", "COMPACT.md"),
@@ -795,33 +789,28 @@ test("stagePayloadResources installs app-server, defaults, native bridge, and Co
       ),
       new RegExp(COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER),
     );
-    assert.equal(
-      fs.readFileSync(
-        path.join(
-          target,
-          ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),
-          "Contents",
-          "Resources",
-          "server",
-          "computerUse.cjs",
-        ),
-        "utf8",
-      ),
-      "module.exports = {}\n",
+    const serverResourceDir = path.join(
+      target,
+      ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),
+      "Contents",
+      "Resources",
+      "server",
     );
     assert.equal(
-      fs.readFileSync(
-        path.join(
-          target,
-          ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),
-          "Contents",
-          "Resources",
-          "server",
-          "computerUseOverlayBridge.cjs",
-        ),
-        "utf8",
+      fs.existsSync(
+        path.join(serverResourceDir, "morpheus-computer-use-mcp.mjs"),
       ),
-      "module.exports = {}\n",
+      false,
+    );
+    assert.equal(
+      fs.existsSync(path.join(serverResourceDir, "computerUse.cjs")),
+      false,
+    );
+    assert.equal(
+      fs.existsSync(
+        path.join(serverResourceDir, "computerUseOverlayBridge.cjs"),
+      ),
+      false,
     );
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
@@ -832,7 +821,11 @@ test("materializeStableComputerUseHelperApp installs helper into stable path", (
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     writeHelperApp(source, { marker: "first" });
 
     const result = materializeStableComputerUseHelperApp({
@@ -856,7 +849,11 @@ test("materializeStableComputerUseHelperApp updates existing product helper", ()
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     writeHelperApp(source, { marker: "new" });
     writeHelperApp(target, { marker: "old" });
 
@@ -881,7 +878,11 @@ test("materializeStableComputerUseHelperApp keeps matching helper unchanged", ()
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     writeHelperApp(source, { marker: "same", serverMarker: "same" });
     writeHelperApp(target, { marker: "same", serverMarker: "same" });
     const targetPayloadPath = path.join(
@@ -927,7 +928,11 @@ test("materializeStableComputerUseHelperApp ignores Mach-O code signature differ
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     const sourceExecutable = fakeSignedMachO({
       code: "same-helper-code",
       signature: "packaged-signature",
@@ -966,7 +971,11 @@ test("materializeStableComputerUseHelperApp ignores Mach-O linkedit signature si
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     writeHelperApp(source, {
       marker: fakeSignedMachO({
         code: "same-helper-code",
@@ -1004,7 +1013,11 @@ test("materializeStableComputerUseHelperApp ignores fat Mach-O signature offsets
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
     try {
       const source = path.join(root, "source", "Root Worker Computer Use.app");
-      const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+      const target = path.join(
+        root,
+        "Applications",
+        "Root Worker Computer Use.app",
+      );
       writeHelperApp(source, {
         marker: fakeFatSignedMachO({
           isFat64,
@@ -1049,7 +1062,11 @@ test("materializeStableComputerUseHelperApp updates when Mach-O code changes", (
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     const sourceExecutable = fakeSignedMachO({
       code: "new-helper-code",
       signature: "packaged-signature",
@@ -1083,7 +1100,11 @@ test("materializeStableComputerUseHelperApp updates when fat Mach-O slice code c
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     const sourceExecutable = fakeFatSignedMachO({
       slices: [
         { code: "slice-one-code", signature: "packaged-one" },
@@ -1126,7 +1147,11 @@ test("materializeStableComputerUseHelperApp updates when server resources differ
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     writeHelperApp(source, { marker: "same", serverMarker: "new" });
     writeHelperApp(target, { marker: "same", serverMarker: "old" });
 
@@ -1144,11 +1169,11 @@ test("materializeStableComputerUseHelperApp updates when server resources differ
           "Contents",
           "Resources",
           "server",
-          "computerUse.cjs",
+          COMPUTER_USE_NATIVE_SCRIPT_FILE,
         ),
         "utf8",
       ),
-      "manager new\n",
+      "native new\n",
     );
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
@@ -1159,7 +1184,11 @@ test("materializeStableComputerUseHelperApp keeps existing helper when codesign 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     writeHelperApp(source, { marker: "new" });
     writeHelperApp(target, { marker: "old" });
 
@@ -1187,7 +1216,11 @@ test("materializeStableComputerUseHelperApp skips non-product target", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     writeHelperApp(source, { marker: "new" });
     writeHelperApp(target, {
       bundleIdentifier: "com.example.other",
@@ -1215,7 +1248,11 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
     const repoRoot = path.resolve(__dirname, "..", "..", "..");
     const sourceAppDir = path.join(repoRoot, "apps", "root-worker-prototype");
     const resourceRoot = path.join(root, "resources");
-    const target = path.join(root, "Applications", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
     const payloadElectronPath = path.join(
       root,
       "runtime",
@@ -1226,7 +1263,7 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
     fs.mkdirSync(path.dirname(payloadElectronPath), { recursive: true });
     fs.writeFileSync(
       payloadElectronPath,
-      "#!/bin/sh\nexec /usr/bin/env node \"$@\"\n",
+      '#!/bin/sh\nexec /usr/bin/env node "$@"\n',
       { mode: 0o755 },
     );
     stageComputerUseHelperApp(
@@ -1303,9 +1340,16 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
 });
 
 test("producer does not install stable helper when source commit capture fails", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-producer-failure-"));
+  const root = fs.mkdtempSync(
+    path.join(os.tmpdir(), "capsule-producer-failure-"),
+  );
   try {
-    const sourceAppDir = path.join(root, "source", "apps", "root-worker-prototype");
+    const sourceAppDir = path.join(
+      root,
+      "source",
+      "apps",
+      "root-worker-prototype",
+    );
     const codexRsDir = path.join(root, "source", "codex-rs");
     const appServerBinaryPath = path.join(root, "app-server");
     const compactPath = path.join(root, "COMPACT.md");
@@ -1377,7 +1421,11 @@ test("producer does not install stable helper when source commit capture fails",
     assert.equal(fs.existsSync(stableHelperPath), false);
     assert.equal(
       fs.existsSync(
-        path.join(plan.stateRoot, "incoming", "activation-source-commit-failure"),
+        path.join(
+          plan.stateRoot,
+          "incoming",
+          "activation-source-commit-failure",
+        ),
       ),
       false,
     );
@@ -1389,7 +1437,12 @@ test("producer does not install stable helper when source commit capture fails",
 test("producer writes a complete Electron app Capsule under incoming", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-producer-"));
   try {
-    const sourceAppDir = path.join(root, "source", "apps", "root-worker-prototype");
+    const sourceAppDir = path.join(
+      root,
+      "source",
+      "apps",
+      "root-worker-prototype",
+    );
     const codexRsDir = path.join(root, "source", "codex-rs");
     const appServerBinaryPath = path.join(root, "app-server");
     const compactPath = path.join(root, "COMPACT.md");
@@ -1465,18 +1518,12 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
             `${APP_NAME}-darwin-arm64`,
             `${APP_NAME}.app`,
           );
-          const executable = path.join(
-            payload,
-            "Contents",
-            "MacOS",
-            APP_NAME,
-          );
+          const executable = path.join(payload, "Contents", "MacOS", APP_NAME);
           fs.mkdirSync(path.dirname(executable), { recursive: true });
           fs.writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
-          fs.mkdirSync(
-            path.join(payload, "Contents", "Resources"),
-            { recursive: true },
-          );
+          fs.mkdirSync(path.join(payload, "Contents", "Resources"), {
+            recursive: true,
+          });
           fs.writeFileSync(
             path.join(payload, "Contents", "Resources", "app.asar"),
             "asar",
@@ -1521,18 +1568,21 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
     );
     assert.match(result.releaseId, /^sha256:[0-9a-f]{64}$/);
     assert.ok(
-      fs.statSync(
-        path.join(
-          result.incomingRoot,
-          ...PAYLOAD_EXECUTABLE_RELATIVE_PATH.split(path.sep),
-        ),
-      ).isFile(),
+      fs
+        .statSync(
+          path.join(
+            result.incomingRoot,
+            ...PAYLOAD_EXECUTABLE_RELATIVE_PATH.split(path.sep),
+          ),
+        )
+        .isFile(),
     );
-    assert.ok(fs.statSync(path.join(result.incomingRoot, "capsule.json")).isFile());
+    assert.ok(
+      fs.statSync(path.join(result.incomingRoot, "capsule.json")).isFile(),
+    );
     const appAsarEntry = result.manifest.entries.find(
       (entry) =>
-        entry.path ===
-        `payload/${APP_NAME}.app/Contents/Resources/app.asar`,
+        entry.path === `payload/${APP_NAME}.app/Contents/Resources/app.asar`,
     );
     assert.equal(appAsarEntry?.type, "file");
     assert.match(appAsarEntry?.sha256, /^[0-9a-f]{64}$/);
@@ -1550,10 +1600,7 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
     assert.equal(nativeHelperEntry?.executable, true);
     assert.equal(
       fs.statSync(
-        path.join(
-          result.incomingRoot,
-          ...nativeHelperCapsulePath.split("/"),
-        ),
+        path.join(result.incomingRoot, ...nativeHelperCapsulePath.split("/")),
       ).mode & 0o111,
       0o111,
     );
@@ -1573,7 +1620,12 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
 test("Electron producer uses raw filesystem for regular app.asar and failure cleanup", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-raw-fs-"));
   try {
-    const sourceAppDir = path.join(root, "source", "apps", "root-worker-prototype");
+    const sourceAppDir = path.join(
+      root,
+      "source",
+      "apps",
+      "root-worker-prototype",
+    );
     const codexRsDir = path.join(root, "source", "codex-rs");
     const appServerBinaryPath = path.join(root, "app-server");
     const compactPath = path.join(root, "COMPACT.md");
@@ -1612,14 +1664,18 @@ test("Electron producer uses raw filesystem for regular app.asar and failure cle
           return (targetPath, options) => {
             if (
               targetPath.includes("activation-raw-failure") &&
-              fs.existsSync(path.join(
-                targetPath,
-                "payload",
-                `${APP_NAME}.app`,
-                appAsarSuffix,
-              ))
+              fs.existsSync(
+                path.join(
+                  targetPath,
+                  "payload",
+                  `${APP_NAME}.app`,
+                  appAsarSuffix,
+                ),
+              )
             ) {
-              const error = new Error(`not a directory, rmdir '${path.join(targetPath, appAsarSuffix)}'`);
+              const error = new Error(
+                `not a directory, rmdir '${path.join(targetPath, appAsarSuffix)}'`,
+              );
               error.code = "ENOTDIR";
               throw error;
             }
@@ -1663,7 +1719,12 @@ test("Electron producer uses raw filesystem for regular app.asar and failure cle
                 `${APP_NAME}-darwin-arm64`,
                 `${APP_NAME}.app`,
               );
-              const executable = path.join(payload, "Contents", "MacOS", APP_NAME);
+              const executable = path.join(
+                payload,
+                "Contents",
+                "MacOS",
+                APP_NAME,
+              );
               fs.mkdirSync(path.dirname(executable), { recursive: true });
               fs.writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
               fs.mkdirSync(path.join(payload, "Contents", "Resources"), {
@@ -1694,7 +1755,9 @@ test("Electron producer uses raw filesystem for regular app.asar and failure cle
 });
 
 test("producer preserves the primary failure when incoming cleanup also fails", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-cleanup-failure-"));
+  const root = fs.mkdtempSync(
+    path.join(os.tmpdir(), "capsule-cleanup-failure-"),
+  );
   const fsOps = new Proxy(fs, {
     get(target, property) {
       if (property === "rmSync") {

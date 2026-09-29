@@ -77,13 +77,6 @@ const invokeChannels = {
       updateTerminalPreferredSize:updatePreferredSize terminateTerminal:terminate
     `,
   ),
-  ...invokeChannelGroup(
-    "codex:computerUse:",
-    `
-      startComputerUse:start observeComputerUse:observe actComputerUse:act
-      stopComputerUse:stop getComputerUseState:state
-    `,
-  ),
 };
 
 contextBridge.exposeInMainWorld("codexDesktop", {

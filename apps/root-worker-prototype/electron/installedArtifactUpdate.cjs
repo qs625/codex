@@ -8,10 +8,7 @@ const { spawnSync } = require("node:child_process");
 const { Worker } = require("node:worker_threads");
 const { buildDesktopEnvironment } = require("./environment.cjs");
 const { createRuntimeCapsule } = require("./runtimeCapsule.cjs");
-const {
-  isPackagedApp,
-  resolveDefaultWorkspace,
-} = require("./workspace.cjs");
+const { isPackagedApp, resolveDefaultWorkspace } = require("./workspace.cjs");
 
 const APP_NAME = "Root Worker Runtime";
 const APP_ICON_BASE_PATH = "assets/morpheus-icon";
@@ -30,8 +27,7 @@ const COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH = path.join(
   COMPUTER_USE_NATIVE_SCRIPT_FILE,
 );
 const COMPUTER_USE_HELPER_APP_NAME = "Root Worker Computer Use";
-const COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_FILE =
-  COMPUTER_USE_HELPER_APP_NAME;
+const COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_FILE = COMPUTER_USE_HELPER_APP_NAME;
 const COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER =
   "com.openai.root-worker-prototype.computer-use.dev";
 const COMPUTER_USE_STABLE_HELPER_APP_PATH = path.join(
@@ -265,9 +261,7 @@ function updateInstalledArtifacts(plan, options = {}) {
         "--extend-info=electron/PayloadInfo.plist",
         `--icon=${APP_ICON_BASE_PATH}`,
         "--asar",
-        ...GENERATED_SOURCE_DIR_NAMES.map(
-          (name) => `--ignore=^/${name}($|/)`,
-        ),
+        ...GENERATED_SOURCE_DIR_NAMES.map((name) => `--ignore=^/${name}($|/)`),
         "--no-prune",
         `--extra-resource=${path.join(resourceRoot, "bin")}`,
         `--extra-resource=${path.join(resourceRoot, "default-config")}`,
@@ -294,16 +288,12 @@ function updateInstalledArtifacts(plan, options = {}) {
     fsOps.rmSync(resourceRoot, { force: true, recursive: true });
     normalizeRuntimeCapsuleTree(incomingRoot, fsOps);
     clearExtendedAttributes(incomingRoot, { runCommand });
-    runCommand(
-      "codesign",
-      ["--force", "--deep", "--sign", "-", payloadPath],
-      { cwd: plan.workspace },
-    );
-    runCommand(
-      "codesign",
-      ["--verify", "--deep", "--strict", payloadPath],
-      { cwd: plan.workspace },
-    );
+    runCommand("codesign", ["--force", "--deep", "--sign", "-", payloadPath], {
+      cwd: plan.workspace,
+    });
+    runCommand("codesign", ["--verify", "--deep", "--strict", payloadPath], {
+      cwd: plan.workspace,
+    });
     const sourceCommit =
       normalizeString(options.sourceCommit) ??
       capture("git", ["rev-parse", "HEAD"], {
@@ -363,11 +353,7 @@ function buildRuntimeSources(plan, { runCommand }) {
   );
 }
 
-function stagePayloadResources(
-  plan,
-  resourceRoot,
-  options = {},
-) {
+function stagePayloadResources(plan, resourceRoot, options = {}) {
   const stageOptions = normalizeStagePayloadResourcesOptions(options);
   const { compileNativeHelper, fsOps, runCommand } = stageOptions;
   const appServerTarget = path.join(resourceRoot, "bin", "app-server");
@@ -410,11 +396,10 @@ function stagePayloadResources(
   fsOps.chmodSync(compactTarget, 0o644);
   fsOps.copyFileSync(nativeSource, nativeTarget);
   fsOps.chmodSync(nativeTarget, 0o644);
-  fsOps.writeFileSync(
-    defaultConfigTarget,
-    packagedComputerUseMcpConfigToml(),
-    { encoding: "utf8", mode: 0o644 },
-  );
+  fsOps.writeFileSync(defaultConfigTarget, packagedComputerUseMcpConfigToml(), {
+    encoding: "utf8",
+    mode: 0o644,
+  });
   stageComputerUseHelperApp(plan, resourceRoot, {
     compileNativeHelper,
     fsOps,
@@ -453,10 +438,6 @@ function stageComputerUseHelperApp(
     runCommand,
   } = {},
 ) {
-  const repoRoot =
-    plan.workspace ??
-    plan.repoRoot ??
-    path.resolve(plan.sourceAppDir, "..", "..");
   const helperAppRoot = path.join(
     resourceRoot,
     ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),
@@ -473,15 +454,6 @@ function stageComputerUseHelperApp(
     resourceRoot,
     ...COMPUTER_USE_HELPER_SERVER_RESOURCE_RELATIVE_PATH.split(path.sep),
   );
-  const mcpServerSource =
-    plan.computerUseMcpServerSourcePath ??
-    path.join(repoRoot, "scripts", "morpheus-computer-use-mcp.mjs");
-  const managerSource =
-    plan.computerUseManagerSourcePath ??
-    path.join(plan.sourceAppDir, "electron", "computerUse.cjs");
-  const overlayBridgeSource =
-    plan.computerUseOverlayBridgeSourcePath ??
-    path.join(plan.sourceAppDir, "electron", "computerUseOverlayBridge.cjs");
   const nativeBridgeSource =
     nativeSource ??
     plan.computerUseNativeScriptSourcePath ??
@@ -509,24 +481,6 @@ function stageComputerUseHelperApp(
     sourcePath: nativeBridgeSource,
     targetPath: helperExecutable,
   });
-  fsOps.copyFileSync(
-    mcpServerSource,
-    path.join(serverResourceDir, "morpheus-computer-use-mcp.mjs"),
-  );
-  fsOps.chmodSync(
-    path.join(serverResourceDir, "morpheus-computer-use-mcp.mjs"),
-    0o644,
-  );
-  fsOps.copyFileSync(managerSource, path.join(serverResourceDir, "computerUse.cjs"));
-  fsOps.chmodSync(path.join(serverResourceDir, "computerUse.cjs"), 0o644);
-  fsOps.copyFileSync(
-    overlayBridgeSource,
-    path.join(serverResourceDir, "computerUseOverlayBridge.cjs"),
-  );
-  fsOps.chmodSync(
-    path.join(serverResourceDir, "computerUseOverlayBridge.cjs"),
-    0o644,
-  );
   fsOps.copyFileSync(
     nativeBridgeSource,
     path.join(serverResourceDir, COMPUTER_USE_NATIVE_SCRIPT_FILE),
@@ -676,19 +630,16 @@ function materializeStableComputerUseHelperApp({
         recursive: true,
         mode: 0o755,
       });
-      fsOps.writeFileSync(
-        stagedPayloadPath,
-        `${payloadElectronPath}\n`,
-        { encoding: "utf8", mode: 0o644 },
-      );
+      fsOps.writeFileSync(stagedPayloadPath, `${payloadElectronPath}\n`, {
+        encoding: "utf8",
+        mode: 0o644,
+      });
     }
     normalizeRuntimeCapsuleTree(stagedPath, fsOps);
     if (runCommand) {
-      runCommand(
-        "codesign",
-        ["--force", "--deep", "--sign", "-", stagedPath],
-        { cwd: path.dirname(targetAppPath) },
-      );
+      runCommand("codesign", ["--force", "--deep", "--sign", "-", stagedPath], {
+        cwd: path.dirname(targetAppPath),
+      });
     }
     if (fsOps.existsSync(targetAppPath)) {
       fsOps.renameSync(targetAppPath, backupPath);
@@ -745,7 +696,10 @@ function copyDirectorySync(source, target, fsOps) {
   }
 }
 
-function isComputerUseHelperBundle(appPath, fsOps = resolveInstalledArtifactFileSystem()) {
+function isComputerUseHelperBundle(
+  appPath,
+  fsOps = resolveInstalledArtifactFileSystem(),
+) {
   try {
     const plist = fsOps.readFileSync(
       path.join(appPath, "Contents", "Info.plist"),
@@ -760,11 +714,17 @@ function isComputerUseHelperBundle(appPath, fsOps = resolveInstalledArtifactFile
 }
 
 function computerUseHelperAppsEquivalent(sourceAppPath, targetAppPath, fsOps) {
-  const sourceManifest = computerUseHelperEquivalenceManifest(sourceAppPath, fsOps);
+  const sourceManifest = computerUseHelperEquivalenceManifest(
+    sourceAppPath,
+    fsOps,
+  );
   if (!sourceManifest) {
     return false;
   }
-  const targetManifest = computerUseHelperEquivalenceManifest(targetAppPath, fsOps);
+  const targetManifest = computerUseHelperEquivalenceManifest(
+    targetAppPath,
+    fsOps,
+  );
   if (!targetManifest) {
     return false;
   }
@@ -788,7 +748,10 @@ function collectComputerUseHelperEquivalenceEntries(
   entries,
   fsOps,
 ) {
-  if (relativePath && shouldIgnoreComputerUseHelperEquivalencePath(relativePath)) {
+  if (
+    relativePath &&
+    shouldIgnoreComputerUseHelperEquivalencePath(relativePath)
+  ) {
     return;
   }
   const metadata = fsOps.lstatSync(absolutePath);
@@ -799,7 +762,9 @@ function collectComputerUseHelperEquivalenceEntries(
         type: "directory",
       });
     }
-    for (const child of fsOps.readdirSync(absolutePath, { withFileTypes: true })) {
+    for (const child of fsOps.readdirSync(absolutePath, {
+      withFileTypes: true,
+    })) {
       const childRelativePath = relativePath
         ? path.join(relativePath, child.name)
         : child.name;
@@ -821,7 +786,9 @@ function collectComputerUseHelperEquivalenceEntries(
     return;
   }
   if (!metadata.isFile()) {
-    throw new Error(`Unsupported Computer Use helper bundle entry: ${absolutePath}`);
+    throw new Error(
+      `Unsupported Computer Use helper bundle entry: ${absolutePath}`,
+    );
   }
   entries.push({
     executable: (metadata.mode & 0o111) !== 0,
@@ -835,7 +802,11 @@ function collectComputerUseHelperEquivalenceEntries(
   });
 }
 
-function computerUseHelperEquivalenceFileHash(absolutePath, relativePath, fsOps) {
+function computerUseHelperEquivalenceFileHash(
+  absolutePath,
+  relativePath,
+  fsOps,
+) {
   const content = fsOps.readFileSync(absolutePath);
   const normalizedContent =
     relativePath === COMPUTER_USE_HELPER_EXECUTABLE_PATH_INSIDE_APP
@@ -881,7 +852,9 @@ function canonicalFatMachOContentForHash(content, slices, ignoredRanges) {
       content.subarray(slice.offset, slice.offset + slice.size),
       ignoredRanges
         .filter(
-          (range) => range.start >= slice.offset && range.end <= slice.offset + slice.size,
+          (range) =>
+            range.start >= slice.offset &&
+            range.end <= slice.offset + slice.size,
         )
         .map((range) => ({
           start: range.start - slice.offset,
@@ -936,7 +909,11 @@ function parseFatMachOSlices(content, isFat64) {
   const slices = [];
   for (let index = 0; index < sliceCount; index += 1) {
     const archOffset = 8 + index * archSize;
-    const sliceOffset = readMachOUnsignedBigEndian(content, archOffset + 8, isFat64);
+    const sliceOffset = readMachOUnsignedBigEndian(
+      content,
+      archOffset + 8,
+      isFat64,
+    );
     const sliceSize = readMachOUnsignedBigEndian(
       content,
       archOffset + (isFat64 ? 16 : 12),
@@ -1102,7 +1079,12 @@ function normalizeMachOSliceCodeSignature(content, slice, ignoredRanges) {
   return normalized;
 }
 
-function parseMachOLinkeditSegment(content, commandOffset, command, littleEndian) {
+function parseMachOLinkeditSegment(
+  content,
+  commandOffset,
+  command,
+  littleEndian,
+) {
   const segmentName = content
     .subarray(commandOffset + 8, commandOffset + 24)
     .toString("ascii")
@@ -1219,9 +1201,14 @@ function normalizeRuntimeCapsuleTree(
       throw new Error(`Unsupported Runtime Capsule entry: ${childPath}`);
     }
     if (childMetadata.nlink !== 1) {
-      throw new Error(`Runtime Capsule file must not be a hard link: ${childPath}`);
+      throw new Error(
+        `Runtime Capsule file must not be a hard link: ${childPath}`,
+      );
     }
-    fsOps.chmodSync(childPath, (childMetadata.mode & 0o111) !== 0 ? 0o755 : 0o644);
+    fsOps.chmodSync(
+      childPath,
+      (childMetadata.mode & 0o111) !== 0 ? 0o755 : 0o644,
+    );
   }
 }
 
@@ -1300,11 +1287,7 @@ function updateInstalledArtifactsInWorker(plan, options = {}) {
       workerOptions.workerSourceDirectory = sourceWorkerDirectory;
     }
   }
-  return runInstalledArtifactWorker(
-    "update",
-    { plan },
-    workerOptions,
-  );
+  return runInstalledArtifactWorker("update", { plan }, workerOptions);
 }
 
 function resolveSourceWorkerDirectoryForUpdate(plan, options = {}) {
@@ -1316,7 +1299,9 @@ function resolveSourceWorkerDirectoryForUpdate(plan, options = {}) {
   const sourceFsOps = options.sourceFsOps ?? fs;
   for (const fileName of WORKER_FILES) {
     try {
-      if (!sourceFsOps.statSync(path.join(sourceDirectory, fileName)).isFile()) {
+      if (
+        !sourceFsOps.statSync(path.join(sourceDirectory, fileName)).isFile()
+      ) {
         return null;
       }
     } catch {
@@ -1368,10 +1353,7 @@ function runInstalledArtifactWorker(operation, payload, options = {}) {
 
 function materializeInstalledArtifactWorkerBundle(options = {}) {
   const sourceDirectory = options.workerSourceDirectory ?? __dirname;
-  if (
-    workerBundlePath &&
-    workerBundleSourceDirectory === sourceDirectory
-  ) {
+  if (workerBundlePath && workerBundleSourceDirectory === sourceDirectory) {
     return workerBundlePath;
   }
   const sourceFsOps = options.sourceFsOps ?? fs;
