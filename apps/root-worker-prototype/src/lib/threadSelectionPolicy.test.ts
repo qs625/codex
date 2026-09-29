@@ -28,6 +28,18 @@ function appFunctionSource(functionName: string, nextFunctionName: string) {
   );
 }
 
+function appSourceBetween(startPattern: string, endPattern: string) {
+  const appSource = readFileSync(
+    new URL("../App.tsx", import.meta.url),
+    "utf8",
+  );
+  const start = appSource.indexOf(startPattern);
+  assert.notEqual(start, -1);
+  const end = appSource.indexOf(endPattern, start);
+  assert.notEqual(end, -1);
+  return appSource.slice(start, end);
+}
+
 test("conversation thread idle unsubscribe is scheduled after ten minutes", () => {
   const appSource = readFileSync(
     new URL("../App.tsx", import.meta.url),
@@ -87,6 +99,35 @@ test("read snapshot epochs track conversation updates instead of metadata update
   assert.doesNotMatch(metadataUpdateSource, /bumpThreadConversationEpoch/);
   assert.match(conversationUpdateSource, /bumpThreadConversationEpoch/);
   assert.doesNotMatch(markThreadLiveSource, /bumpThreadConversationEpoch/);
+});
+
+test("compact initial anchor cleanup uses guarded state updaters", () => {
+  const appSource = readFileSync(
+    new URL("../App.tsx", import.meta.url),
+    "utf8",
+  );
+  const focusedCleanupSource = appFunctionSource(
+    "clearFocusedConversationItem",
+    "clearCompactInitialAnchorLoad",
+  );
+  const anchorCleanupSource = appFunctionSource(
+    "clearCompactInitialAnchorLoad",
+    "clearCompactInitialAnchorLoadForThread",
+  );
+  const anchorThreadCleanupSource = appSourceBetween(
+    "function clearCompactInitialAnchorLoadForThread",
+    "threadsRef.current",
+  );
+
+  assert.match(focusedCleanupSource, /setFocusedConversationItem/);
+  assert.match(focusedCleanupSource, /current === null \? current : null/);
+  assert.match(anchorCleanupSource, /setCompactInitialAnchorLoad/);
+  assert.match(anchorCleanupSource, /current === null \? current : null/);
+  assert.match(anchorThreadCleanupSource, /setCompactInitialAnchorLoad/);
+  assert.match(anchorThreadCleanupSource, /current\?\.threadId === threadId/);
+  assert.match(anchorThreadCleanupSource, /\? null : current/);
+  assert.doesNotMatch(appSource, /setFocusedConversationItem\(null\)/);
+  assert.doesNotMatch(appSource, /setCompactInitialAnchorLoad\(null\)/);
 });
 
 test("selection policy does nothing for a loaded and subscribed thread", () => {
