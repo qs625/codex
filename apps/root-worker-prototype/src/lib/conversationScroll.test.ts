@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 
 import {
   isConversationNearBottom,
+  planConversationContentChangeScroll,
   planConversationHeightChangeScroll,
+  updateConversationBottomFollow,
 } from "./conversationScroll";
 
 test("treats the conversation as sticky only within the bottom threshold", () => {
@@ -75,6 +77,79 @@ test("does not move a non-sticky viewport for height changes below the viewport 
     {
       scrollTopAdjustment: 0,
       shouldStickToBottom: false,
+    },
+  );
+});
+
+test("keeps bottom-following conversations sticky across content replacement", () => {
+  assert.deepEqual(
+    planConversationContentChangeScroll({
+      hasPriorityScrollRequest: false,
+      shouldFollowBottom: true,
+    }),
+    {
+      shouldStickToBottom: true,
+    },
+  );
+});
+
+test("lets focused conversation scroll requests win over bottom following", () => {
+  assert.deepEqual(
+    planConversationContentChangeScroll({
+      hasPriorityScrollRequest: true,
+      shouldFollowBottom: true,
+    }),
+    {
+      shouldStickToBottom: false,
+    },
+  );
+});
+
+test("only explicit user scroll intent disables bottom following", () => {
+  assert.deepEqual(
+    updateConversationBottomFollow({
+      hadUserScrollIntent: false,
+      metrics: {
+        scrollHeight: 18432,
+        clientHeight: 827,
+        scrollTop: 7191.5,
+      },
+      shouldFollowBottom: true,
+    }),
+    {
+      shouldFollowBottom: true,
+    },
+  );
+
+  assert.deepEqual(
+    updateConversationBottomFollow({
+      hadUserScrollIntent: true,
+      metrics: {
+        scrollHeight: 18432,
+        clientHeight: 827,
+        scrollTop: 7191.5,
+      },
+      shouldFollowBottom: true,
+    }),
+    {
+      shouldFollowBottom: false,
+    },
+  );
+});
+
+test("reaching the bottom reenables bottom following", () => {
+  assert.deepEqual(
+    updateConversationBottomFollow({
+      hadUserScrollIntent: false,
+      metrics: {
+        scrollHeight: 1000,
+        clientHeight: 400,
+        scrollTop: 590,
+      },
+      shouldFollowBottom: false,
+    }),
+    {
+      shouldFollowBottom: true,
     },
   );
 });

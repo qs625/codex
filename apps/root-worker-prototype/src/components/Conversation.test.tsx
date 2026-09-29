@@ -18,6 +18,7 @@ import {
   ConversationVirtualList,
   buildConversationRowClassName,
   conversationCellInstanceKey,
+  hasPendingPriorityScrollRequest,
   planConversationCellMeasurement,
   planFocusedItemScrollAttempt,
   shouldHandleFocusedItemRequest,
@@ -695,15 +696,15 @@ test("virtual list renders backend compact summary read projection as a visible 
   assert.match(markup, /Init Context · User Preferences/);
   assert.match(markup, /Previous context · 1 item/);
   assert.doesNotMatch(markup, /old answer hidden by compact/);
-  assert.doesNotMatch(
-    markup,
-    /data-conversation-entry-ids="item-1:summary"/,
-  );
+  assert.doesNotMatch(markup, /data-conversation-entry-ids="item-1:summary"/);
   const searchCurrentRowMarkup =
     markup.match(
       /<div class="conversation-virtual-row search-match search-current"[\s\S]*?(?=<div class="conversation-virtual-row|$)/,
     )?.[0] ?? "";
-  assert.match(searchCurrentRowMarkup, /compact summary body from thread\/read/);
+  assert.match(
+    searchCurrentRowMarkup,
+    /compact summary body from thread\/read/,
+  );
   assert.doesNotMatch(searchCurrentRowMarkup, /old answer hidden by compact/);
   assert.doesNotMatch(markup, /compact-summary-details/);
 });
@@ -1323,6 +1324,48 @@ test("focused conversation jumps only consume each focus token once", () => {
     shouldHandleFocusedItemRequest({
       focusedItem: { itemId: "search-hit-1", token: 1 },
       lastHandledRequest: { itemId: "cmd-1", token: 1 },
+    }),
+    true,
+  );
+});
+
+test("completed focused conversation jumps do not keep suppressing bottom follow", () => {
+  assert.equal(
+    hasPendingPriorityScrollRequest({
+      hasActiveSearchResult: false,
+      focusedItem: { itemId: "cmd-1", token: 1 },
+      lastHandledRequest: { itemId: "cmd-1", token: 1 },
+      pendingRequest: null,
+    }),
+    false,
+  );
+  assert.equal(
+    hasPendingPriorityScrollRequest({
+      hasActiveSearchResult: false,
+      focusedItem: { itemId: "cmd-1", token: 2 },
+      lastHandledRequest: { itemId: "cmd-1", token: 1 },
+      pendingRequest: null,
+    }),
+    true,
+  );
+  assert.equal(
+    hasPendingPriorityScrollRequest({
+      hasActiveSearchResult: false,
+      focusedItem: { itemId: "cmd-1", token: 1 },
+      lastHandledRequest: { itemId: "cmd-1", token: 1 },
+      pendingRequest: { itemId: "cmd-1", token: 1, attempts: 1 },
+    }),
+    true,
+  );
+});
+
+test("active conversation search keeps priority after its focus token is consumed", () => {
+  assert.equal(
+    hasPendingPriorityScrollRequest({
+      hasActiveSearchResult: true,
+      focusedItem: { itemId: "search-hit-1", token: 1 },
+      lastHandledRequest: { itemId: "search-hit-1", token: 1 },
+      pendingRequest: null,
     }),
     true,
   );

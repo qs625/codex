@@ -21,7 +21,11 @@ import {
   estimateConversationCellHeight,
   findConversationWindow,
 } from "../lib/conversationVirtualization";
-import { planConversationHeightChangeScroll } from "../lib/conversationScroll";
+import {
+  planConversationContentChangeScroll,
+  planConversationHeightChangeScroll,
+  updateConversationBottomFollow,
+} from "../lib/conversationScroll";
 import type { ConversationCell } from "../types";
 
 type ConversationVirtualListProps = {
@@ -60,6 +64,24 @@ export function shouldHandleFocusedItemRequest({
     (lastHandledRequest === null ||
       lastHandledRequest.itemId !== focusedItem.itemId ||
       lastHandledRequest.token !== focusedItem.token)
+  );
+}
+
+export function hasPendingPriorityScrollRequest({
+  hasActiveSearchResult,
+  focusedItem,
+  lastHandledRequest,
+  pendingRequest,
+}: {
+  hasActiveSearchResult: boolean;
+  focusedItem: FocusedItemRequest | null;
+  lastHandledRequest: FocusedItemRequest | null;
+  pendingRequest: PendingFocusRequest | null;
+}) {
+  return (
+    hasActiveSearchResult ||
+    shouldHandleFocusedItemRequest({ focusedItem, lastHandledRequest }) ||
+    pendingRequest !== null
   );
 }
 
@@ -135,6 +157,9 @@ export function ConversationVirtualList({
     token: number;
   } | null>(null);
   const pendingFocusRequestRef = useRef<PendingFocusRequest | null>(null);
+  const shouldFollowBottomRef = useRef(true);
+  const userScrollIntentRef = useRef(false);
+  const pendingBottomStickFrameRef = useRef(0);
 
   useEffect(() => {
     measuredHeightsRef.current.clear();
@@ -142,6 +167,12 @@ export function ConversationVirtualList({
     layoutRef.current = null;
     pendingFocusRequestRef.current = null;
     lastHandledFocusRequestRef.current = null;
+    shouldFollowBottomRef.current = true;
+    userScrollIntentRef.current = false;
+    if (pendingBottomStickFrameRef.current !== 0) {
+      window.cancelAnimationFrame(pendingBottomStickFrameRef.current);
+      pendingBottomStickFrameRef.current = 0;
+    }
     setOpenToolCellIds(new Set());
     setSelectedToolEntryIds(new Map());
     setHighlightedCellId(null);
@@ -207,10 +238,22 @@ export function ConversationVirtualList({
     });
 
     const syncViewport = () => {
+      const hadUserScrollIntent = userScrollIntentRef.current;
+      userScrollIntentRef.current = false;
+      const metrics = {
+        scrollHeight: container.scrollHeight,
+        clientHeight: container.clientHeight,
+        scrollTop: container.scrollTop,
+      };
+      shouldFollowBottomRef.current = updateConversationBottomFollow({
+        hadUserScrollIntent,
+        metrics,
+        shouldFollowBottom: shouldFollowBottomRef.current,
+      }).shouldFollowBottom;
       setViewport((current) => {
         const next = {
-          scrollTop: container.scrollTop,
-          viewportHeight: container.clientHeight,
+          scrollTop: metrics.scrollTop,
+          viewportHeight: metrics.clientHeight,
         };
         return current.scrollTop === next.scrollTop &&
           current.viewportHeight === next.viewportHeight
@@ -223,15 +266,40 @@ export function ConversationVirtualList({
       cancelAnimationFrame(frameId);
       frameId = window.requestAnimationFrame(syncViewport);
     };
+    const markUserScrollIntent = () => {
+      userScrollIntentRef.current = true;
+    };
+    const markViewportUserScrollIntent = (event: PointerEvent) => {
+      if (event.target === container) {
+        userScrollIntentRef.current = true;
+      }
+    };
 
     syncViewport();
     resizeObserver.observe(container);
     container.addEventListener("scroll", handleScroll, { passive: true });
+    container.addEventListener("wheel", markUserScrollIntent, {
+      passive: true,
+    });
+    container.addEventListener("touchmove", markUserScrollIntent, {
+      passive: true,
+    });
+    container.addEventListener("keydown", markUserScrollIntent);
+    container.addEventListener("pointerdown", markViewportUserScrollIntent, {
+      passive: true,
+    });
 
     return () => {
       cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
       container.removeEventListener("scroll", handleScroll);
+      container.removeEventListener("wheel", markUserScrollIntent);
+      container.removeEventListener("touchmove", markUserScrollIntent);
+      container.removeEventListener("keydown", markUserScrollIntent);
+      container.removeEventListener(
+        "pointerdown",
+        markViewportUserScrollIntent,
+      );
     };
   }, [containerRef]);
 
@@ -261,6 +329,60 @@ export function ConversationVirtualList({
 
   const focusedItemId = focusedItem?.itemId ?? null;
   const focusedItemToken = focusedItem?.token ?? null;
+  const hasPriorityScrollRequest = hasPendingPriorityScrollRequest({
+    hasActiveSearchResult: searchCurrentCellId !== null,
+    focusedItem:
+      focusedItemId && focusedItemToken !== null
+        ? { itemId: focusedItemId, token: focusedItemToken }
+        : null,
+    lastHandledRequest: lastHandledFocusRequestRef.current,
+    pendingRequest: pendingFocusRequestRef.current,
+  });
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const scrollPlan = planConversationContentChangeScroll({
+      hasPriorityScrollRequest,
+      shouldFollowBottom: shouldFollowBottomRef.current,
+    });
+    if (!scrollPlan.shouldStickToBottom) {
+      return;
+    }
+
+    const stickToBottom = () => {
+      container.scrollTop = container.scrollHeight;
+      setViewport((current) => {
+        const next = {
+          scrollTop: container.scrollTop,
+          viewportHeight: container.clientHeight,
+        };
+        return current.scrollTop === next.scrollTop &&
+          current.viewportHeight === next.viewportHeight
+          ? current
+          : next;
+      });
+    };
+
+    stickToBottom();
+    if (pendingBottomStickFrameRef.current !== 0) {
+      window.cancelAnimationFrame(pendingBottomStickFrameRef.current);
+    }
+    pendingBottomStickFrameRef.current = window.requestAnimationFrame(() => {
+      pendingBottomStickFrameRef.current = 0;
+      stickToBottom();
+    });
+
+    return () => {
+      if (pendingBottomStickFrameRef.current !== 0) {
+        window.cancelAnimationFrame(pendingBottomStickFrameRef.current);
+        pendingBottomStickFrameRef.current = 0;
+      }
+    };
+  }, [cells, containerRef, hasPriorityScrollRequest, heightVersion]);
 
   useEffect(() => {
     const nextFocusedItem =
