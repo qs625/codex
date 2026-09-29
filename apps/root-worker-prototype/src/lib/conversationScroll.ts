@@ -11,6 +11,14 @@ export type ConversationHeightChangeScrollPlan = {
   shouldStickToBottom: boolean;
 };
 
+export type ConversationContentChangeScrollPlan = {
+  shouldStickToBottom: boolean;
+};
+
+export type ConversationBottomFollowUpdate = {
+  shouldFollowBottom: boolean;
+};
+
 export function isConversationNearBottom({
   scrollHeight,
   clientHeight,
@@ -43,4 +51,36 @@ export function planConversationHeightChangeScroll({
     scrollTopAdjustment: cellTop < metrics.scrollTop ? heightDelta : 0,
     shouldStickToBottom,
   };
+}
+
+export function planConversationContentChangeScroll({
+  hasPriorityScrollRequest,
+  shouldFollowBottom,
+}: {
+  hasPriorityScrollRequest: boolean;
+  shouldFollowBottom: boolean;
+}): ConversationContentChangeScrollPlan {
+  return {
+    shouldStickToBottom: shouldFollowBottom && !hasPriorityScrollRequest,
+  };
+}
+
+export function updateConversationBottomFollow({
+  hadUserScrollIntent,
+  metrics,
+  shouldFollowBottom,
+}: {
+  hadUserScrollIntent: boolean;
+  metrics: ConversationScrollMetrics;
+  shouldFollowBottom: boolean;
+}): ConversationBottomFollowUpdate {
+  if (isConversationNearBottom(metrics)) {
+    return { shouldFollowBottom: true };
+  }
+
+  if (hadUserScrollIntent) {
+    return { shouldFollowBottom: false };
+  }
+
+  return { shouldFollowBottom };
 }
