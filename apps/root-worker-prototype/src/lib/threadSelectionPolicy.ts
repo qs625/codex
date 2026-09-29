@@ -1,6 +1,4 @@
-export type ThreadSelectionAction =
-  | "none"
-  | "readAndSubscribe";
+export type ThreadSelectionAction = "none" | "readAndSubscribe";
 
 type ThreadSelectionPolicyInput = {
   selectedThreadId: string | null;
@@ -65,7 +63,9 @@ type ThreadReadSnapshotPolicyInput = {
   selectedThreadId: string | null;
   requestId: number;
   latestRequestId: number | null;
-  isLoaded: boolean;
+  wasLoadedAtRequestStart: boolean;
+  conversationEpochAtRequestStart: number;
+  currentConversationEpoch: number;
 };
 
 export function shouldApplyThreadReadSnapshot({
@@ -73,8 +73,16 @@ export function shouldApplyThreadReadSnapshot({
   selectedThreadId,
   requestId,
   latestRequestId,
+  wasLoadedAtRequestStart,
+  conversationEpochAtRequestStart,
+  currentConversationEpoch,
 }: ThreadReadSnapshotPolicyInput) {
-  return selectedThreadId === threadId && requestId === latestRequestId;
+  return (
+    selectedThreadId === threadId &&
+    requestId === latestRequestId &&
+    (!wasLoadedAtRequestStart ||
+      conversationEpochAtRequestStart === currentConversationEpoch)
+  );
 }
 
 export function nextThreadReadRequestId(
