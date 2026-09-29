@@ -1115,19 +1115,6 @@ export function getThreadItemNotificationSyntheticTurnStatus(
     : undefined;
 }
 
-export function shouldRefreshThreadAfterItemNotification(
-  method: "item/started" | "item/completed",
-  notificationThreadId: string,
-  selectedThreadId: string | null,
-  item: ThreadItem,
-) {
-  return (
-    method === "item/completed" &&
-    item.type === "contextCompaction" &&
-    notificationThreadId === selectedThreadId
-  );
-}
-
 function isCollabCompletionNotificationItem(item: ThreadItem) {
   return (
     item.type === "collabAgentStatusUpdate" ||
@@ -1205,26 +1192,26 @@ export function appendAgentDelta(
         return { ...turn, items };
       })
     : [
-          ...thread.turns,
-          {
-            id: turnId,
-            items: [
-              markStreamingAgentMessage({
-                type: "agentMessage",
-                id: itemId,
-                text: delta,
-                phase: null,
-                memoryCitation: null,
-              } satisfies ThreadItem),
-            ],
-            itemsView: "full" as const,
-            status: "running" as const,
-            error: null,
-            startedAt: null,
-            completedAt: null,
-            durationMs: null,
-          } satisfies Turn,
-        ];
+        ...thread.turns,
+        {
+          id: turnId,
+          items: [
+            markStreamingAgentMessage({
+              type: "agentMessage",
+              id: itemId,
+              text: delta,
+              phase: null,
+              memoryCitation: null,
+            } satisfies ThreadItem),
+          ],
+          itemsView: "full" as const,
+          status: "running" as const,
+          error: null,
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        } satisfies Turn,
+      ];
   return pruneThreadSnapshotToLatestCompact({ ...thread, turns });
 }
 

@@ -29,7 +29,6 @@ import {
   getThreadPath,
   getThreadSubtreeIdsChildrenFirst,
   shouldNotifyProjectThreadCompleted,
-  shouldRefreshThreadAfterItemNotification,
   isThreadThinking,
   isActiveTurnMismatchError,
   markThreadCommandExecutionRunning,
@@ -5935,12 +5934,7 @@ test("conversation and right-panel analysis project only the active compact segm
   assert.equal(conversation.flatItems.length, 1006);
   assert.deepEqual(
     conversation.cells.map((cell) => cell.id),
-    [
-      "compact-1",
-      "same-turn-post-compact-file",
-      "active-user",
-      "active-file",
-    ],
+    ["compact-1", "same-turn-post-compact-file", "active-user", "active-file"],
   );
   assert.deepEqual(
     analysis.changedFiles.map((file) => file.path),
@@ -8542,48 +8536,6 @@ test("direct collab status completion notifications create completed synthetic t
         durationMs: null,
       },
     ],
-  );
-});
-
-test("compact item completion asks the selected thread to refresh projected summary", () => {
-  const compactItem = makeCompactItem("compact-1");
-  const agentItem = makeAgentMessage("agent-1", "hello");
-
-  assert.equal(
-    shouldRefreshThreadAfterItemNotification(
-      "item/completed",
-      "thread-1",
-      "thread-1",
-      compactItem,
-    ),
-    true,
-  );
-  assert.equal(
-    shouldRefreshThreadAfterItemNotification(
-      "item/started",
-      "thread-1",
-      "thread-1",
-      compactItem,
-    ),
-    false,
-  );
-  assert.equal(
-    shouldRefreshThreadAfterItemNotification(
-      "item/completed",
-      "thread-2",
-      "thread-1",
-      compactItem,
-    ),
-    false,
-  );
-  assert.equal(
-    shouldRefreshThreadAfterItemNotification(
-      "item/completed",
-      "thread-1",
-      "thread-1",
-      agentItem,
-    ),
-    false,
   );
 });
 

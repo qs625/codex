@@ -138,7 +138,6 @@ import {
   queuePendingThreadUpdate,
   revealThreadInSidebarState,
   rootAgentPathFromTaskName,
-  shouldRefreshThreadAfterItemNotification,
   threadDisplayStatusClass,
   updateThreadItem,
   updateThreadLifecycleStatusFromNotification,
@@ -535,6 +534,9 @@ function App() {
   const fileTreeSessionTokenRef = useRef(0);
   const previousRightPanelViewRef = useRef<RightPanelView>(rightPanelView);
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
+  const conversationEpochsByThreadIdRef = useRef<Map<string, number>>(
+    new Map(),
+  );
   const runConfigOverrideByThreadIdRef = useRef<
     Map<string, RunConfigSelection>
   >(new Map());
@@ -1504,6 +1506,7 @@ function App() {
     threadId: string,
     update: (thread: Thread) => Thread,
   ) {
+    bumpThreadConversationEpoch(threadId);
     setThreads((current) =>
       applyOrQueueInitializedThreadUpdate(
         current,
@@ -1529,6 +1532,13 @@ function App() {
 
   function markThreadLive(threadId: string) {
     liveThreadIdsRef.current.add(threadId);
+  }
+
+  function bumpThreadConversationEpoch(threadId: string) {
+    conversationEpochsByThreadIdRef.current.set(
+      threadId,
+      (conversationEpochsByThreadIdRef.current.get(threadId) ?? 0) + 1,
+    );
   }
 
   function applyQueuedThreadUpdates(thread: Thread) {
@@ -1580,6 +1590,7 @@ function App() {
       loadedThreadIdsRef.current.delete(threadId);
       subscribedThreadIdsRef.current.delete(threadId);
       liveThreadIdsRef.current.delete(threadId);
+      conversationEpochsByThreadIdRef.current.delete(threadId);
       subscribeThreadPromisesRef.current.delete(threadId);
       clearThreadUnsubscribeTimer(threadId);
       loadingThreadIdsRef.current.delete(threadId);
@@ -1769,6 +1780,9 @@ function App() {
   }
 
   async function loadThread(threadId: string) {
+    const wasLoadedAtRequestStart = loadedThreadIdsRef.current.has(threadId);
+    const conversationEpochAtRequestStart =
+      conversationEpochsByThreadIdRef.current.get(threadId) ?? 0;
     const requestId = nextThreadReadRequestId(
       loadThreadRequestIdsByThreadIdRef.current,
       threadId,
@@ -1789,7 +1803,10 @@ function App() {
           requestId,
           latestRequestId:
             loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null,
-          isLoaded: loadedThreadIdsRef.current.has(threadId),
+          wasLoadedAtRequestStart,
+          conversationEpochAtRequestStart,
+          currentConversationEpoch:
+            conversationEpochsByThreadIdRef.current.get(threadId) ?? 0,
         })
       ) {
         return;
@@ -2839,7 +2856,8 @@ function App() {
           break;
         }
         case "turn/plan/updated": {
-          updateThreadPlanLocally(params as ThreadPlanUpdate);
+          const notification = params as ThreadPlanUpdate;
+          updateThreadPlanLocally(notification);
           break;
         }
         case "skills/changed": {
@@ -2993,16 +3011,6 @@ function App() {
                 },
               ),
             );
-          }
-          if (
-            shouldRefreshThreadAfterItemNotification(
-              method,
-              notification.threadId,
-              selectedThreadIdRef.current,
-              notification.item,
-            )
-          ) {
-            void loadThread(notification.threadId);
           }
           break;
         }

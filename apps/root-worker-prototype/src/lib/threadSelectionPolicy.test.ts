@@ -9,8 +9,30 @@ import {
   shouldApplyThreadReadSnapshot,
 } from "./threadSelectionPolicy";
 
+function appCaseSource(startCase: string, endCase: string) {
+  const appSource = readFileSync(
+    new URL("../App.tsx", import.meta.url),
+    "utf8",
+  );
+  const start = appSource.indexOf(startCase);
+  assert.notEqual(start, -1);
+  const end = appSource.indexOf(endCase, start);
+  assert.notEqual(end, -1);
+  return appSource.slice(start, end);
+}
+
+function appFunctionSource(functionName: string, nextFunctionName: string) {
+  return appCaseSource(
+    `function ${functionName}`,
+    `function ${nextFunctionName}`,
+  );
+}
+
 test("conversation thread idle unsubscribe is scheduled after ten minutes", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const appSource = readFileSync(
+    new URL("../App.tsx", import.meta.url),
+    "utf8",
+  );
 
   assert.match(
     appSource,
@@ -20,6 +42,51 @@ test("conversation thread idle unsubscribe is scheduled after ten minutes", () =
     appSource,
     /setTimeout\(\(\) => \{[\s\S]*\}, THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS\)/,
   );
+});
+
+test("running plan updates do not start read hydration that can race live deltas", () => {
+  const planUpdateSource = appCaseSource(
+    'case "turn/plan/updated": {',
+    'case "skills/changed": {',
+  );
+
+  assert.match(planUpdateSource, /updateThreadPlanLocally\(notification\)/);
+  assert.doesNotMatch(planUpdateSource, /loadThread\(/);
+});
+
+test("live turn and compact item notifications do not start read hydration", () => {
+  const turnNotificationSource = appCaseSource(
+    'case "turn/started":',
+    'case "item/started":',
+  );
+  const itemNotificationSource = appCaseSource(
+    'case "item/started":',
+    'case "item/agentMessage/delta":',
+  );
+
+  assert.match(turnNotificationSource, /updateThreadTurnNotification/);
+  assert.doesNotMatch(turnNotificationSource, /loadThread\(/);
+  assert.match(itemNotificationSource, /updateThreadItem/);
+  assert.doesNotMatch(itemNotificationSource, /loadThread\(/);
+});
+
+test("read snapshot epochs track conversation updates instead of metadata updates", () => {
+  const metadataUpdateSource = appFunctionSource(
+    "updateThreadLocally",
+    "updateInitializedThreadLocally",
+  );
+  const conversationUpdateSource = appFunctionSource(
+    "updateInitializedThreadLocally",
+    "upsertThreadWithPending",
+  );
+  const markThreadLiveSource = appFunctionSource(
+    "markThreadLive",
+    "bumpThreadConversationEpoch",
+  );
+
+  assert.doesNotMatch(metadataUpdateSource, /bumpThreadConversationEpoch/);
+  assert.match(conversationUpdateSource, /bumpThreadConversationEpoch/);
+  assert.doesNotMatch(markThreadLiveSource, /bumpThreadConversationEpoch/);
 });
 
 test("selection policy does nothing for a loaded and subscribed thread", () => {
@@ -198,7 +265,9 @@ test("thread read snapshots apply only to the current latest request", () => {
       selectedThreadId: "thread-a",
       requestId: 2,
       latestRequestId: 2,
-      isLoaded: false,
+      wasLoadedAtRequestStart: false,
+      conversationEpochAtRequestStart: 0,
+      currentConversationEpoch: 1,
     }),
     true,
   );
@@ -209,7 +278,9 @@ test("thread read snapshots apply only to the current latest request", () => {
       selectedThreadId: "thread-b",
       requestId: 2,
       latestRequestId: 2,
-      isLoaded: false,
+      wasLoadedAtRequestStart: false,
+      conversationEpochAtRequestStart: 0,
+      currentConversationEpoch: 0,
     }),
     false,
   );
@@ -220,7 +291,9 @@ test("thread read snapshots apply only to the current latest request", () => {
       selectedThreadId: "thread-a",
       requestId: 1,
       latestRequestId: 2,
-      isLoaded: false,
+      wasLoadedAtRequestStart: false,
+      conversationEpochAtRequestStart: 0,
+      currentConversationEpoch: 0,
     }),
     false,
   );
@@ -231,9 +304,26 @@ test("thread read snapshots apply only to the current latest request", () => {
       selectedThreadId: "thread-a",
       requestId: 2,
       latestRequestId: 2,
-      isLoaded: true,
+      wasLoadedAtRequestStart: true,
+      conversationEpochAtRequestStart: 4,
+      currentConversationEpoch: 4,
     }),
     true,
+  );
+});
+
+test("loaded thread read snapshots do not overwrite newer live facts", () => {
+  assert.equal(
+    shouldApplyThreadReadSnapshot({
+      threadId: "thread-a",
+      selectedThreadId: "thread-a",
+      requestId: 2,
+      latestRequestId: 2,
+      wasLoadedAtRequestStart: true,
+      conversationEpochAtRequestStart: 4,
+      currentConversationEpoch: 5,
+    }),
+    false,
   );
 });
 
@@ -259,7 +349,9 @@ test("thread read request ids are scoped per thread for switch away and back", (
       selectedThreadId: "thread-a",
       requestId: threadARequestId,
       latestRequestId: requestIdsByThreadId.get("thread-a") ?? null,
-      isLoaded: false,
+      wasLoadedAtRequestStart: false,
+      conversationEpochAtRequestStart: 0,
+      currentConversationEpoch: 0,
     }),
     true,
   );
