@@ -578,6 +578,25 @@ function App() {
     element: HTMLDivElement;
     pointerId: number;
   } | null>(null);
+
+  function clearFocusedConversationItem() {
+    setFocusedConversationItem((current) =>
+      current === null ? current : null,
+    );
+  }
+
+  function clearCompactInitialAnchorLoad() {
+    setCompactInitialAnchorLoad((current) =>
+      current === null ? current : null,
+    );
+  }
+
+  function clearCompactInitialAnchorLoadForThread(threadId: string | null) {
+    setCompactInitialAnchorLoad((current) =>
+      current?.threadId === threadId ? null : current,
+    );
+  }
+
   threadsRef.current = threads;
   workspaceTabsRef.current = workspaceTabs;
 
@@ -1004,8 +1023,8 @@ function App() {
   useLayoutEffect(() => {
     shouldStickConversationToBottomRef.current = true;
     handledCompactInitialAnchorKeyRef.current = null;
-    setFocusedConversationItem(null);
-    setCompactInitialAnchorLoad(null);
+    clearFocusedConversationItem();
+    clearCompactInitialAnchorLoad();
   }, [selectedThreadId]);
 
   useEffect(() => {
@@ -1224,17 +1243,17 @@ function App() {
         !isLoadingThread &&
         compactInitialAnchorLoad?.threadId === selectedThreadId
       ) {
-        setCompactInitialAnchorLoad(null);
+        clearCompactInitialAnchorLoadForThread(selectedThreadId);
       }
       return;
     }
     const anchorKey = `${selectedThreadId}:${anchor.reason}:${anchor.itemId}`;
     if (handledCompactInitialAnchorKeyRef.current === anchorKey) {
-      setCompactInitialAnchorLoad(null);
+      clearCompactInitialAnchorLoadForThread(selectedThreadId);
       return;
     }
     handledCompactInitialAnchorKeyRef.current = anchorKey;
-    setCompactInitialAnchorLoad(null);
+    clearCompactInitialAnchorLoadForThread(selectedThreadId);
     shouldStickConversationToBottomRef.current = false;
     compactInitialAnchorTokenRef.current += 1;
     setFocusedConversationItem({
