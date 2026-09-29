@@ -12,6 +12,28 @@ Active goal: finish the 2026-09-28 installed UI/display stabilization queue. Cur
 
 ## Active Work
 
+- id: installed-react-185-render-loop-refresh
+  status: installed_effective
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: fix/compact-current-message-visibility
+  task_type: frontend_installed_renderer_crash_fix
+  depends_on: installed Runtime Capsule `sha256:483c3f9a3d578076c306b30e7e893bc84d12e44ed92b77165b0a50b3c0cba069`; main `d140d3fb1`; user reported on 2026-09-29 that the installed client showed `Root Worker needs a refresh` with minified React error `#185`
+  files: expected `apps/root-worker-prototype/src/App.tsx`, compact/recovery anchor state, conversation projection/virtual list code, `AppErrorBoundary`, and focused tests as root cause requires
+  base_commit: `d140d3fb1`
+  product_contract: Installed Morpheus renderer must not crash while processing live `/self` output, compact/read recovery, or PM tool rows. The root error boundary is only a last-resort crash surface, not an acceptable steady-state recovery mechanism. A frontend state loop must be fixed at its semantic state/effect boundary rather than hidden by refreshing or swallowing errors.
+  current_evidence: PM self-debug attached to the installed Electron renderer at release `483c3f9a...`; by the time of inspection the user had refreshed/recovered, DOM was normal and `playwright-cli console --json` reported 0 errors / 0 warnings, so the original stack was no longer available. The reported React minified error `#185` is consistent with a maximum update-depth/render-loop class crash. Nearby high-risk source includes the compact initial anchor effect in `App.tsx`, which reacts to `conversationCells` and updates `compactInitialAnchorLoad` / focused item state.
+  constraints: Do not treat the fix as “tell user to reload,” do not suppress the error boundary without removing the update loop, do not add broad timeouts or global debounce of live output, do not disable compact initial anchoring/bottom-follow/virtualization, and do not special-case the current thread id or release hash.
+  expected_implementation: First recover a useful reproduction or local dev evidence for the state loop, preferably with non-minified React/dev build or focused component tests around the suspected compact/recovery/live-output path. Then make the triggering effect/state transition idempotent and bounded. If the compact anchor effect is not the cause, identify the actual render/update cycle and fix that layer. Consider adding crash diagnostics only if they materially improve future installed evidence and do not mask the underlying loop.
+  root_cause: Original stack was unavailable after refresh, but owner source analysis identified an unbounded update-risk path in compact initial anchor cleanup: the effect depends on `conversationCells`, which can be rebuilt by live/read projection churn, and cleanup paths used direct `setFocusedConversationItem(null)` / `setCompactInitialAnchorLoad(null)`. Re-entering the same no-anchor/already-handled-anchor cleanup could still enqueue React updates even when state was already null, matching a plausible React #185 update-depth loop around compact/recovery live output.
+  implementation: Merged owner commit `75959bcef` as main merge `6ef619968`. `App.tsx` now uses guarded functional cleanup helpers for focused conversation item and compact initial anchor load, returning the current value when already clear and only clearing pending compact anchor load for the selected thread. A source regression in `threadSelectionPolicy.test.ts` prevents direct null setters from returning in this cleanup path.
+  validation_required: Complete. Owner reused `/self/owner_dev_2/reviewer`, focused tests passed, reviewer approved. PM main validation passed: `pnpm --dir apps/root-worker-prototype exec tsx --test src/lib/threadSelectionPolicy.test.ts src/lib/conversationInitialAnchor.test.ts src/components/Conversation.test.tsx src/lib/conversationScroll.test.ts src/lib/conversationVirtualization.test.ts src/lib/conversation.test.ts src/lib/thread.test.ts` passed with 433/433; `git diff --check HEAD~1 HEAD` passed.
+  installed_validation: PM built Runtime Capsule `sha256:f56e934d3df9b3a68d414978d79a9d4af61342a36cbeda699e5a736eeb9b0a54` from main `6ef619968`; restart request `call_3HO1sLwepXaLz6G4bmGKaLZ4` completed. Installed self-debug confirmed the renderer URL points at `runtime-launcher/artifacts/f56e934...`, console has 0 errors / 0 warnings, the normal main UI is rendered, and precise DOM probes found `.app-error-boundary` count 0 and `Root Worker needs a refresh` heading count 0.
+  risk: High installed user-visible renderer crash; current stack evidence is transient because the refresh cleared console.
+  commit: owner `75959bcef`; merge `6ef619968`
+  next_action: No further action unless the user reproduces another renderer refresh/error-boundary crash.
+
 - id: compact-after-read-scroll-stuck-before-latest-command-items
   status: installed_effective
   owner: /self/owner_dev_2
