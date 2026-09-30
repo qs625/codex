@@ -1541,6 +1541,18 @@ function App() {
     );
   }
 
+  function replaceThreadWithPending(current: Thread[], thread: Thread) {
+    const nextThread = applyQueuedThreadUpdates(
+      normalizeThreadSnapshot(thread),
+    );
+    const foundThread = current.some((candidate) => candidate.id === thread.id);
+    return foundThread
+      ? current.map((candidate) =>
+          candidate.id === thread.id ? nextThread : candidate,
+        )
+      : [...current, nextThread];
+  }
+
   function upsertThreadWithPending(current: Thread[], thread: Thread) {
     return upsertThread(current, applyQueuedThreadUpdates(thread));
   }
@@ -1836,7 +1848,9 @@ function App() {
       }
       markThreadLoaded(threadId);
       setCompactInitialAnchorLoad({ threadId, requestId });
-      setThreads((current) => upsertThreadWithPending(current, payload.thread));
+      setThreads((current) =>
+        replaceThreadWithPending(current, payload.thread),
+      );
     } catch (loadError) {
       const latestRequestId =
         loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null;

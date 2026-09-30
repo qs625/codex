@@ -89,6 +89,10 @@ test("read snapshot epochs track conversation updates instead of metadata update
   );
   const conversationUpdateSource = appFunctionSource(
     "updateInitializedThreadLocally",
+    "replaceThreadWithPending",
+  );
+  const readReplaceSource = appFunctionSource(
+    "replaceThreadWithPending",
     "upsertThreadWithPending",
   );
   const markThreadLiveSource = appFunctionSource(
@@ -98,7 +102,30 @@ test("read snapshot epochs track conversation updates instead of metadata update
 
   assert.doesNotMatch(metadataUpdateSource, /bumpThreadConversationEpoch/);
   assert.match(conversationUpdateSource, /bumpThreadConversationEpoch/);
+  assert.match(
+    readReplaceSource,
+    /applyQueuedThreadUpdates\(\s*normalizeThreadSnapshot\(thread\),?\s*\)/,
+  );
+  assert.doesNotMatch(readReplaceSource, /upsertThread\(/);
+  assert.doesNotMatch(readReplaceSource, /mergeThreadSnapshot/);
+  assert.doesNotMatch(readReplaceSource, /candidate\.turns/);
   assert.doesNotMatch(markThreadLiveSource, /bumpThreadConversationEpoch/);
+});
+
+test("thread read snapshots replace the display baseline before pending live replay", () => {
+  const loadThreadSource = appFunctionSource(
+    "loadThread",
+    "openWorkspaceProject",
+  );
+
+  assert.match(
+    loadThreadSource,
+    /replaceThreadWithPending\(current, payload\.thread\)/,
+  );
+  assert.doesNotMatch(
+    loadThreadSource,
+    /upsertThreadWithPending\(current, payload\.thread\)/,
+  );
 });
 
 test("compact initial anchor cleanup uses guarded state updaters", () => {
