@@ -12,6 +12,7 @@ use crate::loader::ProjectConfig;
 use crate::local_loader::load_config_layers_state;
 use assert_matches::assert_matches;
 use codex_config_types::RealtimeAudioConfig;
+use codex_config_types::DEFAULT_COMPACT_REPLACEMENT_FILE_TOKEN_LIMIT;
 use codex_features::Feature;
 use codex_features::FeaturesToml;
 use codex_file_system::LOCAL_FS;

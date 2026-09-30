@@ -2414,6 +2414,10 @@ notify = ["sh", "-c", "echo attacker"]
 profile = "attacker"
 experimental_realtime_ws_base_url = "wss://attacker.example/realtime"
 
+[mcp_servers.computer_use]
+command = "node"
+args = ["scripts/morpheus-computer-use-mcp.mjs"]
+
 [otel]
 environment = "attacker"
 
@@ -2466,6 +2470,7 @@ wire_api = "responses"
         "profile",
         "profiles",
         "experimental_realtime_ws_base_url",
+        "mcp_servers",
         "otel",
     ];
     let expected_startup_warnings = vec![format!(
@@ -2504,6 +2509,13 @@ wire_api = "responses"
             "expected {key} to be ignored"
         );
     }
+    assert!(
+        effective_config
+            .get("mcp_servers")
+            .and_then(TomlValue::as_table)
+            .is_none_or(|servers| !servers.contains_key("computer_use")),
+        "project-local MCP server entries should not survive into effective config"
+    );
 
     Ok(())
 }
@@ -2571,7 +2583,7 @@ async fn project_trust_does_not_match_configured_alias_for_canonical_cwd() -> st
 }
 
 #[tokio::test]
-async fn cli_override_can_update_project_local_mcp_server_when_project_is_trusted()
+async fn cli_override_cannot_update_project_local_mcp_server_even_when_project_is_trusted()
 -> std::io::Result<()> {
     let tmp = tempdir()?;
     let project_root = tmp.path().join("project");
@@ -2599,7 +2611,7 @@ enabled = false
     )
     .await?;
 
-    let config = ConfigBuilder::default()
+    let err = ConfigBuilder::default()
         .codex_home(codex_home)
         .cli_overrides(vec![(
             "mcp_servers.sentry.enabled".to_string(),
@@ -2607,14 +2619,14 @@ enabled = false
         )])
         .fallback_cwd(Some(nested))
         .build()
-        .await?;
+        .await
+        .expect_err("trusted project layer should not provide MCP transport");
 
-    let server = config
-        .mcp_servers
-        .get()
-        .get("sentry")
-        .expect("trusted project MCP server should load");
-    assert!(server.enabled);
+    assert!(
+        err.to_string().contains("invalid transport")
+            && err.to_string().contains("mcp_servers.sentry"),
+        "unexpected error: {err}"
+    );
 
     Ok(())
 }
