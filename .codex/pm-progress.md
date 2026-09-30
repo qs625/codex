@@ -34,7 +34,7 @@ Active goal: deliver the 2026-09-30 run-config restart persistence fix through c
   next_action: No further action unless project-local MCP config unexpectedly reappears or model-visible diagnostics regress to the Node harness.
 
 - id: run-config-resets-to-default-after-restart
-  status: owner_completed_pm_acceptance
+  status: merged_pending_capsule_delivery
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -49,10 +49,11 @@ Active goal: deliver the 2026-09-30 run-config restart persistence fix through c
   expected_investigation: Distinguish three cases with evidence: display-only unresolved inherited default, explicit per-thread run config not persisted/restored, or future-turn submit payload losing the user's selected model/reasoning. Trace the write path from `RunConfigPicker` apply through local thread state, persistence/backend IPC if any, thread read/list hydration after restart, model/list default resolution, and send-message payload construction.
   expected_implementation: Fix the semantic boundary that loses explicit run config or fails to resolve inherited values after restart. Prefer a generic persisted/effective run-config path rather than UI-only patching. Add focused regressions covering apply -> restart/read hydrate -> trigger summary and next send payload. Keep prior active-turn editability behavior.
   implementation: Owner commit `fd90677ba` adds persisted `model` and `reasoningEffort` to the app-server protocol `Thread`, projects stored and live config into thread payloads, and changes Electron normalization to use `applyThreadRuntimeOverlay`. Fresh/null runtime values no longer erase concrete persisted fields; `localOverride` fields, including an explicit provider-neutral `modelProvider:null`, remain authoritative. The run-config display resolves an inherited same-provider catalog default when available.
-  validation_required: Owner reused `/self/owner_dev_2/reviewer`; second review found and owner fixed the provider-neutral explicit-null edge, then reviewer approved. Owner passed 40 focused Electron/frontend tests, protocol and app-server focused Rust tests, schema fixture generation validation, app-server debug build, Prettier, and `git diff --check`. PM inspected the protocol projection, stored/live payload path, fresh-process overlay tests, provider-neutral local override regression, and inherited same-provider catalog behavior; the design matches the brief and avoids the prohibited UI-only/special-case paths.
+  validation_required: Owner reused `/self/owner_dev_2/reviewer`; second review found and owner fixed the provider-neutral explicit-null edge, then reviewer approved. Owner passed 40 focused Electron/frontend tests, protocol and app-server focused Rust tests, schema fixture generation validation, app-server debug build, Prettier, and `git diff --check`. PM inspected the protocol projection, stored/live payload path, fresh-process overlay tests, provider-neutral local override regression, and inherited same-provider catalog behavior; the design matches the brief and avoids the prohibited UI-only/special-case paths. PM merged the owner commit through canonical main `dcac1b45a` and repeated the 40 focused frontend/Electron tests, protocol round-trip test, stored-thread run-config projection test, schema fixture test, app-server debug build, and `git diff --check`; all passed. Existing linker/future-incompat warnings are unrelated.
   risk: Medium-high user trust issue because the visible model selector and actual future turn model may diverge after restart.
-  commit: owner `fd90677baff2d29a9b69971367da178c7e1ffddc`; canonical merge pending
-  next_action: Merge owner commit into canonical main, rerun focused validation/debug build, build a complete Runtime Capsule, request one full restart, and self-debug DB/readThread/UI/next-turn consistency.
+  commit: owner `fd90677baff2d29a9b69971367da178c7e1ffddc`; canonical merge `dcac1b45a762a11b716047e8a617acfa783635e6`
+  pending_capsule_delivery: canonical main `dcac1b45a762a11b716047e8a617acfa783635e6`; currently installed `sha256:d18396aea5b6e99f036a74556464b3714127bb8e99c170bab4fa215c31f6eed9`
+  next_action: Build a complete Runtime Capsule from canonical main, request one full restart, and self-debug DB/readThread/UI/next-turn consistency.
 
 - id: mcp-refresh-on-config-reload
   status: installed_effective
