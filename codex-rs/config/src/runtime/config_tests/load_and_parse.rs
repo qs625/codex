@@ -65,14 +65,15 @@ async fn load_config_reads_explicit_instruction_files() -> std::io::Result<()> {
     let parsed = deserialize_config_toml_with_base(
         toml::toml! {
             instruction_files = ["instructions/project.md", "instructions/user.md"]
-        },
+        }
+        .into(),
         cwd.path(),
     )
     .expect("instruction files config should deserialize");
     let config = Config::load_from_base_config_with_overrides(
         parsed,
         ConfigOverrides {
-            cwd: Some(cwd.abs()),
+            cwd: Some(cwd.abs().to_path_buf()),
             ..Default::default()
         },
         tempdir()?.abs(),
