@@ -18,6 +18,7 @@ import {
 } from "./Conversation";
 import {
   buildConversationVirtualLayout,
+  clampConversationScrollTopForLayout,
   estimateConversationCellHeight,
   findConversationWindow,
 } from "../lib/conversationVirtualization";
@@ -225,6 +226,12 @@ export function ConversationVirtualList({
     });
   }, [cells]);
 
+  const layout = useMemo(
+    () => buildConversationVirtualLayout(cells, measuredHeightsRef.current),
+    [cells, heightVersion],
+  );
+  layoutRef.current = layout;
+
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) {
@@ -308,10 +315,18 @@ export function ConversationVirtualList({
     if (!container) {
       return;
     }
+    const nextScrollTop = clampConversationScrollTopForLayout(
+      layout,
+      container.scrollTop,
+      container.clientHeight,
+    );
+    if (nextScrollTop !== container.scrollTop) {
+      container.scrollTop = nextScrollTop;
+    }
 
     setViewport((current) => {
       const next = {
-        scrollTop: container.scrollTop,
+        scrollTop: nextScrollTop,
         viewportHeight: container.clientHeight,
       };
       return current.scrollTop === next.scrollTop &&
@@ -319,13 +334,7 @@ export function ConversationVirtualList({
         ? current
         : next;
     });
-  }, [cells, containerRef, heightVersion]);
-
-  const layout = useMemo(
-    () => buildConversationVirtualLayout(cells, measuredHeightsRef.current),
-    [cells, heightVersion],
-  );
-  layoutRef.current = layout;
+  }, [cells, containerRef, heightVersion, layout]);
 
   const focusedItemId = focusedItem?.itemId ?? null;
   const focusedItemToken = focusedItem?.token ?? null;

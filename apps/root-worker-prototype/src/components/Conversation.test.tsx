@@ -691,10 +691,13 @@ test("virtual list renders backend compact summary read projection as a visible 
     />,
   );
 
-  assert.match(markup, /Context compacted/);
+  assert.match(markup, /Conversation summarized/);
   assert.match(markup, /compact summary body from thread\/read/);
   assert.match(markup, /Init Context · User Preferences/);
-  assert.match(markup, /Previous context · 1 item/);
+  assert.doesNotMatch(markup, /Archived conversation · 1 item/);
+  assert.doesNotMatch(markup, /Previous Content/i);
+  assert.doesNotMatch(markup, /previous content/i);
+  assert.doesNotMatch(markup, /previous-context/i);
   assert.doesNotMatch(markup, /old answer hidden by compact/);
   assert.doesNotMatch(markup, /data-conversation-entry-ids="item-1:summary"/);
   const searchCurrentRowMarkup =
@@ -713,12 +716,13 @@ test("compact rows show archived artifact evidence without inline previews", () 
   const markup = renderToStaticMarkup(
     <CompactRow
       archivedHistoryInitiallyOpen
+      showArchivedHistory
       entry={{
         id: "compact-with-artifact",
         kind: "compact",
         author: "Root",
         role: "system",
-        text: "Context compacted",
+        text: "Conversation summarized",
         timestamp: "09:43",
         attachments: [],
         archivedEntryCount: 1,
@@ -733,8 +737,8 @@ test("compact rows show archived artifact evidence without inline previews", () 
     />,
   );
 
-  assert.match(markup, /Context compacted/);
-  assert.match(markup, /Previous context · 1 item/);
+  assert.match(markup, /Conversation summarized/);
+  assert.match(markup, /Archived conversation · 1 item/);
   assert.match(markup, /Inline artifact/);
   assert.match(markup, /text\/html/);
   assert.doesNotMatch(markup, /class="artifact-row"/);
@@ -798,12 +802,13 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   const compactMarkup = renderToStaticMarkup(
     <CompactRow
       archivedHistoryInitiallyOpen
+      showArchivedHistory
       entry={{
         id: "compact-long-text",
         kind: "compact",
         author: "Root",
         role: "system",
-        text: "Context compacted",
+        text: "Conversation summarized",
         timestamp: "09:43",
         attachments: [],
         archivedEntryCount: 1,
@@ -875,8 +880,8 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   assert.match(toolMarkup, new RegExp(longMethod));
   assert.match(toolMarkup, /completed_with_extremely_long_status_identifier/);
   assert.match(toolMarkup, /Session ID/);
-  assert.match(compactMarkup, /Context compacted/);
-  assert.match(compactMarkup, /Previous context · 1 item/);
+  assert.match(compactMarkup, /Conversation summarized/);
+  assert.match(compactMarkup, /Archived conversation · 1 item/);
   assert.match(compactMarkup, /archive-tool-stack/);
   assert.match(compactMarkup, new RegExp(longMethod));
   assert.match(compactMarkup, new RegExp(longPath));
@@ -1459,7 +1464,7 @@ test("compact rows render the marker and full compact summary without grouped hi
         kind: "compact",
         author: "Root",
         role: "system",
-        text: "Context compacted",
+        text: "Conversation summarized",
         timestamp: "09:43",
         attachments: [],
         compactSummary: "Compacted summary remains visible in the chat.",
@@ -1467,7 +1472,7 @@ test("compact rows render the marker and full compact summary without grouped hi
     />,
   );
 
-  assert.match(markup, /Context compacted/);
+  assert.match(markup, /Conversation summarized/);
   assert.match(markup, /Compacted summary remains visible in the chat/);
   assert.match(markup, /09:43/);
   assert.doesNotMatch(markup, /button/);
@@ -1492,7 +1497,7 @@ test("compact rows render compact summary text as readable markdown content", ()
     />,
   );
 
-  assert.match(markup, /Context compacted/);
+  assert.match(markup, /Conversation summarized/);
   assert.match(markup, /<div class="compact-summary-body">/);
   assert.match(markup, /Preserve compact summary/);
   assert.doesNotMatch(markup, /Summary available/);
@@ -1508,7 +1513,7 @@ test("compact rows omit fallback text when summary is missing", () => {
         kind: "compact",
         author: "Root",
         role: "system",
-        text: "Context compacted",
+        text: "Conversation summarized",
         timestamp: "09:43",
         attachments: [],
         compactSummary: null,
@@ -1516,7 +1521,7 @@ test("compact rows omit fallback text when summary is missing", () => {
     />,
   );
 
-  assert.match(markup, /Context compacted/);
+  assert.match(markup, /Conversation summarized/);
   assert.doesNotMatch(markup, /Summary unavailable/);
   assert.doesNotMatch(markup, /<details class="compact-summary-details">/);
   assert.doesNotMatch(markup, /View summary/);
@@ -1531,7 +1536,7 @@ test("compact row renders large compact summaries without preview truncation", (
         kind: "compact",
         author: "Root",
         role: "system",
-        text: "Context compacted",
+        text: "Conversation summarized",
         timestamp: "09:43",
         attachments: [],
         compactSummary: longSummary,
@@ -1539,7 +1544,7 @@ test("compact row renders large compact summaries without preview truncation", (
     />,
   );
 
-  assert.match(markup, /Context compacted/);
+  assert.match(markup, /Conversation summarized/);
   assert.doesNotMatch(markup, /View summary/);
   assert.match(markup, /summary line/);
   assert.doesNotMatch(markup, /\[truncated: [\d,]+ characters omitted\]/);
@@ -1547,7 +1552,7 @@ test("compact row renders large compact summaries without preview truncation", (
   assert.doesNotMatch(markup, /<details class="compact-summary-details">/);
 });
 
-test("compact rows expose direct archived history evidence", () => {
+test("compact rows hide archived history evidence in the main timeline", () => {
   const collapsedMarkup = renderToStaticMarkup(
     <CompactRow
       entry={{
@@ -1579,13 +1584,20 @@ test("compact rows expose direct archived history evidence", () => {
       }}
     />,
   );
-  assert.match(collapsedMarkup, /Previous context · 1 item/);
+  assert.match(collapsedMarkup, /Conversation summarized/);
+  assert.doesNotMatch(collapsedMarkup, /Archived conversation · 1 item/);
+  assert.doesNotMatch(collapsedMarkup, /Previous Content/i);
+  assert.doesNotMatch(collapsedMarkup, /previous content/i);
+  assert.doesNotMatch(collapsedMarkup, /previous-context/i);
   assert.doesNotMatch(collapsedMarkup, /old request/);
   assert.doesNotMatch(collapsedMarkup, /Compacted context/);
+});
 
+test("compact rows can render archived evidence only when explicitly enabled", () => {
   const expandedMarkup = renderToStaticMarkup(
     <CompactRow
       archivedHistoryInitiallyOpen
+      showArchivedHistory
       entry={{
         id: "compact-1",
         kind: "compact",
@@ -1616,8 +1628,8 @@ test("compact rows expose direct archived history evidence", () => {
     />,
   );
 
-  assert.match(expandedMarkup, /Context compacted/);
-  assert.match(expandedMarkup, /Previous context · 1 item/);
+  assert.match(expandedMarkup, /Conversation summarized/);
+  assert.match(expandedMarkup, /Archived conversation · 1 item/);
   assert.match(expandedMarkup, /old request/);
   assert.doesNotMatch(expandedMarkup, /Compacted context/);
   assert.doesNotMatch(expandedMarkup, /recent request/);
@@ -1675,7 +1687,7 @@ test("expanded compact rows do not render nested compact groups from archived hi
     />,
   );
 
-  assert.match(markup, /Context compacted/);
+  assert.match(markup, /Conversation summarized/);
   assert.doesNotMatch(markup, /first replacement/);
   assert.doesNotMatch(markup, /old request/);
 });

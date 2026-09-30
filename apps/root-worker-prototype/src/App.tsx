@@ -24,6 +24,7 @@ import {
   BrowserPanel,
   type BrowserWorkspaceTabDescriptor,
 } from "./components/BrowserPanel";
+import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import {
   isSelfCommandShortcut,
   normalizeSelfCommandText,
@@ -164,8 +165,10 @@ import {
   closeWorkspaceTabById,
   readStoredWorkspaceTabOrder,
   reorderWorkspaceTabs,
+  replaceWorkspaceTabIfChanged,
   resolveActiveWorkspaceTabId,
   storeWorkspaceTabOrder,
+  syncConversationWorkspaceTabs,
   upsertWorkspaceTab,
   type WorkspaceObjectTab,
   type WorkspaceTabDropPlacement,
@@ -648,8 +651,9 @@ function App() {
       return;
     }
     const tab = workspaceTabForThread(selectedThread);
-    setWorkspaceTabs((current) =>
-      current.map((item) => (item.id === tab.id ? tab : item)),
+    setWorkspaceTabs(
+      (current) =>
+        replaceWorkspaceTabIfChanged(current, tab) as WorkspaceObjectTab[],
     );
   }, [selectedThread]);
 
@@ -712,15 +716,15 @@ function App() {
   }, [workspaceAddMenuOpen]);
 
   useEffect(() => {
-    const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
-    setWorkspaceTabs((current) =>
-      current.flatMap((tab) => {
-        if (tab.kind !== "conversation" || !tab.threadId) {
-          return [tab];
-        }
-        const thread = threadsById.get(tab.threadId);
-        return thread ? [workspaceTabForThread(thread)] : [];
-      }),
+    const tabsByThreadId = new Map(
+      threads.map((thread) => [thread.id, workspaceTabForThread(thread)]),
+    );
+    setWorkspaceTabs(
+      (current) =>
+        syncConversationWorkspaceTabs(
+          current,
+          tabsByThreadId,
+        ) as WorkspaceObjectTab[],
     );
   }, [threads]);
 
@@ -1537,6 +1541,18 @@ function App() {
     );
   }
 
+  function replaceThreadWithPending(current: Thread[], thread: Thread) {
+    const nextThread = applyQueuedThreadUpdates(
+      normalizeThreadSnapshot(thread),
+    );
+    const foundThread = current.some((candidate) => candidate.id === thread.id);
+    return foundThread
+      ? current.map((candidate) =>
+          candidate.id === thread.id ? nextThread : candidate,
+        )
+      : [...current, nextThread];
+  }
+
   function upsertThreadWithPending(current: Thread[], thread: Thread) {
     return upsertThread(current, applyQueuedThreadUpdates(thread));
   }
@@ -1832,7 +1848,9 @@ function App() {
       }
       markThreadLoaded(threadId);
       setCompactInitialAnchorLoad({ threadId, requestId });
-      setThreads((current) => upsertThreadWithPending(current, payload.thread));
+      setThreads((current) =>
+        replaceThreadWithPending(current, payload.thread),
+      );
     } catch (loadError) {
       const latestRequestId =
         loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null;
@@ -4060,6 +4078,32 @@ function App() {
       ? (gitDiffWorkspaceStateById[activeWorkspaceTab.gitDiffTargetId] ??
         EMPTY_GIT_DIFF_PREVIEW)
       : EMPTY_GIT_DIFF_PREVIEW;
+  useEffect(() => {
+    registerAppErrorDiagnosticContextProvider(() => {
+      const firstCell = conversationCells[0] ?? null;
+      const lastCell = conversationCells.at(-1) ?? null;
+      return {
+        selectedThreadId,
+        rightPanelView,
+        activeWorkspaceTabId: activeWorkspaceTab?.id ?? null,
+        workspaceTabCount: workspaceTabs.length,
+        conversationCellCount: conversationCells.length,
+        conversationFirstCellKind: firstCell?.kind ?? null,
+        conversationFirstCellId: firstCell?.id ?? null,
+        conversationLastCellKind: lastCell?.kind ?? null,
+        conversationLastCellId: lastCell?.id ?? null,
+        isLoadingThread,
+      };
+    });
+    return () => registerAppErrorDiagnosticContextProvider(null);
+  }, [
+    activeWorkspaceTab?.id,
+    conversationCells,
+    isLoadingThread,
+    rightPanelView,
+    selectedThreadId,
+    workspaceTabs.length,
+  ]);
   const detachedWorkspaceBrowserTabIds = useMemo(
     () => [
       ...workspaceTabs

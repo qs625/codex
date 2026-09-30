@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   buildConversationVirtualLayout,
+  clampConversationScrollTopForLayout,
   CONVERSATION_ROW_GAP,
   estimateConversationCellHeight,
   findConversationWindow,
@@ -40,9 +41,7 @@ test("uses measured heights when available and keeps row gaps in layout", () => 
     makeMessageCell("second", "short"),
     makeMessageCell("third", "short"),
   ];
-  const measuredHeights = new Map<string, number>([
-    ["second", 240],
-  ]);
+  const measuredHeights = new Map<string, number>([["second", 240]]);
 
   const layout = buildConversationVirtualLayout(cells, measuredHeights);
 
@@ -237,12 +236,7 @@ test("finds a stable virtualized window with overscan", () => {
   );
   const layout = buildConversationVirtualLayout(
     cells,
-    new Map(
-      cells.map((cell, index) => [
-        cell.id,
-        120 + index * 10,
-      ]),
-    ),
+    new Map(cells.map((cell, index) => [cell.id, 120 + index * 10])),
   );
 
   const window = findConversationWindow(layout, 170, 150, 50);
@@ -250,5 +244,40 @@ test("finds a stable virtualized window with overscan", () => {
   assert.deepEqual(window, {
     startIndex: 0,
     endIndex: 3,
+  });
+});
+
+test("clamps stale recovered scroll offsets to the current compact tail", () => {
+  const cells = [
+    {
+      id: "compact-1",
+      kind: "compact" as const,
+      entries: [
+        {
+          id: "compact-1",
+          kind: "compact" as const,
+          author: "Root",
+          role: "system" as const,
+          text: "Conversation summarized",
+          timestamp: "09:41",
+          attachments: [],
+          compactSummary: null,
+        },
+      ],
+    },
+    makeMessageCell("live-user", "current live tail"),
+  ];
+  const layout = buildConversationVirtualLayout(
+    cells,
+    new Map([
+      ["compact-1", 160],
+      ["live-user", 120],
+    ]),
+  );
+
+  assert.equal(clampConversationScrollTopForLayout(layout, 14_897.5, 827), 0);
+  assert.deepEqual(findConversationWindow(layout, 14_897.5, 827), {
+    startIndex: 0,
+    endIndex: 2,
   });
 });

@@ -49,6 +49,44 @@ export function upsertWorkspaceTab(
   return OrderedWorkspaceTabs.from(tabs).upsert(tab);
 }
 
+export function replaceWorkspaceTabIfChanged(
+  tabs: readonly WorkspaceObjectTab[],
+  tab: WorkspaceObjectTab,
+): readonly WorkspaceObjectTab[] {
+  const existingIndex = tabs.findIndex((item) => item.id === tab.id);
+  if (existingIndex === -1) {
+    return tabs;
+  }
+  if (workspaceTabsEqual(tabs[existingIndex]!, tab)) {
+    return tabs;
+  }
+  return tabs.map((item, index) => (index === existingIndex ? tab : item));
+}
+
+export function syncConversationWorkspaceTabs(
+  tabs: readonly WorkspaceObjectTab[],
+  threadsById: ReadonlyMap<string, WorkspaceObjectTab>,
+): readonly WorkspaceObjectTab[] {
+  let changed = false;
+  const next: WorkspaceObjectTab[] = [];
+  for (const tab of tabs) {
+    if (tab.kind !== "conversation" || !tab.threadId) {
+      next.push(tab);
+      continue;
+    }
+    const replacement = threadsById.get(tab.threadId);
+    if (!replacement) {
+      changed = true;
+      continue;
+    }
+    next.push(replacement);
+    if (!workspaceTabsEqual(tab, replacement)) {
+      changed = true;
+    }
+  }
+  return changed ? next : tabs;
+}
+
 export function closeWorkspaceTabById<T extends { id: string }>(
   tabs: readonly T[],
   tabId: string,
@@ -283,6 +321,28 @@ function isWorkspaceObjectTab(value: unknown): value is WorkspaceObjectTab {
       tab.kind === "diff" ||
       tab.kind === "terminal" ||
       tab.kind === "browser")
+  );
+}
+
+function workspaceTabsEqual(
+  left: WorkspaceObjectTab,
+  right: WorkspaceObjectTab,
+) {
+  return (
+    left.id === right.id &&
+    left.kind === right.kind &&
+    left.title === right.title &&
+    (left.subtitle ?? null) === (right.subtitle ?? null) &&
+    (left.threadId ?? null) === (right.threadId ?? null) &&
+    (left.rootId ?? null) === (right.rootId ?? null) &&
+    (left.path ?? null) === (right.path ?? null) &&
+    (left.url ?? null) === (right.url ?? null) &&
+    (left.gitDiffTargetId ?? null) === (right.gitDiffTargetId ?? null) &&
+    (left.browserTabId ?? null) === (right.browserTabId ?? null) &&
+    (left.terminalTabId ?? null) === (right.terminalTabId ?? null) &&
+    (left.terminalSessionId ?? null) === (right.terminalSessionId ?? null) &&
+    (left.cwd ?? null) === (right.cwd ?? null) &&
+    (left.status ?? null) === (right.status ?? null)
   );
 }
 
