@@ -128,10 +128,7 @@ function toolGroupStatusClass(entries: ConversationEntry[]) {
   if (classes.includes("blocked")) {
     return "blocked";
   }
-  if (
-    classes.includes("doing") ||
-    classes.includes("done")
-  ) {
+  if (classes.includes("doing") || classes.includes("done")) {
     return "doing";
   }
   return "todo";
@@ -914,9 +911,7 @@ export const ToolRow = memo(function ToolRow({
             </span>
           </div>
           <div className="tool-card-meta">
-            <span
-              className={`tool-status-badge ${summaryStatusClass}`}
-            >
+            <span className={`tool-status-badge ${summaryStatusClass}`}>
               {hasSingleEntry
                 ? (firstEntry.toolStatus ?? "unknown")
                 : `${doneCount}/${entries.length} done`}
@@ -1033,7 +1028,9 @@ function InterAgentToolRow({
           <div className="tool-card-meta inter-agent-meta">
             <span className={`tool-status-badge ${summaryStatusClass}`}>
               {hasSingleEntry
-                ? (firstPresentation?.status ?? firstEntry.toolStatus ?? "unknown")
+                ? (firstPresentation?.status ??
+                  firstEntry.toolStatus ??
+                  "unknown")
                 : `${doneCount}/${entries.length} done`}
             </span>
             <time>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</time>
@@ -1180,12 +1177,14 @@ export const ArtifactRow = memo(function ArtifactRow({
 }: ArtifactRowProps) {
   const artifact = entry.artifact;
   const source = artifact?.source;
-  const mimeType = normalizeArtifactMimeType(source?.mimeType ?? artifact?.mimeType);
+  const mimeType = normalizeArtifactMimeType(
+    source?.mimeType ?? artifact?.mimeType,
+  );
   const title = artifact?.title?.trim() || "Artifact";
   const content =
     source?.type === "inline"
       ? source.content
-      : source?.fallbackContent ?? artifact?.content ?? "";
+      : (source?.fallbackContent ?? artifact?.content ?? "");
   const artifactUrl = source?.type === "url" ? source.url : null;
   const isRenderable = isRenderableArtifactMimeType(mimeType);
   const isMarkdown = isMarkdownArtifactMimeType(mimeType);
@@ -1334,11 +1333,7 @@ function ArtifactPreview({
 
   if (!isRenderableArtifactMimeType(mimeType)) {
     return (
-      <ArtifactSource
-        content={content}
-        mimeType={mimeType}
-        truncated={false}
-      />
+      <ArtifactSource content={content} mimeType={mimeType} truncated={false} />
     );
   }
 
@@ -1408,10 +1403,7 @@ function isMarkdownArtifactMimeType(mimeType: string) {
 
 function normalizeArtifactMimeType(mimeType: string | null | undefined) {
   return (
-    mimeType
-      ?.split(";")[0]
-      ?.trim()
-      .toLowerCase() || "application/octet-stream"
+    mimeType?.split(";")[0]?.trim().toLowerCase() || "application/octet-stream"
   );
 }
 
@@ -1438,7 +1430,9 @@ function escapeHtmlAttribute(value: string) {
 }
 
 function hasToolBody(entry: ConversationEntry) {
-  return Boolean(entry.toolDetails || entry.toolOutput || entry.pollEventProgress);
+  return Boolean(
+    entry.toolDetails || entry.toolOutput || entry.pollEventProgress,
+  );
 }
 
 function ToolEntryBody({ entry }: { entry: ConversationEntry }) {
@@ -1546,7 +1540,8 @@ function TerminalOutputPreview({ text }: { text: string }) {
           cursorBlink: false,
           cursorStyle: "block",
           disableStdin: true,
-          fontFamily: '"SFMono-Regular", "Consolas", "Liberation Mono", monospace',
+          fontFamily:
+            '"SFMono-Regular", "Consolas", "Liberation Mono", monospace',
           fontSize: 12,
           lineHeight: 1.45,
           scrollback: 10_000,
@@ -1682,7 +1677,7 @@ export const CompactRow = memo(function CompactRow({
   entry,
   onOpenLocalFile,
   onOpenArtifactUrl,
-  showArchivedHistory = true,
+  showArchivedHistory = false,
   archivedHistoryInitiallyOpen = false,
 }: CompactRowProps) {
   const archivedCells = entry.archivedCells ?? [];
@@ -1695,14 +1690,14 @@ export const CompactRow = memo(function CompactRow({
   const compactSummary = entry.compactSummary?.trim() ?? "";
 
   return (
-    <section className="compact-row" aria-label="Context compacted">
+    <section className="compact-row" aria-label="Conversation summarized">
       <div className="event-icon compact-icon">
         <ShareIcon />
       </div>
       <div className="compact-card">
         <div className="compact-summary compact-marker" role="note">
           <div className="compact-copy">
-            <strong>Context compacted</strong>
+            <strong>Conversation summarized</strong>
           </div>
           <div className="compact-meta">
             <time>{entry.timestamp}</time>
@@ -1725,7 +1720,7 @@ export const CompactRow = memo(function CompactRow({
             }
           >
             <summary>
-              Previous context · {archivedEntryCount} item
+              Archived conversation · {archivedEntryCount} item
               {archivedEntryCount === 1 ? "" : "s"}
             </summary>
             {isArchivedHistoryOpen ? (

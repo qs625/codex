@@ -50,7 +50,8 @@ export function buildConversationVirtualLayout(
   measuredHeights: ReadonlyMap<string, number>,
 ): ConversationVirtualLayout {
   const heights = cells.map(
-    (cell) => measuredHeights.get(cell.id) ?? estimateConversationCellHeight(cell),
+    (cell) =>
+      measuredHeights.get(cell.id) ?? estimateConversationCellHeight(cell),
   );
   const offsets = new Array<number>(cells.length);
   let cursor = 0;
@@ -85,8 +86,13 @@ export function findConversationWindow(
   }
 
   const safeViewportHeight = Math.max(0, viewportHeight);
-  const startOffset = Math.max(0, scrollTop - overscanPx);
-  const endOffset = scrollTop + safeViewportHeight + overscanPx;
+  const safeScrollTop = clampConversationScrollTopForLayout(
+    layout,
+    scrollTop,
+    safeViewportHeight,
+  );
+  const startOffset = Math.max(0, safeScrollTop - overscanPx);
+  const endOffset = safeScrollTop + safeViewportHeight + overscanPx;
 
   const startIndex = findFirstIntersectingIndex(offsets, heights, startOffset);
   const endIndex = Math.min(
@@ -95,6 +101,19 @@ export function findConversationWindow(
   );
 
   return { startIndex, endIndex };
+}
+
+export function clampConversationScrollTopForLayout(
+  layout: Pick<ConversationVirtualLayout, "totalHeight">,
+  scrollTop: number,
+  viewportHeight: number,
+) {
+  const safeScrollTop = Number.isFinite(scrollTop) ? Math.max(0, scrollTop) : 0;
+  const safeViewportHeight = Number.isFinite(viewportHeight)
+    ? Math.max(0, viewportHeight)
+    : 0;
+  const maxScrollTop = Math.max(0, layout.totalHeight - safeViewportHeight);
+  return Math.min(safeScrollTop, maxScrollTop);
 }
 
 function estimateMessageCellHeight(entries: ConversationEntry[]) {
@@ -132,7 +151,11 @@ function estimateToolCellHeight(entries: ConversationEntry[]) {
   for (const entry of entries) {
     height += estimateWrappedTextHeight(entry.text, TOOL_CHARS_PER_LINE, 1);
     if (entry.toolDetails) {
-      height += estimateWrappedTextHeight(entry.toolDetails, TOOL_CHARS_PER_LINE, 3);
+      height += estimateWrappedTextHeight(
+        entry.toolDetails,
+        TOOL_CHARS_PER_LINE,
+        3,
+      );
       height += 24;
     }
     if (entry.toolOutput) {

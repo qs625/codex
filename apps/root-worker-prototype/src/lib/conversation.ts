@@ -236,13 +236,11 @@ function isActiveCommandBeforeCompactBoundary(
 }
 
 function latestContextCompactionItemId(thread: Thread) {
-  let latest:
-    | {
-        id: string;
-        orderKeyMs: number;
-        sequence: number;
-      }
-    | null = null;
+  let latest: {
+    id: string;
+    orderKeyMs: number;
+    sequence: number;
+  } | null = null;
   let sequence = 0;
 
   for (const turn of thread.turns) {
@@ -848,7 +846,7 @@ function buildContextCompactionEntry(
     kind: "compact",
     author,
     role: "system",
-    text: "Context compacted",
+    text: "Conversation summarized",
     timestamp,
     attachments: [],
     compactSummary: null,
@@ -2048,7 +2046,8 @@ function buildInjectedContextEntries(
         attachments: [],
         toolName: item.title,
         toolStatus: "completed",
-        toolDetails: item.preview || item.title || "Initial context was injected.",
+        toolDetails:
+          item.preview || item.title || "Initial context was injected.",
         toolCategory: "context",
       },
     ];
