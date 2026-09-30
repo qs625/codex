@@ -8,7 +8,7 @@
 - [Known Issues](#known-issues)
 
 ## Current Goal
-Active goal: finish the 2026-09-28 installed UI/display stabilization queue. Current installed Runtime Capsule is `sha256:c16534290404ac0c50efa635aa5557c14cb70de30811c341b618fb6cd4bc746d` from main `813d6816`; recurrent React #185 diagnostics/compact recovery/read replacement fix is installed and self-debug verified. The key display contract remains: frontend state keeps typed compact/read facts, compact marker rows pair their typed `${compactId}:summary` message into a full `.compact-summary-body`, the summary message is not duplicated as a normal assistant bubble, archived previous context is not mounted in the default/collapsed DOM, internal `previous content`/previous-context labels are not shown in the main timeline, and the main Conversation must stay the live audit surface for current `/self` thread output.
+Active goal: deliver the 2026-09-30 run-config restart persistence fix through canonical merge, full Runtime Capsule build/restart, and installed `/self` self-debug. Current installed Runtime Capsule is `sha256:d18396aea5b6e99f036a74556464b3714127bb8e99c170bab4fa215c31f6eed9` from source commit `ab49f378eb28c614ffbe3ea2cb97b078a101d130`. The required contract is that an explicit future-turn model/provider/reasoning selection remains concrete after fresh Electron bootstrap, runtime restart, thread list/read/subscribe, and next-turn submission; fresh/null runtime overlays must not erase persisted values, while provider-neutral explicit null and inherited-default semantics remain distinct.
 
 ## Active Work
 
@@ -34,24 +34,25 @@ Active goal: finish the 2026-09-28 installed UI/display stabilization queue. Cur
   next_action: No further action unless project-local MCP config unexpectedly reappears or model-visible diagnostics regress to the Node harness.
 
 - id: run-config-resets-to-default-after-restart
-  status: dispatched
+  status: owner_completed_pm_acceptance
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
   branch: fix/run-config-restart-persistence
   task_type: frontend_backend_run_config_persistence_bugfix
   depends_on: installed Runtime Capsule `sha256:08caa9bc719c2e5b14802771f8a36aa318aaaafd647d1f6f0bd6bd6b6349bb64`; main `dff1d78f25cc62181f108a129538793bb41d414d`; previous run config display fix `b86550003`; user reported that model configuration previously modified reverted to `default` after restart.
-  files: expected `apps/root-worker-prototype/src/components/RunConfigPicker.tsx`, `apps/root-worker-prototype/src/lib/runConfig.ts`, send-message/run-config tests, thread read/list/selection state as needed, and backend/electron config or persistence paths if root cause requires
+  files: `codex-rs/app-server-protocol/src/protocol/thread_data.rs`, generated protocol JSON/TypeScript fixtures, app-server thread stored/live projections and tests, `apps/root-worker-prototype/electron/main.cjs`, `electron/turnStart.cjs`, `electron/turnStart.test.cjs`, `src/lib/runConfig.ts`, and focused picker/run-config tests
   base_commit: `dff1d78f25cc62181f108a129538793bb41d414d`
   product_contract: Run config/model selection is user-owned future-turn configuration. After the user changes model/provider/reasoning, a Runtime Capsule restart, renderer reload, thread reload, or app-server resume must not silently reset the visible selection to `default` or submit future turns with unintended defaults. If the user is inheriting global defaults, the UI must show concrete resolved values when available; if the user explicitly selected values, those explicit values must persist and be restored as explicit, not folded back into inherited defaults.
   current_evidence: PM self-debug on installed renderer `08caa9bc...` found the run config trigger said `运行配置，当前模型 openai，reasoning default` and visible text `openai · default`; console had 0 errors/warnings. User then selected `gpt-5.6-sol / medium`, and SQLite, `readThread`, and UI immediately agreed before restart. After the real Runtime Capsule restart to `d18396...` on 2026-09-30, SQLite still persisted `openai / gpt-5.6-sol / medium`, but the fresh renderer's `window.codexDesktop.readThread(threadId,false)` returned `openai / null / null`. This proves the write/persistence path is correct and the loss occurs during fresh Electron bootstrap/resume/runtime overlay normalization.
   constraints: Do not solve by hardcoding a model name, special-casing `/self`, or renaming `default` text while actual state remains default. Do not mutate the active/running turn when changing run config; changes apply to future turns. Preserve inherited-default behavior when no explicit selection exists, provider-neutral explicit selections, configured model catalog entries, and send payload semantics. Do not reset local explicit selection from stale thread/read snapshots after a restart or reload.
   expected_investigation: Distinguish three cases with evidence: display-only unresolved inherited default, explicit per-thread run config not persisted/restored, or future-turn submit payload losing the user's selected model/reasoning. Trace the write path from `RunConfigPicker` apply through local thread state, persistence/backend IPC if any, thread read/list hydration after restart, model/list default resolution, and send-message payload construction.
   expected_implementation: Fix the semantic boundary that loses explicit run config or fails to resolve inherited values after restart. Prefer a generic persisted/effective run-config path rather than UI-only patching. Add focused regressions covering apply -> restart/read hydrate -> trigger summary and next send payload. Keep prior active-turn editability behavior.
-  validation_required: Owner to reuse `/self/owner_dev_2/reviewer`; run focused RunConfigPicker/runConfig/sendMessagePayload/thread-selection or hydration tests, Prettier for TS/TSX changes, `git diff --check`, and backend/electron focused tests/build if touched. PM will merge then build Runtime Capsule, request restart, and self-debug installed UI plus next-turn payload evidence.
+  implementation: Owner commit `fd90677ba` adds persisted `model` and `reasoningEffort` to the app-server protocol `Thread`, projects stored and live config into thread payloads, and changes Electron normalization to use `applyThreadRuntimeOverlay`. Fresh/null runtime values no longer erase concrete persisted fields; `localOverride` fields, including an explicit provider-neutral `modelProvider:null`, remain authoritative. The run-config display resolves an inherited same-provider catalog default when available.
+  validation_required: Owner reused `/self/owner_dev_2/reviewer`; second review found and owner fixed the provider-neutral explicit-null edge, then reviewer approved. Owner passed 40 focused Electron/frontend tests, protocol and app-server focused Rust tests, schema fixture generation validation, app-server debug build, Prettier, and `git diff --check`. PM inspected the protocol projection, stored/live payload path, fresh-process overlay tests, provider-neutral local override regression, and inherited same-provider catalog behavior; the design matches the brief and avoids the prohibited UI-only/special-case paths.
   risk: Medium-high user trust issue because the visible model selector and actual future turn model may diverge after restart.
-  commit: pending
-  next_action: Dispatch to owner_dev_2.
+  commit: owner `fd90677baff2d29a9b69971367da178c7e1ffddc`; canonical merge pending
+  next_action: Merge owner commit into canonical main, rerun focused validation/debug build, build a complete Runtime Capsule, request one full restart, and self-debug DB/readThread/UI/next-turn consistency.
 
 - id: mcp-refresh-on-config-reload
   status: installed_effective
