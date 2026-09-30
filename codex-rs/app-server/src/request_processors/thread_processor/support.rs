@@ -300,6 +300,8 @@ mod persisted_lifecycle_status_tests {
             preview: String::new(),
             ephemeral: false,
             model_provider: "claude_cli".to_string(),
+            model: None,
+            reasoning_effort: None,
             created_at: 0,
             updated_at: 0,
             lifecycle_status: ThreadLifecycleStatus::NotLoaded,
@@ -776,6 +778,8 @@ pub(crate) fn thread_from_stored_thread(
         } else {
             thread.model_provider
         },
+        model: thread.model,
+        reasoning_effort: thread.reasoning_effort,
         created_at: thread.created_at.timestamp(),
         updated_at: thread.updated_at.timestamp(),
         lifecycle_status: thread
@@ -834,6 +838,8 @@ mod stored_agent_metadata_tests {
             preview: String::new(),
             ephemeral: false,
             model_provider: "mock_provider".to_string(),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 1,
             lifecycle_status: ThreadLifecycleStatus::completed(None),
@@ -1092,6 +1098,8 @@ pub(crate) fn build_thread_from_snapshot(
         preview: String::new(),
         ephemeral: config_snapshot.ephemeral,
         model_provider: config_snapshot.model_provider_id.clone(),
+        model: Some(config_snapshot.model.clone()),
+        reasoning_effort: config_snapshot.reasoning_effort,
         created_at: now,
         updated_at: now,
         lifecycle_status: ThreadLifecycleStatus::NotLoaded,

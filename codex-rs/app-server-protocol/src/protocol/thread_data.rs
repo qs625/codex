@@ -4,6 +4,7 @@ use super::ThreadLifecycleStatus;
 use super::ThreadTokenUsage;
 use super::TurnStatus;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::SessionSource as CoreSessionSource;
 use protocol::protocol::SubAgentSource as CoreSubAgentSource;
 use protocol::protocol::ThreadContextUsage as CoreThreadContextUsage;
@@ -348,6 +349,10 @@ pub struct Thread {
     pub ephemeral: bool,
     /// Model provider used for this thread (for example, 'openai').
     pub model_provider: String,
+    /// Latest persisted model override for future turns, if known.
+    pub model: Option<String>,
+    /// Latest persisted reasoning effort override for future turns, if known.
+    pub reasoning_effort: Option<ReasoningEffort>,
     /// Unix timestamp (in seconds) when the thread was created.
     pub created_at: i64,
     /// Unix timestamp (in seconds) when the thread was last updated.
@@ -423,6 +428,10 @@ struct ThreadExport {
     ephemeral: bool,
     /// Model provider used for this thread (for example, 'openai').
     model_provider: String,
+    /// Latest persisted model override for future turns, if known.
+    model: Option<String>,
+    /// Latest persisted reasoning effort override for future turns, if known.
+    reasoning_effort: Option<ReasoningEffort>,
     /// Unix timestamp (in seconds) when the thread was created.
     #[ts(type = "number")]
     created_at: i64,
@@ -549,6 +558,8 @@ struct ThreadWire {
     preview: String,
     ephemeral: bool,
     model_provider: String,
+    model: Option<String>,
+    reasoning_effort: Option<ReasoningEffort>,
     created_at: i64,
     updated_at: i64,
     lifecycle_status: ThreadLifecycleStatus,
@@ -596,6 +607,8 @@ impl<'de> Deserialize<'de> for Thread {
             preview: wire.preview,
             ephemeral: wire.ephemeral,
             model_provider: wire.model_provider,
+            model: wire.model,
+            reasoning_effort: wire.reasoning_effort,
             created_at: wire.created_at,
             updated_at: wire.updated_at,
             lifecycle_status: wire.lifecycle_status,
@@ -645,7 +658,7 @@ impl Serialize for Thread {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Thread", 36)?;
+        let mut state = serializer.serialize_struct("Thread", 38)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("threadId", &self.id)?;
         state.serialize_field("sessionId", &self.session_id)?;
@@ -654,6 +667,8 @@ impl Serialize for Thread {
         state.serialize_field("preview", &self.preview)?;
         state.serialize_field("ephemeral", &self.ephemeral)?;
         state.serialize_field("modelProvider", &self.model_provider)?;
+        state.serialize_field("model", &self.model)?;
+        state.serialize_field("reasoningEffort", &self.reasoning_effort)?;
         state.serialize_field("createdAt", &self.created_at)?;
         state.serialize_field("updatedAt", &self.updated_at)?;
         state.serialize_field("lifecycleStatus", &self.lifecycle_status)?;

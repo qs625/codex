@@ -93,11 +93,18 @@ fn thread_identity_round_trips_when_legacy_and_canonical_fields_are_present() {
     assert_eq!(value["threadId"], "thread-id");
     assert_eq!(value["sessionId"], "runtime-tree-id");
     assert_eq!(value["runtimeSessionId"], "runtime-tree-id");
+    assert_eq!(value["model"], "gpt-5.5");
+    assert_eq!(value["reasoningEffort"], "medium");
 
     let round_tripped: Thread =
         serde_json::from_value(value).expect("serialized thread should deserialize");
     assert_eq!(round_tripped.id, "thread-id");
     assert_eq!(round_tripped.session_id, "runtime-tree-id");
+    assert_eq!(round_tripped.model.as_deref(), Some("gpt-5.5"));
+    assert_eq!(
+        round_tripped.reasoning_effort,
+        Some(protocol::openai_models::ReasoningEffort::Medium)
+    );
 }
 
 #[test]
@@ -137,6 +144,8 @@ fn minimal_thread_json() -> serde_json::Value {
         "preview": "",
         "ephemeral": false,
         "modelProvider": "openai",
+        "model": "gpt-5.5",
+        "reasoningEffort": "medium",
         "createdAt": 1,
         "updatedAt": 1,
         "lifecycleStatus": {
@@ -1041,10 +1050,8 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
         )),
         protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(
             protocol::protocol::ItemCompletedEvent {
-                thread_id: protocol::ThreadId::from_string(
-                    "00000000-0000-0000-0000-000000000001",
-                )
-                .expect("valid thread id"),
+                thread_id: protocol::ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+                    .expect("valid thread id"),
                 turn_id: turn_id.into(),
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {

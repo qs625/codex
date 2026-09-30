@@ -253,7 +253,7 @@ test("resolveSelectionForModel carries model context metadata", () => {
   );
 });
 
-test("resolveRunConfigDisplaySummary does not use catalog default for inherited provider default", () => {
+test("resolveRunConfigDisplaySummary resolves inherited provider default from catalog", () => {
   assert.deepEqual(
     resolveRunConfigDisplaySummary(makeThread(), [
       makeModel({
@@ -269,9 +269,16 @@ test("resolveRunConfigDisplaySummary does not use catalog default for inherited 
       }),
     ]),
     {
-      modelLabel: "openai",
-      reasoningLabel: "default",
-      selection: null,
+      modelLabel: "GPT-5.6 · openai",
+      reasoningLabel: "high",
+      selection: {
+        model: "gpt-5.6",
+        modelProvider: "openai",
+        reasoningEffort: "high",
+        contextWindow: null,
+        maxContextWindow: null,
+        autoCompactTokenLimit: null,
+      },
       provenance: "inherited",
     },
   );

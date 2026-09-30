@@ -93,7 +93,7 @@ test("run config popover renders model and reasoning radio groups", () => {
   assert.match(markup, /aria-checked="true"[^>]*>medium/);
 });
 
-test("run config trigger renders inherited provider default without catalog guess", () => {
+test("run config trigger resolves inherited provider default with catalog", () => {
   const markup = renderToStaticMarkup(
     <RunConfigPicker
       disabled={false}
@@ -115,12 +115,12 @@ test("run config trigger renders inherited provider default without catalog gues
     />,
   );
 
-  assert.match(markup, /openai · default/);
+  assert.match(markup, /GPT-5\.6 · openai · high/);
   assert.match(
     markup,
-    /aria-label="运行配置，当前模型 openai，reasoning default"/,
+    /aria-label="运行配置，当前模型 GPT-5\.6 · openai，reasoning high"/,
   );
-  assert.doesNotMatch(markup, /GPT-5\.6 · openai · high/);
+  assert.doesNotMatch(markup, /openai · default/);
 });
 
 test("run config trigger reports inherited provider default without catalog", () => {

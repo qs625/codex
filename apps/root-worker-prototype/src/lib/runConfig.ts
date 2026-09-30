@@ -186,7 +186,13 @@ function resolveDisplayModelForThread(thread: Thread, models: RunModel[]) {
     );
   }
 
-  return null;
+  return (
+    models.find(
+      (model) =>
+        model.isDefault &&
+        (model.modelProvider ?? null) === (thread.modelProvider ?? null),
+    ) ?? null
+  );
 }
 
 type CurrentRunModelTarget = {

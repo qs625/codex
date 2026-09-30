@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  applyThreadRuntimeOverlay,
   buildTurnStartParams,
   mergeRuntimeOverride,
   resolveRuntimeForResume,
@@ -68,6 +69,99 @@ test("resolveRuntimeForResume preserves local overrides before the next turn sta
       modelProvider: "modelhub-gpt",
       reasoningEffort: "high",
       localOverride: true,
+    },
+  );
+});
+
+test("resolveRuntimeForResume restores persisted run config in a fresh process", () => {
+  assert.deepEqual(
+    resolveRuntimeForResume(null, {
+      model: "gpt-5.6-sol",
+      modelProvider: "openai",
+      reasoningEffort: "medium",
+    }),
+    {
+      model: "gpt-5.6-sol",
+      modelProvider: "openai",
+      reasoningEffort: "medium",
+    },
+  );
+});
+
+test("applyThreadRuntimeOverlay preserves persisted run config when runtime is empty", () => {
+  const persistedThread = {
+    id: "self-thread",
+    model: "gpt-5.6-sol",
+    modelProvider: "openai",
+    reasoningEffort: "medium",
+  };
+
+  assert.deepEqual(applyThreadRuntimeOverlay(persistedThread, null), {
+    id: "self-thread",
+    model: "gpt-5.6-sol",
+    modelProvider: "openai",
+    reasoningEffort: "medium",
+  });
+  assert.deepEqual(
+    applyThreadRuntimeOverlay(persistedThread, {
+      model: null,
+      modelProvider: null,
+      reasoningEffort: null,
+    }),
+    {
+      id: "self-thread",
+      model: "gpt-5.6-sol",
+      modelProvider: "openai",
+      reasoningEffort: "medium",
+    },
+  );
+});
+
+test("applyThreadRuntimeOverlay applies explicit live runtime overrides", () => {
+  assert.deepEqual(
+    applyThreadRuntimeOverlay(
+      {
+        id: "self-thread",
+        model: "gpt-5.6-sol",
+        modelProvider: "openai",
+        reasoningEffort: "medium",
+      },
+      {
+        model: "gpt-6-astra",
+        modelProvider: "openai",
+        reasoningEffort: "high",
+      },
+    ),
+    {
+      id: "self-thread",
+      model: "gpt-6-astra",
+      modelProvider: "openai",
+      reasoningEffort: "high",
+    },
+  );
+});
+
+test("applyThreadRuntimeOverlay preserves explicit provider-neutral local override", () => {
+  assert.deepEqual(
+    applyThreadRuntimeOverlay(
+      {
+        id: "self-thread",
+        model: "gpt-5.6-sol",
+        modelProvider: "openai",
+        reasoningEffort: "medium",
+      },
+      {
+        model: "gpt-5.6",
+        modelProvider: null,
+        reasoningEffort: "high",
+        localOverride: true,
+      },
+    ),
+    {
+      id: "self-thread",
+      model: "gpt-5.6",
+      modelProvider: null,
+      reasoningEffort: "high",
     },
   );
 });

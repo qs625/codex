@@ -599,6 +599,8 @@ mod thread_processor_behavior_tests {
             preview: "preview".to_string(),
             ephemeral: false,
             model_provider: "mock_provider".to_string(),
+            model: None,
+            reasoning_effort: None,
             created_at: 0,
             updated_at: 0,
             lifecycle_status,
@@ -643,12 +645,14 @@ mod thread_processor_behavior_tests {
     }
 
     fn turn_started_at(turn_id: &str, started_at: i64) -> RolloutItem {
-        RolloutItem::EventMsg(EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
-            turn_id: turn_id.to_string(),
-            started_at: Some(started_at),
-            model_context_window: None,
-            collaboration_mode_kind: Default::default(),
-        }))
+        RolloutItem::EventMsg(EventMsg::TurnStarted(
+            protocol::protocol::TurnStartedEvent {
+                turn_id: turn_id.to_string(),
+                started_at: Some(started_at),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            },
+        ))
     }
 
     fn turn_complete(turn_id: &str, completed_at: i64) -> RolloutItem {
@@ -902,12 +906,12 @@ mod thread_processor_behavior_tests {
         let live_wait_command_turn = Turn {
             id: "turn-1".to_string(),
             items: vec![command_execution_item_with_options(
-                    "exec-live",
-                    "pnpm test",
-                    CommandExecutionStatus::InProgress,
-                    Some("pid-1"),
-                    Some(1_000),
-                )],
+                "exec-live",
+                "pnpm test",
+                CommandExecutionStatus::InProgress,
+                Some("pid-1"),
+                Some(1_000),
+            )],
             items_view: TurnItemsView::Full,
             error: None,
             status: TurnStatus::Completed,
@@ -950,7 +954,10 @@ mod thread_processor_behavior_tests {
     #[test]
     fn populate_thread_turns_from_history_prefers_stable_active_agent_message_duplicate() {
         let mut thread = active_thread();
-        let persisted_items = vec![turn_started("turn-1"), agent_message("same assistant message")];
+        let persisted_items = vec![
+            turn_started("turn-1"),
+            agent_message("same assistant message"),
+        ];
         let active_turn = in_progress_turn(
             "turn-1",
             vec![
@@ -1391,7 +1398,11 @@ mod thread_processor_behavior_tests {
                     process_id: Some("pid-1".to_string()),
                     turn_id: "turn-compact".to_string(),
                     completed_at_ms: 123,
-                    command: vec!["git".to_string(), "status".to_string(), "--short".to_string()],
+                    command: vec![
+                        "git".to_string(),
+                        "status".to_string(),
+                        "--short".to_string(),
+                    ],
                     cwd: test_path_buf("/tmp").abs(),
                     parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
                         cmd: "git status --short".to_string(),
@@ -1745,8 +1756,10 @@ mod thread_processor_behavior_tests {
             DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z").expect("valid timestamp");
         let updated_at =
             DateTime::parse_from_rfc3339("2025-01-02T03:04:06.789Z").expect("valid timestamp");
-        let stored_thread =
-            stored_thread_fixture(created_at.with_timezone(&Utc), updated_at.with_timezone(&Utc));
+        let stored_thread = stored_thread_fixture(
+            created_at.with_timezone(&Utc),
+            updated_at.with_timezone(&Utc),
+        );
 
         let summary = summary_from_stored_thread(stored_thread, "fallback");
 
@@ -1789,8 +1802,10 @@ mod thread_processor_behavior_tests {
     #[test]
     fn persisted_root_agent_metadata_rejects_invalid_agent_path() -> Result<()> {
         let created_at = DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z")?;
-        let stored_thread =
-            stored_thread_fixture(created_at.with_timezone(&Utc), created_at.with_timezone(&Utc));
+        let stored_thread = stored_thread_fixture(
+            created_at.with_timezone(&Utc),
+            created_at.with_timezone(&Utc),
+        );
         let mut persisted_metadata = test_thread_metadata(None, None)?;
         persisted_metadata.agent_path = Some("not/absolute".to_string());
 
@@ -1852,13 +1867,34 @@ mod thread_processor_behavior_tests {
     #[test]
     fn thread_from_stored_thread_projects_missing_lifecycle_as_not_loaded() -> Result<()> {
         let created_at = DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z")?;
-        let stored_thread =
-            stored_thread_fixture(created_at.with_timezone(&Utc), created_at.with_timezone(&Utc));
+        let stored_thread = stored_thread_fixture(
+            created_at.with_timezone(&Utc),
+            created_at.with_timezone(&Utc),
+        );
         let fallback_cwd = AbsolutePathBuf::from_absolute_path("/")?;
 
         let (thread, _) = thread_from_stored_thread(stored_thread, "fallback", &fallback_cwd);
 
         assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::NotLoaded);
+        Ok(())
+    }
+
+    #[test]
+    fn thread_from_stored_thread_preserves_persisted_run_config() -> Result<()> {
+        let created_at = DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z")?;
+        let mut stored_thread = stored_thread_fixture(
+            created_at.with_timezone(&Utc),
+            created_at.with_timezone(&Utc),
+        );
+        stored_thread.model = Some("gpt-5.6-sol".to_string());
+        stored_thread.reasoning_effort = Some(ReasoningEffort::Medium);
+        let fallback_cwd = AbsolutePathBuf::from_absolute_path("/")?;
+
+        let (thread, _) = thread_from_stored_thread(stored_thread, "fallback", &fallback_cwd);
+
+        assert_eq!(thread.model_provider, "openai");
+        assert_eq!(thread.model.as_deref(), Some("gpt-5.6-sol"));
+        assert_eq!(thread.reasoning_effort, Some(ReasoningEffort::Medium));
         Ok(())
     }
 
