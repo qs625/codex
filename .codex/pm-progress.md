@@ -8,7 +8,7 @@
 - [Known Issues](#known-issues)
 
 ## Current Goal
-Active goal: deliver the 2026-09-30 run-config restart persistence fix through canonical merge, full Runtime Capsule build/restart, and installed `/self` self-debug. Current installed Runtime Capsule is `sha256:d18396aea5b6e99f036a74556464b3714127bb8e99c170bab4fa215c31f6eed9` from source commit `ab49f378eb28c614ffbe3ea2cb97b078a101d130`. The required contract is that an explicit future-turn model/provider/reasoning selection remains concrete after fresh Electron bootstrap, runtime restart, thread list/read/subscribe, and next-turn submission; fresh/null runtime overlays must not erase persisted values, while provider-neutral explicit null and inherited-default semantics remain distinct.
+Active goal completed: the 2026-09-30 run-config restart persistence fix is merged, installed, and self-debug verified. Current installed Runtime Capsule is `sha256:d5be8f026754c7449855a2aa91f414e253e2b5cb6a3f18bbf2d5bb8448078c30` from source commit `94ffbf1a4d94f52749b8129f63cad809aea58e41`. Explicit future-turn model/provider/reasoning now remains concrete after fresh Electron bootstrap and Runtime Capsule restart; fresh/null runtime overlays do not erase persisted values, while provider-neutral explicit null and inherited-default semantics remain distinct.
 
 ## Active Work
 
@@ -34,7 +34,7 @@ Active goal: deliver the 2026-09-30 run-config restart persistence fix through c
   next_action: No further action unless project-local MCP config unexpectedly reappears or model-visible diagnostics regress to the Node harness.
 
 - id: run-config-resets-to-default-after-restart
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -51,9 +51,9 @@ Active goal: deliver the 2026-09-30 run-config restart persistence fix through c
   implementation: Owner commit `fd90677ba` adds persisted `model` and `reasoningEffort` to the app-server protocol `Thread`, projects stored and live config into thread payloads, and changes Electron normalization to use `applyThreadRuntimeOverlay`. Fresh/null runtime values no longer erase concrete persisted fields; `localOverride` fields, including an explicit provider-neutral `modelProvider:null`, remain authoritative. The run-config display resolves an inherited same-provider catalog default when available.
   validation_required: Owner reused `/self/owner_dev_2/reviewer`; second review found and owner fixed the provider-neutral explicit-null edge, then reviewer approved. Owner passed 40 focused Electron/frontend tests, protocol and app-server focused Rust tests, schema fixture generation validation, app-server debug build, Prettier, and `git diff --check`. PM inspected the protocol projection, stored/live payload path, fresh-process overlay tests, provider-neutral local override regression, and inherited same-provider catalog behavior; the design matches the brief and avoids the prohibited UI-only/special-case paths. PM merged the owner commit through canonical main `dcac1b45a` and repeated the 40 focused frontend/Electron tests, protocol round-trip test, stored-thread run-config projection test, schema fixture test, app-server debug build, and `git diff --check`; all passed. Existing linker/future-incompat warnings are unrelated.
   risk: Medium-high user trust issue because the visible model selector and actual future turn model may diverge after restart.
-  commit: owner `fd90677baff2d29a9b69971367da178c7e1ffddc`; canonical merge `dcac1b45a762a11b716047e8a617acfa783635e6`
-  pending_capsule_delivery: canonical main `dcac1b45a762a11b716047e8a617acfa783635e6`; currently installed `sha256:d18396aea5b6e99f036a74556464b3714127bb8e99c170bab4fa215c31f6eed9`
-  next_action: Build a complete Runtime Capsule from canonical main, request one full restart, and self-debug DB/readThread/UI/next-turn consistency.
+  installed_validation: PM built complete Runtime Capsule `sha256:d5be8f026754c7449855a2aa91f414e253e2b5cb6a3f18bbf2d5bb8448078c30` from source commit `94ffbf1a4d94f52749b8129f63cad809aea58e41`; restart request `call_WIbIWtzvwoBxl8olOKI4UO9S` completed once. Launcher `externalCurrent`, `selected`, and `activeLaunch` all point to `d5be8f...`, phase `running`; renderer and app-server process paths point to that artifact. SQLite still stores `openai / gpt-5.6-sol / medium`; fresh renderer `window.codexDesktop.readThread(threadId,false)` returns the same concrete values; the UI button and aria show `GPT-5.6-Sol · openai · medium`; console has 0 errors and 0 warnings. The post-restart turn context at `2026-09-30T08:08:59.388Z` records `model=gpt-5.6-sol` and `effort=medium`, proving actual next-turn submission uses the restored config.
+  commit: owner `fd90677baff2d29a9b69971367da178c7e1ffddc`; canonical merge `dcac1b45a762a11b716047e8a617acfa783635e6`; installed `sha256:d5be8f026754c7449855a2aa91f414e253e2b5cb6a3f18bbf2d5bb8448078c30`
+  next_action: No further action unless a future restart/read/list/subscribe path again returns null/default despite concrete persisted config.
 
 - id: mcp-refresh-on-config-reload
   status: installed_effective
