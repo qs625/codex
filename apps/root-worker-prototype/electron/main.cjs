@@ -114,6 +114,7 @@ const {
 } = require("./selfProjectThread.cjs");
 const { buildTurnInput } = require("./turnInput.cjs");
 const {
+  applyThreadRuntimeOverlay,
   buildTurnStartParams,
   mergeRuntimeOverride,
   resolveRuntimeForResume,
@@ -3702,10 +3703,7 @@ function normalizeThread(thread, runtime = null, options = {}) {
   const threadUsage = { tokenUsage, contextUsage };
 
   return normalizeThreadSnapshot({
-    ...thread,
-    model: runtime?.model ?? thread.model ?? null,
-    modelProvider: runtime?.modelProvider ?? thread.modelProvider ?? null,
-    reasoningEffort: runtime?.reasoningEffort ?? thread.reasoningEffort ?? null,
+    ...applyThreadRuntimeOverlay(thread, runtime),
     lifecycleStatus: normalizeThreadLifecycleStatus(
       thread.lifecycleStatus ?? thread.status,
     ),

@@ -3297,6 +3297,13 @@
           ],
           "description": "Current runtime lifecycle status for the thread."
         },
+        "model": {
+          "description": "Latest persisted model override for future turns, if known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "modelProvider": {
           "description": "Model provider used for this thread (for example, 'openai').",
           "type": "string"
@@ -3318,6 +3325,17 @@
         "preview": {
           "description": "Usually the first user message in the thread, if available.",
           "type": "string"
+        },
+        "reasoningEffort": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Latest persisted reasoning effort override for future turns, if known."
         },
         "runtimeSessionId": {
           "description": "Canonical runtime attachment/thread-tree id. Written alongside legacy `sessionId`.",

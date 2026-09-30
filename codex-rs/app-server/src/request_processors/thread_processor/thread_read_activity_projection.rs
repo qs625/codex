@@ -581,6 +581,8 @@ mod restore_persisted_injected_context_turns_tests {
             preview: String::new(),
             ephemeral: false,
             model_provider: "mock_provider".to_string(),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 1,
             lifecycle_status: ThreadLifecycleStatus::completed(None),
@@ -1012,8 +1014,8 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn build_display_turns_from_rollout_items_does_not_recover_inter_agent_envelope_as_compact_summary(
-    ) {
+    fn build_display_turns_from_rollout_items_does_not_recover_inter_agent_envelope_as_compact_summary()
+     {
         let rollout_items = vec![
             RolloutItem::ResponseItem(ResponseItem::Message {
                 id: None,
@@ -1102,7 +1104,7 @@ mod restore_persisted_injected_context_turns_tests {
 
     #[test]
     fn build_display_turns_from_rollout_items_does_not_treat_plain_response_before_compact_as_summary()
-    {
+     {
         let rollout_items = vec![
             RolloutItem::ResponseItem(ResponseItem::Message {
                 id: None,

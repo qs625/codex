@@ -37,6 +37,8 @@ mod tests {
             preview: String::new(),
             ephemeral: false,
             model_provider: "mock_provider".to_string(),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 1,
             lifecycle_status: ThreadLifecycleStatus::completed(None),
@@ -176,11 +178,7 @@ mod tests {
                 .iter()
                 .map(|turn| turn.id.as_str())
                 .collect::<Vec<_>>(),
-            vec![
-                "turn-before-compact",
-                "compaction-1",
-                "turn-after-compact"
-            ]
+            vec!["turn-before-compact", "compaction-1", "turn-after-compact"]
         );
     }
 

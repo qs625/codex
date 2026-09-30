@@ -288,6 +288,8 @@ mod tests {
             preview: String::new(),
             ephemeral: false,
             model_provider: "mock_provider".to_string(),
+            model: None,
+            reasoning_effort: None,
             created_at: 0,
             updated_at: 0,
             lifecycle_status: ThreadLifecycleStatus::Active {

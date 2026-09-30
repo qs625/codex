@@ -560,6 +560,8 @@ fn serialize_client_response() -> Result<()> {
                 preview: "first prompt".to_string(),
                 ephemeral: true,
                 model_provider: "openai".to_string(),
+                model: Some("gpt-5".to_string()),
+                reasoning_effort: None,
                 created_at: 1,
                 updated_at: 2,
                 lifecycle_status: v2::ThreadLifecycleStatus::completed(None),
