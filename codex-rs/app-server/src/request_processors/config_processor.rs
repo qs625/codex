@@ -77,6 +77,11 @@ pub(crate) trait ConfigRuntime: Send + Sync {
         &self,
         next_config: thread_service::config::Config,
     ) -> BoxFuture<'_, ()>;
+
+    fn queue_best_effort_mcp_refresh_for_current_config<'a>(
+        &'a self,
+        config_manager: &'a ConfigManager,
+    ) -> BoxFuture<'a, ()>;
 }
 
 impl ConfigRuntime for ThreadService {
@@ -91,6 +96,16 @@ impl ConfigRuntime for ThreadService {
         Box::pin(ThreadService::refresh_live_threads_runtime_config(
             self,
             next_config,
+        ))
+    }
+
+    fn queue_best_effort_mcp_refresh_for_current_config<'a>(
+        &'a self,
+        config_manager: &'a ConfigManager,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(crate::mcp_refresh::queue_best_effort_refresh(
+            self,
+            config_manager,
         ))
     }
 }
@@ -436,6 +451,9 @@ impl ConfigRequestProcessor {
         self.runtime
             .refresh_live_threads_runtime_config(next_config)
             .await;
+        self.runtime
+            .queue_best_effort_mcp_refresh_for_current_config(&self.config_manager)
+            .await;
     }
 
     async fn emit_plugin_toggle_events(
@@ -688,9 +706,14 @@ fn config_write_error(code: ConfigWriteErrorCode, message: impl Into<String>) ->
 
 #[cfg(test)]
 mod tests {
-    use super::map_requirements_toml_to_api;
+    use super::*;
+    use app_server_protocol::ConfigEdit;
+    use app_server_protocol::MergeStrategy;
     use app_server_protocol::NetworkDomainPermission;
     use app_server_protocol::NetworkUnixSocketPermission;
+    use app_server_protocol::WriteStatus;
+    use codex_login::CodexAuth;
+    use codex_utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigRequirementsToml;
     use config_service::NetworkDomainPermissionToml;
     use config_service::NetworkDomainPermissionsToml;
@@ -700,7 +723,114 @@ mod tests {
     use config_service::WebSearchModeRequirement;
     use pretty_assertions::assert_eq;
     use protocol::config_types::WebSearchMode;
+    use protocol::protocol::Product;
     use std::collections::BTreeMap;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use tempfile::TempDir;
+    use tokio::sync::mpsc;
+
+    struct FakeConfigRuntime {
+        plugin_runtime: plugin_service_api::SharedPluginRuntime,
+        runtime_config_refreshes: AtomicUsize,
+        mcp_refreshes: AtomicUsize,
+    }
+
+    impl FakeConfigRuntime {
+        fn new() -> Self {
+            Self {
+                plugin_runtime: Arc::new(plugin_service_api::DisabledPluginRuntime),
+                runtime_config_refreshes: AtomicUsize::new(0),
+                mcp_refreshes: AtomicUsize::new(0),
+            }
+        }
+
+        fn runtime_config_refreshes(&self) -> usize {
+            self.runtime_config_refreshes.load(Ordering::Relaxed)
+        }
+
+        fn mcp_refreshes(&self) -> usize {
+            self.mcp_refreshes.load(Ordering::Relaxed)
+        }
+    }
+
+    impl ConfigRuntime for FakeConfigRuntime {
+        fn plugin_runtime(&self) -> plugin_service_api::SharedPluginRuntime {
+            Arc::clone(&self.plugin_runtime)
+        }
+
+        fn refresh_live_threads_runtime_config(
+            &self,
+            _next_config: thread_service::config::Config,
+        ) -> BoxFuture<'_, ()> {
+            Box::pin(async move {
+                self.runtime_config_refreshes
+                    .fetch_add(1, Ordering::Relaxed);
+            })
+        }
+
+        fn queue_best_effort_mcp_refresh_for_current_config<'a>(
+            &'a self,
+            _config_manager: &'a ConfigManager,
+        ) -> BoxFuture<'a, ()> {
+            Box::pin(async move {
+                self.mcp_refreshes.fetch_add(1, Ordering::Relaxed);
+            })
+        }
+    }
+
+    fn config_path(temp_dir: &TempDir) -> std::path::PathBuf {
+        temp_dir.path().join("config.toml")
+    }
+
+    fn test_processor(
+        temp_dir: &TempDir,
+    ) -> anyhow::Result<(ConfigRequestProcessor, Arc<FakeConfigRuntime>)> {
+        let config_manager =
+            ConfigManager::without_managed_config_for_tests(temp_dir.path().to_path_buf());
+        let runtime = Arc::new(FakeConfigRuntime::new());
+        let (tx, _rx) = mpsc::channel(8);
+        let outgoing = Arc::new(OutgoingMessageSender::new(
+            tx,
+            AnalyticsEventsClient::disabled(),
+        ));
+        let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy"));
+        let codex_home = AbsolutePathBuf::try_from(temp_dir.path().canonicalize()?)?;
+        let skill_service = Arc::new(skill_service::SkillService::new_with_restriction_product(
+            codex_home,
+            /* bundled_skills_enabled */ false,
+            Some(Product::Codex),
+        ));
+        let plugins_manager = Arc::new(PluginsManager::new_with_restriction_product(
+            temp_dir.path().to_path_buf(),
+            Some(Product::Codex),
+        ));
+        let environment_manager = Arc::new(EnvironmentManager::default_for_tests());
+        let processor = ConfigRequestProcessor::new(
+            outgoing,
+            config_manager,
+            auth_manager,
+            runtime.clone(),
+            skill_service,
+            plugins_manager,
+            environment_manager,
+            AnalyticsEventsClient::disabled(),
+        );
+        Ok((processor, runtime))
+    }
+
+    fn batch_write_params(temp_dir: &TempDir, reload_user_config: bool) -> ConfigBatchWriteParams {
+        ConfigBatchWriteParams {
+            file_path: Some(config_path(temp_dir).display().to_string()),
+            edits: vec![ConfigEdit {
+                key_path: "mcp_servers.docs.command".to_string(),
+                value: serde_json::json!("docs-server"),
+                merge_strategy: MergeStrategy::Replace,
+            }],
+            expected_version: None,
+            reload_user_config,
+        }
+    }
 
     #[test]
     fn requirements_api_includes_allow_managed_hooks_only() {
@@ -797,5 +927,65 @@ mod tests {
             network.allow_unix_sockets,
             Some(vec!["/tmp/allowed.sock".to_string()])
         );
+    }
+
+    #[tokio::test]
+    async fn batch_write_with_reload_user_config_queues_mcp_refresh() -> anyhow::Result<()> {
+        let temp_dir = TempDir::new()?;
+        std::fs::write(config_path(&temp_dir), "")?;
+        let (processor, runtime) = test_processor(&temp_dir)?;
+
+        let response = processor
+            .batch_write_inner(batch_write_params(&temp_dir, true))
+            .await
+            .expect("batch write with reload should succeed");
+
+        assert_eq!(response.status, WriteStatus::Ok);
+        assert_eq!(runtime.runtime_config_refreshes(), 1);
+        assert_eq!(runtime.mcp_refreshes(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn batch_write_without_reload_user_config_does_not_queue_mcp_refresh()
+    -> anyhow::Result<()> {
+        let temp_dir = TempDir::new()?;
+        std::fs::write(config_path(&temp_dir), "")?;
+        let (processor, runtime) = test_processor(&temp_dir)?;
+
+        let response = processor
+            .batch_write_inner(batch_write_params(&temp_dir, false))
+            .await
+            .expect("batch write without reload should succeed");
+
+        assert_eq!(response.status, WriteStatus::Ok);
+        assert_eq!(runtime.runtime_config_refreshes(), 0);
+        assert_eq!(runtime.mcp_refreshes(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_batch_write_does_not_queue_mcp_refresh() -> anyhow::Result<()> {
+        let temp_dir = TempDir::new()?;
+        std::fs::write(config_path(&temp_dir), "")?;
+        let (processor, runtime) = test_processor(&temp_dir)?;
+        let mut params = batch_write_params(&temp_dir, true);
+        params.expected_version = Some("sha256:stale".to_string());
+
+        let err = processor
+            .batch_write_inner(params)
+            .await
+            .expect_err("stale config write should fail");
+
+        assert_eq!(
+            err.data
+                .as_ref()
+                .and_then(|data| data.get("config_write_error_code"))
+                .and_then(serde_json::Value::as_str),
+            Some("configVersionConflict"),
+        );
+        assert_eq!(runtime.runtime_config_refreshes(), 0);
+        assert_eq!(runtime.mcp_refreshes(), 0);
+        Ok(())
     }
 }
