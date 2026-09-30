@@ -12,6 +12,46 @@ Active goal: finish the 2026-09-28 installed UI/display stabilization queue. Cur
 
 ## Active Work
 
+- id: computer-use-mcp-refresh-still-routes-to-node
+  status: owner_completed_pm_validated
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: fix/computer-use-mcp-refresh-uses-swift-helper
+  task_type: backend_mcp_refresh_server_replacement_bugfix
+  depends_on: installed Runtime Capsule `sha256:08caa9bc719c2e5b14802771f8a36aa318aaaafd647d1f6f0bd6bd6b6349bb64`; main `dff1d78f25cc62181f108a129538793bb41d414d`; previous MCP config reload fix `d33b03585`; user asked to re-check on a new turn and `mcp__computer_use__.computer_permissions_status` still reported repo-local Node.
+  files: `codex-rs/config/src/local_loader/mod.rs`, `codex-rs/config/src/runtime/config_loader_tests.rs`, plus narrow config-service test-compilation fixes in `codex-rs/config/src/lib.rs` and `codex-rs/config/src/runtime/config_tests/*`
+  base_commit: `dff1d78f25cc62181f108a129538793bb41d414d`
+  product_contract: After effective config for `[mcp_servers.computer_use]` uses the packaged helper `mcp-server` command, any queued MCP refresh consumed before a new model task must replace/stop the old repo-local Node server and route model-visible `mcp__computer_use__` tool calls to the Swift-native helper. Old and new same-name servers must not coexist in a way that routes calls to stale clients.
+  current_evidence: `config/read` from installed app-server reports new `computer_use` command/args/env vars; direct stdio call to `/Applications/Root Worker Computer Use.app/Contents/MacOS/Root Worker Computer Use mcp-server` reports `helperMode:"swift-native-mcp-server"` and `stablePermissionSubject:true`; however a new turn's `mcp__computer_use__.computer_permissions_status` reports `helperMode:"repo-local-mcp-server"` with entrypoint `/Users/bytedance/.morpheus/source_workspace/scripts/morpheus-computer-use-mcp.mjs`. `ps` shows installed app-server pid `52031` has both `/Applications/Root Worker Computer Use.app/... mcp-server` and `node scripts/morpheus-computer-use-mcp.mjs` children, with the model-visible tool call routed to Node.
+  constraints: Do not solve by another manual config edit/restart; do not make every ordinary turn blindly re-read config or restart MCP; do not special-case `/self`, pids, release hashes, or exact paths; preserve `config/mcpServer/reload` strict refresh and `config/batchWrite(reloadUserConfig=true)` best-effort refresh; keep repo-local JS MCP as dev/test harness but not as installed route when effective config selects packaged helper.
+  root_cause: `/self` repository `.morpheus/config.toml` still declared `[mcp_servers.computer_use]` with the repo-local Node harness. Project-local config was allowed to define `mcp_servers`, so the trusted project layer overrode the user/installed Swift helper command. The two processes and stale route were configuration-precedence evidence, not a same-name MCP registry replacement failure.
+  implementation: Owner commit `135ea1aed` adds `mcp_servers` to the generic project-local config denylist. Repository content can no longer choose MCP transport/commands; user, system, managed, and runtime layers retain MCP support. Tests prove project-local `computer_use` is stripped and a trusted project MCP entry cannot be used as the transport base for a CLI override. The JS harness remains available for explicit dev/test use outside project-local runtime config.
+  validation: Reused reviewer approved after the trusted-project regression was updated. Owner passed focused config-service tests, app-server debug build, and `git diff --check`. PM inspected the full diff and confirmed the change enforces the existing project-config security boundary generically rather than special-casing Computer Use or `/self`; extra production behavior is limited to denying project-local `mcp_servers`, and remaining changes are narrow test compilation corrections.
+  risk: High for installed Computer Use because user-visible permission subject remains unstable until fixed.
+  commit: owner `135ea1aedaf3d23177ab326fa8b1dbc99217229e`
+  next_action: Commit PM progress, merge owner commit into main, validate, build Runtime Capsule, restart, and verify effective config/tool diagnostics use Swift-native helper.
+
+- id: run-config-resets-to-default-after-restart
+  status: dispatched
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: fix/run-config-restart-persistence
+  task_type: frontend_backend_run_config_persistence_bugfix
+  depends_on: installed Runtime Capsule `sha256:08caa9bc719c2e5b14802771f8a36aa318aaaafd647d1f6f0bd6bd6b6349bb64`; main `dff1d78f25cc62181f108a129538793bb41d414d`; previous run config display fix `b86550003`; user reported that model configuration previously modified reverted to `default` after restart.
+  files: expected `apps/root-worker-prototype/src/components/RunConfigPicker.tsx`, `apps/root-worker-prototype/src/lib/runConfig.ts`, send-message/run-config tests, thread read/list/selection state as needed, and backend/electron config or persistence paths if root cause requires
+  base_commit: `dff1d78f25cc62181f108a129538793bb41d414d`
+  product_contract: Run config/model selection is user-owned future-turn configuration. After the user changes model/provider/reasoning, a Runtime Capsule restart, renderer reload, thread reload, or app-server resume must not silently reset the visible selection to `default` or submit future turns with unintended defaults. If the user is inheriting global defaults, the UI must show concrete resolved values when available; if the user explicitly selected values, those explicit values must persist and be restored as explicit, not folded back into inherited defaults.
+  current_evidence: PM self-debug on the current installed renderer (`08caa9bc...`) found the run config trigger still says `运行配置，当前模型 openai，reasoning default` and visible text `openai · default`; console had 0 errors/warnings. Existing merged fix `b86550003` resolved inherited display in source, but installed behavior or restart/read hydration still violates the contract.
+  constraints: Do not solve by hardcoding a model name, special-casing `/self`, or renaming `default` text while actual state remains default. Do not mutate the active/running turn when changing run config; changes apply to future turns. Preserve inherited-default behavior when no explicit selection exists, provider-neutral explicit selections, configured model catalog entries, and send payload semantics. Do not reset local explicit selection from stale thread/read snapshots after a restart or reload.
+  expected_investigation: Distinguish three cases with evidence: display-only unresolved inherited default, explicit per-thread run config not persisted/restored, or future-turn submit payload losing the user's selected model/reasoning. Trace the write path from `RunConfigPicker` apply through local thread state, persistence/backend IPC if any, thread read/list hydration after restart, model/list default resolution, and send-message payload construction.
+  expected_implementation: Fix the semantic boundary that loses explicit run config or fails to resolve inherited values after restart. Prefer a generic persisted/effective run-config path rather than UI-only patching. Add focused regressions covering apply -> restart/read hydrate -> trigger summary and next send payload. Keep prior active-turn editability behavior.
+  validation_required: Owner to reuse `/self/owner_dev_2/reviewer`; run focused RunConfigPicker/runConfig/sendMessagePayload/thread-selection or hydration tests, Prettier for TS/TSX changes, `git diff --check`, and backend/electron focused tests/build if touched. PM will merge then build Runtime Capsule, request restart, and self-debug installed UI plus next-turn payload evidence.
+  risk: Medium-high user trust issue because the visible model selector and actual future turn model may diverge after restart.
+  commit: pending
+  next_action: Dispatch to owner_dev_2.
+
 - id: mcp-refresh-on-config-reload
   status: installed_effective
   owner: /self/owner_dev
