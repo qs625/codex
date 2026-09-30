@@ -13,7 +13,7 @@ Active goal: finish the 2026-09-28 installed UI/display stabilization queue. Cur
 ## Active Work
 
 - id: computer-use-mcp-refresh-still-routes-to-node
-  status: owner_completed_pm_validated
+  status: merged_pending_capsule_delivery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -27,10 +27,11 @@ Active goal: finish the 2026-09-28 installed UI/display stabilization queue. Cur
   constraints: Do not solve by another manual config edit/restart; do not make every ordinary turn blindly re-read config or restart MCP; do not special-case `/self`, pids, release hashes, or exact paths; preserve `config/mcpServer/reload` strict refresh and `config/batchWrite(reloadUserConfig=true)` best-effort refresh; keep repo-local JS MCP as dev/test harness but not as installed route when effective config selects packaged helper.
   root_cause: `/self` repository `.morpheus/config.toml` still declared `[mcp_servers.computer_use]` with the repo-local Node harness. Project-local config was allowed to define `mcp_servers`, so the trusted project layer overrode the user/installed Swift helper command. The two processes and stale route were configuration-precedence evidence, not a same-name MCP registry replacement failure.
   implementation: Owner commit `135ea1aed` adds `mcp_servers` to the generic project-local config denylist. Repository content can no longer choose MCP transport/commands; user, system, managed, and runtime layers retain MCP support. Tests prove project-local `computer_use` is stripped and a trusted project MCP entry cannot be used as the transport base for a CLI override. The JS harness remains available for explicit dev/test use outside project-local runtime config.
-  validation: Reused reviewer approved after the trusted-project regression was updated. Owner passed focused config-service tests, app-server debug build, and `git diff --check`. PM inspected the full diff and confirmed the change enforces the existing project-config security boundary generically rather than special-casing Computer Use or `/self`; extra production behavior is limited to denying project-local `mcp_servers`, and remaining changes are narrow test compilation corrections.
+  validation: Reused reviewer approved after the trusted-project regression was updated. Owner passed focused config-service tests, app-server debug build, and `git diff --check`. PM inspected the full diff and confirmed the change enforces the existing project-config security boundary generically rather than special-casing Computer Use or `/self`; extra production behavior is limited to denying project-local `mcp_servers`, and remaining changes are narrow test compilation corrections. PM merged as main `307c73d34` and passed `cargo test --manifest-path codex-rs/Cargo.toml -p config-service project_layer_ignores_unsupported_config_keys --lib`, `cargo test --manifest-path codex-rs/Cargo.toml -p config-service cli_override_cannot_update_project_local_mcp_server_even_when_project_is_trusted --lib`, `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`, and `git diff --check`.
   risk: High for installed Computer Use because user-visible permission subject remains unstable until fixed.
-  commit: owner `135ea1aedaf3d23177ab326fa8b1dbc99217229e`
-  next_action: Commit PM progress, merge owner commit into main, validate, build Runtime Capsule, restart, and verify effective config/tool diagnostics use Swift-native helper.
+  commit: owner `135ea1aedaf3d23177ab326fa8b1dbc99217229e`; merge `307c73d34`
+  pending_capsule_delivery: main `307c73d34`; currently installed `sha256:08caa9bc719c2e5b14802771f8a36aa318aaaafd647d1f6f0bd6bd6b6349bb64`
+  next_action: Build Runtime Capsule from main, restart, and verify effective config/tool diagnostics use Swift-native helper.
 
 - id: run-config-resets-to-default-after-restart
   status: dispatched
