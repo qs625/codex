@@ -20,11 +20,14 @@ const {
 
 function fakeNativeClient(options = {}) {
   const actions = [];
+  const observePayloads = [];
   let observeCount = 0;
   const observations = options.observations ?? null;
   return {
     actions,
-    async observe() {
+    observePayloads,
+    async observe(payload = {}) {
+      observePayloads.push(payload);
       observeCount += 1;
       const observation =
         observations?.[Math.min(observeCount - 1, observations.length - 1)];
@@ -45,6 +48,8 @@ function fakeNativeClient(options = {}) {
         },
         activeApp,
         frontmostApp: observation?.frontmostApp ?? activeApp,
+        frontmostEvidence: observation?.frontmostEvidence,
+        interference: observation?.interference,
         targetApp: observation?.targetApp,
         targetVisibility: observation?.targetVisibility,
         accessibilityTrusted:
@@ -768,6 +773,44 @@ test("frontmost pressText shows target-bound proxy cursor proof without real cur
   assert.equal(proofUpdate.visualProof.nativeExecution, "backgroundAX");
   assert.deepEqual(proofUpdate.agentCursor, { x: 120, y: 105 });
   assert.ok(proofUpdate.pathSamples.length >= 2);
+});
+
+test("semantic actions preserve the explicit target window id", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        activeApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            title: "Primary",
+            position: { x: 0, y: 0 },
+            size: { width: 800, height: 600 },
+          },
+        },
+        targetVisibility: "frontmost",
+        perception: {
+          accessibilityElements: [
+            axPressableButton("Send"),
+            axTextField("Search"),
+          ],
+        },
+      },
+    ],
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({
+    app: "Firefox",
+    windowId: 123,
+  });
+
+  await manager.act({ type: "pressText", text: "Send" });
+  await manager.act({ type: "setText", query: "Search", text: "draft" });
+
+  assert.equal(nativeClient.actions[0].targetWindowId, 123);
+  assert.equal(nativeClient.actions[1].targetWindowId, 123);
 });
 
 test("semantic native success remains completed when overlay proof update fails", async () => {
@@ -1794,6 +1837,136 @@ test("actions without a prior observation first preflight observe the desktop", 
   assert.equal(state.observation.sequence, 2);
 });
 
+test("explicit target window id is preserved and forwarded to native observe", async () => {
+  const nativeClient = fakeNativeClient();
+  const manager = createComputerUseManager({ nativeClient });
+
+  const state = await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  assert.equal(state.target.windowId, 123);
+  assert.equal(nativeClient.observePayloads[0].targetWindowId, 123);
+});
+
+test("stale explicit target window id blocks instead of using another window", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        activeApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 456,
+            title: "Different window",
+            position: { x: 0, y: 0 },
+            size: { width: 800, height: 600 },
+          },
+        },
+        targetVisibility: "frontmost",
+      },
+    ],
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const state = await manager.act({ type: "key", key: "Tab" });
+
+  assert.deepEqual(nativeClient.actions, []);
+  assert.equal(state.trace.at(-1).status, "blocked");
+  assert.equal(state.trace.at(-1).policy.kind, "target-window-mismatch");
+  assert.match(state.trace.at(-1).policy.reason, /refusing to use a ranked fallback/);
+});
+
+test("raw keyboard input requires the explicit window to be AX focused", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        activeApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 456,
+            title: "Focused sibling",
+            position: { x: 0, y: 0 },
+            size: { width: 800, height: 600 },
+          },
+        },
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            title: "Explicit target",
+            position: { x: 0, y: 0 },
+            size: { width: 800, height: 600 },
+          },
+        },
+        targetVisibility: "frontmost",
+        frontmostEvidence: {
+          accessibilityFocusedWindow: {
+            windowId: 456,
+          },
+        },
+      },
+    ],
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const state = await manager.act({ type: "key", key: "Tab" });
+
+  assert.deepEqual(nativeClient.actions, []);
+  assert.equal(state.trace.at(-1).status, "blocked");
+  assert.equal(
+    state.trace.at(-1).policy.kind,
+    "input-recipient-window-mismatch",
+  );
+});
+
+test("stale explicit window does not block wait or agent cursor move", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        activeApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 456,
+            title: "Different window",
+            position: { x: 0, y: 0 },
+            size: { width: 800, height: 600 },
+          },
+        },
+        targetVisibility: "frontmost",
+      },
+    ],
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const waited = await manager.act({ type: "wait", ms: 0 });
+  const moved = await manager.act({ type: "move", x: 20, y: 30 });
+
+  assert.equal(waited.trace.at(-1).status, "completed");
+  assert.equal(moved.trace.at(-1).status, "completed");
+  assert.deepEqual(nativeClient.actions, []);
+});
+
 test("side effects without an explicit target bind to the observed frontmost app", async () => {
   const nativeClient = fakeNativeClient({
     observations: [
@@ -1937,6 +2110,62 @@ test("native adapter captures background target window by window id", async () =
     observed.perception.windowCrop.screenshot.path,
     "/tmp/screen-2.png",
   );
+});
+
+test("native adapter does not crop a fallback window when explicit window is missing", async () => {
+  const captureTargets = [];
+  const client = createMacNativeComputerUseClientWithAdapters({
+    scriptPath: "/tmp/native.swift",
+    tmpDir: "/tmp",
+    async runNative() {
+      return {
+        cursor: { x: 1, y: 2 },
+        targetWindowId: 999,
+        targetVisibility: "frontmost",
+        targetApp: {
+          windowSelection: {
+            source: "explicit-window-id",
+            status: "not-found",
+            explicitWindowId: 999,
+          },
+        },
+        frontmostApp: {
+          window: {
+            windowId: 123,
+            position: { x: 10, y: 20 },
+            size: { width: 300, height: 200 },
+          },
+        },
+        perception: {
+          limitations: [
+            {
+              code: "explicit-target-window-unavailable",
+              message: "Explicit target window is unavailable.",
+            },
+          ],
+        },
+        accessibilityTrusted: true,
+      };
+    },
+    async screenshotCapture(_root, target = null) {
+      captureTargets.push(target);
+      return {
+        path: `/tmp/screen-${captureTargets.length}.png`,
+        mimeType: "image/png",
+        byteSize: 1,
+        dataUrl: "data:image/png;base64,AA==",
+      };
+    },
+    async removeFile() {},
+  });
+
+  const observed = await client.observe({
+    includePerception: true,
+    targetWindowId: 999,
+  });
+
+  assert.deepEqual(captureTargets, [null]);
+  assert.equal(observed.perception.windowCrop?.screenshot, undefined);
 });
 
 test("background target window capture failure keeps observe with typed limitation", async () => {

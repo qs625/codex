@@ -239,7 +239,67 @@ test("computer use MCP observe returns typed evidence without screenshot data by
     started.structuredContent.state.observation.screenshot.dataUrlOmitted,
     true,
   );
+  assert.equal(started.content.length, 1);
   assert.match(started.content[0].text, /computer.start_session/);
+  await server.close();
+});
+
+test("computer use MCP returns screenshots as image content without duplicating base64", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient()),
+  });
+  const started = await server.callTool("computer.start_session", {
+    app: "com.apple.finder",
+    includeScreenshotData: true,
+  });
+
+  assert.equal(started.content.length, 2);
+  assert.deepEqual(started.content[1], {
+    type: "image",
+    data: "AAAA",
+    mimeType: "image/png",
+    _meta: {
+      "computerUse/source": "desktop",
+      "codex/imageDetail": "auto",
+    },
+  });
+  const screenshot = started.structuredContent.state.observation.screenshot;
+  assert.equal(screenshot.dataUrl, undefined);
+  assert.equal(screenshot.dataUrlOmitted, true);
+  assert.equal(screenshot.imageContentIncluded, true);
+  assert.equal(screenshot.imageContentSource, "desktop");
+  assert.doesNotMatch(JSON.stringify(started.structuredContent), /AAAA/);
+  await server.close();
+});
+
+test("computer use MCP stop never replays old images unless explicitly requested", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient()),
+  });
+  for (const [sessionId, stopArgs] of [
+    ["stop-omitted", {}],
+    ["stop-false", { includeScreenshotData: false }],
+  ]) {
+    const started = await server.callTool("computer.start_session", {
+      sessionId,
+      includeScreenshotData: true,
+    });
+    assert.equal(started.content[1].type, "image");
+
+    const stopped = await server.callTool("computer.stop", {
+      sessionId,
+      ...stopArgs,
+    });
+    assert.equal(stopped.content.length, 1);
+    assert.equal(
+      stopped.structuredContent.state.observation.screenshot.dataUrl,
+      undefined,
+    );
+    assert.equal(
+      stopped.structuredContent.state.observation.screenshot.dataUrlOmitted,
+      true,
+    );
+  }
   await server.close();
 });
 

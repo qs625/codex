@@ -1722,6 +1722,16 @@ impl CallToolResult {
         {
             match serde_json::to_string(structured_content) {
                 Ok(serialized_structured_content) => {
+                    let mut items = vec![FunctionCallOutputContentItem::InputText {
+                        text: serialized_structured_content.clone(),
+                    }];
+                    if let Some(image_items) = convert_mcp_image_content_to_items(&self.content) {
+                        items.extend(image_items);
+                        return FunctionCallOutputPayload {
+                            body: FunctionCallOutputBody::ContentItems(items),
+                            success: Some(self.success()),
+                        };
+                    }
                     return FunctionCallOutputPayload {
                         body: FunctionCallOutputBody::Text(serialized_structured_content),
                         success: Some(self.success()),
@@ -1762,6 +1772,20 @@ impl CallToolResult {
     pub fn into_function_call_output_payload(self) -> FunctionCallOutputPayload {
         self.as_function_call_output_payload()
     }
+}
+
+fn convert_mcp_image_content_to_items(
+    contents: &[serde_json::Value],
+) -> Option<Vec<FunctionCallOutputContentItem>> {
+    let images = contents
+        .iter()
+        .filter(|content| content.get("type").and_then(serde_json::Value::as_str) == Some("image"))
+        .cloned()
+        .collect::<Vec<_>>();
+    if images.is_empty() {
+        return None;
+    }
+    convert_mcp_content_to_items(&images)
 }
 
 fn convert_mcp_content_to_items(
