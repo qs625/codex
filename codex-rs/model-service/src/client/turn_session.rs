@@ -4,43 +4,177 @@ use crate::responses_websocket_client::is_websocket_stream_disconnect_error;
 
 impl Drop for ModelClientSession {
     fn drop(&mut self) {
-        let websocket_session = std::mem::take(&mut self.websocket_session);
+        let mut websocket_session = std::mem::take(&mut self.websocket_session);
+        websocket_session.last_request = None;
+        websocket_session.last_response_rx = None;
         self.client
             .store_cached_websocket_session(websocket_session);
     }
 }
 
 impl ModelClientSession {
+    pub fn begin_request_transport(&mut self) {
+        self.settle_active_probe_unhealthy();
+        self.request_transport_phase = RequestTransportPhase::Uninitialized;
+        self.request_client_setup = None;
+        self.request_transport_binding = None;
+    }
+
+    pub fn fallback_transport_active(&self) -> bool {
+        matches!(
+            self.request_transport_phase,
+            RequestTransportPhase::HttpFallback
+        )
+    }
+
+    pub fn websocket_probe_active(&self) -> bool {
+        matches!(
+            self.request_transport_phase,
+            RequestTransportPhase::WebSocketProbe { .. }
+        )
+    }
+
     pub fn reset_websocket_session(&mut self) {
+        self.settle_active_probe_unhealthy();
+        self.reset_websocket_session_local();
+    }
+
+    pub(super) fn reset_websocket_session_local(&mut self) {
         self.websocket_session.connection = None;
         self.websocket_session.connection_transport_state = None;
+        self.websocket_session.transport_identity = None;
         self.websocket_session.last_request = None;
         self.websocket_session.last_response_rx = None;
         self.websocket_session
             .set_connection_reused(/*connection_reused*/ false);
     }
 
-    pub(super) fn bind_responses_websocket_attempt(
-        &mut self,
-        auth: Option<&RequestAuthSnapshot>,
-    ) -> bool {
-        let transport_state = self.client.responses_transport_state_for(auth);
-        if !transport_state.responses_websocket_enabled() {
-            self.reset_websocket_session();
-            self.websocket_transport_state = None;
-            return false;
+    fn settle_active_probe_unhealthy(&self) {
+        if let RequestTransportPhase::WebSocketProbe { lease, .. } = &self.request_transport_phase {
+            lease.mark_unhealthy();
         }
+    }
+
+    fn bind_websocket_transport(
+        &mut self,
+        identity: &ProviderTransportIdentity,
+        state: Arc<ResponsesTransportState>,
+    ) {
         if self.websocket_session.connection.is_some()
             && self
                 .websocket_session
-                .connection_transport_state
+                .transport_identity
                 .as_ref()
-                .is_none_or(|connected_state| !Arc::ptr_eq(connected_state, &transport_state))
+                .is_none_or(|connected_identity| connected_identity != identity)
         {
-            self.reset_websocket_session();
+            self.reset_websocket_session_local();
         }
-        self.websocket_transport_state = Some(transport_state);
-        true
+        self.websocket_transport_state = Some(state);
+    }
+
+    fn initialize_request_transport(&mut self, client_setup: CurrentClientSetup) {
+        if !matches!(
+            self.request_transport_phase,
+            RequestTransportPhase::Uninitialized
+        ) {
+            return;
+        }
+        let binding = self
+            .client
+            .responses_transport_binding_for(client_setup.auth.as_ref());
+        if self
+            .turn_state_identity
+            .as_ref()
+            .is_some_and(|identity| identity != &binding.identity)
+        {
+            self.reset_websocket_session_local();
+            self.turn_state = Arc::new(OnceLock::new());
+        }
+        self.turn_state_identity = Some(binding.identity.clone());
+        self.request_transport_binding = Some(binding.clone());
+        self.request_client_setup = Some(client_setup);
+        if !self.client.responses_websocket_enabled() {
+            self.request_transport_phase = RequestTransportPhase::NonWebSocket;
+            return;
+        }
+
+        let ResponsesTransportBinding {
+            identity,
+            state,
+            auth_owner_id: _,
+        } = binding;
+        match state.admit_request() {
+            ResponsesTransportAdmission::WebSocket => {
+                self.bind_websocket_transport(&identity, Arc::clone(&state));
+                self.request_transport_phase = RequestTransportPhase::WebSocket { state };
+            }
+            ResponsesTransportAdmission::WebSocketProbe { lease } => {
+                self.bind_websocket_transport(&identity, Arc::clone(&state));
+                self.request_transport_phase = RequestTransportPhase::WebSocketProbe {
+                    state: Arc::clone(&state),
+                    lease: Arc::new(RequestProbeLease::new(state, lease)),
+                };
+            }
+            ResponsesTransportAdmission::Http => {
+                self.websocket_transport_state = None;
+                self.websocket_session = WebsocketSession::default();
+                self.request_transport_phase = RequestTransportPhase::HttpFallback;
+            }
+        }
+    }
+
+    async fn ensure_request_client_setup(&mut self) -> Result<CurrentClientSetup> {
+        if !matches!(
+            self.request_transport_phase,
+            RequestTransportPhase::Uninitialized
+        ) && let Some(client_setup) = self.request_client_setup.as_ref()
+        {
+            return Ok(client_setup.clone());
+        }
+        let client_setup = self.client.current_client_setup().await?;
+        self.initialize_request_transport(client_setup.clone());
+        Ok(client_setup)
+    }
+
+    async fn refresh_request_client_setup(&mut self) -> Result<CurrentClientSetup> {
+        let client_setup = self.client.current_client_setup().await?;
+        let refreshed_binding = self
+            .client
+            .responses_transport_binding_for(client_setup.auth.as_ref());
+        let Some(current_binding) = self.request_transport_binding.clone() else {
+            self.settle_active_probe_unhealthy();
+            return Err(CodexErr::Fatal(
+                "model request transport binding was lost during authentication recovery"
+                    .to_string(),
+            ));
+        };
+        let same_identity = current_binding.identity == refreshed_binding.identity;
+        if !current_binding.is_same_identity_or_owner_upgrade(&refreshed_binding) {
+            self.settle_active_probe_unhealthy();
+            return Err(CodexErr::Fatal(
+                "authentication owner changed while a model request was in flight".to_string(),
+            ));
+        }
+        if !same_identity {
+            if self.websocket_session.transport_identity.as_ref() == Some(&current_binding.identity)
+            {
+                self.websocket_session.transport_identity =
+                    Some(refreshed_binding.identity.clone());
+            }
+            if self.turn_state_identity.as_ref() == Some(&current_binding.identity) {
+                self.turn_state_identity = Some(refreshed_binding.identity.clone());
+            }
+        }
+        self.request_transport_binding = Some(refreshed_binding);
+        self.request_client_setup = Some(client_setup.clone());
+        Ok(client_setup)
+    }
+
+    fn active_probe_lease(&self) -> Option<Arc<RequestProbeLease>> {
+        match &self.request_transport_phase {
+            RequestTransportPhase::WebSocketProbe { lease, .. } => Some(Arc::clone(lease)),
+            _ => None,
+        }
     }
 
     pub async fn send_response_processed(&self, response_id: &str) {
@@ -114,7 +248,7 @@ impl ModelClientSession {
         )
     )]
     async fn stream_responses_api(
-        &self,
+        &mut self,
         prompt: &Prompt,
         model_info: &ModelInfo,
         session_telemetry: &SharedSessionTelemetry,
@@ -123,14 +257,15 @@ impl ModelClientSession {
         service_tier: Option<String>,
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
+        client_setup: CurrentClientSetup,
     ) -> Result<ResponseStream> {
         let auth_manager = self.client.state.provider.auth_manager();
         let mut auth_recovery = auth_manager
             .as_ref()
             .and_then(|auth_manager| auth_manager.unauthorized_recovery());
         let mut pending_retry = PendingUnauthorizedRetry::default();
+        let mut client_setup = client_setup;
         loop {
-            let client_setup = self.client.current_client_setup().await?;
             let request_auth_context = AuthRequestTelemetryContext::new(
                 client_setup
                     .auth
@@ -162,11 +297,10 @@ impl ModelClientSession {
             let inference_trace_attempt = inference_trace.start_attempt();
             inference_trace_attempt.add_request_headers(&mut options.extra_headers);
             inference_trace_attempt.record_started(&request);
-            let client = self
-                .client
-                .state
-                .api_runtime_factory
-                .responses_client(client_setup.api_provider, client_setup.api_auth);
+            let client = self.client.state.api_runtime_factory.responses_client(
+                client_setup.api_provider.clone(),
+                Arc::clone(&client_setup.api_auth),
+            );
             let stream_result = client
                 .stream_request(ResponsesStreamRuntimeRequest {
                     request,
@@ -182,6 +316,7 @@ impl ModelClientSession {
                         stream,
                         session_telemetry.clone(),
                         inference_trace_attempt,
+                        None,
                     );
                     return Ok(stream);
                 }
@@ -203,6 +338,7 @@ impl ModelClientSession {
                         )
                         .await?,
                     );
+                    client_setup = self.refresh_request_client_setup().await?;
                     continue;
                 }
                 Err(err) => {
@@ -252,19 +388,18 @@ impl ModelClientSession {
         warmup: bool,
         request_trace: Option<W3cTraceContext>,
         inference_trace: &InferenceTraceContext,
+        client_setup: CurrentClientSetup,
     ) -> Result<WebsocketStreamOutcome> {
         let auth_manager = self.client.state.provider.auth_manager();
+        let mut probe_attempt = ProbeAttemptGuard::new(self.active_probe_lease());
 
         let mut auth_recovery = auth_manager
             .as_ref()
             .and_then(|auth_manager| auth_manager.unauthorized_recovery());
         let mut pending_retry = PendingUnauthorizedRetry::default();
         let mut stale_reused_send_retry_used = false;
+        let mut client_setup = client_setup;
         loop {
-            let client_setup = self.client.current_client_setup().await?;
-            if !self.bind_responses_websocket_attempt(client_setup.auth.as_ref()) {
-                return Ok(WebsocketStreamOutcome::FallbackToHttp);
-            }
             let request_auth_context = AuthRequestTelemetryContext::new(
                 client_setup
                     .auth
@@ -300,8 +435,8 @@ impl ModelClientSession {
             match self
                 .websocket_connection(WebsocketConnectParams {
                     session_telemetry,
-                    api_provider: client_setup.api_provider,
-                    api_auth: client_setup.api_auth,
+                    api_provider: client_setup.api_provider.clone(),
+                    api_auth: Arc::clone(&client_setup.api_auth),
                     turn_metadata_header,
                     options: &options,
                     auth_context: request_auth_context,
@@ -328,9 +463,13 @@ impl ModelClientSession {
                         )
                         .await?,
                     );
+                    client_setup = self.refresh_request_client_setup().await?;
                     continue;
                 }
-                Err(err) => return Err(map_api_error(err)),
+                Err(err) => {
+                    self.settle_active_probe_unhealthy();
+                    return Err(map_api_error(err));
+                }
             }
 
             let mut ws_request = self.prepare_websocket_request(ws_payload, &request);
@@ -364,7 +503,7 @@ impl ModelClientSession {
                         && is_websocket_request_send_closed_error(&err) =>
                 {
                     stale_reused_send_retry_used = true;
-                    self.reset_websocket_session();
+                    self.reset_websocket_session_local();
                     debug!(
                         "discarded stale reused responses websocket after request send close; reconnecting once"
                     );
@@ -385,13 +524,14 @@ impl ModelClientSession {
                         response_debug_context.request_id.as_deref(),
                         /*output_items*/ &[],
                     );
+                    self.settle_active_probe_unhealthy();
                     return Err(err);
                 }
             };
             let stream_result = match preflight_websocket_stream(stream_result).await {
                 WebsocketPreflightOutcome::Stream(stream) => stream,
                 WebsocketPreflightOutcome::DisconnectedBeforeEvent(err) => {
-                    self.reset_websocket_session();
+                    self.reset_websocket_session_local();
                     let mapped = map_api_error(err);
                     inference_trace_attempt.record_failed(
                         &mapped,
@@ -399,22 +539,20 @@ impl ModelClientSession {
                         /*output_items*/ &[],
                     );
                     debug!(
-                        "discarded responses websocket after stream disconnected before first event; falling back to HTTP"
+                        error = %mapped,
+                        "discarded responses websocket after stream disconnected before first event"
                     );
-                    return Ok(WebsocketStreamOutcome::FallbackToHttp);
+                    self.settle_active_probe_unhealthy();
+                    return Err(mapped);
                 }
             };
             let (stream, last_request_rx) = map_response_stream(
                 stream_result,
                 session_telemetry.clone(),
                 inference_trace_attempt,
+                probe_attempt.handoff(),
             );
             self.websocket_session.last_response_rx = Some(last_request_rx);
-            if let Some(transport_state) = self.websocket_transport_state.as_ref()
-                && transport_state.mark_websocket_healthy()
-            {
-                tracing::info!("responses websocket recovered after HTTP fallback cooldown");
-            }
             return Ok(WebsocketStreamOutcome::Stream(stream));
         }
     }
@@ -464,13 +602,35 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
     ) -> Result<()> {
         if !self.client.responses_websocket_enabled() {
-            self.reset_websocket_session();
-            self.websocket_transport_state = None;
             return Ok(());
         }
         if self.websocket_session.last_request.is_some() {
             return Ok(());
         }
+
+        let client_setup = self.client.current_client_setup().await?;
+        let ResponsesTransportBinding {
+            identity,
+            state: transport_state,
+            auth_owner_id: _,
+        } = self
+            .client
+            .responses_transport_binding_for(client_setup.auth.as_ref());
+        if !transport_state.websocket_prewarm_allowed() {
+            self.websocket_transport_state = None;
+            self.websocket_session = WebsocketSession::default();
+            return Ok(());
+        }
+        if self
+            .turn_state_identity
+            .as_ref()
+            .is_some_and(|current| current != &identity)
+        {
+            self.reset_websocket_session_local();
+            self.turn_state = Arc::new(OnceLock::new());
+        }
+        self.turn_state_identity = Some(identity.clone());
+        self.bind_websocket_transport(&identity, Arc::clone(&transport_state));
 
         let disabled_trace = InferenceTraceContext::disabled();
         match self
@@ -485,6 +645,7 @@ impl ModelClientSession {
                 /*warmup*/ true,
                 current_span_w3c_trace_context(),
                 &disabled_trace,
+                client_setup,
             )
             .await
         {
@@ -499,7 +660,14 @@ impl ModelClientSession {
                 Ok(())
             }
             Ok(WebsocketStreamOutcome::FallbackToHttp) => {
-                self.try_switch_fallback_transport(session_telemetry, model_info);
+                transport_state.mark_websocket_unhealthy();
+                self.websocket_transport_state = None;
+                self.websocket_session = WebsocketSession::default();
+                session_telemetry.counter(
+                    "codex.transport.fallback_to_http",
+                    /*inc*/ 1,
+                    &[("from_wire_api", "responses_websocket")],
+                );
                 Ok(())
             }
             Err(err) => Err(err),
@@ -521,7 +689,12 @@ impl ModelClientSession {
         let wire_api = self.client.state.provider.info().wire_api;
         match wire_api {
             WireApi::Responses => {
-                if self.client.responses_websocket_enabled() {
+                let client_setup = self.ensure_request_client_setup().await?;
+                if matches!(
+                    self.request_transport_phase,
+                    RequestTransportPhase::WebSocket { .. }
+                        | RequestTransportPhase::WebSocketProbe { .. }
+                ) {
                     let request_trace = current_span_w3c_trace_context();
                     match self
                         .stream_responses_websocket(
@@ -535,6 +708,7 @@ impl ModelClientSession {
                             /*warmup*/ false,
                             request_trace,
                             inference_trace,
+                            client_setup.clone(),
                         )
                         .await?
                     {
@@ -544,8 +718,19 @@ impl ModelClientSession {
                         }
                     }
                 } else {
-                    self.reset_websocket_session();
-                    self.websocket_transport_state = None;
+                    return self
+                        .stream_responses_api(
+                            prompt,
+                            model_info,
+                            session_telemetry,
+                            effort,
+                            summary,
+                            service_tier,
+                            turn_metadata_header,
+                            inference_trace,
+                            client_setup,
+                        )
+                        .await;
                 }
 
                 self.stream_responses_api(
@@ -557,6 +742,10 @@ impl ModelClientSession {
                     service_tier,
                     turn_metadata_header,
                     inference_trace,
+                    self.request_client_setup
+                        .as_ref()
+                        .cloned()
+                        .unwrap_or(client_setup),
                 )
                 .await
             }
@@ -594,27 +783,28 @@ impl ModelClientSession {
     pub fn try_switch_fallback_transport(
         &mut self,
         session_telemetry: &SharedSessionTelemetry,
-        model_info: &ModelInfo,
+        _model_info: &ModelInfo,
     ) -> bool {
-        let Some(transport_state) = self.websocket_transport_state.take() else {
-            return false;
+        let state = match &self.request_transport_phase {
+            RequestTransportPhase::WebSocket { state }
+            | RequestTransportPhase::WebSocketProbe { state, .. } => Arc::clone(state),
+            RequestTransportPhase::Uninitialized
+            | RequestTransportPhase::NonWebSocket
+            | RequestTransportPhase::HttpFallback => return false,
         };
-        self.client
-            .activate_http_fallback(transport_state.as_ref(), session_telemetry, model_info);
-        self.websocket_session = WebsocketSession::default();
-        true
-    }
-
-    pub fn switch_to_shared_fallback_if_active(&mut self) -> bool {
-        let Some(transport_state) = self.websocket_transport_state.as_ref() else {
-            return false;
-        };
-        if transport_state.responses_websocket_enabled() {
-            return false;
+        if let RequestTransportPhase::WebSocketProbe { lease, .. } = &self.request_transport_phase {
+            lease.mark_unhealthy();
+        } else {
+            state.mark_websocket_unhealthy();
         }
-
+        self.request_transport_phase = RequestTransportPhase::HttpFallback;
         self.websocket_transport_state = None;
         self.websocket_session = WebsocketSession::default();
+        session_telemetry.counter(
+            "codex.transport.fallback_to_http",
+            /*inc*/ 1,
+            &[("from_wire_api", "responses_websocket")],
+        );
         true
     }
 }
@@ -660,4 +850,52 @@ fn websocket_preflight_event_is_metadata(event: &ResponseEvent) -> bool {
             | ResponseEvent::ServerReasoningIncluded(_)
             | ResponseEvent::RateLimits(_)
     )
+}
+
+#[cfg(test)]
+mod probe_lease_tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn active_probe(state: &Arc<ResponsesTransportState>) -> (u64, Arc<RequestProbeLease>) {
+        state.mark_websocket_unhealthy();
+        let ResponsesTransportAdmission::WebSocketProbe { lease } = state.admit_request() else {
+            panic!("zero-duration cooldown should admit a probe");
+        };
+        (
+            lease,
+            Arc::new(RequestProbeLease::new(Arc::clone(state), lease)),
+        )
+    }
+
+    #[test]
+    fn dropping_attempt_guard_releases_half_open_even_when_phase_retains_lease() {
+        let state = Arc::new(ResponsesTransportState::with_cooldown(Duration::ZERO));
+        let (_, lease) = active_probe(&state);
+        let phase_lease = Arc::clone(&lease);
+        let guard = ProbeAttemptGuard::new(Some(lease));
+
+        drop(guard);
+
+        assert!(matches!(
+            state.admit_request(),
+            ResponsesTransportAdmission::WebSocketProbe { .. }
+        ));
+        drop(phase_lease);
+    }
+
+    #[test]
+    fn completed_probe_closes_state_without_later_drop_regression() {
+        let state = Arc::new(ResponsesTransportState::with_cooldown(Duration::ZERO));
+        let (_, lease) = active_probe(&state);
+
+        assert!(lease.mark_healthy());
+        drop(lease);
+
+        assert_eq!(
+            state.admit_request(),
+            ResponsesTransportAdmission::WebSocket
+        );
+    }
 }

@@ -139,6 +139,10 @@ pub enum CodexErr {
     /// Optionally includes the requested delay before retrying the turn.
     #[error("stream disconnected before completion: {0}")]
     Stream(String, Option<Duration>),
+    /// The provider stream failed after output had already been exposed to the
+    /// caller. Replaying the request could duplicate output or tool effects.
+    #[error("stream disconnected after partial output: {0}")]
+    StreamAfterPartialOutput(String),
     #[error(
         "Codex ran out of room in the model's context window. Start a new thread or clear earlier history before retrying."
     )]
@@ -248,6 +252,7 @@ impl CodexErr {
             | CodexErr::AgentLimitReached { .. }
             | CodexErr::Spawn
             | CodexErr::SessionConfiguredNotFirstEvent
+            | CodexErr::StreamAfterPartialOutput(_)
             | CodexErr::UsageLimitReached(_)
             | CodexErr::ServerOverloaded
             | CodexErr::CyberPolicy { .. } => false,

@@ -7,23 +7,21 @@ use std::time::Instant;
 use codex_auth_types::AuthMode;
 use codex_auth_types::RequestAuthSnapshot;
 use model_service_api::ModelProvider;
-use model_service_api::model_provider_info_to_api_provider;
 use sha2::Digest;
 use sha2::Sha256;
+
+const DEFAULT_RESPONSES_WEBSOCKET_COOLDOWN: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Eq, Hash, PartialEq)]
+pub(crate) struct ProviderTransportIdentity {
+    base: ProviderTransportBaseIdentity,
+    auth_identity: Option<ProviderAuthIdentity>,
+}
 
 #[derive(Clone, Eq, Hash, PartialEq)]
 struct ProviderTransportBaseIdentity {
     provider_id: String,
     provider_config_fingerprint: [u8; 32],
-}
-
-impl ProviderTransportBaseIdentity {
-    fn new(provider_id: &str, provider: &dyn ModelProvider, auth_mode: Option<AuthMode>) -> Self {
-        Self {
-            provider_id: provider_id.to_string(),
-            provider_config_fingerprint: provider_config_fingerprint(provider, auth_mode),
-        }
-    }
 }
 
 #[derive(Clone, Eq, Hash, PartialEq)]
@@ -33,106 +31,37 @@ struct ProviderAuthIdentity {
     user_id: Option<String>,
     workspace_account: bool,
     fedramp_account: bool,
-    agent_runtime_id: Option<String>,
-    agent_task_id: Option<String>,
-    credential_fingerprint: Option<[u8; 32]>,
 }
 
 impl ProviderAuthIdentity {
     fn from_snapshot(auth: &RequestAuthSnapshot) -> Self {
-        let auth_mode = auth.auth_mode();
-        Self {
-            auth_kind: auth_mode.to_string(),
-            account_id: auth.account_id().map(str::to_string),
-            user_id: auth.chatgpt_user_id().map(str::to_string),
-            workspace_account: auth.is_workspace_account(),
-            fedramp_account: match auth {
-                RequestAuthSnapshot::Bearer(auth) => auth.is_fedramp_account,
-                RequestAuthSnapshot::AgentIdentity(auth) => auth.is_fedramp_account,
+        match auth {
+            RequestAuthSnapshot::Bearer(auth) => Self {
+                auth_kind: auth.auth_mode.to_string(),
+                account_id: auth.account_id.clone(),
+                user_id: auth.chatgpt_user_id.clone(),
+                workspace_account: auth.is_workspace_account,
+                fedramp_account: auth.is_fedramp_account,
             },
-            agent_runtime_id: match auth {
-                RequestAuthSnapshot::AgentIdentity(auth) => Some(auth.agent_runtime_id.clone()),
-                RequestAuthSnapshot::Bearer(_) => None,
-            },
-            agent_task_id: match auth {
-                RequestAuthSnapshot::AgentIdentity(auth) => Some(auth.task_id.clone()),
-                RequestAuthSnapshot::Bearer(_) => None,
-            },
-            credential_fingerprint: match auth {
-                RequestAuthSnapshot::Bearer(auth) if auth_mode == AuthMode::ApiKey => {
-                    auth.token.as_deref().map(fingerprint_bytes)
-                }
-                RequestAuthSnapshot::AgentIdentity(auth) => {
-                    Some(fingerprint_bytes(&auth.private_key_pkcs8_base64))
-                }
-                _ => None,
+            RequestAuthSnapshot::AgentIdentity(auth) => Self {
+                auth_kind: AuthMode::AgentIdentity.to_string(),
+                account_id: Some(auth.account_id.clone()),
+                user_id: Some(auth.chatgpt_user_id.clone()),
+                workspace_account: auth.is_workspace_account,
+                fedramp_account: auth.is_fedramp_account,
             },
         }
     }
 
-    fn bearer(source: &str, credential: Option<&str>) -> Self {
+    fn configured(source: &str) -> Self {
         Self {
             auth_kind: source.to_string(),
             account_id: None,
             user_id: None,
             workspace_account: false,
             fedramp_account: false,
-            agent_runtime_id: None,
-            agent_task_id: None,
-            credential_fingerprint: credential.map(fingerprint_bytes),
         }
     }
-
-    fn unauthenticated() -> Self {
-        Self::bearer("unauthenticated", None)
-    }
-}
-
-fn provider_config_fingerprint(
-    provider: &dyn ModelProvider,
-    auth_mode: Option<AuthMode>,
-) -> [u8; 32] {
-    let info = provider.info();
-    let api_provider = model_provider_info_to_api_provider(info, auth_mode);
-    let mut digest = Sha256::new();
-    hash_length_prefixed(api_provider.base_url.as_bytes(), &mut digest);
-    hash_sorted_map(api_provider.query_params.as_ref(), &mut digest);
-    let mut headers = api_provider
-        .headers
-        .iter()
-        .map(|(name, value)| (name.as_str().as_bytes(), value.as_bytes()))
-        .collect::<Vec<_>>();
-    headers.sort_unstable();
-    for (name, value) in headers {
-        hash_length_prefixed(name, &mut digest);
-        hash_length_prefixed(value, &mut digest);
-    }
-    hash_length_prefixed(
-        info.env_key.as_deref().unwrap_or_default().as_bytes(),
-        &mut digest,
-    );
-    hash_sorted_map(info.env_http_headers.as_ref(), &mut digest);
-    if let Some(auth) = info.auth.as_ref() {
-        hash_length_prefixed(auth.command.as_bytes(), &mut digest);
-        for arg in &auth.args {
-            hash_length_prefixed(arg.as_bytes(), &mut digest);
-        }
-        digest.update(auth.timeout_ms.get().to_le_bytes());
-        digest.update(auth.refresh_interval_ms.to_le_bytes());
-        hash_length_prefixed(auth.cwd.as_path().to_string_lossy().as_bytes(), &mut digest);
-    }
-    hash_length_prefixed(info.wire_api.to_string().as_bytes(), &mut digest);
-    digest.update(info.request_max_retries().to_le_bytes());
-    digest.update(info.stream_max_retries().to_le_bytes());
-    digest.update(info.stream_idle_timeout().as_millis().to_le_bytes());
-    digest.update(info.websocket_connect_timeout().as_millis().to_le_bytes());
-    digest.update([u8::from(info.requires_openai_auth)]);
-    digest.update([u8::from(info.supports_websockets)]);
-    digest.finalize().into()
-}
-
-fn fingerprint_bytes(value: &str) -> [u8; 32] {
-    Sha256::digest(value.as_bytes()).into()
 }
 
 fn effective_auth_identity(
@@ -140,45 +69,74 @@ fn effective_auth_identity(
     auth: Option<&RequestAuthSnapshot>,
 ) -> Option<ProviderAuthIdentity> {
     let info = provider.info();
-    if let Some(env_key) = info.env_key.as_deref() {
-        let credential = std::env::var(env_key)
-            .ok()
-            .filter(|value| !value.trim().is_empty());
-        return Some(ProviderAuthIdentity::bearer(
-            "env_api_key",
-            credential.as_deref(),
-        ));
+    if info.env_key.is_some() {
+        return Some(ProviderAuthIdentity::configured("env_api_key"));
     }
-    if let Some(token) = info.experimental_bearer_token.as_deref() {
-        return Some(ProviderAuthIdentity::bearer(
-            "experimental_bearer",
-            Some(token),
-        ));
+    if info.experimental_bearer_token.is_some() {
+        return Some(ProviderAuthIdentity::configured("experimental_bearer"));
     }
     if info.auth.is_some() {
-        return Some(ProviderAuthIdentity::bearer("command_bearer", None));
+        return Some(ProviderAuthIdentity::configured("command_bearer"));
     }
-
     match (provider.auth_manager().is_some(), auth) {
         (_, Some(auth)) => Some(ProviderAuthIdentity::from_snapshot(auth)),
         (true, None) => None,
-        (false, None) => Some(ProviderAuthIdentity::unauthenticated()),
+        (false, None) => Some(ProviderAuthIdentity::configured("unauthenticated")),
     }
 }
 
-fn effective_auth_mode(
+pub(crate) fn transport_identity(
+    provider_id: &str,
     provider: &dyn ModelProvider,
     auth: Option<&RequestAuthSnapshot>,
-) -> Option<AuthMode> {
-    let info = provider.info();
-    if info.env_key.is_some() || info.experimental_bearer_token.is_some() || info.auth.is_some() {
-        Some(AuthMode::ApiKey)
-    } else {
-        auth.map(RequestAuthSnapshot::auth_mode)
+) -> ProviderTransportIdentity {
+    ProviderTransportIdentity {
+        base: ProviderTransportBaseIdentity {
+            provider_id: provider_id.to_string(),
+            provider_config_fingerprint: provider_config_fingerprint(provider, auth),
+        },
+        auth_identity: effective_auth_identity(provider, auth),
     }
+}
+
+fn provider_config_fingerprint(
+    provider: &dyn ModelProvider,
+    _auth: Option<&RequestAuthSnapshot>,
+) -> [u8; 32] {
+    let info = provider.info();
+    let mut digest = Sha256::new();
+    hash_length_prefixed(
+        info.base_url.as_deref().unwrap_or("<default>").as_bytes(),
+        &mut digest,
+    );
+    hash_sorted_map(info.query_params.as_ref(), &mut digest);
+    hash_sorted_map(info.http_headers.as_ref(), &mut digest);
+    hash_sorted_config_map(info.env_http_headers.as_ref(), &mut digest);
+    hash_length_prefixed(
+        info.env_key.as_deref().unwrap_or_default().as_bytes(),
+        &mut digest,
+    );
+    hash_length_prefixed(info.wire_api.to_string().as_bytes(), &mut digest);
+    digest.update([u8::from(info.supports_websockets)]);
+    digest.finalize().into()
 }
 
 fn hash_sorted_map(values: Option<&HashMap<String, String>>, digest: &mut Sha256) {
+    let mut values = values
+        .into_iter()
+        .flat_map(HashMap::iter)
+        .collect::<Vec<_>>();
+    values.sort_unstable();
+    digest.update(values.len().to_le_bytes());
+    for (key, value) in values {
+        hash_length_prefixed(key.as_bytes(), digest);
+        if !is_credential_key(key) {
+            hash_length_prefixed(value.as_bytes(), digest);
+        }
+    }
+}
+
+fn hash_sorted_config_map(values: Option<&HashMap<String, String>>, digest: &mut Sha256) {
     let mut values = values
         .into_iter()
         .flat_map(HashMap::iter)
@@ -191,151 +149,306 @@ fn hash_sorted_map(values: Option<&HashMap<String, String>>, digest: &mut Sha256
     }
 }
 
+fn is_credential_key(key: &str) -> bool {
+    let normalized = key.to_ascii_lowercase();
+    normalized == "ak"
+        || normalized.contains("authorization")
+        || normalized.contains("api-key")
+        || normalized.contains("api_key")
+        || normalized.contains("token")
+        || normalized.contains("secret")
+}
+
 fn hash_length_prefixed(value: &[u8], digest: &mut Sha256) {
     digest.update(value.len().to_le_bytes());
     digest.update(value);
 }
 
-const WEBSOCKET_FALLBACK_COOLDOWN: Duration = Duration::from_secs(60);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResponsesTransportAdmission {
+    WebSocket,
+    WebSocketProbe { lease: u64 },
+    Http,
+}
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
+enum ResponsesTransportHealth {
+    Closed,
+    Cooldown { until: Instant },
+    HalfOpen { probe_lease: u64 },
+}
+
+#[derive(Debug)]
 pub(crate) struct ResponsesTransportState {
-    websocket_retry_after: Mutex<Option<Instant>>,
+    cooldown: Duration,
+    inner: Mutex<ResponsesTransportStateInner>,
+}
+
+#[derive(Debug)]
+struct ResponsesTransportStateInner {
+    health: ResponsesTransportHealth,
+    next_probe_lease: u64,
+}
+
+impl Default for ResponsesTransportState {
+    fn default() -> Self {
+        Self::with_cooldown(DEFAULT_RESPONSES_WEBSOCKET_COOLDOWN)
+    }
 }
 
 impl ResponsesTransportState {
-    pub(crate) fn responses_websocket_enabled(&self) -> bool {
-        self.responses_websocket_enabled_at(Instant::now())
+    pub(crate) fn with_cooldown(cooldown: Duration) -> Self {
+        Self {
+            cooldown,
+            inner: Mutex::new(ResponsesTransportStateInner {
+                health: ResponsesTransportHealth::Closed,
+                next_probe_lease: 1,
+            }),
+        }
     }
 
-    pub(crate) fn activate_http_fallback(&self) -> bool {
-        self.activate_http_fallback_at(Instant::now())
+    pub(crate) fn admit_request(&self) -> ResponsesTransportAdmission {
+        self.admit_request_at(Instant::now())
     }
 
-    fn responses_websocket_enabled_at(&self, now: Instant) -> bool {
-        self.websocket_retry_after
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_none_or(|retry_after| retry_after <= now)
-    }
-
-    fn activate_http_fallback_at(&self, now: Instant) -> bool {
-        let mut retry_after = self
-            .websocket_retry_after
+    fn admit_request_at(&self, now: Instant) -> ResponsesTransportAdmission {
+        let mut inner = self
+            .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if retry_after.is_some_and(|deadline| deadline > now) {
-            return false;
+        match inner.health {
+            ResponsesTransportHealth::Closed => ResponsesTransportAdmission::WebSocket,
+            ResponsesTransportHealth::Cooldown { until } if now < until => {
+                ResponsesTransportAdmission::Http
+            }
+            ResponsesTransportHealth::Cooldown { .. } => {
+                let lease = inner.next_probe_lease;
+                inner.next_probe_lease = inner.next_probe_lease.wrapping_add(1).max(1);
+                inner.health = ResponsesTransportHealth::HalfOpen { probe_lease: lease };
+                ResponsesTransportAdmission::WebSocketProbe { lease }
+            }
+            ResponsesTransportHealth::HalfOpen { .. } => ResponsesTransportAdmission::Http,
         }
-        *retry_after = Some(now + WEBSOCKET_FALLBACK_COOLDOWN);
-        true
     }
 
-    pub(crate) fn mark_websocket_healthy(&self) -> bool {
-        self.websocket_retry_after
+    pub(crate) fn mark_websocket_unhealthy(&self) {
+        self.mark_websocket_unhealthy_at(Instant::now());
+    }
+
+    fn mark_websocket_unhealthy_at(&self, now: Instant) {
+        let mut inner = self
+            .inner
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-            .is_some()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        inner.health = ResponsesTransportHealth::Cooldown {
+            until: now + self.cooldown,
+        };
+    }
+
+    pub(crate) fn mark_probe_healthy(&self, lease: u64) -> bool {
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(
+            inner.health,
+            ResponsesTransportHealth::HalfOpen { probe_lease } if probe_lease == lease
+        ) {
+            inner.health = ResponsesTransportHealth::Closed;
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn mark_probe_unhealthy(&self, lease: u64) -> bool {
+        self.mark_probe_unhealthy_at(lease, Instant::now())
+    }
+
+    fn mark_probe_unhealthy_at(&self, lease: u64, now: Instant) -> bool {
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(
+            inner.health,
+            ResponsesTransportHealth::HalfOpen { probe_lease } if probe_lease == lease
+        ) {
+            inner.health = ResponsesTransportHealth::Cooldown {
+                until: now + self.cooldown,
+            };
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn websocket_prewarm_allowed(&self) -> bool {
+        matches!(
+            self.inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .health,
+            ResponsesTransportHealth::Closed
+        )
     }
 }
 
-/// Runtime-scoped transport health keyed by effective provider configuration and auth identity.
-///
-/// Entries are intentionally held strongly until the owning runtime is dropped so a fallback
-/// cooldown is shared by later clients for the same identity. Rotating ChatGPT and command-backed
-/// bearer tokens do not create new identities; effective account, direct API-key, or Agent
-/// Identity changes do.
+/// Runtime-scoped admission state keyed by effective provider and auth identity.
 #[derive(Default)]
 pub struct ModelTransportStateRegistry {
-    states: Mutex<
-        HashMap<
-            (ProviderTransportBaseIdentity, Option<ProviderAuthIdentity>),
-            Arc<ResponsesTransportState>,
-        >,
-    >,
+    inner: Mutex<ModelTransportStateRegistryInner>,
+}
+
+#[derive(Default)]
+struct ModelTransportStateRegistryInner {
+    states: HashMap<ProviderTransportIdentity, Arc<ResponsesTransportState>>,
+    unresolved_states: HashMap<(ProviderTransportBaseIdentity, u64), Arc<ResponsesTransportState>>,
+    resolved_by_owner: HashMap<(ProviderTransportBaseIdentity, u64), ProviderAuthIdentity>,
+    auth_owners: Vec<AuthOwnerEntry>,
+    next_auth_owner_id: u64,
+}
+
+struct AuthOwnerEntry {
+    id: u64,
+    manager: model_service_api::SharedModelProviderAuthManager,
+}
+
+#[derive(Clone)]
+pub(crate) struct ResponsesTransportBinding {
+    pub(crate) identity: ProviderTransportIdentity,
+    pub(crate) state: Arc<ResponsesTransportState>,
+    pub(crate) auth_owner_id: Option<u64>,
+}
+
+impl ResponsesTransportBinding {
+    pub(crate) fn is_same_identity_or_owner_upgrade(&self, refreshed: &Self) -> bool {
+        self.identity == refreshed.identity
+            || (self.identity.auth_identity.is_none()
+                && refreshed.identity.auth_identity.is_some()
+                && self.auth_owner_id.is_some()
+                && self.auth_owner_id == refreshed.auth_owner_id
+                && Arc::ptr_eq(&self.state, &refreshed.state))
+    }
 }
 
 impl std::fmt::Debug for ModelTransportStateRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let state_count = self
-            .states
+        let inner = self
+            .inner
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         f.debug_struct("ModelTransportStateRegistry")
-            .field("state_count", &state_count)
+            .field("state_count", &inner.states.len())
+            .field("unresolved_state_count", &inner.unresolved_states.len())
+            .field("auth_owner_count", &inner.auth_owners.len())
             .finish()
     }
 }
 
 impl ModelTransportStateRegistry {
-    pub(crate) fn state_for(
-        &self,
-        provider_id: &str,
-        provider: &dyn ModelProvider,
-    ) -> Arc<ResponsesTransportState> {
-        let auth = provider
-            .auth_manager()
-            .and_then(|manager| manager.auth_cached());
-        self.state_for_auth(provider_id, provider, auth.as_ref())
-    }
-
-    pub(crate) fn state_for_auth(
+    pub(crate) fn binding_for_auth(
         &self,
         provider_id: &str,
         provider: &dyn ModelProvider,
         auth: Option<&RequestAuthSnapshot>,
-    ) -> Arc<ResponsesTransportState> {
-        let base_identity = ProviderTransportBaseIdentity::new(
-            provider_id,
-            provider,
-            effective_auth_mode(provider, auth),
-        );
-        let auth_identity = effective_auth_identity(provider, auth);
-        let mut states = self
-            .states
+    ) -> ResponsesTransportBinding {
+        let identity = transport_identity(provider_id, provider, auth);
+        let auth_manager = provider.auth_manager();
+        let mut inner = self
+            .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let identity = (base_identity.clone(), auth_identity.clone());
-        if let Some(state) = states.get(&identity) {
-            return Arc::clone(state);
+        let auth_owner_id = auth_manager
+            .as_ref()
+            .map(|manager| auth_owner_id(&mut inner, manager));
+
+        if let Some(auth_identity) = identity.auth_identity.as_ref() {
+            if let Some(state) = inner.states.get(&identity).cloned() {
+                if let Some(auth_owner_id) = auth_owner_id {
+                    inner.resolved_by_owner.insert(
+                        (identity.base.clone(), auth_owner_id),
+                        auth_identity.clone(),
+                    );
+                }
+                return ResponsesTransportBinding {
+                    identity,
+                    state,
+                    auth_owner_id,
+                };
+            }
+
+            let state = auth_owner_id
+                .and_then(|owner_id| {
+                    inner
+                        .unresolved_states
+                        .remove(&(identity.base.clone(), owner_id))
+                })
+                .unwrap_or_else(|| Arc::new(ResponsesTransportState::default()));
+            inner.states.insert(identity.clone(), Arc::clone(&state));
+            if let Some(auth_owner_id) = auth_owner_id {
+                inner.resolved_by_owner.insert(
+                    (identity.base.clone(), auth_owner_id),
+                    auth_identity.clone(),
+                );
+            }
+            return ResponsesTransportBinding {
+                identity,
+                state,
+                auth_owner_id,
+            };
         }
 
-        if auth_identity.is_none() {
-            let mut matching_resolved_states = states
-                .iter()
-                .filter(|((candidate_base, candidate_auth), _)| {
-                    candidate_base == &base_identity && candidate_auth.is_some()
-                })
-                .map(|(_, state)| Arc::clone(state));
-            if let Some(state) = matching_resolved_states.next()
-                && matching_resolved_states.next().is_none()
-            {
-                return state;
+        let auth_owner_id =
+            auth_owner_id.expect("an unresolved auth snapshot must have an auth manager");
+        let owner_key = (identity.base.clone(), auth_owner_id);
+        if let Some(resolved_auth) = inner.resolved_by_owner.get(&owner_key).cloned() {
+            let resolved_identity = ProviderTransportIdentity {
+                base: identity.base.clone(),
+                auth_identity: Some(resolved_auth),
+            };
+            if let Some(state) = inner.states.get(&resolved_identity) {
+                return ResponsesTransportBinding {
+                    identity: resolved_identity,
+                    state: Arc::clone(state),
+                    auth_owner_id: Some(auth_owner_id),
+                };
             }
         }
-
-        // A client can be created before the shared auth manager has populated its cache.
-        // Once auth becomes available, migrate that unresolved entry so existing and new clients
-        // continue to observe the same transport health.
-        if auth_identity.is_some()
-            && let Some(state) = states.remove(&(base_identity.clone(), None))
-        {
-            states.insert(identity, Arc::clone(&state));
-            return state;
+        let state = Arc::clone(
+            inner
+                .unresolved_states
+                .entry(owner_key)
+                .or_insert_with(|| Arc::new(ResponsesTransportState::default())),
+        );
+        ResponsesTransportBinding {
+            identity,
+            state,
+            auth_owner_id: Some(auth_owner_id),
         }
-
-        let state = Arc::new(ResponsesTransportState::default());
-        states.insert(identity, Arc::clone(&state));
-        state
     }
+}
+
+fn auth_owner_id(
+    inner: &mut ModelTransportStateRegistryInner,
+    manager: &model_service_api::SharedModelProviderAuthManager,
+) -> u64 {
+    if let Some(owner) = inner
+        .auth_owners
+        .iter()
+        .find(|owner| Arc::ptr_eq(&owner.manager, manager))
+    {
+        return owner.id;
+    }
+    let id = inner.next_auth_owner_id.wrapping_add(1).max(1);
+    inner.next_auth_owner_id = id;
+    inner.auth_owners.push(AuthOwnerEntry {
+        id,
+        manager: Arc::clone(manager),
+    });
+    id
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-    use std::num::NonZeroU64;
     use std::sync::Barrier;
     use std::sync::Mutex;
     use std::thread;
@@ -350,10 +463,8 @@ mod tests {
     use model_service_api::ProviderAccountError;
     use model_service_api::SharedModelProviderAuthManager;
     use protocol::account::ProviderAccount;
-    use protocol::config_types::ModelProviderAuthInfo;
 
     use crate::DefaultModelProviderFactory;
-    use crate::provider_runtime::create_model_provider;
 
     use super::*;
 
@@ -403,340 +514,24 @@ mod tests {
         }
     }
 
-    fn websocket_provider(base_url: &str) -> model_service_api::SharedModelProvider {
-        create_model_provider(websocket_provider_info(base_url), None)
+    fn provider_with_auth(
+        base_url: &str,
+        auth_manager: SharedModelProviderAuthManager,
+    ) -> model_service_api::SharedModelProvider {
+        let mut info = ModelProviderInfo::create_openai_provider(Some(base_url.to_string()));
+        info.supports_websockets = true;
+        DefaultModelProviderFactory.create_model_provider(info, Some(auth_manager))
     }
 
-    #[test]
-    fn same_transport_identity_shares_fallback_state() {
-        let registry = ModelTransportStateRegistry::default();
-        let provider_a = websocket_provider("https://example.test/v1");
-        let provider_b = websocket_provider("https://example.test/v1");
-
-        let state_a = registry.state_for("provider-a", provider_a.as_ref());
-        let state_b = registry.state_for("provider-a", provider_b.as_ref());
-
-        assert!(state_a.responses_websocket_enabled());
-        assert!(state_b.responses_websocket_enabled());
-        assert!(state_a.activate_http_fallback());
-        assert!(!state_b.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn fallback_cooldown_reenables_websocket_and_success_clears_state() {
-        let state = ResponsesTransportState::default();
-        let now = Instant::now();
-
-        assert!(state.activate_http_fallback_at(now));
-        assert!(!state.responses_websocket_enabled_at(now));
-        assert!(state.responses_websocket_enabled_at(now + WEBSOCKET_FALLBACK_COOLDOWN));
-        assert!(state.mark_websocket_healthy());
-        assert!(state.responses_websocket_enabled_at(now));
-    }
-
-    #[test]
-    fn provider_config_fingerprint_is_stable_across_map_insertion_order() {
-        let mut provider_a =
-            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string()));
-        provider_a.query_params = Some(HashMap::from([
-            ("alpha".to_string(), "one".to_string()),
-            ("beta".to_string(), "two".to_string()),
-        ]));
-        let mut provider_b = provider_a.clone();
-        provider_b.query_params = Some(HashMap::from([
-            ("beta".to_string(), "two".to_string()),
-            ("alpha".to_string(), "one".to_string()),
-        ]));
-        let provider_a = create_model_provider(provider_a, None);
-        let provider_b = create_model_provider(provider_b, None);
-
-        assert_eq!(
-            provider_config_fingerprint(provider_a.as_ref(), None),
-            provider_config_fingerprint(provider_b.as_ref(), None)
-        );
-    }
-
-    #[test]
-    fn resolved_auth_migrates_unresolved_transport_state() {
-        let registry = ModelTransportStateRegistry::default();
-        let auth_manager = Arc::new(TestAuthManager::default());
-        let shared_auth_manager: SharedModelProviderAuthManager = auth_manager.clone();
-        let provider_info = websocket_provider_info("https://example.test/v1");
-        let provider_before_auth = DefaultModelProviderFactory
-            .create_model_provider(provider_info.clone(), Some(shared_auth_manager.clone()));
-        let unresolved = registry.state_for("provider-a", provider_before_auth.as_ref());
-        assert!(unresolved.activate_http_fallback());
-
-        auth_manager.set_auth(RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
+    fn chatgpt_auth(account: &str, user: &str, token: &str) -> RequestAuthSnapshot {
+        RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
             auth_mode: AuthMode::Chatgpt,
-            token: Some("rotating-token".to_string()),
-            account_id: Some("account-a".to_string()),
-            chatgpt_user_id: Some("user-a".to_string()),
+            token: Some(token.to_string()),
+            account_id: Some(account.to_string()),
+            chatgpt_user_id: Some(user.to_string()),
             is_workspace_account: true,
             is_fedramp_account: false,
-        }));
-        let provider_after_auth = DefaultModelProviderFactory
-            .create_model_provider(provider_info, Some(shared_auth_manager));
-        let resolved = registry.state_for("provider-a", provider_after_auth.as_ref());
-
-        assert!(Arc::ptr_eq(&unresolved, &resolved));
-        assert!(!resolved.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn api_key_credentials_have_isolated_transport_state() {
-        let registry = ModelTransportStateRegistry::default();
-        let provider_info = websocket_provider_info("https://example.test/v1");
-        let auth_a = api_key_auth_manager("key-a");
-        let auth_b = api_key_auth_manager("key-b");
-        let provider_a =
-            DefaultModelProviderFactory.create_model_provider(provider_info.clone(), Some(auth_a));
-        let provider_b =
-            DefaultModelProviderFactory.create_model_provider(provider_info, Some(auth_b));
-        let state_a = registry.state_for("provider-a", provider_a.as_ref());
-        let state_b = registry.state_for("provider-a", provider_b.as_ref());
-
-        assert!(state_a.activate_http_fallback());
-        assert!(state_b.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn agent_identity_task_and_fedramp_scope_are_isolated() {
-        let registry = ModelTransportStateRegistry::default();
-        let provider_info = websocket_provider_info("https://example.test/v1");
-        let auth_a = static_auth_manager(RequestAuthSnapshot::AgentIdentity(
-            AgentIdentityRequestAuthSnapshot {
-                agent_runtime_id: "runtime-a".to_string(),
-                private_key_pkcs8_base64: "private-key-a".to_string(),
-                task_id: "task-a".to_string(),
-                account_id: "account-a".to_string(),
-                chatgpt_user_id: "user-a".to_string(),
-                is_workspace_account: true,
-                is_fedramp_account: false,
-            },
-        ));
-        let auth_b = static_auth_manager(RequestAuthSnapshot::AgentIdentity(
-            AgentIdentityRequestAuthSnapshot {
-                agent_runtime_id: "runtime-a".to_string(),
-                private_key_pkcs8_base64: "private-key-a".to_string(),
-                task_id: "task-b".to_string(),
-                account_id: "account-a".to_string(),
-                chatgpt_user_id: "user-a".to_string(),
-                is_workspace_account: true,
-                is_fedramp_account: true,
-            },
-        ));
-        let provider_a =
-            DefaultModelProviderFactory.create_model_provider(provider_info.clone(), Some(auth_a));
-        let provider_b =
-            DefaultModelProviderFactory.create_model_provider(provider_info, Some(auth_b));
-        let state_a = registry.state_for("provider-a", provider_a.as_ref());
-        let state_b = registry.state_for("provider-a", provider_b.as_ref());
-
-        assert!(state_a.activate_http_fallback());
-        assert!(state_b.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn temporarily_unresolved_auth_reuses_the_only_resolved_identity() {
-        let registry = ModelTransportStateRegistry::default();
-        let auth_manager = Arc::new(TestAuthManager::default());
-        auth_manager.set_auth(RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
-            auth_mode: AuthMode::Chatgpt,
-            token: Some("rotating-token".to_string()),
-            account_id: Some("account-a".to_string()),
-            chatgpt_user_id: Some("user-a".to_string()),
-            is_workspace_account: true,
-            is_fedramp_account: false,
-        }));
-        let shared_auth_manager: SharedModelProviderAuthManager = auth_manager.clone();
-        let provider_info = websocket_provider_info("https://example.test/v1");
-        let resolved_provider = DefaultModelProviderFactory
-            .create_model_provider(provider_info.clone(), Some(shared_auth_manager.clone()));
-        let resolved = registry.state_for("provider-a", resolved_provider.as_ref());
-        assert!(resolved.activate_http_fallback());
-
-        auth_manager.clear_auth();
-        let unresolved_provider = DefaultModelProviderFactory
-            .create_model_provider(provider_info, Some(shared_auth_manager));
-        let unresolved = registry.state_for("provider-a", unresolved_provider.as_ref());
-
-        assert!(Arc::ptr_eq(&resolved, &unresolved));
-        assert!(!unresolved.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn concurrent_fallback_activation_has_one_owner() {
-        let state = Arc::new(ResponsesTransportState::default());
-        let barrier = Arc::new(Barrier::new(3));
-        let handles = (0..2)
-            .map(|_| {
-                let state = Arc::clone(&state);
-                let barrier = Arc::clone(&barrier);
-                thread::spawn(move || {
-                    barrier.wait();
-                    state.activate_http_fallback()
-                })
-            })
-            .collect::<Vec<_>>();
-        barrier.wait();
-
-        let activations = handles
-            .into_iter()
-            .map(|handle| handle.join().expect("activation thread should finish"))
-            .filter(|activated| *activated)
-            .count();
-
-        assert_eq!(activations, 1);
-        assert!(!state.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn provider_and_endpoint_identities_are_isolated() {
-        let registry = ModelTransportStateRegistry::default();
-        let provider_a = websocket_provider("https://a.example.test/v1");
-        let provider_b = websocket_provider("https://b.example.test/v1");
-
-        let state_a = registry.state_for("provider-a", provider_a.as_ref());
-        let other_provider = registry.state_for("provider-b", provider_a.as_ref());
-        let other_endpoint = registry.state_for("provider-a", provider_b.as_ref());
-
-        assert!(state_a.activate_http_fallback());
-        assert!(other_provider.responses_websocket_enabled());
-        assert!(other_endpoint.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn inactive_fallback_state_survives_other_identity_access() {
-        let registry = ModelTransportStateRegistry::default();
-        let provider_a = websocket_provider("https://a.example.test/v1");
-        let provider_b = websocket_provider("https://b.example.test/v1");
-        let state_a = registry.state_for("provider-a", provider_a.as_ref());
-        assert!(state_a.activate_http_fallback());
-        drop(state_a);
-
-        let _other_endpoint = registry.state_for("provider-a", provider_b.as_ref());
-        let restored_a = registry.state_for("provider-a", provider_a.as_ref());
-
-        assert!(!restored_a.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn retry_configuration_is_part_of_transport_identity() {
-        let registry = ModelTransportStateRegistry::default();
-        let mut provider_a = websocket_provider_info("https://example.test/v1");
-        provider_a.stream_max_retries = Some(0);
-        let mut provider_b = provider_a.clone();
-        provider_b.stream_max_retries = Some(5);
-        let provider_a = create_model_provider(provider_a, None);
-        let provider_b = create_model_provider(provider_b, None);
-        let state_a = registry.state_for("provider-a", provider_a.as_ref());
-        let state_b = registry.state_for("provider-a", provider_b.as_ref());
-
-        assert!(state_a.activate_http_fallback());
-        assert!(state_b.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn account_switch_rebinds_and_preserves_each_identity() {
-        let registry = ModelTransportStateRegistry::default();
-        let auth_manager = Arc::new(TestAuthManager::default());
-        let shared_auth_manager: SharedModelProviderAuthManager = auth_manager.clone();
-        let provider_info = websocket_provider_info("https://example.test/v1");
-        let provider = DefaultModelProviderFactory
-            .create_model_provider(provider_info, Some(shared_auth_manager));
-
-        auth_manager.set_auth(chatgpt_auth("account-a", "user-a", false));
-        let state_a = registry.state_for("provider-a", provider.as_ref());
-        assert!(state_a.activate_http_fallback());
-
-        auth_manager.set_auth(chatgpt_auth("account-b", "user-b", true));
-        let state_b = registry.state_for("provider-a", provider.as_ref());
-        assert!(state_b.responses_websocket_enabled());
-        assert!(!Arc::ptr_eq(&state_a, &state_b));
-
-        auth_manager.set_auth(chatgpt_auth("account-a", "user-a", false));
-        let restored_a = registry.state_for("provider-a", provider.as_ref());
-        assert!(Arc::ptr_eq(&state_a, &restored_a));
-        assert!(!restored_a.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn command_auth_token_rotation_reuses_transport_state() {
-        let registry = ModelTransportStateRegistry::default();
-        let auth_manager = Arc::new(TestAuthManager::default());
-        auth_manager.set_auth(api_key_auth("short-lived-token-a"));
-        let shared_auth_manager: SharedModelProviderAuthManager = auth_manager.clone();
-        let mut provider_info = websocket_provider_info("https://example.test/v1");
-        provider_info.auth = Some(ModelProviderAuthInfo {
-            command: "print-token".to_string(),
-            args: vec!["--format=bearer".to_string()],
-            timeout_ms: NonZeroU64::new(5_000).expect("timeout should be non-zero"),
-            refresh_interval_ms: 300_000,
-            cwd: std::env::current_dir()
-                .expect("current dir should be available")
-                .try_into()
-                .expect("current dir should be absolute"),
-        });
-        let provider = DefaultModelProviderFactory
-            .create_model_provider(provider_info, Some(shared_auth_manager));
-
-        let initial = registry.state_for("provider-a", provider.as_ref());
-        assert!(initial.activate_http_fallback());
-
-        auth_manager.set_auth(api_key_auth("short-lived-token-b"));
-        let refreshed = registry.state_for("provider-a", provider.as_ref());
-
-        assert!(Arc::ptr_eq(&initial, &refreshed));
-        assert!(!refreshed.responses_websocket_enabled());
-        assert_eq!(
-            registry
-                .states
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len(),
-            1
-        );
-    }
-
-    #[test]
-    fn command_auth_configurations_have_isolated_transport_state() {
-        let registry = ModelTransportStateRegistry::default();
-        let mut provider_a = websocket_provider_info("https://example.test/v1");
-        provider_a.auth = Some(command_auth_info("tenant-a"));
-        let mut provider_b = provider_a.clone();
-        provider_b.auth = Some(command_auth_info("tenant-b"));
-        let provider_a = create_model_provider(provider_a, None);
-        let provider_b = create_model_provider(provider_b, None);
-
-        let state_a = registry.state_for("provider-a", provider_a.as_ref());
-        let state_b = registry.state_for("provider-a", provider_b.as_ref());
-
-        assert!(state_a.activate_http_fallback());
-        assert!(state_b.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn new_registry_restores_websocket_health() {
-        let provider = websocket_provider("https://example.test/v1");
-        let old_registry = ModelTransportStateRegistry::default();
-        let old_state = old_registry.state_for("provider-a", provider.as_ref());
-        assert!(old_state.activate_http_fallback());
-
-        let new_registry = ModelTransportStateRegistry::default();
-        let new_state = new_registry.state_for("provider-a", provider.as_ref());
-
-        assert!(new_state.responses_websocket_enabled());
-    }
-
-    fn websocket_provider_info(base_url: &str) -> ModelProviderInfo {
-        let mut provider = ModelProviderInfo::create_openai_provider(Some(base_url.to_string()));
-        provider.supports_websockets = true;
-        provider
-    }
-
-    fn api_key_auth_manager(token: &str) -> SharedModelProviderAuthManager {
-        static_auth_manager(api_key_auth(token))
+        })
     }
 
     fn api_key_auth(token: &str) -> RequestAuthSnapshot {
@@ -750,37 +545,316 @@ mod tests {
         })
     }
 
-    fn command_auth_info(tenant: &str) -> ModelProviderAuthInfo {
-        ModelProviderAuthInfo {
-            command: "print-token".to_string(),
-            args: vec![format!("--tenant={tenant}")],
-            timeout_ms: NonZeroU64::new(5_000).expect("timeout should be non-zero"),
-            refresh_interval_ms: 300_000,
-            cwd: std::env::current_dir()
-                .expect("current dir should be available")
-                .try_into()
-                .expect("current dir should be absolute"),
-        }
+    #[test]
+    fn cooldown_then_single_probe_admission() {
+        let state = Arc::new(ResponsesTransportState::with_cooldown(Duration::from_secs(
+            60,
+        )));
+        let now = Instant::now();
+        state.mark_websocket_unhealthy_at(now);
+
+        assert_eq!(
+            state.admit_request_at(now + Duration::from_secs(59)),
+            ResponsesTransportAdmission::Http
+        );
+
+        let request_count = 10;
+        let barrier = Arc::new(Barrier::new(request_count + 1));
+        let handles = (0..request_count)
+            .map(|_| {
+                let state = Arc::clone(&state);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    state.admit_request_at(now + Duration::from_secs(60))
+                })
+            })
+            .collect::<Vec<_>>();
+        barrier.wait();
+        let admissions = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("admission thread should finish"))
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            admissions
+                .iter()
+                .filter(|admission| {
+                    matches!(
+                        admission,
+                        ResponsesTransportAdmission::WebSocketProbe { .. }
+                    )
+                })
+                .count(),
+            1
+        );
+        assert_eq!(
+            admissions
+                .iter()
+                .filter(|admission| matches!(admission, ResponsesTransportAdmission::Http))
+                .count(),
+            request_count - 1
+        );
     }
 
-    fn static_auth_manager(auth: RequestAuthSnapshot) -> SharedModelProviderAuthManager {
+    #[test]
+    fn successful_probe_closes_recovery_state() {
+        let state = ResponsesTransportState::with_cooldown(Duration::from_secs(1));
+        let now = Instant::now();
+        state.mark_websocket_unhealthy_at(now);
+        let ResponsesTransportAdmission::WebSocketProbe { lease } =
+            state.admit_request_at(now + Duration::from_secs(1))
+        else {
+            panic!("request should own the probe");
+        };
+
+        assert!(state.mark_probe_healthy(lease));
+        assert_eq!(
+            state.admit_request_at(now + Duration::from_secs(1)),
+            ResponsesTransportAdmission::WebSocket
+        );
+    }
+
+    #[test]
+    fn failed_probe_restarts_cooldown() {
+        let state = ResponsesTransportState::with_cooldown(Duration::from_secs(10));
+        let now = Instant::now();
+        state.mark_websocket_unhealthy_at(now);
+        assert!(matches!(
+            state.admit_request_at(now + Duration::from_secs(10)),
+            ResponsesTransportAdmission::WebSocketProbe { .. }
+        ));
+
+        state.mark_websocket_unhealthy_at(now + Duration::from_secs(11));
+
+        assert_eq!(
+            state.admit_request_at(now + Duration::from_secs(20)),
+            ResponsesTransportAdmission::Http
+        );
+    }
+
+    #[test]
+    fn stale_probe_failure_does_not_clobber_newer_half_open_probe() {
+        let state = ResponsesTransportState::with_cooldown(Duration::ZERO);
+        let first_failure = Instant::now();
+        state.mark_websocket_unhealthy_at(first_failure);
+        let ResponsesTransportAdmission::WebSocketProbe { lease: stale_lease } =
+            state.admit_request_at(first_failure)
+        else {
+            panic!("first cooldown expiry should admit a probe");
+        };
+
+        let later_failure = first_failure + Duration::from_secs(1);
+        state.mark_websocket_unhealthy_at(later_failure);
+        let ResponsesTransportAdmission::WebSocketProbe {
+            lease: current_lease,
+        } = state.admit_request_at(later_failure)
+        else {
+            panic!("second cooldown expiry should admit a newer probe");
+        };
+
+        assert!(!state.mark_probe_unhealthy_at(stale_lease, later_failure));
+        assert!(state.mark_probe_healthy(current_lease));
+        assert_eq!(
+            state.admit_request_at(later_failure),
+            ResponsesTransportAdmission::WebSocket
+        );
+    }
+
+    #[test]
+    fn rotating_token_and_agent_material_keep_the_same_account_state() {
+        let registry = ModelTransportStateRegistry::default();
         let manager = Arc::new(TestAuthManager::default());
-        manager.set_auth(auth);
-        manager
+        let shared: SharedModelProviderAuthManager = manager.clone();
+        let provider = provider_with_auth("https://example.test/v1", shared);
+
+        let first_auth = chatgpt_auth("account-a", "user-a", "token-a");
+        let first = registry.binding_for_auth("provider-a", provider.as_ref(), Some(&first_auth));
+        first.state.mark_websocket_unhealthy();
+        let refreshed_auth = chatgpt_auth("account-a", "user-a", "token-b");
+        let refreshed =
+            registry.binding_for_auth("provider-a", provider.as_ref(), Some(&refreshed_auth));
+        assert!(Arc::ptr_eq(&first.state, &refreshed.state));
+
+        let agent_a = RequestAuthSnapshot::AgentIdentity(AgentIdentityRequestAuthSnapshot {
+            agent_runtime_id: "runtime-a".to_string(),
+            private_key_pkcs8_base64: "key-a".to_string(),
+            task_id: "task-a".to_string(),
+            account_id: "account-b".to_string(),
+            chatgpt_user_id: "user-b".to_string(),
+            is_workspace_account: true,
+            is_fedramp_account: false,
+        });
+        let agent_b = RequestAuthSnapshot::AgentIdentity(AgentIdentityRequestAuthSnapshot {
+            agent_runtime_id: "runtime-b".to_string(),
+            private_key_pkcs8_base64: "key-b".to_string(),
+            task_id: "task-b".to_string(),
+            account_id: "account-b".to_string(),
+            chatgpt_user_id: "user-b".to_string(),
+            is_workspace_account: true,
+            is_fedramp_account: false,
+        });
+        let agent_first =
+            registry.binding_for_auth("provider-a", provider.as_ref(), Some(&agent_a));
+        let agent_rotated =
+            registry.binding_for_auth("provider-a", provider.as_ref(), Some(&agent_b));
+        assert!(Arc::ptr_eq(&agent_first.state, &agent_rotated.state));
     }
 
-    fn chatgpt_auth(
-        account_id: &str,
-        user_id: &str,
-        is_fedramp_account: bool,
-    ) -> RequestAuthSnapshot {
-        RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
-            auth_mode: AuthMode::Chatgpt,
-            token: Some("rotating-token".to_string()),
-            account_id: Some(account_id.to_string()),
-            chatgpt_user_id: Some(user_id.to_string()),
-            is_workspace_account: true,
-            is_fedramp_account,
-        })
+    #[test]
+    fn different_accounts_are_isolated_but_same_account_wrappers_share_state() {
+        let registry = ModelTransportStateRegistry::default();
+        let manager_a = Arc::new(TestAuthManager::default());
+        let manager_b = Arc::new(TestAuthManager::default());
+        let shared_a: SharedModelProviderAuthManager = manager_a.clone();
+        let shared_b: SharedModelProviderAuthManager = manager_b.clone();
+        let provider_a = provider_with_auth("https://example.test/v1", shared_a);
+        let provider_b = provider_with_auth("https://example.test/v1", shared_b);
+        let account_a = chatgpt_auth("account-a", "user-a", "token-a");
+        let account_b = chatgpt_auth("account-b", "user-b", "token-b");
+        let state_a =
+            registry.binding_for_auth("provider-a", provider_a.as_ref(), Some(&account_a));
+        let other_account =
+            registry.binding_for_auth("provider-a", provider_a.as_ref(), Some(&account_b));
+        let same_account_other_owner =
+            registry.binding_for_auth("provider-a", provider_b.as_ref(), Some(&account_a));
+
+        assert!(!Arc::ptr_eq(&state_a.state, &other_account.state));
+        assert!(Arc::ptr_eq(&state_a.state, &same_account_other_owner.state));
+    }
+
+    #[test]
+    fn accountless_api_key_wrappers_share_provider_fault_domain() {
+        let registry = ModelTransportStateRegistry::default();
+        let manager_a = Arc::new(TestAuthManager::default());
+        let manager_b = Arc::new(TestAuthManager::default());
+        let shared_a: SharedModelProviderAuthManager = manager_a.clone();
+        let shared_b: SharedModelProviderAuthManager = manager_b.clone();
+        let provider_a = provider_with_auth("https://example.test/v1", shared_a);
+        let provider_b = provider_with_auth("https://example.test/v1", shared_b);
+
+        let first = registry.binding_for_auth(
+            "provider-a",
+            provider_a.as_ref(),
+            Some(&api_key_auth("key-a")),
+        );
+        let second = registry.binding_for_auth(
+            "provider-a",
+            provider_b.as_ref(),
+            Some(&api_key_auth("key-b")),
+        );
+
+        assert!(Arc::ptr_eq(&first.state, &second.state));
+    }
+
+    #[test]
+    fn rotating_model_option_ak_does_not_change_transport_fault_domain() {
+        let registry = ModelTransportStateRegistry::default();
+        let manager_a = Arc::new(TestAuthManager::default());
+        let manager_b = Arc::new(TestAuthManager::default());
+        let shared_a: SharedModelProviderAuthManager = manager_a.clone();
+        let shared_b: SharedModelProviderAuthManager = manager_b.clone();
+        let mut provider_a_info =
+            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string()));
+        provider_a_info.supports_websockets = true;
+        provider_a_info.query_params =
+            Some(HashMap::from([("ak".to_string(), "key-a".to_string())]));
+        let mut provider_b_info = provider_a_info.clone();
+        provider_b_info.query_params =
+            Some(HashMap::from([("ak".to_string(), "key-b".to_string())]));
+        let provider_a =
+            DefaultModelProviderFactory.create_model_provider(provider_a_info, Some(shared_a));
+        let provider_b =
+            DefaultModelProviderFactory.create_model_provider(provider_b_info, Some(shared_b));
+        let auth_a = api_key_auth("key-a");
+        let auth_b = api_key_auth("key-b");
+
+        let first = registry.binding_for_auth("provider-a", provider_a.as_ref(), Some(&auth_a));
+        let second = registry.binding_for_auth("provider-a", provider_b.as_ref(), Some(&auth_b));
+
+        assert!(first.identity == second.identity);
+        assert!(Arc::ptr_eq(&first.state, &second.state));
+    }
+
+    #[test]
+    fn same_account_wrappers_share_one_half_open_probe() {
+        let registry = ModelTransportStateRegistry::default();
+        let manager_a = Arc::new(TestAuthManager::default());
+        let manager_b = Arc::new(TestAuthManager::default());
+        let shared_a: SharedModelProviderAuthManager = manager_a.clone();
+        let shared_b: SharedModelProviderAuthManager = manager_b.clone();
+        let provider_a = provider_with_auth("https://example.test/v1", shared_a);
+        let provider_b = provider_with_auth("https://example.test/v1", shared_b);
+        let account = chatgpt_auth("account-a", "user-a", "token-a");
+        let first = registry.binding_for_auth("provider-a", provider_a.as_ref(), Some(&account));
+        let second = registry.binding_for_auth("provider-a", provider_b.as_ref(), Some(&account));
+        assert!(Arc::ptr_eq(&first.state, &second.state));
+
+        let now = Instant::now();
+        first.state.mark_websocket_unhealthy_at(now);
+        assert!(matches!(
+            first
+                .state
+                .admit_request_at(now + DEFAULT_RESPONSES_WEBSOCKET_COOLDOWN),
+            ResponsesTransportAdmission::WebSocketProbe { .. }
+        ));
+        assert_eq!(
+            second
+                .state
+                .admit_request_at(now + DEFAULT_RESPONSES_WEBSOCKET_COOLDOWN),
+            ResponsesTransportAdmission::Http
+        );
+    }
+
+    #[test]
+    fn registry_retains_auth_owner_identity_to_prevent_generation_reuse() {
+        let registry = ModelTransportStateRegistry::default();
+        let manager = Arc::new(TestAuthManager::default());
+        let weak_manager = Arc::downgrade(&manager);
+        let shared: SharedModelProviderAuthManager = manager.clone();
+        let provider = provider_with_auth("https://example.test/v1", shared);
+
+        let binding = registry.binding_for_auth("provider-a", provider.as_ref(), None);
+        let owner_id = binding.auth_owner_id.expect("unresolved binding owner");
+        drop(provider);
+        drop(manager);
+
+        assert!(
+            weak_manager.upgrade().is_some(),
+            "registry must retain the owner allocation while its generation id is live"
+        );
+
+        let replacement = Arc::new(TestAuthManager::default());
+        let replacement_shared: SharedModelProviderAuthManager = replacement.clone();
+        let replacement_provider =
+            provider_with_auth("https://example.test/v1", replacement_shared);
+        let replacement_binding =
+            registry.binding_for_auth("provider-a", replacement_provider.as_ref(), None);
+        assert_ne!(replacement_binding.auth_owner_id, Some(owner_id));
+    }
+
+    #[test]
+    fn unresolved_auth_migrates_and_reuses_unique_resolved_owner() {
+        let registry = ModelTransportStateRegistry::default();
+        let manager = Arc::new(TestAuthManager::default());
+        let shared: SharedModelProviderAuthManager = manager.clone();
+        let provider = provider_with_auth("https://example.test/v1", shared);
+
+        let unresolved = registry.binding_for_auth("provider-a", provider.as_ref(), None);
+        unresolved.state.mark_websocket_unhealthy();
+        let resolved_auth = chatgpt_auth("account-a", "user-a", "token-a");
+        let resolved =
+            registry.binding_for_auth("provider-a", provider.as_ref(), Some(&resolved_auth));
+        assert!(Arc::ptr_eq(&unresolved.state, &resolved.state));
+
+        manager.set_auth(resolved_auth);
+        manager.clear_auth();
+        let temporarily_unresolved =
+            registry.binding_for_auth("provider-a", provider.as_ref(), None);
+        assert!(Arc::ptr_eq(&resolved.state, &temporarily_unresolved.state));
+
+        let other_auth = chatgpt_auth("account-b", "user-b", "token-b");
+        let other = registry.binding_for_auth("provider-a", provider.as_ref(), Some(&other_auth));
+        assert!(!Arc::ptr_eq(&resolved.state, &other.state));
     }
 }

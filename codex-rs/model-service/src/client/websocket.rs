@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct WebsocketSession {
     pub(super) connection: Option<ApiWebSocketConnection>,
     pub(super) connection_transport_state: Option<Arc<ResponsesTransportState>>,
+    pub(super) transport_identity: Option<ProviderTransportIdentity>,
     pub(super) last_request: Option<ResponsesApiRequest>,
     pub(super) last_response_rx: Option<oneshot::Receiver<LastResponse>>,
     connection_reused: StdMutex<bool>,
@@ -17,6 +18,7 @@ impl std::fmt::Debug for WebsocketSession {
                 "has_connection_transport_state",
                 &self.connection_transport_state.is_some(),
             )
+            .field("has_transport_identity", &self.transport_identity.is_some())
             .field("last_request", &self.last_request)
             .field(
                 "last_response_rx",
@@ -185,7 +187,7 @@ impl ModelClientSession {
                 Ok(new_conn) => new_conn,
                 Err(err) => {
                     if matches!(err, ApiError::Transport(TransportError::Timeout)) {
-                        self.reset_websocket_session();
+                        self.reset_websocket_session_local();
                     }
                     return Err(err);
                 }
@@ -193,6 +195,11 @@ impl ModelClientSession {
             self.websocket_session.connection = Some(new_conn);
             self.websocket_session.connection_transport_state =
                 self.websocket_transport_state.clone();
+            self.websocket_session.transport_identity = self
+                .request_transport_binding
+                .as_ref()
+                .map(|binding| binding.identity.clone())
+                .or_else(|| self.turn_state_identity.clone());
             self.websocket_session
                 .set_connection_reused(/*connection_reused*/ false);
         } else {

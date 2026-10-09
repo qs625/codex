@@ -324,6 +324,18 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
         self.provider.as_deref()
     }
 
+    fn begin_request_transport(&mut self) {
+        self.session.begin_request_transport();
+    }
+
+    fn fallback_transport_active(&self) -> bool {
+        self.session.fallback_transport_active()
+    }
+
+    fn websocket_probe_active(&self) -> bool {
+        self.session.websocket_probe_active()
+    }
+
     fn reset_websocket_session(&mut self) {
         self.session.reset_websocket_session();
     }
@@ -412,10 +424,6 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
     ) -> bool {
         self.session
             .try_switch_fallback_transport(&session_telemetry, &model_info)
-    }
-
-    fn switch_to_shared_fallback_if_active(&mut self) -> bool {
-        self.session.switch_to_shared_fallback_if_active()
     }
 }
 

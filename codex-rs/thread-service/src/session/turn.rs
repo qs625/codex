@@ -253,14 +253,12 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     // new user message are recorded. Estimate pending incoming items (context
     // diffs/full reinjection + user input) and trigger compaction preemptively
     // when they would push the thread over the compaction threshold.
-    let pre_sampling_compact = if current_turn_input_exceeds_context_window {
-        PreSamplingCompactResult {
-            reset_client_session: false,
-        }
+    if current_turn_input_exceeds_context_window {
+        // The current input will be handled by the ordinary context-window path.
     } else {
         loop {
             match run_pre_sampling_compact(&sess, &turn_context, &mut *client_session).await {
-                Ok(pre_sampling_compact) => break pre_sampling_compact,
+                Ok(()) => break,
                 Err(CodexErr::InvalidModelInput(error)) => {
                     if quarantine_recoverable_model_context(
                         sess.as_ref(),
@@ -270,7 +268,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     )
                     .await
                     {
-                        client_session.reset_websocket_session();
                         continue;
                     }
                     let error = CodexErr::InvalidModelInput(error);
@@ -285,11 +282,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 }
             }
         }
-    };
-    if pre_sampling_compact.reset_client_session {
-        client_session.reset_websocket_session();
     }
-
     let skills_outcome = Some(turn_context.turn_skills.outcome.as_ref());
 
     sess.record_context_updates_and_set_reference_context_item(turn_context.as_ref())
@@ -710,7 +703,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
 
                 // as long as compaction works well in getting us way below the token limit, we shouldn't worry about being in an infinite loop.
                 if token_limit_reached && needs_follow_up {
-                    let reset_client_session = loop {
+                    loop {
                         match run_auto_compact(
                             &sess,
                             &turn_context,
@@ -721,7 +714,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         )
                         .await
                         {
-                            Ok(reset_client_session) => break reset_client_session,
+                            Ok(_) => break,
                             Err(CodexErr::InvalidModelInput(error)) => {
                                 if quarantine_recoverable_model_context(
                                     sess.as_ref(),
@@ -731,7 +724,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 )
                                 .await
                                 {
-                                    client_session.reset_websocket_session();
                                     continue;
                                 }
                                 let error = CodexErr::InvalidModelInput(error);
@@ -745,9 +737,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                             }
                             Err(_) => return None,
                         }
-                    };
-                    if reset_client_session {
-                        client_session.reset_websocket_session();
                     }
                     replay_turn_scoped_injections_after_auto_compact(
                         sess.as_ref(),
@@ -947,7 +936,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 )
                                 .await
                                 {
-                                    client_session.reset_websocket_session();
                                     context_window_recovery_history =
                                         Some(sess.clone_in_memory_history_snapshot().await);
                                     continue;
@@ -965,8 +953,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         break;
                     }
                 }
-                let reset_client_session = match recovery_result {
-                    Ok(reset_client_session) => reset_client_session,
+                match recovery_result {
+                    Ok(_) => {}
                     Err(err) => {
                         info!("Turn error after context-window compact retry failed: {err:#}");
                         if matches!(err, CodexErr::ContextWindowExceeded) {
@@ -982,9 +970,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         }
                         break;
                     }
-                };
-                if reset_client_session {
-                    client_session.reset_websocket_session();
                 }
                 replay_turn_scoped_injections_after_auto_compact(
                     sess.as_ref(),
@@ -1225,24 +1210,19 @@ async fn track_turn_resolved_config_analytics(
         ));
 }
 
-struct PreSamplingCompactResult {
-    reset_client_session: bool,
-}
-
 async fn run_pre_sampling_compact(
     sess: &Arc<Session>,
     turn_context: &Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
-) -> CodexResult<PreSamplingCompactResult> {
+) -> CodexResult<()> {
     let total_usage_tokens_before_compaction = sess.get_total_token_usage().await;
-    let mut pre_sampling_compacted = maybe_run_previous_model_inline_compact(
+    let _ = maybe_run_previous_model_inline_compact(
         sess,
         turn_context,
         client_session,
         total_usage_tokens_before_compaction,
     )
     .await?;
-    let mut reset_client_session = pre_sampling_compacted;
     let total_usage_tokens = sess.get_total_token_usage().await;
     let auto_compact_limit = turn_context
         .model_info
@@ -1260,7 +1240,7 @@ async fn run_pre_sampling_compact(
         .await?
     };
     if should_compact {
-        reset_client_session |= run_auto_compact(
+        let _ = run_auto_compact(
             sess,
             turn_context,
             client_session,
@@ -1269,11 +1249,8 @@ async fn run_pre_sampling_compact(
             CompactionPhase::PreTurn,
         )
         .await?;
-        pre_sampling_compacted = true;
     }
-    Ok(PreSamplingCompactResult {
-        reset_client_session: pre_sampling_compacted && reset_client_session,
-    })
+    Ok(())
 }
 
 fn pending_input_exceeds_context_window(
@@ -1432,11 +1409,8 @@ async fn run_auto_compact_inner(
             .clone();
         hook.and_then(|hook| hook(sess.as_ref(), turn_context.as_ref(), reason, phase))
     } {
-        let reset_client_session = result?;
-        if reset_client_session {
-            client_session.reset_websocket_session();
-        }
-        return Ok(reset_client_session);
+        let _ = result?;
+        return Ok(false);
     }
 
     if emit_context_window_error {
@@ -1460,8 +1434,7 @@ async fn run_auto_compact_inner(
         )
         .await?;
     }
-    client_session.reset_websocket_session();
-    Ok(true)
+    Ok(false)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1521,17 +1494,14 @@ async fn run_auto_compact_with_retained_suffix(
             .clone();
         hook.and_then(|hook| hook(sess.as_ref(), turn_context.as_ref(), reason, phase))
     } {
-        let reset_client_session = result?;
+        let _ = result?;
         if !retained_suffix.is_empty() {
             let mut items = sess.clone_history().await.raw_items().to_vec();
             items.extend(retained_suffix);
             sess.replace_in_memory_history_for_compact_prefix(items)
                 .await;
         }
-        if reset_client_session {
-            client_session.reset_websocket_session();
-        }
-        return Ok(reset_client_session);
+        return Ok(false);
     }
 
     run_inline_auto_compact_task_with_retained_suffix(
@@ -1545,8 +1515,7 @@ async fn run_auto_compact_with_retained_suffix(
         /*emit_context_window_error*/ false,
     )
     .await?;
-    client_session.reset_websocket_session();
-    Ok(true)
+    Ok(false)
 }
 
 async fn run_suffix_trimmed_context_limit_compact(
@@ -1651,6 +1620,7 @@ pub(crate) async fn run_sampling_request(
         Arc::clone(&tool_inputs),
         Arc::clone(&turn_diff_tracker),
     );
+    client_session.begin_request_transport();
     let mut retries = 0;
     let mut initial_input = Some(input);
     loop {
@@ -1703,9 +1673,19 @@ pub(crate) async fn run_sampling_request(
         if !err.is_retryable() {
             return Err(err);
         }
-
-        if client_session.switch_to_shared_fallback_if_active() {
-            retries = 0;
+        if client_session.fallback_transport_active() {
+            return Err(err);
+        }
+        if client_session.websocket_probe_active()
+            && client_session.try_switch_fallback_transport(
+                turn_context.session_telemetry.clone(),
+                turn_context.model_info.clone(),
+            )
+        {
+            warn!(
+                error = %err,
+                "websocket recovery probe failed; switching request to fallback transport"
+            );
             continue;
         }
 
@@ -1717,14 +1697,12 @@ pub(crate) async fn run_sampling_request(
                 turn_context.model_info.clone(),
             )
         {
-            sess.send_event(
-                &turn_context,
-                EventMsg::Warning(WarningEvent {
-                    message: format!("Falling back from WebSockets to HTTPS transport. {err:#}"),
-                }),
-            )
-            .await;
-            retries = 0;
+            warn!(
+                retries,
+                max_retries,
+                error = %err,
+                "stream retry budget exhausted; switching request to fallback transport"
+            );
             continue;
         }
         if retries < max_retries {
@@ -1736,25 +1714,12 @@ pub(crate) async fn run_sampling_request(
                 _ => backoff(retries),
             };
             warn!(
-                "stream disconnected - retrying sampling request ({retries}/{max_retries} in {delay:?})...",
+                retries,
+                max_retries,
+                ?delay,
+                error = %err,
+                "stream disconnected; retrying sampling request"
             );
-
-            // In release builds, hide the first websocket retry notification to reduce noisy
-            // transient reconnect messages. In debug builds, keep full visibility for diagnosis.
-            let report_error = retries > 1
-                || cfg!(debug_assertions)
-                || !sess.services.model_client_api.responses_websocket_enabled();
-            if report_error {
-                // Surface retry information to any UI/front‑end so the
-                // user understands what is happening instead of staring
-                // at a seemingly frozen screen.
-                sess.notify_stream_error(
-                    &turn_context,
-                    format!("Reconnecting... {retries}/{max_retries}"),
-                    err,
-                )
-                .await;
-            }
             tokio::time::sleep(delay).await;
         } else {
             return Err(err);
@@ -2421,6 +2386,7 @@ async fn try_run_sampling_request(
     let mut active_item_is_streaming_to_client = false;
     let receiving_span = trace_span!("receiving_stream");
     let mut completed_response_id: Option<String> = None;
+    let mut received_business_output = false;
     let outcome: CodexResult<SamplingRequestResult> = loop {
         let handle_responses = trace_span!(
             parent: &receiving_span,
@@ -2448,14 +2414,22 @@ async fn try_run_sampling_request(
 
         let event = match event {
             Some(Ok(event)) => map_model_response_event(event),
-            Some(Err(err)) => break Err(err.into_codex_err()),
+            Some(Err(err)) => {
+                let err = err.into_codex_err();
+                break Err(non_replayable_after_business_output(
+                    err,
+                    received_business_output,
+                ));
+            }
             None => {
-                break Err(CodexErr::Stream(
-                    "stream closed before response.completed".into(),
-                    None,
+                let err = CodexErr::Stream("stream closed before response.completed".into(), None);
+                break Err(non_replayable_after_business_output(
+                    err,
+                    received_business_output,
                 ));
             }
         };
+        received_business_output |= response_event_has_business_output(&event);
 
         let telemetry_event = session_telemetry_response_event(&event);
         sess.services
@@ -2896,6 +2870,30 @@ async fn try_run_sampling_request(
         outcome.finish_turn = true;
     }
     Ok(outcome)
+}
+
+fn response_event_has_business_output(event: &ResponseEvent) -> bool {
+    matches!(
+        event,
+        ResponseEvent::OutputItemDone(_)
+            | ResponseEvent::OutputItemAdded(_)
+            | ResponseEvent::OutputTextDelta(_)
+            | ResponseEvent::ToolCallInputDelta { .. }
+            | ResponseEvent::ReasoningSummaryDelta { .. }
+            | ResponseEvent::ReasoningContentDelta { .. }
+            | ResponseEvent::ReasoningSummaryPartAdded { .. }
+    )
+}
+
+pub(crate) fn non_replayable_after_business_output(
+    err: CodexErr,
+    received_business_output: bool,
+) -> CodexErr {
+    if received_business_output && err.is_retryable() {
+        CodexErr::StreamAfterPartialOutput(err.to_string())
+    } else {
+        err
+    }
 }
 
 #[cfg(test)]

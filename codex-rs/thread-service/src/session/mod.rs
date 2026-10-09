@@ -369,7 +369,6 @@ use protocol::protocol::ReviewDecision;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionNetworkProxyRuntime;
-use protocol::protocol::StreamErrorEvent;
 use protocol::protocol::Submission;
 use protocol::protocol::ThreadMemoryMode;
 use protocol::protocol::TokenCountEvent;

@@ -1,7 +1,163 @@
 use super::*;
 use pretty_assertions::assert_eq;
+use protocol::error::CodexErr;
+use protocol::error::InvalidModelInputError;
 use protocol::error::ModelInputItemReference;
 use protocol::models::ContentItem;
+use protocol::protocol::Event;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+struct CompactFallbackTurnClient {
+    request_count: Arc<AtomicUsize>,
+    http_request_count: Arc<AtomicUsize>,
+    fallback_activations: Arc<AtomicUsize>,
+    http_fallback_active: bool,
+    http_should_fail: bool,
+    invalid_model_input: bool,
+    implicit_fallback_on_first_request: bool,
+}
+
+impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
+    fn provider(&self) -> Option<&str> {
+        None
+    }
+
+    fn begin_request_transport(&mut self) {
+        self.http_fallback_active = false;
+    }
+
+    fn fallback_transport_active(&self) -> bool {
+        self.http_fallback_active
+    }
+
+    fn reset_websocket_session(&mut self) {}
+
+    fn send_response_processed<'a>(
+        &'a self,
+        _response_id: &'a str,
+    ) -> model_service_api::ModelFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn prewarm_websocket(
+        &mut self,
+        _request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<'_, Result<(), model_service_api::ModelRequestError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn stream_responses(
+        &mut self,
+        _request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<
+        '_,
+        Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>,
+    > {
+        self.request_count.fetch_add(1, Ordering::SeqCst);
+        if self.implicit_fallback_on_first_request && !self.http_fallback_active {
+            self.http_fallback_active = true;
+        }
+        let http_fallback_active = self.http_fallback_active;
+        let http_should_fail = self.http_should_fail;
+        let invalid_model_input = self.invalid_model_input;
+        let http_request_count = Arc::clone(&self.http_request_count);
+        Box::pin(async move {
+            if invalid_model_input {
+                return Err(model_service_api::ModelRequestError::from_codex_err(
+                    CodexErr::InvalidModelInput(InvalidModelInputError {
+                        message: "invalid compact input".to_string(),
+                        error_type: Some("invalid_request_error".to_string()),
+                        code: Some("invalid_value".to_string()),
+                        param: Some("input[0].arguments".to_string()),
+                        input_index: Some(0),
+                        source: None,
+                    }),
+                ));
+            }
+            if !http_fallback_active {
+                return Err(model_service_api::ModelRequestError::new(
+                    "websocket disconnected",
+                ));
+            }
+            http_request_count.fetch_add(1, Ordering::SeqCst);
+            if http_should_fail {
+                return Err(model_service_api::ModelRequestError::new(
+                    "http disconnected",
+                ));
+            }
+            Ok(Box::pin(futures::stream::iter(vec![Ok(
+                model_service_api::ModelResponseEvent::Completed {
+                    response_id: "compact-response".to_string(),
+                    token_usage: None,
+                    end_turn: Some(true),
+                },
+            )])) as model_service_api::ModelResponseStream)
+        })
+    }
+
+    fn try_switch_fallback_transport(
+        &mut self,
+        _session_telemetry: session_telemetry_api::SharedSessionTelemetry,
+        _model_info: protocol::openai_models::ModelInfo,
+    ) -> bool {
+        if self.http_fallback_active {
+            return false;
+        }
+        self.http_fallback_active = true;
+        self.fallback_activations.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+}
+
+#[derive(Default)]
+struct VisibleCompactFailures {
+    errors: Vec<String>,
+    warnings: Vec<String>,
+    stream_errors: Vec<String>,
+}
+
+fn drain_visible_compact_failures(rx: &async_channel::Receiver<Event>) -> VisibleCompactFailures {
+    let mut failures = VisibleCompactFailures::default();
+    while let Ok(event) = rx.try_recv() {
+        match event.msg {
+            EventMsg::Error(error) => failures.errors.push(error.message),
+            EventMsg::Warning(warning) => failures.warnings.push(warning.message),
+            EventMsg::StreamError(error) => failures.stream_errors.push(error.message),
+            _ => {}
+        }
+    }
+    failures
+}
+
+fn compact_fallback_client(
+    http_should_fail: bool,
+    invalid_model_input: bool,
+) -> (
+    CompactFallbackTurnClient,
+    Arc<AtomicUsize>,
+    Arc<AtomicUsize>,
+    Arc<AtomicUsize>,
+) {
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let http_request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+    (
+        CompactFallbackTurnClient {
+            request_count: Arc::clone(&request_count),
+            http_request_count: Arc::clone(&http_request_count),
+            fallback_activations: Arc::clone(&fallback_activations),
+            // Simulate a prior request that used HTTP; compact must start a fresh WS phase.
+            http_fallback_active: true,
+            http_should_fail,
+            invalid_model_input,
+            implicit_fallback_on_first_request: false,
+        },
+        request_count,
+        http_request_count,
+        fallback_activations,
+    )
+}
 
 async fn process_compacted_history_with_test_session(
     compacted_history: Vec<ResponseItem>,
@@ -42,6 +198,195 @@ fn assistant_message(text: &str) -> ResponseItem {
         }],
         phase: None,
     }
+}
+
+async fn run_test_compact(
+    session: Arc<Session>,
+    turn_context: Arc<TurnContext>,
+    trigger: CompactionTrigger,
+    retained_suffix: Vec<ResponseItem>,
+    mut client: CompactFallbackTurnClient,
+) -> CodexResult<String> {
+    run_compact_task_inner_impl(
+        session,
+        turn_context,
+        &mut client,
+        Vec::new(),
+        InitialContextInjection::BeforeLastUserMessage,
+        trigger,
+        retained_suffix,
+        /*emit_context_window_error*/ true,
+        Some(Arc::new(tokio::sync::Mutex::new(
+            std::collections::HashSet::new(),
+        ))),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn compact_hidden_http_fallback_failure_is_attempted_once() {
+    for (trigger, retained_suffix) in [
+        (CompactionTrigger::Manual, Vec::new()),
+        (
+            CompactionTrigger::Auto,
+            vec![user_message("protected current request")],
+        ),
+    ] {
+        let (session, turn_context, rx) =
+            crate::session::tests::make_session_and_context_with_rx().await;
+        let (mut client, request_count, http_request_count, fallback_activations) =
+            compact_fallback_client(
+                /*http_should_fail*/ true, /*invalid_model_input*/ false,
+            );
+        client.implicit_fallback_on_first_request = true;
+
+        let result = run_test_compact(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+            trigger,
+            retained_suffix,
+            client,
+        )
+        .await;
+
+        assert!(matches!(result, Err(CodexErr::Stream(_, _))));
+        assert_eq!(request_count.load(Ordering::SeqCst), 1);
+        assert_eq!(http_request_count.load(Ordering::SeqCst), 1);
+        assert_eq!(fallback_activations.load(Ordering::SeqCst), 0);
+        let failures = drain_visible_compact_failures(&rx);
+        if matches!(trigger, CompactionTrigger::Manual) {
+            assert_eq!(failures.errors.len(), 1);
+            assert!(failures.errors[0].contains("http disconnected"));
+        } else {
+            assert!(failures.errors.is_empty());
+        }
+        assert!(failures.warnings.is_empty());
+        assert!(failures.stream_errors.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn ordinary_compact_uses_one_ws_budget_then_one_http_request() {
+    let (session, turn_context, rx) =
+        crate::session::tests::make_session_and_context_with_rx().await;
+    let max_retries = turn_context.provider.info().stream_max_retries();
+    let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
+        /*http_should_fail*/ false, /*invalid_model_input*/ false,
+    );
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Manual,
+        Vec::new(),
+        client,
+    )
+    .await;
+
+    assert!(result.is_ok());
+    assert_eq!(
+        request_count.load(Ordering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
+    assert_eq!(http_request_count.load(Ordering::SeqCst), 1);
+    assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
+    let failures = drain_visible_compact_failures(&rx);
+    assert!(failures.errors.is_empty());
+    assert_eq!(failures.warnings.len(), 1);
+    assert!(failures.warnings[0].contains("Long threads and multiple compactions"));
+    assert!(failures.stream_errors.is_empty());
+}
+
+#[tokio::test]
+async fn ordinary_compact_http_failure_has_strict_budget_and_one_final_error() {
+    let (session, turn_context, rx) =
+        crate::session::tests::make_session_and_context_with_rx().await;
+    let max_retries = turn_context.provider.info().stream_max_retries();
+    let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
+        /*http_should_fail*/ true, /*invalid_model_input*/ false,
+    );
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Manual,
+        Vec::new(),
+        client,
+    )
+    .await;
+
+    assert!(matches!(result, Err(CodexErr::Stream(_, _))));
+    assert_eq!(
+        request_count.load(Ordering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
+    assert_eq!(http_request_count.load(Ordering::SeqCst), 1);
+    assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
+    let failures = drain_visible_compact_failures(&rx);
+    assert_eq!(failures.errors.len(), 1);
+    assert!(failures.errors[0].contains("http disconnected"));
+    assert!(!failures.errors[0].contains("websocket disconnected"));
+    assert!(failures.warnings.is_empty());
+    assert!(failures.stream_errors.is_empty());
+}
+
+#[tokio::test]
+async fn staged_compact_returns_final_error_to_owning_turn_without_emitting_it() {
+    let (session, turn_context, rx) =
+        crate::session::tests::make_session_and_context_with_rx().await;
+    let max_retries = turn_context.provider.info().stream_max_retries();
+    let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
+        /*http_should_fail*/ true, /*invalid_model_input*/ false,
+    );
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        vec![user_message("protected current request")],
+        client,
+    )
+    .await;
+
+    assert!(matches!(result, Err(CodexErr::Stream(_, _))));
+    assert_eq!(
+        request_count.load(Ordering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
+    assert_eq!(http_request_count.load(Ordering::SeqCst), 1);
+    assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
+    let failures = drain_visible_compact_failures(&rx);
+    assert!(failures.errors.is_empty());
+    assert!(failures.warnings.is_empty());
+    assert!(failures.stream_errors.is_empty());
+}
+
+#[tokio::test]
+async fn standalone_compact_emits_unrecoverable_invalid_model_input_once() {
+    let (session, turn_context, rx) =
+        crate::session::tests::make_session_and_context_with_rx().await;
+    let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
+        /*http_should_fail*/ false, /*invalid_model_input*/ true,
+    );
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Manual,
+        Vec::new(),
+        client,
+    )
+    .await;
+
+    assert!(matches!(result, Err(CodexErr::InvalidModelInput(_))));
+    assert_eq!(request_count.load(Ordering::SeqCst), 1);
+    assert_eq!(http_request_count.load(Ordering::SeqCst), 0);
+    assert_eq!(fallback_activations.load(Ordering::SeqCst), 0);
+    let failures = drain_visible_compact_failures(&rx);
+    assert_eq!(failures.errors.len(), 1);
+    assert!(failures.errors[0].contains("invalid compact input"));
+    assert!(failures.warnings.is_empty());
+    assert!(failures.stream_errors.is_empty());
 }
 
 #[test]

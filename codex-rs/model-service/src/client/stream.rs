@@ -13,6 +13,7 @@ pub(super) fn map_response_stream(
     api_stream: ApiResponseStream,
     session_telemetry: SharedSessionTelemetry,
     inference_trace_attempt: InferenceTraceAttempt,
+    probe_lease: Option<Arc<RequestProbeLease>>,
 ) -> (ResponseStream, oneshot::Receiver<LastResponse>) {
     let upstream_request_id = api_stream.upstream_request_id().map(str::to_string);
     map_response_events(
@@ -20,6 +21,7 @@ pub(super) fn map_response_stream(
         api_stream,
         session_telemetry,
         inference_trace_attempt,
+        probe_lease,
     )
 }
 
@@ -28,6 +30,7 @@ fn map_response_events<S>(
     api_stream: S,
     session_telemetry: SharedSessionTelemetry,
     inference_trace_attempt: InferenceTraceAttempt,
+    probe_lease: Option<Arc<RequestProbeLease>>,
 ) -> (ResponseStream, oneshot::Receiver<LastResponse>)
 where
     S: futures::Stream<Item = std::result::Result<ResponseEvent, ApiError>>
@@ -53,6 +56,9 @@ where
         loop {
             let event = tokio::select! {
                 _ = consumer_dropped.cancelled() => {
+                    if let Some(probe_lease) = probe_lease.as_ref() {
+                        probe_lease.mark_unhealthy();
+                    }
                     inference_trace_attempt.record_cancelled(
                         STREAM_DROPPED_REASON,
                         upstream_request_id,
@@ -73,6 +79,9 @@ where
                         .await
                         .is_err()
                     {
+                        if let Some(probe_lease) = probe_lease.as_ref() {
+                            probe_lease.mark_unhealthy();
+                        }
                         inference_trace_attempt.record_cancelled(
                             STREAM_DROPPED_REASON,
                             upstream_request_id,
@@ -86,6 +95,13 @@ where
                     token_usage,
                     end_turn,
                 }) => {
+                    if let Some(probe_lease) = probe_lease.as_ref()
+                        && probe_lease.mark_healthy()
+                    {
+                        tracing::info!(
+                            "responses websocket recovered after HTTP fallback cooldown"
+                        );
+                    }
                     feedback_tags!(last_model_response_id = &response_id);
                     if let Some(usage) = &token_usage {
                         session_telemetry.sse_event_completed(
@@ -122,6 +138,9 @@ where
                 }
                 Ok(event) => {
                     if tx_event.send(Ok(event)).await.is_err() {
+                        if let Some(probe_lease) = probe_lease.as_ref() {
+                            probe_lease.mark_unhealthy();
+                        }
                         inference_trace_attempt.record_cancelled(
                             STREAM_DROPPED_REASON,
                             upstream_request_id,
@@ -131,6 +150,9 @@ where
                     }
                 }
                 Err(err) => {
+                    if let Some(probe_lease) = probe_lease.as_ref() {
+                        probe_lease.mark_unhealthy();
+                    }
                     let response_debug_context =
                         extract_response_debug_context_from_api_error(&err);
                     let upstream_request_id =
@@ -153,6 +175,9 @@ where
                     }
                 }
             }
+        }
+        if let Some(probe_lease) = probe_lease.as_ref() {
+            probe_lease.mark_unhealthy();
         }
         inference_trace_attempt.record_failed(
             "stream closed before response.completed",

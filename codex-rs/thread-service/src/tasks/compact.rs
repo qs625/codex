@@ -117,15 +117,14 @@ impl SessionTask for CompactTask {
             return None;
         }
 
+        drop(client_session);
         let continuation_quarantines = Arc::clone(&model_context_quarantines);
-        let mut continuation_client_session = Some(client_session);
         continue_compact_turn_after_success(
             session,
             ctx,
             cancellation_token,
             move |sess, ctx, turn_extension_data, cancellation_token| {
                 let model_context_quarantines = Arc::clone(&continuation_quarantines);
-                let prewarmed_client_session = continuation_client_session.take();
                 async move {
                     sess.set_server_reasoning_included(/*included*/ false).await;
                     run_turn_with_model_context_quarantine_state(
@@ -134,7 +133,7 @@ impl SessionTask for CompactTask {
                         turn_extension_data,
                         Vec::new(),
                         /*allow_empty_input_without_pending*/ false,
-                        prewarmed_client_session,
+                        /*prewarmed_client_session*/ None,
                         cancellation_token,
                         model_context_quarantines,
                     )
