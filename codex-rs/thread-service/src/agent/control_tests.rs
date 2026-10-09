@@ -409,7 +409,8 @@ async fn persist_external_child_for_restart_with_provider(
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -2705,7 +2706,8 @@ async fn external_tool_call_reads_persisted_external_agent_details() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(persisted_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     live_thread
         .persist()
         .await
@@ -3351,7 +3353,8 @@ async fn shutdown_all_threads_bounded_closes_native_and_external_roots() {
         .await;
     child_agent_control
         .persist_thread_spawn_edge_for_source(external_child_thread_id, Some(&child_session_source))
-        .await;
+        .await
+        .expect("persist external child thread spawn edge");
     child_agent_control
         .external_agents
         .insert_running(ExternalAgentRun {
@@ -4057,7 +4060,8 @@ async fn external_stream_loop_persists_and_broadcasts_initial_context_prompt() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     let run = ExternalAgentRun {
         thread_id: external_thread_id,
         parent_thread_id: root_thread_id,
@@ -4177,7 +4181,8 @@ async fn external_stream_loop_persists_tool_calls_as_typed_events() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -4303,7 +4308,8 @@ async fn external_stream_loop_persists_tool_call_errors_as_failed_typed_events()
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -4424,7 +4430,8 @@ async fn external_stream_loop_persists_closed_stdin_as_terminal_error() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -4783,7 +4790,8 @@ async fn external_stream_loop_broadcasts_stdin_error_as_turn_agent_message() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -4884,7 +4892,8 @@ async fn external_stream_loop_broadcasts_provider_display_items_before_final_mes
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5017,7 +5026,8 @@ async fn external_completed_agent_is_listed_from_persisted_thread_after_restart(
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5146,7 +5156,8 @@ async fn external_running_agent_without_live_process_is_interrupted_after_restar
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5224,7 +5235,8 @@ async fn external_errored_agent_is_listed_from_persisted_thread_after_restart() 
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5328,7 +5340,8 @@ async fn external_shutdown_agent_is_listed_from_open_persisted_thread_after_rest
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5777,7 +5790,8 @@ async fn external_closed_agent_is_not_restored_after_restart() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .upgrade()
@@ -10585,9 +10599,10 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts() {
     )
     .await
     .expect_err("deleted thread id should remain not found after restart");
-    assert!(
-        followup_error.to_string().contains("not found"),
-        "unexpected followup error: {followup_error}",
+    assert_matches!(
+        followup_error,
+        FunctionCallError::RespondToModel(message)
+            if message == CodexErr::ThreadNotFound(worker_thread_id).to_string()
     );
 }
 
@@ -11151,7 +11166,8 @@ async fn external_close_parent_removes_live_external_descendants() {
         harness
             .control
             .persist_thread_spawn_edge_for_source(thread_id, Some(&session_source))
-            .await;
+            .await
+            .expect("persist external thread spawn edge");
         harness
             .control
             .external_agents
