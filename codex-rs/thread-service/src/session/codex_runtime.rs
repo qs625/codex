@@ -30,6 +30,7 @@ pub(crate) struct CodexSpawnArgs {
     pub(crate) terminal_type: String,
     pub(crate) auth_runtime: SharedAuthRuntime,
     pub(crate) provider_auth_manager: Option<SharedModelProviderAuthManager>,
+    pub(crate) model_transport_state: Arc<ModelTransportStateRegistry>,
     pub(crate) model_provider_factory: SharedModelProviderFactory,
     pub(crate) api_runtime_factory: SharedApiRuntimeFactory,
     pub(crate) session_telemetry_factory: SharedSessionTelemetryFactory,
@@ -179,6 +180,7 @@ impl Codex {
             terminal_type,
             auth_runtime,
             provider_auth_manager,
+            model_transport_state,
             model_provider_factory,
             api_runtime_factory,
             session_telemetry_factory,
@@ -267,17 +269,22 @@ impl Codex {
         };
 
         let config = Arc::new(config);
-        let model_service = Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
-            codex_home: config.codex_home.to_path_buf(),
-            config_model_catalog: config.model_catalog.clone(),
-            api_runtime_factory: Arc::clone(&api_runtime_factory),
-            provider_auth_manager: provider_auth_manager.clone(),
-            model_provider_factory: Arc::clone(&model_provider_factory),
-            default_provider: Some(config.model_provider.clone()),
-            providers_by_id: config.model_providers.clone(),
-            model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
-            attestation_provider: attestation_provider.clone(),
-        }));
+        let model_service = Arc::new(ModelService::from_runtime_deps_with_transport_state(
+            ModelServiceRuntimeDeps {
+                codex_home: config.codex_home.to_path_buf(),
+                config_model_catalog: config.model_catalog.clone(),
+                api_runtime_factory: Arc::clone(&api_runtime_factory),
+                provider_auth_manager: provider_auth_manager.clone(),
+                model_provider_factory: Arc::clone(&model_provider_factory),
+                default_provider: Some(config.model_provider.clone()),
+                providers_by_id: config.model_providers.clone(),
+                model_metadata_overrides: config
+                    .to_models_manager_config()
+                    .model_metadata_overrides,
+                attestation_provider: attestation_provider.clone(),
+            },
+            Arc::clone(&model_transport_state),
+        ));
         let refresh = if session_source.is_non_root_agent() {
             ModelCatalogRefresh::Offline
         } else {
@@ -418,6 +425,7 @@ impl Codex {
             installation_id,
             auth_runtime,
             provider_auth_manager,
+            model_transport_state,
             model_provider_factory,
             exec_policy,
             exec_policy_loader,

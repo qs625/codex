@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use crate::BearerAuthProvider;
 use crate::ModelProviderInfo;
+use crate::Provider;
+use crate::SharedAuthProvider;
 use crate::SharedModelProviderAuthManager;
 use crate::SharedModelsManager;
 use crate::auth_provider_from_auth_snapshot;
 use crate::model_provider_info_to_api_provider;
 use crate::unauthenticated_auth_provider;
-use crate::Provider;
-use crate::SharedAuthProvider;
 use codex_auth_types::RequestAuthSnapshot;
 use protocol::account::ProviderAccount;
 use protocol::error::Result as CodexResult;
@@ -48,6 +48,13 @@ impl Default for ProviderCapabilities {
 pub struct ProviderAccountState {
     pub account: Option<ProviderAccount>,
     pub requires_openai_auth: bool,
+}
+
+/// Request-scoped provider configuration derived from one coherent auth snapshot.
+pub struct ModelProviderRequestSetup {
+    pub auth: Option<RequestAuthSnapshot>,
+    pub api_provider: Provider,
+    pub api_auth: SharedAuthProvider,
 }
 
 /// Error returned when a provider cannot construct its app-visible account state.
@@ -111,6 +118,23 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
 
     /// Returns the current app-visible account state for this provider.
     fn account_state(&self) -> ProviderAccountResult;
+
+    /// Resolves provider configuration and request auth from one auth snapshot.
+    fn request_setup(&self) -> ModelProviderFuture<'_, CodexResult<ModelProviderRequestSetup>> {
+        Box::pin(async move {
+            let auth = self.auth().await;
+            let api_provider = model_provider_info_to_api_provider(
+                self.info(),
+                auth.as_ref().map(RequestAuthSnapshot::auth_mode),
+            );
+            let api_auth = resolve_provider_auth(auth.as_ref(), self.info())?;
+            Ok(ModelProviderRequestSetup {
+                auth,
+                api_provider,
+                api_auth,
+            })
+        })
+    }
 
     /// Returns provider configuration adapted for the API client.
     fn api_provider(&self) -> ModelProviderFuture<'_, CodexResult<Provider>> {

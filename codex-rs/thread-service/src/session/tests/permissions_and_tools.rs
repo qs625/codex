@@ -1484,18 +1484,24 @@ where
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let api_runtime_factory: SharedApiRuntimeFactory =
         Arc::new(model_service::DefaultApiRuntimeFactory);
+    let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let model_service: SharedModelServiceApi =
-        Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
-            codex_home: config.codex_home.to_path_buf(),
-            config_model_catalog: config.model_catalog.clone(),
-            api_runtime_factory: Arc::clone(&api_runtime_factory),
-            provider_auth_manager: provider_auth_manager.clone(),
-            model_provider_factory: Arc::clone(&model_provider_factory),
-            default_provider: Some(session_configuration.provider.clone()),
-            providers_by_id: config.model_providers.clone(),
-            model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
-            attestation_provider: None,
-        }));
+        Arc::new(ModelService::from_runtime_deps_with_transport_state(
+            ModelServiceRuntimeDeps {
+                codex_home: config.codex_home.to_path_buf(),
+                config_model_catalog: config.model_catalog.clone(),
+                api_runtime_factory: Arc::clone(&api_runtime_factory),
+                provider_auth_manager: provider_auth_manager.clone(),
+                model_provider_factory: Arc::clone(&model_provider_factory),
+                default_provider: Some(session_configuration.provider.clone()),
+                providers_by_id: config.model_providers.clone(),
+                model_metadata_overrides: config
+                    .to_models_manager_config()
+                    .model_metadata_overrides,
+                attestation_provider: None,
+            },
+            Arc::clone(&model_transport_state),
+        ));
     let model_client_api = model_service
         .create_client(CreateModelClientRequest {
             selection: ModelSelectionPolicy {
@@ -1561,6 +1567,7 @@ where
         exec_policy_loader: Arc::new(crate::EmptyExecPolicyLoader),
         auth_runtime: auth_manager.clone(),
         provider_auth_manager,
+        model_transport_state,
         model_provider_factory,
         api_runtime_factory,
         session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),

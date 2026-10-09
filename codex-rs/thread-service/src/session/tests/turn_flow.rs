@@ -1015,17 +1015,36 @@ pub(crate) fn build_test_model_service(
     provider_auth_manager: Option<model_service_api::SharedModelProviderAuthManager>,
     model_provider_factory: model_service_api::SharedModelProviderFactory,
 ) -> SharedModelServiceApi {
-    Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
-        codex_home: config.codex_home.to_path_buf(),
-        config_model_catalog: config.model_catalog.clone(),
-        api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+    build_test_model_service_with_transport_state(
+        config,
+        session_configuration,
         provider_auth_manager,
         model_provider_factory,
-        default_provider: Some(session_configuration.provider.clone()),
-        providers_by_id: config.model_providers.clone(),
-        model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
-        attestation_provider: None,
-    }))
+        Arc::new(model_service::ModelTransportStateRegistry::default()),
+    )
+}
+
+pub(crate) fn build_test_model_service_with_transport_state(
+    config: &Config,
+    session_configuration: &SessionConfiguration,
+    provider_auth_manager: Option<model_service_api::SharedModelProviderAuthManager>,
+    model_provider_factory: model_service_api::SharedModelProviderFactory,
+    model_transport_state: Arc<model_service::ModelTransportStateRegistry>,
+) -> SharedModelServiceApi {
+    Arc::new(ModelService::from_runtime_deps_with_transport_state(
+        ModelServiceRuntimeDeps {
+            codex_home: config.codex_home.to_path_buf(),
+            config_model_catalog: config.model_catalog.clone(),
+            api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+            provider_auth_manager,
+            model_provider_factory,
+            default_provider: Some(session_configuration.provider.clone()),
+            providers_by_id: config.model_providers.clone(),
+            model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
+            attestation_provider: None,
+        },
+        model_transport_state,
+    ))
 }
 
 pub(crate) fn build_test_model_service_for_config(

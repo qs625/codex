@@ -11,6 +11,7 @@ use model_service_api::ModelProvider;
 use model_service_api::ModelProviderAwsAuthInfo;
 use model_service_api::ModelProviderFuture;
 use model_service_api::ModelProviderInfo;
+use model_service_api::ModelProviderRequestSetup;
 use model_service_api::Provider;
 use model_service_api::ProviderAccountResult;
 use model_service_api::ProviderAccountState;
@@ -79,6 +80,21 @@ impl ModelProvider for AmazonBedrockModelProvider {
         Ok(ProviderAccountState {
             account: Some(ProviderAccount::AmazonBedrock),
             requires_openai_auth: false,
+        })
+    }
+
+    fn request_setup(&self) -> ModelProviderFuture<'_, Result<ModelProviderRequestSetup>> {
+        Box::pin(async move {
+            let mut api_provider_info = self.info.clone();
+            api_provider_info.base_url = Some(runtime_base_url(&self.aws).await?);
+            let api_provider =
+                model_provider_info_to_api_provider(&api_provider_info, /*auth_mode*/ None)?;
+            let api_auth = resolve_provider_auth(&self.aws).await?;
+            Ok(ModelProviderRequestSetup {
+                auth: None,
+                api_provider,
+                api_auth,
+            })
         })
     }
 

@@ -89,6 +89,11 @@ impl ModelServiceApi for ModelService {
                 };
             let provider_info =
                 this.resolve_provider_for_selection(request.selection.provider_hint.as_deref())?;
+            let provider_identity = request
+                .selection
+                .provider_hint
+                .clone()
+                .unwrap_or_else(|| provider_info.name.clone());
             let telemetry_factory = DisabledSessionTelemetryFactory;
             let session_telemetry = telemetry_factory.create(SessionTelemetryCreateParams {
                 conversation_id: request.thread_id,
@@ -116,7 +121,7 @@ impl ModelServiceApi for ModelService {
                 default_service_tier: request.service_tier,
                 default_verbosity: request.verbosity,
             };
-            let client = ModelClient::new(
+            let client = ModelClient::new_with_transport_registry(
                 this.deps.provider_auth_manager.clone(),
                 request.session_id,
                 request.thread_id,
@@ -131,6 +136,8 @@ impl ModelServiceApi for ModelService {
                 request.include_timing_metrics,
                 request.beta_features_header,
                 this.deps.attestation_provider.clone(),
+                Arc::clone(&this.provider_transport_states),
+                provider_identity,
             );
             Ok(Arc::new(LegacyModelClientAdapter {
                 descriptor,

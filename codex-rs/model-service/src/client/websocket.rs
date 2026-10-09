@@ -3,6 +3,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct WebsocketSession {
     pub(super) connection: Option<ApiWebSocketConnection>,
+    pub(super) connection_transport_state: Option<Arc<ResponsesTransportState>>,
     pub(super) last_request: Option<ResponsesApiRequest>,
     pub(super) last_response_rx: Option<oneshot::Receiver<LastResponse>>,
     connection_reused: StdMutex<bool>,
@@ -12,6 +13,10 @@ impl std::fmt::Debug for WebsocketSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WebsocketSession")
             .field("has_connection", &self.connection.is_some())
+            .field(
+                "has_connection_transport_state",
+                &self.connection_transport_state.is_some(),
+            )
             .field("last_request", &self.last_request)
             .field(
                 "last_response_rx",
@@ -186,6 +191,8 @@ impl ModelClientSession {
                 }
             };
             self.websocket_session.connection = Some(new_conn);
+            self.websocket_session.connection_transport_state =
+                self.websocket_transport_state.clone();
             self.websocket_session
                 .set_connection_reused(/*connection_reused*/ false);
         } else {

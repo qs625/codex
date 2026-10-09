@@ -104,6 +104,7 @@ use mcp_types::codex_apps_tools_cache_key;
 use model_service::AttestationProvider;
 use model_service::ModelService;
 use model_service::ModelServiceRuntimeDeps;
+use model_service::ModelTransportStateRegistry;
 use model_service_api::ListModelsRequest;
 use model_service_api::ModelCatalogRefresh;
 use model_service_api::ModelSelectionPolicy;
