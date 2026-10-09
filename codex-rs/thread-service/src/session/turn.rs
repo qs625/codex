@@ -1651,6 +1651,7 @@ pub(crate) async fn run_sampling_request(
         Arc::clone(&tool_inputs),
         Arc::clone(&turn_diff_tracker),
     );
+    client_session.begin_request_transport();
     let mut retries = 0;
     let mut initial_input = Some(input);
     loop {
@@ -1703,9 +1704,19 @@ pub(crate) async fn run_sampling_request(
         if !err.is_retryable() {
             return Err(err);
         }
-
-        if client_session.switch_to_shared_fallback_if_active() {
-            retries = 0;
+        if client_session.fallback_transport_active() {
+            return Err(err);
+        }
+        if client_session.websocket_probe_active()
+            && client_session.try_switch_fallback_transport(
+                turn_context.session_telemetry.clone(),
+                turn_context.model_info.clone(),
+            )
+        {
+            warn!(
+                error = %err,
+                "websocket recovery probe failed; switching request to fallback transport"
+            );
             continue;
         }
 
@@ -1717,14 +1728,12 @@ pub(crate) async fn run_sampling_request(
                 turn_context.model_info.clone(),
             )
         {
-            sess.send_event(
-                &turn_context,
-                EventMsg::Warning(WarningEvent {
-                    message: format!("Falling back from WebSockets to HTTPS transport. {err:#}"),
-                }),
-            )
-            .await;
-            retries = 0;
+            warn!(
+                retries,
+                max_retries,
+                error = %err,
+                "stream retry budget exhausted; switching request to fallback transport"
+            );
             continue;
         }
         if retries < max_retries {
@@ -1736,25 +1745,12 @@ pub(crate) async fn run_sampling_request(
                 _ => backoff(retries),
             };
             warn!(
-                "stream disconnected - retrying sampling request ({retries}/{max_retries} in {delay:?})...",
+                retries,
+                max_retries,
+                ?delay,
+                error = %err,
+                "stream disconnected; retrying sampling request"
             );
-
-            // In release builds, hide the first websocket retry notification to reduce noisy
-            // transient reconnect messages. In debug builds, keep full visibility for diagnosis.
-            let report_error = retries > 1
-                || cfg!(debug_assertions)
-                || !sess.services.model_client_api.responses_websocket_enabled();
-            if report_error {
-                // Surface retry information to any UI/front‑end so the
-                // user understands what is happening instead of staring
-                // at a seemingly frozen screen.
-                sess.notify_stream_error(
-                    &turn_context,
-                    format!("Reconnecting... {retries}/{max_retries}"),
-                    err,
-                )
-                .await;
-            }
             tokio::time::sleep(delay).await;
         } else {
             return Err(err);
@@ -2421,6 +2417,7 @@ async fn try_run_sampling_request(
     let mut active_item_is_streaming_to_client = false;
     let receiving_span = trace_span!("receiving_stream");
     let mut completed_response_id: Option<String> = None;
+    let mut received_business_output = false;
     let outcome: CodexResult<SamplingRequestResult> = loop {
         let handle_responses = trace_span!(
             parent: &receiving_span,
@@ -2448,14 +2445,22 @@ async fn try_run_sampling_request(
 
         let event = match event {
             Some(Ok(event)) => map_model_response_event(event),
-            Some(Err(err)) => break Err(err.into_codex_err()),
+            Some(Err(err)) => {
+                let err = err.into_codex_err();
+                break Err(non_replayable_after_business_output(
+                    err,
+                    received_business_output,
+                ));
+            }
             None => {
-                break Err(CodexErr::Stream(
-                    "stream closed before response.completed".into(),
-                    None,
+                let err = CodexErr::Stream("stream closed before response.completed".into(), None);
+                break Err(non_replayable_after_business_output(
+                    err,
+                    received_business_output,
                 ));
             }
         };
+        received_business_output |= response_event_has_business_output(&event);
 
         let telemetry_event = session_telemetry_response_event(&event);
         sess.services
@@ -2896,6 +2901,30 @@ async fn try_run_sampling_request(
         outcome.finish_turn = true;
     }
     Ok(outcome)
+}
+
+fn response_event_has_business_output(event: &ResponseEvent) -> bool {
+    matches!(
+        event,
+        ResponseEvent::OutputItemDone(_)
+            | ResponseEvent::OutputItemAdded(_)
+            | ResponseEvent::OutputTextDelta(_)
+            | ResponseEvent::ToolCallInputDelta { .. }
+            | ResponseEvent::ReasoningSummaryDelta { .. }
+            | ResponseEvent::ReasoningContentDelta { .. }
+            | ResponseEvent::ReasoningSummaryPartAdded { .. }
+    )
+}
+
+pub(crate) fn non_replayable_after_business_output(
+    err: CodexErr,
+    received_business_output: bool,
+) -> CodexErr {
+    if received_business_output && err.is_retryable() {
+        CodexErr::StreamAfterPartialOutput(err.to_string())
+    } else {
+        err
+    }
 }
 
 #[cfg(test)]

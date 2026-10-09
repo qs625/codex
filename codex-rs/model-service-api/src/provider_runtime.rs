@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use crate::BearerAuthProvider;
 use crate::ModelProviderInfo;
-use crate::Provider;
-use crate::SharedAuthProvider;
 use crate::SharedModelProviderAuthManager;
 use crate::SharedModelsManager;
 use crate::auth_provider_from_auth_snapshot;
 use crate::model_provider_info_to_api_provider;
 use crate::unauthenticated_auth_provider;
+use crate::Provider;
+use crate::SharedAuthProvider;
 use codex_auth_types::RequestAuthSnapshot;
 use protocol::account::ProviderAccount;
 use protocol::error::Result as CodexResult;
@@ -119,7 +119,7 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
     /// Returns the current app-visible account state for this provider.
     fn account_state(&self) -> ProviderAccountResult;
 
-    /// Resolves provider configuration and request auth from one auth snapshot.
+    /// Resolve provider configuration and request auth from one auth snapshot.
     fn request_setup(&self) -> ModelProviderFuture<'_, CodexResult<ModelProviderRequestSetup>> {
         Box::pin(async move {
             let auth = self.auth().await;

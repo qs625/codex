@@ -185,7 +185,7 @@ impl ModelClientSession {
                 Ok(new_conn) => new_conn,
                 Err(err) => {
                     if matches!(err, ApiError::Transport(TransportError::Timeout)) {
-                        self.reset_websocket_session();
+                        self.reset_websocket_session_local();
                     }
                     return Err(err);
                 }

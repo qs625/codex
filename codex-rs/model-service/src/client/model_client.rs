@@ -6,8 +6,6 @@ impl ModelClient {
     ///
     /// All arguments are expected to be stable for the lifetime of a Codex session. Per-turn values
     /// are passed to [`ModelClientSession::stream`] (and other turn-scoped methods) explicitly.
-    /// Directly constructed clients use an isolated transport-health registry; runtime owners that
-    /// need cross-client fallback sharing construct clients through the model service runtime.
     pub fn new(
         provider_auth_manager: Option<SharedModelProviderAuthManager>,
         session_id: SessionId,
@@ -108,6 +106,7 @@ impl ModelClient {
             client: self.clone(),
             websocket_session: self.take_cached_websocket_session(),
             websocket_transport_state: None,
+            request_transport_phase: RequestTransportPhase::Uninitialized,
             turn_state: Arc::new(OnceLock::new()),
         }
     }
@@ -130,6 +129,7 @@ impl ModelClient {
         provider_auth_manager: Option<SharedModelProviderAuthManager>,
         provider_info: ModelProviderInfo,
     ) -> Self {
+        let provider_identity = provider_info.name.clone();
         let model_provider = self
             .state
             .model_provider_factory
@@ -154,7 +154,7 @@ impl ModelClient {
                 api_runtime_factory: Arc::clone(&self.state.api_runtime_factory),
                 model_provider_factory: Arc::clone(&self.state.model_provider_factory),
                 provider: model_provider,
-                provider_identity: self.state.provider_identity.clone(),
+                provider_identity,
                 auth_env_telemetry,
                 session_source: self.state.session_source.clone(),
                 model_verbosity: self.state.model_verbosity,
@@ -214,24 +214,6 @@ impl ModelClient {
             .cached_websocket_session
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = websocket_session;
-    }
-
-    pub(super) fn activate_http_fallback(
-        &self,
-        transport_state: &ResponsesTransportState,
-        session_telemetry: &SharedSessionTelemetry,
-        _model_info: &ModelInfo,
-    ) {
-        if transport_state.activate_http_fallback() {
-            warn!("falling back to HTTP");
-            session_telemetry.counter(
-                "codex.transport.fallback_to_http",
-                /*inc*/ 1,
-                &[("from_wire_api", "responses_websocket")],
-            );
-        }
-
-        self.store_cached_websocket_session(WebsocketSession::default());
     }
 
     /// Compacts the current conversation history using the Compact endpoint.
@@ -482,29 +464,12 @@ impl ModelClient {
     }
 
     pub fn responses_websocket_enabled(&self) -> bool {
-        if !self.state.provider.info().supports_websockets
-            || !self
-                .current_responses_transport_state()
-                .responses_websocket_enabled()
-        {
-            return false;
-        }
-
-        true
-    }
-
-    fn current_responses_transport_state(&self) -> Arc<ResponsesTransportState> {
-        let auth = self
-            .state
-            .provider
-            .auth_manager()
-            .and_then(|manager| manager.auth_cached());
-        self.responses_transport_state_for(auth.as_ref())
+        self.state.provider.info().supports_websockets
     }
 
     pub(super) fn responses_transport_state_for(
         &self,
-        auth: Option<&RequestAuthSnapshot>,
+        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
     ) -> Arc<ResponsesTransportState> {
         self.state.provider_transport_states.state_for_auth(
             &self.state.provider_identity,
@@ -543,42 +508,27 @@ mod tests {
     use model_service_api::ProviderAccountError;
     use protocol::account::ProviderAccount;
     use protocol::protocol::SessionSource;
-    use serde_json::json;
-    use session_telemetry_api::DisabledSessionTelemetryFactory;
-    use session_telemetry_api::SessionTelemetryCreateParams;
-    use session_telemetry_api::SessionTelemetryFactory;
 
     use crate::DefaultModelProviderFactory;
 
     use super::*;
 
     #[derive(Debug)]
-    struct TestAuthManager {
+    struct CountingAuthManager {
         auth: Mutex<RequestAuthSnapshot>,
         auth_calls: AtomicUsize,
     }
 
-    impl TestAuthManager {
+    impl CountingAuthManager {
         fn new(auth: RequestAuthSnapshot) -> Self {
             Self {
                 auth: Mutex::new(auth),
                 auth_calls: AtomicUsize::new(0),
             }
         }
-
-        fn set_auth(&self, auth: RequestAuthSnapshot) {
-            *self
-                .auth
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = auth;
-        }
-
-        fn auth_call_count(&self) -> usize {
-            self.auth_calls.load(Ordering::Relaxed)
-        }
     }
 
-    impl ModelProviderAuthManager for TestAuthManager {
+    impl ModelProviderAuthManager for CountingAuthManager {
         fn auth(&self) -> ModelProviderAuthFuture<'_, Option<RequestAuthSnapshot>> {
             self.auth_calls.fetch_add(1, Ordering::Relaxed);
             Box::pin(async move { self.auth_cached() })
@@ -606,80 +556,28 @@ mod tests {
         }
     }
 
-    fn websocket_provider(base_url: &str) -> ModelProviderInfo {
-        let mut provider = ModelProviderInfo::create_openai_provider(Some(base_url.to_string()));
+    #[tokio::test]
+    async fn request_setup_uses_one_auth_snapshot() {
+        let auth = RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
+            auth_mode: AuthMode::Chatgpt,
+            token: Some("token-a".to_string()),
+            account_id: Some("account-a".to_string()),
+            chatgpt_user_id: Some("user-a".to_string()),
+            is_workspace_account: true,
+            is_fedramp_account: false,
+        });
+        let auth_manager = Arc::new(CountingAuthManager::new(auth.clone()));
+        let mut provider =
+            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string()));
         provider.supports_websockets = true;
-        provider
-    }
-
-    fn test_model_info() -> ModelInfo {
-        serde_json::from_value(json!({
-            "slug": "gpt-test",
-            "display_name": "gpt-test",
-            "description": null,
-            "default_reasoning_level": "medium",
-            "supported_reasoning_levels": [],
-            "shell_type": "shell_command",
-            "visibility": "list",
-            "supported_in_api": true,
-            "priority": 0,
-            "availability_nux": null,
-            "upgrade": null,
-            "base_instructions": "base instructions",
-            "supports_reasoning_summaries": false,
-            "support_verbosity": false,
-            "default_verbosity": null,
-            "apply_patch_tool_type": null,
-            "truncation_policy": {"mode": "bytes", "limit": 10000},
-            "supports_parallel_tool_calls": false,
-            "supports_image_detail_original": false,
-            "context_window": 272000,
-            "max_context_window": 272000,
-            "auto_compact_token_limit": null,
-            "experimental_supported_tools": []
-        }))
-        .expect("model info")
-    }
-
-    fn test_telemetry() -> SharedSessionTelemetry {
-        DisabledSessionTelemetryFactory.create(SessionTelemetryCreateParams {
-            conversation_id: ThreadId::new(),
-            model: "gpt-test".to_string(),
-            slug: "gpt-test".to_string(),
-            account_id: None,
-            account_email: None,
-            auth_mode: None,
-            auth_env: Default::default(),
-            originator: "model-service-test".to_string(),
-            log_user_prompts: false,
-            terminal_type: "test".to_string(),
-            session_source: SessionSource::Exec,
-            metrics_service_name: None,
-        })
-    }
-
-    fn test_client(
-        registry: Arc<ModelTransportStateRegistry>,
-        provider_identity: &str,
-        provider_info: ModelProviderInfo,
-    ) -> ModelClient {
-        test_client_with_auth(registry, provider_identity, provider_info, None)
-    }
-
-    fn test_client_with_auth(
-        registry: Arc<ModelTransportStateRegistry>,
-        provider_identity: &str,
-        provider_info: ModelProviderInfo,
-        auth_manager: Option<SharedModelProviderAuthManager>,
-    ) -> ModelClient {
-        ModelClient::new_with_transport_registry(
-            auth_manager,
+        let client = ModelClient::new(
+            Some(auth_manager.clone()),
             SessionId::new(),
             ThreadId::new(),
             "test-installation".to_string(),
             Arc::new(DisabledApiRuntimeFactory),
             Arc::new(DefaultModelProviderFactory),
-            provider_info,
+            provider,
             SessionSource::Exec,
             None,
             HashMap::new(),
@@ -687,88 +585,15 @@ mod tests {
             false,
             None,
             None,
-            registry,
-            provider_identity.to_string(),
-        )
-    }
-
-    #[test]
-    fn fallback_is_shared_across_existing_and_new_clients() {
-        let registry = Arc::new(ModelTransportStateRegistry::default());
-        let provider = websocket_provider("https://example.test/v1");
-        let client_a = test_client(Arc::clone(&registry), "provider-a", provider.clone());
-        let client_b = test_client(Arc::clone(&registry), "provider-a", provider.clone());
-        let mut session_a = client_a.new_session();
-
-        assert!(client_a.responses_websocket_enabled());
-        assert!(client_b.responses_websocket_enabled());
-        assert!(session_a.bind_responses_websocket_attempt(None));
-        assert!(session_a.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-        assert!(!client_b.responses_websocket_enabled());
-
-        let new_client = test_client(registry, "provider-a", provider);
-        assert!(!new_client.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn provider_identity_and_runtime_lifecycle_isolate_fallback() {
-        let provider = websocket_provider("https://example.test/v1");
-        let registry = Arc::new(ModelTransportStateRegistry::default());
-        let client_a = test_client(Arc::clone(&registry), "provider-a", provider.clone());
-        let client_b = test_client(Arc::clone(&registry), "provider-b", provider.clone());
-        let mut session_a = client_a.new_session();
-
-        assert!(session_a.bind_responses_websocket_attempt(None));
-        assert!(session_a.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-        assert!(client_b.responses_websocket_enabled());
-
-        let rebuilt_runtime_client = test_client(
-            Arc::new(ModelTransportStateRegistry::default()),
-            "provider-a",
-            provider,
-        );
-        assert!(rebuilt_runtime_client.responses_websocket_enabled());
-    }
-
-    #[test]
-    fn provider_without_websocket_support_cannot_activate_fallback() {
-        let mut provider =
-            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string()));
-        provider.supports_websockets = false;
-        let client = test_client(
-            Arc::new(ModelTransportStateRegistry::default()),
-            "provider-a",
-            provider,
         );
 
-        assert!(!client.responses_websocket_enabled());
-        assert!(
-            !client
-                .new_session()
-                .try_switch_fallback_transport(&test_telemetry(), &test_model_info())
-        );
-    }
-
-    #[tokio::test]
-    async fn request_setup_and_fallback_use_one_auth_snapshot() {
-        let registry = Arc::new(ModelTransportStateRegistry::default());
-        let account_a = chatgpt_auth_with_token("account-a", "user-a", "token-a");
-        let auth_manager = Arc::new(TestAuthManager::new(account_a.clone()));
-        let shared_auth_manager: SharedModelProviderAuthManager = auth_manager.clone();
-        let client = test_client_with_auth(
-            registry,
-            "provider-a",
-            websocket_provider("https://example.test/v1"),
-            Some(shared_auth_manager),
-        );
-        let mut session = client.new_session();
         let setup = client
             .current_client_setup()
             .await
             .expect("request setup should resolve");
 
-        assert_eq!(auth_manager.auth_call_count(), 1);
-        assert_eq!(setup.auth.as_ref(), Some(&account_a));
+        assert_eq!(auth_manager.auth_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(setup.auth.as_ref(), Some(&auth));
         let mut headers = ApiHeaderMap::new();
         setup.api_auth.add_auth_headers(&mut headers);
         assert_eq!(
@@ -783,69 +608,5 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("account-a")
         );
-        assert!(session.bind_responses_websocket_attempt(setup.auth.as_ref()));
-
-        auth_manager.set_auth(chatgpt_auth_with_token("account-b", "user-b", "token-b"));
-        assert!(session.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-        assert!(client.responses_websocket_enabled());
-
-        auth_manager.set_auth(chatgpt_auth("account-a", "user-a"));
-        assert!(!client.responses_websocket_enabled());
-        assert!(!session.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-    }
-
-    #[test]
-    fn concurrent_websocket_attempts_can_each_switch_to_http_once() {
-        let registry = Arc::new(ModelTransportStateRegistry::default());
-        let provider = websocket_provider("https://example.test/v1");
-        let client_a = test_client(Arc::clone(&registry), "provider-a", provider.clone());
-        let client_b = test_client(registry, "provider-a", provider);
-        let mut session_a = client_a.new_session();
-        let mut session_b = client_b.new_session();
-
-        assert!(session_a.bind_responses_websocket_attempt(None));
-        assert!(session_b.bind_responses_websocket_attempt(None));
-        assert!(session_a.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-        assert!(session_b.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-        assert!(!session_a.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-        assert!(!session_b.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-    }
-
-    #[test]
-    fn concurrent_websocket_attempt_observes_shared_fallback_before_own_budget_exhausts() {
-        let registry = Arc::new(ModelTransportStateRegistry::default());
-        let provider = websocket_provider("https://example.test/v1");
-        let client_a = test_client(Arc::clone(&registry), "provider-a", provider.clone());
-        let client_b = test_client(registry, "provider-a", provider);
-        let mut session_a = client_a.new_session();
-        let mut session_b = client_b.new_session();
-
-        assert!(session_a.bind_responses_websocket_attempt(None));
-        assert!(session_b.bind_responses_websocket_attempt(None));
-        assert!(!session_b.switch_to_shared_fallback_if_active());
-
-        assert!(session_a.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-        assert!(session_b.switch_to_shared_fallback_if_active());
-        assert!(!session_b.switch_to_shared_fallback_if_active());
-        assert!(!session_b.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
-    }
-
-    fn chatgpt_auth(account_id: &str, user_id: &str) -> RequestAuthSnapshot {
-        chatgpt_auth_with_token(account_id, user_id, "rotating-token")
-    }
-
-    fn chatgpt_auth_with_token(
-        account_id: &str,
-        user_id: &str,
-        token: &str,
-    ) -> RequestAuthSnapshot {
-        RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
-            auth_mode: AuthMode::Chatgpt,
-            token: Some(token.to_string()),
-            account_id: Some(account_id.to_string()),
-            chatgpt_user_id: Some(user_id.to_string()),
-            is_workspace_account: true,
-            is_fedramp_account: false,
-        })
     }
 }

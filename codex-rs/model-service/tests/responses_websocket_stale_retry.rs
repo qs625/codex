@@ -42,18 +42,23 @@ use session_telemetry_api::DisabledSessionTelemetryFactory;
 use session_telemetry_api::SessionTelemetryCreateParams;
 use session_telemetry_api::SessionTelemetryFactory;
 use session_telemetry_api::SharedSessionTelemetry;
+use transport_client_types::TransportError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RecordedWebsocketRequest {
     connection_id: usize,
     connection_reused: bool,
+    previous_response_id: Option<String>,
 }
 
 #[derive(Debug, Default)]
 struct FakeWebsocketState {
     next_connection_id: AtomicUsize,
     http_requests: AtomicUsize,
+    http_failures_remaining: AtomicUsize,
+    upgrade_required_connections_remaining: AtomicUsize,
     requests: Mutex<Vec<RecordedWebsocketRequest>>,
+    connect_turn_states: Mutex<Vec<Option<String>>>,
     stream_responses: Mutex<VecDeque<Vec<Result<ResponseEvent, ApiError>>>>,
 }
 
@@ -65,13 +70,19 @@ impl FakeWebsocketState {
         })
     }
 
-    fn record_request(&self, connection_id: usize, connection_reused: bool) {
+    fn record_request(
+        &self,
+        connection_id: usize,
+        connection_reused: bool,
+        previous_response_id: Option<String>,
+    ) {
         self.requests
             .lock()
             .expect("requests mutex")
             .push(RecordedWebsocketRequest {
                 connection_id,
                 connection_reused,
+                previous_response_id,
             });
     }
 
@@ -83,12 +94,28 @@ impl FakeWebsocketState {
         self.next_connection_id.load(Ordering::SeqCst)
     }
 
+    fn connect_turn_states(&self) -> Vec<Option<String>> {
+        self.connect_turn_states
+            .lock()
+            .expect("connect turn states mutex")
+            .clone()
+    }
+
     fn record_http_request(&self) {
         self.http_requests.fetch_add(1, Ordering::SeqCst);
     }
 
     fn http_request_count(&self) -> usize {
         self.http_requests.load(Ordering::SeqCst)
+    }
+
+    fn fail_next_http_requests(&self, count: usize) {
+        self.http_failures_remaining.store(count, Ordering::SeqCst);
+    }
+
+    fn fail_next_websocket_connections_with_upgrade_required(&self, count: usize) {
+        self.upgrade_required_connections_remaining
+            .store(count, Ordering::SeqCst);
     }
 }
 
@@ -172,6 +199,16 @@ impl ResponsesClientRuntime for FakeResponsesClient {
     ) -> model_service_api::ApiRuntimeFuture<'_, Result<ApiResponseStream, ApiError>> {
         Box::pin(async move {
             self.state.record_http_request();
+            if self
+                .state
+                .http_failures_remaining
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                    remaining.checked_sub(1)
+                })
+                .is_ok()
+            {
+                return Err(ApiError::Stream("scripted HTTP failure".to_string()));
+            }
             Ok(completed_response_stream())
         })
     }
@@ -184,13 +221,44 @@ struct FakeWebsocketConnector {
 impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
     fn connect(
         &self,
-        _request: ResponsesWebsocketConnectRequest,
+        request: ResponsesWebsocketConnectRequest,
     ) -> model_service_api::ApiRuntimeFuture<
         '_,
         Result<Box<dyn ResponsesWebsocketConnectionRuntime>, ApiError>,
     > {
         Box::pin(async move {
             let connection_id = self.state.next_connection_id.fetch_add(1, Ordering::SeqCst);
+            self.state
+                .connect_turn_states
+                .lock()
+                .expect("connect turn states mutex")
+                .push(
+                    request
+                        .extra_headers
+                        .get("x-codex-turn-state")
+                        .and_then(|value| value.to_str().ok())
+                        .map(str::to_string),
+                );
+            if self
+                .state
+                .upgrade_required_connections_remaining
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                    remaining.checked_sub(1)
+                })
+                .is_ok()
+            {
+                return Err(ApiError::Transport(TransportError::Http {
+                    status: http::StatusCode::UPGRADE_REQUIRED,
+                    url: None,
+                    headers: None,
+                    body: None,
+                }));
+            }
+            if connection_id == 0
+                && let Some(turn_state) = request.turn_state.as_ref()
+            {
+                let _ = turn_state.set("protected-turn-state".to_string());
+            }
             Ok(Box::new(FakeWebsocketConnection {
                 state: Arc::clone(&self.state),
                 connection_id,
@@ -219,12 +287,19 @@ impl ResponsesWebsocketConnectionRuntime for FakeWebsocketConnection {
 
     fn stream_request(
         &self,
-        _request: ResponsesWsRequest,
+        request: ResponsesWsRequest,
         connection_reused: bool,
     ) -> model_service_api::ApiRuntimeFuture<'_, Result<ApiResponseStream, ApiError>> {
         Box::pin(async move {
-            self.state
-                .record_request(self.connection_id, connection_reused);
+            let previous_response_id = match request {
+                ResponsesWsRequest::ResponseCreate(request) => request.previous_response_id,
+                ResponsesWsRequest::ResponseProcessed(_) => None,
+            };
+            self.state.record_request(
+                self.connection_id,
+                connection_reused,
+                previous_response_id,
+            );
             if self.connection_id == 0 && connection_reused {
                 return Err(ApiError::Stream(
                     "failed to send websocket request: websocket closed".to_string(),
@@ -396,14 +471,17 @@ async fn reused_websocket_send_closed_reconnects_and_resends_once() -> anyhow::R
             RecordedWebsocketRequest {
                 connection_id: 0,
                 connection_reused: false,
+                previous_response_id: None,
             },
             RecordedWebsocketRequest {
                 connection_id: 0,
                 connection_reused: true,
+                previous_response_id: Some("resp_1".to_string()),
             },
             RecordedWebsocketRequest {
                 connection_id: 1,
                 connection_reused: false,
+                previous_response_id: None,
             },
         ]
     );
@@ -411,29 +489,203 @@ async fn reused_websocket_send_closed_reconnects_and_resends_once() -> anyhow::R
 }
 
 #[tokio::test]
-async fn websocket_disconnect_before_first_event_falls_back_to_http() -> anyhow::Result<()> {
-    let websocket = FakeWebsocketState::new(vec![vec![
-        Ok(ResponseEvent::ServerModel("gpt-test-routed".to_string())),
-        Err(ApiError::Stream(
-            "WebSocket protocol error: Connection reset without closing handshake".to_string(),
-        )),
-    ]]);
+async fn reset_preserves_turn_state_without_reusing_previous_response_id() -> anyhow::Result<()> {
+    let websocket = FakeWebsocketState::new(Vec::new());
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut owning_session = client.new_session();
+
+    stream_once(&mut owning_session, &model_info, &telemetry).await?;
+    owning_session.reset_websocket_session();
+    owning_session.begin_request_transport();
+    stream_once(&mut owning_session, &model_info, &telemetry).await?;
+
+    let mut independent_session = client.new_session();
+    stream_once(&mut independent_session, &model_info, &telemetry).await?;
+
+    assert_eq!(
+        websocket.connect_turn_states(),
+        vec![
+            None,
+            Some("protected-turn-state".to_string()),
+            None,
+        ]
+    );
+    assert_eq!(
+        websocket.requests(),
+        vec![
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+            RecordedWebsocketRequest {
+                connection_id: 1,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+            RecordedWebsocketRequest {
+                connection_id: 2,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn websocket_disconnect_before_first_event_remains_retryable_without_http_fallback()
+-> anyhow::Result<()> {
+    let websocket = FakeWebsocketState::new(vec![
+        vec![
+            Ok(ResponseEvent::ServerModel("gpt-test-routed".to_string())),
+            Err(ApiError::Stream(
+                "WebSocket protocol error: Connection reset without closing handshake".to_string(),
+            )),
+        ],
+        completed_response_items(),
+    ]);
     let client = test_client(Arc::clone(&websocket));
     let model_info = test_model_info();
     let telemetry = test_telemetry();
 
     let mut session = client.new_session();
+    let err = stream_once(&mut session, &model_info, &telemetry)
+        .await
+        .expect_err("preflight disconnect should be returned to the retry owner");
+    assert!(err.to_string().contains("Connection reset"));
+    assert_eq!(websocket.connect_count(), 1);
+    assert_eq!(websocket.http_request_count(), 0);
+
     stream_once(&mut session, &model_info, &telemetry).await?;
 
-    assert_eq!(websocket.connect_count(), 1);
+    assert_eq!(websocket.connect_count(), 2);
+    assert_eq!(websocket.http_request_count(), 0);
+    assert_eq!(
+        websocket.requests(),
+        vec![
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+            RecordedWebsocketRequest {
+                connection_id: 1,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_local_http_fallback_does_not_change_another_session() -> anyhow::Result<()> {
+    let websocket = FakeWebsocketState::new(vec![vec![Ok(ResponseEvent::Completed {
+        response_id: "response-b".to_string(),
+        token_usage: None,
+        end_turn: Some(true),
+    })]]);
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session_a = client.new_session();
+    let mut session_b = client.new_session();
+
+    assert!(session_a.try_switch_fallback_transport(&telemetry, &model_info));
+    assert!(!session_a.try_switch_fallback_transport(&telemetry, &model_info));
+
+    let (result_a, result_b) = tokio::join!(
+        stream_once(&mut session_a, &model_info, &telemetry),
+        stream_once(&mut session_b, &model_info, &telemetry),
+    );
+    result_a?;
+    result_b?;
+
     assert_eq!(websocket.http_request_count(), 1);
+    assert_eq!(websocket.connect_count(), 1);
     assert_eq!(
         websocket.requests(),
         vec![RecordedWebsocketRequest {
             connection_id: 0,
             connection_reused: false,
+            previous_response_id: None,
         }]
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_local_http_fallback_resets_at_next_request_boundary() -> anyhow::Result<()> {
+    let websocket = FakeWebsocketState::new(vec![completed_response_items()]);
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+
+    assert!(session.try_switch_fallback_transport(&telemetry, &model_info));
+    stream_once(&mut session, &model_info, &telemetry).await?;
+    session.begin_request_transport();
+    stream_once(&mut session, &model_info, &telemetry).await?;
+
+    assert_eq!(websocket.http_request_count(), 1);
+    assert_eq!(websocket.connect_count(), 1);
+    assert_eq!(
+        websocket.requests(),
+        vec![RecordedWebsocketRequest {
+            connection_id: 0,
+            connection_reused: false,
+            previous_response_id: None,
+        }]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_fallback_failure_does_not_return_to_websocket() -> anyhow::Result<()> {
+    let websocket = FakeWebsocketState::new(Vec::new());
+    websocket.fail_next_http_requests(1);
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+
+    assert!(session.try_switch_fallback_transport(&telemetry, &model_info));
+    let err = stream_once(&mut session, &model_info, &telemetry)
+        .await
+        .expect_err("first HTTP request should fail");
+    assert!(err.to_string().contains("scripted HTTP failure"));
+
+    stream_once(&mut session, &model_info, &telemetry).await?;
+
+    assert_eq!(websocket.http_request_count(), 2);
+    assert_eq!(websocket.connect_count(), 0);
+    assert!(websocket.requests().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn websocket_upgrade_required_marks_hidden_http_fallback_phase() -> anyhow::Result<()> {
+    let websocket = FakeWebsocketState::new(Vec::new());
+    websocket.fail_next_websocket_connections_with_upgrade_required(1);
+    websocket.fail_next_http_requests(1);
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+
+    session.begin_request_transport();
+    let err = stream_once(&mut session, &model_info, &telemetry)
+        .await
+        .expect_err("hidden HTTP fallback should propagate its failure");
+
+    assert!(err.to_string().contains("scripted HTTP failure"));
+    assert!(session.fallback_transport_active());
+    assert_eq!(websocket.connect_count(), 1);
+    assert_eq!(websocket.http_request_count(), 1);
+    assert!(websocket.requests().is_empty());
     Ok(())
 }
 
@@ -462,6 +714,7 @@ async fn websocket_disconnect_after_partial_event_does_not_replay_request() -> a
         vec![RecordedWebsocketRequest {
             connection_id: 0,
             connection_reused: false,
+            previous_response_id: None,
         }]
     );
     Ok(())
@@ -490,6 +743,7 @@ async fn websocket_non_disconnect_error_after_metadata_does_not_fallback() -> an
         vec![RecordedWebsocketRequest {
             connection_id: 0,
             connection_reused: false,
+            previous_response_id: None,
         }]
     );
     Ok(())

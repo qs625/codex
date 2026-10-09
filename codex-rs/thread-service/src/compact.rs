@@ -250,6 +250,7 @@ async fn run_compact_task_inner_impl(
     model_context_quarantines: Option<ModelContextQuarantineState>,
 ) -> CodexResult<String> {
     let staged_recovery = !retained_suffix.is_empty();
+    let manual_compact = matches!(trigger, CompactionTrigger::Manual);
 
     let compaction_item = ContextCompactionItem::new();
     let initial_input_for_turn = compact_prompt_control_item(turn_context.compact_prompt());
@@ -266,6 +267,11 @@ async fn run_compact_task_inner_impl(
 
     let max_retries = turn_context.provider.info().stream_max_retries();
     let mut retries = 0;
+    // Compact is a provider-continuous phase of the owning Morpheus turn. Keep the
+    // turn-state token, but never let the preceding sampling request contribute a
+    // websocket connection, last request, or previous-response incremental suffix.
+    client_session.reset_websocket_session();
+    client_session.begin_request_transport();
     // Reuse the owning turn's client session so sticky routing and websocket incremental
     // request state match an ordinary Responses request.
     let explicitly_enabled_connectors = std::collections::HashSet::new();
@@ -365,11 +371,36 @@ async fn run_compact_task_inner_impl(
                     client_session.reset_websocket_session();
                     continue;
                 }
+                if manual_compact {
+                    let event = EventMsg::Error(e.to_error_event(/*message_prefix*/ None));
+                    sess.send_event(&turn_context, event).await;
+                }
                 return Err(e);
             }
             Err(e) => {
-                if client_session.switch_to_shared_fallback_if_active() {
-                    retries = 0;
+                // Ordinary compact delegates its complete WS/HTTP retry state machine to
+                // run_sampling_request. Only isolated staged recovery retries at this layer.
+                if !staged_recovery {
+                    let event = EventMsg::Error(e.to_error_event(/*message_prefix*/ None));
+                    sess.send_event(&turn_context, event).await;
+                    return Err(e);
+                }
+                if !e.is_retryable() {
+                    return Err(e);
+                }
+                if client_session.fallback_transport_active() {
+                    return Err(e);
+                }
+                if client_session.websocket_probe_active()
+                    && client_session.try_switch_fallback_transport(
+                        turn_context.session_telemetry.clone(),
+                        turn_context.model_info.clone(),
+                    )
+                {
+                    warn!(
+                        error = %e,
+                        "compact websocket recovery probe failed; switching request to fallback transport"
+                    );
                     continue;
                 }
                 if retries >= max_retries
@@ -378,23 +409,27 @@ async fn run_compact_task_inner_impl(
                         turn_context.model_info.clone(),
                     )
                 {
-                    retries = 0;
+                    warn!(
+                        retries,
+                        max_retries,
+                        error = %e,
+                        "compact stream retry budget exhausted; switching request to fallback transport"
+                    );
                     continue;
                 }
                 if retries < max_retries {
                     retries += 1;
                     let delay = backoff(retries);
-                    sess.notify_stream_error(
-                        turn_context.as_ref(),
-                        format!("Reconnecting... {retries}/{max_retries}"),
-                        e,
-                    )
-                    .await;
+                    warn!(
+                        retries,
+                        max_retries,
+                        ?delay,
+                        error = %e,
+                        "compact stream disconnected; retrying request"
+                    );
                     tokio::time::sleep(delay).await;
                     continue;
                 } else {
-                    let event = EventMsg::Error(e.to_error_event(/*message_prefix*/ None));
-                    sess.send_event(&turn_context, event).await;
                     return Err(e);
                 }
             }
@@ -653,8 +688,25 @@ pub(crate) async fn run_isolated_compact_sampling(
         .map_err(|err| err.into_codex_err())?;
 
     let mut assistant_output = String::new();
+    let mut received_business_output = false;
     while let Some(event) = stream.next().await {
-        match event.map_err(|err| err.into_codex_err())? {
+        let event = event.map_err(|err| err.into_codex_err()).map_err(|err| {
+            crate::session::turn::non_replayable_after_business_output(
+                err,
+                received_business_output,
+            )
+        })?;
+        received_business_output |= matches!(
+            &event,
+            model_service_api::ModelResponseEvent::ItemDone { .. }
+                | model_service_api::ModelResponseEvent::ItemAdded { .. }
+                | model_service_api::ModelResponseEvent::OutputTextDelta { .. }
+                | model_service_api::ModelResponseEvent::ToolCallInputDelta { .. }
+                | model_service_api::ModelResponseEvent::ReasoningSummaryDelta { .. }
+                | model_service_api::ModelResponseEvent::ReasoningContentDelta { .. }
+                | model_service_api::ModelResponseEvent::ReasoningSummaryPartAdded { .. }
+        );
+        match event {
             model_service_api::ModelResponseEvent::ItemDone { item }
             | model_service_api::ModelResponseEvent::ItemAdded { item } => {
                 if let Some(text) = raw_assistant_output_text_from_item(&item) {
@@ -693,9 +745,12 @@ pub(crate) async fn run_isolated_compact_sampling(
         }
     }
 
-    Err(CodexErr::Stream(
-        "compact stream closed before response.completed".to_string(),
-        None,
+    Err(crate::session::turn::non_replayable_after_business_output(
+        CodexErr::Stream(
+            "compact stream closed before response.completed".to_string(),
+            None,
+        ),
+        received_business_output,
     ))
 }
 

@@ -697,7 +697,7 @@ pub trait ModelClientApi: Send + Sync {
     /// Describe the model/provider defaults captured by this client.
     fn descriptor(&self) -> &ModelClientDescriptor;
 
-    /// Whether websocket transport is still enabled for this provider transport identity.
+    /// Whether websocket transport is still enabled for this session-scoped client.
     fn responses_websocket_enabled(&self) -> bool;
 
     /// Update the compaction/window generation carried by this session-scoped client.
@@ -761,6 +761,17 @@ pub trait ModelTurnClientApi: Send {
     /// Return the provider identifier currently bound to this turn-scoped client.
     fn provider(&self) -> Option<&str>;
 
+    /// Start a new sampling or compact request with an independent transport phase.
+    fn begin_request_transport(&mut self);
+
+    /// Whether the current request has irreversibly entered its fallback transport phase.
+    fn fallback_transport_active(&self) -> bool;
+
+    /// Whether the current request owns the single half-open websocket recovery probe.
+    fn websocket_probe_active(&self) -> bool {
+        false
+    }
+
     /// Reset websocket-local state for the current turn.
     fn reset_websocket_session(&mut self);
 
@@ -779,18 +790,7 @@ pub trait ModelTurnClientApi: Send {
         request: TurnModelRequest,
     ) -> ModelFuture<'_, Result<ModelResponseStream, ModelRequestError>>;
 
-    /// Switch this turn to HTTP when another concurrent request already activated the shared
-    /// fallback for the WebSocket attempt's exact provider and auth identity.
-    ///
-    /// This method never activates fallback itself. It returns `true` only when the current turn
-    /// had an unconsumed WebSocket attempt bound to a shared state that is already disabled.
-    fn switch_to_shared_fallback_if_active(&mut self) -> bool;
-
-    /// Switch the shared provider transport identity to fallback HTTP transport.
-    ///
-    /// Returns `true` when this turn had an unconsumed WebSocket attempt that can continue over
-    /// HTTP, including when another concurrent client activated the shared fallback first.
-    /// Returns `false` once the turn is already using HTTP.
+    /// Permanently switch this request-local turn client over to fallback HTTP transport.
     fn try_switch_fallback_transport(
         &mut self,
         session_telemetry: SharedSessionTelemetry,

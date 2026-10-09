@@ -11,7 +11,31 @@ impl Drop for ModelClientSession {
 }
 
 impl ModelClientSession {
+    pub fn begin_request_transport(&mut self) {
+        self.settle_active_probe_unhealthy();
+        self.request_transport_phase = RequestTransportPhase::Uninitialized;
+    }
+
+    pub fn fallback_transport_active(&self) -> bool {
+        matches!(
+            self.request_transport_phase,
+            RequestTransportPhase::HttpFallback
+        )
+    }
+
+    pub fn websocket_probe_active(&self) -> bool {
+        matches!(
+            self.request_transport_phase,
+            RequestTransportPhase::WebSocketProbe { .. }
+        )
+    }
+
     pub fn reset_websocket_session(&mut self) {
+        self.settle_active_probe_unhealthy();
+        self.reset_websocket_session_local();
+    }
+
+    fn reset_websocket_session_local(&mut self) {
         self.websocket_session.connection = None;
         self.websocket_session.connection_transport_state = None;
         self.websocket_session.last_request = None;
@@ -20,27 +44,68 @@ impl ModelClientSession {
             .set_connection_reused(/*connection_reused*/ false);
     }
 
-    pub(super) fn bind_responses_websocket_attempt(
-        &mut self,
-        auth: Option<&RequestAuthSnapshot>,
-    ) -> bool {
-        let transport_state = self.client.responses_transport_state_for(auth);
-        if !transport_state.responses_websocket_enabled() {
-            self.reset_websocket_session();
-            self.websocket_transport_state = None;
-            return false;
+    fn settle_active_probe_unhealthy(&self) {
+        if let RequestTransportPhase::WebSocketProbe { lease, .. } =
+            &self.request_transport_phase
+        {
+            lease.mark_unhealthy();
         }
+    }
+
+    fn bind_websocket_transport_state(&mut self, state: Arc<ResponsesTransportState>) {
         if self.websocket_session.connection.is_some()
             && self
                 .websocket_session
                 .connection_transport_state
                 .as_ref()
-                .is_none_or(|connected_state| !Arc::ptr_eq(connected_state, &transport_state))
+                .is_none_or(|connected_state| !Arc::ptr_eq(connected_state, &state))
         {
-            self.reset_websocket_session();
+            self.reset_websocket_session_local();
         }
-        self.websocket_transport_state = Some(transport_state);
-        true
+        self.websocket_transport_state = Some(state);
+    }
+
+    fn initialize_request_transport(
+        &mut self,
+        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+    ) {
+        if !matches!(
+            self.request_transport_phase,
+            RequestTransportPhase::Uninitialized
+        ) {
+            return;
+        }
+        if !self.client.responses_websocket_enabled() {
+            self.request_transport_phase = RequestTransportPhase::NonWebSocket;
+            return;
+        }
+
+        let state = self.client.responses_transport_state_for(auth);
+        match state.admit_request() {
+            ResponsesTransportAdmission::WebSocket => {
+                self.bind_websocket_transport_state(Arc::clone(&state));
+                self.request_transport_phase = RequestTransportPhase::WebSocket { state };
+            }
+            ResponsesTransportAdmission::WebSocketProbe { lease } => {
+                self.bind_websocket_transport_state(Arc::clone(&state));
+                self.request_transport_phase = RequestTransportPhase::WebSocketProbe {
+                    state: Arc::clone(&state),
+                    lease: Arc::new(RequestProbeLease::new(state, lease)),
+                };
+            }
+            ResponsesTransportAdmission::Http => {
+                self.websocket_transport_state = None;
+                self.websocket_session = WebsocketSession::default();
+                self.request_transport_phase = RequestTransportPhase::HttpFallback;
+            }
+        }
+    }
+
+    fn active_probe_lease(&self) -> Option<Arc<RequestProbeLease>> {
+        match &self.request_transport_phase {
+            RequestTransportPhase::WebSocketProbe { lease, .. } => Some(Arc::clone(lease)),
+            _ => None,
+        }
     }
 
     pub async fn send_response_processed(&self, response_id: &str) {
@@ -123,14 +188,19 @@ impl ModelClientSession {
         service_tier: Option<String>,
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
+        initial_client_setup: Option<CurrentClientSetup>,
     ) -> Result<ResponseStream> {
         let auth_manager = self.client.state.provider.auth_manager();
         let mut auth_recovery = auth_manager
             .as_ref()
             .and_then(|auth_manager| auth_manager.unauthorized_recovery());
         let mut pending_retry = PendingUnauthorizedRetry::default();
+        let mut initial_client_setup = initial_client_setup;
         loop {
-            let client_setup = self.client.current_client_setup().await?;
+            let client_setup = match initial_client_setup.take() {
+                Some(client_setup) => client_setup,
+                None => self.client.current_client_setup().await?,
+            };
             let request_auth_context = AuthRequestTelemetryContext::new(
                 client_setup
                     .auth
@@ -182,6 +252,7 @@ impl ModelClientSession {
                         stream,
                         session_telemetry.clone(),
                         inference_trace_attempt,
+                        None,
                     );
                     return Ok(stream);
                 }
@@ -252,6 +323,7 @@ impl ModelClientSession {
         warmup: bool,
         request_trace: Option<W3cTraceContext>,
         inference_trace: &InferenceTraceContext,
+        initial_client_setup: Option<CurrentClientSetup>,
     ) -> Result<WebsocketStreamOutcome> {
         let auth_manager = self.client.state.provider.auth_manager();
 
@@ -260,11 +332,12 @@ impl ModelClientSession {
             .and_then(|auth_manager| auth_manager.unauthorized_recovery());
         let mut pending_retry = PendingUnauthorizedRetry::default();
         let mut stale_reused_send_retry_used = false;
+        let mut initial_client_setup = initial_client_setup;
         loop {
-            let client_setup = self.client.current_client_setup().await?;
-            if !self.bind_responses_websocket_attempt(client_setup.auth.as_ref()) {
-                return Ok(WebsocketStreamOutcome::FallbackToHttp);
-            }
+            let client_setup = match initial_client_setup.take() {
+                Some(client_setup) => client_setup,
+                None => self.client.current_client_setup().await?,
+            };
             let request_auth_context = AuthRequestTelemetryContext::new(
                 client_setup
                     .auth
@@ -364,7 +437,7 @@ impl ModelClientSession {
                         && is_websocket_request_send_closed_error(&err) =>
                 {
                     stale_reused_send_retry_used = true;
-                    self.reset_websocket_session();
+                    self.reset_websocket_session_local();
                     debug!(
                         "discarded stale reused responses websocket after request send close; reconnecting once"
                     );
@@ -391,7 +464,7 @@ impl ModelClientSession {
             let stream_result = match preflight_websocket_stream(stream_result).await {
                 WebsocketPreflightOutcome::Stream(stream) => stream,
                 WebsocketPreflightOutcome::DisconnectedBeforeEvent(err) => {
-                    self.reset_websocket_session();
+                    self.reset_websocket_session_local();
                     let mapped = map_api_error(err);
                     inference_trace_attempt.record_failed(
                         &mapped,
@@ -399,22 +472,19 @@ impl ModelClientSession {
                         /*output_items*/ &[],
                     );
                     debug!(
-                        "discarded responses websocket after stream disconnected before first event; falling back to HTTP"
+                        error = %mapped,
+                        "discarded responses websocket after stream disconnected before first event"
                     );
-                    return Ok(WebsocketStreamOutcome::FallbackToHttp);
+                    return Err(mapped);
                 }
             };
             let (stream, last_request_rx) = map_response_stream(
                 stream_result,
                 session_telemetry.clone(),
                 inference_trace_attempt,
+                self.active_probe_lease(),
             );
             self.websocket_session.last_response_rx = Some(last_request_rx);
-            if let Some(transport_state) = self.websocket_transport_state.as_ref()
-                && transport_state.mark_websocket_healthy()
-            {
-                tracing::info!("responses websocket recovered after HTTP fallback cooldown");
-            }
             return Ok(WebsocketStreamOutcome::Stream(stream));
         }
     }
@@ -464,13 +534,22 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
     ) -> Result<()> {
         if !self.client.responses_websocket_enabled() {
-            self.reset_websocket_session();
-            self.websocket_transport_state = None;
             return Ok(());
         }
         if self.websocket_session.last_request.is_some() {
             return Ok(());
         }
+
+        let client_setup = self.client.current_client_setup().await?;
+        let transport_state = self
+            .client
+            .responses_transport_state_for(client_setup.auth.as_ref());
+        if !transport_state.websocket_prewarm_allowed() {
+            self.websocket_transport_state = None;
+            self.websocket_session = WebsocketSession::default();
+            return Ok(());
+        }
+        self.bind_websocket_transport_state(Arc::clone(&transport_state));
 
         let disabled_trace = InferenceTraceContext::disabled();
         match self
@@ -485,6 +564,7 @@ impl ModelClientSession {
                 /*warmup*/ true,
                 current_span_w3c_trace_context(),
                 &disabled_trace,
+                Some(client_setup),
             )
             .await
         {
@@ -499,7 +579,14 @@ impl ModelClientSession {
                 Ok(())
             }
             Ok(WebsocketStreamOutcome::FallbackToHttp) => {
-                self.try_switch_fallback_transport(session_telemetry, model_info);
+                transport_state.mark_websocket_unhealthy();
+                self.websocket_transport_state = None;
+                self.websocket_session = WebsocketSession::default();
+                session_telemetry.counter(
+                    "codex.transport.fallback_to_http",
+                    /*inc*/ 1,
+                    &[("from_wire_api", "responses_websocket")],
+                );
                 Ok(())
             }
             Err(err) => Err(err),
@@ -521,7 +608,13 @@ impl ModelClientSession {
         let wire_api = self.client.state.provider.info().wire_api;
         match wire_api {
             WireApi::Responses => {
-                if self.client.responses_websocket_enabled() {
+                let client_setup = self.client.current_client_setup().await?;
+                self.initialize_request_transport(client_setup.auth.as_ref());
+                if matches!(
+                    self.request_transport_phase,
+                    RequestTransportPhase::WebSocket { .. }
+                        | RequestTransportPhase::WebSocketProbe { .. }
+                ) {
                     let request_trace = current_span_w3c_trace_context();
                     match self
                         .stream_responses_websocket(
@@ -535,6 +628,7 @@ impl ModelClientSession {
                             /*warmup*/ false,
                             request_trace,
                             inference_trace,
+                            Some(client_setup),
                         )
                         .await?
                     {
@@ -544,8 +638,19 @@ impl ModelClientSession {
                         }
                     }
                 } else {
-                    self.reset_websocket_session();
-                    self.websocket_transport_state = None;
+                    return self
+                        .stream_responses_api(
+                            prompt,
+                            model_info,
+                            session_telemetry,
+                            effort,
+                            summary,
+                            service_tier,
+                            turn_metadata_header,
+                            inference_trace,
+                            Some(client_setup),
+                        )
+                        .await;
                 }
 
                 self.stream_responses_api(
@@ -557,6 +662,7 @@ impl ModelClientSession {
                     service_tier,
                     turn_metadata_header,
                     inference_trace,
+                    None,
                 )
                 .await
             }
@@ -594,27 +700,30 @@ impl ModelClientSession {
     pub fn try_switch_fallback_transport(
         &mut self,
         session_telemetry: &SharedSessionTelemetry,
-        model_info: &ModelInfo,
+        _model_info: &ModelInfo,
     ) -> bool {
-        let Some(transport_state) = self.websocket_transport_state.take() else {
-            return false;
+        let state = match &self.request_transport_phase {
+            RequestTransportPhase::WebSocket { state }
+            | RequestTransportPhase::WebSocketProbe { state, .. } => Arc::clone(state),
+            RequestTransportPhase::Uninitialized
+            | RequestTransportPhase::NonWebSocket
+            | RequestTransportPhase::HttpFallback => return false,
         };
-        self.client
-            .activate_http_fallback(transport_state.as_ref(), session_telemetry, model_info);
-        self.websocket_session = WebsocketSession::default();
-        true
-    }
-
-    pub fn switch_to_shared_fallback_if_active(&mut self) -> bool {
-        let Some(transport_state) = self.websocket_transport_state.as_ref() else {
-            return false;
-        };
-        if transport_state.responses_websocket_enabled() {
-            return false;
+        if let RequestTransportPhase::WebSocketProbe { lease, .. } =
+            &self.request_transport_phase
+        {
+            lease.mark_unhealthy();
+        } else {
+            state.mark_websocket_unhealthy();
         }
-
+        self.request_transport_phase = RequestTransportPhase::HttpFallback;
         self.websocket_transport_state = None;
         self.websocket_session = WebsocketSession::default();
+        session_telemetry.counter(
+            "codex.transport.fallback_to_http",
+            /*inc*/ 1,
+            &[("from_wire_api", "responses_websocket")],
+        );
         true
     }
 }

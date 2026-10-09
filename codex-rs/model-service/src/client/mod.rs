@@ -1,9 +1,8 @@
 //! Session- and turn-scoped helpers for talking to model provider APIs.
 //!
 //! `ModelClient` is intended to live for the lifetime of a Codex session and holds the stable
-//! configuration needed to talk to a provider (auth, provider selection, and conversation id).
-//! Responses transport fallback health is shared across clients with the same provider transport
-//! identity for the lifetime of their owning runtime.
+//! configuration and state needed to talk to a provider (auth, provider selection, and conversation
+//! id).
 //!
 //! Per-turn settings (model selection, reasoning controls, telemetry context, and turn metadata)
 //! are passed explicitly to streaming and unary methods so that the turn lifetime is visible at the
@@ -36,11 +35,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
 use codex_auth_types::AuthMode;
-use codex_auth_types::RequestAuthSnapshot;
 use codex_otel::current_span_w3c_trace_context;
 use model_service_api::ApiError;
 use model_service_api::AuthProvider;
@@ -111,7 +110,6 @@ use tool_service_api::create_tools_json_for_responses_api;
 use tracing::debug;
 use tracing::instrument;
 use tracing::trace;
-use tracing::warn;
 
 use codex_auth_types::AuthEnvTelemetry;
 use codex_auth_types::AuthEnvTelemetryInput;
@@ -181,6 +179,7 @@ use websocket::WebsocketSession;
 use websocket::WebsocketStreamOutcome;
 
 use crate::transport_state::ModelTransportStateRegistry;
+use crate::transport_state::ResponsesTransportAdmission;
 use crate::transport_state::ResponsesTransportState;
 
 pub const OPENAI_BETA_HEADER: &str = "OpenAI-Beta";
@@ -292,10 +291,6 @@ impl RequestRouteTelemetry {
 /// This holds configuration and state that should be shared across turns within a Codex session
 /// (auth, provider selection, and thread id).
 ///
-/// WebSocket fallback is shared by clients with the same provider transport identity in one model
-/// service runtime. Once one client activates HTTP fallback, existing and newly created clients for
-/// that identity skip WebSocket until the owning runtime is rebuilt.
-///
 /// Turn-scoped settings (model selection, reasoning controls, telemetry context, and turn
 /// metadata) are passed explicitly to the relevant methods to keep turn lifetime visible at the
 /// call site.
@@ -321,6 +316,7 @@ pub struct ModelClientSession {
     client: ModelClient,
     websocket_session: WebsocketSession,
     websocket_transport_state: Option<Arc<ResponsesTransportState>>,
+    request_transport_phase: RequestTransportPhase,
     /// Turn state for sticky routing.
     ///
     /// This is an `OnceLock` that stores the turn state value received from the server
@@ -332,6 +328,67 @@ pub struct ModelClientSession {
     /// keep sending it unchanged between turn requests (e.g., for retries, incremental
     /// appends, or continuation requests), and must not send it between different turns.
     turn_state: Arc<OnceLock<String>>,
+}
+
+#[derive(Debug, Default)]
+enum RequestTransportPhase {
+    #[default]
+    Uninitialized,
+    NonWebSocket,
+    WebSocket {
+        state: Arc<ResponsesTransportState>,
+    },
+    WebSocketProbe {
+        state: Arc<ResponsesTransportState>,
+        lease: Arc<RequestProbeLease>,
+    },
+    HttpFallback,
+}
+
+#[derive(Debug)]
+struct RequestProbeLease {
+    state: Arc<ResponsesTransportState>,
+    lease: u64,
+    settled: AtomicBool,
+}
+
+impl RequestProbeLease {
+    fn new(state: Arc<ResponsesTransportState>, lease: u64) -> Self {
+        Self {
+            state,
+            lease,
+            settled: AtomicBool::new(false),
+        }
+    }
+
+    fn mark_healthy(&self) -> bool {
+        if self
+            .settled
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        self.state.mark_probe_healthy(self.lease)
+    }
+
+    fn mark_unhealthy(&self) {
+        if self
+            .settled
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            self.state.mark_websocket_unhealthy();
+        }
+    }
+}
+
+impl Drop for RequestProbeLease {
+    fn drop(&mut self) {
+        if !self.settled.load(Ordering::Acquire) {
+            self.state.mark_websocket_unhealthy();
+        }
+    }
 }
 
 type ApiWebSocketConnection = Box<dyn ResponsesWebsocketConnectionRuntime>;

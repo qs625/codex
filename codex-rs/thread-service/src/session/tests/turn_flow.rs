@@ -52,6 +52,28 @@ fn drain_error_events(rx: &async_channel::Receiver<Event>) -> Vec<ErrorEvent> {
     errors
 }
 
+#[derive(Default)]
+struct UserVisibleFailureEvents {
+    errors: Vec<String>,
+    warnings: Vec<String>,
+    stream_errors: Vec<String>,
+}
+
+fn drain_user_visible_failure_events(
+    rx: &async_channel::Receiver<Event>,
+) -> UserVisibleFailureEvents {
+    let mut events = UserVisibleFailureEvents::default();
+    while let Ok(event) = rx.try_recv() {
+        match event.msg {
+            EventMsg::Error(error) => events.errors.push(error.message),
+            EventMsg::Warning(warning) => events.warnings.push(warning.message),
+            EventMsg::StreamError(error) => events.stream_errors.push(error.message),
+            _ => {}
+        }
+    }
+    events
+}
+
 fn assert_not_old_context_window_fatal(message: &str) {
     assert!(!message.contains(OLD_CONTEXT_WINDOW_FATAL_PREFIX));
     assert!(!message.contains(OLD_CONTEXT_WINDOW_FATAL_ACTION));
@@ -1664,29 +1686,12 @@ async fn provider_context_window_trims_suffix_tail_until_compact_succeeds() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn staged_compact_uses_isolated_sampling_without_agent_message_pollution()
+async fn staged_compact_reuses_owning_client_without_agent_message_pollution()
 -> anyhow::Result<()> {
-    let server = start_mock_server().await;
-    let _compact_response = mount_sse_once(
-        &server,
-        sse(vec![
-            ev_response_created("resp-compact"),
-            ev_assistant_message("msg-compact", "real compact summary"),
-            ev_completed("resp-compact"),
-        ]),
-    )
-    .await;
     let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
-        |config| {
-            config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
-            config.model_provider.supports_websockets = false;
-            config.model_providers.insert(
-                config.model_provider_id.clone(),
-                config.model_provider.clone(),
-            );
-        },
+        |_| {},
     )
     .await;
     let reference_context_item = session
@@ -1702,7 +1707,7 @@ async fn staged_compact_uses_isolated_sampling_without_agent_message_pollution()
         )
         .await;
 
-    let regular_request_count = Arc::new(AtomicUsize::new(0));
+    let owning_client_request_count = Arc::new(AtomicUsize::new(0));
     crate::session::turn::run_turn(
         Arc::clone(&session),
         Arc::clone(&turn_context),
@@ -1715,9 +1720,26 @@ async fn staged_compact_uses_isolated_sampling_without_agent_message_pollution()
         Some(Box::new(ScriptedTurnClient {
             responses: VecDeque::from([
                 ScriptedTurnResponse::ContextWindowExceeded,
+                ScriptedTurnResponse::Events(vec![
+                    model_service_api::ModelResponseEvent::ItemDone {
+                        item: ResponseItem::Message {
+                            id: Some("msg-compact".to_string()),
+                            role: "assistant".to_string(),
+                            content: vec![ContentItem::OutputText {
+                                text: "real compact summary".to_string(),
+                            }],
+                            phase: None,
+                        },
+                    },
+                    model_service_api::ModelResponseEvent::Completed {
+                        response_id: "resp-compact".to_string(),
+                        token_usage: None,
+                        end_turn: Some(true),
+                    },
+                ]),
                 ScriptedTurnResponse::Completed,
             ]),
-            request_count: Arc::clone(&regular_request_count),
+            request_count: Arc::clone(&owning_client_request_count),
             request_inputs: None,
             request_base_instructions: None,
             response_processed_ids: None,
@@ -1727,7 +1749,10 @@ async fn staged_compact_uses_isolated_sampling_without_agent_message_pollution()
     )
     .await;
 
-    assert_eq!(regular_request_count.load(AtomicOrdering::SeqCst), 2);
+    assert_eq!(
+        owning_client_request_count.load(AtomicOrdering::SeqCst),
+        3
+    );
     fn inspect_staged_compact_turn_item(
         turn_item: TurnItem,
         saw_agent_message_pollution: &mut bool,
@@ -2225,10 +2250,13 @@ struct ContextWindowExceededTurnClient {
     fail_before_stream: bool,
 }
 
-struct SharedFallbackTurnClient {
+struct RequestLocalFallbackTurnClient {
     request_count: Arc<AtomicUsize>,
-    shared_fallback_switches: Arc<AtomicUsize>,
-    own_fallback_activations: Arc<AtomicUsize>,
+    http_request_count: Arc<AtomicUsize>,
+    fallback_activations: Arc<AtomicUsize>,
+    http_fallback_active: bool,
+    http_should_fail: bool,
+    implicit_fallback_on_first_request: bool,
 }
 
 enum ScriptedTurnResponse {
@@ -2236,6 +2264,9 @@ enum ScriptedTurnResponse {
     InvalidModelInput(protocol::error::InvalidModelInputError),
     Completed,
     Events(Vec<model_service_api::ModelResponseEvent>),
+    Stream(
+        Vec<Result<model_service_api::ModelResponseEvent, model_service_api::ModelRequestError>>,
+    ),
 }
 
 struct ScriptedTurnClient {
@@ -2250,6 +2281,12 @@ struct ScriptedTurnClient {
 impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
     fn provider(&self) -> Option<&str> {
         self.provider.as_deref()
+    }
+
+    fn begin_request_transport(&mut self) {}
+
+    fn fallback_transport_active(&self) -> bool {
+        false
     }
 
     fn reset_websocket_session(&mut self) {}
@@ -2320,6 +2357,8 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
                     Ok(Box::pin(futures::stream::iter(events.into_iter().map(Ok)))
                         as model_service_api::ModelResponseStream)
                 }
+                ScriptedTurnResponse::Stream(events) => Ok(Box::pin(futures::stream::iter(events))
+                    as model_service_api::ModelResponseStream),
             }
         })
     }
@@ -2331,15 +2370,17 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
     ) -> bool {
         false
     }
-
-    fn switch_to_shared_fallback_if_active(&mut self) -> bool {
-        false
-    }
 }
 
 impl model_service_api::ModelTurnClientApi for ContextWindowExceededTurnClient {
     fn provider(&self) -> Option<&str> {
         None
+    }
+
+    fn begin_request_transport(&mut self) {}
+
+    fn fallback_transport_active(&self) -> bool {
+        false
     }
 
     fn reset_websocket_session(&mut self) {}
@@ -2383,15 +2424,19 @@ impl model_service_api::ModelTurnClientApi for ContextWindowExceededTurnClient {
     ) -> bool {
         false
     }
-
-    fn switch_to_shared_fallback_if_active(&mut self) -> bool {
-        false
-    }
 }
 
-impl model_service_api::ModelTurnClientApi for SharedFallbackTurnClient {
+impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
     fn provider(&self) -> Option<&str> {
         None
+    }
+
+    fn begin_request_transport(&mut self) {
+        self.http_fallback_active = false;
+    }
+
+    fn fallback_transport_active(&self) -> bool {
+        self.http_fallback_active
     }
 
     fn reset_websocket_session(&mut self) {}
@@ -2417,11 +2462,23 @@ impl model_service_api::ModelTurnClientApi for SharedFallbackTurnClient {
         '_,
         Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>,
     > {
-        let request = self.request_count.fetch_add(1, AtomicOrdering::SeqCst);
+        self.request_count.fetch_add(1, AtomicOrdering::SeqCst);
+        if self.implicit_fallback_on_first_request && !self.http_fallback_active {
+            self.http_fallback_active = true;
+        }
+        let http_fallback_active = self.http_fallback_active;
+        let http_should_fail = self.http_should_fail;
+        let http_request_count = Arc::clone(&self.http_request_count);
         Box::pin(async move {
-            if request == 0 {
+            if !http_fallback_active {
                 return Err(model_service_api::ModelRequestError::new(
                     "websocket disconnected",
+                ));
+            }
+            http_request_count.fetch_add(1, AtomicOrdering::SeqCst);
+            if http_should_fail {
+                return Err(model_service_api::ModelRequestError::new(
+                    "http disconnected",
                 ));
             }
             Ok(Box::pin(futures::stream::iter(vec![Ok(
@@ -2434,58 +2491,19 @@ impl model_service_api::ModelTurnClientApi for SharedFallbackTurnClient {
         })
     }
 
-    fn switch_to_shared_fallback_if_active(&mut self) -> bool {
-        self.shared_fallback_switches
-            .fetch_add(1, AtomicOrdering::SeqCst)
-            == 0
-    }
-
     fn try_switch_fallback_transport(
         &mut self,
         _session_telemetry: session_telemetry_api::SharedSessionTelemetry,
         _model_info: ModelInfo,
     ) -> bool {
-        self.own_fallback_activations
+        if self.http_fallback_active {
+            return false;
+        }
+        self.http_fallback_active = true;
+        self.fallback_activations
             .fetch_add(1, AtomicOrdering::SeqCst);
         true
     }
-}
-
-#[tokio::test]
-async fn sampling_request_observes_shared_fallback_before_consuming_local_retry_budget() {
-    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
-    let request_count = Arc::new(AtomicUsize::new(0));
-    let shared_fallback_switches = Arc::new(AtomicUsize::new(0));
-    let own_fallback_activations = Arc::new(AtomicUsize::new(0));
-    let mut client = SharedFallbackTurnClient {
-        request_count: Arc::clone(&request_count),
-        shared_fallback_switches: Arc::clone(&shared_fallback_switches),
-        own_fallback_activations: Arc::clone(&own_fallback_activations),
-    };
-
-    let result =
-        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
-            tool_inputs_override: Some(test_tool_inputs(
-                Arc::clone(&session),
-                Arc::clone(&turn_context),
-            )),
-            sess: Arc::clone(&session),
-            turn_context: Arc::clone(&turn_context),
-            turn_store: Arc::clone(&turn_context.extension_data),
-            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
-            client_session: &mut client,
-            turn_metadata_header: None,
-            input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
-            cancellation_token: CancellationToken::new(),
-        })
-        .await;
-
-    assert!(result.is_ok());
-    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
-    assert_eq!(shared_fallback_switches.load(AtomicOrdering::SeqCst), 1);
-    assert_eq!(own_fallback_activations.load(AtomicOrdering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -2519,6 +2537,181 @@ async fn sampling_request_preserves_context_window_error_from_stream_start() {
 }
 
 #[tokio::test]
+async fn sampling_request_exhausts_one_ws_budget_then_uses_http_phase_once() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let max_retries = turn_context.provider.info().stream_max_retries();
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let http_request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+    let mut client = RequestLocalFallbackTurnClient {
+        request_count: Arc::clone(&request_count),
+        http_request_count: Arc::clone(&http_request_count),
+        fallback_activations: Arc::clone(&fallback_activations),
+        // Simulate a prior request that used HTTP; this request must reset to its own WS phase.
+        http_fallback_active: true,
+        http_should_fail: false,
+        implicit_fallback_on_first_request: false,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+        })
+        .await;
+
+    assert!(result.is_ok());
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), max_retries + 2);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert!(visible_failures.errors.is_empty());
+    assert!(visible_failures.warnings.is_empty());
+    assert!(visible_failures.stream_errors.is_empty());
+}
+
+#[tokio::test]
+async fn sampling_request_http_failure_does_not_restart_ws_budget() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let max_retries = turn_context.provider.info().stream_max_retries();
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let http_request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+    let mut client = RequestLocalFallbackTurnClient {
+        request_count: Arc::clone(&request_count),
+        http_request_count: Arc::clone(&http_request_count),
+        fallback_activations: Arc::clone(&fallback_activations),
+        http_fallback_active: false,
+        http_should_fail: true,
+        implicit_fallback_on_first_request: false,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+        })
+        .await;
+
+    assert!(matches!(result, Err(CodexErr::Stream(_, _))));
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), max_retries + 2);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert!(visible_failures.errors.is_empty());
+    assert!(visible_failures.warnings.is_empty());
+    assert!(visible_failures.stream_errors.is_empty());
+}
+
+#[tokio::test]
+async fn turn_emits_only_final_http_error_after_transport_recovery_is_exhausted() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let max_retries = turn_context.provider.info().stream_max_retries();
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let http_request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "test transport recovery".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(RequestLocalFallbackTurnClient {
+            request_count: Arc::clone(&request_count),
+            http_request_count: Arc::clone(&http_request_count),
+            fallback_activations: Arc::clone(&fallback_activations),
+            http_fallback_active: false,
+            http_should_fail: true,
+            implicit_fallback_on_first_request: false,
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert_eq!(visible_failures.errors.len(), 1);
+    assert!(visible_failures.errors[0].contains("http disconnected"));
+    assert!(!visible_failures.errors[0].contains("websocket disconnected"));
+    assert!(visible_failures.warnings.is_empty());
+    assert!(visible_failures.stream_errors.is_empty());
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), max_retries + 2);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn hidden_http_fallback_failure_does_not_receive_ws_retry_budget() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let http_request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+    let mut client = RequestLocalFallbackTurnClient {
+        request_count: Arc::clone(&request_count),
+        http_request_count: Arc::clone(&http_request_count),
+        fallback_activations: Arc::clone(&fallback_activations),
+        http_fallback_active: false,
+        http_should_fail: true,
+        implicit_fallback_on_first_request: true,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+        })
+        .await;
+
+    assert!(matches!(result, Err(CodexErr::Stream(_, _))));
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 0);
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert!(visible_failures.errors.is_empty());
+    assert!(visible_failures.warnings.is_empty());
+    assert!(visible_failures.stream_errors.is_empty());
+}
+
+#[tokio::test]
 async fn sampling_request_preserves_context_window_error_from_stream_event() {
     let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
     let turn_diff_tracker = Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new()));
@@ -2546,6 +2739,82 @@ async fn sampling_request_preserves_context_window_error_from_stream_event() {
         .await;
 
     assert!(matches!(result, Err(CodexErr::ContextWindowExceeded)));
+}
+
+#[tokio::test]
+async fn sampling_request_does_not_replay_after_partial_business_output() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([ScriptedTurnResponse::Stream(vec![
+            Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                delta: "partial".to_string(),
+            }),
+            Err(model_service_api::ModelRequestError::new(
+                "websocket disconnected",
+            )),
+        ])]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: None,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+        })
+        .await;
+
+    assert!(matches!(result, Err(CodexErr::StreamAfterPartialOutput(_))));
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn isolated_compact_does_not_replay_after_partial_business_output() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([ScriptedTurnResponse::Stream(vec![
+            Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                delta: "partial compact".to_string(),
+            }),
+            Err(model_service_api::ModelRequestError::new(
+                "websocket disconnected",
+            )),
+        ])]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: None,
+    };
+
+    let result = crate::compact::run_isolated_compact_sampling(
+        session.as_ref(),
+        turn_context.as_ref(),
+        &mut client,
+        None,
+        Vec::new(),
+    )
+    .await;
+
+    assert!(matches!(result, Err(CodexErr::StreamAfterPartialOutput(_))));
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
 }
 
 #[tokio::test]
