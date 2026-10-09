@@ -5,8 +5,12 @@ import { readFileSync } from "node:fs";
 import {
   decideThreadSelectionAction,
   isSelectedThreadLoading,
+  isThreadHydratedForSelection,
   nextThreadReadRequestId,
+  resolveThreadReadSnapshotDecision,
   shouldApplyThreadReadSnapshot,
+  shouldFinalizeThreadReadRequest,
+  shouldRetryThreadReadAfterConversationChange,
 } from "./threadSelectionPolicy";
 
 function appCaseSource(startCase: string, endCase: string) {
@@ -26,18 +30,6 @@ function appFunctionSource(functionName: string, nextFunctionName: string) {
     `function ${functionName}`,
     `function ${nextFunctionName}`,
   );
-}
-
-function appSourceBetween(startPattern: string, endPattern: string) {
-  const appSource = readFileSync(
-    new URL("../App.tsx", import.meta.url),
-    "utf8",
-  );
-  const start = appSource.indexOf(startPattern);
-  assert.notEqual(start, -1);
-  const end = appSource.indexOf(endPattern, start);
-  assert.notEqual(end, -1);
-  return appSource.slice(start, end);
 }
 
 test("conversation thread idle unsubscribe is scheduled after ten minutes", () => {
@@ -128,33 +120,37 @@ test("thread read snapshots replace the display baseline before pending live rep
   );
 });
 
-test("compact initial anchor cleanup uses guarded state updaters", () => {
+test("thread read hydration does not create an implicit compact history focus", () => {
   const appSource = readFileSync(
     new URL("../App.tsx", import.meta.url),
     "utf8",
   );
-  const focusedCleanupSource = appFunctionSource(
-    "clearFocusedConversationItem",
-    "clearCompactInitialAnchorLoad",
-  );
-  const anchorCleanupSource = appFunctionSource(
-    "clearCompactInitialAnchorLoad",
-    "clearCompactInitialAnchorLoadForThread",
-  );
-  const anchorThreadCleanupSource = appSourceBetween(
-    "function clearCompactInitialAnchorLoadForThread",
-    "threadsRef.current",
-  );
 
-  assert.match(focusedCleanupSource, /setFocusedConversationItem/);
-  assert.match(focusedCleanupSource, /current === null \? current : null/);
-  assert.match(anchorCleanupSource, /setCompactInitialAnchorLoad/);
-  assert.match(anchorCleanupSource, /current === null \? current : null/);
-  assert.match(anchorThreadCleanupSource, /setCompactInitialAnchorLoad/);
-  assert.match(anchorThreadCleanupSource, /current\?\.threadId === threadId/);
-  assert.match(anchorThreadCleanupSource, /\? null : current/);
-  assert.doesNotMatch(appSource, /setFocusedConversationItem\(null\)/);
-  assert.doesNotMatch(appSource, /setCompactInitialAnchorLoad\(null\)/);
+  assert.doesNotMatch(appSource, /compactInitialAnchorLoad/);
+  assert.doesNotMatch(appSource, /resolveConversationInitialAnchorForLoad/);
+  assert.match(appSource, /focusedConversationItem=\{null\}/);
+});
+
+test("rejected thread reads remain stale even when the subscription succeeds", () => {
+  assert.equal(
+    isThreadHydratedForSelection({
+      isLoaded: true,
+      isHydrationStale: true,
+    }),
+    false,
+  );
+  assert.equal(
+    decideThreadSelectionAction({
+      selectedThreadId: "thread-a",
+      hasLocalThread: true,
+      isLoaded: false,
+      isSubscribed: true,
+      isLoading: false,
+      hasLiveCache: true,
+      selectionChanged: true,
+    }),
+    "readAndSubscribe",
+  );
 });
 
 test("selection policy does nothing for a loaded and subscribed thread", () => {
@@ -201,18 +197,18 @@ test("selection policy trusts subscribed live cache updates when switching back"
   );
 });
 
-test("selection policy does not duplicate refresh for selected thread already loading", () => {
+test("selection policy replaces an older in-flight read after A/B/A selection", () => {
   assert.equal(
     decideThreadSelectionAction({
       selectedThreadId: "thread-1",
       hasLocalThread: true,
       isLoaded: true,
-      isSubscribed: true,
+      isSubscribed: false,
       isLoading: true,
       hasLiveCache: false,
       selectionChanged: true,
     }),
-    "none",
+    "readAndSubscribe",
   );
 });
 
@@ -333,6 +329,8 @@ test("thread read snapshots apply only to the current latest request", () => {
       selectedThreadId: "thread-a",
       requestId: 2,
       latestRequestId: 2,
+      selectionGeneration: 3,
+      currentSelectionGeneration: 3,
       wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 1,
@@ -346,6 +344,8 @@ test("thread read snapshots apply only to the current latest request", () => {
       selectedThreadId: "thread-b",
       requestId: 2,
       latestRequestId: 2,
+      selectionGeneration: 3,
+      currentSelectionGeneration: 3,
       wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
@@ -359,6 +359,8 @@ test("thread read snapshots apply only to the current latest request", () => {
       selectedThreadId: "thread-a",
       requestId: 1,
       latestRequestId: 2,
+      selectionGeneration: 3,
+      currentSelectionGeneration: 3,
       wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
@@ -372,6 +374,8 @@ test("thread read snapshots apply only to the current latest request", () => {
       selectedThreadId: "thread-a",
       requestId: 2,
       latestRequestId: 2,
+      selectionGeneration: 3,
+      currentSelectionGeneration: 3,
       wasLoadedAtRequestStart: true,
       conversationEpochAtRequestStart: 4,
       currentConversationEpoch: 4,
@@ -387,6 +391,8 @@ test("loaded thread read snapshots do not overwrite newer live facts", () => {
       selectedThreadId: "thread-a",
       requestId: 2,
       latestRequestId: 2,
+      selectionGeneration: 3,
+      currentSelectionGeneration: 3,
       wasLoadedAtRequestStart: true,
       conversationEpochAtRequestStart: 4,
       currentConversationEpoch: 5,
@@ -417,11 +423,127 @@ test("thread read request ids are scoped per thread for switch away and back", (
       selectedThreadId: "thread-a",
       requestId: threadARequestId,
       latestRequestId: requestIdsByThreadId.get("thread-a") ?? null,
+      selectionGeneration: 3,
+      currentSelectionGeneration: 3,
       wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
     true,
+  );
+});
+
+test("thread read snapshots reject stale A/B/A selection generations", () => {
+  assert.equal(
+    shouldApplyThreadReadSnapshot({
+      threadId: "thread-a",
+      selectedThreadId: "thread-a",
+      requestId: 1,
+      latestRequestId: 1,
+      selectionGeneration: 1,
+      currentSelectionGeneration: 3,
+      wasLoadedAtRequestStart: false,
+      conversationEpochAtRequestStart: 0,
+      currentConversationEpoch: 0,
+    }),
+    false,
+  );
+});
+
+test("A/B/A replacement reads own finalization independently", () => {
+  const requestCountersByThreadId = new Map<string, number>();
+  const activeRequestIdsByThreadId = new Map<string, number>();
+  const firstARequestId = nextThreadReadRequestId(
+    requestCountersByThreadId,
+    "thread-a",
+  );
+  requestCountersByThreadId.set("thread-a", firstARequestId);
+  activeRequestIdsByThreadId.set("thread-a", firstARequestId);
+  const replacementARequestId = nextThreadReadRequestId(
+    requestCountersByThreadId,
+    "thread-a",
+  );
+  requestCountersByThreadId.set("thread-a", replacementARequestId);
+  activeRequestIdsByThreadId.set("thread-a", replacementARequestId);
+
+  assert.equal(
+    shouldApplyThreadReadSnapshot({
+      threadId: "thread-a",
+      selectedThreadId: "thread-a",
+      requestId: firstARequestId,
+      latestRequestId: activeRequestIdsByThreadId.get("thread-a") ?? null,
+      selectionGeneration: 1,
+      currentSelectionGeneration: 3,
+      wasLoadedAtRequestStart: true,
+      conversationEpochAtRequestStart: 4,
+      currentConversationEpoch: 4,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldFinalizeThreadReadRequest({
+      requestId: firstARequestId,
+      latestRequestId: activeRequestIdsByThreadId.get("thread-a") ?? null,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldFinalizeThreadReadRequest({
+      requestId: replacementARequestId,
+      latestRequestId: activeRequestIdsByThreadId.get("thread-a") ?? null,
+    }),
+    true,
+  );
+
+  activeRequestIdsByThreadId.delete("thread-a");
+  const thirdARequestId = nextThreadReadRequestId(
+    requestCountersByThreadId,
+    "thread-a",
+  );
+  requestCountersByThreadId.set("thread-a", thirdARequestId);
+  activeRequestIdsByThreadId.set("thread-a", thirdARequestId);
+
+  assert.equal(firstARequestId, 1);
+  assert.equal(replacementARequestId, 2);
+  assert.equal(thirdARequestId, 3);
+  assert.equal(
+    shouldFinalizeThreadReadRequest({
+      requestId: firstARequestId,
+      latestRequestId: activeRequestIdsByThreadId.get("thread-a") ?? null,
+    }),
+    false,
+  );
+});
+
+test("conversation epoch rejection retries once per selection generation", () => {
+  const decision = resolveThreadReadSnapshotDecision({
+    threadId: "thread-a",
+    selectedThreadId: "thread-a",
+    requestId: 2,
+    latestRequestId: 2,
+    selectionGeneration: 3,
+    currentSelectionGeneration: 3,
+    wasLoadedAtRequestStart: true,
+    conversationEpochAtRequestStart: 4,
+    currentConversationEpoch: 5,
+  });
+
+  assert.equal(decision, "conversationChanged");
+  assert.equal(
+    shouldRetryThreadReadAfterConversationChange({
+      decision,
+      lastRetrySelectionGeneration: null,
+      selectionGeneration: 3,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldRetryThreadReadAfterConversationChange({
+      decision,
+      lastRetrySelectionGeneration: 3,
+      selectionGeneration: 3,
+    }),
+    false,
   );
 });
 

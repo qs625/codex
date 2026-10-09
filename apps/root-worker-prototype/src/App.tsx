@@ -51,7 +51,6 @@ import {
   type GoalComposerCommand,
 } from "./lib/composerDraft";
 import { buildConversationState } from "./lib/conversation";
-import { resolveConversationInitialAnchorForLoad } from "./lib/conversationInitialAnchor";
 import { filterConversationCellsForDisplay } from "./lib/conversationPresentation";
 import { clientLifecycleFailureReason } from "./lib/clientLifecycleStatus";
 import { isConversationNearBottom } from "./lib/conversationScroll";
@@ -101,8 +100,11 @@ import type { TerminalCommandFocusRequest } from "./lib/terminalCommandFocus";
 import {
   decideThreadSelectionAction,
   isSelectedThreadLoading,
+  isThreadHydratedForSelection,
   nextThreadReadRequestId,
-  shouldApplyThreadReadSnapshot,
+  resolveThreadReadSnapshotDecision,
+  shouldFinalizeThreadReadRequest,
+  shouldRetryThreadReadAfterConversationChange,
 } from "./lib/threadSelectionPolicy";
 import {
   appendAgentDelta,
@@ -478,14 +480,6 @@ function App() {
   } | null>(null);
   const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
     useState<TerminalCommandFocusRequest | null>(null);
-  const [focusedConversationItem, setFocusedConversationItem] = useState<{
-    itemId: string;
-    token: number;
-  } | null>(null);
-  const [compactInitialAnchorLoad, setCompactInitialAnchorLoad] = useState<{
-    threadId: string;
-    requestId: number;
-  } | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
     useState(0);
   const [filePreview, setFilePreview] = useState<FilePreview | null>(null);
@@ -525,8 +519,6 @@ function App() {
   const threadsRef = useRef<Thread[]>([]);
   const composerDraftsRef = useRef<ComposerDraftsByThreadId>({});
   const shouldStickConversationToBottomRef = useRef(true);
-  const compactInitialAnchorTokenRef = useRef(0);
-  const handledCompactInitialAnchorKeyRef = useRef<string | null>(null);
   const filePreviewRef = useRef<FilePreview | null>(null);
   const symbolBackStackRef = useRef<FileLocation[]>([]);
   const symbolForwardStackRef = useRef<FileLocation[]>([]);
@@ -544,6 +536,7 @@ function App() {
     Map<string, RunConfigSelection>
   >(new Map());
   const loadedThreadIdsRef = useRef<Set<string>>(new Set());
+  const staleThreadHydrationIdsRef = useRef<Set<string>>(new Set());
   const subscribedThreadIdsRef = useRef<Set<string>>(new Set());
   const subscribeThreadPromisesRef = useRef<Map<string, Promise<boolean>>>(
     new Map(),
@@ -558,6 +551,13 @@ function App() {
   const loadThreadRequestIdsByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
   );
+  const threadReadRequestCountersByThreadIdRef = useRef<Map<string, number>>(
+    new Map(),
+  );
+  const threadReadEpochRetryGenerationByThreadIdRef = useRef<
+    Map<string, number>
+  >(new Map());
+  const selectedThreadGenerationRef = useRef(0);
   const pendingThreadUpdatesRef = useRef(new Map<string, ThreadUpdate[]>());
   const projectCompletionNotifiedThreadIdsRef = useRef<Set<string>>(new Set());
   const voiceSessionRef = useRef<ActiveVoiceSession | null>(null);
@@ -581,24 +581,6 @@ function App() {
     element: HTMLDivElement;
     pointerId: number;
   } | null>(null);
-
-  function clearFocusedConversationItem() {
-    setFocusedConversationItem((current) =>
-      current === null ? current : null,
-    );
-  }
-
-  function clearCompactInitialAnchorLoad() {
-    setCompactInitialAnchorLoad((current) =>
-      current === null ? current : null,
-    );
-  }
-
-  function clearCompactInitialAnchorLoadForThread(threadId: string | null) {
-    setCompactInitialAnchorLoad((current) =>
-      current?.threadId === threadId ? null : current,
-    );
-  }
 
   threadsRef.current = threads;
   workspaceTabsRef.current = workspaceTabs;
@@ -761,11 +743,18 @@ function App() {
     );
   }
 
+  useLayoutEffect(() => {
+    if (selectedThreadIdRef.current !== selectedThreadId) {
+      selectedThreadGenerationRef.current += 1;
+      shouldStickConversationToBottomRef.current = true;
+    }
+    selectedThreadIdRef.current = selectedThreadId;
+    selectedThreadCwdRef.current = selectedThread?.cwd ?? null;
+  }, [selectedThread?.cwd, selectedThreadId]);
+
   useEffect(() => {
     const previousSelectedThreadId = previousSelectedThreadIdRef.current;
     previousSelectedThreadIdRef.current = selectedThreadId;
-    selectedThreadIdRef.current = selectedThreadId;
-    selectedThreadCwdRef.current = selectedThread?.cwd ?? null;
     if (
       previousSelectedThreadId &&
       previousSelectedThreadId !== selectedThreadId
@@ -811,7 +800,11 @@ function App() {
     const action = decideThreadSelectionAction({
       selectedThreadId,
       hasLocalThread: threads.some((thread) => thread.id === selectedThreadId),
-      isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
+      isLoaded: isThreadHydratedForSelection({
+        isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
+        isHydrationStale:
+          staleThreadHydrationIdsRef.current.has(selectedThreadId),
+      }),
       isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
       isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
       hasLiveCache: liveThreadIdsRef.current.has(selectedThreadId),
@@ -821,7 +814,7 @@ function App() {
       selectionReadThreadIdRef.current = selectedThreadId;
     }
     if (action === "readAndSubscribe") {
-      void loadThread(selectedThreadId);
+      void loadThread(selectedThreadId, selectedThreadGenerationRef.current);
       return;
     }
     syncSelectedThreadLoading();
@@ -1023,13 +1016,6 @@ function App() {
     });
     return unsubscribe;
   }, [selectedThread?.cwd, selectedThreadId]);
-
-  useLayoutEffect(() => {
-    shouldStickConversationToBottomRef.current = true;
-    handledCompactInitialAnchorKeyRef.current = null;
-    clearFocusedConversationItem();
-    clearCompactInitialAnchorLoad();
-  }, [selectedThreadId]);
 
   useEffect(() => {
     filePreviewRef.current = filePreview;
@@ -1236,42 +1222,6 @@ function App() {
     container.scrollTop = container.scrollHeight;
   }, [conversationCells, isLoadingThread, selectedThreadId]);
 
-  useEffect(() => {
-    const anchor = resolveConversationInitialAnchorForLoad(conversationCells, {
-      selectedThreadId,
-      isLoadingThread,
-      load: compactInitialAnchorLoad,
-    });
-    if (!anchor) {
-      if (
-        !isLoadingThread &&
-        compactInitialAnchorLoad?.threadId === selectedThreadId
-      ) {
-        clearCompactInitialAnchorLoadForThread(selectedThreadId);
-      }
-      return;
-    }
-    const anchorKey = `${selectedThreadId}:${anchor.reason}:${anchor.itemId}`;
-    if (handledCompactInitialAnchorKeyRef.current === anchorKey) {
-      clearCompactInitialAnchorLoadForThread(selectedThreadId);
-      return;
-    }
-    handledCompactInitialAnchorKeyRef.current = anchorKey;
-    clearCompactInitialAnchorLoadForThread(selectedThreadId);
-    shouldStickConversationToBottomRef.current = false;
-    compactInitialAnchorTokenRef.current += 1;
-    setFocusedConversationItem({
-      itemId: anchor.itemId,
-      token: compactInitialAnchorTokenRef.current,
-    });
-  }, [
-    compactInitialAnchorLoad?.requestId,
-    compactInitialAnchorLoad?.threadId,
-    conversationCells,
-    isLoadingThread,
-    selectedThreadId,
-  ]);
-
   const selectedTreeRootId = useMemo(() => {
     const seedThread =
       threads.find((thread) => thread.id === selectedThreadId) ??
@@ -1407,6 +1357,7 @@ function App() {
 
   function markThreadLoaded(threadId: string) {
     loadedThreadIdsRef.current.add(threadId);
+    staleThreadHydrationIdsRef.current.delete(threadId);
   }
 
   function markThreadSubscribed(threadId: string) {
@@ -1623,6 +1574,7 @@ function App() {
     const threadIdSet = new Set(threadIds);
     for (const threadId of threadIdSet) {
       loadedThreadIdsRef.current.delete(threadId);
+      staleThreadHydrationIdsRef.current.delete(threadId);
       subscribedThreadIdsRef.current.delete(threadId);
       liveThreadIdsRef.current.delete(threadId);
       conversationEpochsByThreadIdRef.current.delete(threadId);
@@ -1630,6 +1582,8 @@ function App() {
       clearThreadUnsubscribeTimer(threadId);
       loadingThreadIdsRef.current.delete(threadId);
       loadThreadRequestIdsByThreadIdRef.current.delete(threadId);
+      threadReadRequestCountersByThreadIdRef.current.delete(threadId);
+      threadReadEpochRetryGenerationByThreadIdRef.current.delete(threadId);
       runConfigOverrideByThreadIdRef.current.delete(threadId);
       projectCompletionNotifiedThreadIdsRef.current.delete(threadId);
     }
@@ -1814,40 +1768,63 @@ function App() {
     }
   }
 
-  async function loadThread(threadId: string) {
+  async function loadThread(
+    threadId: string,
+    selectionGeneration = selectedThreadGenerationRef.current,
+  ) {
     const wasLoadedAtRequestStart = loadedThreadIdsRef.current.has(threadId);
     const conversationEpochAtRequestStart =
       conversationEpochsByThreadIdRef.current.get(threadId) ?? 0;
     const requestId = nextThreadReadRequestId(
-      loadThreadRequestIdsByThreadIdRef.current,
+      threadReadRequestCountersByThreadIdRef.current,
       threadId,
     );
+    threadReadRequestCountersByThreadIdRef.current.set(threadId, requestId);
     loadThreadRequestIdsByThreadIdRef.current.set(threadId, requestId);
+    staleThreadHydrationIdsRef.current.add(threadId);
     loadingThreadIdsRef.current.add(threadId);
     syncSelectedThreadLoading();
     setError(null);
+    let shouldRetryAfterConversationChange = false;
     try {
       const payload = (await window.codexDesktop.readThread(threadId)) as {
         thread: Thread;
       };
       markThreadSubscribed(threadId);
-      if (
-        !shouldApplyThreadReadSnapshot({
-          threadId,
-          selectedThreadId: selectedThreadIdRef.current,
-          requestId,
-          latestRequestId:
-            loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null,
-          wasLoadedAtRequestStart,
-          conversationEpochAtRequestStart,
-          currentConversationEpoch:
-            conversationEpochsByThreadIdRef.current.get(threadId) ?? 0,
-        })
-      ) {
+      const snapshotDecision = resolveThreadReadSnapshotDecision({
+        threadId,
+        selectedThreadId: selectedThreadIdRef.current,
+        requestId,
+        latestRequestId:
+          loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null,
+        wasLoadedAtRequestStart,
+        conversationEpochAtRequestStart,
+        currentConversationEpoch:
+          conversationEpochsByThreadIdRef.current.get(threadId) ?? 0,
+        selectionGeneration,
+        currentSelectionGeneration: selectedThreadGenerationRef.current,
+      });
+      if (snapshotDecision !== "apply") {
+        if (
+          shouldRetryThreadReadAfterConversationChange({
+            decision: snapshotDecision,
+            lastRetrySelectionGeneration:
+              threadReadEpochRetryGenerationByThreadIdRef.current.get(
+                threadId,
+              ) ?? null,
+            selectionGeneration,
+          })
+        ) {
+          threadReadEpochRetryGenerationByThreadIdRef.current.set(
+            threadId,
+            selectionGeneration,
+          );
+          shouldRetryAfterConversationChange = true;
+        }
         return;
       }
       markThreadLoaded(threadId);
-      setCompactInitialAnchorLoad({ threadId, requestId });
+      threadReadEpochRetryGenerationByThreadIdRef.current.delete(threadId);
       setThreads((current) =>
         replaceThreadWithPending(current, payload.thread),
       );
@@ -1868,11 +1845,23 @@ function App() {
     } finally {
       const latestRequestId =
         loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null;
-      if (latestRequestId === requestId) {
+      if (
+        shouldFinalizeThreadReadRequest({
+          requestId,
+          latestRequestId,
+        })
+      ) {
         loadingThreadIdsRef.current.delete(threadId);
         loadThreadRequestIdsByThreadIdRef.current.delete(threadId);
       }
       syncSelectedThreadLoading();
+      if (
+        shouldRetryAfterConversationChange &&
+        selectedThreadIdRef.current === threadId &&
+        selectedThreadGenerationRef.current === selectionGeneration
+      ) {
+        void loadThread(threadId, selectionGeneration);
+      }
     }
   }
 
@@ -2825,7 +2814,11 @@ function App() {
         const action = decideThreadSelectionAction({
           selectedThreadId,
           hasLocalThread: Boolean(selectedThread),
-          isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
+          isLoaded: isThreadHydratedForSelection({
+            isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
+            isHydrationStale:
+              staleThreadHydrationIdsRef.current.has(selectedThreadId),
+          }),
           isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
           isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
           hasLiveCache: liveThreadIdsRef.current.has(selectedThreadId),
@@ -4337,7 +4330,7 @@ function App() {
                 draft={draft}
                 draftImages={draftImages}
                 draftSkills={draftSkills}
-                focusedConversationItem={focusedConversationItem}
+                focusedConversationItem={null}
                 imageInputRef={imageInputRef}
                 isLoadingThread={isLoadingThread}
                 isSending={isSending}

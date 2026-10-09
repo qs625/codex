@@ -27,9 +27,9 @@ import {
   buildConversationEntries,
   buildConversationState,
 } from "../lib/conversation";
+import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
-import type { ConversationEntry } from "../types";
-import type { Thread } from "../types";
+import type { ConversationCell, ConversationEntry, Thread } from "../types";
 
 function artifactEntry(
   overrides: Partial<NonNullable<ConversationEntry["artifact"]>> = {},
@@ -1361,6 +1361,86 @@ test("completed focused conversation jumps do not keep suppressing bottom follow
       pendingRequest: { itemId: "cmd-1", token: 1, attempts: 1 },
     }),
     true,
+  );
+});
+
+test("compact-first snapshots follow the bottom without an explicit navigation target", () => {
+  const cells: ConversationCell[] = [
+    {
+      id: "compact-1",
+      kind: "compact",
+      entries: [
+        {
+          id: "compact-1",
+          kind: "compact",
+          author: "Root",
+          role: "system",
+          text: "Conversation summarized",
+          timestamp: "09:43",
+          attachments: [],
+        },
+      ],
+    },
+    {
+      id: "compact-1:summary",
+      kind: "message",
+      entries: [
+        {
+          id: "compact-1:summary",
+          kind: "message",
+          author: "Morpheus",
+          role: "agent",
+          text: "Compact summary",
+          timestamp: "09:44",
+          attachments: [],
+        },
+      ],
+    },
+    {
+      id: "latest-message",
+      kind: "message",
+      entries: [
+        {
+          id: "latest-message",
+          kind: "message",
+          author: "Morpheus",
+          role: "agent",
+          text: "Latest visible response",
+          timestamp: "09:45",
+          attachments: [],
+        },
+      ],
+    },
+  ];
+  const markup = renderToStaticMarkup(
+    <ConversationVirtualList
+      conversationKey="thread-1"
+      cells={cells}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+    />,
+  );
+  const hasPriorityScrollRequest = hasPendingPriorityScrollRequest({
+    hasActiveSearchResult: false,
+    focusedItem: null,
+    lastHandledRequest: null,
+    pendingRequest: null,
+  });
+
+  assert.match(markup, /Conversation summarized/);
+  assert.match(markup, /Compact summary/);
+  assert.match(markup, /Latest visible response/);
+  assert.equal(hasPriorityScrollRequest, false);
+  assert.deepEqual(
+    planConversationContentChangeScroll({
+      hasPriorityScrollRequest,
+      shouldFollowBottom: true,
+    }),
+    { shouldStickToBottom: true },
   );
 });
 

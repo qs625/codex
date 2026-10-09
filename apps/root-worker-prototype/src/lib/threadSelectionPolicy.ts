@@ -23,7 +23,7 @@ export function decideThreadSelectionAction({
     return "none";
   }
 
-  if (isLoading) {
+  if (isLoading && !selectionChanged) {
     return "none";
   }
 
@@ -63,26 +63,52 @@ type ThreadReadSnapshotPolicyInput = {
   selectedThreadId: string | null;
   requestId: number;
   latestRequestId: number | null;
+  selectionGeneration: number;
+  currentSelectionGeneration: number;
   wasLoadedAtRequestStart: boolean;
   conversationEpochAtRequestStart: number;
   currentConversationEpoch: number;
 };
 
-export function shouldApplyThreadReadSnapshot({
+export type ThreadReadSnapshotDecision =
+  | "apply"
+  | "conversationChanged"
+  | "staleSelection"
+  | "superseded";
+
+export function resolveThreadReadSnapshotDecision({
   threadId,
   selectedThreadId,
   requestId,
   latestRequestId,
+  selectionGeneration,
+  currentSelectionGeneration,
   wasLoadedAtRequestStart,
   conversationEpochAtRequestStart,
   currentConversationEpoch,
-}: ThreadReadSnapshotPolicyInput) {
-  return (
-    selectedThreadId === threadId &&
-    requestId === latestRequestId &&
-    (!wasLoadedAtRequestStart ||
-      conversationEpochAtRequestStart === currentConversationEpoch)
-  );
+}: ThreadReadSnapshotPolicyInput): ThreadReadSnapshotDecision {
+  if (
+    selectedThreadId !== threadId ||
+    selectionGeneration !== currentSelectionGeneration
+  ) {
+    return "staleSelection";
+  }
+  if (requestId !== latestRequestId) {
+    return "superseded";
+  }
+  if (
+    wasLoadedAtRequestStart &&
+    conversationEpochAtRequestStart !== currentConversationEpoch
+  ) {
+    return "conversationChanged";
+  }
+  return "apply";
+}
+
+export function shouldApplyThreadReadSnapshot(
+  input: ThreadReadSnapshotPolicyInput,
+) {
+  return resolveThreadReadSnapshotDecision(input) === "apply";
 }
 
 export function nextThreadReadRequestId(
@@ -90,6 +116,41 @@ export function nextThreadReadRequestId(
   threadId: string,
 ) {
   return (requestIdsByThreadId.get(threadId) ?? 0) + 1;
+}
+
+export function shouldFinalizeThreadReadRequest({
+  requestId,
+  latestRequestId,
+}: {
+  requestId: number;
+  latestRequestId: number | null;
+}) {
+  return requestId === latestRequestId;
+}
+
+export function shouldRetryThreadReadAfterConversationChange({
+  decision,
+  lastRetrySelectionGeneration,
+  selectionGeneration,
+}: {
+  decision: ThreadReadSnapshotDecision;
+  lastRetrySelectionGeneration: number | null;
+  selectionGeneration: number;
+}) {
+  return (
+    decision === "conversationChanged" &&
+    lastRetrySelectionGeneration !== selectionGeneration
+  );
+}
+
+export function isThreadHydratedForSelection({
+  isLoaded,
+  isHydrationStale,
+}: {
+  isLoaded: boolean;
+  isHydrationStale: boolean;
+}) {
+  return isLoaded && !isHydrationStale;
 }
 
 export function isSelectedThreadLoading(
