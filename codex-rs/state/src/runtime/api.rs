@@ -7,6 +7,8 @@ use protocol::protocol::RolloutItem;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSkill;
 use serde_json::Value;
+use state_api::AgentDeletionAdmission;
+use state_api::AgentDeletionState;
 use state_api::AgentJob;
 use state_api::AgentJobCreateParams;
 use state_api::AgentJobItem;
@@ -36,6 +38,7 @@ use state_api::ThreadGoalStatus;
 use state_api::ThreadGoalUpdate;
 use state_api::ThreadMetadata;
 use state_api::ThreadMetadataBuilder;
+use state_api::ThreadSpawnEdgeAdmission;
 use state_api::ThreadStateRuntime;
 use state_api::ThreadsPage;
 use std::path::Path;
@@ -231,6 +234,13 @@ impl ThreadStateRuntime for StateRuntime {
         Box::pin(async move { StateRuntime::find_thread_spawn_root(self, child_thread_id).await })
     }
 
+    fn find_thread_spawn_parent(
+        &self,
+        child_thread_id: ThreadId,
+    ) -> StateApiFuture<'_, Option<ThreadId>> {
+        Box::pin(async move { StateRuntime::find_thread_spawn_parent(self, child_thread_id).await })
+    }
+
     fn set_thread_spawn_edge_status(
         &self,
         child_thread_id: ThreadId,
@@ -246,7 +256,7 @@ impl ThreadStateRuntime for StateRuntime {
         parent_thread_id: ThreadId,
         child_thread_id: ThreadId,
         status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, ()> {
+    ) -> StateApiFuture<'_, ThreadSpawnEdgeAdmission> {
         Box::pin(async move {
             StateRuntime::upsert_thread_spawn_edge(self, parent_thread_id, child_thread_id, status)
                 .await
@@ -333,6 +343,60 @@ impl ThreadStateRuntime for StateRuntime {
 
     fn delete_thread(&self, thread_id: ThreadId) -> StateApiFuture<'_, u64> {
         Box::pin(async move { StateRuntime::delete_thread(self, thread_id).await })
+    }
+
+    fn delete_thread_subtree<'a>(&'a self, thread_ids: &'a [ThreadId]) -> StateApiFuture<'a, u64> {
+        Box::pin(async move { StateRuntime::delete_thread_subtree(self, thread_ids).await })
+    }
+
+    fn get_agent_deletion_state(
+        &self,
+        thread_id: ThreadId,
+    ) -> StateApiFuture<'_, Option<AgentDeletionState>> {
+        Box::pin(async move { StateRuntime::get_agent_deletion_state(self, thread_id).await })
+    }
+
+    fn list_unavailable_agent_ids(&self) -> StateApiFuture<'_, Vec<ThreadId>> {
+        Box::pin(async move { StateRuntime::list_unavailable_agent_ids(self).await })
+    }
+
+    fn begin_agent_subtree_deletion<'a>(
+        &'a self,
+        thread_ids: &'a [ThreadId],
+    ) -> StateApiFuture<'a, AgentDeletionAdmission> {
+        Box::pin(async move { StateRuntime::begin_agent_subtree_deletion(self, thread_ids).await })
+    }
+
+    fn extend_agent_subtree_deletion<'a>(
+        &'a self,
+        claimed_thread_ids: &'a [ThreadId],
+        expanded_thread_ids: &'a [ThreadId],
+    ) -> StateApiFuture<'a, AgentDeletionAdmission> {
+        Box::pin(async move {
+            StateRuntime::extend_agent_subtree_deletion(
+                self,
+                claimed_thread_ids,
+                expanded_thread_ids,
+            )
+            .await
+        })
+    }
+
+    fn set_agent_subtree_deletion_state<'a>(
+        &'a self,
+        thread_ids: &'a [ThreadId],
+        state: AgentDeletionState,
+    ) -> StateApiFuture<'a, ()> {
+        Box::pin(async move {
+            StateRuntime::set_agent_subtree_deletion_state(self, thread_ids, state).await
+        })
+    }
+
+    fn clear_agent_subtree_deletion<'a>(
+        &'a self,
+        thread_ids: &'a [ThreadId],
+    ) -> StateApiFuture<'a, ()> {
+        Box::pin(async move { StateRuntime::clear_agent_subtree_deletion(self, thread_ids).await })
     }
 
     fn persist_dynamic_tools<'a>(

@@ -11,6 +11,7 @@ import { ChevronDownIcon, RobotIcon } from "./icons";
 
 export function AgentTreeNode({
   collapsedSet,
+  deletingThreadIds,
   node,
   depth,
   onSelect,
@@ -19,6 +20,7 @@ export function AgentTreeNode({
   selectedThreadId,
 }: {
   collapsedSet: Set<string>;
+  deletingThreadIds: Set<string>;
   node: TreeNode;
   depth: number;
   onSelect: (threadId: string) => void;
@@ -30,6 +32,7 @@ export function AgentTreeNode({
   const isCollapsed = collapsedSet.has(node.threadId);
   const hasChildren = node.children.length > 0;
   const isRoot = node.thread ? isRootThread(node.thread) : depth === 0;
+  const isDeleting = deletingThreadIds.has(node.threadId);
   const statusClass = treeThreadLifecycleStatusClass(node);
   const statusLabel = treeThreadLifecycleStatusLabel(statusClass);
   const openContextMenu = (event: MouseEvent<HTMLElement>) => {
@@ -54,8 +57,9 @@ export function AgentTreeNode({
     >
       <button
         type="button"
-        className={`tree-node-button ${node.threadId === selectedThreadId ? "selected" : ""}`}
+        className={`tree-node-button ${node.threadId === selectedThreadId ? "selected" : ""} ${isDeleting ? "deleting" : ""}`}
         data-thread-id={node.threadId}
+        disabled={isDeleting}
         onContextMenu={openContextMenu}
         onClick={() => {
           if (!node.isPlaceholder) {
@@ -90,7 +94,7 @@ export function AgentTreeNode({
         </span>
         <span className="tree-node-copy">
           <strong>{node.label}</strong>
-          <span>{node.path}</span>
+          <span>{isDeleting ? "Deleting…" : node.path}</span>
         </span>
         {count > 0 ? <span className="tree-count">{count}</span> : null}
       </button>
@@ -100,6 +104,7 @@ export function AgentTreeNode({
             <AgentTreeNode
               key={child.key}
               collapsedSet={collapsedSet}
+              deletingThreadIds={deletingThreadIds}
               depth={depth + 1}
               node={child}
               onSelect={onSelect}

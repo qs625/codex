@@ -739,6 +739,14 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   return { ok: true };
 });
 
+ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
+  const response = await appServerClient.request("agent/delete", { threadId });
+  for (const deletedThreadId of response?.deletedThreadIds ?? []) {
+    threadRuntimeById.delete(deletedThreadId);
+  }
+  return response;
+});
+
 ipcMain.handle(
   "codex:readThread",
   async (_event, threadId, includeTurns = true) => {

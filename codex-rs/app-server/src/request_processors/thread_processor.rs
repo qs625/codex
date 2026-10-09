@@ -591,6 +591,8 @@ pub(crate) struct ThreadRequestProcessor {
     pub(super) thread_metadata_runtime: Arc<dyn ThreadProcessorMetadataRuntime>,
     pub(super) thread_agent_directory_runtime:
         Arc<dyn thread_service_api::ThreadAgentDirectoryRuntime>,
+    pub(super) thread_agent_deletion_runtime:
+        Arc<dyn thread_service_api::ThreadAgentDeletionRuntime>,
     pub(super) persisted_thread_provider_facts_runtime:
         Arc<dyn thread_service_api::PersistedThreadProviderFactsRuntime>,
     pub(super) thread_lifecycle_runtime: Arc<dyn thread_service_api::ThreadLifecycleRuntime>,
@@ -642,6 +644,7 @@ impl ThreadRequestProcessor {
             live_thread_turn: thread_service.clone(),
             thread_metadata_runtime: thread_service.clone(),
             thread_agent_directory_runtime: thread_service.clone(),
+            thread_agent_deletion_runtime: thread_service.clone(),
             persisted_thread_provider_facts_runtime: thread_service.clone(),
             thread_lifecycle_runtime: thread_service,
             outgoing,
@@ -761,6 +764,16 @@ impl ThreadRequestProcessor {
             }
             Err(error) => Err(error),
         }
+    }
+
+    pub(crate) async fn agent_delete(
+        &self,
+        request_id: ConnectionRequestId,
+        params: AgentDeleteParams,
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let response = self.agent_delete_inner(params).await?;
+        self.outgoing.send_response(request_id, response).await;
+        Ok(None)
     }
 
     pub(crate) async fn thread_increment_elicitation(

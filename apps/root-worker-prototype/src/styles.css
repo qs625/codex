@@ -1257,6 +1257,11 @@ body.macos-window-chrome
   background: rgba(28, 25, 23, 0.05);
 }
 
+.tree-node-button.deleting {
+  cursor: progress;
+  opacity: 0.65;
+}
+
 .tree-node-button.contains-selected {
   background: rgba(28, 25, 23, 0.04);
 }

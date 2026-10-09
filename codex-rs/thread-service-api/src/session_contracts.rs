@@ -985,6 +985,29 @@ pub trait ThreadAgentDirectoryRuntime: Send + Sync + 'static {
     ) -> ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentSubtreeDeleteOutcome {
+    Deleted,
+    AlreadyDeleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSubtreeDeleteResult {
+    pub outcome: AgentSubtreeDeleteOutcome,
+    pub thread_ids: Vec<ThreadId>,
+}
+
+/// Provider-neutral agent subtree deletion boundary.
+///
+/// Implementations own admission blocking, bounded shutdown, persistent
+/// directory removal, and live registry cleanup as one idempotent operation.
+pub trait ThreadAgentDeletionRuntime: Send + Sync + 'static {
+    fn delete_agent_subtree<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> ThreadServiceFuture<'a, CodexResult<AgentSubtreeDeleteResult>>;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PersistedThreadProviderFactsSelector {
     ThreadId(ThreadId),

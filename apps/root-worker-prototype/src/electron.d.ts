@@ -220,6 +220,10 @@ declare global {
         turn: unknown;
       }>;
       archiveThread: (threadId: string) => Promise<{ ok: boolean }>;
+      deleteAgent: (threadId: string) => Promise<{
+        outcome: "deleted" | "alreadyDeleted";
+        deletedThreadIds: string[];
+      }>;
       readThread: (
         threadId: string,
         includeTurns?: boolean,

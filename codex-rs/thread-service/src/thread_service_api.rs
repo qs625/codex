@@ -28,6 +28,7 @@ use thread_service_api::PersistedThreadProviderFactsRuntime;
 use thread_service_api::PersistedThreadProviderFactsSelector;
 use thread_service_api::RootThreadProviderResolutionError;
 use thread_service_api::RootThreadProviderRoute;
+use thread_service_api::ThreadAgentDeletionRuntime;
 use thread_service_api::ThreadAgentDetails;
 use thread_service_api::ThreadAgentDirectoryRuntime;
 use thread_service_api::ThreadAgentRoleLoadResult;
@@ -639,6 +640,15 @@ impl ThreadAgentDirectoryRuntime for ThreadService {
                 .list_agent_subtree_thread_ids(thread_id)
                 .await
         })
+    }
+}
+
+impl ThreadAgentDeletionRuntime for ThreadService {
+    fn delete_agent_subtree<'a>(
+        &'a self,
+        thread_id: protocol::ThreadId,
+    ) -> ThreadServiceFuture<'a, CodexResult<thread_service_api::AgentSubtreeDeleteResult>> {
+        Box::pin(async move { self.agent_control().delete_agent_subtree(thread_id).await })
     }
 }
 

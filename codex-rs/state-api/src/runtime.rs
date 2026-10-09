@@ -1,3 +1,5 @@
+use crate::AgentDeletionAdmission;
+use crate::AgentDeletionState;
 use crate::AgentJob;
 use crate::AgentJobCreateParams;
 use crate::AgentJobItem;
@@ -21,6 +23,7 @@ use crate::ThreadGoalStatus;
 use crate::ThreadGoalUpdate;
 use crate::ThreadMetadata;
 use crate::ThreadMetadataBuilder;
+use crate::ThreadSpawnEdgeAdmission;
 use crate::ThreadsPage;
 use chrono::DateTime;
 use chrono::Utc;
@@ -102,6 +105,11 @@ pub trait ThreadStateRuntime: Send + Sync {
         child_thread_id: ThreadId,
     ) -> StateApiFuture<'_, Option<ThreadId>>;
 
+    fn find_thread_spawn_parent(
+        &self,
+        child_thread_id: ThreadId,
+    ) -> StateApiFuture<'_, Option<ThreadId>>;
+
     fn set_thread_spawn_edge_status(
         &self,
         child_thread_id: ThreadId,
@@ -113,7 +121,7 @@ pub trait ThreadStateRuntime: Send + Sync {
         parent_thread_id: ThreadId,
         child_thread_id: ThreadId,
         status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, ()>;
+    ) -> StateApiFuture<'_, ThreadSpawnEdgeAdmission>;
 
     #[allow(clippy::too_many_arguments)]
     fn list_threads<'a>(
@@ -155,6 +163,37 @@ pub trait ThreadStateRuntime: Send + Sync {
     ) -> StateApiFuture<'a, ()>;
 
     fn delete_thread(&self, thread_id: ThreadId) -> StateApiFuture<'_, u64>;
+
+    fn delete_thread_subtree<'a>(&'a self, thread_ids: &'a [ThreadId]) -> StateApiFuture<'a, u64>;
+
+    fn get_agent_deletion_state(
+        &self,
+        thread_id: ThreadId,
+    ) -> StateApiFuture<'_, Option<AgentDeletionState>>;
+
+    fn list_unavailable_agent_ids(&self) -> StateApiFuture<'_, Vec<ThreadId>>;
+
+    fn begin_agent_subtree_deletion<'a>(
+        &'a self,
+        thread_ids: &'a [ThreadId],
+    ) -> StateApiFuture<'a, AgentDeletionAdmission>;
+
+    fn extend_agent_subtree_deletion<'a>(
+        &'a self,
+        claimed_thread_ids: &'a [ThreadId],
+        expanded_thread_ids: &'a [ThreadId],
+    ) -> StateApiFuture<'a, AgentDeletionAdmission>;
+
+    fn set_agent_subtree_deletion_state<'a>(
+        &'a self,
+        thread_ids: &'a [ThreadId],
+        state: AgentDeletionState,
+    ) -> StateApiFuture<'a, ()>;
+
+    fn clear_agent_subtree_deletion<'a>(
+        &'a self,
+        thread_ids: &'a [ThreadId],
+    ) -> StateApiFuture<'a, ()>;
 
     fn persist_dynamic_tools<'a>(
         &'a self,
