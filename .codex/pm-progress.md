@@ -13,7 +13,7 @@ Maintain installed-effective Computer Use recipient/protocol behavior and conver
 ## Active Work
 
 - id: browser-panel-empty-webcontents-first-navigation-timeout
-  status: blocked_failed_candidate_uncommitted
+  status: in_progress_resumed_root_cause
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
@@ -23,9 +23,9 @@ Maintain installed-effective Computer Use recipient/protocol behavior and conver
   files: `apps/root-worker-prototype/electron/main.cjs`, `apps/root-worker-prototype/electron/browserPanelNavigationState.test.cjs`, `apps/root-worker-prototype/electron/browserPanelTabs.test.cjs`
   base_commit: `1e33799985d6d9c845de589cb15c2749bfa43fa2`
   problem: A fresh empty Browser WebContents, including the replacement `New tab / Ready` created after closing a loaded tab, can begin external navigation but emit no network request, commit, finish, or fail event and eventually hit the 15-second timeout.
-  current_state: Owner is final/completed, not active. The warmup-bootstrap candidate failed the first real Browser matrix case, so remaining three cases were intentionally not run. The checkout retains 3 uncommitted files (`+427/-97`) containing extensive debug instrumentation plus an unverified focus/navigation candidate; there is no commit and no reviewer approval.
+  current_state: User requested completion of all remaining tasks, authorizing recovery rather than archival. PM resumed the fixed owner against the same dirty checkout with explicit instructions to preserve and audit the 3-file WIP, isolate the Electron lifecycle root cause, remove unbounded diagnostics, run the full real-navigation matrix, reuse the fixed reviewer, and commit only after approval.
   validation: `node --check main.cjs` passed; focused navigation/tab tests passed 51; real warmup fresh-first navigation still timed out.
-  next_action: Do not dispatch unrelated work to dev-3 or merge this diff. User/PM must choose either to resume a new bounded root-cause tranche or archive the diagnostic diff and clean the checkout; no destructive cleanup without explicit approval.
+  next_action: Owner completes the bounded root-cause tranche and real Electron matrix. Do not merge the existing candidate merely because focused mock tests pass.
   commit: none
 
 - id: openai-model-catalog-client-version-gpt-6-sol
