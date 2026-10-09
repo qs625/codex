@@ -168,12 +168,8 @@ test("does not search hidden archived compact body text", () => {
   );
 });
 
-test("does not return pre-marker ordinary messages as main timeline hits", () => {
+test("search follows the backend-projected compact timeline", () => {
   const cells = buildConversationCells([
-    makeEntry("same-turn-user", "archived compact needle", {
-      role: "user",
-      turnId: "turn-compact",
-    }),
     makeEntry("compact-1", "Conversation summarized", {
       kind: "compact",
       role: "system",
@@ -188,8 +184,10 @@ test("does not return pre-marker ordinary messages as main timeline hits", () =>
   ]);
 
   assert.deepEqual(
-    buildConversationSearchResults(cells, "archived compact needle"),
-    [],
+    buildConversationSearchResults(cells, "current compact summary").map(
+      (result) => result.cellId,
+    ),
+    ["compact-1:summary"],
   );
   assert.deepEqual(
     buildConversationSearchResults(cells, "visible compact needle").map(

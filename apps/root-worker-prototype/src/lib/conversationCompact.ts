@@ -57,31 +57,11 @@ function buildConversationCellsForSegment(
     }
 
     if (entry.kind === "compact") {
-      const trailingSummaryCell = takeTrailingCompactSummaryCell(cells, entry);
-      const nextEntry = entries[entryIndex + 1];
-      const nextSummaryText = nextEntry
-        ? nextCompactSummaryTextFromEntry(nextEntry, entry)
-        : null;
-      const compactSummary =
-        nextSummaryText ??
-        compactSummaryTextFromCell(trailingSummaryCell) ??
-        entry.compactSummary ??
-        null;
       const loadedDetails = options?.compactDetailsById?.[entry.id];
       const hydratedArchivedCells =
         loadedDetails?.archivedCells ?? entry.archivedCells ?? [];
-      const localArchivedCells = [...cells];
-      const archivedCells =
-        localArchivedCells.length > 0
-          ? localArchivedCells
-          : hydratedArchivedCells;
       const archivedEntryCount =
-        localArchivedCells.length > 0
-          ? countConversationEntries(archivedCells)
-          : (loadedDetails?.archivedEntryCount ?? entry.archivedEntryCount);
-      if (localArchivedCells.length > 0) {
-        cells.length = 0;
-      }
+        loadedDetails?.archivedEntryCount ?? entry.archivedEntryCount;
       cells.push({
         id: entry.id,
         kind: "compact",
@@ -89,26 +69,20 @@ function buildConversationCellsForSegment(
           loadedDetails
             ? {
                 ...entry,
-                compactSummary,
-                archivedCells,
+                archivedCells: hydratedArchivedCells,
                 archivedEntryCount,
               }
-            : archivedCells.length > 0 || archivedEntryCount !== undefined
+            : hydratedArchivedCells.length > 0 ||
+                archivedEntryCount !== undefined
               ? {
                   ...entry,
-                  compactSummary,
-                  archivedCells,
+                  archivedCells: hydratedArchivedCells,
                   archivedEntryCount,
                 }
-              : compactSummary
-                ? {
-                    ...entry,
-                    compactSummary,
-                  }
-                : entry,
+              : entry,
         ],
       });
-      entryIndex += nextSummaryText === null ? 1 : 2;
+      entryIndex += 1;
       continue;
     }
 
@@ -282,18 +256,6 @@ function takeTrailingCompactSummaryCell(
   return cell;
 }
 
-function compactSummaryTextFromCell(cell: ConversationCell | null) {
-  if (!cell) {
-    return null;
-  }
-  const summary = cell.entries
-    .map((entry) => entry.text.trim())
-    .filter(Boolean)
-    .join("\n\n")
-    .trim();
-  return summary || null;
-}
-
 function isCompactSummaryResultCell(
   cell: ConversationCell,
   compactEntry: ConversationEntry,
@@ -305,16 +267,6 @@ function isCompactSummaryResultCell(
       isCompactSummaryResultEntry(entry, compactEntry),
     )
   );
-}
-
-function nextCompactSummaryTextFromEntry(
-  entry: ConversationEntry,
-  compactEntry: ConversationEntry,
-) {
-  if (!isCompactSummaryResultEntry(entry, compactEntry)) {
-    return null;
-  }
-  return entry.text;
 }
 
 function isCompactSummaryResultEntry(

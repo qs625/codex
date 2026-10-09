@@ -283,12 +283,8 @@ test("clamps stale recovered scroll offsets to the current compact tail", () => 
   });
 });
 
-test("virtual layout starts at the compact marker after archiving the prefix", () => {
+test("virtual layout preserves the backend-projected compact sequence", () => {
   const cells = buildConversationCells([
-    {
-      ...makeMessageCell("same-turn-user", "hidden before compact").entries[0]!,
-      turnId: "turn-compact",
-    },
     {
       id: "compact-1",
       kind: "compact",
@@ -319,8 +315,8 @@ test("virtual layout starts at the compact marker after archiving the prefix", (
 
   assert.deepEqual(
     cells.map((cell) => cell.id),
-    ["compact-1", "post-compact"],
+    ["compact-1", "compact-1:summary", "post-compact"],
   );
   assert.equal(layout.offsets[0], 0);
-  assert.equal(layout.offsets.length, 2);
+  assert.equal(layout.offsets.length, 3);
 });
