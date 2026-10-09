@@ -1048,8 +1048,7 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
-    fn populate_thread_turns_from_history_does_not_prune_with_live_compaction_boundary_after_merge()
-    {
+    fn populate_thread_turns_from_history_prunes_with_live_compaction_boundary_after_merge() {
         let mut thread = completed_thread();
         let persisted_items = vec![
             compacted("summary"),
@@ -1066,35 +1065,20 @@ mod thread_processor_behavior_tests {
 
         populate_thread_turns_from_history(&mut thread, &persisted_items, Some(&active_turn));
 
-        assert_eq!(thread.turns.len(), 2);
-        assert!(matches!(
-            thread.turns[0].items.as_slice(),
-            [
-                ThreadItem::ContextCompaction { .. },
-                ThreadItem::AgentMessage { text, .. },
-            ] if text == "summary"
-        ));
-        assert_eq!(thread.turns[1].id, "turn-1");
-        assert_eq!(thread.turns[1].status, TurnStatus::InProgress);
+        assert_eq!(thread.turns.len(), 1);
+        assert_eq!(thread.turns[0].id, "turn-1");
+        assert_eq!(thread.turns[0].status, TurnStatus::InProgress);
         assert_eq!(
-            turn_item_ids(&thread.turns[1]),
-            vec!["item-2", "item-1", "live-item-1"]
+            turn_item_ids(&thread.turns[0]),
+            vec!["item-1", "live-item-1"]
         );
         assert!(matches!(
-            &thread.turns[1].items[0],
-            ThreadItem::UserMessage { content, .. }
-                if content == &vec![V2UserInput::Text {
-                    text: "recovered restart prompt after compact".to_string(),
-                    text_elements: Vec::new(),
-                }]
-        ));
-        assert!(matches!(
-            &thread.turns[1].items[1],
+            &thread.turns[0].items[0],
             ThreadItem::ContextCompaction { id, .. }
                 if id == "item-1"
         ));
         assert!(matches!(
-            &thread.turns[1].items[2],
+            &thread.turns[0].items[1],
             ThreadItem::AgentMessage { id, text, .. }
                 if id == "live-item-1" && text == "live agent suffix"
         ));
@@ -1201,7 +1185,7 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
-    fn thread_turns_list_reconstruction_does_not_prune_with_live_compaction_boundary_after_merge() {
+    fn thread_turns_list_reconstruction_prunes_with_live_compaction_boundary_after_merge() {
         let persisted_items = vec![
             RolloutItem::Compacted(CompactedItem {
                 message: "summary".to_string(),
@@ -1256,37 +1240,22 @@ mod thread_processor_behavior_tests {
             Some(active_turn),
         );
 
-        assert_eq!(turns.len(), 2);
-        assert!(matches!(
-            turns[0].items.as_slice(),
-            [
-                ThreadItem::ContextCompaction { .. },
-                ThreadItem::AgentMessage { text, .. },
-            ] if text == "summary"
-        ));
+        assert_eq!(turns.len(), 1);
         assert_eq!(
-            turns[1]
+            turns[0]
                 .items
                 .iter()
                 .map(ThreadItem::id)
                 .collect::<Vec<_>>(),
-            vec!["item-2", "item-1", "live-item-1"]
+            vec!["item-1", "live-item-1"]
         );
         assert!(matches!(
-            &turns[1].items[0],
-            ThreadItem::UserMessage { content, .. }
-                if content == &vec![V2UserInput::Text {
-                    text: "recovered restart prompt after compact".to_string(),
-                    text_elements: Vec::new(),
-                }]
-        ));
-        assert!(matches!(
-            &turns[1].items[1],
+            &turns[0].items[0],
             ThreadItem::ContextCompaction { id, .. }
                 if id == "item-1"
         ));
         assert!(matches!(
-            &turns[1].items[2],
+            &turns[0].items[1],
             ThreadItem::AgentMessage { id, text, .. }
                 if id == "live-item-1" && text == "live agent suffix"
         ));

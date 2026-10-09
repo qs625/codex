@@ -28,11 +28,26 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     let persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
     restore_persisted_display_turns(thread, &persisted_turns);
     apply_runtime_activity_items_from_turns(thread, &persisted_turns);
+    prune_turns_to_latest_compaction_boundary(&mut thread.turns);
 }
 
 pub(crate) fn build_display_turns_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<Turn> {
     let projection_items = compact_display_projection_rollout_items(rollout_items);
     thread_history::build_turns_from_rollout_items(&projection_items)
+}
+
+pub(crate) fn populate_projected_display_turns_from_rollout_items(
+    thread: &mut Thread,
+    rollout_items: &[RolloutItem],
+) {
+    let turns = build_display_turns_from_rollout_items(rollout_items);
+    apply_projected_display_turns(thread, turns);
+}
+
+fn apply_projected_display_turns(thread: &mut Thread, turns: Vec<Turn>) {
+    thread.turns = turns;
+    apply_runtime_activity_items_from_persisted_turns(thread);
+    prune_turns_to_latest_compaction_boundary(&mut thread.turns);
 }
 
 fn compact_display_projection_rollout_items(rollout_items: &[RolloutItem]) -> Vec<RolloutItem> {
@@ -830,6 +845,68 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
+    fn restore_persisted_display_turns_keeps_only_latest_compaction_segment() {
+        let mut thread = thread_with_turns(Vec::new());
+        let injected_context = |turn_id: &str, id: &str, text: &str| {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: ThreadId::new(),
+                turn_id: turn_id.to_string(),
+                item: protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem {
+                        id: id.to_string(),
+                        title: "Init Context".to_string(),
+                        preview: "Init Context".to_string(),
+                        sections: vec![protocol::items::InjectedContextSection {
+                            label: "Project".to_string(),
+                            text: text.to_string(),
+                        }],
+                    },
+                ),
+                completed_at_ms: 1,
+            }))
+        };
+        let rollout_items = vec![
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "old-compact-turn".to_string(),
+                started_at: Some(1),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            RolloutItem::Compacted(CompactedItem {
+                message: "old summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            injected_context("old-compact-turn", "old-ctx", "old context"),
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "latest-compact-turn".to_string(),
+                started_at: Some(2),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            RolloutItem::Compacted(CompactedItem {
+                message: "latest summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            injected_context("latest-compact-turn", "latest-ctx", "latest context"),
+        ];
+
+        restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
+
+        assert_eq!(thread.turns.len(), 1);
+        assert_eq!(thread.turns[0].id, "latest-compact-turn");
+        assert!(matches!(
+            thread.turns[0].items.as_slice(),
+            [
+                ThreadItem::ContextCompaction { .. },
+                ThreadItem::AgentMessage { text, .. },
+                ThreadItem::InjectedContext { id, .. },
+            ] if text == "latest summary" && id == "latest-ctx"
+        ));
+    }
+
+    #[test]
     fn restore_persisted_display_turns_replaces_live_marker_context_with_durable_summary() {
         let mut thread = thread_with_turns(vec![turn(
             "compact-turn",
@@ -1200,6 +1277,39 @@ mod restore_persisted_injected_context_turns_tests {
             turns[0].items,
             vec![agent_message_item("item-1", "visible assistant output")]
         );
+    }
+
+    #[test]
+    fn projected_display_turns_keep_activity_sidecars_after_compact_pruning() {
+        let subscription = schedule_subscribe_item(
+            "active-subscription:sub-schedule",
+            "sub-schedule",
+            "standup",
+        );
+        let command = command_execution_item("exec-1", CommandExecutionStatus::InProgress);
+        let mut thread = thread_with_turns(Vec::new());
+        let turns = vec![
+            turn(
+                "turn-old",
+                vec![agent_message_item("old-message", "old output")],
+            ),
+            turn("turn-compact", vec![context_compaction_item("compact-1")]),
+            turn("active-subscriptions", vec![subscription.clone()]),
+            turn("active-commands", vec![command.clone()]),
+        ];
+
+        apply_projected_display_turns(&mut thread, turns);
+
+        assert_eq!(
+            thread
+                .turns
+                .iter()
+                .flat_map(|turn| turn.items.iter().map(ThreadItem::id))
+                .collect::<Vec<_>>(),
+            vec!["compact-1"]
+        );
+        assert_eq!(thread.active_subscription_items, Some(vec![subscription]));
+        assert_eq!(thread.active_command_items, Some(vec![command]));
     }
 
     #[test]

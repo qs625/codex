@@ -29,19 +29,8 @@ export function extractCompactConversationDetails(
   for (const entry of entries) {
     if (entry.kind === "compact" && entry.id === compactEntryId) {
       const prefixCells = buildConversationCellsForSegment(priorEntries);
-      const archivedCellsBeforeCompactTurn = collectArchivedCellsForCompact(
-        prefixCells,
-        entry.turnId,
-      );
-      const compactTurnCells = collectCompactTurnCellsBeforeCompact(
-        prefixCells,
-        entry.turnId,
-        entry,
-      );
-      const archivedCells = [
-        ...archivedCellsBeforeCompactTurn,
-        ...compactTurnCells,
-      ];
+      takeTrailingCompactSummaryCell(prefixCells, entry);
+      const archivedCells = [...prefixCells];
       return {
         archivedCells,
         archivedEntryCount: countConversationEntries(archivedCells),
@@ -68,45 +57,11 @@ function buildConversationCellsForSegment(
     }
 
     if (entry.kind === "compact") {
-      const trailingSummaryCell = takeTrailingCompactSummaryCell(cells, entry);
-      const nextEntry = entries[entryIndex + 1];
-      const nextSummaryText = nextEntry
-        ? nextCompactSummaryTextFromEntry(nextEntry, entry)
-        : null;
-      const compactSummary =
-        nextSummaryText ??
-        compactSummaryTextFromCell(trailingSummaryCell) ??
-        entry.compactSummary ??
-        null;
       const loadedDetails = options?.compactDetailsById?.[entry.id];
       const hydratedArchivedCells =
         loadedDetails?.archivedCells ?? entry.archivedCells ?? [];
-      const localArchivedCells = collectArchivedCellsForCompact(
-        cells,
-        entry.turnId,
-      );
-      const compactTurnCells = collectCompactTurnCellsBeforeCompact(
-        cells,
-        entry.turnId,
-        entry,
-      );
-      const archivedCells =
-        localArchivedCells.length > 0 || compactTurnCells.length > 0
-          ? [...localArchivedCells, ...compactTurnCells]
-          : hydratedArchivedCells;
       const archivedEntryCount =
-        localArchivedCells.length > 0 || compactTurnCells.length > 0
-          ? countConversationEntries(archivedCells)
-          : (loadedDetails?.archivedEntryCount ?? entry.archivedEntryCount);
-      if (localArchivedCells.length > 0 || compactTurnCells.length > 0) {
-        const visibleCells = cells.filter(
-          (cell) =>
-            !shouldArchiveCellForCompact(cell, entry.turnId) &&
-            !shouldDiscardCellBeforeCompact(cell, entry.turnId, entry),
-        );
-        cells.length = 0;
-        cells.push(...visibleCells);
-      }
+        loadedDetails?.archivedEntryCount ?? entry.archivedEntryCount;
       cells.push({
         id: entry.id,
         kind: "compact",
@@ -114,26 +69,20 @@ function buildConversationCellsForSegment(
           loadedDetails
             ? {
                 ...entry,
-                compactSummary,
-                archivedCells,
+                archivedCells: hydratedArchivedCells,
                 archivedEntryCount,
               }
-            : archivedCells.length > 0 || archivedEntryCount !== undefined
+            : hydratedArchivedCells.length > 0 ||
+                archivedEntryCount !== undefined
               ? {
                   ...entry,
-                  compactSummary,
-                  archivedCells,
+                  archivedCells: hydratedArchivedCells,
                   archivedEntryCount,
                 }
-              : compactSummary
-                ? {
-                    ...entry,
-                    compactSummary,
-                  }
-                : entry,
+              : entry,
         ],
       });
-      entryIndex += nextSummaryText === null ? 1 : 2;
+      entryIndex += 1;
       continue;
     }
 
@@ -295,84 +244,16 @@ function isStandaloneNotificationEntry(entry: ConversationEntry) {
   );
 }
 
-function collectArchivedCellsForCompact(
-  cells: ConversationCell[],
-  compactTurnId: string | undefined,
-) {
-  return cells.filter((cell) =>
-    shouldArchiveCellForCompact(cell, compactTurnId),
-  );
-}
-
-function collectCompactTurnCellsBeforeCompact(
-  cells: ConversationCell[],
-  compactTurnId: string | undefined,
-  compactEntry: ConversationEntry,
-) {
-  return cells.filter((cell) =>
-    shouldDiscardCellBeforeCompact(cell, compactTurnId, compactEntry),
-  );
-}
-
 function takeTrailingCompactSummaryCell(
   cells: ConversationCell[],
   compactEntry: ConversationEntry,
 ) {
   const cell = cells.at(-1);
-  if (!cell || !isTrailingLegacyCompactSummaryCell(cell, compactEntry)) {
+  if (!cell || !isCompactSummaryResultCell(cell, compactEntry)) {
     return null;
   }
   cells.pop();
   return cell;
-}
-
-function compactSummaryTextFromCell(cell: ConversationCell | null) {
-  if (!cell) {
-    return null;
-  }
-  const summary = cell.entries
-    .map((entry) => entry.text.trim())
-    .filter(Boolean)
-    .join("\n\n")
-    .trim();
-  return summary || null;
-}
-
-function shouldArchiveCellForCompact(
-  cell: ConversationCell,
-  compactTurnId: string | undefined,
-) {
-  if (!compactTurnId) {
-    return false;
-  }
-  const cellTurnId = cell.entries.find((entry) => entry.turnId)?.turnId;
-  return cellTurnId !== undefined && cellTurnId !== compactTurnId;
-}
-
-function shouldDiscardCellBeforeCompact(
-  cell: ConversationCell,
-  compactTurnId: string | undefined,
-  compactEntry: ConversationEntry,
-) {
-  if (!compactTurnId) {
-    return false;
-  }
-  const cellTurnId = cell.entries.find((entry) => entry.turnId)?.turnId;
-  return (
-    cellTurnId === compactTurnId &&
-    !isUserMessageCell(cell) &&
-    !isCompactSummaryResultCell(cell, compactEntry)
-  );
-}
-
-function isUserMessageCell(cell: ConversationCell) {
-  return (
-    cell.kind === "message" &&
-    cell.entries.length > 0 &&
-    cell.entries.every(
-      (entry) => entry.kind === "message" && entry.role === "user",
-    )
-  );
 }
 
 function isCompactSummaryResultCell(
@@ -386,29 +267,6 @@ function isCompactSummaryResultCell(
       isCompactSummaryResultEntry(entry, compactEntry),
     )
   );
-}
-
-function isTrailingLegacyCompactSummaryCell(
-  cell: ConversationCell,
-  compactEntry: ConversationEntry,
-) {
-  return (
-    cell.kind === "message" &&
-    cell.entries.length > 0 &&
-    cell.entries.every((entry) =>
-      isLegacyCompactSummaryEntryForTurn(entry, compactEntry.turnId),
-    )
-  );
-}
-
-function nextCompactSummaryTextFromEntry(
-  entry: ConversationEntry,
-  compactEntry: ConversationEntry,
-) {
-  if (!isCompactSummaryResultEntry(entry, compactEntry)) {
-    return null;
-  }
-  return entry.text;
 }
 
 function isCompactSummaryResultEntry(

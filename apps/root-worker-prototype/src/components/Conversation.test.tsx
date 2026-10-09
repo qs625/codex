@@ -648,6 +648,16 @@ test("virtual list renders backend compact summary read projection as a visible 
       {
         id: "compact-turn",
         items: [
+          {
+            type: "userMessage",
+            id: "same-turn-user-before-compact",
+            content: [
+              {
+                type: "text",
+                text: "same-turn user hidden above compact summary",
+              },
+            ],
+          },
           { type: "contextCompaction", id: "item-1" },
           {
             type: "agentMessage",
@@ -686,8 +696,8 @@ test("virtual list renders backend compact summary read projection as a visible 
       focusedItem={null}
       onOpenLocalFile={() => {}}
       onOpenArtifactUrl={() => {}}
-      searchCurrentCellId="item-1"
-      searchMatchCellIds={new Set(["item-1"])}
+      searchCurrentCellId="item-1:summary"
+      searchMatchCellIds={new Set(["item-1:summary"])}
     />,
   );
 
@@ -699,7 +709,8 @@ test("virtual list renders backend compact summary read projection as a visible 
   assert.doesNotMatch(markup, /previous content/i);
   assert.doesNotMatch(markup, /previous-context/i);
   assert.doesNotMatch(markup, /old answer hidden by compact/);
-  assert.doesNotMatch(markup, /data-conversation-entry-ids="item-1:summary"/);
+  assert.doesNotMatch(markup, /same-turn user hidden above compact summary/);
+  assert.match(markup, /data-conversation-entry-ids="item-1:summary"/);
   const searchCurrentRowMarkup =
     markup.match(
       /<div class="conversation-virtual-row search-match search-current"[\s\S]*?(?=<div class="conversation-virtual-row|$)/,

@@ -786,6 +786,14 @@ export function updateThreadTurn(thread: Thread, turn: Turn) {
       compactItemIds,
     );
   }
+  if (
+    threadHasCompactItem(thread) &&
+    !turnHasCompactItem(normalizedTurn) &&
+    !isTurnSnapshotAfterLatestCompact(thread, normalizedTurn) &&
+    !isActiveInFlightTurnSnapshot(thread, normalizedTurn)
+  ) {
+    return thread;
+  }
 
   const turnMatcher = createTurnItemMatcher(
     buildTurnItemIndex([{ turn: normalizedTurn, items: normalizedTurn.items }]),
@@ -995,6 +1003,9 @@ export function updateThreadItem(
       ),
     );
   }
+  if (shouldRejectMissingTurnItemAfterCompact(thread, nextItem)) {
+    return thread;
+  }
 
   shouldUpdateActiveCommandItems = true;
   return finalize(
@@ -1160,6 +1171,12 @@ export function appendAgentDelta(
   itemId: string,
   delta: string,
 ) {
+  if (
+    threadHasCompactItem(thread) &&
+    !thread.turns.some((turn) => turn.id === turnId)
+  ) {
+    return thread;
+  }
   const appendDelta = (item: Extract<ThreadItem, { type: "agentMessage" }>) => {
     return markStreamingAgentMessage({
       ...item,
@@ -1247,6 +1264,31 @@ function isTimestampAfterLatestCompact(
     return false;
   }
   return timestampMs! > latestCompact.timestampMs!;
+}
+
+function shouldRejectMissingTurnItemAfterCompact(
+  thread: Thread,
+  item: ThreadItem,
+) {
+  const latestCompact = findLatestCompactItemPosition(thread.turns);
+  if (
+    !latestCompact ||
+    item.type === "contextCompaction" ||
+    (item.type === "agentMessage" &&
+      item.id === `${latestCompact.id}:summary`) ||
+    initContextItemKey(item) !== null
+  ) {
+    return false;
+  }
+  if (item.type === "agentMessage" && item.id === "compact-summary") {
+    return true;
+  }
+  const itemTimestampMs = threadItemOrderTimestampMs(item);
+  return (
+    itemTimestampMs === null ||
+    latestCompact.timestampMs === null ||
+    itemTimestampMs <= latestCompact.timestampMs
+  );
 }
 
 function timestampMsFromSeconds(timestampSeconds?: number | null) {
@@ -1410,6 +1452,15 @@ function mergeTurnItemsFromSnapshot(
   existingItems: ThreadItem[],
   nextItems: ThreadItem[],
 ) {
+  const latestNextCompact = findLatestCompactItemPosition([
+    { ...next, items: nextItems },
+  ]);
+  const matchingExistingCompactIndex = latestNextCompact
+    ? existingItems.findIndex(
+        (item) =>
+          item.type === "contextCompaction" && item.id === latestNextCompact.id,
+      )
+    : -1;
   const existingItemsById = new Map(
     existingItems.map((item) => [item.id, item]),
   );
@@ -1422,7 +1473,18 @@ function mergeTurnItemsFromSnapshot(
     const mergedItemsMatcher = createTurnItemMatcher(
       buildTurnItemIndex([{ turn: next, items: mergedItems }]),
     );
-    for (const item of existingItems) {
+    for (const [itemIndex, item] of existingItems.entries()) {
+      if (
+        latestNextCompact &&
+        !shouldRetainExistingItemAfterSnapshotCompact(
+          item,
+          itemIndex,
+          matchingExistingCompactIndex,
+          latestNextCompact,
+        )
+      ) {
+        continue;
+      }
       if (!consumeMatchingTurnItem(mergedItemsMatcher, existing, item)) {
         insertTurnItemByTimestamp(mergedItems, item);
       }
@@ -1430,6 +1492,35 @@ function mergeTurnItemsFromSnapshot(
   }
 
   return mergedItems;
+}
+
+function shouldRetainExistingItemAfterSnapshotCompact(
+  item: ThreadItem,
+  itemIndex: number,
+  matchingExistingCompactIndex: number,
+  latestNextCompact: NonNullable<
+    ReturnType<typeof findLatestCompactItemPosition>
+  >,
+) {
+  if (
+    matchingExistingCompactIndex !== -1 &&
+    itemIndex >= matchingExistingCompactIndex
+  ) {
+    return true;
+  }
+  if (
+    (item.type === "agentMessage" &&
+      item.id === `${latestNextCompact.id}:summary`) ||
+    initContextItemKey(item) !== null
+  ) {
+    return true;
+  }
+  const itemTimestampMs = threadItemOrderTimestampMs(item);
+  return (
+    itemTimestampMs !== null &&
+    latestNextCompact.timestampMs !== null &&
+    itemTimestampMs > latestNextCompact.timestampMs
+  );
 }
 
 function insertTurnItemByTimestamp(items: ThreadItem[], item: ThreadItem) {
@@ -1885,11 +1976,23 @@ export function pruneThreadSnapshotToLatestCompact(thread: Thread): Thread {
   const activeCommandItems = rawActiveCommandItems
     ? dropLegacyOrphanCommandOutputPlaceholders(rawActiveCommandItems)
     : rawActiveCommandItems;
-  const turns = thread.turns
+  let turns = thread.turns
     .filter((turn) => !isActiveSubscriptionsTurn(turn))
     .filter((turn) => !isActiveCommandsTurn(turn));
+  const latestCompact = findLatestCompactItemPosition(turns);
+  if (latestCompact) {
+    turns = turns
+      .slice(latestCompact.turnIndex)
+      .map((turn, index) =>
+        index === 0
+          ? { ...turn, items: turn.items.slice(latestCompact.itemIndex) }
+          : turn,
+      )
+      .filter((turn) => turn.items.length > 0 || turn.status === "running");
+  }
 
   if (
+    latestCompact === null &&
     turns.length === thread.turns.length &&
     turns.every((turn, index) => turn === thread.turns[index]) &&
     activeSubscriptionItems === thread.activeSubscriptionItems &&
@@ -1911,18 +2014,6 @@ function isActiveCommandsTurn(turn: Turn) {
 
 function isUserMessageItem(item: ThreadItem) {
   return item.type === "userMessage";
-}
-
-function isCompactSummaryResultItem(item: ThreadItem, compactItemId: string) {
-  return (
-    item.type === "agentMessage" &&
-    (item.id === `${compactItemId}:summary` ||
-      isLegacyCompactSummaryResultItem(item))
-  );
-}
-
-function isLegacyCompactSummaryResultItem(item: ThreadItem) {
-  return item.type === "agentMessage" && item.id === "compact-summary";
 }
 
 function findLatestCompactItemPosition(turns: Turn[]) {
