@@ -2017,11 +2017,13 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
     let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
     let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
-    let model_service = build_test_model_service(
+    let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
+    let model_service = build_test_model_service_with_transport_state(
         config.as_ref(),
         &session_configuration,
         provider_auth_manager.clone(),
         Arc::clone(&model_provider_factory),
+        Arc::clone(&model_transport_state),
     );
     let command_service = Arc::new(command_service::CommandService::new());
     let result = Session::new(
@@ -2030,6 +2032,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         "11111111-1111-4111-8111-111111111111".to_string(),
         auth_runtime,
         provider_auth_manager,
+        model_transport_state,
         model_provider_factory,
         Arc::new(ExecPolicyManager::default()),
         Arc::new(crate::EmptyExecPolicyLoader),
@@ -2186,18 +2189,24 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let api_runtime_factory: SharedApiRuntimeFactory =
         Arc::new(model_service::DefaultApiRuntimeFactory);
+    let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let model_service: SharedModelServiceApi =
-        Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
-            codex_home: config.codex_home.to_path_buf(),
-            config_model_catalog: config.model_catalog.clone(),
-            api_runtime_factory: Arc::clone(&api_runtime_factory),
-            provider_auth_manager: provider_auth_manager.clone(),
-            model_provider_factory: Arc::clone(&model_provider_factory),
-            default_provider: Some(session_configuration.provider.clone()),
-            providers_by_id: config.model_providers.clone(),
-            model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
-            attestation_provider: None,
-        }));
+        Arc::new(ModelService::from_runtime_deps_with_transport_state(
+            ModelServiceRuntimeDeps {
+                codex_home: config.codex_home.to_path_buf(),
+                config_model_catalog: config.model_catalog.clone(),
+                api_runtime_factory: Arc::clone(&api_runtime_factory),
+                provider_auth_manager: provider_auth_manager.clone(),
+                model_provider_factory: Arc::clone(&model_provider_factory),
+                default_provider: Some(session_configuration.provider.clone()),
+                providers_by_id: config.model_providers.clone(),
+                model_metadata_overrides: config
+                    .to_models_manager_config()
+                    .model_metadata_overrides,
+                attestation_provider: None,
+            },
+            Arc::clone(&model_transport_state),
+        ));
     let model_client_api = model_service
         .create_client(CreateModelClientRequest {
             selection: ModelSelectionPolicy {
@@ -2263,6 +2272,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         exec_policy_loader: Arc::new(crate::EmptyExecPolicyLoader),
         auth_runtime: auth_manager.clone(),
         provider_auth_manager,
+        model_transport_state,
         model_provider_factory,
         api_runtime_factory,
         session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),
@@ -2469,11 +2479,13 @@ async fn make_session_with_config_and_rx(
     let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
     let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
-    let model_service = build_test_model_service(
+    let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
+    let model_service = build_test_model_service_with_transport_state(
         config.as_ref(),
         &session_configuration,
         provider_auth_manager.clone(),
         Arc::clone(&model_provider_factory),
+        Arc::clone(&model_transport_state),
     );
     let command_service = Arc::new(command_service::CommandService::new());
     let mcp_service: Arc<dyn mcp_service_api::McpServiceApi> = Arc::new(
@@ -2485,6 +2497,7 @@ async fn make_session_with_config_and_rx(
         "11111111-1111-4111-8111-111111111111".to_string(),
         auth_runtime,
         provider_auth_manager,
+        model_transport_state,
         model_provider_factory,
         Arc::new(ExecPolicyManager::default()),
         Arc::new(crate::EmptyExecPolicyLoader),
@@ -2608,11 +2621,13 @@ async fn make_session_with_history_source_and_agent_control_and_rx(
     let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
     let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
-    let model_service = build_test_model_service(
+    let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
+    let model_service = build_test_model_service_with_transport_state(
         config.as_ref(),
         &session_configuration,
         provider_auth_manager.clone(),
         Arc::clone(&model_provider_factory),
+        Arc::clone(&model_transport_state),
     );
     let command_service = Arc::new(command_service::CommandService::new());
     let mcp_service: Arc<dyn mcp_service_api::McpServiceApi> = Arc::new(
@@ -2624,6 +2639,7 @@ async fn make_session_with_history_source_and_agent_control_and_rx(
         "11111111-1111-4111-8111-111111111111".to_string(),
         auth_runtime,
         provider_auth_manager,
+        model_transport_state,
         model_provider_factory,
         Arc::new(ExecPolicyManager::default()),
         Arc::new(crate::EmptyExecPolicyLoader),

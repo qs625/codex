@@ -1,15 +1,17 @@
 use super::*;
+use model_service_api::HttpClientApi;
+use model_service_api::ModelFuture;
+use model_service_api::ModelServiceError;
+use model_service_api::ProviderHttpRequest;
+use model_service_api::SharedHttpClientApi;
 use std::path::PathBuf;
 use transport_client::HttpTransport;
 use transport_client::ReqwestTransport;
 use transport_client::build_reqwest_client;
 use transport_client_types::Request;
 use transport_client_types::Response;
-use model_service_api::HttpClientApi;
-use model_service_api::ModelFuture;
-use model_service_api::ModelServiceError;
-use model_service_api::ProviderHttpRequest;
-use model_service_api::SharedHttpClientApi;
+
+use crate::transport_state::ModelTransportStateRegistry;
 
 /// Construction parameters for `ModelService`.
 #[derive(Clone)]
@@ -46,7 +48,10 @@ impl fmt::Debug for ModelServiceDeps {
             .field("api_runtime_factory", &"<api runtime factory>")
             .field(
                 "provider_auth_manager",
-                &self.provider_auth_manager.as_ref().map(|_| "<auth manager>"),
+                &self
+                    .provider_auth_manager
+                    .as_ref()
+                    .map(|_| "<auth manager>"),
             )
             .field("model_provider_factory", &"<provider factory>")
             .field("default_provider", &self.default_provider)
@@ -57,7 +62,10 @@ impl fmt::Debug for ModelServiceDeps {
             .field("model_metadata_overrides", &self.model_metadata_overrides)
             .field(
                 "attestation_provider",
-                &self.attestation_provider.as_ref().map(|_| "<attestation provider>"),
+                &self
+                    .attestation_provider
+                    .as_ref()
+                    .map(|_| "<attestation provider>"),
             )
             .finish()
     }
@@ -68,6 +76,7 @@ impl fmt::Debug for ModelServiceDeps {
 pub struct ModelService {
     pub(crate) deps: Arc<ModelServiceDeps>,
     pub(crate) http_client: SharedHttpClientApi,
+    pub(crate) provider_transport_states: Arc<ModelTransportStateRegistry>,
 }
 
 impl fmt::Debug for ModelService {
@@ -80,13 +89,31 @@ impl fmt::Debug for ModelService {
 
 impl ModelService {
     pub fn new(deps: ModelServiceDeps) -> Self {
+        Self::new_with_transport_state(deps, Arc::new(ModelTransportStateRegistry::default()))
+    }
+
+    pub fn new_with_transport_state(
+        deps: ModelServiceDeps,
+        provider_transport_states: Arc<ModelTransportStateRegistry>,
+    ) -> Self {
         Self {
             deps: Arc::new(deps),
             http_client: Arc::new(DefaultHttpClient::new()),
+            provider_transport_states,
         }
     }
 
     pub fn from_runtime_deps(deps: ModelServiceRuntimeDeps) -> Self {
+        Self::from_runtime_deps_with_transport_state(
+            deps,
+            Arc::new(ModelTransportStateRegistry::default()),
+        )
+    }
+
+    pub fn from_runtime_deps_with_transport_state(
+        deps: ModelServiceRuntimeDeps,
+        provider_transport_states: Arc<ModelTransportStateRegistry>,
+    ) -> Self {
         let provider = if let Some(provider) = deps
             .default_provider
             .clone()
@@ -100,16 +127,19 @@ impl ModelService {
             .model_provider_factory
             .create_model_provider(provider, deps.provider_auth_manager.clone())
             .models_manager(deps.codex_home, deps.config_model_catalog);
-        Self::new(ModelServiceDeps {
-            models_manager,
-            api_runtime_factory: deps.api_runtime_factory,
-            provider_auth_manager: deps.provider_auth_manager,
-            model_provider_factory: deps.model_provider_factory,
-            default_provider: deps.default_provider,
-            providers_by_id: deps.providers_by_id,
-            model_metadata_overrides: deps.model_metadata_overrides,
-            attestation_provider: deps.attestation_provider,
-        })
+        Self::new_with_transport_state(
+            ModelServiceDeps {
+                models_manager,
+                api_runtime_factory: deps.api_runtime_factory,
+                provider_auth_manager: deps.provider_auth_manager,
+                model_provider_factory: deps.model_provider_factory,
+                default_provider: deps.default_provider,
+                providers_by_id: deps.providers_by_id,
+                model_metadata_overrides: deps.model_metadata_overrides,
+                attestation_provider: deps.attestation_provider,
+            },
+            provider_transport_states,
+        )
     }
 
     pub(crate) fn models_manager_config(&self) -> ModelsManagerConfig {

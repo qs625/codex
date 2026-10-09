@@ -52,6 +52,7 @@ use thread_service_api::AgentDirectoryEntrySource;
 use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::AgentReferenceResolution;
 use thread_service_api::AgentReferenceResolutionRequest;
+use thread_service_api::AgentSubtreeDeleteOutcome;
 use thread_service_api::ExternalRootThreadRuntime;
 use thread_service_api::LiveThreadInspectionRuntime;
 use thread_service_api::ThreadRuntimeStatus;
@@ -408,7 +409,8 @@ async fn persist_external_child_for_restart_with_provider(
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -2704,7 +2706,8 @@ async fn external_tool_call_reads_persisted_external_agent_details() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(persisted_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     live_thread
         .persist()
         .await
@@ -3350,7 +3353,8 @@ async fn shutdown_all_threads_bounded_closes_native_and_external_roots() {
         .await;
     child_agent_control
         .persist_thread_spawn_edge_for_source(external_child_thread_id, Some(&child_session_source))
-        .await;
+        .await
+        .expect("persist external child thread spawn edge");
     child_agent_control
         .external_agents
         .insert_running(ExternalAgentRun {
@@ -4056,7 +4060,8 @@ async fn external_stream_loop_persists_and_broadcasts_initial_context_prompt() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     let run = ExternalAgentRun {
         thread_id: external_thread_id,
         parent_thread_id: root_thread_id,
@@ -4176,7 +4181,8 @@ async fn external_stream_loop_persists_tool_calls_as_typed_events() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -4302,7 +4308,8 @@ async fn external_stream_loop_persists_tool_call_errors_as_failed_typed_events()
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -4423,7 +4430,8 @@ async fn external_stream_loop_persists_closed_stdin_as_terminal_error() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -4782,7 +4790,8 @@ async fn external_stream_loop_broadcasts_stdin_error_as_turn_agent_message() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -4883,7 +4892,8 @@ async fn external_stream_loop_broadcasts_provider_display_items_before_final_mes
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5016,7 +5026,8 @@ async fn external_completed_agent_is_listed_from_persisted_thread_after_restart(
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5145,7 +5156,8 @@ async fn external_running_agent_without_live_process_is_interrupted_after_restar
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5223,7 +5235,8 @@ async fn external_errored_agent_is_listed_from_persisted_thread_after_restart() 
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5327,7 +5340,8 @@ async fn external_shutdown_agent_is_listed_from_open_persisted_thread_after_rest
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -5776,7 +5790,8 @@ async fn external_closed_agent_is_not_restored_after_restart() {
     harness
         .control
         .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
-        .await;
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .upgrade()
@@ -7710,6 +7725,14 @@ async fn followup_task_by_thread_id_restores_persisted_child_after_restart() {
         .await;
 
     let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let restarted_duplicate = restarted_control
+        .delete_agent_subtree(worker_thread_id)
+        .await
+        .expect("durable deleted tombstone should keep repeated deletion idempotent");
+    assert_eq!(
+        restarted_duplicate.outcome,
+        AgentSubtreeDeleteOutcome::AlreadyDeleted
+    );
     Box::pin(restarted_control.resume_single_agent_from_rollout(
         harness.config.clone(),
         root_thread_id,
@@ -10361,6 +10384,408 @@ async fn list_agent_directory_includes_source_parent_and_depth_facts() {
 }
 
 #[tokio::test]
+async fn delete_agent_subtree_removes_live_and_persisted_directory_facts() {
+    let mut harness = AgentControlHarness::new().await;
+    harness.config.agent_max_threads = Some(4);
+    let (root_thread_id, root_thread) = harness.start_thread().await;
+    let worker_path = AgentPath::root().join("worker").expect("worker path");
+    let reviewer_path = worker_path.join("reviewer").expect("reviewer path");
+    let worker_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("hello worker"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_thread_id,
+                depth: 1,
+                agent_path: Some(worker_path.clone()),
+                agent_nickname: None,
+                agent_role: Some("worker".to_string()),
+            })),
+        )
+        .await
+        .expect("worker spawn should succeed");
+    let reviewer_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("hello reviewer"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: worker_thread_id,
+                depth: 2,
+                agent_path: Some(reviewer_path.clone()),
+                agent_nickname: None,
+                agent_role: Some("reviewer".to_string()),
+            })),
+        )
+        .await
+        .expect("reviewer spawn should succeed");
+    let worker_thread = harness
+        .manager
+        .get_thread(worker_thread_id)
+        .await
+        .expect("worker thread should exist");
+    let reviewer_thread = harness
+        .manager
+        .get_thread(reviewer_thread_id)
+        .await
+        .expect("reviewer thread should exist");
+    persist_thread_for_tree_resume(&root_thread, "root persisted").await;
+    persist_thread_for_tree_resume(&worker_thread, "worker persisted").await;
+    persist_thread_for_tree_resume(&reviewer_thread, "reviewer persisted").await;
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[worker_thread_id])
+        .await;
+    wait_for_live_thread_spawn_children(&harness.control, worker_thread_id, &[reviewer_thread_id])
+        .await;
+    harness
+        .manager
+        .active_event_subscriptions()
+        .set_active_count(reviewer_thread_id, 1);
+
+    assert_eq!(
+        harness
+            .control
+            .state
+            .begin_agent_subtree_deletion(&[worker_thread_id, reviewer_thread_id]),
+        AgentSubtreeDeletionAdmission::Started
+    );
+    let in_flight = harness
+        .control
+        .delete_agent_subtree(worker_thread_id)
+        .await
+        .expect_err("duplicate in-flight deletion should be blocked");
+    assert!(
+        in_flight.to_string().contains("already in progress"),
+        "unexpected in-flight delete error: {in_flight}",
+    );
+    assert!(matches!(
+        harness
+            .control
+            .read_agent(root_thread_id, &SessionSource::Exec, worker_thread_id)
+            .await,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+    ));
+    assert!(matches!(
+        harness
+            .control
+            .resolve_agent_reference_for_read(
+                root_thread_id,
+                &SessionSource::Exec,
+                worker_path.as_str(),
+            )
+            .await,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+    ));
+    harness
+        .control
+        .state
+        .cancel_agent_subtree_deletion(&[worker_thread_id, reviewer_thread_id]);
+
+    let deleted = harness
+        .control
+        .delete_agent_subtree(worker_thread_id)
+        .await
+        .expect("agent subtree deletion should succeed");
+    assert_eq!(deleted.outcome, AgentSubtreeDeleteOutcome::Deleted);
+    let mut deleted_ids = deleted.thread_ids;
+    deleted_ids.sort_by_key(ToString::to_string);
+    let mut expected_ids = vec![worker_thread_id, reviewer_thread_id];
+    expected_ids.sort_by_key(ToString::to_string);
+    assert_eq!(deleted_ids, expected_ids);
+
+    for thread_id in [worker_thread_id, reviewer_thread_id] {
+        assert_eq!(
+            harness.control.get_status(thread_id).await,
+            AgentStatus::NotFound
+        );
+        assert!(
+            harness.control.get_agent_metadata(thread_id).is_none(),
+            "deleted agent metadata should not remain registered",
+        );
+        assert!(
+            harness
+                .state_db
+                .as_ref()
+                .expect("state db")
+                .get_thread(thread_id)
+                .await
+                .expect("thread metadata lookup should succeed")
+                .is_none(),
+            "deleted thread metadata should be removed",
+        );
+    }
+    assert_eq!(
+        harness
+            .manager
+            .active_event_subscriptions()
+            .active_count(reviewer_thread_id),
+        0,
+    );
+
+    let directory = harness
+        .control
+        .list_agent_directory(AgentDirectoryListRequest {
+            current_thread_id: root_thread_id,
+            current_session_source: SessionSource::Exec,
+            path_prefix: None,
+        })
+        .await
+        .expect("directory listing should succeed");
+    assert!(
+        directory.entries.iter().all(|entry| {
+            entry.agent_path.as_deref() != Some(worker_path.as_str())
+                && entry.agent_path.as_deref() != Some(reviewer_path.as_str())
+        }),
+        "deleted subtree should not remain listable",
+    );
+    let resolution = harness
+        .control
+        .resolve_agent_reference_in_directory(AgentReferenceResolutionRequest {
+            current_thread_id: root_thread_id,
+            current_session_source: SessionSource::Exec,
+            agent_reference: worker_path.to_string(),
+        })
+        .await
+        .expect("deleted path resolution should complete");
+    assert!(matches!(
+        resolution,
+        AgentReferenceResolution::NotFound { .. }
+    ));
+
+    let duplicate = harness
+        .control
+        .delete_agent_subtree(worker_thread_id)
+        .await
+        .expect("repeated deletion should be idempotent");
+    assert_eq!(duplicate.outcome, AgentSubtreeDeleteOutcome::AlreadyDeleted);
+
+    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    Box::pin(restarted_control.resume_single_agent_from_rollout(
+        harness.config.clone(),
+        root_thread_id,
+        SessionSource::Exec,
+    ))
+    .await
+    .expect("root should resume after agent deletion");
+    assert!(matches!(
+        restarted_control
+            .read_agent(root_thread_id, &SessionSource::Exec, worker_thread_id)
+            .await,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+    ));
+    assert!(matches!(
+        restarted_control
+            .resolve_agent_thread_id(
+                root_thread_id,
+                &SessionSource::Exec,
+                Some(harness.config.clone()),
+                worker_thread_id,
+            )
+            .await,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+    ));
+    let restored_root = restarted_manager
+        .get_thread(root_thread_id)
+        .await
+        .expect("restored root should remain live");
+    let restored_turn = restored_root.codex.session.new_default_turn().await;
+    let followup_error = crate::agent::multi_agent::followup_task_tool(
+        Arc::clone(&restored_root.codex.session),
+        restored_turn,
+        "call-followup-deleted".to_string(),
+        worker_thread_id.to_string(),
+        "should not deliver".to_string(),
+        Vec::new(),
+    )
+    .await
+    .expect_err("deleted thread id should remain not found after restart");
+    assert_matches!(
+        followup_error,
+        FunctionCallError::RespondToModel(message)
+            if message == CodexErr::ThreadNotFound(worker_thread_id).to_string()
+    );
+}
+
+#[tokio::test]
+async fn delete_agent_subtree_rejects_blocked_descendant_without_removing_ancestor() {
+    let mut harness = AgentControlHarness::new().await;
+    harness.config.agent_max_threads = Some(4);
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let worker_path = AgentPath::root().join("worker").expect("worker path");
+    let reviewer_path = worker_path.join("reviewer").expect("reviewer path");
+    let worker_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("hello worker"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_thread_id,
+                depth: 1,
+                agent_path: Some(worker_path.clone()),
+                agent_nickname: None,
+                agent_role: Some("worker".to_string()),
+            })),
+        )
+        .await
+        .expect("worker spawn should succeed");
+    let reviewer_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("hello reviewer"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: worker_thread_id,
+                depth: 2,
+                agent_path: Some(reviewer_path),
+                agent_nickname: None,
+                agent_role: Some("reviewer".to_string()),
+            })),
+        )
+        .await
+        .expect("reviewer spawn should succeed");
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[worker_thread_id])
+        .await;
+    wait_for_live_thread_spawn_children(&harness.control, worker_thread_id, &[reviewer_thread_id])
+        .await;
+    harness
+        .state_db
+        .as_ref()
+        .expect("state db")
+        .set_agent_subtree_deletion_state(&[reviewer_thread_id], AgentDeletionState::Blocked)
+        .await
+        .expect("persist blocked descendant");
+
+    let error = harness
+        .control
+        .delete_agent_subtree(worker_thread_id)
+        .await
+        .expect_err("blocked descendant should reject ancestor deletion");
+    assert!(
+        error.to_string().contains("conflicts"),
+        "unexpected ancestor delete error: {error}",
+    );
+    assert!(
+        harness
+            .control
+            .get_agent_metadata(worker_thread_id)
+            .is_some(),
+        "ancestor registry metadata must remain after rejected deletion",
+    );
+    assert!(
+        harness
+            .state_db
+            .as_ref()
+            .expect("state db")
+            .get_thread(worker_thread_id)
+            .await
+            .expect("worker metadata lookup")
+            .is_some(),
+        "ancestor persisted metadata must remain after rejected deletion",
+    );
+    let listed = harness
+        .control
+        .list_agents(root_thread_id, &SessionSource::Exec, None)
+        .await
+        .expect("list should remain available");
+    assert!(
+        listed
+            .iter()
+            .any(|agent| agent.agent_name == worker_path.as_str()),
+        "ancestor should remain visible after rejected deletion",
+    );
+}
+
+#[tokio::test]
+async fn durable_blocked_deletion_remains_unavailable_after_restart() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let worker_path = AgentPath::root().join("worker").expect("worker path");
+    let worker_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("hello worker"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_thread_id,
+                depth: 1,
+                agent_path: Some(worker_path.clone()),
+                agent_nickname: None,
+                agent_role: Some("worker".to_string()),
+            })),
+        )
+        .await
+        .expect("worker spawn should succeed");
+    harness
+        .state_db
+        .as_ref()
+        .expect("state db")
+        .set_agent_subtree_deletion_state(&[worker_thread_id], AgentDeletionState::Blocked)
+        .await
+        .expect("persist blocked deletion");
+
+    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let listed = restarted_control
+        .list_agents(root_thread_id, &SessionSource::Exec, None)
+        .await
+        .expect("list should succeed");
+    assert!(
+        listed
+            .iter()
+            .all(|agent| agent.agent_name != worker_path.as_str()),
+        "durably blocked agent must not reappear after restart",
+    );
+    assert!(matches!(
+        restarted_control
+            .read_agent(root_thread_id, &SessionSource::Exec, worker_thread_id)
+            .await,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+    ));
+    assert!(matches!(
+        restarted_control
+            .resolve_agent_thread_id(
+                root_thread_id,
+                &SessionSource::Exec,
+                Some(harness.config.clone()),
+                worker_thread_id,
+            )
+            .await,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+    ));
+    let followup_error = restarted_control
+        .send_inter_agent_communication(
+            worker_thread_id,
+            InterAgentCommunication::new(
+                AgentPath::root(),
+                worker_path.clone(),
+                Vec::new(),
+                "must not deliver".to_string(),
+                protocol::protocol::InterAgentOperation::Unknown,
+            ),
+        )
+        .await
+        .expect_err("blocked agent followup must remain unavailable");
+    assert!(matches!(
+        followup_error,
+        CodexErr::ThreadNotFound(thread_id) if thread_id == worker_thread_id
+    ));
+    let delete_error = restarted_control
+        .delete_agent_subtree(worker_thread_id)
+        .await
+        .expect_err("blocked deletion must not be reported as already deleted");
+    assert!(
+        delete_error.to_string().contains("blocked"),
+        "unexpected blocked delete error: {delete_error}",
+    );
+    assert!(
+        restarted_manager
+            .get_thread(worker_thread_id)
+            .await
+            .is_err(),
+        "blocked agent should not be reloaded implicitly",
+    );
+}
+
+#[tokio::test]
 async fn direct_subagent_paths_returns_only_immediate_canonical_paths() {
     let mut harness = AgentControlHarness::new().await;
     harness.config.agent_max_threads = Some(4);
@@ -10741,7 +11166,8 @@ async fn external_close_parent_removes_live_external_descendants() {
         harness
             .control
             .persist_thread_spawn_edge_for_source(thread_id, Some(&session_source))
-            .await;
+            .await
+            .expect("persist external thread spawn edge");
         harness
             .control
             .external_agents

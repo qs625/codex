@@ -71,6 +71,31 @@ pub enum DirectionalThreadSpawnEdgeStatus {
     Closed,
 }
 
+/// Durable lifecycle state for an agent subtree deletion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, AsRefStr, Display, EnumString)]
+#[strum(serialize_all = "snake_case")]
+pub enum AgentDeletionState {
+    Deleting,
+    Blocked,
+    Deleted,
+}
+
+/// Result of atomically attempting to claim an agent subtree for deletion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentDeletionAdmission {
+    Started,
+    AlreadyDeleted,
+    Conflict,
+}
+
+/// Result of atomically admitting a persisted parent-child spawn edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadSpawnEdgeAdmission {
+    Persisted,
+    ParentUnavailable,
+    ChildUnavailable,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThreadGoalStatus {
     Active,

@@ -1,8 +1,9 @@
 //! Session- and turn-scoped helpers for talking to model provider APIs.
 //!
 //! `ModelClient` is intended to live for the lifetime of a Codex session and holds the stable
-//! configuration and state needed to talk to a provider (auth, provider selection, conversation id,
-//! and transport fallback state).
+//! configuration needed to talk to a provider (auth, provider selection, and conversation id).
+//! Responses transport fallback health is shared across clients with the same provider transport
+//! identity for the lifetime of their owning runtime.
 //!
 //! Per-turn settings (model selection, reasoning controls, telemetry context, and turn metadata)
 //! are passed explicitly to streaming and unary methods so that the turn lifetime is visible at the
@@ -35,13 +36,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::sync::OnceLock;
-use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
 use codex_auth_types::AuthMode;
-use transport_client_types::RequestTelemetry;
-use transport_client_types::TransportError;
+use codex_auth_types::RequestAuthSnapshot;
 use codex_otel::current_span_w3c_trace_context;
 use model_service_api::ApiError;
 use model_service_api::AuthProvider;
@@ -81,6 +80,8 @@ use model_service_api::response_create_client_metadata;
 use session_telemetry_api::SharedSessionTelemetry;
 use session_telemetry_api::SseEventTelemetry as SessionSseEventTelemetry;
 use session_telemetry_api::WebsocketEventTelemetry as SessionWebsocketEventTelemetry;
+use transport_client_types::RequestTelemetry;
+use transport_client_types::TransportError;
 
 use futures::StreamExt;
 use http::HeaderMap as ApiHeaderMap;
@@ -179,6 +180,9 @@ use websocket::WebsocketConnectParams;
 use websocket::WebsocketSession;
 use websocket::WebsocketStreamOutcome;
 
+use crate::transport_state::ModelTransportStateRegistry;
+use crate::transport_state::ResponsesTransportState;
+
 pub const OPENAI_BETA_HEADER: &str = "OpenAI-Beta";
 pub const X_CODEX_INSTALLATION_ID_HEADER: &str = "x-codex-installation-id";
 pub const X_CODEX_TURN_STATE_HEADER: &str = "x-codex-turn-state";
@@ -216,6 +220,7 @@ struct ModelClientState {
     api_runtime_factory: SharedApiRuntimeFactory,
     model_provider_factory: SharedModelProviderFactory,
     provider: SharedModelProvider,
+    provider_identity: String,
     auth_env_telemetry: AuthEnvTelemetry,
     session_source: SessionSource,
     model_verbosity: Option<VerbosityConfig>,
@@ -225,7 +230,7 @@ struct ModelClientState {
     beta_features_header: Option<String>,
     include_attestation: bool,
     attestation_provider: Option<Arc<dyn AttestationProvider>>,
-    disable_websockets: AtomicBool,
+    provider_transport_states: Arc<ModelTransportStateRegistry>,
     cached_websocket_session: StdMutex<WebsocketSession>,
 }
 
@@ -239,6 +244,7 @@ impl std::fmt::Debug for ModelClientState {
             .field("api_runtime_factory", &"<api runtime factory>")
             .field("model_provider_factory", &"<model provider factory>")
             .field("provider", &self.provider)
+            .field("provider_identity", &self.provider_identity)
             .field("auth_env_telemetry", &self.auth_env_telemetry)
             .field("session_source", &self.session_source)
             .field("model_verbosity", &self.model_verbosity)
@@ -254,7 +260,7 @@ impl std::fmt::Debug for ModelClientState {
             .field("beta_features_header", &self.beta_features_header)
             .field("include_attestation", &self.include_attestation)
             .field("attestation_provider", &self.attestation_provider.is_some())
-            .field("disable_websockets", &self.disable_websockets)
+            .field("provider_transport_states", &self.provider_transport_states)
             .field("cached_websocket_session", &self.cached_websocket_session)
             .finish()
     }
@@ -284,10 +290,11 @@ impl RequestRouteTelemetry {
 /// A session-scoped client for model-provider API calls.
 ///
 /// This holds configuration and state that should be shared across turns within a Codex session
-/// (auth, provider selection, thread id, and transport fallback state).
+/// (auth, provider selection, and thread id).
 ///
-/// WebSocket fallback is session-scoped: once a turn activates the HTTP fallback, subsequent turns
-/// will also use HTTP for the remainder of the session.
+/// WebSocket fallback is shared by clients with the same provider transport identity in one model
+/// service runtime. Once one client activates HTTP fallback, existing and newly created clients for
+/// that identity skip WebSocket until the owning runtime is rebuilt.
 ///
 /// Turn-scoped settings (model selection, reasoning controls, telemetry context, and turn
 /// metadata) are passed explicitly to the relevant methods to keep turn lifetime visible at the
@@ -313,6 +320,7 @@ pub struct ModelClient {
 pub struct ModelClientSession {
     client: ModelClient,
     websocket_session: WebsocketSession,
+    websocket_transport_state: Option<Arc<ResponsesTransportState>>,
     /// Turn state for sticky routing.
     ///
     /// This is an `OnceLock` that stores the turn state value received from the server

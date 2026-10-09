@@ -169,10 +169,7 @@ async fn property_name_error_uses_actual_websocket_source_after_compatibility_fi
         };
         let request: serde_json::Value =
             serde_json::from_str(&request).expect("request should be valid JSON");
-        assert_eq!(
-            request["input"][0]["type"].as_str(),
-            Some("function_call")
-        );
+        assert_eq!(request["input"][0]["type"].as_str(), Some("function_call"));
         assert_eq!(
             request["input"][0]["call_id"].as_str(),
             Some("websocket-poison")
@@ -219,10 +216,7 @@ async fn property_name_error_uses_actual_websocket_source_after_compatibility_fi
     let model_service_api::ApiError::InvalidModelInput(details) = error else {
         panic!("expected invalid model input");
     };
-    assert_eq!(
-        details.error_type.as_deref(),
-        Some("invalid_request_error")
-    );
+    assert_eq!(details.error_type.as_deref(), Some("invalid_request_error"));
     assert_eq!(
         details.code.as_deref(),
         Some("property_name_above_max_length")
@@ -230,6 +224,54 @@ async fn property_name_error_uses_actual_websocket_source_after_compatibility_fi
     assert_eq!(details.param.as_deref(), Some("input[0].arguments.outer"));
     assert_eq!(details.input_index, Some(0));
     assert_eq!(details.source, Some(target));
+    assert!(connection.is_closed().await);
+
+    server.await.expect("websocket server task");
+}
+
+#[tokio::test]
+async fn top_level_websocket_error_without_status_preserves_context_window_classification() {
+    let (base_url, server) = spawn_responses_ws_server(|mut websocket| async move {
+        websocket
+            .next()
+            .await
+            .expect("request message")
+            .expect("valid request message");
+        websocket
+            .send(Message::Text(
+                serde_json::json!({
+                    "type": "error",
+                    "message": "This model's maximum context length has been exceeded.",
+                    "code": "context_length_exceeded",
+                    "param": "input"
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("send context window error");
+    })
+    .await;
+
+    let client = ResponsesWebsocketClient::new(provider(base_url), Arc::new(NoAuth));
+    let connection = client
+        .connect(HeaderMap::new(), HeaderMap::new(), None, None)
+        .await
+        .expect("connect responses websocket");
+    let mut stream = connection
+        .stream_request(request(), false)
+        .await
+        .expect("start response stream");
+
+    let error = stream
+        .next()
+        .await
+        .expect("stream should yield an error")
+        .expect_err("provider error should remain typed");
+    assert!(matches!(
+        error,
+        model_service_api::ApiError::ContextWindowExceeded
+    ));
     assert!(connection.is_closed().await);
 
     server.await.expect("websocket server task");

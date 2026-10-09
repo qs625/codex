@@ -45,9 +45,15 @@ pub(super) async fn archive_thread(
     )?;
 
     if let Some(ctx) = state_db_ctx {
-        let _ = ctx
+        ctx
             .mark_archived(thread_id, archived_path.as_path(), Utc::now())
-            .await;
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!(
+                    "rollout was moved to `{}` but persisted archive state could not be updated: {err}",
+                    archived_path.display()
+                ),
+            })?;
     }
     Ok(())
 }

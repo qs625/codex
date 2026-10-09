@@ -1015,17 +1015,36 @@ pub(crate) fn build_test_model_service(
     provider_auth_manager: Option<model_service_api::SharedModelProviderAuthManager>,
     model_provider_factory: model_service_api::SharedModelProviderFactory,
 ) -> SharedModelServiceApi {
-    Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
-        codex_home: config.codex_home.to_path_buf(),
-        config_model_catalog: config.model_catalog.clone(),
-        api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+    build_test_model_service_with_transport_state(
+        config,
+        session_configuration,
         provider_auth_manager,
         model_provider_factory,
-        default_provider: Some(session_configuration.provider.clone()),
-        providers_by_id: config.model_providers.clone(),
-        model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
-        attestation_provider: None,
-    }))
+        Arc::new(model_service::ModelTransportStateRegistry::default()),
+    )
+}
+
+pub(crate) fn build_test_model_service_with_transport_state(
+    config: &Config,
+    session_configuration: &SessionConfiguration,
+    provider_auth_manager: Option<model_service_api::SharedModelProviderAuthManager>,
+    model_provider_factory: model_service_api::SharedModelProviderFactory,
+    model_transport_state: Arc<model_service::ModelTransportStateRegistry>,
+) -> SharedModelServiceApi {
+    Arc::new(ModelService::from_runtime_deps_with_transport_state(
+        ModelServiceRuntimeDeps {
+            codex_home: config.codex_home.to_path_buf(),
+            config_model_catalog: config.model_catalog.clone(),
+            api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+            provider_auth_manager,
+            model_provider_factory,
+            default_provider: Some(session_configuration.provider.clone()),
+            providers_by_id: config.model_providers.clone(),
+            model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
+            attestation_provider: None,
+        },
+        model_transport_state,
+    ))
 }
 
 pub(crate) fn build_test_model_service_for_config(
@@ -2206,6 +2225,12 @@ struct ContextWindowExceededTurnClient {
     fail_before_stream: bool,
 }
 
+struct SharedFallbackTurnClient {
+    request_count: Arc<AtomicUsize>,
+    shared_fallback_switches: Arc<AtomicUsize>,
+    own_fallback_activations: Arc<AtomicUsize>,
+}
+
 enum ScriptedTurnResponse {
     ContextWindowExceeded,
     InvalidModelInput(protocol::error::InvalidModelInputError),
@@ -2306,6 +2331,10 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
     ) -> bool {
         false
     }
+
+    fn switch_to_shared_fallback_if_active(&mut self) -> bool {
+        false
+    }
 }
 
 impl model_service_api::ModelTurnClientApi for ContextWindowExceededTurnClient {
@@ -2354,6 +2383,109 @@ impl model_service_api::ModelTurnClientApi for ContextWindowExceededTurnClient {
     ) -> bool {
         false
     }
+
+    fn switch_to_shared_fallback_if_active(&mut self) -> bool {
+        false
+    }
+}
+
+impl model_service_api::ModelTurnClientApi for SharedFallbackTurnClient {
+    fn provider(&self) -> Option<&str> {
+        None
+    }
+
+    fn reset_websocket_session(&mut self) {}
+
+    fn send_response_processed<'a>(
+        &'a self,
+        _response_id: &'a str,
+    ) -> model_service_api::ModelFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn prewarm_websocket(
+        &mut self,
+        _request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<'_, Result<(), model_service_api::ModelRequestError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn stream_responses(
+        &mut self,
+        _request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<
+        '_,
+        Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>,
+    > {
+        let request = self.request_count.fetch_add(1, AtomicOrdering::SeqCst);
+        Box::pin(async move {
+            if request == 0 {
+                return Err(model_service_api::ModelRequestError::new(
+                    "websocket disconnected",
+                ));
+            }
+            Ok(Box::pin(futures::stream::iter(vec![Ok(
+                model_service_api::ModelResponseEvent::Completed {
+                    response_id: "response-id".to_string(),
+                    token_usage: None,
+                    end_turn: Some(true),
+                },
+            )])) as model_service_api::ModelResponseStream)
+        })
+    }
+
+    fn switch_to_shared_fallback_if_active(&mut self) -> bool {
+        self.shared_fallback_switches
+            .fetch_add(1, AtomicOrdering::SeqCst)
+            == 0
+    }
+
+    fn try_switch_fallback_transport(
+        &mut self,
+        _session_telemetry: session_telemetry_api::SharedSessionTelemetry,
+        _model_info: ModelInfo,
+    ) -> bool {
+        self.own_fallback_activations
+            .fetch_add(1, AtomicOrdering::SeqCst);
+        true
+    }
+}
+
+#[tokio::test]
+async fn sampling_request_observes_shared_fallback_before_consuming_local_retry_budget() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let shared_fallback_switches = Arc::new(AtomicUsize::new(0));
+    let own_fallback_activations = Arc::new(AtomicUsize::new(0));
+    let mut client = SharedFallbackTurnClient {
+        request_count: Arc::clone(&request_count),
+        shared_fallback_switches: Arc::clone(&shared_fallback_switches),
+        own_fallback_activations: Arc::clone(&own_fallback_activations),
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+        })
+        .await;
+
+    assert!(result.is_ok());
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
+    assert_eq!(shared_fallback_switches.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(own_fallback_activations.load(AtomicOrdering::SeqCst), 0);
 }
 
 #[tokio::test]

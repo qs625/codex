@@ -180,6 +180,42 @@ async fn next_non_rate_limit_event(
 }
 
 #[tokio::test]
+async fn top_level_sse_error_preserves_context_window_classification() -> Result<()> {
+    let body = build_responses_body(vec![serde_json::json!({
+        "type": "error",
+        "message": "This model's maximum context length was exceeded.",
+        "code": "context_length_exceeded",
+        "param": "input"
+    })]);
+    let client = ResponsesClient::new(
+        FixtureSseTransport::new(body),
+        provider("openai"),
+        Arc::new(NoAuth),
+    );
+    let mut stream = client
+        .stream(
+            serde_json::json!({"echo": true}),
+            HeaderMap::new(),
+            Compression::None,
+            /*turn_state*/ None,
+            Vec::new(),
+        )
+        .await?;
+
+    let error = next_non_rate_limit_event(&mut stream)
+        .await
+        .expect("stream should emit an error")
+        .expect_err("top-level error should remain typed");
+    assert!(matches!(
+        error,
+        model_service_api::ApiError::ContextWindowExceeded
+    ));
+    assert!(stream.next().await.is_none());
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn property_name_error_uses_actual_sse_input_source_after_compatibility_filtering()
 -> Result<()> {
     let body = build_responses_body(vec![serde_json::json!({
@@ -249,10 +285,7 @@ async fn property_name_error_uses_actual_sse_input_source_after_compatibility_fi
     let model_service_api::ApiError::InvalidModelInput(details) = error else {
         panic!("expected invalid model input");
     };
-    assert_eq!(
-        details.error_type.as_deref(),
-        Some("invalid_request_error")
-    );
+    assert_eq!(details.error_type.as_deref(), Some("invalid_request_error"));
     assert_eq!(
         details.code.as_deref(),
         Some("property_name_above_max_length")

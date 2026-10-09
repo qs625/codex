@@ -13,10 +13,34 @@ impl Drop for ModelClientSession {
 impl ModelClientSession {
     pub fn reset_websocket_session(&mut self) {
         self.websocket_session.connection = None;
+        self.websocket_session.connection_transport_state = None;
         self.websocket_session.last_request = None;
         self.websocket_session.last_response_rx = None;
         self.websocket_session
             .set_connection_reused(/*connection_reused*/ false);
+    }
+
+    pub(super) fn bind_responses_websocket_attempt(
+        &mut self,
+        auth: Option<&RequestAuthSnapshot>,
+    ) -> bool {
+        let transport_state = self.client.responses_transport_state_for(auth);
+        if !transport_state.responses_websocket_enabled() {
+            self.reset_websocket_session();
+            self.websocket_transport_state = None;
+            return false;
+        }
+        if self.websocket_session.connection.is_some()
+            && self
+                .websocket_session
+                .connection_transport_state
+                .as_ref()
+                .is_none_or(|connected_state| !Arc::ptr_eq(connected_state, &transport_state))
+        {
+            self.reset_websocket_session();
+        }
+        self.websocket_transport_state = Some(transport_state);
+        true
     }
 
     pub async fn send_response_processed(&self, response_id: &str) {
@@ -238,6 +262,9 @@ impl ModelClientSession {
         let mut stale_reused_send_retry_used = false;
         loop {
             let client_setup = self.client.current_client_setup().await?;
+            if !self.bind_responses_websocket_attempt(client_setup.auth.as_ref()) {
+                return Ok(WebsocketStreamOutcome::FallbackToHttp);
+            }
             let request_auth_context = AuthRequestTelemetryContext::new(
                 client_setup
                     .auth
@@ -383,6 +410,11 @@ impl ModelClientSession {
                 inference_trace_attempt,
             );
             self.websocket_session.last_response_rx = Some(last_request_rx);
+            if let Some(transport_state) = self.websocket_transport_state.as_ref()
+                && transport_state.mark_websocket_healthy()
+            {
+                tracing::info!("responses websocket recovered after HTTP fallback cooldown");
+            }
             return Ok(WebsocketStreamOutcome::Stream(stream));
         }
     }
@@ -432,6 +464,8 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
     ) -> Result<()> {
         if !self.client.responses_websocket_enabled() {
+            self.reset_websocket_session();
+            self.websocket_transport_state = None;
             return Ok(());
         }
         if self.websocket_session.last_request.is_some() {
@@ -509,6 +543,9 @@ impl ModelClientSession {
                             self.try_switch_fallback_transport(session_telemetry, model_info);
                         }
                     }
+                } else {
+                    self.reset_websocket_session();
+                    self.websocket_transport_state = None;
                 }
 
                 self.stream_responses_api(
@@ -559,11 +596,26 @@ impl ModelClientSession {
         session_telemetry: &SharedSessionTelemetry,
         model_info: &ModelInfo,
     ) -> bool {
-        let activated = self
-            .client
-            .force_http_fallback(session_telemetry, model_info);
+        let Some(transport_state) = self.websocket_transport_state.take() else {
+            return false;
+        };
+        self.client
+            .activate_http_fallback(transport_state.as_ref(), session_telemetry, model_info);
         self.websocket_session = WebsocketSession::default();
-        activated
+        true
+    }
+
+    pub fn switch_to_shared_fallback_if_active(&mut self) -> bool {
+        let Some(transport_state) = self.websocket_transport_state.as_ref() else {
+            return false;
+        };
+        if transport_state.responses_websocket_enabled() {
+            return false;
+        }
+
+        self.websocket_transport_state = None;
+        self.websocket_session = WebsocketSession::default();
+        true
     }
 }
 

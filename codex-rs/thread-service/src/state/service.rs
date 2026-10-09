@@ -17,6 +17,7 @@ use codex_extension_api::ExtensionRegistry;
 use codex_guardian::GuardianRejection;
 use codex_guardian::GuardianRejectionCircuitBreaker;
 use model_service::AttestationProvider;
+use model_service::ModelTransportStateRegistry;
 use codex_network_proxy_api::SharedNetworkProxyRuntimeFactory;
 use codex_openai_files_api::SharedOpenAiFileUploader;
 use permissions_service::ExecPolicyLoader;
@@ -78,6 +79,7 @@ pub(crate) struct SessionServices {
     pub(crate) exec_policy_loader: Arc<dyn ExecPolicyLoader>,
     pub(crate) auth_runtime: SharedAuthRuntime,
     pub(crate) provider_auth_manager: Option<SharedModelProviderAuthManager>,
+    pub(crate) model_transport_state: Arc<ModelTransportStateRegistry>,
     pub(crate) model_provider_factory: SharedModelProviderFactory,
     pub(crate) api_runtime_factory: SharedApiRuntimeFactory,
     pub(crate) session_telemetry_factory: SharedSessionTelemetryFactory,

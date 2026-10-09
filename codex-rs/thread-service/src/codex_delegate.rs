@@ -79,6 +79,7 @@ pub(crate) async fn run_codex_thread_interactive(
         terminal_type,
         auth_runtime,
         provider_auth_manager,
+        model_transport_state: Arc::clone(&parent_session.services.model_transport_state),
         model_provider_factory: Arc::clone(&parent_session.services.model_provider_factory),
         api_runtime_factory: Arc::clone(&parent_session.services.api_runtime_factory),
         session_telemetry_factory: Arc::clone(&parent_session.services.session_telemetry_factory),

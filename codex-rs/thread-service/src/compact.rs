@@ -69,6 +69,7 @@ pub(crate) enum InitialContextInjection {
 pub(crate) async fn run_inline_auto_compact_task(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
@@ -76,6 +77,7 @@ pub(crate) async fn run_inline_auto_compact_task(
     run_inline_auto_compact_task_inner(
         sess,
         turn_context,
+        client_session,
         initial_context_injection,
         reason,
         phase,
@@ -87,6 +89,7 @@ pub(crate) async fn run_inline_auto_compact_task(
 pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_event(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
@@ -94,6 +97,7 @@ pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_ev
     run_inline_auto_compact_task_inner(
         sess,
         turn_context,
+        client_session,
         initial_context_injection,
         reason,
         phase,
@@ -105,6 +109,7 @@ pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_ev
 async fn run_inline_auto_compact_task_inner(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
@@ -113,6 +118,7 @@ async fn run_inline_auto_compact_task_inner(
     run_inline_auto_compact_task_with_retained_suffix(
         sess,
         turn_context,
+        client_session,
         initial_context_injection,
         reason,
         phase,
@@ -125,6 +131,7 @@ async fn run_inline_auto_compact_task_inner(
 pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
@@ -134,6 +141,7 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
     run_compact_task_inner(
         sess,
         turn_context,
+        client_session,
         Vec::new(),
         initial_context_injection,
         CompactionTrigger::Auto,
@@ -150,6 +158,7 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
 pub(crate) async fn run_compact_task(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
     input: Vec<UserInput>,
     model_context_quarantines: ModelContextQuarantineState,
 ) -> CodexResult<()> {
@@ -163,6 +172,7 @@ pub(crate) async fn run_compact_task(
     run_compact_task_inner(
         sess.clone(),
         turn_context,
+        client_session,
         input,
         InitialContextInjection::BeforeLastUserMessage,
         CompactionTrigger::Manual,
@@ -179,6 +189,7 @@ pub(crate) async fn run_compact_task(
 async fn run_compact_task_inner(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
     input: Vec<UserInput>,
     initial_context_injection: InitialContextInjection,
     trigger: CompactionTrigger,
@@ -212,6 +223,7 @@ async fn run_compact_task_inner(
     let result = run_compact_task_inner_impl(
         Arc::clone(&sess),
         Arc::clone(&turn_context),
+        client_session,
         input,
         initial_context_injection,
         trigger,
@@ -229,6 +241,7 @@ async fn run_compact_task_inner(
 async fn run_compact_task_inner_impl(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
     _input: Vec<UserInput>,
     initial_context_injection: InitialContextInjection,
     trigger: CompactionTrigger,
@@ -253,19 +266,8 @@ async fn run_compact_task_inner_impl(
 
     let max_retries = turn_context.provider.info().stream_max_retries();
     let mut retries = 0;
-    let model_client_api =
-        crate::session::turn::model_client_api_for_turn(sess.as_ref(), turn_context.as_ref())
-            .await
-            .map_err(|err| {
-                CodexErr::Fatal(format!("failed to resolve compact model client api: {err}"))
-            })?;
-    let mut client_session = model_client_api
-        .create_turn_client()
-        .await
-        .map_err(|err| CodexErr::Fatal(format!("failed to create compact model client: {err}")))?;
-    // Reuse one client session so turn-scoped state (sticky routing, websocket incremental
-    // request tracking)
-    // survives retries within this compact turn.
+    // Reuse the owning turn's client session so sticky routing and websocket incremental
+    // request state match an ordinary Responses request.
     let explicitly_enabled_connectors = std::collections::HashSet::new();
     let turn_diff_tracker = Arc::new(tokio::sync::Mutex::new(
         thread_service_api::TurnDiffTracker::default(),
@@ -295,7 +297,7 @@ async fn run_compact_task_inner_impl(
             match run_isolated_compact_sampling(
                 sess.as_ref(),
                 turn_context.as_ref(),
-                &mut *client_session,
+                client_session,
                 turn_metadata_header.as_deref(),
                 turn_input,
             )
@@ -318,7 +320,7 @@ async fn run_compact_task_inner_impl(
                 turn_context: Arc::clone(&turn_context),
                 turn_store: Arc::clone(&turn_context.extension_data),
                 turn_diff_tracker: Arc::clone(&turn_diff_tracker),
-                client_session: &mut *client_session,
+                client_session,
                 turn_metadata_header: turn_metadata_header.as_deref(),
                 input: turn_input,
                 explicitly_enabled_connectors: &explicitly_enabled_connectors,
@@ -366,6 +368,10 @@ async fn run_compact_task_inner_impl(
                 return Err(e);
             }
             Err(e) => {
+                if client_session.switch_to_shared_fallback_if_active() {
+                    retries = 0;
+                    continue;
+                }
                 if retries >= max_retries
                     && client_session.try_switch_fallback_transport(
                         turn_context.session_telemetry.clone(),

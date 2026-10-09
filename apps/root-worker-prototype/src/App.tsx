@@ -399,6 +399,9 @@ function App() {
   );
   const [workspace, setWorkspace] = useState("");
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [latestPlansByThreadId, setLatestPlansByThreadId] = useState<
     Record<string, ThreadPlanUpdate>
@@ -1572,6 +1575,13 @@ function App() {
 
   function removeThreadLocally(threadIds: Iterable<string>) {
     const threadIdSet = new Set(threadIds);
+    setDeletingThreadIds((current) => {
+      const next = new Set(current);
+      for (const threadId of threadIdSet) {
+        next.delete(threadId);
+      }
+      return next;
+    });
     for (const threadId of threadIdSet) {
       loadedThreadIdsRef.current.delete(threadId);
       staleThreadHydrationIdsRef.current.delete(threadId);
@@ -2566,6 +2576,7 @@ function App() {
   async function archiveThread(threadId: string) {
     setError(null);
     setTreeMenu(null);
+    const threadIds = getThreadSubtreeIds(threads, threadId);
     try {
       const thread = threads.find((candidate) => candidate.id === threadId);
       if (thread && isRootThread(thread)) {
@@ -2573,15 +2584,25 @@ function App() {
           "Project chat cannot be deleted from the subagent menu.",
         );
       }
-      const archive = window.codexDesktop.archiveThread;
-      if (typeof archive !== "function") {
+      const deleteAgent = window.codexDesktop.deleteAgent;
+      if (typeof deleteAgent !== "function") {
         throw new Error(
-          "This build does not expose archiveThread. Please reload Electron.",
+          "This build does not expose deleteAgent. Please reload Electron.",
         );
       }
-      await archive(threadId);
-      removeThreadLocally(getThreadSubtreeIds(threads, threadId));
+      setDeletingThreadIds((current) => new Set([...current, ...threadIds]));
+      const response = await deleteAgent(threadId);
+      removeThreadLocally(
+        new Set([...threadIds, ...response.deletedThreadIds]),
+      );
     } catch (archiveError) {
+      setDeletingThreadIds((current) => {
+        const next = new Set(current);
+        for (const deletingThreadId of threadIds) {
+          next.delete(deletingThreadId);
+        }
+        return next;
+      });
       setError(toErrorMessage(archiveError));
     }
   }
@@ -4138,6 +4159,7 @@ function App() {
         <SidebarPanel
           collapsedSet={collapsedSet}
           collapsedProjectSet={collapsedProjectSet}
+          deletingThreadIds={deletingThreadIds}
           isCreatingChatThread={isCreatingChatThread}
           newProjectName={newProjectName}
           onArchiveChatThread={(threadId) => void archiveChatThread(threadId)}
@@ -4557,6 +4579,7 @@ function App() {
       </main>
 
       <TreeContextMenu
+        deletingThreadIds={deletingThreadIds}
         threads={threads}
         treeMenu={treeMenu}
         onArchiveProjectThread={(threadId) =>
