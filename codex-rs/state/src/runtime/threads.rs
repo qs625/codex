@@ -5,6 +5,10 @@ use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
+use state_api::AgentDeletionAdmission;
+use state_api::AgentDeletionState;
+use state_api::ThreadSpawnEdgeAdmission;
+use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 impl StateRuntime {
@@ -166,7 +170,56 @@ ORDER BY position ASC
         parent_thread_id: ThreadId,
         child_thread_id: ThreadId,
         status: crate::DirectionalThreadSpawnEdgeStatus,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<ThreadSpawnEdgeAdmission> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if status == crate::DirectionalThreadSpawnEdgeStatus::Open {
+            let child_unavailable = sqlx::query_scalar::<_, i64>(
+                "SELECT 1 FROM agent_deletion_states WHERE thread_id = ? LIMIT 1",
+            )
+            .bind(child_thread_id.to_string())
+            .fetch_optional(&mut *transaction)
+            .await?
+            .is_some();
+            if child_unavailable {
+                transaction.rollback().await?;
+                return Ok(ThreadSpawnEdgeAdmission::ChildUnavailable);
+            }
+            let parent_or_ancestor_unavailable = sqlx::query_scalar::<_, i64>(
+                r#"
+WITH RECURSIVE ancestors(thread_id) AS (
+    SELECT ?
+    UNION
+    SELECT edges.parent_thread_id
+    FROM thread_spawn_edges AS edges
+    JOIN ancestors ON edges.child_thread_id = ancestors.thread_id
+)
+SELECT 1
+FROM agent_deletion_states
+JOIN ancestors ON ancestors.thread_id = agent_deletion_states.thread_id
+LIMIT 1
+                "#,
+            )
+            .bind(parent_thread_id.to_string())
+            .fetch_optional(&mut *transaction)
+            .await?
+            .is_some();
+            if parent_or_ancestor_unavailable {
+                sqlx::query(
+                    r#"
+INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms)
+VALUES (?, ?, ?)
+ON CONFLICT(thread_id) DO NOTHING
+                    "#,
+                )
+                .bind(child_thread_id.to_string())
+                .bind(AgentDeletionState::Blocked.as_ref())
+                .bind(Utc::now().timestamp_millis())
+                .execute(&mut *transaction)
+                .await?;
+                transaction.commit().await?;
+                return Ok(ThreadSpawnEdgeAdmission::ParentUnavailable);
+            }
+        }
         sqlx::query(
             r#"
 INSERT INTO thread_spawn_edges (
@@ -190,9 +243,10 @@ ON CONFLICT(child_thread_id) DO UPDATE SET
         .bind(parent_thread_id.to_string())
         .bind(child_thread_id.to_string())
         .bind(status.as_ref())
-        .execute(self.pool.as_ref())
+        .execute(&mut *transaction)
         .await?;
-        Ok(())
+        transaction.commit().await?;
+        Ok(ThreadSpawnEdgeAdmission::Persisted)
     }
 
     /// Update the persisted lifecycle status of a spawned thread's incoming edge.
@@ -286,6 +340,24 @@ LIMIT 1
         Ok(Some(ThreadId::try_from(
             row.try_get::<String, _>("parent_thread_id")?,
         )?))
+    }
+
+    /// Find the direct persisted parent for a spawned thread.
+    pub async fn find_thread_spawn_parent(
+        &self,
+        child_thread_id: ThreadId,
+    ) -> anyhow::Result<Option<ThreadId>> {
+        let row = sqlx::query(
+            "SELECT parent_thread_id FROM thread_spawn_edges WHERE child_thread_id = ?",
+        )
+        .bind(child_thread_id.to_string())
+        .fetch_optional(self.pool.as_ref())
+        .await?;
+        row.map(|row| {
+            ThreadId::try_from(row.try_get::<String, _>("parent_thread_id")?)
+                .map_err(anyhow::Error::from)
+        })
+        .transpose()
     }
 
     /// Find a direct spawned child of `parent_thread_id` by canonical agent path.
@@ -1151,6 +1223,215 @@ INSERT INTO thread_skills (
             .execute(self.pool.as_ref())
             .await?;
         Ok(result.rows_affected())
+    }
+
+    /// Atomically delete persisted thread metadata and spawn edges, then commit deleted tombstones.
+    pub async fn delete_thread_subtree(&self, thread_ids: &[ThreadId]) -> anyhow::Result<u64> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        for thread_id in thread_ids {
+            sqlx::query(
+                "DELETE FROM thread_spawn_edges WHERE child_thread_id = ? OR parent_thread_id = ?",
+            )
+            .bind(thread_id.to_string())
+            .bind(thread_id.to_string())
+            .execute(&mut *transaction)
+            .await?;
+        }
+        let mut deleted_threads = 0;
+        for thread_id in thread_ids {
+            deleted_threads += sqlx::query("DELETE FROM threads WHERE id = ?")
+                .bind(thread_id.to_string())
+                .execute(&mut *transaction)
+                .await?
+                .rows_affected();
+        }
+        let updated_at_ms = Utc::now().timestamp_millis();
+        for thread_id in thread_ids {
+            sqlx::query(
+                r#"
+INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms)
+VALUES (?, ?, ?)
+ON CONFLICT(thread_id) DO UPDATE SET
+    state = excluded.state,
+    updated_at_ms = excluded.updated_at_ms
+                "#,
+            )
+            .bind(thread_id.to_string())
+            .bind(AgentDeletionState::Deleted.as_ref())
+            .bind(updated_at_ms)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(deleted_threads)
+    }
+
+    pub async fn get_agent_deletion_state(
+        &self,
+        thread_id: ThreadId,
+    ) -> anyhow::Result<Option<AgentDeletionState>> {
+        let state = sqlx::query_scalar::<_, String>(
+            "SELECT state FROM agent_deletion_states WHERE thread_id = ?",
+        )
+        .bind(thread_id.to_string())
+        .fetch_optional(self.pool.as_ref())
+        .await?;
+        state
+            .map(|state| {
+                state
+                    .parse::<AgentDeletionState>()
+                    .map_err(anyhow::Error::from)
+            })
+            .transpose()
+    }
+
+    pub async fn list_unavailable_agent_ids(&self) -> anyhow::Result<Vec<ThreadId>> {
+        let rows = sqlx::query_scalar::<_, String>("SELECT thread_id FROM agent_deletion_states")
+            .fetch_all(self.pool.as_ref())
+            .await?;
+        rows.into_iter()
+            .map(|thread_id| ThreadId::try_from(thread_id).map_err(anyhow::Error::from))
+            .collect()
+    }
+
+    pub async fn begin_agent_subtree_deletion(
+        &self,
+        thread_ids: &[ThreadId],
+    ) -> anyhow::Result<AgentDeletionAdmission> {
+        if thread_ids.is_empty() {
+            anyhow::bail!("agent deletion subtree must not be empty");
+        }
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut existing_states = Vec::new();
+        for thread_id in thread_ids {
+            if let Some(state) = sqlx::query_scalar::<_, String>(
+                "SELECT state FROM agent_deletion_states WHERE thread_id = ?",
+            )
+            .bind(thread_id.to_string())
+            .fetch_optional(&mut *transaction)
+            .await?
+            {
+                existing_states.push((*thread_id, state));
+            }
+        }
+        if existing_states.len() == thread_ids.len()
+            && existing_states
+                .iter()
+                .all(|(_, state)| state == AgentDeletionState::Deleted.as_ref())
+        {
+            transaction.rollback().await?;
+            return Ok(AgentDeletionAdmission::AlreadyDeleted);
+        }
+        if !existing_states.is_empty() {
+            transaction.rollback().await?;
+            return Ok(AgentDeletionAdmission::Conflict);
+        }
+        let updated_at_ms = Utc::now().timestamp_millis();
+        for thread_id in thread_ids {
+            sqlx::query(
+                "INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms) VALUES (?, ?, ?)",
+            )
+            .bind(thread_id.to_string())
+            .bind(AgentDeletionState::Deleting.as_ref())
+            .bind(updated_at_ms)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(AgentDeletionAdmission::Started)
+    }
+
+    pub async fn extend_agent_subtree_deletion(
+        &self,
+        claimed_thread_ids: &[ThreadId],
+        expanded_thread_ids: &[ThreadId],
+    ) -> anyhow::Result<AgentDeletionAdmission> {
+        if claimed_thread_ids.is_empty() || expanded_thread_ids.is_empty() {
+            anyhow::bail!("agent deletion subtree must not be empty");
+        }
+        let claimed_thread_ids = claimed_thread_ids.iter().copied().collect::<HashSet<_>>();
+        if !claimed_thread_ids
+            .iter()
+            .all(|thread_id| expanded_thread_ids.contains(thread_id))
+        {
+            return Ok(AgentDeletionAdmission::Conflict);
+        }
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        for thread_id in expanded_thread_ids {
+            let existing_state = sqlx::query_scalar::<_, String>(
+                "SELECT state FROM agent_deletion_states WHERE thread_id = ?",
+            )
+            .bind(thread_id.to_string())
+            .fetch_optional(&mut *transaction)
+            .await?;
+            if claimed_thread_ids.contains(thread_id) {
+                if existing_state.as_deref() != Some(AgentDeletionState::Deleting.as_ref()) {
+                    transaction.rollback().await?;
+                    return Ok(AgentDeletionAdmission::Conflict);
+                }
+            } else if existing_state.is_some() {
+                transaction.rollback().await?;
+                return Ok(AgentDeletionAdmission::Conflict);
+            }
+        }
+        let updated_at_ms = Utc::now().timestamp_millis();
+        for thread_id in expanded_thread_ids {
+            if claimed_thread_ids.contains(thread_id) {
+                continue;
+            }
+            sqlx::query(
+                "INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms) VALUES (?, ?, ?)",
+            )
+            .bind(thread_id.to_string())
+            .bind(AgentDeletionState::Deleting.as_ref())
+            .bind(updated_at_ms)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(AgentDeletionAdmission::Started)
+    }
+
+    pub async fn set_agent_subtree_deletion_state(
+        &self,
+        thread_ids: &[ThreadId],
+        state: AgentDeletionState,
+    ) -> anyhow::Result<()> {
+        let mut transaction = self.pool.begin().await?;
+        let updated_at_ms = Utc::now().timestamp_millis();
+        for thread_id in thread_ids {
+            sqlx::query(
+                r#"
+INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms)
+VALUES (?, ?, ?)
+ON CONFLICT(thread_id) DO UPDATE SET
+    state = excluded.state,
+    updated_at_ms = excluded.updated_at_ms
+                "#,
+            )
+            .bind(thread_id.to_string())
+            .bind(state.as_ref())
+            .bind(updated_at_ms)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    pub async fn clear_agent_subtree_deletion(
+        &self,
+        thread_ids: &[ThreadId],
+    ) -> anyhow::Result<()> {
+        let mut transaction = self.pool.begin().await?;
+        for thread_id in thread_ids {
+            sqlx::query("DELETE FROM agent_deletion_states WHERE thread_id = ?")
+                .bind(thread_id.to_string())
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(())
     }
 }
 
@@ -2574,6 +2855,108 @@ INSERT INTO thread_spawn_edges (
                 closed_child_thread_id,
                 future_child_thread_id,
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn open_spawn_edge_is_rejected_when_parent_or_ancestor_is_deleting() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let root_thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000930").expect("valid id");
+        let child_thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000931").expect("valid id");
+        let grandchild_thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000932").expect("valid id");
+        assert_eq!(
+            runtime
+                .upsert_thread_spawn_edge(
+                    root_thread_id,
+                    child_thread_id,
+                    DirectionalThreadSpawnEdgeStatus::Open,
+                )
+                .await
+                .expect("initial child edge"),
+            ThreadSpawnEdgeAdmission::Persisted
+        );
+        assert_eq!(
+            runtime
+                .begin_agent_subtree_deletion(&[root_thread_id])
+                .await
+                .expect("claim root deletion"),
+            AgentDeletionAdmission::Started
+        );
+        assert_eq!(
+            runtime
+                .upsert_thread_spawn_edge(
+                    child_thread_id,
+                    grandchild_thread_id,
+                    DirectionalThreadSpawnEdgeStatus::Open,
+                )
+                .await
+                .expect("grandchild admission"),
+            ThreadSpawnEdgeAdmission::ParentUnavailable
+        );
+        assert_eq!(
+            runtime
+                .get_agent_deletion_state(grandchild_thread_id)
+                .await
+                .expect("grandchild deletion state"),
+            Some(AgentDeletionState::Blocked)
+        );
+        assert!(
+            runtime
+                .list_thread_spawn_children(child_thread_id)
+                .await
+                .expect("grandchildren")
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn deletion_claim_can_extend_to_a_child_discovered_after_initial_enumeration() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let parent_thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000940").expect("valid id");
+        let child_thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000941").expect("valid id");
+        assert_eq!(
+            runtime
+                .begin_agent_subtree_deletion(&[parent_thread_id])
+                .await
+                .expect("initial deletion claim"),
+            AgentDeletionAdmission::Started
+        );
+        sqlx::query(
+            "INSERT INTO thread_spawn_edges (parent_thread_id, child_thread_id, status) VALUES (?, ?, ?)",
+        )
+        .bind(parent_thread_id.to_string())
+        .bind(child_thread_id.to_string())
+        .bind(DirectionalThreadSpawnEdgeStatus::Open.as_ref())
+        .execute(runtime.pool.as_ref())
+        .await
+        .expect("simulate edge committed across the initial enumeration boundary");
+        assert_eq!(
+            runtime
+                .extend_agent_subtree_deletion(
+                    &[parent_thread_id],
+                    &[parent_thread_id, child_thread_id],
+                )
+                .await
+                .expect("extend deletion claim"),
+            AgentDeletionAdmission::Started
+        );
+        assert_eq!(
+            runtime
+                .get_agent_deletion_state(child_thread_id)
+                .await
+                .expect("child deletion state"),
+            Some(AgentDeletionState::Deleting)
         );
     }
 

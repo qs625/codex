@@ -8,14 +8,53 @@
 - [Known Issues](#known-issues)
 
 ## Current Goal
-Maintain installed-effective Computer Use recipient/protocol behavior and conversation thread/read scroll restoration. New regressions should preserve verified fail-closed desktop recipient evidence, compact platform-neutral provider results, stable helper permission ownership, and latest-bottom conversation restore unless the user explicitly navigates to history.
+Complete the remaining runtime fixes with installed-state proof: make client agent deletion authoritative in the backend, finish the request-local WebSocket fallback/cooldown/half-open recovery state machine, align auto/manual compact client-session ownership with current official OpenAI Codex behavior, then deliver the model-catalog and compact-display follow-ups. The Browser first-navigation investigation was cancelled by the user on 2026-10-09 and must not be merged.
 
 ## Active Work
 
-- id: browser-panel-empty-webcontents-first-navigation-timeout
-  status: blocked_failed_candidate_uncommitted
+- id: client-agent-delete-backend-authoritative
+  status: merged_pending_capsule_delivery
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: fix/agent-delete-backend-consistency
+  task_type: runtime_client_agent_directory_consistency_bugfix
+  depends_on: canonical main `17899e57819649b0e1e6734a6ce35ae16dfb528a`; current client/runtime reproduction where a deleted owner remains as a directory tombstone
+  files: expected client delete action, app-server/thread delete protocol, provider-neutral lifecycle/directory runtime, native/external collaboration adapters, and focused tests as the real call chain requires
+  base_commit: `17899e57819649b0e1e6734a6ce35ae16dfb528a`
+  problem: Client deletion can remove the visible agent while the backend directory still returns the path from `list_agents`; a running subtree can continue active. The current reproduction is internally inconsistent: `/self/owner_dev_2` appears in `list_agents`, `followup_task` returns not-found, and `spawn_agent` returns already-exists.
+  product_contract: Client-confirmed deletion is a backend-authoritative, idempotent subtree transaction. It blocks new work, boundedly stops active descendants, removes live and persisted directory/reference facts, cleans lifecycle bookkeeping, and only then commits UI removal. Failure must preserve/restore the visible item with a typed retryable error. Deleted paths remain absent after reload/restart and read/resolve/followup return typed not-found.
+  invariants: final and active subtrees behave consistently; no orphan reviewer/child, pending input, subscription, notification, live handle, or persisted spawn metadata remains; unrelated agents/projects and the global `/` namespace remain unchanged; provider capability/permission protections remain explicit.
+  prohibited_paths: frontend-only filtering, list-only status filtering, close-without-durable-delete, name special cases, refresh/restart masking, or broad garbage-collection refactors.
+  current_state: Browser WIP was archived only as `ab509a1be` on the cancelled branch and excluded. Owner commit `031c615e65df24fc6889ba795da90a710e3375c8` implemented typed `agent/delete`, durable deletion tombstones, transactional spawn-edge admission, failure rollback/blocked semantics, provider-neutral read/list/resolve/followup protection, and frontend pending/error behavior. Follow-up `426074b82` corrected typed not-found test expectations and consumed spawn-edge persistence results without suppressing errors.
+  validation_required: final/active/waiting subtree deletion, completion/delete races, duplicate delete idempotency, backend failure UI behavior, sibling isolation, restart non-resurrection, root/current-thread protection, and existing close/list/read/resolve/followup regressions; focused frontend/Rust tests and debug app-server build.
+  validation: Fixed reviewer completed five rounds and approved after resolving duplicate deletion, rollback, restart, raw-id, ancestor/descendant conflict, and spawn/delete race findings. Owner focused tests/build passed. Canonical main merged as `6a452f318b18769fad507c7450c5acbd0357b95e` plus follow-up merge `aff82c5b900b088de9ba3c6e448348b86de6de63`; PM validation passed protocol 1/1, agent-runtime admission 2/2, thread-service delete 2/2, durable restart 1/1, Panels 27/27, debug app-server build, and `git diff --check`.
+  next_action: Build a complete Runtime Capsule from canonical `aff82c5b900b088de9ba3c6e448348b86de6de63`, full restart, self-debug deletion/UI/reload behavior, then use the installed delete path to remove the stale `/self/owner_dev_2` directory collision and recreate the fixed owner.
+  commit: owner `031c615e65df24fc6889ba795da90a710e3375c8`; follow-up `426074b82`; canonical merges `6a452f318b18769fad507c7450c5acbd0357b95e`, `aff82c5b900b088de9ba3c6e448348b86de6de63`
+  pending_capsule_delivery: canonical main `aff82c5b900b088de9ba3c6e448348b86de6de63`
+
+- id: official-codex-compact-client-session-alignment
+  status: current_implementation_audited_pending_transport_owner
+  owner: /self/compact_upstream_research
+  reviewer: n/a
+  checkout: /Users/bytedance/.morpheus/reference-sources/openai-codex
+  branch: read-only `origin/main`
+  task_type: upstream_source_comparison
+  depends_on: official OpenAI Codex `2351d9e1b608e6f9d9a3699b71d7eb39ee41cfa4` (2026-10-09)
+  files: official `codex-rs/core/src/session/turn.rs`, `compact_remote_v2.rs`, `compact_remote_v2_attempt.rs`, `client.rs`, compact/turn-state/websocket tests; Morpheus compact/model client paths
+  base_commit: read-only official reference
+  conclusion: Official inline auto compact reuses the owning turn's complete mutable `ModelClientSession`; manual `/compact` starts a fresh compact logical-turn session and the next user turn starts another fresh session. Auto compact preserves the first `x-codex-turn-state` value across compact and continuation. Compact replacement history that is not a prefix of the prior WebSocket request sends a full create without `previous_response_id`, while preserving turn state. Morpheus combined dev-2 WIP correctly passes the same complete client through pre/mid/recovery auto compact and retries, but still violates the full contract.
+  root_cause: Morpheus auto compact creating an independent fresh session/OnceLock is the highest-confidence cause of `response protection is unavailable` and matches the user's A/B result. Header-only copying is insufficient because WebSocket incremental/session state must remain coherent. Previous guidance to carry a manual compact client into the next user turn is withdrawn.
+  current_implementation_audit: FAIL. Auto compact and post-auto continuation use the same object/OnceLock. However manual compact incorrectly passes its fresh compact session into the next mailbox/user turn via `prewarmed_client_session`, leaking compact turn-state. Compact boundaries also call full `reset_websocket_session`, unnecessarily dropping the physical connection and all incremental state even though the existing strict prefix matcher already sends a full create without `previous_response_id` for replacement history. Auth-owner changes do not replace the OnceLock or invalidate the connection/incremental baseline, so sticky state can cross accounts.
+  required_fixes: Drop the manual compact client after compact and pass no prewarmed session to the next user turn; remove compact-boundary full resets and rely on strict prefix matching, or introduce only a narrow incremental-baseline invalidation if proven necessary; track stable auth-owner identity and replace turn-state plus connection/incremental state on owner change while preserving same-owner token refresh semantics.
+  validation_required: HTTP/WS auto compact turn-state continuity; first value wins; prefix-compatible incremental request; compact replacement breaks the old `previous_response_id` chain; pre-turn compact can mint state; manual old state does not enter compact or the next user turn; compact retries retain the same compact session.
+  next_action: Feed these constraints into the rebuilt dev-2 transport/compact owner after backend agent deletion removes the ghost owner collision.
+  commit: none
+
+- id: browser-panel-empty-webcontents-first-navigation-timeout
+  status: cancelled_by_user_archive_only
+  owner: none
+  reviewer: none
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: fix/browser-baidu-real-target-timeout
   task_type: electron_browser_panel_navigation_bugfix
@@ -23,10 +62,10 @@ Maintain installed-effective Computer Use recipient/protocol behavior and conver
   files: `apps/root-worker-prototype/electron/main.cjs`, `apps/root-worker-prototype/electron/browserPanelNavigationState.test.cjs`, `apps/root-worker-prototype/electron/browserPanelTabs.test.cjs`
   base_commit: `1e33799985d6d9c845de589cb15c2749bfa43fa2`
   problem: A fresh empty Browser WebContents, including the replacement `New tab / Ready` created after closing a loaded tab, can begin external navigation but emit no network request, commit, finish, or fail event and eventually hit the 15-second timeout.
-  current_state: Owner is final/completed, not active. The warmup-bootstrap candidate failed the first real Browser matrix case, so remaining three cases were intentionally not run. The checkout retains 3 uncommitted files (`+427/-97`) containing extensive debug instrumentation plus an unverified focus/navigation candidate; there is no commit and no reviewer approval.
+  current_state: User explicitly cancelled this task on 2026-10-09 because no current Browser problem is visible. Existing two-file proxy WIP is preserved only as an archival branch commit and must not be developed, reviewed, merged, packaged, or installed.
   validation: `node --check main.cjs` passed; focused navigation/tab tests passed 51; real warmup fresh-first navigation still timed out.
-  next_action: Do not dispatch unrelated work to dev-3 or merge this diff. User/PM must choose either to resume a new bounded root-cause tranche or archive the diagnostic diff and clean the checkout; no destructive cleanup without explicit approval.
-  commit: none
+  next_action: Archive the existing WIP on its old branch, keep it out of canonical main, and take no further action unless the user reports a reproducible Browser regression.
+  commit: archival commit pending; never merge under current scope
 
 - id: openai-model-catalog-client-version-gpt-6-sol
   status: queued_waiting_for_dev_2
@@ -1377,7 +1416,7 @@ Maintain installed-effective Computer Use recipient/protocol behavior and conver
   commit: pending
 
 - id: responses-websocket-fallback-repeated-per-thread
-  status: redesign_per_request_websocket_retry_with_http_fallback
+  status: design_audit_failed_waiting_for_rebuilt_owner
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -1386,8 +1425,10 @@ Maintain installed-effective Computer Use recipient/protocol behavior and conver
   depends_on: canonical main `38cc5d8f62133d72a7e7a1636a220e590324e669`; installed capsule `sha256:8a6c3e1948481d97a9088995b954cb2e374fb4c5253655c54075fc9cebc6e640`
   files: expected `codex-rs/model-service/src/client/*`, model-service transport tests, and only minimal `codex-rs/thread-service/src/session/turn.rs` changes if required
   base_commit: `38cc5d8f62133d72a7e7a1636a220e590324e669`
-  next_action: User clarified the final recovery contract: each request independently exhausts its bounded WebSocket retries and then stays on HTTP for the remainder of that request, but later requests must be able to recover WebSocket through a bounded cooldown/half-open probe. Fixed reviewer must verify request-local sticky HTTP, single-probe recovery, no probe storm, no repeated budget reset, and partial-output replay safety. Compact stays paused with its existing work preserved.
-  current_state: The original owner thread became unavailable while preserving substantial staged and unstaged WIP in dev-2. PM rebuilt the fixed `/self/owner_dev_2` thread against the same checkout and branch with explicit instructions to audit and continue that WIP without reset or overwrite. The owner is active; catalog work remains queued behind this task.
+  next_action: After `client-agent-delete-backend-authoritative` removes the ghost `/self/owner_dev_2` directory collision, rebuild the fixed owner and require transport/auth/lease fixes plus the official compact-session alignment before implementation review. Compact display and catalog remain queued behind this task.
+  current_state: The deleted owner is a backend ghost: `list_agents` returns `/self/owner_dev_2`, followup returns not-found, and same-name spawn returns already-exists. A separate read-only reviewer audited the combined staged+unstaged WIP. There are no index conflicts, but 27 staged and 22 unstaged files form two materially different layers; only the combined working tree contains the newer FSM.
+  latest_design_audit: FAIL. Request-local HTTP stickiness, cooldown, atomic single probe, completed-gated recovery, partial-output replay protection, and zero intermediate UI error events are present in the combined tree. Blocking gaps remain: request setup/auth is re-resolved across retries and WS-to-HTTP fallback instead of being request-scoped; registry identity is over-specific and deleted unresolved-to-resolved continuity, so the same remote outage can split across clients/tasks/key rotation; probe leases are not explicitly settled on nonretryable, partial-output, cancellation, and reset paths; new stale-retry tests still assume the obsolete uninitialized fallback model and conflict with the implementation.
+  required_transport_fixes: Pin provider/auth setup for the complete logical request; define a stable remote fault-domain plus account/tenant key without short-lived token/task/private-key material; restore conservative unresolved-to-resolved continuity; introduce a unified request-end/abort/probe-settlement guard covering success/failure/cancel/Drop/reset/new-boundary/nonretryable; make reset transition the request phase coherently; replace direct-switch tests with real admission/retry/fallback flows and add multi-client/concurrency/auth-rotation coverage.
   integration_blocker: User-authored canonical candidate was preserved as checkpoint commit `19a00ef82` (`fix: preserve model client state across compaction`). It adds a 60-second shared fallback cooldown/recovery state, typed top-level Responses error classification, and compact reuse of the owning turn client. The recovery intent and client reuse are part of the final contract, but this checkpoint still permits a long-lived request/session to observe cooldown expiry and return from HTTP to WebSocket, lacks an explicit single half-open probe gate, and leaves one legacy compact scripted-client test failing because its response queue assumes compact creates an independent client. Dev-2 must reconcile rather than overwrite this commit during final integration.
   compact_client_root_cause: `ModelTurnClientApi` is explicitly turn-scoped and owns websocket/session reuse, sticky routing, fallback transport state, turn-state headers, and incremental request tracking. The old inline compact path received the active turn client at its caller but discarded that ownership boundary by resolving `model_client_api` and calling `create_turn_client()` again inside `run_compact_task_inner_impl`. Manual compact also created a client for compact and then discarded it before continuation. Checkpoint `19a00ef82` passes the active client through all inline auto-compact paths and carries the manual compact client into continuation. Debug app-server build and the two new SSE/WebSocket typed-error tests pass; broad thread-service compact tests are 51 passed / 1 failed at the obsolete independent-client fixture.
   validation: Initial diagnosis showed 60 `stream disconnected - retrying sampling request` warnings from 12:22:48–12:26:15 in repeated 1/5→5/5 groups, but only one `model_service::client::model_client falling back to HTTP`. Owner introduced a ThreadService-runtime-scoped transport registry keyed by provider endpoint/config/auth identity, bound fallback to the actual WS attempt auth snapshot, made concurrent activation CAS-idempotent, preserved provider/account isolation, and prevented HTTP from resetting the retry budget. Fixed reviewer completed five rounds and approved; owner tests/build and PM integration/build passed before merge. PM built and installed activation `capsule-1791524089787-b9141ee7dd226b14`, release `sha256:ed527f5079a31c434e0c42f2a9674e27b7fca7a1237ccc1645ab7642f7fb5ae6`, source `fd5e6788a`, through recovered restart `call_4znf9SEBxbd3h9CzX2AxYPhD`. Launcher externalCurrent/selected/activeLaunch all point to that release with phase running; Runtime PID `67854`, app-server PID `67863`; manifest schema v2/source identity, app-server SHA-256 `dd7971b73d30428cacd95be3438f8a0edbb65c81c6be9a0e22e1a05fb0e8ddb0`, deep/strict signature, installed renderer URL, Electron UA, and console 0 errors/0 warnings were verified. However installed acceptance failed: new app-server process UUID `pid:67863:4ec78f05-3ee1-41ed-9fe6-7b4fadfd7318` emitted one fallback at 13:37:13 but 35 retry warnings from 13:36:57 onward, comprising at least seven complete 1/5→5/5 groups, including groups after fallback; UI still showed `Reconnecting... 4/5`. Therefore the merge is installed but not effective, compact remains blocked, and the task was returned to the original owner.

@@ -295,7 +295,6 @@ impl Session {
         clippy::await_holding_invalid_type,
         reason = "active turn checks and pending input updates must remain atomic"
     )]
-    #[cfg(test)]
     pub(crate) async fn clear_child_completion_pending_input(
         &self,
         child_thread_id: ThreadId,
@@ -588,7 +587,6 @@ impl Session {
     }
 }
 
-#[cfg(test)]
 fn matches_child_completion(item: &PendingInputItem, child_thread_id: ThreadId) -> bool {
     match item {
         PendingInputItem::InterAgentCommunication(communication)

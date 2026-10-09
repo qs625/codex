@@ -130,6 +130,7 @@ use thread_service_api::ThreadShutdownReport;
 use thread_store::LocalThreadStore;
 #[cfg(any(test, feature = "test-support"))]
 use thread_store::LocalThreadStoreConfig;
+use thread_store_api::ArchiveThreadParams;
 use thread_store_api::CreateThreadParams;
 use thread_store_api::LiveThreadFactory;
 use thread_store_api::ReadThreadByRolloutPathParams;
@@ -2004,6 +2005,47 @@ impl ThreadServiceState {
             LiveAgentShutdownAction::SubmitAndWait
             | LiveAgentShutdownAction::AlreadyShutdownWait => Ok(String::new()),
         }
+    }
+
+    pub(crate) async fn archive_thread_for_agent_delete(
+        &self,
+        thread_id: ThreadId,
+    ) -> CodexResult<bool> {
+        match self
+            .thread_store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: false,
+            })
+            .await
+        {
+            Ok(thread) if thread.archived_at.is_some() => Ok(false),
+            Ok(_) => self
+                .thread_store
+                .archive_thread(ArchiveThreadParams { thread_id })
+                .await
+                .map(|()| true)
+                .map_err(thread_store_rollout_read_error),
+            Err(ThreadStoreError::ThreadNotFound { .. }) => Ok(false),
+            Err(ThreadStoreError::InvalidRequest { message })
+                if message.contains("no rollout found for thread id") =>
+            {
+                Ok(false)
+            }
+            Err(err) => Err(thread_store_rollout_read_error(err)),
+        }
+    }
+
+    pub(crate) async fn unarchive_thread_after_failed_agent_delete(
+        &self,
+        thread_id: ThreadId,
+    ) -> CodexResult<()> {
+        self.thread_store
+            .unarchive_thread(ArchiveThreadParams { thread_id })
+            .await
+            .map(|_| ())
+            .map_err(thread_store_rollout_read_error)
     }
 
     pub(crate) async fn live_thread_agent_status(

@@ -50,7 +50,7 @@ const invokeChannels = {
       getAndroidConnectionInfo:androidConnectionInfo startAccountLogin
       cancelAccountLogin listAgentTypes listThreadProviders selectProjectDirectory
       listSkills listWorkflows createThread getSelfProject startSelfCommand
-      archiveThread readCompactHistory setThreadRunConfig subscribeThread
+      archiveThread deleteAgent readCompactHistory setThreadRunConfig subscribeThread
       unsubscribeThread getThreadGoal setThreadGoal clearThreadGoal
       listLocalDirectory readLocalFile writeLocalFile readLocalImage
       readGitSnapshot readGitCommitFiles readGitCommitFileDiff readGitFileDiff

@@ -407,3 +407,46 @@ fn committed_agent_path_is_indexed_until_release() {
         None
     );
 }
+
+#[test]
+fn agent_subtree_deletion_admission_rejects_inflight_and_deleted_ids() {
+    let registry = AgentRegistry::default();
+    let parent_id = ThreadId::new();
+    let child_id = ThreadId::new();
+    let thread_ids = [parent_id, child_id];
+
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&thread_ids),
+        AgentSubtreeDeletionAdmission::Started
+    );
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&thread_ids),
+        AgentSubtreeDeletionAdmission::Conflict
+    );
+    registry.cancel_agent_subtree_deletion(&thread_ids);
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&thread_ids),
+        AgentSubtreeDeletionAdmission::Started
+    );
+    registry.finish_agent_subtree_deletion(&thread_ids);
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&thread_ids),
+        AgentSubtreeDeletionAdmission::AlreadyDeleted
+    );
+}
+
+#[test]
+fn agent_subtree_deletion_admission_reports_descendant_conflict() {
+    let registry = AgentRegistry::default();
+    let parent_id = ThreadId::new();
+    let child_id = ThreadId::new();
+
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&[child_id]),
+        AgentSubtreeDeletionAdmission::Started
+    );
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&[parent_id, child_id]),
+        AgentSubtreeDeletionAdmission::Conflict
+    );
+}

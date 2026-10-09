@@ -471,6 +471,14 @@ impl Session {
         else {
             return;
         };
+        if self
+            .services
+            .agent_control
+            .is_agent_unavailable(self.conversation_id)
+            .await
+        {
+            return;
+        }
 
         let status = self.agent_status.borrow().clone();
         if self

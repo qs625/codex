@@ -155,6 +155,7 @@ function renderSidebar(
   sidebar: ProjectAgentSidebar,
   options?: {
     collapsedProjects?: string[];
+    deletingThreadIds?: string[];
     isCreatingChatThread?: boolean;
     selectedThreadId?: string | null;
     collapsedTreeNodes?: string[];
@@ -164,6 +165,7 @@ function renderSidebar(
     <SidebarPanel
       collapsedProjectSet={new Set(options?.collapsedProjects ?? [])}
       collapsedSet={new Set(options?.collapsedTreeNodes ?? [])}
+      deletingThreadIds={new Set(options?.deletingThreadIds ?? [])}
       isCreatingChatThread={options?.isCreatingChatThread}
       newProjectName="Project chat"
       onArchiveChatThread={() => {}}
@@ -914,6 +916,7 @@ test("ProjectSection delete calls project archive without selecting the row", ()
   const element = ProjectSection({
     collapsedProjectSet: new Set(),
     collapsedSet: new Set(),
+    deletingThreadIds: new Set(),
     onArchiveProjectThread: (threadId: string) =>
       archivedThreadIds.push(threadId),
     onOpenMenu: () => {},
@@ -953,6 +956,7 @@ test("TreeContextMenu routes project root deletion to the project archive callba
   const archivedProjectThreadIds: string[] = [];
   const archivedAgentThreadIds: string[] = [];
   const element = TreeContextMenu({
+    deletingThreadIds: new Set(),
     threads: [root, child],
     treeMenu: { threadId: "root-alpha", kind: "project", x: 10, y: 20 },
     onArchiveProjectThread: (threadId: string) =>
@@ -973,6 +977,20 @@ test("TreeContextMenu routes project root deletion to the project archive callba
 
   assert.deepEqual(archivedProjectThreadIds, ["root-alpha"]);
   assert.deepEqual(archivedAgentThreadIds, []);
+});
+
+test("SidebarPanel keeps deleting agents visible with explicit progress", () => {
+  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
+    makeNode(makeThread("owner-alpha", "/work/alpha", "owner_dev")),
+  ]);
+  const markup = renderSidebar(
+    makeSidebar([makeProject("project:/work/alpha", "alpha", root)]),
+    { deletingThreadIds: ["owner-alpha"] },
+  );
+
+  assert.match(markup, /Deleting…/);
+  assert.match(markup, /tree-node-button[^"]*deleting/);
+  assert.match(markup, /data-thread-id="owner-alpha"[^>]*disabled/);
 });
 
 test("SidebarPanel keeps chat as a flat list outside tree collapse", () => {

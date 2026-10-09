@@ -33,9 +33,18 @@ pub struct AgentRegistry {
     total_count: AtomicUsize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentSubtreeDeletionAdmission {
+    Started,
+    AlreadyDeleted,
+    Conflict,
+}
+
 #[derive(Default)]
 struct ActiveAgents {
     agent_tree: HashMap<String, AgentMetadata>,
+    deleting_agent_ids: HashSet<ThreadId>,
+    deleted_agent_ids: HashSet<ThreadId>,
     used_agent_nicknames: HashSet<String>,
     nickname_reset_count: usize,
 }
@@ -171,18 +180,26 @@ impl AgentRegistry {
     }
 
     pub fn agent_id_for_path(&self, agent_path: &AgentPath) -> Option<ThreadId> {
-        self.active_agents
+        let active_agents = self
+            .active_agents
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        active_agents
             .agent_tree
             .get(agent_path.as_str())
             .and_then(|metadata| metadata.agent_id)
+            .filter(|thread_id| !active_agents.agent_is_unavailable(*thread_id))
     }
 
     pub fn agent_metadata_for_thread(&self, thread_id: ThreadId) -> Option<AgentMetadata> {
-        self.active_agents
+        let active_agents = self
+            .active_agents
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if active_agents.agent_is_unavailable(thread_id) {
+            return None;
+        }
+        active_agents
             .agent_tree
             .values()
             .find(|metadata| metadata.agent_id == Some(thread_id))
@@ -193,14 +210,103 @@ impl AgentRegistry {
         self.active_agents
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .agent_tree
-            .values()
-            .filter(|metadata| {
-                metadata.agent_id.is_some()
-                    && !metadata.agent_path.as_ref().is_some_and(AgentPath::is_root)
-            })
-            .cloned()
-            .collect()
+            .registered_agents()
+    }
+
+    pub fn agent_is_unavailable(&self, thread_id: ThreadId) -> bool {
+        self.active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .agent_is_unavailable(thread_id)
+    }
+
+    pub fn agent_is_deleting(&self, thread_id: ThreadId) -> bool {
+        self.active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .deleting_agent_ids
+            .contains(&thread_id)
+    }
+
+    pub fn agent_is_deleted(&self, thread_id: ThreadId) -> bool {
+        self.active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .deleted_agent_ids
+            .contains(&thread_id)
+    }
+
+    pub fn begin_agent_subtree_deletion(
+        &self,
+        thread_ids: &[ThreadId],
+    ) -> AgentSubtreeDeletionAdmission {
+        let mut active_agents = self
+            .active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if thread_ids.is_empty() {
+            return AgentSubtreeDeletionAdmission::Conflict;
+        }
+        if thread_ids
+            .iter()
+            .all(|thread_id| active_agents.deleted_agent_ids.contains(thread_id))
+        {
+            return AgentSubtreeDeletionAdmission::AlreadyDeleted;
+        }
+        if thread_ids
+            .iter()
+            .any(|thread_id| active_agents.agent_is_unavailable(*thread_id))
+        {
+            return AgentSubtreeDeletionAdmission::Conflict;
+        }
+        active_agents
+            .deleting_agent_ids
+            .extend(thread_ids.iter().copied());
+        AgentSubtreeDeletionAdmission::Started
+    }
+
+    pub fn cancel_agent_subtree_deletion(&self, thread_ids: &[ThreadId]) {
+        let mut active_agents = self
+            .active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for thread_id in thread_ids {
+            active_agents.deleting_agent_ids.remove(thread_id);
+        }
+    }
+
+    pub fn finish_agent_subtree_deletion(&self, thread_ids: &[ThreadId]) {
+        let deleted_agent_ids = thread_ids.iter().copied().collect::<HashSet<_>>();
+        let removed_count = {
+            let mut active_agents = self
+                .active_agents
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            active_agents
+                .deleting_agent_ids
+                .retain(|thread_id| !deleted_agent_ids.contains(thread_id));
+            active_agents
+                .deleted_agent_ids
+                .extend(deleted_agent_ids.iter().copied());
+            let removed_keys = active_agents
+                .agent_tree
+                .iter()
+                .filter_map(|(key, metadata)| {
+                    metadata
+                        .agent_id
+                        .is_some_and(|thread_id| deleted_agent_ids.contains(&thread_id))
+                        .then_some(key.clone())
+                })
+                .collect::<Vec<_>>();
+            removed_keys
+                .into_iter()
+                .filter_map(|key| active_agents.agent_tree.remove(key.as_str()))
+                .filter(|metadata| metadata.counted)
+                .count()
+        };
+        if removed_count > 0 {
+            self.total_count.fetch_sub(removed_count, Ordering::AcqRel);
+        }
     }
 
     pub fn update_last_task_message(&self, thread_id: ThreadId, last_task_message: String) {
@@ -225,6 +331,9 @@ impl AgentRegistry {
             .active_agents
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if active_agents.agent_is_unavailable(thread_id) {
+            return;
+        }
         let key = agent_metadata
             .agent_path
             .as_ref()
@@ -327,6 +436,25 @@ impl AgentRegistry {
                 Err(updated) => current = updated,
             }
         }
+    }
+}
+
+impl ActiveAgents {
+    fn agent_is_unavailable(&self, thread_id: ThreadId) -> bool {
+        self.deleting_agent_ids.contains(&thread_id) || self.deleted_agent_ids.contains(&thread_id)
+    }
+
+    fn registered_agents(&self) -> Vec<AgentMetadata> {
+        self.agent_tree
+            .values()
+            .filter(|metadata| {
+                metadata.agent_id.is_some_and(|thread_id| {
+                    !self.agent_is_unavailable(thread_id)
+                        && !metadata.agent_path.as_ref().is_some_and(AgentPath::is_root)
+                })
+            })
+            .cloned()
+            .collect()
     }
 }
 

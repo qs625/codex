@@ -90,6 +90,7 @@ const EMPTY_MODEL_PROVIDERS: string[] = [];
 export function SidebarPanel({
   collapsedSet,
   collapsedProjectSet,
+  deletingThreadIds,
   isCreatingChatThread,
   newProjectName,
   onArchiveChatThread,
@@ -110,6 +111,7 @@ export function SidebarPanel({
 }: {
   collapsedSet: Set<string>;
   collapsedProjectSet: Set<string>;
+  deletingThreadIds: Set<string>;
   isCreatingChatThread?: boolean;
   newProjectName: string;
   onArchiveChatThread: (threadId: string) => void;
@@ -205,6 +207,7 @@ export function SidebarPanel({
               key={project.id}
               collapsedProjectSet={collapsedProjectSet}
               collapsedSet={collapsedSet}
+              deletingThreadIds={deletingThreadIds}
               onArchiveProjectThread={onArchiveProjectThread}
               onOpenMenu={onOpenMenu}
               onSelectProject={onSelectProject}
@@ -1046,6 +1049,7 @@ function sanitizeAgentPathSegment(value: string) {
 export function ProjectSection({
   collapsedProjectSet,
   collapsedSet,
+  deletingThreadIds,
   onOpenMenu,
   onArchiveProjectThread,
   onSelectProject,
@@ -1057,6 +1061,7 @@ export function ProjectSection({
 }: {
   collapsedProjectSet: Set<string>;
   collapsedSet: Set<string>;
+  deletingThreadIds: Set<string>;
   onOpenMenu: (menu: TreeMenuState | null) => void;
   onArchiveProjectThread: (threadId: string) => void;
   onSelectProject: (projectId: string, threadId: string) => void;
@@ -1165,6 +1170,7 @@ export function ProjectSection({
               <AgentTreeNode
                 key={child.key}
                 collapsedSet={collapsedSet}
+                deletingThreadIds={deletingThreadIds}
                 depth={1}
                 node={child}
                 onSelect={onSelectThread}
@@ -2236,11 +2242,13 @@ function formatWorkflowSourceLabel(source: WorkflowSummary["source"]) {
 }
 
 export function TreeContextMenu({
+  deletingThreadIds,
   threads,
   treeMenu,
   onArchiveThread,
   onArchiveProjectThread,
 }: {
+  deletingThreadIds: Set<string>;
   threads: Thread[];
   treeMenu: TreeMenuState | null;
   onArchiveThread: (threadId: string) => void;
@@ -2266,6 +2274,7 @@ export function TreeContextMenu({
   }
 
   const descendantCount = getThreadSubtreeIds(threads, thread.id).size - 1;
+  const isDeleting = deletingThreadIds.has(thread.id);
 
   return (
     <div
@@ -2276,19 +2285,22 @@ export function TreeContextMenu({
       <button
         type="button"
         className="tree-context-menu-item danger"
+        disabled={isDeleting}
         onClick={() =>
           isProjectMenu
             ? onArchiveProjectThread(treeMenu.threadId)
             : onArchiveThread(treeMenu.threadId)
         }
       >
-        {isProjectMenu
-          ? descendantCount > 0
-            ? "Delete Project Tree"
-            : "Delete Project"
-          : descendantCount > 0
-            ? "Delete Subagent Tree"
-            : "Delete Agent"}
+        {isDeleting
+          ? "Deleting…"
+          : isProjectMenu
+            ? descendantCount > 0
+              ? "Delete Project Tree"
+              : "Delete Project"
+            : descendantCount > 0
+              ? "Delete Subagent Tree"
+              : "Delete Agent"}
       </button>
     </div>
   );

@@ -45,6 +45,7 @@ use codex_agent_runtime::AgentMetadata;
 use codex_agent_runtime::AgentMode;
 use codex_agent_runtime::AgentPathReservation;
 use codex_agent_runtime::AgentRegistry;
+use codex_agent_runtime::AgentSubtreeDeletionAdmission;
 use codex_agent_runtime::ListedAgent;
 use codex_agent_runtime::LiveAgent;
 use codex_agent_runtime::SpawnAgentOptions;
@@ -118,9 +119,12 @@ use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
 use serde::Deserialize;
 use serde_json::json;
+use state_api::AgentDeletionAdmission;
+use state_api::AgentDeletionState;
 use state_api::DirectionalThreadSpawnEdgeStatus;
 use state_api::SortDirection;
 use state_api::SortKey;
+use state_api::ThreadSpawnEdgeAdmission;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
@@ -135,6 +139,8 @@ use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::AgentDirectoryListResult;
 use thread_service_api::AgentReferenceResolution;
 use thread_service_api::AgentReferenceResolutionRequest;
+use thread_service_api::AgentSubtreeDeleteOutcome;
+use thread_service_api::AgentSubtreeDeleteResult;
 use thread_service_api::ExternalRootThreadProvider;
 use thread_service_api::LiveExternalRootThreadFacts;
 use thread_service_api::LiveThreadActivitySource;
@@ -820,6 +826,9 @@ impl AgentControl {
                     "external agents must be spawned as thread-spawn subagents".to_string(),
                 ));
             };
+            if control.is_agent_unavailable(parent_thread_id).await {
+                return Err(CodexErr::ThreadNotFound(parent_thread_id));
+            }
 
             let (session_source, agent_metadata, thread_id, agent_path) = {
                 let mut reservation = control.state.reserve_spawn_slot(config.agent_max_threads)?;
@@ -901,9 +910,13 @@ impl AgentControl {
                     return Err(err);
                 }
             };
-            control
+            if let Err(err) = control
                 .persist_thread_spawn_edge_for_source(thread_id, Some(&session_source))
-                .await;
+                .await
+            {
+                control.cleanup_rejected_spawn(thread_id).await;
+                return Err(err);
+            }
             control
                 .upgrade()?
                 .register_external_live_thread_snapshot_with_features(
@@ -1745,6 +1758,13 @@ impl AgentControl {
         options: SpawnAgentOptions,
     ) -> CodexResult<LiveAgent> {
         let state = self.upgrade()?;
+        if let Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id, ..
+        })) = session_source.as_ref()
+            && self.is_agent_unavailable(*parent_thread_id).await
+        {
+            return Err(CodexErr::ThreadNotFound(*parent_thread_id));
+        }
         let mut reservation = self.state.reserve_spawn_slot(config.agent_max_threads)?;
         let inherited_shell_snapshot = self
             .inherited_shell_snapshot_for_source(&state, session_source.as_ref())
@@ -1850,16 +1870,21 @@ impl AgentControl {
             );
         }
 
+        if let Err(err) = self
+            .persist_thread_spawn_edge_for_source(
+                new_thread.thread_id,
+                notification_source.as_ref(),
+            )
+            .await
+        {
+            self.cleanup_rejected_spawn(new_thread.thread_id).await;
+            return Err(err);
+        }
+
         // Notify a new thread has been created. This notification will be processed by clients
         // to subscribe or drain this newly created thread.
         // TODO(jif) add helper for drain
         state.notify_thread_started(new_thread.thread_id);
-
-        self.persist_thread_spawn_edge_for_source(
-            new_thread.thread_id,
-            notification_source.as_ref(),
-        )
-        .await;
 
         if let Err(err) = self
             .send_input(new_thread.thread_id, initial_operation)
@@ -1971,6 +1996,9 @@ impl AgentControl {
         thread_id: ThreadId,
         session_source: SessionSource,
     ) -> CodexResult<ThreadId> {
+        if self.is_agent_unavailable(thread_id).await {
+            return Err(CodexErr::ThreadNotFound(thread_id));
+        }
         let state = self.upgrade()?;
         let state_db_ctx = state.thread_state_runtime();
         let mut reservation = self.state.reserve_spawn_slot(config.agent_max_threads)?;
@@ -2071,14 +2099,19 @@ impl AgentControl {
         let mut agent_metadata = agent_metadata;
         agent_metadata.agent_id = Some(resumed_thread.thread_id);
         reservation.commit(agent_metadata.clone());
+        if let Err(err) = self
+            .persist_thread_spawn_edge_for_source(
+                resumed_thread.thread_id,
+                Some(&notification_source),
+            )
+            .await
+        {
+            self.cleanup_rejected_spawn(resumed_thread.thread_id).await;
+            return Err(err);
+        }
         // Resumed threads are re-registered in-memory and need the same listener
         // attachment path as freshly spawned threads.
         state.notify_thread_resumed(resumed_thread.thread_id);
-        self.persist_thread_spawn_edge_for_source(
-            resumed_thread.thread_id,
-            Some(&notification_source),
-        )
-        .await;
 
         Ok(resumed_thread.thread_id)
     }
@@ -2128,6 +2161,9 @@ impl AgentControl {
         agent_id: ThreadId,
         communication: InterAgentCommunication,
     ) -> CodexResult<String> {
+        if self.is_agent_unavailable(agent_id).await {
+            return Err(CodexErr::ThreadNotFound(agent_id));
+        }
         if let Some(run) = self.external_agents.get(agent_id) {
             if communication
                 .content_parts
@@ -2255,6 +2291,262 @@ impl AgentControl {
         Box::pin(self.shutdown_agent_tree(agent_id)).await
     }
 
+    pub(crate) async fn delete_agent_subtree(
+        &self,
+        agent_id: ThreadId,
+    ) -> CodexResult<AgentSubtreeDeleteResult> {
+        let state = self.upgrade()?;
+        let Some(state_db_ctx) = state.thread_state_runtime() else {
+            return Err(CodexErr::UnsupportedOperation(
+                "agent deletion requires persisted thread state".to_string(),
+            ));
+        };
+        match state_db_ctx
+            .get_agent_deletion_state(agent_id)
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to read deletion state for agent {agent_id}: {err}"
+                ))
+            })? {
+            Some(AgentDeletionState::Deleted) => {
+                return Ok(AgentSubtreeDeleteResult {
+                    outcome: AgentSubtreeDeleteOutcome::AlreadyDeleted,
+                    thread_ids: Vec::new(),
+                });
+            }
+            Some(AgentDeletionState::Deleting | AgentDeletionState::Blocked) => {
+                return Err(CodexErr::UnsupportedOperation(
+                    "agent deletion is already in progress or blocked after a failed rollback"
+                        .to_string(),
+                ));
+            }
+            None => {}
+        }
+        if self.state.agent_is_deleted(agent_id) {
+            state_db_ctx
+                .set_agent_subtree_deletion_state(&[agent_id], AgentDeletionState::Deleted)
+                .await
+                .map_err(|err| {
+                    CodexErr::Fatal(format!(
+                        "failed to persist completed deletion for agent {agent_id}: {err}"
+                    ))
+                })?;
+            return Ok(AgentSubtreeDeleteResult {
+                outcome: AgentSubtreeDeleteOutcome::AlreadyDeleted,
+                thread_ids: Vec::new(),
+            });
+        }
+        if self.state.agent_is_deleting(agent_id) {
+            return Err(CodexErr::UnsupportedOperation(
+                "agent deletion is already in progress or blocked after a failed rollback"
+                    .to_string(),
+            ));
+        }
+        let live_parent = self.live_agent_directory_tree_facts(agent_id).await.0;
+        let persisted_parent = state_db_ctx
+            .find_thread_spawn_parent(agent_id)
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to resolve persisted parent for agent {agent_id}: {err}"
+                ))
+            })?;
+        let persisted_thread_exists = state_db_ctx
+            .get_thread(agent_id)
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to read persisted metadata for agent {agent_id}: {err}"
+                ))
+            })?
+            .is_some();
+        let Some(parent_thread_id) = live_parent.or(persisted_parent) else {
+            if !persisted_thread_exists
+                && self.external_agents.get(agent_id).is_none()
+                && self.state.agent_metadata_for_thread(agent_id).is_none()
+            {
+                return Ok(AgentSubtreeDeleteResult {
+                    outcome: AgentSubtreeDeleteOutcome::AlreadyDeleted,
+                    thread_ids: Vec::new(),
+                });
+            }
+            return Err(CodexErr::UnsupportedOperation(
+                "root and standalone threads cannot be deleted through agent/delete".to_string(),
+            ));
+        };
+
+        let initially_claimed_thread_ids = self.list_agent_subtree_thread_ids(agent_id).await?;
+        match state_db_ctx
+            .begin_agent_subtree_deletion(&initially_claimed_thread_ids)
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to claim persisted agent subtree {agent_id} for deletion: {err}"
+                ))
+            })? {
+            AgentDeletionAdmission::Started => {}
+            AgentDeletionAdmission::AlreadyDeleted => {
+                return Ok(AgentSubtreeDeleteResult {
+                    outcome: AgentSubtreeDeleteOutcome::AlreadyDeleted,
+                    thread_ids: Vec::new(),
+                });
+            }
+            AgentDeletionAdmission::Conflict => {
+                return Err(CodexErr::UnsupportedOperation(
+                    "agent deletion conflicts with an in-progress or blocked subtree deletion"
+                        .to_string(),
+                ));
+            }
+        }
+        let thread_ids = self.list_agent_subtree_thread_ids(agent_id).await?;
+        match state_db_ctx
+            .extend_agent_subtree_deletion(&initially_claimed_thread_ids, &thread_ids)
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to stabilize persisted agent subtree {agent_id} for deletion: {err}"
+                ))
+            })? {
+            AgentDeletionAdmission::Started => {}
+            AgentDeletionAdmission::AlreadyDeleted | AgentDeletionAdmission::Conflict => {
+                state_db_ctx
+                    .clear_agent_subtree_deletion(&initially_claimed_thread_ids)
+                    .await
+                    .map_err(|err| {
+                        CodexErr::Fatal(format!(
+                            "failed to release unstable deletion claim for agent {agent_id}: {err}"
+                        ))
+                    })?;
+                return Err(CodexErr::UnsupportedOperation(
+                    "agent deletion conflicts with a concurrent subtree change".to_string(),
+                ));
+            }
+        }
+        match self.state.begin_agent_subtree_deletion(&thread_ids) {
+            AgentSubtreeDeletionAdmission::Started => {}
+            AgentSubtreeDeletionAdmission::AlreadyDeleted => {
+                state_db_ctx
+                    .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Deleted)
+                    .await
+                    .map_err(|err| {
+                        CodexErr::Fatal(format!(
+                            "failed to persist completed deletion for agent {agent_id}: {err}"
+                        ))
+                    })?;
+                return Ok(AgentSubtreeDeleteResult {
+                    outcome: AgentSubtreeDeleteOutcome::AlreadyDeleted,
+                    thread_ids: Vec::new(),
+                });
+            }
+            AgentSubtreeDeletionAdmission::Conflict => {
+                state_db_ctx
+                    .clear_agent_subtree_deletion(&thread_ids)
+                    .await
+                    .map_err(|err| {
+                        CodexErr::Fatal(format!(
+                            "failed to release persisted deletion claim for agent {agent_id}: {err}"
+                        ))
+                    })?;
+                return Err(CodexErr::UnsupportedOperation(
+                    "agent deletion conflicts with an in-progress or blocked subtree deletion"
+                        .to_string(),
+                ));
+            }
+        }
+
+        let mut newly_archived_thread_ids = Vec::new();
+        let mut previous_subscription_counts = HashMap::new();
+        let mut archive_step_failed = false;
+        let delete_result = async {
+            for thread_id in thread_ids.iter().rev().copied() {
+                match self.shutdown_live_agent_record_for_delete(thread_id).await {
+                    Ok(_) => {}
+                    Err(err) if should_ignore_descendant_shutdown_error(&err) => {}
+                    Err(err) => return Err(err),
+                }
+                previous_subscription_counts.insert(
+                    thread_id,
+                    state.active_event_subscriptions().active_count(thread_id),
+                );
+                state
+                    .active_event_subscriptions()
+                    .set_active_count(thread_id, 0);
+            }
+            for thread_id in thread_ids.iter().rev().copied() {
+                match state.archive_thread_for_agent_delete(thread_id).await {
+                    Ok(true) => newly_archived_thread_ids.push(thread_id),
+                    Ok(false) => {}
+                    Err(err) => {
+                        archive_step_failed = true;
+                        return Err(err);
+                    }
+                }
+            }
+            state_db_ctx
+                .delete_thread_subtree(&thread_ids)
+                .await
+                .map_err(|err| {
+                    CodexErr::Fatal(format!(
+                        "failed to delete persisted agent subtree {agent_id}: {err}"
+                    ))
+                })?;
+            if let Ok(parent_thread) = state.get_thread(parent_thread_id).await {
+                parent_thread
+                    .codex
+                    .session
+                    .clear_child_completion_pending_input(agent_id)
+                    .await;
+            }
+            self.state.finish_agent_subtree_deletion(&thread_ids);
+            Ok(AgentSubtreeDeleteResult {
+                outcome: AgentSubtreeDeleteOutcome::Deleted,
+                thread_ids: thread_ids.clone(),
+            })
+        }
+        .await;
+
+        if delete_result.is_err() {
+            let mut rollback_failed = archive_step_failed;
+            for thread_id in newly_archived_thread_ids.iter().rev().copied() {
+                if let Err(err) = state
+                    .unarchive_thread_after_failed_agent_delete(thread_id)
+                    .await
+                {
+                    rollback_failed = true;
+                    warn!(
+                        "failed to roll back archived thread {thread_id} after agent deletion failure: {err}"
+                    );
+                }
+            }
+            if rollback_failed {
+                if let Err(err) = state_db_ctx
+                    .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Blocked)
+                    .await
+                {
+                    warn!(
+                        "failed to persist blocked deletion state for agent {agent_id}; durable deleting state remains: {err}"
+                    );
+                }
+            } else {
+                match state_db_ctx.clear_agent_subtree_deletion(&thread_ids).await {
+                    Ok(()) => {
+                        for (thread_id, active_count) in previous_subscription_counts {
+                            state
+                                .active_event_subscriptions()
+                                .set_active_count(thread_id, active_count);
+                        }
+                        self.state.cancel_agent_subtree_deletion(&thread_ids);
+                    }
+                    Err(err) => warn!(
+                        "failed to clear durable deletion state for agent {agent_id}; keeping subtree unavailable: {err}"
+                    ),
+                }
+            }
+        }
+        delete_result
+    }
+
     /// Shut down `agent_id` and any live descendants reachable from the in-memory spawn tree.
     async fn shutdown_agent_tree(&self, agent_id: ThreadId) -> CodexResult<String> {
         let descendant_ids = self.live_thread_spawn_descendants(agent_id).await?;
@@ -2303,8 +2595,67 @@ impl AgentControl {
         self.shutdown_live_agent(agent_id).await
     }
 
+    async fn shutdown_live_agent_record_for_delete(
+        &self,
+        agent_id: ThreadId,
+    ) -> CodexResult<String> {
+        if self.external_agents.get(agent_id).is_some() {
+            let shutdown_run = self.external_agents.shutdown_and_remove(agent_id);
+            let state = self.upgrade().ok();
+            if let Some(state) = state.as_ref() {
+                let agent_status = shutdown_run
+                    .as_ref()
+                    .map(|run| run.status.clone())
+                    .unwrap_or(AgentStatus::Shutdown);
+                state
+                    .update_external_live_thread_status(agent_id, agent_status.clone())
+                    .await;
+                state.notify_thread_status_changed_with_status(agent_id, Some(agent_status));
+                let _ = ThreadLifecycleRuntime::remove_live_thread(state.as_ref(), agent_id).await;
+            }
+            return Ok(agent_id.to_string());
+        }
+
+        let state = self.upgrade()?;
+        let result = ThreadLifecycleRuntime::shutdown_live_thread(state.as_ref(), agent_id).await;
+        let _ = ThreadLifecycleRuntime::remove_live_thread(state.as_ref(), agent_id).await;
+        result
+    }
+
+    async fn cleanup_rejected_spawn(&self, thread_id: ThreadId) {
+        let Ok(state) = self.upgrade() else {
+            return;
+        };
+        match self.shutdown_live_agent_record_for_delete(thread_id).await {
+            Ok(_) => {}
+            Err(err) if should_ignore_descendant_shutdown_error(&err) => {}
+            Err(err) => warn!("failed to shutdown rejected spawned thread {thread_id}: {err}"),
+        }
+        state
+            .active_event_subscriptions()
+            .set_active_count(thread_id, 0);
+        match state.archive_thread_for_agent_delete(thread_id).await {
+            Ok(_) => {
+                if let Some(state_db_ctx) = state.thread_state_runtime()
+                    && let Err(err) = state_db_ctx.delete_thread_subtree(&[thread_id]).await
+                {
+                    warn!(
+                        "failed to finalize durable cleanup for rejected spawned thread {thread_id}; blocked tombstone remains: {err}"
+                    );
+                }
+            }
+            Err(err) => warn!(
+                "failed to archive rejected spawned thread {thread_id}; blocked tombstone remains: {err}"
+            ),
+        }
+        self.state.release_spawned_thread(thread_id);
+    }
+
     /// Fetch the last known status for `agent_id`, returning `NotFound` when unavailable.
     pub(crate) async fn get_status(&self, agent_id: ThreadId) -> AgentStatus {
+        if self.is_agent_unavailable(agent_id).await {
+            return AgentStatus::NotFound;
+        }
         if let Some(run) = self.external_agents.get(agent_id) {
             return run.status;
         }
@@ -2318,6 +2669,9 @@ impl AgentControl {
     }
 
     async fn complete_external_agent(&self, thread_id: ThreadId, status: AgentStatus) {
+        if self.is_agent_unavailable(thread_id).await {
+            return;
+        }
         let Some(run) = self
             .external_agents
             .set_terminal_status_if_active(thread_id, status)
@@ -2715,6 +3069,27 @@ impl AgentControl {
         self.state.agent_metadata_for_thread(agent_id)
     }
 
+    pub(crate) async fn is_agent_unavailable(&self, agent_id: ThreadId) -> bool {
+        if self.state.agent_is_unavailable(agent_id) {
+            return true;
+        }
+        let Ok(state) = self.upgrade() else {
+            return true;
+        };
+        let Some(state_db_ctx) = state.thread_state_runtime() else {
+            return false;
+        };
+        match state_db_ctx.get_agent_deletion_state(agent_id).await {
+            Ok(deletion_state) => deletion_state.is_some(),
+            Err(err) => {
+                warn!(
+                    "failed to read durable deletion state for agent {agent_id}; treating it as unavailable: {err}"
+                );
+                true
+            }
+        }
+    }
+
     pub(crate) async fn list_live_agent_subtree_thread_ids(
         &self,
         agent_id: ThreadId,
@@ -2889,7 +3264,9 @@ impl AgentControl {
             resolve_agent_reference_path(&current_agent_path, &request.agent_reference)
                 .map_err(CodexErr::UnsupportedOperation)?;
         if let Some(thread_id) = self.state.agent_id_for_path(&agent_path) {
-            if self.agent_thread_is_live(thread_id).await {
+            if !self.is_agent_unavailable(thread_id).await
+                && self.agent_thread_is_live(thread_id).await
+            {
                 return Ok(AgentReferenceResolution::Live { thread_id });
             }
         }
@@ -2916,6 +3293,11 @@ impl AgentControl {
                 agent_path: agent_path.to_string(),
             });
         };
+        if self.is_agent_unavailable(target.thread_id).await {
+            return Ok(AgentReferenceResolution::NotFound {
+                agent_path: agent_path.to_string(),
+            });
+        }
         self.persisted_agent_reference_resolution(&target, &agent_path)
             .await
     }
@@ -2975,6 +3357,9 @@ impl AgentControl {
         config: Option<config_service::Config>,
         target_thread_id: ThreadId,
     ) -> CodexResult<ThreadId> {
+        if self.is_agent_unavailable(target_thread_id).await {
+            return Err(CodexErr::ThreadNotFound(target_thread_id));
+        }
         let state = self.upgrade()?;
         if state
             .live_thread_config_snapshot(target_thread_id)
@@ -2984,15 +3369,18 @@ impl AgentControl {
             return Ok(target_thread_id);
         }
 
-        if let Some(config) = config
-            && let Some(target) = self
-                .persisted_agent_target_for_thread_id(
-                    current_thread_id,
-                    current_session_source,
-                    target_thread_id,
-                )
-                .await?
-        {
+        let Some(target) = self
+            .persisted_agent_target_for_thread_id(
+                current_thread_id,
+                current_session_source,
+                target_thread_id,
+            )
+            .await?
+        else {
+            return Err(CodexErr::ThreadNotFound(target_thread_id));
+        };
+
+        if let Some(config) = config {
             let Some((parent_thread_id, depth)) = target.subagent_tree_facts() else {
                 return Ok(target_thread_id);
             };
@@ -3513,10 +3901,16 @@ impl AgentControl {
         current_session_source: &SessionSource,
         agent_id: ThreadId,
     ) -> CodexResult<AgentDetails> {
+        if self.is_agent_unavailable(agent_id).await {
+            return Err(CodexErr::ThreadNotFound(agent_id));
+        }
         if !self
             .agent_id_visible_for_read(current_thread_id, current_session_source, agent_id)
             .await?
         {
+            if self.agent_metadata_for_read(agent_id).await.is_none() {
+                return Err(CodexErr::ThreadNotFound(agent_id));
+            }
             return Err(CodexErr::UnsupportedOperation(format!(
                 "agent `{agent_id}` is not visible from the current agent directory"
             )));
@@ -3528,10 +3922,11 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
     ) -> CodexResult<AgentDetails> {
+        if self.is_agent_unavailable(agent_id).await {
+            return Err(CodexErr::ThreadNotFound(agent_id));
+        }
         let Some(metadata) = self.agent_metadata_for_read(agent_id).await else {
-            return Err(CodexErr::UnsupportedOperation(format!(
-                "agent `{agent_id}` is not visible from the current agent directory"
-            )));
+            return Err(CodexErr::ThreadNotFound(agent_id));
         };
 
         let Some(agent_name) = metadata.agent_path else {
@@ -3558,6 +3953,9 @@ impl AgentControl {
         current_session_source: &SessionSource,
         agent_id: ThreadId,
     ) -> CodexResult<bool> {
+        if self.is_agent_unavailable(agent_id).await {
+            return Ok(false);
+        }
         let Some(root_thread_id) = self
             .root_thread_id_for_persisted_agent_lookup(current_thread_id, current_session_source)
             .await
@@ -3593,6 +3991,9 @@ impl AgentControl {
     }
 
     async fn agent_metadata_for_read(&self, agent_id: ThreadId) -> Option<AgentMetadata> {
+        if self.is_agent_unavailable(agent_id).await {
+            return None;
+        }
         if let Some(metadata) = self.state.agent_metadata_for_thread(agent_id) {
             return Some(metadata);
         }
@@ -3609,7 +4010,22 @@ impl AgentControl {
         &self,
         request: AgentDirectoryListRequest,
     ) -> CodexResult<AgentDirectoryListResult> {
-        let _state = self.upgrade()?;
+        let state = self.upgrade()?;
+        let durable_unavailable_agent_ids = if let Some(state_db_ctx) = state.thread_state_runtime()
+        {
+            state_db_ctx
+                .list_unavailable_agent_ids()
+                .await
+                .map_err(|err| {
+                    CodexErr::Fatal(format!(
+                        "failed to load durable agent deletion states: {err}"
+                    ))
+                })?
+                .into_iter()
+                .collect::<HashSet<_>>()
+        } else {
+            HashSet::new()
+        };
         let current_agent_path = self
             .current_agent_path_with_persisted_metadata(
                 request.current_thread_id,
@@ -3629,9 +4045,15 @@ impl AgentControl {
                 .await
                 .or_else(|| self.state.agent_id_for_path(&AgentPath::root()))
         };
-        let directory_metadata = self
+        let mut directory_metadata = self
             .registered_agent_directory_metadata(root_thread_id)
             .await?;
+        directory_metadata.retain(|entry| {
+            entry.metadata.agent_id.is_none_or(|thread_id| {
+                !self.state.agent_is_unavailable(thread_id)
+                    && !durable_unavailable_agent_ids.contains(&thread_id)
+            })
+        });
         let source_by_thread_id = directory_metadata
             .iter()
             .filter_map(|entry| {
@@ -3713,6 +4135,9 @@ impl AgentControl {
     }
 
     async fn listed_thread_lifecycle(&self, thread_id: ThreadId) -> Option<ThreadLifecycleStatus> {
+        if self.is_agent_unavailable(thread_id).await {
+            return None;
+        }
         let lifecycle = Box::pin(self.normalized_thread_lifecycle(thread_id)).await;
         if matches!(lifecycle, ThreadLifecycleStatus::NotLoaded) {
             None
@@ -4383,16 +4808,36 @@ impl AgentControl {
         &self,
         child_thread_id: ThreadId,
         session_source: Option<&SessionSource>,
-    ) {
+    ) -> CodexResult<()> {
         let Some(parent_thread_id) = session_source.and_then(thread_spawn_parent_thread_id) else {
-            return;
+            return Ok(());
         };
         let child_agent_path = session_source.and_then(SessionSource::get_agent_path);
         let Ok(state) = self.upgrade() else {
-            return;
+            return Err(CodexErr::InternalAgentDied);
         };
         let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return;
+            return Ok(());
+        };
+        match state_db_ctx
+            .upsert_thread_spawn_edge(
+                parent_thread_id,
+                child_thread_id,
+                DirectionalThreadSpawnEdgeStatus::Open,
+            )
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to persist thread-spawn edge for {child_thread_id}: {err}"
+                ))
+            })? {
+            ThreadSpawnEdgeAdmission::Persisted => {}
+            ThreadSpawnEdgeAdmission::ParentUnavailable => {
+                return Err(CodexErr::ThreadNotFound(parent_thread_id));
+            }
+            ThreadSpawnEdgeAdmission::ChildUnavailable => {
+                return Err(CodexErr::ThreadNotFound(child_thread_id));
+            }
         };
         if let Some(child_agent_path) = child_agent_path.as_ref()
             && let Ok(open_child_ids) = state_db_ctx
@@ -4427,16 +4872,7 @@ impl AgentControl {
                 }
             }
         }
-        if let Err(err) = state_db_ctx
-            .upsert_thread_spawn_edge(
-                parent_thread_id,
-                child_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-        {
-            warn!("failed to persist thread-spawn edge: {err}");
-        }
+        Ok(())
     }
 
     pub(crate) async fn resolve_agent_reference_for_read(
@@ -4449,6 +4885,7 @@ impl AgentControl {
         let agent_path = resolve_agent_reference_path(&current_agent_path, agent_reference)
             .map_err(CodexErr::UnsupportedOperation)?;
         if let Some(thread_id) = self.state.agent_id_for_path(&agent_path)
+            && !self.is_agent_unavailable(thread_id).await
             && self.agent_thread_is_live(thread_id).await
         {
             return Ok(thread_id);
@@ -4472,6 +4909,9 @@ impl AgentControl {
             )
             .await?
         {
+            if self.is_agent_unavailable(target.thread_id).await {
+                return Err(CodexErr::ThreadNotFound(target.thread_id));
+            }
             return Ok(target.thread_id);
         }
         Err(CodexErr::UnsupportedOperation(format!(
