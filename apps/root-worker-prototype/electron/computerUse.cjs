@@ -101,6 +101,7 @@ class ComputerUseManager {
     const normalized = normalizeAction(action);
     let policy = this.applyRuntimeSafetyPolicy(classifyComputerUseAction(normalized));
     const startedAtMs = this.clock();
+    const initialObservation = observationAuditEvidence(this.session);
     const traceItem = {
       id: randomUUID(),
       sequence: ++this.session.sequence,
@@ -112,6 +113,7 @@ class ComputerUseManager {
       completedAtMs: policy.allowed ? null : startedAtMs,
       observationSequence: this.session.observation?.sequence ?? null,
       audit: createActionAudit(policy, this.session, this.safety, "initial"),
+      initialObservation,
     };
     appendTrace(this.session, traceItem);
     if (!policy.allowed) {
@@ -134,6 +136,25 @@ class ComputerUseManager {
       return this.state();
     }
 
+    const beforeActivationObservation = observationAuditEvidence(this.session);
+    policy = this.policyBeforeActivation(normalized);
+    traceItem.policy = policy;
+    traceItem.observationSequence = this.session.observation?.sequence ?? null;
+    traceItem.audit = createActionAudit(policy, this.session, this.safety, "pre-action");
+    traceItem.audit.before = beforeActivationObservation;
+    traceItem.audit.dispatch = observationAuditEvidence(this.session);
+    if (!policy.allowed) {
+      traceItem.status = "blocked";
+      traceItem.error = policy.reason;
+      traceItem.completedAtMs = this.clock();
+      completeActionAudit(traceItem, this.session, "blocked");
+      this.session.policy = policy;
+      this.session.status = "active";
+      this.session.pendingAction = null;
+      this.session.updatedAtMs = this.clock();
+      return this.state();
+    }
+
     if (shouldActivateTargetBeforeAction(normalized, this.session)) {
       try {
         await this.activateTargetForAction(traceItem);
@@ -152,6 +173,8 @@ class ComputerUseManager {
     traceItem.policy = policy;
     traceItem.observationSequence = this.session.observation?.sequence ?? null;
     traceItem.audit = createActionAudit(policy, this.session, this.safety, "pre-action");
+    traceItem.audit.before = beforeActivationObservation;
+    traceItem.audit.dispatch = observationAuditEvidence(this.session);
     if (!policy.allowed) {
       traceItem.status = "blocked";
       traceItem.error = policy.reason;
@@ -169,6 +192,16 @@ class ComputerUseManager {
     this.session.policy = policy;
     this.session.updatedAtMs = this.clock();
     try {
+      if (["type", "key", "hotkey"].includes(normalized.type)) {
+        const recipientEvidence = keyboardRecipientEvidence(
+          normalized,
+          this.session,
+        );
+        traceItem.evidence = {
+          ...(traceItem.evidence ?? {}),
+          inputRecipient: recipientEvidence.inputRecipient,
+        };
+      }
       if (normalized.type === "findText") {
         applyActionEvidence(traceItem, findTextInObservation(normalized, this.session.observation));
       } else if (normalized.type === "move") {
@@ -271,6 +304,7 @@ class ComputerUseManager {
       traceItem.status = "completed";
       traceItem.completedAtMs = this.clock();
       await this.observe("post-action");
+      completeKeyboardRecipientEvidence(traceItem, this.session);
       completeActionAudit(traceItem, this.session, "completed");
     } catch (error) {
       traceItem.status = "failed";
@@ -284,18 +318,13 @@ class ComputerUseManager {
     return this.state();
   }
 
-  policyForAction(action) {
+  policyBeforeActivation(action) {
     const basePolicy = this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action));
     if (!basePolicy.allowed) {
       return basePolicy;
     }
-    if (this.session.observation?.accessibilityTrusted === false) {
-      return {
-        ...basePolicy,
-        kind: "needs-permission",
-        allowed: false,
-        reason: "Accessibility permission is required before controlling the desktop.",
-      };
+    if (["wait", "move"].includes(action.type)) {
+      return basePolicy;
     }
     if (!this.session.observation) {
       return {
@@ -305,8 +334,16 @@ class ComputerUseManager {
         reason: "Observe the desktop before running Computer Use actions.",
       };
     }
-    const isWindowBound = !["wait", "move"].includes(action.type);
-    if (isWindowBound && this.session.target?.windowId) {
+    if (this.session.observation.accessibilityTrusted !== true) {
+      return {
+        ...basePolicy,
+        kind: "needs-permission",
+        allowed: false,
+        reason:
+          "Verified Accessibility permission is required before controlling the desktop.",
+      };
+    }
+    if (this.session.target?.windowId) {
       const observedWindowId = Number(this.session.target?.window?.windowId);
       if (
         !Number.isSafeInteger(observedWindowId) ||
@@ -321,25 +358,14 @@ class ComputerUseManager {
             "refusing to use a ranked fallback window.",
         };
       }
-      if (["type", "key", "hotkey"].includes(action.type)) {
-        const focusedWindowId = Number(
-          this.session.observation?.frontmostEvidence
-            ?.accessibilityFocusedWindow?.windowId,
-        );
-        if (
-          this.session.targetVisibility !== "frontmost" ||
-          !Number.isSafeInteger(focusedWindowId) ||
-          focusedWindowId !== this.session.target.windowId
-        ) {
-          return {
-            ...basePolicy,
-            kind: "input-recipient-window-mismatch",
-            allowed: false,
-            reason:
-              "The explicitly targeted window is not the Accessibility focused keyboard recipient; refusing to send global keyboard input.",
-          };
-        }
-      }
+    }
+    return basePolicy;
+  }
+
+  policyForAction(action) {
+    const basePolicy = this.policyBeforeActivation(action);
+    if (!basePolicy.allowed) {
+      return basePolicy;
     }
     if (
       isForegroundRequiredSideEffectAction(action) &&
@@ -354,6 +380,32 @@ class ComputerUseManager {
             ? "Target app is still in the background after target activation; refusing to send side-effect Computer Use actions to the current foreground app."
             : "Target app visibility is unknown after target activation; refusing to send side-effect Computer Use actions to the current foreground app.",
       };
+    }
+    if (["type", "key", "hotkey"].includes(action.type)) {
+      const recipientProof = this.session.observation?.recipientProof ?? null;
+      const focusedWindowId = Number(recipientProof?.window?.id);
+      const recipientMatchesTarget = canonicalAppMatchesTarget(
+        recipientProof?.application,
+        this.session.target?.app,
+      );
+      const explicitWindowMatches =
+        !this.session.target?.windowId ||
+        (Number.isSafeInteger(focusedWindowId) &&
+          focusedWindowId === this.session.target.windowId);
+      if (
+        this.session.targetVisibility !== "frontmost" ||
+        recipientProof?.verified !== true ||
+        !recipientMatchesTarget ||
+        !explicitWindowMatches
+      ) {
+        return {
+          ...basePolicy,
+          kind: "input-recipient-window-mismatch",
+          allowed: false,
+          reason:
+            "The target application and window were not verified as the current keyboard recipient; refusing to send global keyboard input.",
+        };
+      }
     }
     const mismatch =
       action.type === "move" || !isForegroundRequiredSideEffectAction(action)
@@ -491,11 +543,15 @@ class ComputerUseManager {
       activeApp: frontmostApp,
       frontmostApp,
       frontmostEvidence: observation.frontmostEvidence ?? null,
+      recipientProof: normalizeRecipientProof(observation.recipientProof),
       interference: observation.interference ?? null,
       targetApp,
       targetVisibility,
       limitations,
-      accessibilityTrusted: observation.accessibilityTrusted !== false,
+      accessibilityTrusted:
+        typeof observation.accessibilityTrusted === "boolean"
+          ? observation.accessibilityTrusted
+          : null,
       screenshot: observation.screenshot ?? null,
       perception,
       error: null,
@@ -536,6 +592,7 @@ class ComputerUseManager {
         targetVisibility,
         frontmostApp: compactAppIdentity(frontmostApp),
         targetApp: compactAppIdentity(targetApp),
+        recipientProof: this.session.observation.recipientProof,
       };
     }
   }
@@ -852,6 +909,37 @@ function completeActionAudit(traceItem, session, phase) {
   };
 }
 
+function keyboardRecipientEvidence(action, session) {
+  const proof = session?.observation?.recipientProof ?? null;
+  return {
+    inputRecipient: {
+      kind: "keyboard-recipient",
+      observationSequence: session?.observation?.sequence ?? null,
+      proof: proof ? JSON.parse(JSON.stringify(proof)) : null,
+      targetApp: session?.target?.app ?? null,
+      matchesTarget: canonicalAppMatchesTarget(
+        proof?.application,
+        session?.target?.app,
+      ),
+      actionType: action?.type ?? null,
+      after: null,
+    },
+  };
+}
+
+function completeKeyboardRecipientEvidence(traceItem, session) {
+  const recipient = traceItem?.evidence?.inputRecipient;
+  if (!recipient) {
+    return;
+  }
+  recipient.after = {
+    observationSequence: session?.observation?.sequence ?? null,
+    proof: session?.observation?.recipientProof
+      ? JSON.parse(JSON.stringify(session.observation.recipientProof))
+      : null,
+  };
+}
+
 function observationAuditEvidence(session) {
   const observation = session?.observation ?? null;
   return {
@@ -860,6 +948,7 @@ function observationAuditEvidence(session) {
     frontmostApp: compactAppIdentity(session?.frontmostApp ?? observation?.frontmostApp),
     targetApp: compactAppIdentity(session?.targetApp ?? observation?.targetApp),
     accessibilityTrusted: observation?.accessibilityTrusted ?? null,
+    recipientProof: observation?.recipientProof ?? null,
   };
 }
 
@@ -1414,6 +1503,130 @@ function compactAppIdentity(app) {
     }
   }
   return Object.keys(result).length > 0 ? result : null;
+}
+
+function canonicalAppFact(app) {
+  if (!app || typeof app !== "object") {
+    return null;
+  }
+  const result = {};
+  if (typeof app.name === "string" && app.name.length > 0) {
+    result.name = app.name;
+  }
+  const identifier =
+    typeof app.identifier === "string"
+      ? app.identifier
+      : typeof app.bundleIdentifier === "string"
+        ? app.bundleIdentifier
+        : null;
+  if (identifier) {
+    result.identifier = identifier;
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
+function canonicalAppMatchesTarget(app, target) {
+  if (!target) {
+    return false;
+  }
+  const fact = canonicalAppFact(app);
+  if (!fact) {
+    return false;
+  }
+  const expected = normalizeTargetApp(target);
+  return [fact.identifier, fact.name]
+    .filter((value) => typeof value === "string")
+    .map(normalizeTargetApp)
+    .includes(expected);
+}
+
+function canonicalWindowCategory(window) {
+  if (!window || typeof window !== "object") {
+    return "unknown";
+  }
+  if (["standard", "dialog", "transient", "unknown"].includes(window.category)) {
+    return window.category;
+  }
+  const width = Number(window.size?.width ?? window.bounds?.width ?? 0);
+  const height = Number(window.size?.height ?? window.bounds?.height ?? 0);
+  const hasDimensions = width > 0 && height > 0;
+  if (
+    hasDimensions &&
+    (width < 120 ||
+      height < 80 ||
+      (Number.isFinite(width) &&
+        Number.isFinite(height) &&
+        width * height < 20_000))
+  ) {
+    return "transient";
+  }
+  if (window.subrole === "AXStandardWindow") {
+    return "standard";
+  }
+  if (window.subrole === "AXDialog" || window.subrole === "AXSystemDialog") {
+    return "dialog";
+  }
+  return "unknown";
+}
+
+function canonicalWindowFact(window) {
+  if (!window || typeof window !== "object") {
+    return null;
+  }
+  const result = {
+    category: canonicalWindowCategory(window),
+  };
+  const id = Number(window.id ?? window.windowId);
+  if (Number.isSafeInteger(id)) {
+    result.id = id;
+  }
+  const bounds =
+    normalizeRect(window.bounds) ??
+    normalizeRect(
+      window.position && window.size
+        ? {
+            x: window.position.x,
+            y: window.position.y,
+            width: window.size.width,
+            height: window.size.height,
+          }
+        : null,
+    );
+  if (bounds) {
+    result.bounds = bounds;
+  }
+  return result;
+}
+
+function normalizeRecipientProof(proof) {
+  if (!proof || typeof proof !== "object") {
+    return null;
+  }
+  return {
+    kind: "keyboard-recipient",
+    verified: proof.verified === true,
+    source:
+      typeof proof.source === "string" ? proof.source : "unavailable",
+    application: canonicalAppFact(proof.application),
+    window: canonicalWindowFact(proof.window),
+    verifiedBy: Array.isArray(proof.verifiedBy)
+      ? proof.verifiedBy
+          .filter((value) => typeof value === "string")
+          .slice(0, 8)
+      : [],
+    limitations: Array.isArray(proof.limitations)
+      ? proof.limitations.slice(0, 8).map((limitation) => ({
+          code:
+            typeof limitation?.code === "string"
+              ? limitation.code
+              : "recipient-proof-limitation",
+          message:
+            typeof limitation?.message === "string"
+              ? limitation.message
+              : "Keyboard recipient proof is incomplete.",
+        }))
+      : [],
+  };
 }
 
 function normalizeActivationResult(result) {

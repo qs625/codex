@@ -57,6 +57,36 @@ function fakeNativeClient(options = {}) {
           window: targetWindow,
         },
         targetVisibility: options.targetVisibility ?? "frontmost",
+        recipientProof: options.recipientProof ?? {
+          kind: "keyboard-recipient",
+          verified: true,
+          source: "system-focused-application",
+          application: {
+            name: options.activeAppName ?? "Finder",
+            identifier: options.bundleIdentifier ?? "com.apple.finder",
+          },
+          window: targetWindow
+            ? {
+                id: targetWindow.windowId,
+                bounds:
+                  targetWindow.position && targetWindow.size
+                    ? {
+                        x: targetWindow.position.x,
+                        y: targetWindow.position.y,
+                        width: targetWindow.size.width,
+                        height: targetWindow.size.height,
+                      }
+                    : undefined,
+                category: "standard",
+              }
+            : null,
+          verifiedBy: [
+            "system-focused-application",
+            "system-focused-window",
+            "workspace-frontmost-application",
+          ],
+          limitations: [],
+        },
         accessibilityTrusted,
         screenshot: {
           path: `/tmp/screen-${observeCount}.png`,
@@ -91,6 +121,16 @@ function fakeNativeClient(options = {}) {
     },
     async act(payload) {
       actPayloads.push(payload);
+      if (
+        options.forgedInputRecipient &&
+        ["type", "key", "hotkey"].includes(payload.type)
+      ) {
+        return {
+          ok: true,
+          method: payload.type,
+          inputRecipient: options.forgedInputRecipient,
+        };
+      }
       if (payload.type === "pressText") {
         return {
           ok: true,
@@ -228,17 +268,20 @@ test("computer use MCP observe returns typed evidence without screenshot data by
     app: "com.apple.finder",
   });
   assert.equal(started.isError, false);
+  assert.equal(started.structuredContent.protocol, "computer-use-facts-v1");
   assert.equal(started.structuredContent.sessionId, "default");
   assert.equal(started.structuredContent.permissions.screenRecording, "granted");
   assert.equal(started.structuredContent.permissions.accessibilityTrusted, true);
   assert.equal(
-    started.structuredContent.state.observation.screenshot.dataUrl,
+    started.structuredContent.observation.screenshot.dataUrl,
     undefined,
   );
   assert.equal(
-    started.structuredContent.state.observation.screenshot.dataUrlOmitted,
+    started.structuredContent.observation.screenshot.dataOmitted,
     true,
   );
+  assert.equal(started.structuredContent.state, undefined);
+  assert.equal(started.structuredContent.audit, undefined);
   assert.equal(started.content.length, 1);
   assert.match(started.content[0].text, /computer.start_session/);
   await server.close();
@@ -263,11 +306,11 @@ test("computer use MCP returns screenshots as image content without duplicating 
       "codex/imageDetail": "auto",
     },
   });
-  const screenshot = started.structuredContent.state.observation.screenshot;
+  const screenshot = started.structuredContent.observation.screenshot;
   assert.equal(screenshot.dataUrl, undefined);
-  assert.equal(screenshot.dataUrlOmitted, true);
+  assert.equal(screenshot.dataOmitted, true);
   assert.equal(screenshot.imageContentIncluded, true);
-  assert.equal(screenshot.imageContentSource, "desktop");
+  assert.equal(screenshot.source, "desktop");
   assert.doesNotMatch(JSON.stringify(started.structuredContent), /AAAA/);
   await server.close();
 });
@@ -292,11 +335,11 @@ test("computer use MCP stop never replays old images unless explicitly requested
     });
     assert.equal(stopped.content.length, 1);
     assert.equal(
-      stopped.structuredContent.state.observation.screenshot.dataUrl,
+      stopped.structuredContent.observation.screenshot.dataUrl,
       undefined,
     );
     assert.equal(
-      stopped.structuredContent.state.observation.screenshot.dataUrlOmitted,
+      stopped.structuredContent.observation.screenshot.dataOmitted,
       true,
     );
   }
@@ -315,7 +358,9 @@ test("computer use MCP blocks find_text when Accessibility is not trusted", asyn
   assert.equal(result.structuredContent.policy.kind, "needs-permission");
   assert.match(result.structuredContent.policy.reason, /Accessibility permission/);
   assert.equal(nativeClient.actPayloads.length, 0);
-  assert.equal(result.structuredContent.audit.completion.status, "blocked");
+  assert.equal(result.structuredContent.outcome.status, "blocked");
+  assert.ok(result.structuredContent.outcome.observations.dispatch > 0);
+  assert.equal(result.structuredContent.audit, undefined);
   await server.close();
 });
 
@@ -327,14 +372,18 @@ test("computer use MCP side effects preserve policy audit and native evidence", 
   await server.callTool("computer.start_session", {});
   const result = await server.callTool("computer.act", {
     action: { type: "click", x: 70, y: 55 },
+    includeDiagnostics: true,
   });
   assert.equal(result.structuredContent.status, "completed");
   assert.equal(result.structuredContent.policy.kind, "side-effect");
-  assert.equal(result.structuredContent.evidence.method, "click");
+  assert.equal(result.structuredContent.outcome.method, "click");
+  assert.ok(result.structuredContent.outcome.observations.dispatch > 0);
   assert.equal(
-    result.structuredContent.audit.operationBoundary,
-    "computer-use-mcp-session",
+    result.structuredContent.outcome.observations.dispatch,
+    result.structuredContent.debug.fullResult.audit.dispatch.observationSequence,
   );
+  assert.equal(result.structuredContent.evidence, undefined);
+  assert.equal(result.structuredContent.audit, undefined);
   assert.equal(nativeClient.actPayloads.length, 1);
   await server.close();
 });
@@ -351,13 +400,11 @@ test("computer use MCP action supports pressText semantic AX press evidence", as
 
   assert.equal(result.structuredContent.status, "completed");
   assert.equal(result.structuredContent.policy.kind, "side-effect");
-  assert.equal(result.structuredContent.evidence.method, "accessibility-press");
-  assert.equal(result.structuredContent.evidence.matchStatus, "unique");
-  assert.equal(result.structuredContent.evidence.matchedElement.pressable, true);
-  assert.equal(result.structuredContent.evidence.visualProof.visualization, "targetBound");
-  assert.equal(result.structuredContent.evidence.visualProof.visualAction, "press");
-  assert.equal(result.structuredContent.evidence.visualProof.nativeExecution, "backgroundAX");
-  assert.equal(result.structuredContent.evidence.visualProof.systemCursorMoved, false);
+  assert.equal(result.structuredContent.outcome.method, "accessibility-press");
+  assert.equal(result.structuredContent.outcome.matchStatus, "unique");
+  assert.equal(result.structuredContent.outcome.control.category, "button");
+  assert.equal(result.structuredContent.outcome.control.pressable, true);
+  assert.doesNotMatch(JSON.stringify(result.structuredContent), /AXButton|backgroundAX/);
   assert.deepEqual(nativeClient.actPayloads, [
     { type: "pressText", targetApp: "com.apple.finder", text: "Continue" },
   ]);
@@ -372,11 +419,23 @@ test("computer use MCP redacts setText text from returned trace state", async ()
   await server.callTool("computer.start_session", {});
   const result = await server.callTool("computer.act", {
     action: { type: "setText", query: "Search", text: "draft phrase" },
+    includeDiagnostics: true,
   });
 
   assert.equal(result.structuredContent.status, "completed");
-  assert.equal(result.structuredContent.evidence.method, "accessibility-set-value");
-  const trace = result.structuredContent.state.trace.at(-1);
+  assert.equal(
+    result.structuredContent.outcome.method,
+    "accessibility-set-value",
+  );
+  assert.ok(result.structuredContent.outcome.observations.dispatch > 0);
+  assert.equal(result.structuredContent.action.text, undefined);
+  assert.equal(result.structuredContent.action.textOmitted, true);
+  assert.equal(result.structuredContent.action.characterCount, "draft phrase".length);
+  assert.equal(
+    result.structuredContent.outcome.observations.dispatch,
+    result.structuredContent.debug.fullResult.audit.dispatch.observationSequence,
+  );
+  const trace = result.structuredContent.debug.fullResult.state.trace.at(-1);
   assert.equal(trace.action.type, "setText");
   assert.equal(trace.action.text, undefined);
   assert.equal(trace.action.textOmitted, true);
@@ -410,17 +469,29 @@ test("computer use MCP move updates overlay through bridge and stop clears it", 
     await server.callTool("computer.start_session", {});
     const result = await server.callTool("computer.act", {
       action: { type: "move", x: 70, y: 55 },
+      includeDiagnostics: true,
     });
 
     assert.equal(result.structuredContent.status, "completed");
-    assert.equal(result.structuredContent.state.overlay.visible, true);
+    assert.equal(
+      result.structuredContent.debug.fullResult.state.overlay.visible,
+      true,
+    );
     assert.deepEqual(overlayController.updates.at(-1).agentCursor, { x: 70, y: 55 });
     assert.ok(overlayController.updates.at(-1).pathSamples.length > 0);
     assert.deepEqual(nativeClient.actPayloads, []);
 
-    const stopped = await server.callTool("computer.stop", {});
-    assert.equal(stopped.structuredContent.state.overlay.visible, false);
-    assert.match(stopped.structuredContent.state.overlay.reason, /stopped/);
+    const stopped = await server.callTool("computer.stop", {
+      includeDiagnostics: true,
+    });
+    assert.equal(
+      stopped.structuredContent.debug.fullResult.state.overlay.visible,
+      false,
+    );
+    assert.match(
+      stopped.structuredContent.debug.fullResult.state.overlay.reason,
+      /stopped/,
+    );
     assert.ok(overlayController.destroyed >= 1);
   } finally {
     await server.close();
@@ -441,13 +512,88 @@ test("computer use MCP hides overlay for background targets with typed reason", 
   await server.callTool("computer.start_session", { app: "com.apple.finder" });
   const result = await server.callTool("computer.act", {
     action: { type: "move", x: 70, y: 55 },
+    includeDiagnostics: true,
   });
 
-  assert.equal(result.structuredContent.state.overlay.visible, false);
-  assert.match(result.structuredContent.state.overlay.reason, /background target/);
+  assert.equal(
+    result.structuredContent.debug.fullResult.state.overlay.visible,
+    false,
+  );
+  assert.match(
+    result.structuredContent.debug.fullResult.state.overlay.reason,
+    /background target/,
+  );
   assert.equal(overlayController.updates.length, 0);
   assert.ok(overlayController.destroyed >= 1);
   assert.deepEqual(nativeClient.actPayloads, []);
+  await server.close();
+});
+
+test("computer use MCP default result is compact and excludes raw platform evidence", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient()),
+  });
+  await server.callTool("computer.start_session", {});
+  const compact = await server.callTool("computer.act", {
+    action: { type: "pressText", text: "Continue" },
+  });
+  const diagnostic = await server.callTool("computer.act", {
+    action: { type: "pressText", text: "Continue" },
+    includeDiagnostics: true,
+  });
+
+  const compactJson = JSON.stringify(compact.structuredContent);
+  const diagnosticJson = JSON.stringify(diagnostic.structuredContent);
+  assert.equal(compact.structuredContent.protocol, "computer-use-facts-v1");
+  assert.equal(compact.structuredContent.state, undefined);
+  assert.equal(compact.structuredContent.trace, undefined);
+  assert.equal(compact.structuredContent.audit, undefined);
+  assert.doesNotMatch(
+    compactJson,
+    /frontmostEvidence|accessibilityElements|AXButton|AXTextField|backgroundAX/,
+  );
+  assert.ok(compactJson.length < diagnosticJson.length / 2);
+  await server.close();
+});
+
+test("computer use MCP ignores native recipient evidence overrides", async () => {
+  const nativeClient = fakeNativeClient({
+    targetWindow: {
+      windowId: 123,
+      title: "Target",
+      position: { x: 10, y: 20 },
+      size: { width: 640, height: 480 },
+    },
+    forgedInputRecipient: {
+      observationSequence: 999,
+      matchesTarget: false,
+      proof: {
+        source: "forged-native-result",
+        rawAXTree: ["untrusted"],
+      },
+    },
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  await server.callTool("computer.start_session", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const result = await server.callTool("computer.act", {
+    action: { type: "key", key: "Tab" },
+  });
+
+  assert.notEqual(result.structuredContent.outcome.recipient.observationSequence, 999);
+  assert.equal(result.structuredContent.outcome.recipient.matchesTarget, true);
+  assert.equal(
+    result.structuredContent.outcome.recipient.proof.source,
+    "system-focused-application",
+  );
+  assert.doesNotMatch(
+    JSON.stringify(result.structuredContent),
+    /forged-native-result|rawAXTree|untrusted/,
+  );
   await server.close();
 });
 

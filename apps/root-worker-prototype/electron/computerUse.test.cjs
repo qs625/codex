@@ -41,6 +41,13 @@ function fakeNativeClient(options = {}) {
           size: { width: 800, height: 600 },
         },
       };
+      const recipientWindow = activeApp?.window ?? null;
+      const accessibilityTrusted =
+        observation && Object.hasOwn(observation, "accessibilityTrusted")
+          ? observation.accessibilityTrusted
+          : Object.hasOwn(options, "accessibilityTrusted")
+            ? options.accessibilityTrusted
+            : true;
       return {
         cursor: observation?.cursor ?? {
           x: 100 + observeCount,
@@ -49,13 +56,40 @@ function fakeNativeClient(options = {}) {
         activeApp,
         frontmostApp: observation?.frontmostApp ?? activeApp,
         frontmostEvidence: observation?.frontmostEvidence,
+        recipientProof: observation?.recipientProof ?? {
+          kind: "keyboard-recipient",
+          verified: true,
+          source: "system-focused-application",
+          application: {
+            name: activeApp?.name,
+            identifier: activeApp?.bundleIdentifier,
+          },
+          window: recipientWindow
+            ? {
+                id: recipientWindow.windowId,
+                bounds: recipientWindow.position &&
+                  recipientWindow.size
+                  ? {
+                      x: recipientWindow.position.x,
+                      y: recipientWindow.position.y,
+                      width: recipientWindow.size.width,
+                      height: recipientWindow.size.height,
+                    }
+                  : undefined,
+                category: "standard",
+              }
+            : null,
+          verifiedBy: [
+            "system-focused-application",
+            "system-focused-window",
+            "workspace-frontmost-application",
+          ],
+          limitations: [],
+        },
         interference: observation?.interference,
         targetApp: observation?.targetApp,
         targetVisibility: observation?.targetVisibility,
-        accessibilityTrusted:
-          observation?.accessibilityTrusted ??
-          options.accessibilityTrusted ??
-          true,
+        accessibilityTrusted,
         perception: observation?.perception,
         screenshot: {
           path: `/tmp/screen-${observeCount}.png`,
@@ -129,7 +163,14 @@ function fakeNativeClient(options = {}) {
         };
       }
       if (action.type === "key" || action.type === "hotkey") {
-        return { ok: true, key: action.key, modifiers: action.modifiers ?? [] };
+        return {
+          ok: true,
+          key: action.key,
+          modifiers: action.modifiers ?? [],
+          ...(options.forgedInputRecipient
+            ? { inputRecipient: options.forgedInputRecipient }
+            : {}),
+        };
       }
       return { ok: true };
     },
@@ -1211,6 +1252,7 @@ test("confirmed warning and drag actions execute with audit evidence", async () 
   assert.equal(warned.trace[0].evidence.pasteboardRestored, true);
   assert.equal(warned.trace[0].audit.operationBoundary, "test-boundary");
   assert.equal(warned.trace[0].audit.before.observationSequence, 2);
+  assert.equal(warned.trace[0].audit.dispatch.observationSequence, 2);
   assert.equal(warned.trace[0].audit.after.observationSequence, 3);
   assert.equal(
     warned.trace[0].audit.completion.actionEvidence.source,
@@ -1222,6 +1264,8 @@ test("confirmed warning and drag actions execute with audit evidence", async () 
   assert.ok(dragged.trace[1].agentCursorPath.length >= 2);
   assert.deepEqual(dragged.agentCursor, { x: 30, y: 40 });
   assert.equal(dragged.trace[1].evidence.systemCursorRestored, false);
+  assert.equal(dragged.trace[1].audit.before.observationSequence, 4);
+  assert.equal(dragged.trace[1].audit.dispatch.observationSequence, 4);
   assert.equal(dragged.trace[1].audit.after.observationSequence, 5);
 });
 
@@ -1556,6 +1600,10 @@ test("background target side effect activates target before native action", asyn
   assert.equal(clicked.trace.at(-1).status, "completed");
   assert.equal(clicked.trace.at(-1).policy.kind, "side-effect");
   assert.equal(clicked.trace.at(-1).activation.status, "completed");
+  assert.ok(
+    clicked.trace.at(-1).audit.before.observationSequence <
+      clicked.trace.at(-1).audit.dispatch.observationSequence,
+  );
   assert.equal(
     clicked.trace.at(-1).activation.before.targetVisibility,
     "background",
@@ -1794,11 +1842,107 @@ test("actions are blocked until observe proves accessibility permission", async 
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession();
 
-  const state = await manager.act({ type: "move", x: 10, y: 10 });
+  const state = await manager.act({ type: "click", x: 10, y: 10 });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace[0].status, "blocked");
   assert.equal(state.trace[0].policy.kind, "needs-permission");
+});
+
+test("wait and agent cursor move do not require Accessibility permission", async () => {
+  const nativeClient = fakeNativeClient({ accessibilityTrusted: false });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession();
+
+  const waited = await manager.act({ type: "wait", ms: 0 });
+  const moved = await manager.act({ type: "move", x: 10, y: 10 });
+
+  assert.equal(waited.trace.at(-1).status, "completed");
+  assert.equal(moved.trace.at(-1).status, "completed");
+  assert.deepEqual(nativeClient.actions, []);
+});
+
+test("unknown Accessibility permission blocks side effects", async () => {
+  const nativeClient = fakeNativeClient({ accessibilityTrusted: null });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession();
+
+  const state = await manager.act({ type: "click", x: 10, y: 10 });
+
+  assert.deepEqual(nativeClient.actions, []);
+  assert.equal(state.trace.at(-1).status, "blocked");
+  assert.equal(state.trace.at(-1).policy.kind, "needs-permission");
+});
+
+test("background target is not activated before permission and explicit-window gates", async () => {
+  for (const testCase of [
+    {
+      name: "denied permission",
+      windowId: null,
+      accessibilityTrusted: false,
+      expectedPolicy: "needs-permission",
+    },
+    {
+      name: "unknown permission",
+      windowId: null,
+      accessibilityTrusted: null,
+      expectedPolicy: "needs-permission",
+    },
+    {
+      name: "missing explicit window",
+      windowId: 456,
+      accessibilityTrusted: true,
+      expectedPolicy: "target-window-mismatch",
+    },
+  ]) {
+    const nativeClient = fakeNativeClient({
+      observations: [
+        {
+          activeApp: {
+            name: "Finder",
+            bundleIdentifier: "com.apple.finder",
+            processIdentifier: 43,
+            window: {
+              windowId: 999,
+              position: { x: 0, y: 0 },
+              size: { width: 800, height: 600 },
+            },
+          },
+          targetApp: {
+            name: "Target",
+            bundleIdentifier: "target.app",
+            processIdentifier: 42,
+            window:
+              testCase.windowId == null
+                ? null
+                : {
+                    windowId: testCase.windowId,
+                    position: { x: 0, y: 0 },
+                    size: { width: 800, height: 600 },
+                  },
+          },
+          targetVisibility: "background",
+          accessibilityTrusted: testCase.accessibilityTrusted,
+        },
+      ],
+    });
+    const manager = createComputerUseManager({ nativeClient });
+    await manager.startSession({ app: "target.app", windowId: 123 });
+
+    const state = await manager.act({ type: "click", x: 10, y: 10 });
+
+    assert.deepEqual(
+      nativeClient.actions,
+      [],
+      `${testCase.name} must not activate or dispatch native input`,
+    );
+    assert.equal(state.trace.at(-1).status, "blocked");
+    assert.equal(state.trace.at(-1).policy.kind, testCase.expectedPolicy);
+    assert.equal(
+      state.trace.at(-1).audit.before.observationSequence,
+      state.trace.at(-1).audit.dispatch.observationSequence,
+    );
+  }
 });
 
 test("permission gate preserves action risk metadata", async () => {
@@ -1932,6 +2076,252 @@ test("raw keyboard input requires the explicit window to be AX focused", async (
     state.trace.at(-1).policy.kind,
     "input-recipient-window-mismatch",
   );
+});
+
+test("raw keyboard input accepts workspace direct focused window fallback", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        activeApp: {
+          name: "Target",
+          bundleIdentifier: "target.app",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            position: { x: 0, y: 0 },
+            size: { width: 800, height: 600 },
+          },
+        },
+        targetVisibility: "frontmost",
+        recipientProof: {
+          kind: "keyboard-recipient",
+          verified: true,
+          source: "workspace-frontmost-direct-focused-window",
+          application: { name: "Target", identifier: "target.app" },
+          window: { id: 123, category: "standard" },
+          verifiedBy: [
+            "workspace-frontmost-application",
+            "direct-application-focused-window",
+          ],
+          limitations: [
+            {
+              code: "system-focused-application-unavailable",
+              message: "System focused application lookup was unavailable.",
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({ app: "target.app", windowId: 123 });
+
+  const state = await manager.act({
+    type: "key",
+    key: "t",
+    modifiers: ["command"],
+  });
+
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(nativeClient.actions.at(-1).type, "key");
+  assert.equal(
+    state.trace.at(-1).evidence.inputRecipient.proof.source,
+    "workspace-frontmost-direct-focused-window",
+  );
+  assert.equal(state.trace.at(-1).evidence.inputRecipient.matchesTarget, true);
+});
+
+test("native keyboard result cannot override observation-derived recipient proof", async () => {
+  const nativeClient = fakeNativeClient({
+    forgedInputRecipient: {
+      observationSequence: 999,
+      matchesTarget: false,
+      proof: {
+        source: "forged-native-result",
+        rawAXTree: ["untrusted"],
+      },
+    },
+    observations: [
+      {
+        activeApp: {
+          name: "Target",
+          bundleIdentifier: "target.app",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            position: { x: 0, y: 0 },
+            size: { width: 800, height: 600 },
+          },
+        },
+        targetVisibility: "frontmost",
+        recipientProof: {
+          kind: "keyboard-recipient",
+          verified: true,
+          source: "workspace-frontmost-direct-focused-window",
+          application: { identifier: "target.app" },
+          window: { id: 123, category: "standard" },
+          verifiedBy: [
+            "workspace-frontmost-application",
+            "direct-application-focused-window",
+          ],
+          limitations: [],
+        },
+      },
+    ],
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({ app: "target.app", windowId: 123 });
+
+  const state = await manager.act({ type: "key", key: "Tab" });
+  const recipient = state.trace.at(-1).evidence.inputRecipient;
+
+  assert.notEqual(recipient.observationSequence, 999);
+  assert.equal(recipient.matchesTarget, true);
+  assert.equal(
+    recipient.proof.source,
+    "workspace-frontmost-direct-focused-window",
+  );
+  assert.equal(recipient.proof.rawAXTree, undefined);
+});
+
+test("raw keyboard input blocks incomplete or conflicting recipient fallback", async () => {
+  for (const recipientProof of [
+    {
+      kind: "keyboard-recipient",
+      verified: false,
+      source: "workspace-frontmost-direct-focused-window",
+      application: { identifier: "target.app" },
+      window: null,
+      verifiedBy: ["workspace-frontmost-application"],
+      limitations: [
+        {
+          code: "direct-focused-window-unavailable",
+          message: "Direct focused window was unavailable.",
+        },
+      ],
+    },
+    {
+      kind: "keyboard-recipient",
+      verified: false,
+      source: "conflicting-foreground-sources",
+      application: { identifier: "target.app" },
+      window: { id: 123, category: "standard" },
+      verifiedBy: ["system-focused-application"],
+      limitations: [
+        {
+          code: "foreground-source-conflict",
+          message: "Foreground sources conflict.",
+        },
+      ],
+    },
+    {
+      kind: "keyboard-recipient",
+      verified: false,
+      source: "workspace-frontmost-unavailable",
+      application: null,
+      window: null,
+      verifiedBy: ["workspace-frontmost-application"],
+      limitations: [
+        {
+          code: "workspace-frontmost-not-regular",
+          message: "Workspace frontmost application is transient.",
+        },
+      ],
+    },
+  ]) {
+    const nativeClient = fakeNativeClient({
+      observations: [
+        {
+          activeApp: {
+            name: "Target",
+            bundleIdentifier: "target.app",
+            processIdentifier: 42,
+            window: {
+              windowId: 123,
+              position: { x: 0, y: 0 },
+              size: { width: 800, height: 600 },
+            },
+          },
+          targetVisibility: "frontmost",
+          recipientProof,
+        },
+      ],
+    });
+    const manager = createComputerUseManager({ nativeClient });
+    await manager.startSession({ app: "target.app", windowId: 123 });
+
+    const state = await manager.act({ type: "key", key: "Tab" });
+
+    assert.deepEqual(nativeClient.actions, []);
+    assert.equal(state.trace.at(-1).status, "blocked");
+    assert.equal(
+      state.trace.at(-1).policy.kind,
+      "input-recipient-window-mismatch",
+    );
+  }
+});
+
+test("raw keyboard recipient proof is revalidated for every action", async () => {
+  const validObservation = {
+    activeApp: {
+      name: "Target",
+      bundleIdentifier: "target.app",
+      processIdentifier: 42,
+      window: {
+        windowId: 123,
+        position: { x: 0, y: 0 },
+        size: { width: 800, height: 600 },
+      },
+    },
+    targetVisibility: "frontmost",
+    recipientProof: {
+      kind: "keyboard-recipient",
+      verified: true,
+      source: "workspace-frontmost-direct-focused-window",
+      application: { identifier: "target.app" },
+      window: { id: 123, category: "standard" },
+      verifiedBy: [
+        "workspace-frontmost-application",
+        "direct-application-focused-window",
+      ],
+      limitations: [],
+    },
+  };
+  const invalidObservation = {
+    ...validObservation,
+    recipientProof: {
+      ...validObservation.recipientProof,
+      verified: false,
+      window: null,
+      limitations: [
+        {
+          code: "direct-focused-window-unavailable",
+          message: "Direct focused window was unavailable.",
+        },
+      ],
+    },
+  };
+  const nativeClient = fakeNativeClient({
+    observations: [
+      validObservation,
+      validObservation,
+      validObservation,
+      invalidObservation,
+    ],
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({ app: "target.app", windowId: 123 });
+
+  const first = await manager.act({ type: "key", key: "Tab" });
+  const second = await manager.act({ type: "key", key: "Tab" });
+
+  assert.equal(first.trace.at(-1).status, "completed");
+  assert.equal(second.trace.at(-1).status, "blocked");
+  assert.equal(
+    second.trace.at(-1).policy.kind,
+    "input-recipient-window-mismatch",
+  );
+  assert.equal(nativeClient.actions.filter((item) => item.type === "key").length, 1);
 });
 
 test("stale explicit window does not block wait or agent cursor move", async () => {
