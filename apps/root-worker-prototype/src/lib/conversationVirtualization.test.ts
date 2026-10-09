@@ -8,6 +8,7 @@ import {
   estimateConversationCellHeight,
   findConversationWindow,
 } from "./conversationVirtualization";
+import { buildConversationCells } from "./conversationCompact";
 import type { ConversationCell } from "../types";
 
 function makeMessageCell(
@@ -280,4 +281,46 @@ test("clamps stale recovered scroll offsets to the current compact tail", () => 
     startIndex: 0,
     endIndex: 2,
   });
+});
+
+test("virtual layout starts at the compact marker after archiving the prefix", () => {
+  const cells = buildConversationCells([
+    {
+      ...makeMessageCell("same-turn-user", "hidden before compact").entries[0]!,
+      turnId: "turn-compact",
+    },
+    {
+      id: "compact-1",
+      kind: "compact",
+      author: "Root",
+      role: "system",
+      text: "Conversation summarized",
+      timestamp: "09:42",
+      attachments: [],
+      turnId: "turn-compact",
+    },
+    {
+      id: "compact-1:summary",
+      kind: "message",
+      author: "Morpheus",
+      role: "agent",
+      text: "compact summary",
+      timestamp: "09:42",
+      attachments: [],
+      turnId: "turn-compact",
+    },
+    {
+      ...makeMessageCell("post-compact", "visible after compact").entries[0]!,
+      role: "agent",
+      turnId: "turn-compact",
+    },
+  ]);
+  const layout = buildConversationVirtualLayout(cells, new Map());
+
+  assert.deepEqual(
+    cells.map((cell) => cell.id),
+    ["compact-1", "post-compact"],
+  );
+  assert.equal(layout.offsets[0], 0);
+  assert.equal(layout.offsets.length, 2);
 });

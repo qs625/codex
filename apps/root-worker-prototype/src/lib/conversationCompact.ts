@@ -29,19 +29,8 @@ export function extractCompactConversationDetails(
   for (const entry of entries) {
     if (entry.kind === "compact" && entry.id === compactEntryId) {
       const prefixCells = buildConversationCellsForSegment(priorEntries);
-      const archivedCellsBeforeCompactTurn = collectArchivedCellsForCompact(
-        prefixCells,
-        entry.turnId,
-      );
-      const compactTurnCells = collectCompactTurnCellsBeforeCompact(
-        prefixCells,
-        entry.turnId,
-        entry,
-      );
-      const archivedCells = [
-        ...archivedCellsBeforeCompactTurn,
-        ...compactTurnCells,
-      ];
+      takeTrailingCompactSummaryCell(prefixCells, entry);
+      const archivedCells = [...prefixCells];
       return {
         archivedCells,
         archivedEntryCount: countConversationEntries(archivedCells),
@@ -81,31 +70,17 @@ function buildConversationCellsForSegment(
       const loadedDetails = options?.compactDetailsById?.[entry.id];
       const hydratedArchivedCells =
         loadedDetails?.archivedCells ?? entry.archivedCells ?? [];
-      const localArchivedCells = collectArchivedCellsForCompact(
-        cells,
-        entry.turnId,
-      );
-      const compactTurnCells = collectCompactTurnCellsBeforeCompact(
-        cells,
-        entry.turnId,
-        entry,
-      );
+      const localArchivedCells = [...cells];
       const archivedCells =
-        localArchivedCells.length > 0 || compactTurnCells.length > 0
-          ? [...localArchivedCells, ...compactTurnCells]
+        localArchivedCells.length > 0
+          ? localArchivedCells
           : hydratedArchivedCells;
       const archivedEntryCount =
-        localArchivedCells.length > 0 || compactTurnCells.length > 0
+        localArchivedCells.length > 0
           ? countConversationEntries(archivedCells)
           : (loadedDetails?.archivedEntryCount ?? entry.archivedEntryCount);
-      if (localArchivedCells.length > 0 || compactTurnCells.length > 0) {
-        const visibleCells = cells.filter(
-          (cell) =>
-            !shouldArchiveCellForCompact(cell, entry.turnId) &&
-            !shouldDiscardCellBeforeCompact(cell, entry.turnId, entry),
-        );
+      if (localArchivedCells.length > 0) {
         cells.length = 0;
-        cells.push(...visibleCells);
       }
       cells.push({
         id: entry.id,
@@ -295,31 +270,12 @@ function isStandaloneNotificationEntry(entry: ConversationEntry) {
   );
 }
 
-function collectArchivedCellsForCompact(
-  cells: ConversationCell[],
-  compactTurnId: string | undefined,
-) {
-  return cells.filter((cell) =>
-    shouldArchiveCellForCompact(cell, compactTurnId),
-  );
-}
-
-function collectCompactTurnCellsBeforeCompact(
-  cells: ConversationCell[],
-  compactTurnId: string | undefined,
-  compactEntry: ConversationEntry,
-) {
-  return cells.filter((cell) =>
-    shouldDiscardCellBeforeCompact(cell, compactTurnId, compactEntry),
-  );
-}
-
 function takeTrailingCompactSummaryCell(
   cells: ConversationCell[],
   compactEntry: ConversationEntry,
 ) {
   const cell = cells.at(-1);
-  if (!cell || !isTrailingLegacyCompactSummaryCell(cell, compactEntry)) {
+  if (!cell || !isCompactSummaryResultCell(cell, compactEntry)) {
     return null;
   }
   cells.pop();
@@ -338,43 +294,6 @@ function compactSummaryTextFromCell(cell: ConversationCell | null) {
   return summary || null;
 }
 
-function shouldArchiveCellForCompact(
-  cell: ConversationCell,
-  compactTurnId: string | undefined,
-) {
-  if (!compactTurnId) {
-    return false;
-  }
-  const cellTurnId = cell.entries.find((entry) => entry.turnId)?.turnId;
-  return cellTurnId !== undefined && cellTurnId !== compactTurnId;
-}
-
-function shouldDiscardCellBeforeCompact(
-  cell: ConversationCell,
-  compactTurnId: string | undefined,
-  compactEntry: ConversationEntry,
-) {
-  if (!compactTurnId) {
-    return false;
-  }
-  const cellTurnId = cell.entries.find((entry) => entry.turnId)?.turnId;
-  return (
-    cellTurnId === compactTurnId &&
-    !isUserMessageCell(cell) &&
-    !isCompactSummaryResultCell(cell, compactEntry)
-  );
-}
-
-function isUserMessageCell(cell: ConversationCell) {
-  return (
-    cell.kind === "message" &&
-    cell.entries.length > 0 &&
-    cell.entries.every(
-      (entry) => entry.kind === "message" && entry.role === "user",
-    )
-  );
-}
-
 function isCompactSummaryResultCell(
   cell: ConversationCell,
   compactEntry: ConversationEntry,
@@ -384,19 +303,6 @@ function isCompactSummaryResultCell(
     cell.entries.length > 0 &&
     cell.entries.every((entry) =>
       isCompactSummaryResultEntry(entry, compactEntry),
-    )
-  );
-}
-
-function isTrailingLegacyCompactSummaryCell(
-  cell: ConversationCell,
-  compactEntry: ConversationEntry,
-) {
-  return (
-    cell.kind === "message" &&
-    cell.entries.length > 0 &&
-    cell.entries.every((entry) =>
-      isLegacyCompactSummaryEntryForTurn(entry, compactEntry.turnId),
     )
   );
 }

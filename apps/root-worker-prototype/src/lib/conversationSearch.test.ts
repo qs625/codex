@@ -5,6 +5,7 @@ import {
   buildConversationSearchResults,
   getNextConversationSearchIndex,
 } from "./conversationSearch";
+import { buildConversationCells } from "./conversationCompact";
 import type { ConversationCell, ConversationEntry } from "../types";
 
 function makeEntry(
@@ -164,6 +165,37 @@ test("does not search hidden archived compact body text", () => {
       source: result.source,
     })),
     [{ entryId: "compact-entry", source: "text" }],
+  );
+});
+
+test("does not return pre-marker ordinary messages as main timeline hits", () => {
+  const cells = buildConversationCells([
+    makeEntry("same-turn-user", "archived compact needle", {
+      role: "user",
+      turnId: "turn-compact",
+    }),
+    makeEntry("compact-1", "Conversation summarized", {
+      kind: "compact",
+      role: "system",
+      turnId: "turn-compact",
+    }),
+    makeEntry("compact-1:summary", "current compact summary", {
+      turnId: "turn-compact",
+    }),
+    makeEntry("post-compact", "visible compact needle", {
+      turnId: "turn-compact",
+    }),
+  ]);
+
+  assert.deepEqual(
+    buildConversationSearchResults(cells, "archived compact needle"),
+    [],
+  );
+  assert.deepEqual(
+    buildConversationSearchResults(cells, "visible compact needle").map(
+      (result) => result.cellId,
+    ),
+    ["post-compact"],
   );
 });
 

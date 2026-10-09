@@ -3147,7 +3147,7 @@ test("pruned compact rows omit archived cells until lazy-loaded details are read
   );
 });
 
-test("lazy compact details include same-turn pre-compact output", () => {
+test("lazy compact details include all same-turn pre-compact cells", () => {
   const thread = makeThreadWithTurns([
     makeTurn(
       [
@@ -3187,10 +3187,11 @@ test("lazy compact details include same-turn pre-compact output", () => {
     "compact-1",
   );
 
-  assert.equal(details?.archivedEntryCount, 2);
+  assert.equal(details?.archivedEntryCount, 3);
   assert.deepEqual(
     details?.archivedCells.map((cell) => [cell.id, cell.kind]),
     [
+      ["same-turn-user", "message"],
       ["same-turn-agent", "message"],
       ["same-turn-command", "tool"],
     ],
@@ -3462,7 +3463,7 @@ test("compact read projection preserves command and tool evidence across the bou
   );
 });
 
-test("keeps compact-triggering same-turn user messages while archiving pre-compact output", () => {
+test("archives compact-triggering same-turn user messages before the marker", () => {
   const firstPrompt =
     "editor支持一下diff editor吧然后从 git panel点击变化的文件能直接跳转editor的diff view";
   const followupPrompt = "等下刚才发送的user message没显示";
@@ -3530,12 +3531,11 @@ test("keeps compact-triggering same-turn user messages while archiving pre-compa
         ),
       )
       .map((cell) => cell.id),
-    ["item-12", "item-16"],
+    ["item-16"],
   );
   assert.deepEqual(
     state.cells.map((cell) => [cell.id, cell.kind]),
     [
-      ["item-12", "message"],
       ["compact-1", "compact"],
       ["item-16", "message"],
     ],
@@ -3544,7 +3544,9 @@ test("keeps compact-triggering same-turn user messages while archiving pre-compa
     state.cells
       .flatMap((cell) => cell.entries)
       .map((entry) => entry.id)
-      .filter((id) => id === "item-13" || id === "cmd-1"),
+      .filter(
+        (id) => id === "item-12" || id === "item-13" || id === "cmd-1",
+      ),
     [],
   );
   assert.deepEqual(
@@ -3555,8 +3557,11 @@ test("keeps compact-triggering same-turn user messages while archiving pre-compa
           ? (entry.archivedCells ?? []).map((cell) => cell.id)
           : [],
       ),
-    ["item-13", "cmd-1"],
+    ["item-12", "item-13", "cmd-1"],
   );
+  const compactEntry = state.cells[0]?.entries[0];
+  assert.equal(compactEntry?.kind, "compact");
+  assert.equal(compactEntry?.archivedEntryCount, 3);
 });
 
 test("multiple compactions keep only entries after the latest hidden compact boundary", () => {
@@ -3617,18 +3622,13 @@ test("multiple compactions keep only entries after the latest hidden compact bou
   assert.deepEqual(
     state.cells.map((cell) => [cell.id, cell.kind]),
     [
-      ["compact-2:summary", "message"],
       ["compact-2", "compact"],
       ["after-second-compact", "message"],
     ],
   );
-  assert.equal(
-    state.cells[0]?.entries[0]?.text,
-    "summary before second compact",
-  );
-  const compactEntry = state.cells[1]?.entries[0];
+  const compactEntry = state.cells[0]?.entries[0];
   assert.equal(compactEntry?.kind, "compact");
-  assert.equal(compactEntry?.compactSummary, null);
+  assert.equal(compactEntry?.compactSummary, "summary before second compact");
   assert.equal(compactEntry?.archivedEntryCount, 3);
   assert.deepEqual(
     compactEntry?.archivedCells?.map((cell) => [cell.id, cell.kind]),
@@ -3636,6 +3636,171 @@ test("multiple compactions keep only entries after the latest hidden compact bou
       ["compact-1", "compact"],
       ["after-first-compact", "message"],
     ],
+  );
+});
+
+test("compact marker keeps same-turn and later-turn entries after the boundary", () => {
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn(
+        [
+          {
+            type: "userMessage",
+            id: "before-user",
+            content: [{ type: "text", text: "before compact" }],
+          },
+          {
+            type: "contextCompaction",
+            id: "compact-1",
+          },
+          {
+            type: "agentMessage",
+            id: "compact-1:summary",
+            text: "summary",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "injectedContext",
+            id: "ctx-1",
+            title: "Init Context",
+            preview: "Init Context",
+            sections: [{ label: "Project", text: "project context" }],
+          },
+          {
+            type: "agentMessage",
+            id: "same-turn-agent-after",
+            text: "same turn after compact",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "commandExecution",
+            id: "same-turn-tool-after",
+            command: "git status --short",
+            cwd: "/repo",
+            status: "completed",
+            aggregatedOutput: "",
+            exitCode: 0,
+            durationMs: 1,
+          },
+        ],
+        { id: "turn-compact" },
+      ),
+      makeTurn(
+        [
+          {
+            type: "userMessage",
+            id: "later-user",
+            content: [{ type: "text", text: "later user" }],
+          },
+          {
+            type: "agentMessage",
+            id: "later-agent",
+            text: "later agent",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "turn-later", startedAt: 2, completedAt: 2 },
+      ),
+    ]),
+  );
+
+  assert.deepEqual(
+    state.cells.map((cell) => cell.id),
+    [
+      "compact-1",
+      "ctx-1:section:0",
+      "same-turn-agent-after",
+      "same-turn-tool-after",
+      "later-user",
+      "later-agent",
+    ],
+  );
+  assert.deepEqual(
+    state.cells[0]?.entries[0]?.kind === "compact"
+      ? state.cells[0].entries[0].archivedCells?.map((cell) => cell.id)
+      : [],
+    ["before-user"],
+  );
+});
+
+test("live compact projection matches a fresh reload build", () => {
+  const initialThread = makeThreadWithTurns([
+    makeTurn(
+      [
+        {
+          type: "userMessage",
+          id: "same-turn-user",
+          content: [{ type: "text", text: "trigger compact" }],
+        },
+        {
+          type: "agentMessage",
+          id: "same-turn-agent",
+          text: "working before compact",
+          phase: null,
+          memoryCitation: null,
+        },
+      ],
+      {
+        id: "turn-active",
+        status: "running",
+        completedAt: null,
+        durationMs: null,
+      },
+    ),
+  ]);
+  const compactedThread = makeThreadWithTurns([
+    makeTurn(
+      [
+        ...initialThread.turns[0]!.items,
+        { type: "contextCompaction", id: "compact-1" },
+        {
+          type: "agentMessage",
+          id: "compact-1:summary",
+          text: "summary",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "injectedContext",
+          id: "ctx-1",
+          title: "Init Context",
+          preview: "Init Context",
+          sections: [{ label: "Project", text: "project context" }],
+        },
+      ],
+      {
+        id: "turn-active",
+        status: "running",
+        completedAt: null,
+        durationMs: null,
+      },
+    ),
+  ]);
+
+  const initialState = buildConversationState(initialThread);
+  const liveState = buildConversationState(compactedThread, initialState);
+  const reloadState = buildConversationState(compactedThread);
+  const project = (state: typeof liveState) =>
+    state.cells.map((cell) => ({
+      id: cell.id,
+      kind: cell.kind,
+      entries: cell.entries.map((entry) => ({
+        id: entry.id,
+        compactSummary: entry.compactSummary,
+        archivedIds:
+          entry.kind === "compact"
+            ? entry.archivedCells?.map((archivedCell) => archivedCell.id)
+            : undefined,
+      })),
+    }));
+
+  assert.deepEqual(project(liveState), project(reloadState));
+  assert.deepEqual(
+    liveState.cells.map((cell) => cell.id),
+    ["compact-1", "ctx-1:section:0"],
   );
 });
 
