@@ -366,6 +366,10 @@ async fn run_compact_task_inner_impl(
                 return Err(e);
             }
             Err(e) => {
+                if client_session.switch_to_shared_fallback_if_active() {
+                    retries = 0;
+                    continue;
+                }
                 if retries >= max_retries
                     && client_session.try_switch_fallback_transport(
                         turn_context.session_telemetry.clone(),

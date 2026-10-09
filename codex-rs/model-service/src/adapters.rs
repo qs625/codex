@@ -413,6 +413,10 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
         self.session
             .try_switch_fallback_transport(&session_telemetry, &model_info)
     }
+
+    fn switch_to_shared_fallback_if_active(&mut self) -> bool {
+        self.session.switch_to_shared_fallback_if_active()
+    }
 }
 
 pub(crate) fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {

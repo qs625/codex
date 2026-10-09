@@ -1701,6 +1701,11 @@ pub(crate) async fn run_sampling_request(
             return Err(err);
         }
 
+        if client_session.switch_to_shared_fallback_if_active() {
+            retries = 0;
+            continue;
+        }
+
         // Use the configured provider-specific stream retry budget.
         let max_retries = turn_context.provider.info().stream_max_retries();
         if retries >= max_retries

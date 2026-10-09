@@ -811,6 +811,25 @@ mod tests {
         assert!(!session_b.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
     }
 
+    #[test]
+    fn concurrent_websocket_attempt_observes_shared_fallback_before_own_budget_exhausts() {
+        let registry = Arc::new(ModelTransportStateRegistry::default());
+        let provider = websocket_provider("https://example.test/v1");
+        let client_a = test_client(Arc::clone(&registry), "provider-a", provider.clone());
+        let client_b = test_client(registry, "provider-a", provider);
+        let mut session_a = client_a.new_session();
+        let mut session_b = client_b.new_session();
+
+        assert!(session_a.bind_responses_websocket_attempt(None));
+        assert!(session_b.bind_responses_websocket_attempt(None));
+        assert!(!session_b.switch_to_shared_fallback_if_active());
+
+        assert!(session_a.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
+        assert!(session_b.switch_to_shared_fallback_if_active());
+        assert!(!session_b.switch_to_shared_fallback_if_active());
+        assert!(!session_b.try_switch_fallback_transport(&test_telemetry(), &test_model_info()));
+    }
+
     fn chatgpt_auth(account_id: &str, user_id: &str) -> RequestAuthSnapshot {
         chatgpt_auth_with_token(account_id, user_id, "rotating-token")
     }

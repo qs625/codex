@@ -599,6 +599,19 @@ impl ModelClientSession {
         self.websocket_session = WebsocketSession::default();
         true
     }
+
+    pub fn switch_to_shared_fallback_if_active(&mut self) -> bool {
+        let Some(transport_state) = self.websocket_transport_state.as_ref() else {
+            return false;
+        };
+        if transport_state.responses_websocket_enabled() {
+            return false;
+        }
+
+        self.websocket_transport_state = None;
+        self.websocket_session = WebsocketSession::default();
+        true
+    }
 }
 
 enum WebsocketPreflightOutcome {
