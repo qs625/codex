@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
+use std::time::Duration;
+use std::time::Instant;
 
 use codex_auth_types::AuthMode;
 use codex_auth_types::RequestAuthSnapshot;
@@ -196,29 +196,56 @@ fn hash_length_prefixed(value: &[u8], digest: &mut Sha256) {
     digest.update(value);
 }
 
+const WEBSOCKET_FALLBACK_COOLDOWN: Duration = Duration::from_secs(60);
+
 #[derive(Debug, Default)]
 pub(crate) struct ResponsesTransportState {
-    disable_websockets: AtomicBool,
+    websocket_retry_after: Mutex<Option<Instant>>,
 }
 
 impl ResponsesTransportState {
     pub(crate) fn responses_websocket_enabled(&self) -> bool {
-        !self.disable_websockets.load(Ordering::Acquire)
+        self.responses_websocket_enabled_at(Instant::now())
     }
 
     pub(crate) fn activate_http_fallback(&self) -> bool {
-        self.disable_websockets
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
+        self.activate_http_fallback_at(Instant::now())
+    }
+
+    fn responses_websocket_enabled_at(&self, now: Instant) -> bool {
+        self.websocket_retry_after
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_none_or(|retry_after| retry_after <= now)
+    }
+
+    fn activate_http_fallback_at(&self, now: Instant) -> bool {
+        let mut retry_after = self
+            .websocket_retry_after
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if retry_after.is_some_and(|deadline| deadline > now) {
+            return false;
+        }
+        *retry_after = Some(now + WEBSOCKET_FALLBACK_COOLDOWN);
+        true
+    }
+
+    pub(crate) fn mark_websocket_healthy(&self) -> bool {
+        self.websocket_retry_after
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .is_some()
     }
 }
 
 /// Runtime-scoped transport health keyed by effective provider configuration and auth identity.
 ///
-/// Entries are intentionally held strongly until the owning runtime is dropped: removing an
-/// inactive entry would let a later client for the same identity retry WebSocket after fallback.
-/// Rotating ChatGPT and command-backed bearer tokens do not create new identities; effective
-/// account, direct API-key, or Agent Identity changes do.
+/// Entries are intentionally held strongly until the owning runtime is dropped so a fallback
+/// cooldown is shared by later clients for the same identity. Rotating ChatGPT and command-backed
+/// bearer tokens do not create new identities; effective account, direct API-key, or Agent
+/// Identity changes do.
 #[derive(Default)]
 pub struct ModelTransportStateRegistry {
     states: Mutex<
@@ -393,6 +420,18 @@ mod tests {
         assert!(state_b.responses_websocket_enabled());
         assert!(state_a.activate_http_fallback());
         assert!(!state_b.responses_websocket_enabled());
+    }
+
+    #[test]
+    fn fallback_cooldown_reenables_websocket_and_success_clears_state() {
+        let state = ResponsesTransportState::default();
+        let now = Instant::now();
+
+        assert!(state.activate_http_fallback_at(now));
+        assert!(!state.responses_websocket_enabled_at(now));
+        assert!(state.responses_websocket_enabled_at(now + WEBSOCKET_FALLBACK_COOLDOWN));
+        assert!(state.mark_websocket_healthy());
+        assert!(state.responses_websocket_enabled_at(now));
     }
 
     #[test]

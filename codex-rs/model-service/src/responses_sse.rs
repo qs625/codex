@@ -24,6 +24,7 @@ use tokio::time::Instant;
 use tokio::time::timeout_at;
 use tracing::debug;
 use tracing::trace;
+use tracing::warn;
 use transport_client::ByteStream;
 use transport_client::StreamResponse;
 
@@ -74,6 +75,7 @@ pub(crate) fn spawn_response_stream(
     turn_state: Option<Arc<OnceLock<String>>>,
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
 ) -> ResponseStream {
+    let http_status = stream_response.status.as_u16();
     let rate_limit_snapshots = parse_all_rate_limits(&stream_response.headers);
     let models_etag = stream_response
         .headers
@@ -94,6 +96,7 @@ pub(crate) fn spawn_response_stream(
         .get(REQUEST_ID_HEADER)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
+    let stream_request_id = upstream_request_id.clone();
     if let Some(turn_state) = turn_state.as_ref()
         && let Some(header_value) = stream_response
             .headers
@@ -126,6 +129,8 @@ pub(crate) fn spawn_response_stream(
             idle_timeout,
             telemetry,
             input_sources,
+            stream_request_id,
+            http_status,
         )
         .await;
     });
@@ -196,6 +201,10 @@ pub(crate) struct ResponsesStreamEvent {
     pub(crate) kind: String,
     headers: Option<Value>,
     metadata: Option<Value>,
+    error: Option<Value>,
+    code: Option<String>,
+    param: Option<String>,
+    message: Option<String>,
     response: Option<Value>,
     item: Option<Value>,
     item_id: Option<String>,
@@ -302,6 +311,29 @@ pub(crate) fn process_responses_event(
     event: ResponsesStreamEvent,
 ) -> Result<Option<ResponseEvent>, ResponsesEventError> {
     match event.kind.as_str() {
+        "error" => {
+            let nested_error = event
+                .error
+                .and_then(|error| serde_json::from_value::<Error>(error).ok())
+                .map(api_error_from_response_error);
+            let top_level_error = (event.code.is_some()
+                || event.param.is_some()
+                || event.message.is_some())
+            .then(|| {
+                api_error_from_response_error(Error {
+                    r#type: None,
+                    code: event.code,
+                    param: event.param,
+                    message: event.message,
+                    plan_type: None,
+                    resets_at: None,
+                })
+            });
+            let error = nested_error
+                .or(top_level_error)
+                .unwrap_or_else(|| ApiError::Stream("error event received".into()));
+            return Err(ResponsesEventError::Api(error));
+        }
         "response.output_item.done" => {
             if let Some(item_val) = event.item {
                 if let Ok(item) = serde_json::from_value::<ResponseItem>(item_val) {
@@ -353,34 +385,7 @@ pub(crate) fn process_responses_event(
                 if let Some(error) = response_val.get("error")
                     && let Ok(error) = serde_json::from_value::<Error>(error.clone())
                 {
-                    if is_context_window_error(&error) {
-                        response_error = ApiError::ContextWindowExceeded;
-                    } else if is_quota_exceeded_error(&error) {
-                        response_error = ApiError::QuotaExceeded;
-                    } else if is_usage_not_included(&error) {
-                        response_error = ApiError::UsageNotIncluded;
-                    } else if is_cyber_policy_error(&error) {
-                        let message = cyber_policy_message(error.message);
-                        response_error = ApiError::CyberPolicy { message };
-                    } else if is_invalid_request_error(&error) {
-                        response_error =
-                            ApiError::InvalidModelInput(protocol::error::InvalidModelInputError {
-                                message: error
-                                    .message
-                                    .unwrap_or_else(|| "Invalid request.".to_string()),
-                                error_type: error.r#type,
-                                code: error.code,
-                                param: error.param,
-                                input_index: None,
-                                source: None,
-                            });
-                    } else if is_server_overloaded_error(&error) {
-                        response_error = ApiError::ServerOverloaded;
-                    } else {
-                        let delay = try_parse_retry_after(&error);
-                        let message = error.message.unwrap_or_default();
-                        response_error = ApiError::Retryable { message, delay };
-                    }
+                    response_error = api_error_from_response_error(error);
                 }
                 return Err(ResponsesEventError::Api(response_error));
             }
@@ -441,6 +446,36 @@ pub(crate) fn process_responses_event(
     Ok(None)
 }
 
+fn api_error_from_response_error(error: Error) -> ApiError {
+    if is_context_window_error(&error) {
+        ApiError::ContextWindowExceeded
+    } else if is_quota_exceeded_error(&error) {
+        ApiError::QuotaExceeded
+    } else if is_usage_not_included(&error) {
+        ApiError::UsageNotIncluded
+    } else if is_cyber_policy_error(&error) {
+        let message = cyber_policy_message(error.message);
+        ApiError::CyberPolicy { message }
+    } else if is_invalid_request_error(&error) {
+        ApiError::InvalidModelInput(protocol::error::InvalidModelInputError {
+            message: error
+                .message
+                .unwrap_or_else(|| "Invalid request.".to_string()),
+            error_type: error.r#type,
+            code: error.code,
+            param: error.param,
+            input_index: None,
+            source: None,
+        })
+    } else if is_server_overloaded_error(&error) {
+        ApiError::ServerOverloaded
+    } else {
+        let delay = try_parse_retry_after(&error);
+        let message = error.message.unwrap_or_default();
+        ApiError::Retryable { message, delay }
+    }
+}
+
 async fn process_sse(
     stream: ByteStream,
     tx_event: mpsc::Sender<Result<ResponseEvent, ApiError>>,
@@ -448,10 +483,14 @@ async fn process_sse(
     idle_timeout: Duration,
     telemetry: Option<Arc<dyn SseTelemetry>>,
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
+    upstream_request_id: Option<String>,
+    http_status: u16,
 ) {
     let mut stream = stream.eventsource();
     let mut response_error: Option<ApiError> = None;
     let mut last_server_model: Option<String> = None;
+    let mut received_events = 0usize;
+    let mut last_event_type: Option<String> = None;
     let mut response_deadline = Instant::now() + idle_timeout;
 
     loop {
@@ -464,7 +503,14 @@ async fn process_sse(
         let sse = match response {
             Ok(Some(Ok(sse))) => sse,
             Ok(Some(Err(error))) => {
-                debug!("SSE Error: {error:#}");
+                warn!(
+                    upstream_request_id = ?upstream_request_id,
+                    http_status,
+                    received_events,
+                    last_event_type = ?last_event_type,
+                    error = %error,
+                    "SSE transport failed before response.completed"
+                );
                 let mut error =
                     response_error.unwrap_or_else(|| ApiError::Stream(error.to_string()));
                 model_service_api::attach_model_input_source(&mut error, &input_sources);
@@ -472,6 +518,14 @@ async fn process_sse(
                 return;
             }
             Ok(None) => {
+                warn!(
+                    upstream_request_id = ?upstream_request_id,
+                    http_status,
+                    received_events,
+                    last_event_type = ?last_event_type,
+                    had_response_error = response_error.is_some(),
+                    "SSE stream closed before response.completed"
+                );
                 let mut error = response_error.unwrap_or(ApiError::Stream(
                     "stream closed before response.completed".into(),
                 ));
@@ -480,6 +534,14 @@ async fn process_sse(
                 return;
             }
             Err(_) => {
+                warn!(
+                    upstream_request_id = ?upstream_request_id,
+                    http_status,
+                    received_events,
+                    last_event_type = ?last_event_type,
+                    idle_timeout_ms = idle_timeout.as_millis(),
+                    "SSE idle timeout before response.completed"
+                );
                 terminal_error.send(Err(ApiError::Stream("idle timeout waiting for SSE".into())));
                 return;
             }
@@ -494,6 +556,8 @@ async fn process_sse(
                 continue;
             }
         };
+        received_events += 1;
+        last_event_type = Some(event.kind.clone());
         let model_verifications = event.model_verifications();
 
         if let Some(model) = event.response_model()
@@ -554,6 +618,7 @@ async fn process_sse(
             Err(error) => {
                 let mut error = error.into_api_error();
                 model_service_api::attach_model_input_source(&mut error, &input_sources);
+                warn!(api_error = ?error, "Responses API returned an error event");
                 response_error = Some(error);
             }
         }
@@ -601,6 +666,18 @@ fn is_usage_not_included(error: &Error) -> bool {
 
 fn is_invalid_request_error(error: &Error) -> bool {
     error.r#type.as_deref() == Some("invalid_request_error")
+        || matches!(
+            error.code.as_deref(),
+            Some(
+                "invalid_request_error"
+                    | "invalid_prompt"
+                    | "invalid_value"
+                    | "string_too_long"
+                    | "json_property_name_too_long"
+                    | "property_name_above_max_length"
+                    | "model_context_invalid_json_property_name"
+            )
+        )
 }
 
 fn is_server_overloaded_error(error: &Error) -> bool {

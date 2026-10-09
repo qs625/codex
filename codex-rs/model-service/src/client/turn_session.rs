@@ -410,6 +410,11 @@ impl ModelClientSession {
                 inference_trace_attempt,
             );
             self.websocket_session.last_response_rx = Some(last_request_rx);
+            if let Some(transport_state) = self.websocket_transport_state.as_ref()
+                && transport_state.mark_websocket_healthy()
+            {
+                tracing::info!("responses websocket recovered after HTTP fallback cooldown");
+            }
             return Ok(WebsocketStreamOutcome::Stream(stream));
         }
     }

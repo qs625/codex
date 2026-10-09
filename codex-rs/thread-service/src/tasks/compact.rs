@@ -85,9 +85,29 @@ impl SessionTask for CompactTask {
             &[("type", "local")],
         );
         let model_context_quarantines = Arc::new(tokio::sync::Mutex::new(HashSet::new()));
+        let model_client_api = match crate::session::turn::model_client_api_for_turn(
+            sess.as_ref(),
+            ctx.as_ref(),
+        )
+        .await
+        {
+            Ok(client) => client,
+            Err(err) => {
+                tracing::error!("failed to resolve compact model client api: {err}");
+                return None;
+            }
+        };
+        let mut client_session = match model_client_api.create_turn_client().await {
+            Ok(client) => client,
+            Err(err) => {
+                tracing::error!("failed to create compact turn client: {err}");
+                return None;
+            }
+        };
         if crate::compact::run_compact_task(
             Arc::clone(&sess),
             Arc::clone(&ctx),
+            &mut *client_session,
             input,
             Arc::clone(&model_context_quarantines),
         )
@@ -98,12 +118,14 @@ impl SessionTask for CompactTask {
         }
 
         let continuation_quarantines = Arc::clone(&model_context_quarantines);
+        let mut continuation_client_session = Some(client_session);
         continue_compact_turn_after_success(
             session,
             ctx,
             cancellation_token,
-            |sess, ctx, turn_extension_data, cancellation_token| {
+            move |sess, ctx, turn_extension_data, cancellation_token| {
                 let model_context_quarantines = Arc::clone(&continuation_quarantines);
+                let prewarmed_client_session = continuation_client_session.take();
                 async move {
                     sess.set_server_reasoning_included(/*included*/ false).await;
                     run_turn_with_model_context_quarantine_state(
@@ -112,7 +134,7 @@ impl SessionTask for CompactTask {
                         turn_extension_data,
                         Vec::new(),
                         /*allow_empty_input_without_pending*/ false,
-                        /*prewarmed_client_session*/ None,
+                        prewarmed_client_session,
                         cancellation_token,
                         model_context_quarantines,
                     )

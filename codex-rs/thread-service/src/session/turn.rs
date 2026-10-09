@@ -1443,6 +1443,7 @@ async fn run_auto_compact_inner(
         run_inline_auto_compact_task(
             Arc::clone(sess),
             Arc::clone(turn_context),
+            client_session,
             initial_context_injection,
             reason,
             phase,
@@ -1452,6 +1453,7 @@ async fn run_auto_compact_inner(
         run_inline_auto_compact_task_without_context_window_error_event(
             Arc::clone(sess),
             Arc::clone(turn_context),
+            client_session,
             initial_context_injection,
             reason,
             phase,
@@ -1535,6 +1537,7 @@ async fn run_auto_compact_with_retained_suffix(
     run_inline_auto_compact_task_with_retained_suffix(
         Arc::clone(sess),
         Arc::clone(turn_context),
+        client_session,
         initial_context_injection,
         reason,
         phase,
