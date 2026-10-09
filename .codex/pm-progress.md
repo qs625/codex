@@ -70,22 +70,25 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   commit: archival commit pending; never merge under current scope
 
 - id: openai-model-catalog-client-version-gpt-6-sol
-  status: queued_ready_for_dev_3_sync
+  status: owner_completed_pending_pm_merge
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer_replacement
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
-  branch: pending_catalog_compatibility
+  branch: fix/openai-model-catalog-compatibility
   task_type: model_catalog_compatibility_version_bugfix
   depends_on: completion/merge of `responses-websocket-fallback-repeated-per-thread`; installed release `sha256:a15317401c4f25c6c2b678a321fd72b9d7dbb83a9fe3ebd81f4953f9a498e5e2`; OpenAI Codex latest catalog containing `gpt-6-sol` with minimum client version `0.155.0`
   files: expected `codex-rs/model-service/src/lib.rs`, model catalog endpoint/cache manager and focused tests; bundled catalog/protocol only if official compatibility comparison proves required
-  base_commit: pending fast-forward to canonical main `c9887fb5a304dbd476e959ee9e4a68dfe0fb72b6`
+  base_commit: `45932b27065a6b4c9858706c4684b8d98b3f28e0`
   problem: Morpheus workspace crates use version `0.0.0`; `client_version_to_whole()` forwards that Cargo package version to the OpenAI models endpoint as `client_version=0.0.0`. The freshly fetched `/Users/bytedance/.morpheus/models_cache.json` records `client_version: 0.0.0` and omits `gpt-6-sol`, while the latest official catalog requires client version `0.155.0`.
   design_intent: Separate Morpheus crate/product versioning from the external OpenAI Codex model-catalog compatibility version. Do not bump every workspace crate and do not blindly spoof a newer version: first compare the official `0.155.0` catalog/schema/client requirements with Morpheus support, port any required decoding/selection behavior, then advertise the narrow catalog compatibility version through a semantic source of truth.
   invariants: Existing cache version invalidation must refresh automatically when the catalog compatibility version changes; non-OpenAI providers must not inherit an irrelevant OpenAI version; current configured-model fallback remains visible; model/list remains remote-catalog authoritative; credentials and provider routing remain unchanged.
   prohibited_paths: Do not hardcode `gpt-6-sol` only in the frontend, manually edit the live cache, change the whole workspace package version merely to pass filtering, or send `0.155.0` without verifying the corresponding catalog contract.
   validation_required: Request URL carries the dedicated compatibility version; a `gpt-6-sol` fixture with minimum `0.155.0` is returned and listed with its reasoning options/default; old `0.0.0` cache is rejected/refreshed; configured model behavior and other providers remain correct; focused model-service/app-server model-list tests and debug app-server build pass; installed Runtime Capsule refreshes the real cache and self-debug model/list contains `gpt-6-sol`.
-  next_action: Fast-forward clean dev-3 to canonical main after the compact/transport installed delivery, then immediately dispatch the existing compatibility brief to fixed owner `/self/owner_dev_3` and its persistent reviewer.
-  commit: pending
+  owner_delivery: Owner commit `53b6c538d297135222c4efe6f8c0d14cb0fc2759` defines centralized OpenAI catalog compatibility version `0.155.0`, uses it for OpenAI request filtering and cache eligibility, and propagates stable provider IDs so custom providers cannot acquire the OpenAI contract by display name. Custom providers omit `client_version` and cannot read, write, or renew the shared OpenAI cache; legacy `0.0.0` cache refetches online and is rejected for offline use in favor of bundled fallback. The existing decoder already supports the official `gpt-6-sol` reasoning contract, so no protocol or bundled-catalog change was required.
+  review: Persistent reviewer `/self/owner_dev_3/reviewer_replacement` completed four rounds, catching display-name identity spoofing, same-ETag custom-provider cache renewal, and provider-ID/info fixture invariant gaps; final review reports no P0/P1 or obvious P2.
+  validation: Owner reports model-service 164 unit/integration tests passed; exact thread-service provider refresh and guardian lifecycle regressions passed (the guardian test required `RUST_MIN_STACK=16777216`); app-server remote-catalog source-of-truth model-list test passed with official-style `gpt-6-sol` fixture and reasoning `low/medium/high/xhigh/max/ultra`, default `medium`; debug app-server build and diff-check passed. Broad pre-existing guardian filter still has three unrelated lifecycle/stack failures. Owner cleared only dev-3 incremental build cache after disk exhaustion. PM independently confirmed the compatibility constant is centralized, request/cache consume it together, custom provider requests omit it, cache renewal rejects version mismatch, and tests cover legacy cache plus same-ETag custom-provider isolation.
+  next_action: Merge owner commit to canonical main, rerun focused canonical model-service/app-server tests and debug build, then build/install a full Capsule and prove the real cache becomes `0.155.0` and `window.codexDesktop.listModels()` contains `gpt-6-sol`.
+  commit: owner `53b6c538d297135222c4efe6f8c0d14cb0fc2759`; canonical merge pending
 
 - id: conversation-reread-should-focus-latest-bottom
   status: installed_effective
