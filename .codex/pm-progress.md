@@ -1404,7 +1404,7 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   commit: owner initial `83ae63e421c338775cac275124a408bfec5b248c`; merge `50e0f2816a0ff8185d734389445ba407a1ed09dc`; prior installed capsule `sha256:f68752167e7c8cce3c9cb1cd57cba7c40886c6bd942b91c2fd48821b8ea6696a`; owner flattened fix `7ba7880bd`; merge `eca096f67`; PM cleanup `a466302ff`; progress `3b3394cbb`; installed capsule `sha256:92094a3cc9038a3c22551873332eeb9f3d535b0e2f038e9b157f39a88b760e92`; restart `call_7VJnjb3EsYMNPorGiv1livKE`; next compact observation pending
 
 - id: compact-summary-leading-message-regression
-  status: blocked_by_transport_disconnect
+  status: merged_pending_final_capsule
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -1413,9 +1413,13 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   depends_on: canonical main `38cc5d8f62133d72a7e7a1636a220e590324e669`; installed capsule `sha256:8a6c3e1948481d97a9088995b954cb2e374fb4c5253655c54075fc9cebc6e640`; user report that one ordinary message remains above the compact summary
   files: expected backend display/read/live projection paths in `codex-rs/thread-history` and/or `codex-rs/app-server`, plus `apps/root-worker-prototype/src/lib/thread.ts`, `apps/root-worker-prototype/src/lib/conversationCompact.ts`, and focused tests as required by the proven call chain
   base_commit: `38cc5d8f62133d72a7e7a1636a220e590324e669`
-  next_action: Resume the same fixed owner after the shared transport fallback fix is merged/installed. Owner must make backend typed display/read/live projection the single source of truth: visible latest-compact history starts at marker/summary and excludes all marker-preceding ordinary items, including a same-turn user message, while raw rollout/audit remains intact. Frontend must render the backend-provided sequence without maintaining an independent compact-boundary pruning/retention heuristic.
+  next_action: Deliver together with the final transport/catalog Capsule and self-debug fresh read, reload, live continuation, search/virtualization, and compact boundary visibility.
   validation: PM installed diagnosis on current `/self` confirmed a fresh `thread/read` begins with `contextCompaction item-1`, `agentMessage item-1:summary`, and Init Context, while frontend projection code intentionally preserves same-turn user-message cells before the compact marker via `shouldDiscardCellBeforeCompact`; existing tests encode that preservation. User explicitly required backend-authoritative behavior and frontend fidelity. The dispatched owner then terminated with the same production failure `stream disconnected before completion: stream closed before response.completed`, so implementation is temporarily blocked on the transport fallback task rather than reassigned to dirty dev-3.
-  commit: pending
+  implementation: Backend read/turns-list/restore/native+external direct start/live merge now share latest compact-boundary projection, extracting activity sidecars before pruning. Frontend consumes the typed sequence, keeps marker/summary/Init Context independent, and rejects stale missing-turn facts that would revive the compacted prefix. Raw rollout/audit and model-visible history remain unchanged.
+  review: Fixed `/self/owner_dev/reviewer` completed four rounds and approved after startup/resume, live reducer, direct-start sidecar, missing-turn boundary, and same-turn snapshot merge findings were fixed.
+  validation: Owner Rust focused 13/13, frontend 415/415, production frontend build, debug app-server build, formatting and diff-check passed. Canonical main merged owner `6da654b97` as `c8ccd8932deb48f2dfc5544be5dcc1fc719494d1`; PM frontend 415/415, app-server compaction 12/12, activity sidecar 1/1, debug app-server build and diff-check passed.
+  commit: checkpoint `c735e7d4a`; owner `6da654b97`; canonical merge `c8ccd8932deb48f2dfc5544be5dcc1fc719494d1`
+  pending_capsule_delivery: canonical main `c8ccd8932deb48f2dfc5544be5dcc1fc719494d1`; installed release remains `sha256:b0da8a44ea748ad4a3ecbd6af3fd56aea8fb08ca8c3a21edd9ffd938fbb235fe`
 
 - id: responses-websocket-fallback-repeated-per-thread
   status: design_audit_failed_waiting_for_rebuilt_owner
