@@ -13,7 +13,7 @@ Complete the remaining runtime fixes with installed-state proof: make client age
 ## Active Work
 
 - id: client-agent-delete-backend-authoritative
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
@@ -29,9 +29,11 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   current_state: Browser WIP was archived only as `ab509a1be` on the cancelled branch and excluded. Owner commit `031c615e65df24fc6889ba795da90a710e3375c8` implemented typed `agent/delete`, durable deletion tombstones, transactional spawn-edge admission, failure rollback/blocked semantics, provider-neutral read/list/resolve/followup protection, and frontend pending/error behavior. Follow-up `426074b82` corrected typed not-found test expectations and consumed spawn-edge persistence results without suppressing errors.
   validation_required: final/active/waiting subtree deletion, completion/delete races, duplicate delete idempotency, backend failure UI behavior, sibling isolation, restart non-resurrection, root/current-thread protection, and existing close/list/read/resolve/followup regressions; focused frontend/Rust tests and debug app-server build.
   validation: Fixed reviewer completed five rounds and approved after resolving duplicate deletion, rollback, restart, raw-id, ancestor/descendant conflict, and spawn/delete race findings. Owner focused tests/build passed. Canonical main merged as `6a452f318b18769fad507c7450c5acbd0357b95e` plus follow-up merge `aff82c5b900b088de9ba3c6e448348b86de6de63`; PM validation passed protocol 1/1, agent-runtime admission 2/2, thread-service delete 2/2, durable restart 1/1, Panels 27/27, debug app-server build, and `git diff --check`.
-  next_action: Build a complete Runtime Capsule from canonical `aff82c5b900b088de9ba3c6e448348b86de6de63`, full restart, self-debug deletion/UI/reload behavior, then use the installed delete path to remove the stale `/self/owner_dev_2` directory collision and recreate the fixed owner.
+  capsule_delivery: Built activation `capsule-1791543938360-947b3a5adc0c4aab`, release `sha256:b0da8a44ea748ad4a3ecbd6af3fd56aea8fb08ca8c3a21edd9ffd938fbb235fe`, source commit `c0496f483b4181553dcb91438faa688a1ac7fcad`; schema v2, cooperative-observed-v1, manifest/app-server SHA and deep/strict Runtime signature verified. Full restart `call_LKoX7c3dlkUTFtumx7hvlV5f` completed.
+  installed_validation: Launcher active launch is running release `b0da8a44...` with payload pid `66640`; installed renderer URL points at the same artifact, Electron 37.10.3 UA, console 0 errors/0 warnings, and no error boundary. A disposable `/self/delete_acceptance_probe` was created, completed, and deleted through installed `window.codexDesktop.deleteAgent(threadId)`, returning `outcome: deleted`. Afterwards `list_agents` omitted it, `read_agent` returned not-found, `threads` and `thread_spawn_edges` rows were absent, durable `agent_deletion_states=deleted` remained, and renderer reload did not resurrect it. The prior ghost `/self/owner_dev_2` also disappeared after restart.
+  next_action: No further action unless deletion, rollback-blocked, or spawn/delete race behavior regresses.
   commit: owner `031c615e65df24fc6889ba795da90a710e3375c8`; follow-up `426074b82`; canonical merges `6a452f318b18769fad507c7450c5acbd0357b95e`, `aff82c5b900b088de9ba3c6e448348b86de6de63`
-  pending_capsule_delivery: canonical main `aff82c5b900b088de9ba3c6e448348b86de6de63`
+  pending_capsule_delivery: none
 
 - id: official-codex-compact-client-session-alignment
   status: current_implementation_audited_pending_transport_owner
