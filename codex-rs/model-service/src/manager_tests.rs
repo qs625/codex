@@ -129,6 +129,7 @@ struct TestModelsEndpoint {
     uses_codex_backend: bool,
     responses: Mutex<VecDeque<Vec<ModelInfo>>>,
     fetch_count: AtomicUsize,
+    requested_versions: Mutex<Vec<Option<String>>>,
 }
 
 impl TestModelsEndpoint {
@@ -138,6 +139,7 @@ impl TestModelsEndpoint {
             uses_codex_backend: true,
             responses: Mutex::new(responses.into()),
             fetch_count: AtomicUsize::new(0),
+            requested_versions: Mutex::new(Vec::new()),
         })
     }
 
@@ -147,11 +149,19 @@ impl TestModelsEndpoint {
             uses_codex_backend: false,
             responses: Mutex::new(responses.into()),
             fetch_count: AtomicUsize::new(0),
+            requested_versions: Mutex::new(Vec::new()),
         })
     }
 
     fn fetch_count(&self) -> usize {
         self.fetch_count.load(Ordering::SeqCst)
+    }
+
+    fn requested_versions(&self) -> Vec<Option<String>> {
+        self.requested_versions
+            .lock()
+            .expect("requested versions lock should not be poisoned")
+            .clone()
     }
 }
 
@@ -209,9 +219,13 @@ impl ModelsEndpointClient for TestModelsEndpoint {
 
     async fn list_models(
         &self,
-        _client_version: &str,
+        client_version: Option<&str>,
     ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
         self.fetch_count.fetch_add(1, Ordering::SeqCst);
+        self.requested_versions
+            .lock()
+            .expect("requested versions lock should not be poisoned")
+            .push(client_version.map(str::to_string));
         let models = self
             .responses
             .lock()
@@ -219,6 +233,55 @@ impl ModelsEndpointClient for TestModelsEndpoint {
             .pop_front()
             .unwrap_or_default();
         Ok((models, None))
+    }
+}
+
+#[derive(Debug)]
+struct FailingModelsEndpoint;
+
+#[async_trait]
+impl ModelsEndpointClient for FailingModelsEndpoint {
+    fn has_command_auth(&self) -> bool {
+        false
+    }
+
+    async fn uses_codex_backend(&self) -> bool {
+        true
+    }
+
+    async fn list_models(
+        &self,
+        _client_version: Option<&str>,
+    ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
+        Err(protocol::error::CodexErr::UnsupportedOperation(
+            "models endpoint unavailable".to_string(),
+        ))
+    }
+}
+
+#[derive(Debug)]
+struct StaticEtagModelsEndpoint {
+    models: Vec<ModelInfo>,
+    etag: String,
+    fetch_count: AtomicUsize,
+}
+
+#[async_trait]
+impl ModelsEndpointClient for StaticEtagModelsEndpoint {
+    fn has_command_auth(&self) -> bool {
+        true
+    }
+
+    async fn uses_codex_backend(&self) -> bool {
+        false
+    }
+
+    async fn list_models(
+        &self,
+        _client_version: Option<&str>,
+    ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
+        self.fetch_count.fetch_add(1, Ordering::SeqCst);
+        Ok((self.models.clone(), Some(self.etag.clone())))
     }
 }
 
@@ -424,6 +487,169 @@ async fn refresh_available_models_sorts_by_priority() {
 }
 
 #[tokio::test]
+async fn openai_catalog_requests_use_validated_compatibility_version() {
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = TestModelsEndpoint::new(vec![vec![remote_model(
+        "compat-version-model",
+        "Compat Version",
+        /*priority*/ 0,
+    )]]);
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("refresh succeeds");
+
+    assert_eq!(
+        endpoint.requested_versions(),
+        vec![Some(
+            crate::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION.to_string()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn non_openai_catalog_requests_do_not_use_openai_compatibility_version() {
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = Arc::new(TestModelsEndpoint {
+        has_command_auth: true,
+        uses_codex_backend: false,
+        responses: Mutex::new(
+            vec![vec![remote_model(
+                "provider-model",
+                "Provider Model",
+                /*priority*/ 0,
+            )]]
+            .into(),
+        ),
+        fetch_count: AtomicUsize::new(0),
+        requested_versions: Mutex::new(Vec::new()),
+    });
+    let manager = OpenAiModelsManager::new_with_fallback_models(
+        codex_home.path().to_path_buf(),
+        endpoint.clone(),
+        /*auth_manager*/ None,
+        Vec::new(),
+        ModelCachePolicy::Disabled,
+    );
+
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("refresh succeeds");
+
+    assert_eq!(endpoint.requested_versions(), vec![None]);
+}
+
+#[tokio::test]
+async fn non_openai_etag_match_does_not_renew_shared_openai_cache() {
+    let codex_home = tempdir().expect("temp dir");
+    let writer_endpoint = TestModelsEndpoint::new(vec![vec![remote_model(
+        "openai-cached",
+        "OpenAI Cached",
+        /*priority*/ 0,
+    )]]);
+    let writer = openai_manager_for_tests(codex_home.path().to_path_buf(), writer_endpoint.clone());
+    writer
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("OpenAI cache write succeeds");
+    writer
+        .cache_manager
+        .manipulate_cache_for_test(|fetched_at| {
+            *fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await
+        .expect("cache timestamp mutation succeeds");
+
+    let cache_path = codex_home.path().join("models_cache.json");
+    let cache_before = std::fs::read(&cache_path).expect("OpenAI cache should exist");
+    let endpoint = Arc::new(StaticEtagModelsEndpoint {
+        models: vec![remote_model(
+            "custom-provider-model",
+            "Custom Provider",
+            /*priority*/ 0,
+        )],
+        etag: "custom-etag".to_string(),
+        fetch_count: AtomicUsize::new(0),
+    });
+    let manager = OpenAiModelsManager::new_with_fallback_models(
+        codex_home.path().to_path_buf(),
+        endpoint.clone(),
+        /*auth_manager*/ None,
+        Vec::new(),
+        ModelCachePolicy::Disabled,
+    );
+
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("custom provider refresh succeeds");
+    manager.refresh_if_new_etag("custom-etag".to_string()).await;
+
+    assert_eq!(endpoint.fetch_count.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        std::fs::read(cache_path).expect("OpenAI cache should remain readable"),
+        cache_before,
+        "custom provider ETag matches must not renew or rewrite the shared OpenAI cache"
+    );
+}
+
+#[tokio::test]
+async fn openai_etag_match_does_not_renew_legacy_version_cache() {
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = Arc::new(StaticEtagModelsEndpoint {
+        models: vec![remote_model(
+            "openai-current",
+            "OpenAI Current",
+            /*priority*/ 0,
+        )],
+        etag: "openai-etag".to_string(),
+        fetch_count: AtomicUsize::new(0),
+    });
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("OpenAI cache write succeeds");
+    manager
+        .cache_manager
+        .mutate_cache_for_test(|cache| {
+            cache.client_version = Some("0.0.0".to_string());
+            cache.fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await
+        .expect("legacy cache mutation succeeds");
+
+    let cache_path = codex_home.path().join("models_cache.json");
+    let cache_before = std::fs::read(&cache_path).expect("legacy cache should exist");
+
+    manager.refresh_if_new_etag("openai-etag".to_string()).await;
+
+    assert_eq!(endpoint.fetch_count.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        std::fs::read(cache_path).expect("legacy cache should remain readable"),
+        cache_before,
+        "same ETag must not renew a cache written for an incompatible client version"
+    );
+}
+
+#[tokio::test]
+async fn openai_catalog_fetch_failure_preserves_bundled_fallback() {
+    let codex_home = tempdir().expect("temp dir");
+    let expected = load_remote_models_from_file().expect("bundled models should parse");
+    let manager = openai_manager_for_tests(
+        codex_home.path().to_path_buf(),
+        Arc::new(FailingModelsEndpoint),
+    );
+
+    let catalog = manager.raw_model_catalog(RefreshStrategy::Online).await;
+
+    assert_eq!(catalog.models, expected);
+}
+
+#[tokio::test]
 async fn refresh_available_models_uses_remote_only_catalog_for_chatgpt_auth() {
     let remote_models = vec![remote_model(
         "chatgpt-visible-source-of-truth",
@@ -557,6 +783,7 @@ async fn refresh_available_models_keeps_merging_for_api_auth() {
         uses_codex_backend: false,
         responses: Mutex::new(vec![remote_models.clone()].into()),
         fetch_count: AtomicUsize::new(0),
+        requested_versions: Mutex::new(Vec::new()),
     });
     let manager = openai_manager_for_tests_with_auth(
         codex_home.path().to_path_buf(),
@@ -638,7 +865,7 @@ async fn refresh_available_models_refetches_when_cache_stale() {
 }
 
 #[tokio::test]
-async fn refresh_available_models_refetches_when_version_mismatch() {
+async fn refresh_available_models_refetches_when_legacy_workspace_version_is_cached() {
     let initial_models = vec![remote_model("old", "Old", /*priority*/ 1)];
     let codex_home = tempdir().expect("temp dir");
     let updated_models = vec![remote_model("new", "New", /*priority*/ 2)];
@@ -653,8 +880,7 @@ async fn refresh_available_models_refetches_when_version_mismatch() {
     manager
         .cache_manager
         .mutate_cache_for_test(|cache| {
-            let client_version = crate::client_version_to_whole();
-            cache.client_version = Some(format!("{client_version}-mismatch"));
+            cache.client_version = Some("0.0.0".to_string());
         })
         .await
         .expect("cache mutation succeeds");
@@ -668,6 +894,48 @@ async fn refresh_available_models_refetches_when_version_mismatch() {
         endpoint.fetch_count(),
         2,
         "version mismatch should fetch models again"
+    );
+    assert_eq!(
+        endpoint.requested_versions(),
+        vec![
+            Some(crate::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION.to_string()),
+            Some(crate::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION.to_string()),
+        ],
+        "both initial and refreshed requests should use the catalog compatibility version"
+    );
+}
+
+#[tokio::test]
+async fn offline_refresh_rejects_legacy_workspace_version_cache_without_fetching() {
+    let cached_models = vec![remote_model("legacy", "Legacy", /*priority*/ 1)];
+    let codex_home = tempdir().expect("temp dir");
+    let writer_endpoint = TestModelsEndpoint::new(vec![cached_models]);
+    let writer = openai_manager_for_tests(codex_home.path().to_path_buf(), writer_endpoint.clone());
+
+    writer
+        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .await
+        .expect("initial refresh succeeds");
+    writer
+        .cache_manager
+        .mutate_cache_for_test(|cache| {
+            cache.client_version = Some("0.0.0".to_string());
+        })
+        .await
+        .expect("cache mutation succeeds");
+
+    let offline_endpoint = TestModelsEndpoint::new(Vec::new());
+    let offline =
+        openai_manager_for_tests(codex_home.path().to_path_buf(), offline_endpoint.clone());
+    let expected = load_remote_models_from_file().expect("bundled models should parse");
+
+    let catalog = offline.raw_model_catalog(RefreshStrategy::Offline).await;
+
+    assert_eq!(catalog.models, expected);
+    assert_eq!(
+        offline_endpoint.fetch_count(),
+        0,
+        "offline refresh must not fetch after rejecting a legacy cache"
     );
 }
 
@@ -789,7 +1057,7 @@ impl ModelsEndpointClient for TestAuthAwareModelsEndpoint {
 
     async fn list_models(
         &self,
-        _client_version: &str,
+        _client_version: Option<&str>,
     ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
         self.fetch_count.fetch_add(1, Ordering::SeqCst);
         let models = self

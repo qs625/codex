@@ -44,7 +44,7 @@ pub trait ModelsEndpointClient: fmt::Debug + Send + Sync {
     /// Fetches the latest remote model catalog and optional ETag.
     async fn list_models(
         &self,
-        client_version: &str,
+        client_version: Option<&str>,
     ) -> CoreResult<(Vec<ModelInfo>, Option<String>)>;
 }
 
@@ -67,6 +67,7 @@ pub struct OpenAiModelsManager {
     etag: RwLock<Option<String>>,
     cache_manager: ModelsCacheManager,
     cache_policy: ModelCachePolicy,
+    catalog_client_version: Option<&'static str>,
     endpoint_client: SharedModelsEndpointClient,
     auth_manager: Option<SharedModelProviderAuthManager>,
 }
@@ -85,22 +86,44 @@ impl OpenAiModelsManager {
         endpoint_client: Arc<dyn ModelsEndpointClient>,
         auth_manager: Option<SharedModelProviderAuthManager>,
     ) -> Self {
-        Self::new_with_fallback_models(
+        Self::new_with_catalog_contract(
             codex_home,
             endpoint_client,
             auth_manager,
             load_remote_models_from_file().unwrap_or_default(),
             ModelCachePolicy::Enabled,
+            Some(crate::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION),
         )
     }
 
-    /// Construct an OpenAI-compatible remote model manager with explicit fallback models.
+    /// Construct a provider-compatible remote model manager with explicit fallback models.
+    ///
+    /// This path is used for non-OpenAI providers, so no OpenAI catalog compatibility version is
+    /// sent and the shared OpenAI catalog cache remains disabled.
     pub fn new_with_fallback_models(
         codex_home: PathBuf,
         endpoint_client: Arc<dyn ModelsEndpointClient>,
         auth_manager: Option<SharedModelProviderAuthManager>,
         fallback_models: Vec<ModelInfo>,
         cache_policy: ModelCachePolicy,
+    ) -> Self {
+        Self::new_with_catalog_contract(
+            codex_home,
+            endpoint_client,
+            auth_manager,
+            fallback_models,
+            cache_policy,
+            /*catalog_client_version*/ None,
+        )
+    }
+
+    fn new_with_catalog_contract(
+        codex_home: PathBuf,
+        endpoint_client: Arc<dyn ModelsEndpointClient>,
+        auth_manager: Option<SharedModelProviderAuthManager>,
+        fallback_models: Vec<ModelInfo>,
+        cache_policy: ModelCachePolicy,
+        catalog_client_version: Option<&'static str>,
     ) -> Self {
         let cache_path = codex_home.join(MODEL_CACHE_FILE);
         let cache_manager = ModelsCacheManager::new(cache_path, DEFAULT_MODEL_CACHE_TTL);
@@ -110,6 +133,7 @@ impl OpenAiModelsManager {
             etag: RwLock::new(None),
             cache_manager,
             cache_policy,
+            catalog_client_version,
             endpoint_client,
             auth_manager,
         }
@@ -211,7 +235,10 @@ impl ModelsManager for OpenAiModelsManager {
         Box::pin(async move {
             let current_etag = self.get_etag().await;
             if current_etag.clone().is_some() && current_etag.as_deref() == Some(etag.as_str()) {
-                if let Err(err) = self.cache_manager.renew_cache_ttl().await {
+                if self.cache_policy == ModelCachePolicy::Enabled
+                    && let Some(client_version) = self.catalog_client_version
+                    && let Err(err) = self.cache_manager.renew_cache_ttl(client_version).await
+                {
                     error!("failed to renew cache TTL: {err}");
                 }
                 return;
@@ -272,13 +299,15 @@ impl OpenAiModelsManager {
     }
 
     async fn fetch_and_update_models(&self) -> CoreResult<()> {
-        let client_version = crate::client_version_to_whole();
-        let (models, etag) = self.endpoint_client.list_models(&client_version).await?;
+        let client_version = self.catalog_client_version;
+        let (models, etag) = self.endpoint_client.list_models(client_version).await?;
         self.apply_remote_models(models.clone()).await;
         *self.etag.write().await = etag.clone();
-        if self.cache_policy == ModelCachePolicy::Enabled {
+        if self.cache_policy == ModelCachePolicy::Enabled
+            && let Some(client_version) = client_version
+        {
             self.cache_manager
-                .persist_cache(&models, etag, client_version)
+                .persist_cache(&models, etag, client_version.to_string())
                 .await;
         }
         Ok(())
@@ -334,11 +363,14 @@ impl OpenAiModelsManager {
 
         let _timer =
             codex_otel::start_global_timer("codex.remote_models.load_cache.duration_ms", &[]);
-        let client_version = crate::client_version_to_whole();
+        let Some(client_version) = self.catalog_client_version else {
+            info!("models cache: no catalog compatibility version for provider");
+            return false;
+        };
         info!(client_version, "models cache: evaluating cache eligibility");
         // TODO(celia-oai): Include provider identity in cache eligibility so switching
         // providers does not reuse a fresh models_cache.json entry from another provider.
-        let cache = match self.cache_manager.load_fresh(&client_version).await {
+        let cache = match self.cache_manager.load_fresh(client_version).await {
             Some(cache) => cache,
             None => {
                 info!("models cache: no usable cache entry");

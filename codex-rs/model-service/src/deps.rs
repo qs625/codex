@@ -35,6 +35,7 @@ pub struct ModelServiceRuntimeDeps {
     pub api_runtime_factory: SharedApiRuntimeFactory,
     pub provider_auth_manager: Option<SharedModelProviderAuthManager>,
     pub model_provider_factory: SharedModelProviderFactory,
+    pub default_provider_id: Option<String>,
     pub default_provider: Option<ModelProviderInfo>,
     pub providers_by_id: std::collections::HashMap<String, ModelProviderInfo>,
     pub model_metadata_overrides: Vec<ModelMetadataOverride>,
@@ -87,6 +88,28 @@ impl fmt::Debug for ModelService {
     }
 }
 
+fn resolve_default_provider(
+    default_provider_id: Option<&str>,
+    default_provider: Option<ModelProviderInfo>,
+    providers_by_id: &std::collections::HashMap<String, ModelProviderInfo>,
+) -> (String, ModelProviderInfo) {
+    let (provider_id, provider) = match (default_provider_id, default_provider) {
+        (Some(provider_id), Some(provider)) => (provider_id.to_string(), provider),
+        _ => providers_by_id
+            .iter()
+            .next()
+            .map(|(provider_id, provider)| (provider_id.clone(), provider.clone()))
+            .unwrap_or_else(|| panic!("model service requires at least one model provider")),
+    };
+    if let Some(configured_provider) = providers_by_id.get(&provider_id) {
+        assert_eq!(
+            &provider, configured_provider,
+            "default provider ID and provider metadata must identify the same provider"
+        );
+    }
+    (provider_id, provider)
+}
+
 impl ModelService {
     pub fn new(deps: ModelServiceDeps) -> Self {
         Self::new_with_transport_state(deps, Arc::new(ModelTransportStateRegistry::default()))
@@ -114,19 +137,15 @@ impl ModelService {
         deps: ModelServiceRuntimeDeps,
         provider_transport_states: Arc<ModelTransportStateRegistry>,
     ) -> Self {
-        let provider = if let Some(provider) = deps
-            .default_provider
-            .clone()
-            .or_else(|| deps.providers_by_id.values().next().cloned())
-        {
-            provider
-        } else {
-            panic!("model service requires at least one model provider");
-        };
+        let (provider_id, provider) = resolve_default_provider(
+            deps.default_provider_id.as_deref(),
+            deps.default_provider.clone(),
+            &deps.providers_by_id,
+        );
         let models_manager = deps
             .model_provider_factory
             .create_model_provider(provider, deps.provider_auth_manager.clone())
-            .models_manager(deps.codex_home, deps.config_model_catalog);
+            .models_manager(&provider_id, deps.codex_home, deps.config_model_catalog);
         Self::new_with_transport_state(
             ModelServiceDeps {
                 models_manager,
@@ -252,4 +271,48 @@ fn request_with_provider_defaults(
         }
     }
     request
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_provider_identity_accepts_matching_pair() {
+        let provider = ModelProviderInfo::create_openai_provider(None);
+        let providers_by_id =
+            std::collections::HashMap::from([("openai".to_string(), provider.clone())]);
+
+        assert_eq!(
+            resolve_default_provider(Some("openai"), Some(provider.clone()), &providers_by_id),
+            ("openai".to_string(), provider)
+        );
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "default provider ID and provider metadata must identify the same provider"
+    )]
+    fn default_provider_identity_rejects_mismatched_pair() {
+        let provider = ModelProviderInfo::create_openai_provider(None);
+        let configured =
+            ModelProviderInfo::create_openai_provider(Some("https://example.invalid".to_string()));
+        let providers_by_id = std::collections::HashMap::from([("openai".to_string(), configured)]);
+
+        let _ = resolve_default_provider(Some("openai"), Some(provider), &providers_by_id);
+    }
+
+    #[test]
+    fn default_provider_identity_allows_explicit_provider_absent_from_catalog() {
+        let provider = ModelProviderInfo::create_openai_provider(None);
+
+        assert_eq!(
+            resolve_default_provider(
+                Some("openai"),
+                Some(provider.clone()),
+                &std::collections::HashMap::new(),
+            ),
+            ("openai".to_string(), provider)
+        );
+    }
 }

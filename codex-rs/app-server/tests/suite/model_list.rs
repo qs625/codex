@@ -16,18 +16,21 @@ use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
 use app_test_support::write_models_cache;
 use config_service::types::AuthCredentialsStoreMode;
-use core_test_support::responses::mount_models_once;
+use model_service::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION;
 use pretty_assertions::assert_eq;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelPreset;
-use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::ReasoningEffort;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use std::path::Path;
 use tempfile::TempDir;
 use tokio::time::timeout;
+use wiremock::Mock;
 use wiremock::MockServer;
+use wiremock::ResponseTemplate;
+use wiremock::matchers::method;
+use wiremock::matchers::path;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
@@ -466,20 +469,24 @@ async fn list_models_includes_hidden_models() -> Result<()> {
 #[tokio::test]
 async fn list_models_uses_chatgpt_remote_catalog_as_source_of_truth() -> Result<()> {
     let server = MockServer::start().await;
-    let remote_model: ModelInfo = serde_json::from_value(json!({
-        "slug": "gpt-5.6-sol",
-        "display_name": "GPT-5.6 Sol",
-        "description": "Remote-only GPT-5.6 model for app-server model/list coverage",
-        "default_reasoning_level": "max",
+    let remote_model_json = json!({
+        "slug": "gpt-6-sol",
+        "display_name": "GPT-6-Sol",
+        "description": "Workhorse model for coding and everyday work.",
+        "default_reasoning_level": "medium",
         "supported_reasoning_levels": [
-            {"effort": "max", "description": "max"},
-            {"effort": "ultra", "description": "ultra"}
+            {"effort": "low", "description": "Fast responses with lighter reasoning"},
+            {"effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks"},
+            {"effort": "high", "description": "Greater reasoning depth for complex problems"},
+            {"effort": "xhigh", "description": "Extra high reasoning depth for complex problems"},
+            {"effort": "max", "description": "Maximum reasoning depth for the hardest problems"},
+            {"effort": "ultra", "description": "Maximum reasoning with automatic task delegation"}
         ],
         "shell_type": "shell_command",
         "visibility": "list",
-        "minimal_client_version": [0, 1, 0],
+        "minimal_client_version": "0.155.0",
         "supported_in_api": true,
-        "priority": 0,
+        "priority": 2,
         "upgrade": null,
         "base_instructions": "base instructions",
         "supports_reasoning_summaries": false,
@@ -492,14 +499,19 @@ async fn list_models_uses_chatgpt_remote_catalog_as_source_of_truth() -> Result<
         "context_window": 272_000,
         "max_context_window": 272_000,
         "experimental_supported_tools": [],
-    }))?;
-    let models_mock = mount_models_once(
-        &server,
-        ModelsResponse {
-            models: vec![remote_model.clone()],
-        },
-    )
-    .await;
+        "future_catalog_field": {"must_survive_until_http_decode": true},
+    });
+    let remote_model: ModelInfo = serde_json::from_value(remote_model_json.clone())?;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "application/json")
+                .set_body_json(json!({"models": [remote_model_json]})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
 
     let codex_home = TempDir::new()?;
     let server_uri = server.uri();
@@ -538,19 +550,36 @@ openai_base_url = "{server_uri}/v1"
         expected_openai_items.as_slice()
     );
     assert!(items.iter().any(|item| {
-        item.model == "gpt-5.6-sol"
+        item.model == "gpt-6-sol"
             && item.supported_reasoning_efforts
                 == vec![
                     ReasoningEffortOption {
+                        reasoning_effort: ReasoningEffort::Low,
+                        description: "Fast responses with lighter reasoning".to_string(),
+                    },
+                    ReasoningEffortOption {
+                        reasoning_effort: ReasoningEffort::Medium,
+                        description: "Balances speed and reasoning depth for everyday tasks"
+                            .to_string(),
+                    },
+                    ReasoningEffortOption {
+                        reasoning_effort: ReasoningEffort::High,
+                        description: "Greater reasoning depth for complex problems".to_string(),
+                    },
+                    ReasoningEffortOption {
+                        reasoning_effort: ReasoningEffort::XHigh,
+                        description: "Extra high reasoning depth for complex problems".to_string(),
+                    },
+                    ReasoningEffortOption {
                         reasoning_effort: ReasoningEffort::Max,
-                        description: "max".to_string(),
+                        description: "Maximum reasoning depth for the hardest problems".to_string(),
                     },
                     ReasoningEffortOption {
                         reasoning_effort: ReasoningEffort::Ultra,
-                        description: "ultra".to_string(),
+                        description: "Maximum reasoning with automatic task delegation".to_string(),
                     },
                 ]
-            && item.default_reasoning_effort == ReasoningEffort::Max
+            && item.default_reasoning_effort == ReasoningEffort::Medium
     }));
     assert!(
         items
@@ -584,10 +613,18 @@ openai_base_url = "{server_uri}/v1"
         }
     }));
     assert!(next_cursor.is_none());
+    let model_requests = server
+        .received_requests()
+        .await
+        .expect("models request should be captured");
+    assert_eq!(model_requests.len(), 1, "expected a single /models request");
     assert_eq!(
-        models_mock.requests().len(),
-        1,
-        "expected a single /models request"
+        model_requests[0]
+            .url
+            .query_pairs()
+            .find(|(key, _)| key == "client_version")
+            .map(|(_, value)| value.into_owned()),
+        Some(OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION.to_string())
     );
     Ok(())
 }

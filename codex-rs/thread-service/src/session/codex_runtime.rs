@@ -276,6 +276,7 @@ impl Codex {
                 api_runtime_factory: Arc::clone(&api_runtime_factory),
                 provider_auth_manager: provider_auth_manager.clone(),
                 model_provider_factory: Arc::clone(&model_provider_factory),
+                default_provider_id: Some(config.model_provider_id.clone()),
                 default_provider: Some(config.model_provider.clone()),
                 providers_by_id: config.model_providers.clone(),
                 model_metadata_overrides: config

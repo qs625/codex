@@ -132,12 +132,8 @@ pub fn bundled_models_response() -> std::result::Result<ModelsResponse, serde_js
     serde_json::from_str(include_str!("../models.json"))
 }
 
-/// Convert the client version string to a whole version string.
-pub fn client_version_to_whole() -> String {
-    format!(
-        "{}.{}.{}",
-        env!("CARGO_PKG_VERSION_MAJOR"),
-        env!("CARGO_PKG_VERSION_MINOR"),
-        env!("CARGO_PKG_VERSION_PATCH")
-    )
-}
+/// Version of the official OpenAI model catalog contract validated by Morpheus.
+///
+/// Update this only after validating request filtering, catalog decoding, cache compatibility,
+/// and model-list projection against the corresponding official OpenAI Codex catalog.
+pub const OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION: &str = "0.155.0";

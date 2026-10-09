@@ -82,6 +82,10 @@ async fn request_permissions_routes_to_guardian_when_reviewer_is_enabled() {
     let mut config = (*turn_context_raw.config).clone();
     config.approvals_reviewer = ApprovalsReviewer::AutoReview;
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
     let config = Arc::new(config);
     session.services.model_service = super::build_test_model_service_for_config(
         config.as_ref(),
@@ -160,6 +164,10 @@ async fn request_permissions_guardian_review_stops_when_cancelled() {
     let mut config = (*turn_context_raw.config).clone();
     config.approvals_reviewer = ApprovalsReviewer::AutoReview;
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
     let config = Arc::new(config);
     Arc::get_mut(&mut session)
         .expect("single session ref")
@@ -265,6 +273,10 @@ async fn guardian_allows_exec_command_additional_permissions_requests_past_polic
     turn_context_raw.permission_profile = protocol::models::PermissionProfile::Disabled;
     let mut config = (*turn_context_raw.config).clone();
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
     let config = Arc::new(config);
     session.services.model_service = super::build_test_model_service_for_config(
         config.as_ref(),
@@ -352,6 +364,10 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
     let mut config = (*turn_context_raw.config).clone();
     config.approvals_reviewer = ApprovalsReviewer::User;
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
     let config = Arc::new(config);
     session.services.model_service = super::build_test_model_service_for_config(
         config.as_ref(),
@@ -603,9 +619,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         terminal_type: "test-terminal".to_string(),
         auth_runtime,
         provider_auth_manager,
-        model_transport_state: Arc::new(
-            model_service::ModelTransportStateRegistry::default(),
-        ),
+        model_transport_state: Arc::new(model_service::ModelTransportStateRegistry::default()),
         model_provider_factory: crate::test_support::model_provider_factory_for_tests(),
         api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
         session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),

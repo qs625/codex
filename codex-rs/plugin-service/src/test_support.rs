@@ -190,6 +190,7 @@ pub(crate) fn build_test_model_service(
         api_runtime_factory: Arc::new(DefaultApiRuntimeFactory),
         provider_auth_manager,
         model_provider_factory: Arc::new(DefaultModelProviderFactory),
+        default_provider_id: Some(OPENAI_PROVIDER_ID.to_string()),
         default_provider,
         providers_by_id,
         model_metadata_overrides: Vec::new(),

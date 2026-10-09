@@ -280,6 +280,7 @@ async fn run_debug_models_command(
             api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
             provider_auth_manager: codex_login::model_provider_auth_manager(Some(auth_manager)),
             model_provider_factory: Arc::new(model_service::DefaultModelProviderFactory),
+            default_provider_id: Some(config.model_provider_id.clone()),
             default_provider: Some(config.model_provider.clone()),
             providers_by_id: config.model_providers.clone(),
             model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,

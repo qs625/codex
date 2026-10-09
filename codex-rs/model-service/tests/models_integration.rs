@@ -1,4 +1,3 @@
-use transport_client::ReqwestTransport;
 use http::HeaderMap;
 use http::Method;
 use model_service::ModelsClient;
@@ -15,6 +14,7 @@ use protocol::openai_models::ReasoningEffortPreset;
 use protocol::openai_models::TruncationPolicyConfig;
 use protocol::openai_models::default_input_modalities;
 use std::sync::Arc;
+use transport_client::ReqwestTransport;
 use wiremock::Mock;
 use wiremock::MockServer;
 use wiremock::ResponseTemplate;
@@ -114,7 +114,7 @@ async fn models_client_hits_models_endpoint() {
     let client = ModelsClient::new(transport, provider(&base_url), Arc::new(DummyAuth));
 
     let (models, _) = client
-        .list_models("0.1.0", HeaderMap::new())
+        .list_models(Some("0.1.0"), HeaderMap::new())
         .await
         .expect("models request should succeed");
 
@@ -128,4 +128,12 @@ async fn models_client_hits_models_endpoint() {
     assert_eq!(received.len(), 1);
     assert_eq!(received[0].method, Method::GET.as_str());
     assert_eq!(received[0].url.path(), "/api/codex/models");
+    assert_eq!(
+        received[0]
+            .url
+            .query_pairs()
+            .find(|(key, _)| key == "client_version")
+            .map(|(_, value)| value.into_owned()),
+        Some("0.1.0".to_string())
+    );
 }
