@@ -74,9 +74,15 @@ pub(super) async fn unarchive_thread(
     })?;
 
     if let Some(ctx) = state_db_ctx {
-        let _ = ctx
+        ctx
             .mark_unarchived(thread_id, restored_path.as_path())
-            .await;
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!(
+                    "rollout was restored to `{}` but persisted archive state could not be updated: {err}",
+                    restored_path.display()
+                ),
+            })?;
     }
 
     let item = read_thread_item_from_rollout(restored_path.clone())

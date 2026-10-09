@@ -428,6 +428,11 @@ client_request_definitions! {
         serialization: thread_id(params.thread_id),
         response: v2::ThreadArchiveResponse,
     },
+    AgentDelete => "agent/delete" {
+        params: v2::AgentDeleteParams,
+        serialization: thread_id(params.thread_id),
+        response: v2::AgentDeleteResponse,
+    },
     ThreadUnsubscribe => "thread/unsubscribe" {
         params: v2::ThreadUnsubscribeParams,
         serialization: thread_id(params.thread_id),

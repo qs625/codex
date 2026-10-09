@@ -1411,6 +1411,46 @@ impl ThreadRequestProcessor {
         self.thread_archive_response(params).await
     }
 
+    pub(super) async fn agent_delete_inner(
+        &self,
+        params: AgentDeleteParams,
+    ) -> Result<AgentDeleteResponse, JSONRPCErrorError> {
+        let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
+        let thread_id = ThreadId::from_string(&params.thread_id)
+            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let result = self
+            .thread_agent_deletion_runtime
+            .delete_agent_subtree(thread_id)
+            .await
+            .map_err(|err| match err {
+                CodexErr::ThreadNotFound(_) => {
+                    invalid_request(format!("agent not found: {thread_id}"))
+                }
+                CodexErr::UnsupportedOperation(message) => invalid_request(message),
+                err => internal_error(format!("failed to delete agent subtree {thread_id}: {err}")),
+            })?;
+        let outcome = match result.outcome {
+            thread_service_api::AgentSubtreeDeleteOutcome::Deleted => AgentDeleteOutcome::Deleted,
+            thread_service_api::AgentSubtreeDeleteOutcome::AlreadyDeleted => {
+                AgentDeleteOutcome::AlreadyDeleted
+            }
+        };
+        let deleted_thread_ids: Vec<String> = result
+            .thread_ids
+            .into_iter()
+            .map(|thread_id| thread_id.to_string())
+            .collect();
+        for deleted_thread_id in &deleted_thread_ids {
+            if let Ok(thread_id) = ThreadId::from_string(deleted_thread_id) {
+                self.finalize_thread_teardown(thread_id).await;
+            }
+        }
+        Ok(AgentDeleteResponse {
+            outcome,
+            deleted_thread_ids,
+        })
+    }
+
     pub(super) async fn thread_archive_response(
         &self,
         params: ThreadArchiveParams,
