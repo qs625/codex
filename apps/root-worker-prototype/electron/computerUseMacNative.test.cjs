@@ -165,9 +165,65 @@ struct Probe {
     ])
     let result: [String: Any] = [
       "ok": true,
+      "tool": "computer.observe",
+      "sessionId": "compact",
       "status": "completed",
+      "permissions": [
+        "accessibilityTrusted": true,
+        "screenRecording": "granted",
+      ],
       "state": [
+        "target": [
+          "app": "target.app",
+          "windowId": 123,
+          "window": [
+            "windowId": 123,
+            "role": "AXWindow",
+            "subrole": "AXStandardWindow",
+            "position": ["x": 0.0, "y": 0.0],
+            "size": ["width": 800.0, "height": 600.0],
+          ],
+        ],
         "observation": [
+          "sequence": 7,
+          "targetVisibility": "frontmost",
+          "targetApp": [
+            "name": "Target",
+            "bundleIdentifier": "target.app",
+            "window": [
+              "windowId": 123,
+              "role": "AXWindow",
+              "subrole": "AXStandardWindow",
+              "position": ["x": 0.0, "y": 0.0],
+              "size": ["width": 800.0, "height": 600.0],
+            ],
+          ],
+          "frontmostApp": [
+            "name": "Target",
+            "bundleIdentifier": "target.app",
+          ],
+          "recipientProof": [
+            "kind": "keyboard-recipient",
+            "verified": true,
+            "source": "workspace-frontmost-direct-focused-window",
+            "application": [
+              "name": "Target",
+              "identifier": "target.app",
+            ],
+            "window": [
+              "id": 123,
+              "category": "standard",
+              "bounds": ["x": 0.0, "y": 0.0, "width": 800.0, "height": 600.0],
+            ],
+            "verifiedBy": [
+              "workspace-frontmost-application",
+              "direct-application-focused-window",
+            ],
+            "limitations": [[
+              "code": "system-focused-application-unavailable",
+              "message": "system lookup unavailable",
+            ]],
+          ],
           "screenshot": [
             "mimeType": "image/png",
             "byteSize": 1,
@@ -178,6 +234,11 @@ struct Probe {
     ]
     let withoutImages = formatMcpToolResult(result, includeImageContent: false)
     let withImages = formatMcpToolResult(result, includeImageContent: true)
+    let withDiagnostics = formatMcpToolResult(
+      result,
+      includeImageContent: false,
+      includeDiagnostics: true
+    )
     let session = McpComputerUseSession(id: "audit", args: [:])
     let before: [String: Any] = [
       "sequence": 1,
@@ -202,7 +263,7 @@ struct Probe {
     )
     let policySession = McpComputerUseSession(
       id: "policy",
-      args: ["windowId": 123]
+      args: ["app": "target.app", "windowId": 123]
     )
     policySession.observation = [
       "ok": true,
@@ -211,8 +272,14 @@ struct Probe {
       "targetApp": [
         "window": ["windowId": 123],
       ],
-      "frontmostEvidence": [
-        "accessibilityFocusedWindow": ["windowId": 456],
+      "recipientProof": [
+        "kind": "keyboard-recipient",
+        "verified": true,
+        "source": "system-focused-application",
+        "application": ["identifier": "target.app"],
+        "window": ["id": 456, "category": "standard"],
+        "verifiedBy": ["system-focused-application", "system-focused-window"],
+        "limitations": [],
       ],
     ]
     let keyboardPolicy = mcpPolicyForAction(
@@ -226,7 +293,18 @@ struct Probe {
       "targetApp": [
         "window": ["windowId": 123],
       ],
-      "frontmostEvidence": [:],
+      "recipientProof": [
+        "kind": "keyboard-recipient",
+        "verified": false,
+        "source": "workspace-frontmost-direct-focused-window",
+        "application": ["identifier": "target.app"],
+        "window": NSNull(),
+        "verifiedBy": ["workspace-frontmost-application"],
+        "limitations": [[
+          "code": "direct-focused-window-unavailable",
+          "message": "missing",
+        ]],
+      ],
     ]
     let missingFocusedWindowPolicy = mcpPolicyForAction(
       ["type": "key", "key": "tab"],
@@ -247,6 +325,90 @@ struct Probe {
     let movePolicy = mcpPolicyForAction(
       ["type": "move", "x": 1, "y": 2],
       session: policySession
+    )
+    let fallbackSession = McpComputerUseSession(
+      id: "fallback",
+      args: ["app": "target.app", "windowId": 123]
+    )
+    fallbackSession.observation = [
+      "ok": true,
+      "accessibilityTrusted": true,
+      "targetVisibility": "frontmost",
+      "targetApp": ["window": ["windowId": 123]],
+      "frontmostEvidence": [
+        "systemFocusedApplicationLookup": "unavailable",
+        "accessibilityFocusedApp": NSNull(),
+        "accessibilityFocusedWindow": NSNull(),
+        "workspaceFrontmostApp": ["bundleIdentifier": "target.app"],
+        "workspaceDirectFocusedWindow": ["windowId": 123],
+      ],
+      "recipientProof": [
+        "kind": "keyboard-recipient",
+        "verified": true,
+        "source": "workspace-frontmost-direct-focused-window",
+        "application": ["identifier": "target.app"],
+        "window": ["id": 123, "category": "standard"],
+        "verifiedBy": [
+          "workspace-frontmost-application",
+          "direct-application-focused-window",
+        ],
+        "limitations": [[
+          "code": "system-focused-application-unavailable",
+          "message": "system lookup unavailable",
+        ]],
+      ],
+    ]
+    let fallbackPolicy = mcpPolicyForAction(
+      ["type": "key", "key": "t", "modifiers": ["command"]],
+      session: fallbackSession
+    )
+    fallbackSession.observation?["recipientProof"] = [
+      "kind": "keyboard-recipient",
+      "verified": false,
+      "source": "conflicting-foreground-sources",
+      "application": ["identifier": "target.app"],
+      "window": ["id": 123, "category": "standard"],
+      "verifiedBy": ["system-focused-application"],
+      "limitations": [[
+        "code": "foreground-source-conflict",
+        "message": "conflict",
+      ]],
+    ]
+    let conflictPolicy = mcpPolicyForAction(
+      ["type": "key", "key": "t", "modifiers": ["command"]],
+      session: fallbackSession
+    )
+    let fallbackProof = canonicalRecipientProof(
+      systemFocusedApp: nil,
+      systemFocusedWindow: nil,
+      workspaceApp: NSRunningApplication.current,
+      workspaceDirectFocusedWindow: [
+        "windowId": 123,
+        "subrole": "AXStandardWindow",
+        "position": ["x": 0.0, "y": 0.0],
+        "size": ["width": 800.0, "height": 600.0],
+      ],
+      workspaceIsRegular: true,
+      sourcesAgree: false
+    )
+    let missingDirectProof = canonicalRecipientProof(
+      systemFocusedApp: nil,
+      systemFocusedWindow: nil,
+      workspaceApp: NSRunningApplication.current,
+      workspaceDirectFocusedWindow: nil,
+      workspaceIsRegular: true,
+      sourcesAgree: false
+    )
+    let transientProof = canonicalRecipientProof(
+      systemFocusedApp: nil,
+      systemFocusedWindow: nil,
+      workspaceApp: NSRunningApplication.current,
+      workspaceDirectFocusedWindow: [
+        "windowId": 123,
+        "subrole": "AXStandardWindow",
+      ],
+      workspaceIsRegular: false,
+      sourcesAgree: false
     )
     let foregroundSession = McpComputerUseSession(
       id: "foreground",
@@ -313,14 +475,35 @@ struct Probe {
       action: foregroundKeyAction,
       targetApp: "target.app",
       before: [
-        "frontmostApp": ["bundleIdentifier": "target.app"],
-        "frontmostEvidence": [
-          "source": "accessibility-focused-application",
+        "sequence": 4,
+        "recipientProof": [
+          "kind": "keyboard-recipient",
+          "verified": true,
+          "source": "workspace-frontmost-direct-focused-window",
+          "application": ["identifier": "target.app"],
+          "window": ["id": 123, "category": "standard"],
+          "verifiedBy": [
+            "workspace-frontmost-application",
+            "direct-application-focused-window",
+          ],
+          "limitations": [],
         ],
         "targetVisibility": "frontmost",
       ],
       after: [
-        "frontmostApp": ["bundleIdentifier": "target.app"],
+        "sequence": 5,
+        "recipientProof": [
+          "kind": "keyboard-recipient",
+          "verified": true,
+          "source": "workspace-frontmost-direct-focused-window",
+          "application": ["identifier": "target.app"],
+          "window": ["id": 123, "category": "standard"],
+          "verifiedBy": [
+            "workspace-frontmost-application",
+            "direct-application-focused-window",
+          ],
+          "limitations": [],
+        ],
         "targetVisibility": "frontmost",
       ]
     )
@@ -339,11 +522,23 @@ struct Probe {
       ),
       "withoutImages": withoutImages,
       "withImages": withImages,
+      "withDiagnostics": withDiagnostics,
+      "compactBytes": try JSONSerialization.data(
+        withJSONObject: mcpJsonValue(withoutImages["structuredContent"] as Any)
+      ).count,
+      "diagnosticBytes": try JSONSerialization.data(
+        withJSONObject: mcpJsonValue(withDiagnostics["structuredContent"] as Any)
+      ).count,
       "trace": session.trace,
       "keyboardPolicy": keyboardPolicy,
       "missingFocusedWindowPolicy": missingFocusedWindowPolicy,
       "waitPolicy": waitPolicy,
       "movePolicy": movePolicy,
+      "fallbackPolicy": fallbackPolicy,
+      "conflictPolicy": conflictPolicy,
+      "fallbackProof": fallbackProof,
+      "missingDirectProof": missingDirectProof,
+      "transientProof": transientProof,
       "shouldActivateForegroundKey": mcpShouldActivateTarget(
         foregroundKeyAction,
         session: foregroundSession
@@ -376,6 +571,15 @@ struct Probe {
         session: unknownPermissionSession
       ),
       "dispatchEvidence": dispatchEvidence,
+      "dispatchOutcome": mcpCompactOutcome([
+        "status": "completed",
+        "evidence": ["ok": true, "method": "click"],
+        "audit": [
+          "before": ["observationSequence": 3],
+          "dispatch": ["observationSequence": 4],
+          "after": ["observationSequence": 5],
+        ],
+      ]),
     ]
     let data = try JSONSerialization.data(withJSONObject: mcpJsonValue(output))
     FileHandle.standardOutput.write(data)
@@ -536,7 +740,12 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     false,
   );
   assert.equal(responses[3].result.structuredContent.status, "skipped");
-  assert.equal(responses[3].result.structuredContent.state, null);
+  assert.equal(
+    responses[3].result.structuredContent.protocol,
+    "computer-use-facts-v1",
+  );
+  assert.equal(responses[3].result.structuredContent.state, undefined);
+  assert.equal(responses[3].result.structuredContent.observation, undefined);
 });
 
 test("Swift native Computer Use helper ranks windows and bounds MCP images", (t) => {
@@ -563,15 +772,28 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.optionalJsonValid, true);
   assert.equal(output.withoutImages.content.length, 1);
   assert.equal(
-    output.withoutImages.structuredContent.state.observation.screenshot.dataUrl,
+    output.withoutImages.structuredContent.observation.screenshot.dataUrl,
+    undefined,
+  );
+  assert.equal(output.withoutImages.structuredContent.state, undefined);
+  assert.equal(output.withoutImages.structuredContent.trace, undefined);
+  assert.equal(output.withoutImages.structuredContent.audit, undefined);
+  assert.equal(
+    output.withoutImages.structuredContent.observation.target.window.category,
+    "standard",
+  );
+  assert.equal(
+    output.withoutImages.structuredContent.observation.target.window.role,
     undefined,
   );
   assert.equal(output.withImages.content[1].type, "image");
   assert.equal(output.withImages.content[1].data, "AA==");
   assert.equal(
-    output.withImages.structuredContent.state.observation.screenshot.dataUrl,
+    output.withImages.structuredContent.observation.screenshot.dataUrl,
     undefined,
   );
+  assert.ok(output.withDiagnostics.structuredContent.debug.fullResult.state);
+  assert.ok(output.compactBytes < output.diagnosticBytes / 2);
   assert.equal(output.trace[0].observationSequence, 1);
   assert.equal(output.trace[0].postObservationSequence, 2);
   assert.equal(
@@ -594,6 +816,17 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.missingFocusedWindowPolicy.allowed, false);
   assert.equal(output.waitPolicy.allowed, true);
   assert.equal(output.movePolicy.allowed, true);
+  assert.equal(output.fallbackPolicy.allowed, true);
+  assert.equal(output.conflictPolicy.kind, "input-recipient-window-mismatch");
+  assert.equal(output.conflictPolicy.allowed, false);
+  assert.equal(output.fallbackProof.verified, true);
+  assert.equal(
+    output.fallbackProof.source,
+    "workspace-frontmost-direct-focused-window",
+  );
+  assert.equal(output.fallbackProof.window.id, 123);
+  assert.equal(output.missingDirectProof.verified, false);
+  assert.equal(output.transientProof.verified, false);
   assert.equal(output.shouldActivateForegroundKey, true);
   assert.equal(output.foregroundKeyPolicy.kind, "target-mismatch");
   assert.equal(output.foregroundKeyPolicy.allowed, false);
@@ -607,9 +840,12 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.shouldActivateUnknownPermission, false);
   assert.equal(output.unknownPermissionPolicy.kind, "needs-permission");
   assert.equal(
-    output.dispatchEvidence.inputRecipient.resolvedBeforeDispatch
-      .bundleIdentifier,
+    output.dispatchEvidence.inputRecipient.proof.application.identifier,
     "target.app",
   );
+  assert.equal(output.dispatchEvidence.inputRecipient.observationSequence, 4);
   assert.equal(output.dispatchEvidence.inputRecipient.matchesTarget, true);
+  assert.equal(output.dispatchOutcome.observations.before, 3);
+  assert.equal(output.dispatchOutcome.observations.dispatch, 4);
+  assert.equal(output.dispatchOutcome.observations.after, 5);
 });

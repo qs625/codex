@@ -62,6 +62,9 @@ const TOOL_DEFINITIONS = [
       planOnly: booleanSchema(
         "Preflight side effects but block native input. Defaults to false.",
       ),
+      includeDiagnostics: booleanSchema(
+        "Include the full internal session result for explicit debugging. Defaults to false.",
+      ),
       sessionId: stringSchema(
         "Optional stable session id. Defaults to the server's default session.",
       ),
@@ -90,6 +93,9 @@ const TOOL_DEFINITIONS = [
         0,
         80,
       ),
+      includeDiagnostics: booleanSchema(
+        "Include the full internal session result for explicit debugging. Defaults to false.",
+      ),
     }),
   },
   {
@@ -103,6 +109,9 @@ const TOOL_DEFINITIONS = [
         sessionId: stringSchema("Session id returned by computer.start_session."),
         includeScreenshotData: booleanSchema(
           "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
+        ),
+        includeDiagnostics: booleanSchema(
+          "Include the full internal session result for explicit debugging. Defaults to false.",
         ),
       },
       ["text"],
@@ -124,6 +133,9 @@ const TOOL_DEFINITIONS = [
         includeScreenshotData: booleanSchema(
           "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
         ),
+        includeDiagnostics: booleanSchema(
+          "Include the full internal session result for explicit debugging. Defaults to false.",
+        ),
       },
       ["action"],
     ),
@@ -136,6 +148,9 @@ const TOOL_DEFINITIONS = [
       sessionId: stringSchema("Session id returned by computer.start_session."),
       includeScreenshotData: booleanSchema(
         "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
+      ),
+      includeDiagnostics: booleanSchema(
+        "Include the full internal session result for explicit debugging. Defaults to false.",
       ),
     }),
   },
@@ -159,6 +174,9 @@ const TOOL_DEFINITIONS = [
         0,
         80,
       ),
+      includeDiagnostics: booleanSchema(
+        "Include the full internal session result for explicit debugging. Defaults to false.",
+      ),
     }),
   },
 ];
@@ -173,6 +191,7 @@ export function createComputerUseMcpServer(options = {}) {
     if (name === "computer.permissions_status") {
       return formatToolResult(
         await permissionsStatus({ args, managerFactory, diagnosticsFactory }),
+        args,
       );
     }
 
@@ -189,7 +208,7 @@ export function createComputerUseMcpServer(options = {}) {
         status: "completed",
         permissions: permissionsFromState(state),
         state: sanitizeState(state, args),
-      });
+      }, args);
     }
 
     if (name === "computer.observe") {
@@ -202,7 +221,7 @@ export function createComputerUseMcpServer(options = {}) {
         status: "completed",
         permissions: permissionsFromState(state),
         state: sanitizeState(state, args),
-      });
+      }, args);
     }
 
     if (TEXT_ACTION_TOOLS.has(name)) {
@@ -214,6 +233,7 @@ export function createComputerUseMcpServer(options = {}) {
       };
       return formatToolResult(
         await runActionTool({ name, action, args, managerFactory, sessions }),
+        args,
       );
     }
 
@@ -226,6 +246,7 @@ export function createComputerUseMcpServer(options = {}) {
           managerFactory,
           sessions,
         }),
+        args,
       );
     }
 
@@ -239,7 +260,7 @@ export function createComputerUseMcpServer(options = {}) {
           sessionId: id,
           status: "skipped",
           state: null,
-        });
+        }, args);
       }
       const state = await session.manager.stopSession();
       await session.manager.cleanup?.();
@@ -251,7 +272,7 @@ export function createComputerUseMcpServer(options = {}) {
         status: "completed",
         permissions: permissionsFromState(state),
         state: sanitizeState(state, args),
-      });
+      }, args);
     }
 
     throw new Error(`Unsupported Computer Use MCP tool: ${name}`);
@@ -472,6 +493,7 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
     status: traceItem?.status ?? "completed",
     policy: traceItem?.policy ?? null,
     evidence: traceItem?.evidence ?? null,
+    activation: traceItem?.activation ?? null,
     audit: traceItem?.audit ?? null,
     error: traceItem?.error ?? null,
     permissions: permissionsFromState(state),
@@ -534,18 +556,19 @@ async function defaultManagerFactory(options = {}) {
   });
 }
 
-function formatToolResult(result) {
-  const structuredContent = JSON.parse(JSON.stringify(result));
-  const images = extractImageContent(structuredContent);
+function formatToolResult(result, args = {}) {
+  const fullResult = JSON.parse(JSON.stringify(result));
+  const images = extractImageContent(fullResult);
+  const structuredContent = compactComputerUseResult(fullResult);
+  if (args.includeDiagnostics === true) {
+    structuredContent.debug = { fullResult };
+  }
   const summary = {
     ok: structuredContent.ok === true,
     tool: structuredContent.tool,
     status: structuredContent.status,
     sessionId: structuredContent.sessionId ?? null,
-    permissions: structuredContent.permissions ?? null,
-    policy: structuredContent.policy ?? null,
-    evidence: structuredContent.evidence ?? null,
-    audit: structuredContent.audit ?? null,
+    policyKind: structuredContent.policy?.kind ?? null,
     error: structuredContent.error ?? null,
   };
   return {
@@ -559,6 +582,336 @@ function formatToolResult(result) {
     structuredContent,
     isError:
       structuredContent.ok === false && structuredContent.status !== "blocked",
+  };
+}
+
+function compactComputerUseResult(result) {
+  const state = result?.state ?? null;
+  const observation = state?.observation ?? null;
+  const compact = {
+    protocol: "computer-use-facts-v1",
+    ok: result?.ok === true,
+    tool: result?.tool ?? null,
+    status: result?.status ?? null,
+    sessionId: result?.sessionId ?? null,
+    error: result?.error ?? null,
+    permissions: compactPermissions(result?.permissions),
+  };
+  if (result?.action && typeof result.action === "object") {
+    compact.action = compactAction(result.action);
+  }
+  if (result?.policy && typeof result.policy === "object") {
+    compact.policy = compactPolicy(result.policy);
+  }
+  if (state) {
+    compact.observation = compactObservation(state, observation);
+  }
+  if (result?.evidence || result?.audit || result?.activation) {
+    compact.outcome = compactOutcome(result);
+  }
+  const limitations = Array.isArray(result?.limitations)
+    ? result.limitations
+    : Array.isArray(observation?.limitations)
+      ? observation.limitations
+      : [];
+  if (limitations.length > 0) {
+    compact.limitations = limitations.slice(0, 12).map(compactLimitation);
+  }
+  if (result?.tool === "computer.permissions_status") {
+    compact.diagnostics = result.diagnostics ?? null;
+  }
+  return compact;
+}
+
+function compactPermissions(permissions) {
+  return {
+    accessibilityTrusted: permissions?.accessibilityTrusted ?? "unknown",
+    screenRecording: permissions?.screenRecording ?? "unknown",
+  };
+}
+
+function compactPolicy(policy) {
+  return {
+    kind: policy?.kind ?? "unknown",
+    allowed: policy?.allowed === true,
+    reason: policy?.reason ?? null,
+    riskLevel: policy?.riskLevel ?? "unknown",
+    requiresConfirmation: policy?.requiresConfirmation === true,
+    confirmationSatisfied: policy?.confirmationSatisfied === true,
+  };
+}
+
+function compactAction(action) {
+  if (action?.type === "setText") {
+    const { text, ...rest } = action;
+    return {
+      ...rest,
+      textOmitted: true,
+      characterCount: String(text ?? "").length,
+    };
+  }
+  return JSON.parse(JSON.stringify(action ?? null));
+}
+
+function compactObservation(state, observation) {
+  const targetApp = observation?.targetApp ?? state?.targetApp ?? null;
+  const targetWindow = state?.target?.window ?? targetApp?.window ?? null;
+  const target = {
+    application:
+      compactApplication(targetApp) ??
+      (state?.target?.app ? { identifier: state.target.app } : null),
+    window: compactWindow(targetWindow),
+  };
+  const compact = {
+    sequence: observation?.sequence ?? null,
+    visibility:
+      observation?.targetVisibility ?? state?.targetVisibility ?? "unknown",
+    target,
+    foregroundApplication: compactApplication(
+      observation?.frontmostApp ?? state?.frontmostApp,
+    ),
+    recipientProof: compactRecipientProof(observation?.recipientProof),
+    limitations: Array.isArray(observation?.limitations)
+      ? observation.limitations.slice(0, 12).map(compactLimitation)
+      : [],
+  };
+  if (observation?.screenshot) {
+    compact.screenshot = compactScreenshot(observation.screenshot);
+  }
+  return compact;
+}
+
+function compactApplication(app) {
+  if (!app || typeof app !== "object") {
+    return null;
+  }
+  const result = {};
+  if (typeof app.name === "string" && app.name.length > 0) {
+    result.name = app.name;
+  }
+  const identifier =
+    typeof app.identifier === "string"
+      ? app.identifier
+      : typeof app.bundleIdentifier === "string"
+        ? app.bundleIdentifier
+        : null;
+  if (identifier) {
+    result.identifier = identifier;
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
+function compactWindow(window) {
+  if (!window || typeof window !== "object") {
+    return null;
+  }
+  const result = {
+    category: compactWindowCategory(window),
+  };
+  const id = Number(window.id ?? window.windowId);
+  if (Number.isSafeInteger(id)) {
+    result.id = id;
+  }
+  const bounds =
+    compactRect(window.bounds) ??
+    compactRect(
+      window.position && window.size
+        ? {
+            x: window.position.x,
+            y: window.position.y,
+            width: window.size.width,
+            height: window.size.height,
+          }
+        : null,
+    );
+  if (bounds) {
+    result.bounds = bounds;
+  }
+  return result;
+}
+
+function compactWindowCategory(window) {
+  if (["standard", "dialog", "transient", "unknown"].includes(window?.category)) {
+    return window.category;
+  }
+  const width = Number(window?.size?.width ?? window?.bounds?.width ?? 0);
+  const height = Number(window?.size?.height ?? window?.bounds?.height ?? 0);
+  const hasDimensions = width > 0 && height > 0;
+  if (
+    hasDimensions &&
+    (width < 120 ||
+      height < 80 ||
+      (Number.isFinite(width) &&
+        Number.isFinite(height) &&
+        width * height < 20_000))
+  ) {
+    return "transient";
+  }
+  if (window?.subrole === "AXStandardWindow") {
+    return "standard";
+  }
+  if (window?.subrole === "AXDialog" || window?.subrole === "AXSystemDialog") {
+    return "dialog";
+  }
+  return "unknown";
+}
+
+function compactRect(rect) {
+  if (!rect || typeof rect !== "object") {
+    return null;
+  }
+  const x = Number(rect.x);
+  const y = Number(rect.y);
+  const width = Number(rect.width);
+  const height = Number(rect.height);
+  if (![x, y, width, height].every(Number.isFinite)) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
+function compactRecipientProof(proof) {
+  if (!proof || typeof proof !== "object") {
+    return null;
+  }
+  return {
+    kind: "keyboard-recipient",
+    verified: proof.verified === true,
+    source: typeof proof.source === "string" ? proof.source : "unavailable",
+    application: compactApplication(proof.application),
+    window: compactWindow(proof.window),
+    verifiedBy: Array.isArray(proof.verifiedBy)
+      ? proof.verifiedBy.filter((value) => typeof value === "string").slice(0, 8)
+      : [],
+    limitations: Array.isArray(proof.limitations)
+      ? proof.limitations.slice(0, 8).map(compactLimitation)
+      : [],
+  };
+}
+
+function compactScreenshot(screenshot) {
+  const compact = {
+    mimeType: screenshot?.mimeType ?? "image/png",
+    byteSize: screenshot?.byteSize ?? null,
+    dataOmitted: screenshot?.dataUrlOmitted === true,
+    imageContentIncluded: screenshot?.imageContentIncluded === true,
+  };
+  if (screenshot?.imageContentSource) {
+    compact.source = screenshot.imageContentSource;
+  }
+  if (screenshot?.imageContentOmitted) {
+    compact.omission = screenshot.imageContentOmitted;
+  }
+  return compact;
+}
+
+function compactOutcome(result) {
+  const evidence = result?.evidence ?? null;
+  const audit = result?.audit ?? null;
+  const inputRecipient = evidence?.inputRecipient ?? null;
+  const outcome = {
+    status: result?.status ?? "unknown",
+    ok: evidence?.ok ?? result?.status === "completed",
+    method: evidence?.method ?? null,
+    matchStatus: evidence?.matchStatus ?? null,
+    characterCount: evidence?.characterCount ?? null,
+    waitMs: evidence?.waitMs ?? null,
+    observations: {
+      before: audit?.before?.observationSequence ?? null,
+      dispatch:
+        inputRecipient?.observationSequence ??
+        audit?.dispatch?.observationSequence ??
+        null,
+      after: audit?.after?.observationSequence ?? null,
+    },
+  };
+  if (evidence?.point) {
+    outcome.point = evidence.point;
+  }
+  if (inputRecipient) {
+    outcome.recipient = {
+      kind: "keyboard-recipient",
+      matchesTarget: inputRecipient.matchesTarget === true,
+      observationSequence: inputRecipient.observationSequence ?? null,
+      proof: compactRecipientProof(inputRecipient.proof),
+      after: {
+        observationSequence: inputRecipient.after?.observationSequence ?? null,
+        proof: compactRecipientProof(inputRecipient.after?.proof),
+      },
+    };
+  }
+  const activation = result?.activation ?? evidence?.activation ?? null;
+  if (activation) {
+    outcome.activation = compactActivation(activation);
+  }
+  const matches = Array.isArray(evidence?.matches)
+    ? evidence.matches
+    : Array.isArray(evidence?.candidates)
+      ? evidence.candidates
+      : null;
+  if (matches) {
+    outcome.matches = matches.slice(0, 20).map(compactControl);
+  }
+  if (evidence?.matchedElement) {
+    outcome.control = compactControl(evidence.matchedElement);
+  }
+  return outcome;
+}
+
+function compactActivation(activation) {
+  const result = activation?.result ?? activation;
+  return {
+    attempted: activation?.attempted === true || result?.activated !== undefined,
+    activated: result?.activated === true,
+    reason: result?.reason ?? null,
+    waitedMs: result?.waitedMs ?? null,
+    reobserved: {
+      observationSequence:
+        activation?.reobserved?.observationSequence ?? null,
+      visibility: activation?.reobserved?.targetVisibility ?? "unknown",
+      recipientProof: compactRecipientProof(
+        activation?.reobserved?.recipientProof,
+      ),
+    },
+  };
+}
+
+function compactControl(control) {
+  const category = (() => {
+    switch (control?.role) {
+      case "AXButton":
+        return "button";
+      case "AXComboBox":
+      case "AXSearchField":
+      case "AXTextArea":
+      case "AXTextField":
+        return "text-input";
+      case "AXStaticText":
+        return "text";
+      default:
+        return "unknown";
+    }
+  })();
+  return {
+    category,
+    label: control?.title ?? control?.description ?? control?.value ?? null,
+    bounds: compactRect(control?.bounds),
+    point: control?.point ?? control?.center ?? null,
+    writable: control?.writable === true,
+    pressable: control?.pressable === true,
+  };
+}
+
+function compactLimitation(limitation) {
+  return {
+    code:
+      typeof limitation?.code === "string"
+        ? limitation.code
+        : "computer-use-limitation",
+    message:
+      typeof limitation?.message === "string"
+        ? limitation.message
+        : "Computer Use evidence is incomplete.",
   };
 }
 

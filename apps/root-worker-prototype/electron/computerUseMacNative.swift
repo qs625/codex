@@ -882,6 +882,7 @@ func accessibilityFocusedApplication() -> NSRunningApplication? {
 struct FrontmostResolution {
   let app: NSRunningApplication?
   let evidence: [String: Any]
+  let recipientProof: [String: Any]
   let interference: [String: Any]?
 }
 
@@ -902,33 +903,265 @@ func compactRunningApp(_ app: NSRunningApplication?) -> Any {
   return result
 }
 
+func canonicalAppFact(_ app: NSRunningApplication?) -> Any {
+  guard let app = app else {
+    return NSNull()
+  }
+  var result: [String: Any] = [:]
+  if let name = app.localizedName {
+    result["name"] = name
+  }
+  if let bundleIdentifier = app.bundleIdentifier {
+    result["identifier"] = bundleIdentifier
+  }
+  return result
+}
+
+func canonicalAppFact(_ value: Any?) -> Any {
+  guard let app = value as? [String: Any] else {
+    return NSNull()
+  }
+  var result: [String: Any] = [:]
+  if let name = app["name"] as? String {
+    result["name"] = name
+  }
+  if let identifier = app["identifier"] as? String ??
+    app["bundleIdentifier"] as? String {
+    result["identifier"] = identifier
+  }
+  return result.isEmpty ? NSNull() : result
+}
+
+func canonicalAppMatchesTarget(_ value: Any?, target: String?) -> Bool {
+  guard let target = target,
+    let app = canonicalAppFact(value) as? [String: Any] else {
+    return false
+  }
+  let expected = target.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  return [
+    app["identifier"] as? String,
+    app["name"] as? String,
+  ]
+    .compactMap { $0?.lowercased() }
+    .contains(expected)
+}
+
+func canonicalWindowCategory(_ summary: [String: Any]?) -> String {
+  guard let summary = summary else {
+    return "unknown"
+  }
+  if let category = summary["category"] as? String,
+    ["standard", "dialog", "transient", "unknown"].contains(category) {
+    return category
+  }
+  let subrole = summary["subrole"] as? String
+  let size = summary["size"] as? [String: Double]
+  let width = size?["width"] ?? 0
+  let height = size?["height"] ?? 0
+  let hasDimensions = width > 0 && height > 0
+  let isTiny = hasDimensions &&
+    (width < 120 || height < 80 || (width * height) < 20_000)
+  if isTiny {
+    return "transient"
+  }
+  if subrole == "AXStandardWindow" {
+    return "standard"
+  }
+  if subrole == "AXDialog" || subrole == "AXSystemDialog" {
+    return "dialog"
+  }
+  return "unknown"
+}
+
+func canonicalWindowFact(_ summary: [String: Any]?) -> Any {
+  guard let summary = summary else {
+    return NSNull()
+  }
+  var result: [String: Any] = [
+    "category": canonicalWindowCategory(summary),
+  ]
+  if let windowId = number(summary["id"] ?? summary["windowId"]).map(Int.init) {
+    result["id"] = windowId
+  }
+  if let bounds = summary["bounds"] as? [String: Any] {
+    result["bounds"] = bounds
+  } else if
+    let position = summary["position"] as? [String: Any],
+    let size = summary["size"] as? [String: Any],
+    let x = number(position["x"]),
+    let y = number(position["y"]),
+    let width = number(size["width"]),
+    let height = number(size["height"])
+  {
+    result["bounds"] = [
+      "x": x,
+      "y": y,
+      "width": width,
+      "height": height,
+    ]
+  }
+  return result
+}
+
+func canonicalRecipientProof(
+  systemFocusedApp: NSRunningApplication?,
+  systemFocusedWindow: [String: Any]?,
+  workspaceApp: NSRunningApplication?,
+  workspaceDirectFocusedWindow: [String: Any]?,
+  workspaceIsRegular: Bool,
+  sourcesAgree: Bool
+) -> [String: Any] {
+  var limitations: [[String: String]] = []
+  let source: String
+  let recipientApp: NSRunningApplication?
+  let recipientWindow: [String: Any]?
+  let verifiedBy: [String]
+  var verified = false
+
+  if let systemFocusedApp = systemFocusedApp {
+    source = sourcesAgree
+      ? "system-focused-application"
+      : "conflicting-foreground-sources"
+    recipientApp = systemFocusedApp
+    recipientWindow = systemFocusedWindow
+    verifiedBy = [
+      "system-focused-application",
+      "system-focused-window",
+      "workspace-frontmost-application",
+    ]
+    if !sourcesAgree {
+      limitations.append([
+        "code": "foreground-source-conflict",
+        "message": "The system focused application differs from the workspace frontmost application.",
+      ])
+    } else if !workspaceIsRegular {
+      limitations.append([
+        "code": "workspace-frontmost-not-regular",
+        "message": "The workspace frontmost application is not a regular application.",
+      ])
+    } else if systemFocusedWindow == nil {
+      limitations.append([
+        "code": "system-focused-window-unavailable",
+        "message": "The system focused application did not expose a focused window.",
+      ])
+    } else {
+      verified = true
+    }
+  } else {
+    source = workspaceIsRegular
+      ? "workspace-frontmost-direct-focused-window"
+      : "workspace-frontmost-unavailable"
+    recipientApp = workspaceIsRegular ? workspaceApp : nil
+    recipientWindow = workspaceIsRegular ? workspaceDirectFocusedWindow : nil
+    verifiedBy = [
+      "workspace-frontmost-application",
+      "direct-application-focused-window",
+    ]
+    limitations.append([
+      "code": "system-focused-application-unavailable",
+      "message": "The system-wide focused application lookup was unavailable.",
+    ])
+    if !workspaceIsRegular {
+      limitations.append([
+        "code": "workspace-frontmost-not-regular",
+        "message": "The workspace frontmost application is not a regular application.",
+      ])
+    } else if workspaceDirectFocusedWindow == nil {
+      limitations.append([
+        "code": "direct-focused-window-unavailable",
+        "message": "The workspace frontmost application did not expose a direct focused window.",
+      ])
+    } else {
+      verified = true
+    }
+  }
+
+  return [
+    "kind": "keyboard-recipient",
+    "verified": verified,
+    "source": source,
+    "application": canonicalAppFact(recipientApp),
+    "window": canonicalWindowFact(recipientWindow),
+    "verifiedBy": verifiedBy,
+    "limitations": limitations,
+  ]
+}
+
 func resolvedFrontmost() -> FrontmostResolution {
   let workspace = NSWorkspace.shared.frontmostApplication
   let focused = accessibilityFocusedApplication()
-  let resolved = focused ?? workspace
-  let matches = focused == nil || workspace == nil ||
+  let workspaceIsRegular = workspace?.activationPolicy == .regular
+  let matches = focused != nil &&
+    workspace != nil &&
     focused?.processIdentifier == workspace?.processIdentifier
-  var focusedWindowSummary: Any = NSNull()
+  var focusedWindowSummary: [String: Any]? = nil
   if let focused = focused,
     let focusedWindow = focusedWindowElement(pid: focused.processIdentifier) {
     focusedWindowSummary = windowSummary(focusedWindow, pid: focused.processIdentifier)
   }
+  var workspaceDirectFocusedWindow: [String: Any]? = nil
+  if focused == nil,
+    workspaceIsRegular,
+    let workspace = workspace,
+    let focusedWindow = focusedWindowElement(pid: workspace.processIdentifier) {
+    workspaceDirectFocusedWindow = windowSummary(
+      focusedWindow,
+      pid: workspace.processIdentifier
+    )
+  }
+  let recipientProof = canonicalRecipientProof(
+    systemFocusedApp: focused,
+    systemFocusedWindow: focusedWindowSummary,
+    workspaceApp: workspace,
+    workspaceDirectFocusedWindow: workspaceDirectFocusedWindow,
+    workspaceIsRegular: workspaceIsRegular,
+    sourcesAgree: matches
+  )
+  let resolved: NSRunningApplication?
+  if focused != nil {
+    resolved = matches && workspaceIsRegular ? focused : nil
+  } else {
+    resolved = workspaceIsRegular ? workspace : nil
+  }
   let evidence: [String: Any] = [
-    "source": focused == nil ? "nsworkspace-frontmost-application" : "accessibility-focused-application",
+    "source": focused == nil
+      ? "workspace-frontmost-application"
+      : "system-focused-application",
     "resolvedApp": compactRunningApp(resolved),
     "accessibilityFocusedApp": compactRunningApp(focused),
-    "accessibilityFocusedWindow": focusedWindowSummary,
+    "accessibilityFocusedWindow": focusedWindowSummary as Any,
     "workspaceFrontmostApp": compactRunningApp(workspace),
+    "workspaceDirectFocusedWindow": workspaceDirectFocusedWindow as Any,
+    "workspaceFrontmostIsRegular": workspaceIsRegular,
+    "systemFocusedApplicationLookup": focused == nil ? "unavailable" : "available",
     "sourcesAgree": matches,
   ]
-  let interference: [String: Any]? = matches ? nil : [
-    "code": "frontmost-source-mismatch",
-    "message": "macOS workspace frontmost application differs from the Accessibility focused application that receives keyboard input.",
-    "transientSystemOverlay": workspace?.activationPolicy != .regular,
-    "workspaceFrontmostApp": compactRunningApp(workspace),
-    "inputRecipientApp": compactRunningApp(focused),
-  ]
-  return FrontmostResolution(app: resolved, evidence: evidence, interference: interference)
+  let interference: [String: Any]?
+  if focused != nil && !matches {
+    interference = [
+      "code": "frontmost-source-mismatch",
+      "message": "The workspace frontmost application differs from the system focused application.",
+      "transientSystemOverlay": !workspaceIsRegular,
+      "workspaceFrontmostApp": compactRunningApp(workspace),
+      "inputRecipientApp": compactRunningApp(focused),
+    ]
+  } else if !workspaceIsRegular {
+    interference = [
+      "code": "workspace-frontmost-not-regular",
+      "message": "The workspace frontmost application is not a regular application.",
+      "transientSystemOverlay": true,
+      "workspaceFrontmostApp": compactRunningApp(workspace),
+      "inputRecipientApp": NSNull(),
+    ]
+  } else {
+    interference = nil
+  }
+  return FrontmostResolution(
+    app: resolved,
+    evidence: evidence,
+    recipientProof: recipientProof,
+    interference: interference
+  )
 }
 
 func resolvedFrontmostApplication() -> NSRunningApplication? {
@@ -969,6 +1202,7 @@ func observe(_ object: [String: Any]) {
     "activeApp": frontmostApp,
     "frontmostApp": frontmostApp,
     "frontmostEvidence": frontmostResolution.evidence,
+    "recipientProof": frontmostResolution.recipientProof,
     "targetVisibility": targetVisibility,
     "accessibilityTrusted": trusted,
   ]
@@ -1064,6 +1298,7 @@ func activate(_ object: [String: Any]) {
     "waitedMs": waitedMs,
     "targetApp": appSummary(target, trusted: trusted, frontmost: activated),
     "frontmostEvidence": frontmostResolution.evidence,
+    "recipientProof": frontmostResolution.recipientProof,
   ]
   if let frontmost = frontmost {
     response["frontmostApp"] = appSummary(frontmost, trusted: trusted, frontmost: true)
@@ -1895,7 +2130,8 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
   case "computer.permissions_status":
     return formatMcpToolResult(
       mcpPermissionsStatus(args),
-      includeImageContent: args["includeScreenshotData"] as? Bool == true
+      includeImageContent: args["includeScreenshotData"] as? Bool == true,
+      includeDiagnostics: args["includeDiagnostics"] as? Bool == true
     )
   case "computer.start_session":
     let id = mcpSessionId(args)
@@ -1909,7 +2145,9 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
       "status": "completed",
       "permissions": mcpPermissions(from: session.observation),
       "state": session.state(),
-    ], includeImageContent: session.includeScreenshotData)
+    ],
+    includeImageContent: session.includeScreenshotData,
+    includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   case "computer.observe":
     let session = mcpGetOrCreateSession(args, sessions: &sessions)
     observeMcpSession(session, reason: "mcp")
@@ -1920,7 +2158,9 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
       "status": "completed",
       "permissions": mcpPermissions(from: session.observation),
       "state": session.state(),
-    ], includeImageContent: session.includeScreenshotData)
+    ],
+    includeImageContent: session.includeScreenshotData,
+    includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   case "computer.find_text":
     let query = try mcpRequiredString(args["text"], "text")
     let session = mcpGetOrCreateSession(args, sessions: &sessions)
@@ -1946,7 +2186,9 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
         "error": policy["reason"] as Any,
         "permissions": mcpPermissions(from: session.observation),
         "state": session.state(),
-      ], includeImageContent: session.includeScreenshotData)
+      ],
+      includeImageContent: session.includeScreenshotData,
+      includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
     }
     let evidence = mcpFindText(query: query, maxMatches: boundedMcpInt(args["maxMatches"], fallback: 20, min: 1, max: 20), session: session)
     appendMcpTrace(session, action: action, policy: policy, evidence: evidence, status: "completed", error: nil)
@@ -1962,14 +2204,20 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
       "error": NSNull(),
       "permissions": mcpPermissions(from: session.observation),
       "state": session.state(),
-    ], includeImageContent: session.includeScreenshotData)
+    ],
+    includeImageContent: session.includeScreenshotData,
+    includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   case "computer.act":
     guard let action = args["action"] as? [String: Any] else {
       throw McpServerError(code: -32602, message: "action must be an object")
     }
     let session = mcpGetOrCreateSession(args, sessions: &sessions)
     let result = try mcpRunAction(action, session: session)
-    return formatMcpToolResult(result, includeImageContent: session.includeScreenshotData)
+    return formatMcpToolResult(
+      result,
+      includeImageContent: session.includeScreenshotData,
+      includeDiagnostics: args["includeDiagnostics"] as? Bool == true
+    )
   case "computer.stop":
     let id = mcpSessionId(args)
     let session = sessions.removeValue(forKey: id)
@@ -1982,7 +2230,9 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
       "status": session == nil ? "skipped" : "completed",
       "permissions": mcpPermissions(from: session?.observation),
       "state": session?.state() as Any,
-    ], includeImageContent: args["includeScreenshotData"] as? Bool == true)
+    ],
+    includeImageContent: args["includeScreenshotData"] as? Bool == true,
+    includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   default:
     throw McpServerError(code: -32601, message: "Unsupported Computer Use MCP tool: \(name)")
   }
@@ -2052,10 +2302,12 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
         "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
         "frontmostApp": session.observation?["frontmostApp"] ?? NSNull(),
         "targetApp": session.observation?["targetApp"] ?? NSNull(),
+        "recipientProof": session.observation?["recipientProof"] ?? NSNull(),
         "interference": session.observation?["interference"] ?? NSNull(),
       ],
     ]
   }
+  let dispatchObservation = session.observation
   let policy = mcpPolicyForAction(normalized, session: session)
   session.policy = policy
   if policy["allowed"] as? Bool != true {
@@ -2069,7 +2321,8 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
       evidence: blockedEvidence,
       status: "blocked",
       error: policy["reason"] as? String,
-      beforeObservation: beforeObservation
+      beforeObservation: beforeObservation,
+      dispatchObservation: dispatchObservation
     )
     return [
       "ok": true,
@@ -2084,15 +2337,14 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
         session: session,
         status: "blocked",
         evidence: blockedEvidence,
-        beforeObservation: beforeObservation
+        beforeObservation: beforeObservation,
+        dispatchObservation: dispatchObservation
       ),
       "error": policy["reason"] as Any,
       "permissions": mcpPermissions(from: session.observation),
       "state": session.state(),
     ]
   }
-  let dispatchObservation = session.observation
-
   let rawEvidence: Any
   let status: String
   let errorMessage: String?
@@ -2120,7 +2372,8 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     evidence: evidence,
     status: status,
     error: errorMessage,
-    beforeObservation: beforeObservation
+    beforeObservation: beforeObservation,
+    dispatchObservation: dispatchObservation
   )
   return [
     "ok": true,
@@ -2130,7 +2383,13 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     "status": status,
     "policy": policy,
     "evidence": evidence,
-    "audit": mcpAudit(session: session, status: status, evidence: evidence, beforeObservation: beforeObservation),
+    "audit": mcpAudit(
+      session: session,
+      status: status,
+      evidence: evidence,
+      beforeObservation: beforeObservation,
+      dispatchObservation: dispatchObservation
+    ),
     "error": errorMessage as Any,
     "permissions": mcpPermissions(from: session.observation),
     "state": session.state(),
@@ -2188,25 +2447,22 @@ func mcpActionEvidence(
   guard ["type", "key", "hotkey"].contains(type) else {
     return evidence
   }
-  let recipient = before?["frontmostApp"] as? [String: Any]
-  let recipientMatchesTarget: Any
-  if let targetApp = targetApp, let recipient = recipient {
-    let observed = [
-      recipient["bundleIdentifier"] as? String,
-      recipient["name"] as? String,
-    ].compactMap { $0?.lowercased() }
-    recipientMatchesTarget = observed.contains(targetApp.lowercased())
-  } else {
-    recipientMatchesTarget = NSNull()
-  }
+  let recipientProof = before?["recipientProof"] as? [String: Any]
+  let recipientMatchesTarget = canonicalAppMatchesTarget(
+    recipientProof?["application"],
+    target: targetApp
+  )
   evidence["inputRecipient"] = [
-    "kind": "keyboard-focused-application",
-    "resolvedBeforeDispatch": recipient as Any,
-    "resolutionEvidence": before?["frontmostEvidence"] ?? NSNull(),
+    "kind": "keyboard-recipient",
+    "observationSequence": before?["sequence"] ?? NSNull(),
+    "proof": recipientProof as Any,
     "targetApp": targetApp as Any,
     "matchesTarget": recipientMatchesTarget,
     "interference": before?["interference"] ?? NSNull(),
-    "resolvedAfterDispatch": after?["frontmostApp"] ?? NSNull(),
+    "after": [
+      "observationSequence": after?["sequence"] ?? NSNull(),
+      "proof": after?["recipientProof"] ?? NSNull(),
+    ],
   ]
   return evidence
 }
@@ -2628,18 +2884,25 @@ func mcpPolicyForAction(_ action: [String: Any], session: McpComputerUseSession)
       session: session
     )
   }
-  if let explicitWindowId = session.targetWindowId,
-    ["type", "key", "hotkey"].contains(type) {
-    let frontmostEvidence = session.observation?["frontmostEvidence"] as? [String: Any]
-    let focusedWindow = frontmostEvidence?["accessibilityFocusedWindow"] as? [String: Any]
-    let focusedWindowId = number(focusedWindow?["windowId"]).map(Int.init)
+  if ["type", "key", "hotkey"].contains(type) {
+    let recipientProof = session.observation?["recipientProof"] as? [String: Any]
+    let recipientWindow = recipientProof?["window"] as? [String: Any]
+    let recipientWindowId = number(recipientWindow?["id"]).map(Int.init)
+    let recipientMatchesTarget = canonicalAppMatchesTarget(
+      recipientProof?["application"],
+      target: session.targetApp
+    )
+    let explicitWindowMatches = session.targetWindowId == nil ||
+      recipientWindowId == session.targetWindowId
     if session.observation?["targetVisibility"] as? String != "frontmost" ||
-      focusedWindowId != explicitWindowId {
+      recipientProof?["verified"] as? Bool != true ||
+      !recipientMatchesTarget ||
+      !explicitWindowMatches {
       return mcpPolicy(
         kind: "input-recipient-window-mismatch",
         risk: risk,
         allowed: false,
-        reason: "The explicitly targeted window is not the Accessibility focused keyboard recipient; refusing to send global keyboard input.",
+        reason: "The target application and window were not verified as the current keyboard recipient; refusing to send global keyboard input.",
         session: session
       )
     }
@@ -2739,10 +3002,12 @@ func appendMcpTrace(
   evidence: Any,
   status: String,
   error: String?,
-  beforeObservation: [String: Any]? = nil
+  beforeObservation: [String: Any]? = nil,
+  dispatchObservation: [String: Any]? = nil
 ) {
   session.sequence += 1
   let before = beforeObservation ?? session.observation
+  let dispatch = dispatchObservation ?? before
   let item: [String: Any] = [
     "id": UUID().uuidString,
     "sequence": session.sequence,
@@ -2759,7 +3024,8 @@ func appendMcpTrace(
       session: session,
       status: status,
       evidence: evidence,
-      beforeObservation: before
+      beforeObservation: before,
+      dispatchObservation: dispatch
     ),
   ]
   session.trace.append(item)
@@ -2776,9 +3042,11 @@ func mcpAudit(
   session: McpComputerUseSession,
   status: String,
   evidence: Any,
-  beforeObservation: [String: Any]? = nil
+  beforeObservation: [String: Any]? = nil,
+  dispatchObservation: [String: Any]? = nil
 ) -> [String: Any] {
   let before = beforeObservation ?? session.observation
+  let dispatch = dispatchObservation ?? before
   return [
     "version": "computer-use-audit-v1",
     "phase": status,
@@ -2790,6 +3058,14 @@ func mcpAudit(
       "accessibilityTrusted": before?["accessibilityTrusted"] as Any? ?? NSNull(),
       "frontmostApp": before?["frontmostApp"] ?? NSNull(),
       "interference": before?["interference"] ?? NSNull(),
+    ],
+    "dispatch": [
+      "observationSequence": dispatch?["sequence"] ?? NSNull(),
+      "targetVisibility": dispatch?["targetVisibility"] ?? "unknown",
+      "accessibilityTrusted": dispatch?["accessibilityTrusted"] as Any? ?? NSNull(),
+      "frontmostApp": dispatch?["frontmostApp"] ?? NSNull(),
+      "recipientProof": dispatch?["recipientProof"] ?? NSNull(),
+      "interference": dispatch?["interference"] ?? NSNull(),
     ],
     "after": [
       "observationSequence": session.observation?["sequence"] ?? NSNull(),
@@ -2819,22 +3095,26 @@ func traceMcpAction(_ action: [String: Any]) -> [String: Any] {
 
 func formatMcpToolResult(
   _ result: [String: Any],
-  includeImageContent: Bool = false
+  includeImageContent: Bool = false,
+  includeDiagnostics: Bool = false
 ) -> [String: Any] {
-  var structured = result
+  var fullResult = result
   let images = mcpExtractImageContent(
-    from: &structured,
+    from: &fullResult,
     includeImageContent: includeImageContent
   )
+  var structured = mcpCompactResult(fullResult)
+  if includeDiagnostics {
+    structured["debug"] = [
+      "fullResult": fullResult,
+    ]
+  }
   let summary: [String: Any] = mcpJsonValue([
     "ok": structured["ok"] as? Bool == true,
     "tool": structured["tool"] ?? NSNull(),
     "status": structured["status"] ?? NSNull(),
     "sessionId": structured["sessionId"] ?? NSNull(),
-    "permissions": structured["permissions"] ?? NSNull(),
-    "policy": structured["policy"] ?? NSNull(),
-    "evidence": structured["evidence"] ?? NSNull(),
-    "audit": structured["audit"] ?? NSNull(),
+    "policyKind": (structured["policy"] as? [String: Any])?["kind"] ?? NSNull(),
     "error": structured["error"] ?? NSNull(),
   ]) as? [String: Any] ?? [:]
   let text: String
@@ -2850,6 +3130,228 @@ func formatMcpToolResult(
     "content": content,
     "structuredContent": structured,
     "isError": (structured["ok"] as? Bool) == false && (structured["status"] as? String) != "blocked",
+  ]
+}
+
+func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
+  let state = result["state"] as? [String: Any]
+  let observation = state?["observation"] as? [String: Any]
+  var compact: [String: Any] = [
+    "protocol": "computer-use-facts-v1",
+    "ok": result["ok"] as? Bool == true,
+    "tool": result["tool"] ?? NSNull(),
+    "status": result["status"] ?? NSNull(),
+    "sessionId": result["sessionId"] ?? NSNull(),
+    "error": result["error"] ?? NSNull(),
+    "permissions": mcpCompactPermissions(result["permissions"]),
+  ]
+  if let action = result["action"] as? [String: Any] {
+    compact["action"] = traceMcpAction(action)
+  }
+  if let policy = result["policy"] as? [String: Any] {
+    compact["policy"] = mcpCompactPolicy(policy)
+  }
+  if state != nil {
+    compact["observation"] = mcpCompactObservation(state, observation: observation)
+  }
+  if result["evidence"] != nil || result["audit"] != nil || result["activation"] != nil {
+    compact["outcome"] = mcpCompactOutcome(result)
+  }
+  if let limitations = result["limitations"] as? [[String: Any]] {
+    compact["limitations"] = Array(limitations.prefix(12))
+  } else if let limitations = observation?["limitations"] as? [[String: Any]] {
+    compact["limitations"] = Array(limitations.prefix(12))
+  }
+  if result["tool"] as? String == "computer.permissions_status" {
+    compact["diagnostics"] = result["diagnostics"] ?? NSNull()
+  }
+  return mcpJsonValue(compact) as? [String: Any] ?? [:]
+}
+
+func mcpCompactPermissions(_ value: Any?) -> [String: Any] {
+  let permissions = value as? [String: Any]
+  return [
+    "accessibilityTrusted": permissions?["accessibilityTrusted"] ?? "unknown",
+    "screenRecording": permissions?["screenRecording"] ?? "unknown",
+  ]
+}
+
+func mcpCompactPolicy(_ policy: [String: Any]) -> [String: Any] {
+  [
+    "kind": policy["kind"] ?? "unknown",
+    "allowed": policy["allowed"] as? Bool == true,
+    "reason": policy["reason"] ?? NSNull(),
+    "riskLevel": policy["riskLevel"] ?? "unknown",
+    "requiresConfirmation": policy["requiresConfirmation"] as? Bool == true,
+    "confirmationSatisfied": policy["confirmationSatisfied"] as? Bool == true,
+  ]
+}
+
+func mcpCompactObservation(
+  _ state: [String: Any]?,
+  observation: [String: Any]?
+) -> [String: Any] {
+  let target = state?["target"] as? [String: Any]
+  let targetApp = observation?["targetApp"] as? [String: Any] ??
+    state?["targetApp"] as? [String: Any]
+  let frontmostApp = observation?["frontmostApp"] as? [String: Any] ??
+    state?["frontmostApp"] as? [String: Any]
+  let targetWindow = target?["window"] as? [String: Any] ??
+    targetApp?["window"] as? [String: Any]
+  var targetFact: [String: Any] = [
+    "application": canonicalAppFact(targetApp),
+    "window": canonicalWindowFact(targetWindow),
+  ]
+  if targetFact["application"] is NSNull,
+    let targetIdentifier = target?["app"] as? String {
+    targetFact["application"] = ["identifier": targetIdentifier]
+  }
+  var compact: [String: Any] = [
+    "sequence": observation?["sequence"] ?? NSNull(),
+    "visibility": observation?["targetVisibility"] ??
+      state?["targetVisibility"] ??
+      "unknown",
+    "target": targetFact,
+    "foregroundApplication": canonicalAppFact(frontmostApp),
+    "recipientProof": mcpCompactRecipientProof(observation?["recipientProof"]),
+    "limitations": Array(
+      (observation?["limitations"] as? [[String: Any]] ?? []).prefix(12)
+    ),
+  ]
+  if let screenshot = observation?["screenshot"] as? [String: Any] {
+    compact["screenshot"] = mcpCompactScreenshot(screenshot)
+  }
+  return compact
+}
+
+func mcpCompactRecipientProof(_ value: Any?) -> Any {
+  guard let proof = value as? [String: Any] else {
+    return NSNull()
+  }
+  return [
+    "kind": proof["kind"] ?? "keyboard-recipient",
+    "verified": proof["verified"] as? Bool == true,
+    "source": proof["source"] ?? "unavailable",
+    "application": canonicalAppFact(proof["application"]),
+    "window": canonicalWindowFact(proof["window"] as? [String: Any]),
+    "verifiedBy": Array(
+      (proof["verifiedBy"] as? [String] ?? []).prefix(8)
+    ),
+    "limitations": Array(
+      (proof["limitations"] as? [[String: Any]] ?? []).prefix(8)
+    ),
+  ]
+}
+
+func mcpCompactScreenshot(_ screenshot: [String: Any]) -> [String: Any] {
+  var compact: [String: Any] = [
+    "mimeType": screenshot["mimeType"] ?? "image/png",
+    "byteSize": screenshot["byteSize"] ?? NSNull(),
+    "dataOmitted": screenshot["dataUrlOmitted"] as? Bool == true,
+    "imageContentIncluded": screenshot["imageContentIncluded"] as? Bool == true,
+  ]
+  if let source = screenshot["imageContentSource"] {
+    compact["source"] = source
+  }
+  if let omission = screenshot["imageContentOmitted"] {
+    compact["omission"] = omission
+  }
+  return compact
+}
+
+func mcpCompactOutcome(_ result: [String: Any]) -> [String: Any] {
+  let evidence = result["evidence"] as? [String: Any]
+  let audit = result["audit"] as? [String: Any]
+  let before = audit?["before"] as? [String: Any]
+  let dispatch = audit?["dispatch"] as? [String: Any]
+  let after = audit?["after"] as? [String: Any]
+  var outcome: [String: Any] = [
+    "status": result["status"] ?? "unknown",
+    "ok": (evidence?["ok"] as? Bool) ?? ((result["status"] as? String) == "completed"),
+    "method": evidence?["method"] ?? NSNull(),
+    "matchStatus": evidence?["matchStatus"] ?? NSNull(),
+    "characterCount": evidence?["characterCount"] ?? NSNull(),
+    "waitMs": evidence?["waitMs"] ?? NSNull(),
+    "observations": [
+      "before": before?["observationSequence"] ?? NSNull(),
+      "dispatch": ((evidence?["inputRecipient"] as? [String: Any])?["observationSequence"]) ??
+        dispatch?["observationSequence"] ??
+        NSNull(),
+      "after": after?["observationSequence"] ?? NSNull(),
+    ],
+  ]
+  if let point = evidence?["point"] as? [String: Any] {
+    outcome["point"] = point
+  }
+  if let inputRecipient = evidence?["inputRecipient"] as? [String: Any] {
+    outcome["recipient"] = mcpCompactInputRecipient(inputRecipient)
+  }
+  let activation = result["activation"] as? [String: Any] ??
+    evidence?["activation"] as? [String: Any]
+  if let activation = activation {
+    outcome["activation"] = mcpCompactActivation(activation)
+  }
+  let matches = evidence?["matches"] as? [[String: Any]] ??
+    evidence?["candidates"] as? [[String: Any]]
+  if let matches = matches {
+    outcome["matches"] = Array(matches.prefix(20)).map(mcpCompactControlFact)
+  }
+  if let matched = evidence?["matchedElement"] as? [String: Any] {
+    outcome["control"] = mcpCompactControlFact(matched)
+  }
+  return outcome
+}
+
+func mcpCompactInputRecipient(_ recipient: [String: Any]) -> [String: Any] {
+  let after = recipient["after"] as? [String: Any]
+  return [
+    "kind": "keyboard-recipient",
+    "matchesTarget": recipient["matchesTarget"] as? Bool == true,
+    "observationSequence": recipient["observationSequence"] ?? NSNull(),
+    "proof": mcpCompactRecipientProof(recipient["proof"]),
+    "after": [
+      "observationSequence": after?["observationSequence"] ?? NSNull(),
+      "proof": mcpCompactRecipientProof(after?["proof"]),
+    ],
+  ]
+}
+
+func mcpCompactActivation(_ activation: [String: Any]) -> [String: Any] {
+  let result = activation["result"] as? [String: Any]
+  let reobserved = activation["reobserved"] as? [String: Any]
+  return [
+    "attempted": activation["attempted"] as? Bool == true,
+    "activated": result?["activated"] as? Bool == true,
+    "reason": result?["reason"] ?? NSNull(),
+    "waitedMs": result?["waitedMs"] ?? NSNull(),
+    "reobserved": [
+      "observationSequence": reobserved?["observationSequence"] ?? NSNull(),
+      "visibility": reobserved?["targetVisibility"] ?? "unknown",
+      "recipientProof": mcpCompactRecipientProof(reobserved?["recipientProof"]),
+    ],
+  ]
+}
+
+func mcpCompactControlFact(_ control: [String: Any]) -> [String: Any] {
+  let role = control["role"] as? String
+  let category: String
+  switch role {
+  case "AXButton":
+    category = "button"
+  case "AXComboBox", "AXSearchField", "AXTextArea", "AXTextField":
+    category = "text-input"
+  case "AXStaticText":
+    category = "text"
+  default:
+    category = "unknown"
+  }
+  return [
+    "category": category,
+    "label": control["title"] ?? control["description"] ?? control["value"] ?? NSNull(),
+    "bounds": control["bounds"] ?? NSNull(),
+    "point": control["point"] ?? control["center"] ?? NSNull(),
+    "writable": control["writable"] as? Bool == true,
+    "pressable": control["pressable"] as? Bool == true,
   ]
 }
 
@@ -3029,6 +3531,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "confirmRisk": enumSchema(["high", "all"], "Risk confirmation level for high-risk actions in this session."),
         "planOnly": booleanSchema("Preflight side effects but block native input. Defaults to false."),
         "sessionId": stringSchema("Optional stable session id. Defaults to the server's default session."),
+        "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ]),
     ],
     [
@@ -3041,6 +3544,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includePerception": booleanSchema("Include bounded Accessibility/window perception facts. Defaults to true."),
         "perceptionLimit": integerSchema("Maximum returned perception elements, from 0 to 80.", 0, 80),
+        "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ]),
     ],
     [
@@ -3051,6 +3555,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "maxMatches": integerSchema("Maximum matches to return, from 1 to 20.", 1, 20),
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
+        "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ], required: ["text"]),
     ],
     [
@@ -3060,6 +3565,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "action": ["type": "object", "description": "Computer Use action, for example move/click/type/key/hotkey/drag/wait/clickText/pressText/setText. setText and pressText default to visualization:\"targetBound\": they show proxy cursor/action proof in Morpheus while honestly reporting nativeExecution:\"backgroundAX\" for target-bound Accessibility set-value/press, including background targets without moving the macOS system cursor.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
+        "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ], required: ["action"]),
     ],
     [
@@ -3068,6 +3574,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "inputSchema": objectSchema([
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
+        "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ]),
     ],
     [
@@ -3079,6 +3586,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks in the diagnostic result. Defaults to false."),
         "includePerception": booleanSchema("Include bounded Accessibility/window perception facts. Defaults to true."),
         "perceptionLimit": integerSchema("Maximum returned perception elements, from 0 to 80.", 0, 80),
+        "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ]),
     ],
   ]
