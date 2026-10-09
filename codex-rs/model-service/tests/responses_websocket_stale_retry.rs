@@ -849,7 +849,8 @@ async fn direct_prewarm_then_stream_reuses_websocket_after_request_admission() -
 }
 
 #[tokio::test]
-async fn reused_websocket_send_closed_reconnects_and_resends_once() -> anyhow::Result<()> {
+async fn fresh_session_reused_websocket_send_closed_reconnects_with_full_create()
+-> anyhow::Result<()> {
     let websocket = FakeWebsocketState::new(Vec::new());
     websocket.fail_first_reused_websocket_send();
     let client = test_client(Arc::clone(&websocket));
@@ -863,6 +864,52 @@ async fn reused_websocket_send_closed_reconnects_and_resends_once() -> anyhow::R
 
     let mut reused_session = client.new_session();
     stream_once(&mut reused_session, &model_info, &telemetry).await?;
+
+    assert_eq!(websocket.connect_count(), 2);
+    assert_eq!(websocket.http_request_count(), 0);
+    assert_eq!(
+        websocket.requests(),
+        vec![
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: true,
+                previous_response_id: None,
+            },
+            RecordedWebsocketRequest {
+                connection_id: 1,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn strict_prefix_send_closed_reconnects_same_request_with_full_create() -> anyhow::Result<()>
+{
+    let websocket = FakeWebsocketState::new(Vec::new());
+    websocket.fail_first_reused_websocket_send();
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+    let first = user_message("first");
+
+    stream_with_input(&mut session, &model_info, &telemetry, vec![first.clone()]).await?;
+    session.begin_request_transport();
+    stream_with_input(
+        &mut session,
+        &model_info,
+        &telemetry,
+        vec![first, user_message("continued")],
+    )
+    .await?;
 
     assert_eq!(websocket.connect_count(), 2);
     assert_eq!(websocket.http_request_count(), 0);
