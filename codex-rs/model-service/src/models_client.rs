@@ -1,8 +1,5 @@
 use std::sync::Arc;
 
-use transport_client::HttpTransport;
-use transport_client::Request;
-use transport_client_types::RequestTelemetry;
 use http::HeaderMap;
 use http::Method;
 use http::header::ETAG;
@@ -11,6 +8,9 @@ use model_service_api::Provider;
 use model_service_api::SharedAuthProvider;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelsResponse;
+use transport_client::HttpTransport;
+use transport_client::Request;
+use transport_client_types::RequestTelemetry;
 
 use crate::endpoint_session::EndpointSession;
 
@@ -43,13 +43,15 @@ impl<T: HttpTransport> ModelsClient<T> {
 
     pub async fn list_models(
         &self,
-        client_version: &str,
+        client_version: Option<&str>,
         extra_headers: HeaderMap,
     ) -> Result<(Vec<ModelInfo>, Option<String>), ApiError> {
         let response = self
             .session
             .execute_with(Method::GET, Self::path(), extra_headers, None, |request| {
-                Self::append_client_version_query(request, client_version);
+                if let Some(client_version) = client_version {
+                    Self::append_client_version_query(request, client_version);
+                }
             })
             .await?;
         parse_list_models_response(response)

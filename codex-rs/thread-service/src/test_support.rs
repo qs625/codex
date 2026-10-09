@@ -167,6 +167,7 @@ impl ModelProvider for TestModelProvider {
 
     fn models_manager(
         &self,
+        provider_id: &str,
         codex_home: PathBuf,
         config_model_catalog: Option<ModelsResponse>,
     ) -> SharedModelsManager {
@@ -180,7 +181,7 @@ impl ModelProvider for TestModelProvider {
                     provider_info: self.info.clone(),
                     auth_manager: self.auth_manager.clone(),
                 });
-                if self.info.is_openai() {
+                if provider_id == model_service_api::OPENAI_PROVIDER_ID {
                     Arc::new(OpenAiModelsManager::new(
                         codex_home,
                         endpoint,
@@ -237,7 +238,7 @@ impl ModelsEndpointClient for TestModelsEndpoint {
 
     fn list_models<'life0, 'life1, 'async_trait>(
         &'life0 self,
-        client_version: &'life1 str,
+        client_version: Option<&'life1 str>,
     ) -> Pin<
         Box<
             dyn Future<Output = CodexResult<(Vec<ModelInfo>, Option<String>)>>
@@ -391,22 +392,24 @@ pub async fn resume_thread_from_rollout_with_user_shell_override(
 }
 
 pub fn models_manager_with_provider(
+    provider_id: &str,
     codex_home: PathBuf,
     auth_manager: Arc<AuthManager>,
     provider: ModelProviderInfo,
 ) -> SharedModelsManager {
     let provider = create_model_provider_for_tests(provider, Some(auth_manager));
-    provider.models_manager(codex_home, /*config_model_catalog*/ None)
+    provider.models_manager(provider_id, codex_home, /*config_model_catalog*/ None)
 }
 
 pub fn models_manager_with_provider_auth(
+    provider_id: &str,
     codex_home: PathBuf,
     provider_auth_manager: Option<SharedModelProviderAuthManager>,
     provider: ModelProviderInfo,
 ) -> SharedModelsManager {
     let provider =
         create_model_provider_for_tests_with_provider_auth(provider, provider_auth_manager);
-    provider.models_manager(codex_home, /*config_model_catalog*/ None)
+    provider.models_manager(provider_id, codex_home, /*config_model_catalog*/ None)
 }
 
 pub fn get_model_offline(model: Option<&str>) -> String {

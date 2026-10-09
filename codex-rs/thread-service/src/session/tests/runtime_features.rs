@@ -2092,6 +2092,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
     let thread_id = ThreadId::default();
     let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
     let models_manager = models_manager_with_provider(
+        &config.model_provider_id,
         config.codex_home.to_path_buf(),
         auth_manager.clone(),
         config.model_provider.clone(),
@@ -2190,6 +2191,15 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
     let api_runtime_factory: SharedApiRuntimeFactory =
         Arc::new(model_service::DefaultApiRuntimeFactory);
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
+    let default_provider_id = session_configuration
+        .original_config_do_not_use
+        .model_provider_id
+        .clone();
+    let mut providers_by_id = config.model_providers.clone();
+    providers_by_id.insert(
+        default_provider_id.clone(),
+        session_configuration.provider.clone(),
+    );
     let model_service: SharedModelServiceApi =
         Arc::new(ModelService::from_runtime_deps_with_transport_state(
             ModelServiceRuntimeDeps {
@@ -2198,8 +2208,9 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
                 api_runtime_factory: Arc::clone(&api_runtime_factory),
                 provider_auth_manager: provider_auth_manager.clone(),
                 model_provider_factory: Arc::clone(&model_provider_factory),
+                default_provider_id: Some(default_provider_id),
                 default_provider: Some(session_configuration.provider.clone()),
-                providers_by_id: config.model_providers.clone(),
+                providers_by_id,
                 model_metadata_overrides: config
                     .to_models_manager_config()
                     .model_metadata_overrides,

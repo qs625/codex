@@ -9,6 +9,14 @@ use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::test_support::create_model_provider_for_tests_with_provider_auth;
 use codex_analytics_api::GuardianApprovalRequestSource;
+use codex_features::Feature;
+use codex_file_system::LOCAL_FS;
+use codex_guardian::GuardianApprovalRequest;
+use codex_guardian::GuardianPromptMode;
+use codex_guardian::GuardianTranscriptCursor;
+use codex_guardian::format_guardian_action_pretty;
+use codex_guardian::guardian_request_target_item_id;
+use codex_network_proxy_api::NetworkProxyConfig;
 use config_service::ConfigLayerStack;
 use config_service::FeatureRequirementsToml;
 use config_service::NetworkConstraints;
@@ -18,14 +26,6 @@ use config_service::RequirementSource;
 use config_service::Sourced;
 use config_service::config_toml::ConfigToml;
 use config_service::types::McpServerConfig;
-use codex_features::Feature;
-use codex_file_system::LOCAL_FS;
-use codex_guardian::GuardianApprovalRequest;
-use codex_guardian::GuardianPromptMode;
-use codex_guardian::GuardianTranscriptCursor;
-use codex_guardian::format_guardian_action_pretty;
-use codex_guardian::guardian_request_target_item_id;
-use codex_network_proxy_api::NetworkProxyConfig;
 use core_test_support::PathBufExt;
 use core_test_support::TempDirExt;
 use core_test_support::context_snapshot;
@@ -89,6 +89,10 @@ async fn guardian_test_session_and_turn_with_base_url(
     session.conversation_id = fixed_guardian_parent_session_id();
     let mut config = (*turn.config).clone();
     config.model_provider.base_url = Some(format!("{base_url}/v1"));
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
     config.user_instructions = None;
     let config = Arc::new(config);
     session.services.model_service = crate::session::tests::build_test_model_service_for_config(
@@ -849,6 +853,10 @@ async fn guardian_review_request_layout_matches_model_visible_request_snapshot()
     let mut config = (*turn.config).clone();
     config.cwd = temp_cwd.abs();
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
     let config = Arc::new(config);
     session.services.model_service = crate::session::tests::build_test_model_service_for_config(
         config.as_ref(),
@@ -1425,6 +1433,10 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
         crate::session::tests::make_session_and_context_with_rx().await;
     let mut config = (*turn.config).clone();
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
     config.user_instructions = None;
     let config = Arc::new(config);
     Arc::get_mut(&mut session)

@@ -1,6 +1,6 @@
 use chrono::DateTime;
 use chrono::Utc;
-use model_service::client_version_to_whole;
+use model_service::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION;
 use protocol::config_types::ReasoningSummary;
 use protocol::openai_models::ConfigShellToolType;
 use protocol::openai_models::ModelInfo;
@@ -88,11 +88,10 @@ pub fn write_models_cache_with_models(
     let cache_path = codex_home.join("models_cache.json");
     // DateTime<Utc> serializes to RFC3339 format by default with serde
     let fetched_at: DateTime<Utc> = Utc::now();
-    let client_version = client_version_to_whole();
     let cache = json!({
         "fetched_at": fetched_at,
         "etag": null,
-        "client_version": client_version,
+        "client_version": OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION,
         "models": models
     });
     std::fs::write(cache_path, serde_json::to_string_pretty(&cache)?)

@@ -10,6 +10,7 @@ use model_service_api::ModelProvider;
 use model_service_api::ModelProviderFactory;
 use model_service_api::ModelProviderFuture;
 use model_service_api::ModelProviderInfo;
+use model_service_api::OPENAI_PROVIDER_ID;
 use model_service_api::Provider;
 use model_service_api::ProviderAccountResult;
 use model_service_api::ProviderAccountState;
@@ -131,6 +132,7 @@ impl ModelProvider for ConfiguredModelProvider {
 
     fn models_manager(
         &self,
+        provider_id: &str,
         codex_home: PathBuf,
         config_model_catalog: Option<ModelsResponse>,
     ) -> SharedModelsManager {
@@ -144,7 +146,7 @@ impl ModelProvider for ConfiguredModelProvider {
                     self.info.clone(),
                     self.auth_manager.clone(),
                 ));
-                if self.info.is_openai() {
+                if provider_id == OPENAI_PROVIDER_ID {
                     Arc::new(OpenAiModelsManager::new(
                         codex_home,
                         endpoint,
@@ -404,8 +406,11 @@ mod tests {
             ModelProviderInfo::create_amazon_bedrock_provider(/*aws*/ None),
             /*auth_manager*/ None,
         );
-        let manager =
-            provider.models_manager(test_codex_home(), /*config_model_catalog*/ None);
+        let manager = provider.models_manager(
+            model_service_api::AMAZON_BEDROCK_PROVIDER_ID,
+            test_codex_home(),
+            /*config_model_catalog*/ None,
+        );
 
         let catalog = manager.raw_model_catalog(RefreshStrategy::Online).await;
         let model_ids = catalog
@@ -442,6 +447,7 @@ mod tests {
             /*auth_manager*/ None,
         );
         let manager = provider.models_manager(
+            model_service_api::AMAZON_BEDROCK_PROVIDER_ID,
             test_codex_home(),
             Some(ModelsResponse {
                 models: vec![custom_model],
@@ -460,8 +466,11 @@ mod tests {
             provider_for("https://example.invalid/v1".to_string()),
             /*auth_manager*/ None,
         );
-        let manager =
-            provider.models_manager(test_codex_home(), /*config_model_catalog*/ None);
+        let manager = provider.models_manager(
+            "custom",
+            test_codex_home(),
+            /*config_model_catalog*/ None,
+        );
 
         let catalog = manager.raw_model_catalog(RefreshStrategy::Offline).await;
 
@@ -477,6 +486,7 @@ mod tests {
             /*auth_manager*/ None,
         );
         let manager = provider.models_manager(
+            "custom",
             test_codex_home(),
             Some(ModelsResponse {
                 models: vec![custom_model],
@@ -490,7 +500,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn configured_provider_models_manager_uses_provider_bearer_token() {
+    async fn custom_provider_named_openai_does_not_use_openai_catalog_contract() {
         let server = MockServer::start().await;
         let remote_models = vec![remote_model("provider-model")];
 
@@ -509,6 +519,7 @@ mod tests {
             .await;
 
         let mut provider_info = provider_for(server.uri());
+        provider_info.name = "OpenAI".to_string();
         provider_info.experimental_bearer_token = Some("provider-token".to_string());
         let provider = create_model_provider(
             provider_info,
@@ -517,8 +528,11 @@ mod tests {
             )),
         );
 
-        let manager =
-            provider.models_manager(test_codex_home(), /*config_model_catalog*/ None);
+        let manager = provider.models_manager(
+            "openai-custom",
+            test_codex_home(),
+            /*config_model_catalog*/ None,
+        );
         let catalog = manager.raw_model_catalog(RefreshStrategy::Online).await;
 
         assert!(
@@ -526,6 +540,18 @@ mod tests {
                 .models
                 .iter()
                 .any(|model| model.slug == "provider-model")
+        );
+        let requests = server
+            .received_requests()
+            .await
+            .expect("provider models request should be captured");
+        assert_eq!(requests.len(), 1);
+        assert!(
+            requests[0]
+                .url
+                .query_pairs()
+                .all(|(key, _)| key != "client_version"),
+            "non-OpenAI providers must not receive the OpenAI catalog compatibility version"
         );
     }
 }

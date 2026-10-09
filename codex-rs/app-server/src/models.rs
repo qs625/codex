@@ -20,6 +20,7 @@ pub trait ModelCatalogRuntime: Send + Sync {
     fn list_models_for_provider<'a>(
         &'a self,
         config: &'a Config,
+        provider_id: &'a str,
         provider_info: ModelProviderInfo,
         model_catalog: Option<ModelsResponse>,
         refresh: ModelCatalogRefresh,
@@ -30,6 +31,7 @@ impl ModelCatalogRuntime for ThreadService {
     fn list_models_for_provider<'a>(
         &'a self,
         config: &'a Config,
+        provider_id: &'a str,
         provider_info: ModelProviderInfo,
         model_catalog: Option<ModelsResponse>,
         refresh: ModelCatalogRefresh,
@@ -37,6 +39,7 @@ impl ModelCatalogRuntime for ThreadService {
         Box::pin(ThreadService::list_models_for_provider(
             self,
             config,
+            provider_id,
             provider_info,
             model_catalog,
             refresh,
@@ -81,6 +84,7 @@ pub async fn supported_models(
             model_catalog_runtime
                 .list_models_for_provider(
                     config,
+                    model_provider_id,
                     provider_info.clone(),
                     model_catalog,
                     ModelCatalogRefresh::OnlineIfUncached,

@@ -78,11 +78,16 @@ fn test_thread_service_manager(
     state_db: Option<StateDbHandle>,
     installation_id: String,
 ) -> ThreadService {
+    let mut config = config.clone();
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
     let command_service = Arc::new(command_service::CommandService::new());
     let approval_service = Arc::new(approval_service::ApprovalService);
     let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
     ThreadService::new_with_mcp_auth_runtime(
-        config,
+        &config,
         crate::test_support::thread_auth_runtimes_from_auth_manager(auth_manager),
         SessionSource::Exec,
         Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
@@ -1586,6 +1591,10 @@ async fn new_uses_active_provider_for_model_refresh() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
     config.model_catalog = None;
     config.model_provider.base_url = Some(server.uri());
+    config.model_providers.insert(
+        config.model_provider_id.clone(),
+        config.model_provider.clone(),
+    );
 
     let auth_manager =
         AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());

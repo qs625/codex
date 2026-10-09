@@ -501,6 +501,7 @@ impl ThreadService {
                     api_runtime_factory: Arc::clone(&api_runtime_factory),
                     provider_auth_manager: provider_auth_manager.clone(),
                     model_provider_factory: Arc::clone(&model_provider_factory),
+                    default_provider_id: Some(config.model_provider_id.clone()),
                     default_provider: Some(config.model_provider.clone()),
                     providers_by_id: config.model_providers.clone(),
                     model_metadata_overrides: config
@@ -614,6 +615,11 @@ impl ThreadService {
         state_db: Option<StateDbHandle>,
     ) -> Self {
         set_thread_service_test_mode_for_tests(/*enabled*/ true);
+        assert_eq!(
+            provider,
+            ModelProviderInfo::create_openai_provider(provider.base_url.clone()),
+            "with_models_provider_*_for_tests is restricted to built-in OpenAI provider metadata"
+        );
         let auth_manager = AuthManager::from_auth_for_testing(auth);
         let installation_id = uuid::Uuid::new_v4().to_string();
         let skills_codex_home = match AbsolutePathBuf::from_absolute_path_checked(&codex_home) {
@@ -651,6 +657,7 @@ impl ThreadService {
                     api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
                     provider_auth_manager: provider_auth_manager.clone(),
                     model_provider_factory: Arc::clone(&model_provider_factory),
+                    default_provider_id: Some(OPENAI_PROVIDER_ID.to_string()),
                     default_provider: Some(provider),
                     providers_by_id: std::collections::HashMap::new(),
                     model_metadata_overrides: Vec::new(),
@@ -796,6 +803,7 @@ impl ThreadService {
     pub async fn list_models_for_provider(
         &self,
         config: &Config,
+        provider_id: &str,
         provider_info: ModelProviderInfo,
         model_catalog: Option<ModelsResponse>,
         refresh: ModelCatalogRefresh,
@@ -809,6 +817,7 @@ impl ThreadService {
             api_runtime_factory: Arc::clone(&self.state.api_runtime_factory),
             provider_auth_manager: self.state.provider_auth_manager.clone(),
             model_provider_factory: Arc::clone(&self.state.model_provider_factory),
+            default_provider_id: Some(provider_id.to_string()),
             default_provider: Some(config.model_provider.clone()),
             providers_by_id: config.model_providers.clone(),
             model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,

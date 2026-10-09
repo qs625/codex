@@ -6,14 +6,6 @@ use codex_auth_types::AuthEnvTelemetryInput;
 use codex_auth_types::AuthEnvTelemetryMetadata;
 use codex_auth_types::TelemetryAuthMode;
 use codex_auth_types::collect_auth_env_telemetry;
-use transport_client::HttpTransport;
-use transport_client::Request;
-use transport_client::ReqwestTransport;
-use transport_client::Response;
-use transport_client::build_reqwest_client;
-use transport_client::run_with_retry;
-use transport_client_types::RequestTelemetry;
-use transport_client_types::TransportError;
 use codex_feedback_api::FeedbackRequestTags;
 use codex_feedback_api::emit_feedback_request_tags_with_auth_env;
 use http::HeaderMap;
@@ -27,6 +19,14 @@ use model_service_api::extract_response_debug_context;
 use model_service_api::map_api_error;
 use model_service_api::telemetry_transport_error_message;
 use tokio::time::timeout;
+use transport_client::HttpTransport;
+use transport_client::Request;
+use transport_client::ReqwestTransport;
+use transport_client::Response;
+use transport_client::build_reqwest_client;
+use transport_client::run_with_retry;
+use transport_client_types::RequestTelemetry;
+use transport_client_types::TransportError;
 
 use crate::manager::ModelsEndpointClient;
 use crate::provider_auth_support::resolve_provider_auth;
@@ -92,7 +92,7 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
 
     async fn list_models(
         &self,
-        client_version: &str,
+        client_version: Option<&str>,
     ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
         let _timer =
             codex_otel::start_global_timer("codex.remote_models.fetch_update.duration_ms", &[]);
@@ -131,7 +131,7 @@ async fn list_models_request(
     transport: &ReqwestTransport,
     provider: &Provider,
     auth: SharedAuthProvider,
-    client_version: &str,
+    client_version: Option<&str>,
     extra_headers: HeaderMap,
     request_telemetry: Option<Arc<dyn RequestTelemetry>>,
 ) -> Result<(Vec<ModelInfo>, Option<String>), model_service_api::ApiError> {
@@ -140,7 +140,9 @@ async fn list_models_request(
         || {
             let mut request = provider.build_request(Method::GET, "models");
             request.headers.extend(extra_headers.clone());
-            append_client_version_query(&mut request, client_version);
+            if let Some(client_version) = client_version {
+                append_client_version_query(&mut request, client_version);
+            }
             request
         },
         |request, attempt| {
