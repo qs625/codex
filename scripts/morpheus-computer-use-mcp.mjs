@@ -39,8 +39,13 @@ const TOOL_DEFINITIONS = [
       "Start a Computer Use session bound to an optional target app and return typed observation evidence.",
     inputSchema: objectSchema({
       app: stringSchema("Bundle identifier or app name to target."),
+      windowId: integerSchema(
+        "Optional explicit target window id. Explicit targets bypass default main-window ranking.",
+        1,
+        2147483647,
+      ),
       includeScreenshotData: booleanSchema(
-        "Include bounded screenshot data URLs in the tool result. Defaults to false.",
+        "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
       ),
       includePerception: booleanSchema(
         "Include bounded Accessibility/window perception facts. Defaults to true.",
@@ -69,8 +74,13 @@ const TOOL_DEFINITIONS = [
     inputSchema: objectSchema({
       sessionId: stringSchema("Session id returned by computer.start_session."),
       app: stringSchema("Optional app target if the session must be created first."),
+      windowId: integerSchema(
+        "Optional explicit target window id. Explicit targets bypass default main-window ranking.",
+        1,
+        2147483647,
+      ),
       includeScreenshotData: booleanSchema(
-        "Include bounded screenshot data URLs in the tool result. Defaults to false.",
+        "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
       ),
       includePerception: booleanSchema(
         "Include bounded Accessibility/window perception facts. Defaults to true.",
@@ -92,7 +102,7 @@ const TOOL_DEFINITIONS = [
         maxMatches: integerSchema("Maximum matches to return, from 1 to 20.", 1, 20),
         sessionId: stringSchema("Session id returned by computer.start_session."),
         includeScreenshotData: booleanSchema(
-          "Include bounded screenshot data URLs in the tool result. Defaults to false.",
+          "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
         ),
       },
       ["text"],
@@ -112,7 +122,7 @@ const TOOL_DEFINITIONS = [
         },
         sessionId: stringSchema("Session id returned by computer.start_session."),
         includeScreenshotData: booleanSchema(
-          "Include bounded screenshot data URLs in the tool result. Defaults to false.",
+          "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
         ),
       },
       ["action"],
@@ -125,7 +135,7 @@ const TOOL_DEFINITIONS = [
     inputSchema: objectSchema({
       sessionId: stringSchema("Session id returned by computer.start_session."),
       includeScreenshotData: booleanSchema(
-        "Include bounded screenshot data URLs in the tool result. Defaults to false.",
+        "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
       ),
     }),
   },
@@ -139,7 +149,7 @@ const TOOL_DEFINITIONS = [
         "Run a read-only observe to report Screen Recording and Accessibility evidence. Defaults to true.",
       ),
       includeScreenshotData: booleanSchema(
-        "Include bounded screenshot data URLs in the diagnostic result. Defaults to false.",
+        "Include bounded screenshots as native MCP image content blocks in the diagnostic result. Defaults to false.",
       ),
       includePerception: booleanSchema(
         "Include bounded Accessibility/window perception facts. Defaults to true.",
@@ -168,7 +178,10 @@ export function createComputerUseMcpServer(options = {}) {
 
     if (name === "computer.start_session") {
       const session = await createOrReplaceSession(args, managerFactory, sessions);
-      const state = await session.manager.startSession({ app: args.app ?? undefined });
+      const state = await session.manager.startSession({
+        app: args.app ?? undefined,
+        windowId: args.windowId,
+      });
       return formatToolResult({
         ok: true,
         tool: name,
@@ -414,7 +427,10 @@ async function permissionsStatus({ args, managerFactory, diagnosticsFactory }) {
 
   const session = await newSession(args, managerFactory);
   try {
-    const state = await session.manager.startSession({ app: args.app ?? undefined });
+    const state = await session.manager.startSession({
+      app: args.app ?? undefined,
+      windowId: args.windowId,
+    });
     return {
       ok: true,
       tool: "computer.permissions_status",
@@ -482,7 +498,10 @@ async function getOrCreateSession(args, managerFactory, sessions) {
     return existing;
   }
   const session = await newSession(args, managerFactory, id);
-  await session.manager.startSession({ app: args.app ?? undefined });
+  await session.manager.startSession({
+    app: args.app ?? undefined,
+    windowId: args.windowId,
+  });
   sessions.set(id, session);
   return session;
 }
@@ -516,16 +535,18 @@ async function defaultManagerFactory(options = {}) {
 }
 
 function formatToolResult(result) {
+  const structuredContent = JSON.parse(JSON.stringify(result));
+  const images = extractImageContent(structuredContent);
   const summary = {
-    ok: result.ok === true,
-    tool: result.tool,
-    status: result.status,
-    sessionId: result.sessionId ?? null,
-    permissions: result.permissions ?? null,
-    policy: result.policy ?? null,
-    evidence: result.evidence ?? null,
-    audit: result.audit ?? null,
-    error: result.error ?? null,
+    ok: structuredContent.ok === true,
+    tool: structuredContent.tool,
+    status: structuredContent.status,
+    sessionId: structuredContent.sessionId ?? null,
+    permissions: structuredContent.permissions ?? null,
+    policy: structuredContent.policy ?? null,
+    evidence: structuredContent.evidence ?? null,
+    audit: structuredContent.audit ?? null,
+    error: structuredContent.error ?? null,
   };
   return {
     content: [
@@ -533,10 +554,50 @@ function formatToolResult(result) {
         type: "text",
         text: JSON.stringify(summary),
       },
+      ...images,
     ],
-    structuredContent: result,
-    isError: result.ok === false && result.status !== "blocked",
+    structuredContent,
+    isError:
+      structuredContent.ok === false && structuredContent.status !== "blocked",
   };
+}
+
+function extractImageContent(result) {
+  const images = [];
+  takeImageContent(
+    result?.state?.observation?.screenshot,
+    "desktop",
+    images,
+  );
+  takeImageContent(
+    result?.state?.observation?.perception?.windowCrop?.screenshot,
+    "target-window",
+    images,
+  );
+  return images.slice(0, 2);
+}
+
+function takeImageContent(screenshot, source, images) {
+  if (!screenshot || typeof screenshot.dataUrl !== "string") {
+    return;
+  }
+  const match = /^data:([^;,]+);base64,(.+)$/s.exec(screenshot.dataUrl);
+  if (!match) {
+    return;
+  }
+  delete screenshot.dataUrl;
+  screenshot.dataUrlOmitted = true;
+  screenshot.imageContentIncluded = true;
+  screenshot.imageContentSource = source;
+  images.push({
+    type: "image",
+    data: match[2],
+    mimeType: screenshot.mimeType ?? match[1] ?? "image/png",
+    _meta: {
+      "computerUse/source": source,
+      "codex/imageDetail": source === "target-window" ? "high" : "auto",
+    },
+  });
 }
 
 function permissionsFromState(state) {

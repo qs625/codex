@@ -604,6 +604,57 @@ fn serializes_image_outputs_as_array() -> Result<()> {
 }
 
 #[test]
+fn serializes_structured_content_with_image_outputs_as_array() -> Result<()> {
+    let structured = serde_json::json!({
+        "ok": true,
+        "state": {
+            "observation": {
+                "screenshot": {
+                    "mimeType": "image/png",
+                    "byteSize": 3,
+                    "dataUrlOmitted": true,
+                    "imageContentIncluded": true
+                }
+            }
+        }
+    });
+    let call_tool_result = CallToolResult {
+        content: vec![
+            serde_json::json!({"type":"text","text":"duplicate summary"}),
+            serde_json::json!({
+                "type":"image",
+                "data":"BASE64",
+                "mimeType":"image/png",
+                "_meta":{"codex/imageDetail":"high"}
+            }),
+        ],
+        structured_content: Some(structured.clone()),
+        is_error: Some(false),
+        meta: None,
+    };
+
+    let payload = call_tool_result.into_function_call_output_payload();
+    assert_eq!(payload.success, Some(true));
+    let Some(items) = payload.content_items() else {
+        panic!("expected structured text and image content items");
+    };
+    assert_eq!(
+        items,
+        &[
+            FunctionCallOutputContentItem::InputText {
+                text: serde_json::to_string(&structured)?,
+            },
+            FunctionCallOutputContentItem::InputImage {
+                image_url: "data:image/png;base64,BASE64".into(),
+                detail: Some(ImageDetail::High),
+            },
+        ]
+    );
+
+    Ok(())
+}
+
+#[test]
 fn serializes_custom_tool_image_outputs_as_array() -> Result<()> {
     let item = ResponseInputItem::CustomToolCallOutput {
         call_id: "call1".into(),

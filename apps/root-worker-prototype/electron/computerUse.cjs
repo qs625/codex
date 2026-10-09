@@ -210,6 +210,9 @@ class ComputerUseManager {
         const actionResult = await this.nativeClient.act({
           type: "pressText",
           targetApp: this.session.target?.app,
+          ...(this.session.target?.windowId
+            ? { targetWindowId: this.session.target.windowId }
+            : {}),
           text: normalized.text,
         });
         applyActionEvidence(traceItem, actionResult);
@@ -239,6 +242,9 @@ class ComputerUseManager {
         const actionResult = await this.nativeClient.act({
           type: "setText",
           targetApp: this.session.target?.app,
+          ...(this.session.target?.windowId
+            ? { targetWindowId: this.session.target.windowId }
+            : {}),
           query: normalized.query,
           text: normalized.text,
         });
@@ -298,6 +304,42 @@ class ComputerUseManager {
         allowed: false,
         reason: "Observe the desktop before running Computer Use actions.",
       };
+    }
+    const isWindowBound = !["wait", "move"].includes(action.type);
+    if (isWindowBound && this.session.target?.windowId) {
+      const observedWindowId = Number(this.session.target?.window?.windowId);
+      if (
+        !Number.isSafeInteger(observedWindowId) ||
+        observedWindowId !== this.session.target.windowId
+      ) {
+        return {
+          ...basePolicy,
+          kind: "target-window-mismatch",
+          allowed: false,
+          reason:
+            `Explicit target window id ${this.session.target.windowId} is unavailable; ` +
+            "refusing to use a ranked fallback window.",
+        };
+      }
+      if (["type", "key", "hotkey"].includes(action.type)) {
+        const focusedWindowId = Number(
+          this.session.observation?.frontmostEvidence
+            ?.accessibilityFocusedWindow?.windowId,
+        );
+        if (
+          this.session.targetVisibility !== "frontmost" ||
+          !Number.isSafeInteger(focusedWindowId) ||
+          focusedWindowId !== this.session.target.windowId
+        ) {
+          return {
+            ...basePolicy,
+            kind: "input-recipient-window-mismatch",
+            allowed: false,
+            reason:
+              "The explicitly targeted window is not the Accessibility focused keyboard recipient; refusing to send global keyboard input.",
+          };
+        }
+      }
     }
     if (
       isForegroundRequiredSideEffectAction(action) &&
@@ -394,6 +436,7 @@ class ComputerUseManager {
   async observeNow(reason) {
     const observation = await this.nativeClient.observe({
       targetApp: this.session?.target?.app ?? null,
+      targetWindowId: this.session?.target?.windowId ?? null,
       includePerception: this.perception.enabled,
       perceptionLimit: this.perception.limit,
     });
@@ -435,6 +478,7 @@ class ComputerUseManager {
       targetApp,
       targetVisibility,
       screenshot: observation.screenshot ?? null,
+      explicitWindowId: this.session.target?.windowId ?? null,
       limit: this.perception.limit,
       enabled: this.perception.enabled,
     });
@@ -446,6 +490,8 @@ class ComputerUseManager {
       systemCursor,
       activeApp: frontmostApp,
       frontmostApp,
+      frontmostEvidence: observation.frontmostEvidence ?? null,
+      interference: observation.interference ?? null,
       targetApp,
       targetVisibility,
       limitations,
@@ -720,6 +766,9 @@ function createEmptySession(now, options) {
     updatedAtMs: now,
     target: {
       app: typeof options.app === "string" ? options.app : null,
+      windowId: Number.isSafeInteger(Number(options.windowId))
+        ? Number(options.windowId)
+        : null,
       window: null,
     },
     sequence: 0,
@@ -1328,6 +1377,11 @@ function resolveObservationLimitations({ hasTarget, targetApp, targetVisibility 
 }
 
 function resolveTargetWindow({ frontmostApp, target, targetApp, targetVisibility }) {
+  if (target?.windowId) {
+    return Number(targetApp?.window?.windowId) === target.windowId
+      ? targetApp.window
+      : null;
+  }
   if (targetApp?.window) {
     return targetApp.window;
   }
@@ -1353,7 +1407,7 @@ function compactAppIdentity(app) {
   }
   if (app.window && typeof app.window === "object") {
     result.window = {};
-    for (const key of ["title", "role", "subrole"]) {
+    for (const key of ["windowId", "title", "role", "subrole"]) {
       if (app.window[key] !== undefined && app.window[key] !== null) {
         result.window[key] = app.window[key];
       }
@@ -1588,12 +1642,19 @@ function normalizeObservationPerception({
   targetApp,
   targetVisibility,
   screenshot,
+  explicitWindowId,
   limit,
   enabled,
 }) {
   const limitations = [];
   const targetWindow = targetWindowBounds(targetApp?.window);
   const frontmostWindow = targetWindowBounds(frontmostApp?.window);
+  const normalizedExplicitWindowId = Number.isSafeInteger(explicitWindowId)
+    ? explicitWindowId
+    : null;
+  const explicitWindowMatches =
+    normalizedExplicitWindowId === null ||
+    Number(targetApp?.window?.windowId) === normalizedExplicitWindowId;
   const targetIsFrontmost = targetVisibility === "frontmost";
   const targetIsReadable = targetIsFrontmost || targetVisibility === "background";
   if (!enabled) {
@@ -1630,7 +1691,9 @@ function normalizeObservationPerception({
   }
 
   const windowBounds = targetIsFrontmost
-    ? targetWindow ?? frontmostWindow
+    ? explicitWindowMatches
+      ? targetWindow ?? frontmostWindow
+      : null
     : targetVisibility === "background"
       ? targetWindow
       : null;
@@ -1642,7 +1705,7 @@ function normalizeObservationPerception({
           bounds: windowBounds,
           screenshot: normalizeCropScreenshot(
             nativePerception.windowCrop?.screenshot,
-            targetIsFrontmost ? screenshot : null,
+            targetIsFrontmost && explicitWindowMatches ? screenshot : null,
           ),
         }
       : null;
@@ -2123,14 +2186,22 @@ function createMacNativeComputerUseClientWithAdapters({
           "observe",
           payload,
         );
+        const explicitWindowId = Number.isSafeInteger(payload.targetWindowId)
+          ? payload.targetWindowId
+          : null;
+        const observedWindowId = Number(native.targetApp?.window?.windowId);
+        const explicitWindowMatches =
+          explicitWindowId === null ||
+          observedWindowId === explicitWindowId;
         const cropBounds =
-          native.targetVisibility === "frontmost"
+          native.targetVisibility === "frontmost" && explicitWindowMatches
             ? targetWindowBounds(native.targetApp?.window ?? native.frontmostApp?.window)
             : null;
-        const windowId = Number(native.targetApp?.window?.windowId);
         const captureTarget =
-          native.targetVisibility === "background" && Number.isSafeInteger(windowId)
-            ? { windowId }
+          native.targetVisibility === "background" &&
+          explicitWindowMatches &&
+          Number.isSafeInteger(observedWindowId)
+            ? { windowId: observedWindowId }
             : cropBounds;
         if (payload.includePerception !== false && captureTarget) {
           try {
