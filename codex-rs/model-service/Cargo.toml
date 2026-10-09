@@ -41,6 +41,7 @@ futures = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true, features = ["fs", "net", "sync", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }

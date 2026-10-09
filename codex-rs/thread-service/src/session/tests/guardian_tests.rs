@@ -603,6 +603,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         terminal_type: "test-terminal".to_string(),
         auth_runtime,
         provider_auth_manager,
+        model_transport_state: Arc::new(model_service::ModelTransportStateRegistry::default()),
         model_provider_factory: crate::test_support::model_provider_factory_for_tests(),
         api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
         session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),

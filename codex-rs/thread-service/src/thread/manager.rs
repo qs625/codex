@@ -60,6 +60,7 @@ use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;
 use model_service::AttestationProvider;
 use model_service::ModelService;
 use model_service::ModelServiceRuntimeDeps;
+use model_service::ModelTransportStateRegistry;
 use model_service_api::DisabledApiRuntimeFactory;
 use model_service_api::ListModelsRequest;
 use model_service_api::ModelCatalogRefresh;
@@ -313,6 +314,7 @@ pub(crate) struct ThreadServiceState {
     auth_runtime: SharedAuthRuntime,
     provider_auth_manager: Option<SharedModelProviderAuthManager>,
     model_service: SharedModelServiceApi,
+    model_transport_state: Arc<ModelTransportStateRegistry>,
     environment_manager: Arc<dyn ExecEnvironmentProvider>,
     skill_service: SharedSkillServiceApi,
     plugin_runtime: SharedPluginRuntime,
@@ -489,20 +491,24 @@ impl ThreadService {
             auth_runtime,
             provider_auth_manager,
         } = auth_runtimes;
+        let model_transport_state = Arc::new(ModelTransportStateRegistry::default());
         let model_service: SharedModelServiceApi =
-            Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
-                codex_home: config.codex_home.to_path_buf(),
-                config_model_catalog: config.model_catalog.clone(),
-                api_runtime_factory: Arc::clone(&api_runtime_factory),
-                provider_auth_manager: provider_auth_manager.clone(),
-                model_provider_factory: Arc::clone(&model_provider_factory),
-                default_provider: Some(config.model_provider.clone()),
-                providers_by_id: config.model_providers.clone(),
-                model_metadata_overrides: config
-                    .to_models_manager_config()
-                    .model_metadata_overrides,
-                attestation_provider: attestation_provider.clone(),
-            }));
+            Arc::new(ModelService::from_runtime_deps_with_transport_state(
+                ModelServiceRuntimeDeps {
+                    codex_home: config.codex_home.to_path_buf(),
+                    config_model_catalog: config.model_catalog.clone(),
+                    api_runtime_factory: Arc::clone(&api_runtime_factory),
+                    provider_auth_manager: provider_auth_manager.clone(),
+                    model_provider_factory: Arc::clone(&model_provider_factory),
+                    default_provider: Some(config.model_provider.clone()),
+                    providers_by_id: config.model_providers.clone(),
+                    model_metadata_overrides: config
+                        .to_models_manager_config()
+                        .model_metadata_overrides,
+                    attestation_provider: attestation_provider.clone(),
+                },
+                Arc::clone(&model_transport_state),
+            ));
         Self {
             state: Arc::new(ThreadServiceState {
                 threads: Arc::new(RwLock::new(HashMap::new())),
@@ -510,6 +516,7 @@ impl ThreadService {
                 external_root_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
                 model_service,
+                model_transport_state,
                 provider_auth_manager,
                 environment_manager,
                 skill_service: skills_runtime,
@@ -634,18 +641,22 @@ impl ThreadService {
                 .map(|state_db| state_db as state_api::SharedStateDbRuntime),
         ));
         let provider_auth_manager = model_provider_auth_manager(Some(Arc::clone(&auth_manager)));
+        let model_transport_state = Arc::new(ModelTransportStateRegistry::default());
         let model_service: SharedModelServiceApi =
-            Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
-                codex_home,
-                config_model_catalog: None,
-                api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
-                provider_auth_manager: provider_auth_manager.clone(),
-                model_provider_factory: Arc::clone(&model_provider_factory),
-                default_provider: Some(provider),
-                providers_by_id: std::collections::HashMap::new(),
-                model_metadata_overrides: Vec::new(),
-                attestation_provider: None,
-            }));
+            Arc::new(ModelService::from_runtime_deps_with_transport_state(
+                ModelServiceRuntimeDeps {
+                    codex_home,
+                    config_model_catalog: None,
+                    api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+                    provider_auth_manager: provider_auth_manager.clone(),
+                    model_provider_factory: Arc::clone(&model_provider_factory),
+                    default_provider: Some(provider),
+                    providers_by_id: std::collections::HashMap::new(),
+                    model_metadata_overrides: Vec::new(),
+                    attestation_provider: None,
+                },
+                Arc::clone(&model_transport_state),
+            ));
         let auth_runtime: SharedAuthRuntime = auth_manager;
         Self {
             state: Arc::new(ThreadServiceState {
@@ -654,6 +665,7 @@ impl ThreadService {
                 external_root_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
                 model_service,
+                model_transport_state,
                 provider_auth_manager,
                 environment_manager,
                 skill_service,
@@ -2253,6 +2265,7 @@ impl ThreadServiceState {
             terminal_type: self.terminal_type(),
             auth_runtime: Arc::clone(&self.auth_runtime),
             provider_auth_manager: self.provider_auth_manager.clone(),
+            model_transport_state: Arc::clone(&self.model_transport_state),
             model_provider_factory: Arc::clone(&self.model_provider_factory),
             api_runtime_factory: Arc::clone(&self.api_runtime_factory),
             session_telemetry_factory: Arc::clone(&self.session_telemetry_factory),

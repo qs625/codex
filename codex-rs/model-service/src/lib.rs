@@ -25,6 +25,7 @@ mod responses_websocket_client;
 mod service_api;
 pub mod test_support;
 mod transport_telemetry;
+mod transport_state;
 
 pub use api_runtime_factory::DefaultApiRuntimeFactory;
 pub use client::AttestationContext;
@@ -68,6 +69,7 @@ pub use provider_runtime::DefaultModelProviderFactory;
 pub use provider_runtime::create_model_provider;
 pub use provider_runtime::model_provider_info_to_api_provider;
 pub use realtime_call_client::RealtimeCallClient;
+pub use transport_state::ModelTransportStateRegistry;
 pub use realtime_websocket::RealtimeWebsocketClient;
 pub use realtime_websocket::RealtimeWebsocketConnection;
 pub use realtime_websocket::RealtimeWebsocketEvents;

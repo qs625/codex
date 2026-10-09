@@ -84,6 +84,7 @@ pub use provider_runtime::DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL;
 pub use provider_runtime::ModelProvider;
 pub use provider_runtime::ModelProviderFactory;
 pub use provider_runtime::ModelProviderFuture;
+pub use provider_runtime::ModelProviderRequestSetup;
 pub use provider_runtime::ProviderAccountError;
 pub use provider_runtime::ProviderAccountResult;
 pub use provider_runtime::ProviderAccountState;
@@ -696,7 +697,7 @@ pub trait ModelClientApi: Send + Sync {
     /// Describe the model/provider defaults captured by this client.
     fn descriptor(&self) -> &ModelClientDescriptor;
 
-    /// Whether websocket transport is still enabled for this session-scoped client.
+    /// Whether websocket transport is still enabled for this provider transport identity.
     fn responses_websocket_enabled(&self) -> bool;
 
     /// Update the compaction/window generation carried by this session-scoped client.
@@ -778,7 +779,11 @@ pub trait ModelTurnClientApi: Send {
         request: TurnModelRequest,
     ) -> ModelFuture<'_, Result<ModelResponseStream, ModelRequestError>>;
 
-    /// Permanently switch this session over to fallback HTTP transport.
+    /// Switch the shared provider transport identity to fallback HTTP transport.
+    ///
+    /// Returns `true` when this turn had an unconsumed WebSocket attempt that can continue over
+    /// HTTP, including when another concurrent client activated the shared fallback first.
+    /// Returns `false` once the turn is already using HTTP.
     fn try_switch_fallback_transport(
         &mut self,
         session_telemetry: SharedSessionTelemetry,
