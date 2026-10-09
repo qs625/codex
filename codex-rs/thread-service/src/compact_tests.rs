@@ -117,9 +117,7 @@ struct VisibleCompactFailures {
     stream_errors: Vec<String>,
 }
 
-fn drain_visible_compact_failures(
-    rx: &async_channel::Receiver<Event>,
-) -> VisibleCompactFailures {
+fn drain_visible_compact_failures(rx: &async_channel::Receiver<Event>) -> VisibleCompactFailures {
     let mut failures = VisibleCompactFailures::default();
     while let Ok(event) = rx.try_recv() {
         match event.msg {
@@ -216,14 +214,6 @@ async fn run_test_compact(
         Vec::new(),
         InitialContextInjection::BeforeLastUserMessage,
         trigger,
-        match trigger {
-            CompactionTrigger::Manual => CompactionReason::UserRequested,
-            CompactionTrigger::Auto => CompactionReason::ContextLimit,
-        },
-        match trigger {
-            CompactionTrigger::Manual => CompactionPhase::StandaloneTurn,
-            CompactionTrigger::Auto => CompactionPhase::MidTurn,
-        },
         retained_suffix,
         /*emit_context_window_error*/ true,
         Some(Arc::new(tokio::sync::Mutex::new(
@@ -245,7 +235,9 @@ async fn compact_hidden_http_fallback_failure_is_attempted_once() {
         let (session, turn_context, rx) =
             crate::session::tests::make_session_and_context_with_rx().await;
         let (mut client, request_count, http_request_count, fallback_activations) =
-            compact_fallback_client(/*http_should_fail*/ true, /*invalid_model_input*/ false);
+            compact_fallback_client(
+                /*http_should_fail*/ true, /*invalid_model_input*/ false,
+            );
         client.implicit_fallback_on_first_request = true;
 
         let result = run_test_compact(
@@ -278,8 +270,9 @@ async fn ordinary_compact_uses_one_ws_budget_then_one_http_request() {
     let (session, turn_context, rx) =
         crate::session::tests::make_session_and_context_with_rx().await;
     let max_retries = turn_context.provider.info().stream_max_retries();
-    let (client, request_count, http_request_count, fallback_activations) =
-        compact_fallback_client(/*http_should_fail*/ false, /*invalid_model_input*/ false);
+    let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
+        /*http_should_fail*/ false, /*invalid_model_input*/ false,
+    );
 
     let result = run_test_compact(
         Arc::clone(&session),
@@ -291,12 +284,16 @@ async fn ordinary_compact_uses_one_ws_budget_then_one_http_request() {
     .await;
 
     assert!(result.is_ok());
-    assert_eq!(request_count.load(Ordering::SeqCst), max_retries + 2);
+    assert_eq!(
+        request_count.load(Ordering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
     assert_eq!(http_request_count.load(Ordering::SeqCst), 1);
     assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
     let failures = drain_visible_compact_failures(&rx);
     assert!(failures.errors.is_empty());
-    assert!(failures.warnings.is_empty());
+    assert_eq!(failures.warnings.len(), 1);
+    assert!(failures.warnings[0].contains("Long threads and multiple compactions"));
     assert!(failures.stream_errors.is_empty());
 }
 
@@ -305,8 +302,9 @@ async fn ordinary_compact_http_failure_has_strict_budget_and_one_final_error() {
     let (session, turn_context, rx) =
         crate::session::tests::make_session_and_context_with_rx().await;
     let max_retries = turn_context.provider.info().stream_max_retries();
-    let (client, request_count, http_request_count, fallback_activations) =
-        compact_fallback_client(/*http_should_fail*/ true, /*invalid_model_input*/ false);
+    let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
+        /*http_should_fail*/ true, /*invalid_model_input*/ false,
+    );
 
     let result = run_test_compact(
         Arc::clone(&session),
@@ -318,7 +316,10 @@ async fn ordinary_compact_http_failure_has_strict_budget_and_one_final_error() {
     .await;
 
     assert!(matches!(result, Err(CodexErr::Stream(_, _))));
-    assert_eq!(request_count.load(Ordering::SeqCst), max_retries + 2);
+    assert_eq!(
+        request_count.load(Ordering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
     assert_eq!(http_request_count.load(Ordering::SeqCst), 1);
     assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
     let failures = drain_visible_compact_failures(&rx);
@@ -334,8 +335,9 @@ async fn staged_compact_returns_final_error_to_owning_turn_without_emitting_it()
     let (session, turn_context, rx) =
         crate::session::tests::make_session_and_context_with_rx().await;
     let max_retries = turn_context.provider.info().stream_max_retries();
-    let (client, request_count, http_request_count, fallback_activations) =
-        compact_fallback_client(/*http_should_fail*/ true, /*invalid_model_input*/ false);
+    let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
+        /*http_should_fail*/ true, /*invalid_model_input*/ false,
+    );
 
     let result = run_test_compact(
         Arc::clone(&session),
@@ -347,7 +349,10 @@ async fn staged_compact_returns_final_error_to_owning_turn_without_emitting_it()
     .await;
 
     assert!(matches!(result, Err(CodexErr::Stream(_, _))));
-    assert_eq!(request_count.load(Ordering::SeqCst), max_retries + 2);
+    assert_eq!(
+        request_count.load(Ordering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
     assert_eq!(http_request_count.load(Ordering::SeqCst), 1);
     assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
     let failures = drain_visible_compact_failures(&rx);
@@ -360,8 +365,9 @@ async fn staged_compact_returns_final_error_to_owning_turn_without_emitting_it()
 async fn standalone_compact_emits_unrecoverable_invalid_model_input_once() {
     let (session, turn_context, rx) =
         crate::session::tests::make_session_and_context_with_rx().await;
-    let (client, request_count, http_request_count, fallback_activations) =
-        compact_fallback_client(/*http_should_fail*/ false, /*invalid_model_input*/ true);
+    let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
+        /*http_should_fail*/ false, /*invalid_model_input*/ true,
+    );
 
     let result = run_test_compact(
         Arc::clone(&session),

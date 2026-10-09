@@ -1,4 +1,5 @@
 use super::*;
+use tracing::warn;
 
 impl ModelClient {
     #[allow(clippy::too_many_arguments)]
@@ -107,6 +108,9 @@ impl ModelClient {
             websocket_session: self.take_cached_websocket_session(),
             websocket_transport_state: None,
             request_transport_phase: RequestTransportPhase::Uninitialized,
+            request_client_setup: None,
+            request_transport_binding: None,
+            turn_state_identity: None,
             turn_state: Arc::new(OnceLock::new()),
         }
     }
@@ -467,11 +471,11 @@ impl ModelClient {
         self.state.provider.info().supports_websockets
     }
 
-    pub(super) fn responses_transport_state_for(
+    pub(super) fn responses_transport_binding_for(
         &self,
         auth: Option<&codex_auth_types::RequestAuthSnapshot>,
-    ) -> Arc<ResponsesTransportState> {
-        self.state.provider_transport_states.state_for_auth(
+    ) -> ResponsesTransportBinding {
+        self.state.provider_transport_states.binding_for_auth(
             &self.state.provider_identity,
             self.state.provider.as_ref(),
             auth,

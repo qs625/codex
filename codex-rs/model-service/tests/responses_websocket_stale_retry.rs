@@ -2,9 +2,14 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use codex_auth_types::AuthMode;
+use codex_auth_types::BearerRequestAuthSnapshot;
+use codex_auth_types::RequestAuthSnapshot;
 use futures::StreamExt;
 use model_service::DefaultModelProviderFactory;
 use model_service::ModelClient;
@@ -17,7 +22,12 @@ use model_service_api::ChatCompletionsClientRuntime;
 use model_service_api::CompactClientRuntime;
 use model_service_api::DisabledApiRuntimeFactory;
 use model_service_api::MemoriesClientRuntime;
+use model_service_api::ModelProviderAuthFuture;
+use model_service_api::ModelProviderAuthManager;
+use model_service_api::ModelProviderAuthRecoveryError;
 use model_service_api::ModelProviderInfo;
+use model_service_api::ModelProviderUnauthorizedRecovery;
+use model_service_api::ModelProviderUnauthorizedRecoveryStepResult;
 use model_service_api::Provider;
 use model_service_api::RealtimeCallClientRuntime;
 use model_service_api::RealtimeWebsocketClientRuntime;
@@ -30,10 +40,14 @@ use model_service_api::ResponsesWebsocketConnectionRuntime;
 use model_service_api::ResponsesWebsocketConnectorRuntime;
 use model_service_api::ResponsesWsRequest;
 use model_service_api::SharedAuthProvider;
+use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::WireApi;
 use protocol::SessionId;
 use protocol::ThreadId;
+use protocol::account::ProviderAccount;
 use protocol::models::BaseInstructions;
+use protocol::models::ContentItem;
+use protocol::models::ResponseItem;
 use protocol::openai_models::ModelInfo;
 use protocol::protocol::SessionSource;
 use rollout_trace_api::InferenceTraceContext;
@@ -57,8 +71,16 @@ struct FakeWebsocketState {
     http_requests: AtomicUsize,
     http_failures_remaining: AtomicUsize,
     upgrade_required_connections_remaining: AtomicUsize,
+    unauthorized_connections_remaining: AtomicUsize,
+    fail_first_reused_send: AtomicBool,
     requests: Mutex<Vec<RecordedWebsocketRequest>>,
     connect_turn_states: Mutex<Vec<Option<String>>>,
+    auth_headers: Mutex<Vec<(String, Option<String>)>>,
+    http_request_turn_states: Mutex<Vec<Option<String>>>,
+    http_response_turn_state_attempts: Mutex<VecDeque<Option<String>>>,
+    http_observed_turn_states: Mutex<Vec<Option<String>>>,
+    websocket_response_turn_state_attempts: Mutex<VecDeque<Option<String>>>,
+    websocket_observed_turn_states: Mutex<Vec<Option<String>>>,
     stream_responses: Mutex<VecDeque<Vec<Result<ResponseEvent, ApiError>>>>,
 }
 
@@ -117,20 +139,92 @@ impl FakeWebsocketState {
         self.upgrade_required_connections_remaining
             .store(count, Ordering::SeqCst);
     }
+
+    fn fail_next_websocket_connections_with_unauthorized(&self, count: usize) {
+        self.unauthorized_connections_remaining
+            .store(count, Ordering::SeqCst);
+    }
+
+    fn fail_first_reused_websocket_send(&self) {
+        self.fail_first_reused_send.store(true, Ordering::SeqCst);
+    }
+
+    fn record_auth(&self, transport: &str, auth: &dyn model_service_api::AuthProvider) {
+        let mut headers = http::HeaderMap::new();
+        auth.add_auth_headers(&mut headers);
+        self.auth_headers.lock().expect("auth headers mutex").push((
+            transport.to_string(),
+            headers
+                .get(http::header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string),
+        ));
+    }
+
+    fn auth_headers(&self) -> Vec<(String, Option<String>)> {
+        self.auth_headers
+            .lock()
+            .expect("auth headers mutex")
+            .clone()
+    }
+
+    fn set_http_response_turn_state_attempts(&self, attempts: Vec<Option<&str>>) {
+        *self
+            .http_response_turn_state_attempts
+            .lock()
+            .expect("http response turn state attempts mutex") = attempts
+            .into_iter()
+            .map(|value| value.map(str::to_string))
+            .collect();
+    }
+
+    fn set_websocket_response_turn_state_attempts(&self, attempts: Vec<Option<&str>>) {
+        *self
+            .websocket_response_turn_state_attempts
+            .lock()
+            .expect("websocket response turn state attempts mutex") = attempts
+            .into_iter()
+            .map(|value| value.map(str::to_string))
+            .collect();
+    }
+
+    fn http_request_turn_states(&self) -> Vec<Option<String>> {
+        self.http_request_turn_states
+            .lock()
+            .expect("http request turn states mutex")
+            .clone()
+    }
+
+    fn http_observed_turn_states(&self) -> Vec<Option<String>> {
+        self.http_observed_turn_states
+            .lock()
+            .expect("http observed turn states mutex")
+            .clone()
+    }
+
+    fn websocket_observed_turn_states(&self) -> Vec<Option<String>> {
+        self.websocket_observed_turn_states
+            .lock()
+            .expect("websocket observed turn states mutex")
+            .clone()
+    }
 }
 
 struct FakeApiRuntimeFactory {
     websocket: Arc<FakeWebsocketState>,
+    rotate_auth_on_websocket_connect: Option<Arc<TestAuthManager>>,
 }
 
 impl ApiRuntimeFactory for FakeApiRuntimeFactory {
     fn responses_websocket_connector(
         &self,
         _provider: Provider,
-        _auth: SharedAuthProvider,
+        auth: SharedAuthProvider,
     ) -> Box<dyn ResponsesWebsocketConnectorRuntime> {
+        self.websocket.record_auth("ws", auth.as_ref());
         Box::new(FakeWebsocketConnector {
             state: Arc::clone(&self.websocket),
+            rotate_auth_on_connect: self.rotate_auth_on_websocket_connect.clone(),
         })
     }
 
@@ -176,8 +270,9 @@ impl ApiRuntimeFactory for FakeApiRuntimeFactory {
     fn responses_client(
         &self,
         _provider: Provider,
-        _auth: SharedAuthProvider,
+        auth: SharedAuthProvider,
     ) -> Box<dyn ResponsesClientRuntime> {
+        self.websocket.record_auth("http", auth.as_ref());
         Box::new(FakeResponsesClient {
             state: Arc::clone(&self.websocket),
         })
@@ -216,6 +311,7 @@ impl ResponsesClientRuntime for FakeResponsesClient {
 
 struct FakeWebsocketConnector {
     state: Arc<FakeWebsocketState>,
+    rotate_auth_on_connect: Option<Arc<TestAuthManager>>,
 }
 
 impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
@@ -227,6 +323,9 @@ impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
         Result<Box<dyn ResponsesWebsocketConnectionRuntime>, ApiError>,
     > {
         Box::pin(async move {
+            if let Some(auth_manager) = self.rotate_auth_on_connect.as_ref() {
+                auth_manager.set_auth(bearer_auth("account-a", "token-b"));
+            }
             let connection_id = self.state.next_connection_id.fetch_add(1, Ordering::SeqCst);
             self.state
                 .connect_turn_states
@@ -254,6 +353,21 @@ impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
                     body: None,
                 }));
             }
+            if self
+                .state
+                .unauthorized_connections_remaining
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                    remaining.checked_sub(1)
+                })
+                .is_ok()
+            {
+                return Err(ApiError::Transport(TransportError::Http {
+                    status: http::StatusCode::UNAUTHORIZED,
+                    url: None,
+                    headers: None,
+                    body: None,
+                }));
+            }
             if connection_id == 0
                 && let Some(turn_state) = request.turn_state.as_ref()
             {
@@ -266,6 +380,116 @@ impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
                 as Box<dyn ResponsesWebsocketConnectionRuntime>)
         })
     }
+}
+
+#[derive(Debug)]
+struct TestAuthManager {
+    auth: Arc<Mutex<Option<RequestAuthSnapshot>>>,
+    recovery_auth: Arc<Mutex<Option<RequestAuthSnapshot>>>,
+}
+
+impl TestAuthManager {
+    fn new(auth: RequestAuthSnapshot) -> Self {
+        Self {
+            auth: Arc::new(Mutex::new(Some(auth))),
+            recovery_auth: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn unresolved_then(auth: RequestAuthSnapshot) -> Self {
+        Self {
+            auth: Arc::new(Mutex::new(None)),
+            recovery_auth: Arc::new(Mutex::new(Some(auth))),
+        }
+    }
+
+    fn set_auth(&self, auth: RequestAuthSnapshot) {
+        *self.auth.lock().expect("auth mutex") = Some(auth);
+    }
+}
+
+impl ModelProviderAuthManager for TestAuthManager {
+    fn auth(&self) -> ModelProviderAuthFuture<'_, Option<RequestAuthSnapshot>> {
+        Box::pin(async move { self.auth_cached() })
+    }
+
+    fn auth_cached(&self) -> Option<RequestAuthSnapshot> {
+        self.auth.lock().expect("auth mutex").clone()
+    }
+
+    fn account(&self) -> Result<Option<ProviderAccount>, model_service_api::ProviderAccountError> {
+        Ok(None)
+    }
+
+    fn codex_api_key_env_enabled(&self) -> bool {
+        false
+    }
+
+    fn unauthorized_recovery(&self) -> Option<Box<dyn ModelProviderUnauthorizedRecovery>> {
+        Some(Box::new(TestUnauthorizedRecovery {
+            auth: Arc::clone(&self.auth),
+            recovery_auth: Arc::clone(&self.recovery_auth),
+            used: false,
+        }))
+    }
+}
+
+struct TestUnauthorizedRecovery {
+    auth: Arc<Mutex<Option<RequestAuthSnapshot>>>,
+    recovery_auth: Arc<Mutex<Option<RequestAuthSnapshot>>>,
+    used: bool,
+}
+
+impl ModelProviderUnauthorizedRecovery for TestUnauthorizedRecovery {
+    fn has_next(&self) -> bool {
+        !self.used
+            && self
+                .recovery_auth
+                .lock()
+                .expect("recovery auth mutex")
+                .is_some()
+    }
+
+    fn unavailable_reason(&self) -> &'static str {
+        "no scripted auth recovery remains"
+    }
+
+    fn mode_name(&self) -> &'static str {
+        "test"
+    }
+
+    fn step_name(&self) -> &'static str {
+        "install scripted auth"
+    }
+
+    fn next(
+        &mut self,
+    ) -> ModelProviderAuthFuture<
+        '_,
+        Result<ModelProviderUnauthorizedRecoveryStepResult, ModelProviderAuthRecoveryError>,
+    > {
+        Box::pin(async move {
+            self.used = true;
+            let recovered = self
+                .recovery_auth
+                .lock()
+                .expect("recovery auth mutex")
+                .take();
+            *self.auth.lock().expect("auth mutex") = recovered;
+            Ok(ModelProviderUnauthorizedRecoveryStepResult::new(Some(true)))
+        })
+    }
+}
+
+fn bearer_auth(account_id: &str, token: &str) -> RequestAuthSnapshot {
+    RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
+        auth_mode: AuthMode::Chatgpt,
+        token: Some(token.to_string()),
+        account_id: Some(account_id.to_string()),
+        chatgpt_user_id: Some("user-a".to_string()),
+        is_workspace_account: true,
+        is_fedramp_account: false,
+    })
 }
 
 struct FakeWebsocketConnection {
@@ -295,12 +519,14 @@ impl ResponsesWebsocketConnectionRuntime for FakeWebsocketConnection {
                 ResponsesWsRequest::ResponseCreate(request) => request.previous_response_id,
                 ResponsesWsRequest::ResponseProcessed(_) => None,
             };
-            self.state.record_request(
-                self.connection_id,
-                connection_reused,
-                previous_response_id,
-            );
-            if self.connection_id == 0 && connection_reused {
+            self.state
+                .record_request(self.connection_id, connection_reused, previous_response_id);
+            if connection_reused
+                && self
+                    .state
+                    .fail_first_reused_send
+                    .swap(false, Ordering::SeqCst)
+            {
                 return Err(ApiError::Stream(
                     "failed to send websocket request: websocket closed".to_string(),
                 ));
@@ -385,12 +611,23 @@ fn test_model_info() -> ModelInfo {
 }
 
 fn test_client(websocket: Arc<FakeWebsocketState>) -> ModelClient {
+    test_client_with_auth(websocket, None, None)
+}
+
+fn test_client_with_auth(
+    websocket: Arc<FakeWebsocketState>,
+    auth_manager: Option<SharedModelProviderAuthManager>,
+    rotate_auth_on_websocket_connect: Option<Arc<TestAuthManager>>,
+) -> ModelClient {
     ModelClient::new(
-        None,
+        auth_manager,
         SessionId::new(),
         ThreadId::new(),
         "test-installation".to_string(),
-        Arc::new(FakeApiRuntimeFactory { websocket }),
+        Arc::new(FakeApiRuntimeFactory {
+            websocket,
+            rotate_auth_on_websocket_connect,
+        }),
         Arc::new(DefaultModelProviderFactory),
         test_provider_info(),
         SessionSource::Exec,
@@ -427,12 +664,7 @@ async fn stream_once(
 ) -> anyhow::Result<()> {
     let mut stream = session
         .stream(
-            &Prompt {
-                base_instructions: BaseInstructions {
-                    text: "base instructions".to_string(),
-                },
-                ..Default::default()
-            },
+            &test_prompt(),
             model_info,
             telemetry,
             None,
@@ -448,9 +680,178 @@ async fn stream_once(
     Ok(())
 }
 
+fn test_prompt() -> Prompt {
+    Prompt {
+        base_instructions: BaseInstructions {
+            text: "base instructions".to_string(),
+        },
+        ..Default::default()
+    }
+}
+
+async fn drain_stream(mut stream: model_service::ResponseStream) -> anyhow::Result<()> {
+    while let Some(item) = stream.next().await {
+        item?;
+    }
+    Ok(())
+}
+
+fn user_message(text: &str) -> ResponseItem {
+    ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: vec![ContentItem::InputText {
+            text: text.to_string(),
+        }],
+        phase: None,
+    }
+}
+
+async fn stream_with_input(
+    session: &mut ModelClientSession,
+    model_info: &ModelInfo,
+    telemetry: &SharedSessionTelemetry,
+    input: Vec<ResponseItem>,
+) -> anyhow::Result<()> {
+    let mut prompt = test_prompt();
+    prompt.input = input;
+    let stream = session
+        .stream(
+            &prompt,
+            model_info,
+            telemetry,
+            None,
+            Default::default(),
+            None,
+            None,
+            &InferenceTraceContext::disabled(),
+        )
+        .await?;
+    drain_stream(stream).await
+}
+
+#[tokio::test]
+async fn non_prefix_history_replacement_uses_full_create_on_same_connection() -> anyhow::Result<()>
+{
+    let websocket =
+        FakeWebsocketState::new(vec![completed_response_items(), completed_response_items()]);
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+
+    stream_with_input(
+        &mut session,
+        &model_info,
+        &telemetry,
+        vec![user_message("before compact")],
+    )
+    .await?;
+    session.begin_request_transport();
+    stream_with_input(
+        &mut session,
+        &model_info,
+        &telemetry,
+        vec![user_message("replacement history")],
+    )
+    .await?;
+
+    assert_eq!(
+        websocket.requests(),
+        vec![
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: true,
+                previous_response_id: None,
+            },
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn prefix_extension_reuses_previous_response_id() -> anyhow::Result<()> {
+    let websocket =
+        FakeWebsocketState::new(vec![completed_response_items(), completed_response_items()]);
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+    let first = user_message("first");
+
+    stream_with_input(&mut session, &model_info, &telemetry, vec![first.clone()]).await?;
+    session.begin_request_transport();
+    stream_with_input(
+        &mut session,
+        &model_info,
+        &telemetry,
+        vec![first, user_message("continued")],
+    )
+    .await?;
+
+    assert_eq!(
+        websocket.requests()[1],
+        RecordedWebsocketRequest {
+            connection_id: 0,
+            connection_reused: true,
+            previous_response_id: Some("resp_1".to_string()),
+        }
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn direct_prewarm_then_stream_reuses_websocket_after_request_admission() -> anyhow::Result<()>
+{
+    let websocket =
+        FakeWebsocketState::new(vec![completed_response_items(), completed_response_items()]);
+    let client = test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+
+    session
+        .prewarm_websocket(
+            &test_prompt(),
+            &model_info,
+            &telemetry,
+            None,
+            Default::default(),
+            None,
+            None,
+        )
+        .await?;
+    stream_once(&mut session, &model_info, &telemetry).await?;
+
+    assert_eq!(websocket.connect_count(), 1);
+    assert_eq!(websocket.http_request_count(), 0);
+    assert_eq!(
+        websocket.requests(),
+        vec![
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: true,
+                previous_response_id: Some("resp_1".to_string()),
+            },
+        ]
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn reused_websocket_send_closed_reconnects_and_resends_once() -> anyhow::Result<()> {
     let websocket = FakeWebsocketState::new(Vec::new());
+    websocket.fail_first_reused_websocket_send();
     let client = test_client(Arc::clone(&websocket));
     let model_info = test_model_info();
     let telemetry = test_telemetry();
@@ -506,11 +907,7 @@ async fn reset_preserves_turn_state_without_reusing_previous_response_id() -> an
 
     assert_eq!(
         websocket.connect_turn_states(),
-        vec![
-            None,
-            Some("protected-turn-state".to_string()),
-            None,
-        ]
+        vec![None, Some("protected-turn-state".to_string()), None,]
     );
     assert_eq!(
         websocket.requests(),
@@ -583,54 +980,79 @@ async fn websocket_disconnect_before_first_event_remains_retryable_without_http_
 
 #[tokio::test]
 async fn request_local_http_fallback_does_not_change_another_session() -> anyhow::Result<()> {
-    let websocket = FakeWebsocketState::new(vec![vec![Ok(ResponseEvent::Completed {
-        response_id: "response-b".to_string(),
-        token_usage: None,
-        end_turn: Some(true),
-    })]]);
+    let websocket =
+        FakeWebsocketState::new(vec![completed_response_items(), completed_response_items()]);
     let client = test_client(Arc::clone(&websocket));
     let model_info = test_model_info();
     let telemetry = test_telemetry();
     let mut session_a = client.new_session();
     let mut session_b = client.new_session();
 
+    let stream_a = session_a
+        .stream(
+            &test_prompt(),
+            &model_info,
+            &telemetry,
+            None,
+            Default::default(),
+            None,
+            None,
+            &InferenceTraceContext::disabled(),
+        )
+        .await?;
+    let stream_b = session_b
+        .stream(
+            &test_prompt(),
+            &model_info,
+            &telemetry,
+            None,
+            Default::default(),
+            None,
+            None,
+            &InferenceTraceContext::disabled(),
+        )
+        .await?;
+
     assert!(session_a.try_switch_fallback_transport(&telemetry, &model_info));
     assert!(!session_a.try_switch_fallback_transport(&telemetry, &model_info));
+    drain_stream(stream_a).await?;
+    drain_stream(stream_b).await?;
 
-    let (result_a, result_b) = tokio::join!(
-        stream_once(&mut session_a, &model_info, &telemetry),
-        stream_once(&mut session_b, &model_info, &telemetry),
-    );
-    result_a?;
-    result_b?;
+    stream_once(&mut session_a, &model_info, &telemetry).await?;
 
     assert_eq!(websocket.http_request_count(), 1);
-    assert_eq!(websocket.connect_count(), 1);
-    assert_eq!(
-        websocket.requests(),
-        vec![RecordedWebsocketRequest {
-            connection_id: 0,
-            connection_reused: false,
-            previous_response_id: None,
-        }]
-    );
+    assert_eq!(websocket.requests().len(), 2);
     Ok(())
 }
 
 #[tokio::test]
-async fn request_local_http_fallback_resets_at_next_request_boundary() -> anyhow::Result<()> {
+async fn next_request_uses_shared_http_cooldown_after_request_local_fallback() -> anyhow::Result<()>
+{
     let websocket = FakeWebsocketState::new(vec![completed_response_items()]);
     let client = test_client(Arc::clone(&websocket));
     let model_info = test_model_info();
     let telemetry = test_telemetry();
     let mut session = client.new_session();
 
+    let initial_stream = session
+        .stream(
+            &test_prompt(),
+            &model_info,
+            &telemetry,
+            None,
+            Default::default(),
+            None,
+            None,
+            &InferenceTraceContext::disabled(),
+        )
+        .await?;
     assert!(session.try_switch_fallback_transport(&telemetry, &model_info));
+    drop(initial_stream);
     stream_once(&mut session, &model_info, &telemetry).await?;
     session.begin_request_transport();
     stream_once(&mut session, &model_info, &telemetry).await?;
 
-    assert_eq!(websocket.http_request_count(), 1);
+    assert_eq!(websocket.http_request_count(), 2);
     assert_eq!(websocket.connect_count(), 1);
     assert_eq!(
         websocket.requests(),
@@ -645,14 +1067,27 @@ async fn request_local_http_fallback_resets_at_next_request_boundary() -> anyhow
 
 #[tokio::test]
 async fn http_fallback_failure_does_not_return_to_websocket() -> anyhow::Result<()> {
-    let websocket = FakeWebsocketState::new(Vec::new());
+    let websocket = FakeWebsocketState::new(vec![completed_response_items()]);
     websocket.fail_next_http_requests(1);
     let client = test_client(Arc::clone(&websocket));
     let model_info = test_model_info();
     let telemetry = test_telemetry();
     let mut session = client.new_session();
 
+    let initial_stream = session
+        .stream(
+            &test_prompt(),
+            &model_info,
+            &telemetry,
+            None,
+            Default::default(),
+            None,
+            None,
+            &InferenceTraceContext::disabled(),
+        )
+        .await?;
     assert!(session.try_switch_fallback_transport(&telemetry, &model_info));
+    drop(initial_stream);
     let err = stream_once(&mut session, &model_info, &telemetry)
         .await
         .expect_err("first HTTP request should fail");
@@ -661,8 +1096,8 @@ async fn http_fallback_failure_does_not_return_to_websocket() -> anyhow::Result<
     stream_once(&mut session, &model_info, &telemetry).await?;
 
     assert_eq!(websocket.http_request_count(), 2);
-    assert_eq!(websocket.connect_count(), 0);
-    assert!(websocket.requests().is_empty());
+    assert_eq!(websocket.connect_count(), 1);
+    assert_eq!(websocket.requests().len(), 1);
     Ok(())
 }
 
@@ -686,6 +1121,116 @@ async fn websocket_upgrade_required_marks_hidden_http_fallback_phase() -> anyhow
     assert_eq!(websocket.connect_count(), 1);
     assert_eq!(websocket.http_request_count(), 1);
     assert!(websocket.requests().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn websocket_to_http_fallback_keeps_the_request_auth_snapshot() -> anyhow::Result<()> {
+    let websocket = FakeWebsocketState::new(Vec::new());
+    websocket.fail_next_websocket_connections_with_upgrade_required(1);
+    let auth_manager = Arc::new(TestAuthManager::new(bearer_auth("account-a", "token-a")));
+    let shared_auth_manager: SharedModelProviderAuthManager = auth_manager.clone();
+    let client = test_client_with_auth(
+        Arc::clone(&websocket),
+        Some(shared_auth_manager),
+        Some(Arc::clone(&auth_manager)),
+    );
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+
+    stream_once(&mut session, &model_info, &telemetry).await?;
+
+    assert_eq!(
+        websocket.auth_headers(),
+        vec![
+            ("ws".to_string(), Some("Bearer token-a".to_string())),
+            ("http".to_string(), Some("Bearer token-a".to_string())),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn unresolved_auth_can_upgrade_after_unauthorized_within_the_same_request()
+-> anyhow::Result<()> {
+    let websocket = FakeWebsocketState::new(vec![completed_response_items()]);
+    websocket.fail_next_websocket_connections_with_unauthorized(1);
+    let auth_manager = Arc::new(TestAuthManager::unresolved_then(bearer_auth(
+        "account-a",
+        "token-a",
+    )));
+    let shared_auth_manager: SharedModelProviderAuthManager = auth_manager.clone();
+    let client = test_client_with_auth(Arc::clone(&websocket), Some(shared_auth_manager), None);
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+
+    stream_once(&mut session, &model_info, &telemetry).await?;
+
+    assert_eq!(websocket.connect_count(), 2);
+    assert_eq!(websocket.http_request_count(), 0);
+    assert_eq!(
+        websocket.auth_headers(),
+        vec![
+            ("ws".to_string(), None),
+            ("ws".to_string(), Some("Bearer token-a".to_string())),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn auth_owner_change_resets_connection_state_but_token_refresh_does_not() -> anyhow::Result<()>
+{
+    let websocket = FakeWebsocketState::new(vec![
+        completed_response_items(),
+        completed_response_items(),
+        completed_response_items(),
+    ]);
+    let auth_manager = Arc::new(TestAuthManager::new(bearer_auth("account-a", "token-a")));
+    let shared_auth_manager: SharedModelProviderAuthManager = auth_manager.clone();
+    let client = test_client_with_auth(Arc::clone(&websocket), Some(shared_auth_manager), None);
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+
+    stream_once(&mut session, &model_info, &telemetry).await?;
+
+    auth_manager.set_auth(bearer_auth("account-a", "token-refreshed"));
+    session.begin_request_transport();
+    stream_once(&mut session, &model_info, &telemetry).await?;
+
+    auth_manager.set_auth(bearer_auth("account-b", "token-b"));
+    session.begin_request_transport();
+    stream_once(&mut session, &model_info, &telemetry).await?;
+
+    assert_eq!(websocket.connect_count(), 2);
+    assert_eq!(
+        websocket.connect_turn_states(),
+        vec![None, None],
+        "a new account must not receive the previous account's turn state"
+    );
+    assert_eq!(
+        websocket.requests(),
+        vec![
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+            RecordedWebsocketRequest {
+                connection_id: 0,
+                connection_reused: true,
+                previous_response_id: Some("resp_1".to_string()),
+            },
+            RecordedWebsocketRequest {
+                connection_id: 1,
+                connection_reused: false,
+                previous_response_id: None,
+            },
+        ]
+    );
     Ok(())
 }
 

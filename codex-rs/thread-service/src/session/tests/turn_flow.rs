@@ -1686,8 +1686,8 @@ async fn provider_context_window_trims_suffix_tail_until_compact_succeeds() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn staged_compact_reuses_owning_client_without_agent_message_pollution()
--> anyhow::Result<()> {
+async fn staged_compact_reuses_owning_client_without_agent_message_pollution() -> anyhow::Result<()>
+{
     let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
@@ -1708,6 +1708,7 @@ async fn staged_compact_reuses_owning_client_without_agent_message_pollution()
         .await;
 
     let owning_client_request_count = Arc::new(AtomicUsize::new(0));
+    let owning_client_reset_count = Arc::new(AtomicUsize::new(0));
     crate::session::turn::run_turn(
         Arc::clone(&session),
         Arc::clone(&turn_context),
@@ -1717,41 +1718,46 @@ async fn staged_compact_reuses_owning_client_without_agent_message_pollution()
             text_elements: Vec::new(),
         }],
         /*allow_empty_input_without_pending*/ false,
-        Some(Box::new(ScriptedTurnClient {
-            responses: VecDeque::from([
-                ScriptedTurnResponse::ContextWindowExceeded,
-                ScriptedTurnResponse::Events(vec![
-                    model_service_api::ModelResponseEvent::ItemDone {
-                        item: ResponseItem::Message {
-                            id: Some("msg-compact".to_string()),
-                            role: "assistant".to_string(),
-                            content: vec![ContentItem::OutputText {
-                                text: "real compact summary".to_string(),
-                            }],
-                            phase: None,
+        Some(Box::new(ResetTrackingTurnClient {
+            inner: ScriptedTurnClient {
+                responses: VecDeque::from([
+                    ScriptedTurnResponse::ContextWindowExceeded,
+                    ScriptedTurnResponse::Events(vec![
+                        model_service_api::ModelResponseEvent::ItemDone {
+                            item: ResponseItem::Message {
+                                id: Some("msg-compact".to_string()),
+                                role: "assistant".to_string(),
+                                content: vec![ContentItem::OutputText {
+                                    text: "real compact summary".to_string(),
+                                }],
+                                phase: None,
+                            },
                         },
-                    },
-                    model_service_api::ModelResponseEvent::Completed {
-                        response_id: "resp-compact".to_string(),
-                        token_usage: None,
-                        end_turn: Some(true),
-                    },
+                        model_service_api::ModelResponseEvent::Completed {
+                            response_id: "resp-compact".to_string(),
+                            token_usage: None,
+                            end_turn: Some(true),
+                        },
+                    ]),
+                    ScriptedTurnResponse::Completed,
                 ]),
-                ScriptedTurnResponse::Completed,
-            ]),
-            request_count: Arc::clone(&owning_client_request_count),
-            request_inputs: None,
-            request_base_instructions: None,
-            response_processed_ids: None,
-            provider: Some(turn_context.config.model_provider_id.clone()),
+                request_count: Arc::clone(&owning_client_request_count),
+                request_inputs: None,
+                request_base_instructions: None,
+                response_processed_ids: None,
+                provider: Some(turn_context.config.model_provider_id.clone()),
+            },
+            reset_count: Arc::clone(&owning_client_reset_count),
         })),
         CancellationToken::new(),
     )
     .await;
 
+    assert_eq!(owning_client_request_count.load(AtomicOrdering::SeqCst), 3);
     assert_eq!(
-        owning_client_request_count.load(AtomicOrdering::SeqCst),
-        3
+        owning_client_reset_count.load(AtomicOrdering::SeqCst),
+        0,
+        "sampling, staged compact, and continuation must keep the owning websocket session"
     );
     fn inspect_staged_compact_turn_item(
         turn_item: TurnItem,
@@ -2254,6 +2260,7 @@ struct RequestLocalFallbackTurnClient {
     request_count: Arc<AtomicUsize>,
     http_request_count: Arc<AtomicUsize>,
     fallback_activations: Arc<AtomicUsize>,
+    provider: Option<String>,
     http_fallback_active: bool,
     http_should_fail: bool,
     implicit_fallback_on_first_request: bool,
@@ -2276,6 +2283,63 @@ struct ScriptedTurnClient {
     request_base_instructions: Option<Arc<StdMutex<Vec<String>>>>,
     response_processed_ids: Option<Arc<StdMutex<Vec<String>>>>,
     provider: Option<String>,
+}
+
+struct ResetTrackingTurnClient {
+    inner: ScriptedTurnClient,
+    reset_count: Arc<AtomicUsize>,
+}
+
+impl model_service_api::ModelTurnClientApi for ResetTrackingTurnClient {
+    fn provider(&self) -> Option<&str> {
+        self.inner.provider.as_deref()
+    }
+
+    fn begin_request_transport(&mut self) {
+        self.inner.begin_request_transport();
+    }
+
+    fn fallback_transport_active(&self) -> bool {
+        self.inner.fallback_transport_active()
+    }
+
+    fn reset_websocket_session(&mut self) {
+        self.reset_count.fetch_add(1, AtomicOrdering::SeqCst);
+        self.inner.reset_websocket_session();
+    }
+
+    fn send_response_processed<'a>(
+        &'a self,
+        response_id: &'a str,
+    ) -> model_service_api::ModelFuture<'a, ()> {
+        self.inner.send_response_processed(response_id)
+    }
+
+    fn prewarm_websocket(
+        &mut self,
+        request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<'_, Result<(), model_service_api::ModelRequestError>> {
+        self.inner.prewarm_websocket(request)
+    }
+
+    fn stream_responses(
+        &mut self,
+        request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<
+        '_,
+        Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>,
+    > {
+        self.inner.stream_responses(request)
+    }
+
+    fn try_switch_fallback_transport(
+        &mut self,
+        session_telemetry: session_telemetry_api::SharedSessionTelemetry,
+        model_info: ModelInfo,
+    ) -> bool {
+        self.inner
+            .try_switch_fallback_transport(session_telemetry, model_info)
+    }
 }
 
 impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
@@ -2428,7 +2492,7 @@ impl model_service_api::ModelTurnClientApi for ContextWindowExceededTurnClient {
 
 impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
     fn provider(&self) -> Option<&str> {
-        None
+        self.provider.as_deref()
     }
 
     fn begin_request_transport(&mut self) {
@@ -2547,6 +2611,7 @@ async fn sampling_request_exhausts_one_ws_budget_then_uses_http_phase_once() {
         request_count: Arc::clone(&request_count),
         http_request_count: Arc::clone(&http_request_count),
         fallback_activations: Arc::clone(&fallback_activations),
+        provider: None,
         // Simulate a prior request that used HTTP; this request must reset to its own WS phase.
         http_fallback_active: true,
         http_should_fail: false,
@@ -2573,7 +2638,10 @@ async fn sampling_request_exhausts_one_ws_budget_then_uses_http_phase_once() {
         .await;
 
     assert!(result.is_ok());
-    assert_eq!(request_count.load(AtomicOrdering::SeqCst), max_retries + 2);
+    assert_eq!(
+        request_count.load(AtomicOrdering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
     assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
     let visible_failures = drain_user_visible_failure_events(&rx);
@@ -2593,6 +2661,7 @@ async fn sampling_request_http_failure_does_not_restart_ws_budget() {
         request_count: Arc::clone(&request_count),
         http_request_count: Arc::clone(&http_request_count),
         fallback_activations: Arc::clone(&fallback_activations),
+        provider: None,
         http_fallback_active: false,
         http_should_fail: true,
         implicit_fallback_on_first_request: false,
@@ -2618,7 +2687,10 @@ async fn sampling_request_http_failure_does_not_restart_ws_budget() {
         .await;
 
     assert!(matches!(result, Err(CodexErr::Stream(_, _))));
-    assert_eq!(request_count.load(AtomicOrdering::SeqCst), max_retries + 2);
+    assert_eq!(
+        request_count.load(AtomicOrdering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
     assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
     let visible_failures = drain_user_visible_failure_events(&rx);
@@ -2648,6 +2720,7 @@ async fn turn_emits_only_final_http_error_after_transport_recovery_is_exhausted(
             request_count: Arc::clone(&request_count),
             http_request_count: Arc::clone(&http_request_count),
             fallback_activations: Arc::clone(&fallback_activations),
+            provider: Some(turn_context.config.model_provider_id.clone()),
             http_fallback_active: false,
             http_should_fail: true,
             implicit_fallback_on_first_request: false,
@@ -2658,11 +2731,18 @@ async fn turn_emits_only_final_http_error_after_transport_recovery_is_exhausted(
 
     let visible_failures = drain_user_visible_failure_events(&rx);
     assert_eq!(visible_failures.errors.len(), 1);
-    assert!(visible_failures.errors[0].contains("http disconnected"));
+    assert!(
+        visible_failures.errors[0].contains("http disconnected"),
+        "unexpected final error: {:?}",
+        visible_failures.errors
+    );
     assert!(!visible_failures.errors[0].contains("websocket disconnected"));
     assert!(visible_failures.warnings.is_empty());
     assert!(visible_failures.stream_errors.is_empty());
-    assert_eq!(request_count.load(AtomicOrdering::SeqCst), max_retries + 2);
+    assert_eq!(
+        request_count.load(AtomicOrdering::SeqCst),
+        usize::try_from(max_retries).expect("retry count should fit usize") + 2
+    );
     assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
 }
@@ -2677,6 +2757,7 @@ async fn hidden_http_fallback_failure_does_not_receive_ws_retry_budget() {
         request_count: Arc::clone(&request_count),
         http_request_count: Arc::clone(&http_request_count),
         fallback_activations: Arc::clone(&fallback_activations),
+        provider: None,
         http_fallback_active: false,
         http_should_fail: true,
         implicit_fallback_on_first_request: true,

@@ -1,5 +1,7 @@
 use super::*;
 use protocol::AgentPath;
+use protocol::error::ModelInputItemKind;
+use protocol::error::ModelInputItemReference;
 use protocol::models::ContentItem;
 use protocol::models::FunctionCallOutputPayload;
 use protocol::models::MessagePhase;

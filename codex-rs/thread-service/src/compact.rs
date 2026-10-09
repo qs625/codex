@@ -267,10 +267,10 @@ async fn run_compact_task_inner_impl(
 
     let max_retries = turn_context.provider.info().stream_max_retries();
     let mut retries = 0;
-    // Compact is a provider-continuous phase of the owning Morpheus turn. Keep the
-    // turn-state token, but never let the preceding sampling request contribute a
-    // websocket connection, last request, or previous-response incremental suffix.
-    client_session.reset_websocket_session();
+    // Compact is a provider-continuous phase of the owning logical turn. The strict
+    // websocket prefix matcher decides whether the rewritten history can append
+    // incrementally; a non-prefix replacement becomes a full create on the same
+    // physical connection while preserving the turn-state token.
     client_session.begin_request_transport();
     // Reuse the owning turn's client session so sticky routing and websocket incremental
     // request state match an ordinary Responses request.
@@ -368,7 +368,6 @@ async fn run_compact_task_inner_impl(
                     )
                     .await
                 {
-                    client_session.reset_websocket_session();
                     continue;
                 }
                 if manual_compact {
@@ -486,7 +485,6 @@ async fn run_compact_task_inner_impl(
         fresh_initial_context.user_instructions,
     )
     .await?;
-    client_session.reset_websocket_session();
     sess.recompute_token_usage(&turn_context).await;
 
     sess.emit_turn_item_completed(&turn_context, TurnItem::ContextCompaction(compaction_item))

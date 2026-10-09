@@ -179,7 +179,9 @@ use websocket::WebsocketSession;
 use websocket::WebsocketStreamOutcome;
 
 use crate::transport_state::ModelTransportStateRegistry;
+use crate::transport_state::ProviderTransportIdentity;
 use crate::transport_state::ResponsesTransportAdmission;
+use crate::transport_state::ResponsesTransportBinding;
 use crate::transport_state::ResponsesTransportState;
 
 pub const OPENAI_BETA_HEADER: &str = "OpenAI-Beta";
@@ -269,6 +271,7 @@ impl std::fmt::Debug for ModelClientState {
 ///
 /// Keeping this as a single bundle ensures prewarm and normal request paths
 /// share the same auth/provider setup flow.
+#[derive(Clone)]
 struct CurrentClientSetup {
     auth: Option<codex_auth_types::RequestAuthSnapshot>,
     api_provider: ApiProvider,
@@ -317,6 +320,9 @@ pub struct ModelClientSession {
     websocket_session: WebsocketSession,
     websocket_transport_state: Option<Arc<ResponsesTransportState>>,
     request_transport_phase: RequestTransportPhase,
+    request_client_setup: Option<CurrentClientSetup>,
+    request_transport_binding: Option<ResponsesTransportBinding>,
+    turn_state_identity: Option<ProviderTransportIdentity>,
     /// Turn state for sticky routing.
     ///
     /// This is an `OnceLock` that stores the turn state value received from the server
@@ -378,7 +384,7 @@ impl RequestProbeLease {
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
         {
-            self.state.mark_websocket_unhealthy();
+            self.state.mark_probe_unhealthy(self.lease);
         }
     }
 }
@@ -386,7 +392,29 @@ impl RequestProbeLease {
 impl Drop for RequestProbeLease {
     fn drop(&mut self) {
         if !self.settled.load(Ordering::Acquire) {
-            self.state.mark_websocket_unhealthy();
+            self.state.mark_probe_unhealthy(self.lease);
+        }
+    }
+}
+
+struct ProbeAttemptGuard {
+    lease: Option<Arc<RequestProbeLease>>,
+}
+
+impl ProbeAttemptGuard {
+    fn new(lease: Option<Arc<RequestProbeLease>>) -> Self {
+        Self { lease }
+    }
+
+    fn handoff(&mut self) -> Option<Arc<RequestProbeLease>> {
+        self.lease.take()
+    }
+}
+
+impl Drop for ProbeAttemptGuard {
+    fn drop(&mut self) {
+        if let Some(lease) = self.lease.as_ref() {
+            lease.mark_unhealthy();
         }
     }
 }
@@ -405,8 +433,5 @@ pub struct RealtimeWebrtcCallStart {
 }
 
 #[cfg(test)]
-mod test_support;
-
-#[cfg(test)]
-#[path = "client_tests.rs"]
+#[path = "client_common_tests.rs"]
 mod tests;

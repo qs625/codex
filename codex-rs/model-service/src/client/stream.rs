@@ -56,6 +56,9 @@ where
         loop {
             let event = tokio::select! {
                 _ = consumer_dropped.cancelled() => {
+                    if let Some(probe_lease) = probe_lease.as_ref() {
+                        probe_lease.mark_unhealthy();
+                    }
                     inference_trace_attempt.record_cancelled(
                         STREAM_DROPPED_REASON,
                         upstream_request_id,
@@ -76,6 +79,9 @@ where
                         .await
                         .is_err()
                     {
+                        if let Some(probe_lease) = probe_lease.as_ref() {
+                            probe_lease.mark_unhealthy();
+                        }
                         inference_trace_attempt.record_cancelled(
                             STREAM_DROPPED_REASON,
                             upstream_request_id,
@@ -132,6 +138,9 @@ where
                 }
                 Ok(event) => {
                     if tx_event.send(Ok(event)).await.is_err() {
+                        if let Some(probe_lease) = probe_lease.as_ref() {
+                            probe_lease.mark_unhealthy();
+                        }
                         inference_trace_attempt.record_cancelled(
                             STREAM_DROPPED_REASON,
                             upstream_request_id,
@@ -141,6 +150,9 @@ where
                     }
                 }
                 Err(err) => {
+                    if let Some(probe_lease) = probe_lease.as_ref() {
+                        probe_lease.mark_unhealthy();
+                    }
                     let response_debug_context =
                         extract_response_debug_context_from_api_error(&err);
                     let upstream_request_id =
@@ -163,6 +175,9 @@ where
                     }
                 }
             }
+        }
+        if let Some(probe_lease) = probe_lease.as_ref() {
+            probe_lease.mark_unhealthy();
         }
         inference_trace_attempt.record_failed(
             "stream closed before response.completed",
