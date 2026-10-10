@@ -13,7 +13,7 @@ Complete the remaining runtime fixes with installed-state proof: make client age
 ## Active Work
 
 - id: full-stack-code-health-large-tranche-56
-  status: dispatched_ranked_architecture_audit
+  status: paused_for_higher_priority_product_runtime_work
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
@@ -29,7 +29,30 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   expected_implementation: Owner_main performs dependency/ownership audit, writes a concrete refactor brief with current problem model and chosen seam, separates mechanical extraction from semantic ownership changes where practical, removes the superseded path in the same tranche, reuses the fixed reviewer throughout, and validates callers/consumers at both frontend and backend boundaries. Prefer deleting duplication and reducing public surface over adding another abstraction layer.
   validation_required: Baseline and post-change focused suites for every touched boundary; contract/schema/protocol fixtures where applicable; frontend build/tests and Rust debug builds for touched backend startup/runtime paths; provider parity and persisted/reload regressions; dependency or source-shape assertions for retired paths; `git diff --check`; PM design acceptance against the before/after architecture. Release/Capsule restart only if the selected tranche changes installed user-visible/runtime behavior.
   sequencing_reason: Refactor/code-health work is globally exclusive under the PM rules and cannot run alongside the active high-risk Computer Use native task. It starts immediately after that task is merged and installed, avoiding conflict in helper/protocol/frontend overlay surfaces and allowing the new installed baseline to be the audit source.
-  next_action: `/self/owner_main` is active on canonical main. Rank at least three coherent frontend/backend/cross-layer candidates, select one with explicit before/after ownership and retired path, update this entry with exact files and regression matrix, then implement, reuse `/self/owner_main/reviewer`, validate and commit without Capsule restart.
+  pause_state: Owner completed the ranked audit and began the selected provider-neutral live-runtime boundary migration, but paused before the remaining app-server consumers were migrated. The intermediate state is intentionally not buildable or reviewable: 14 tracked files, `+422/-847`, with `app-server/src/live_thread_runtime.rs` reduced from about 542 lines to about 90 lines. Remaining callers are `mcp_refresh.rs`, `request_processors/{mcp_processor,thread_processor,thread_processor/ops,turn_processor}.rs`, their fake runtimes, and the turn-side `Config -> LiveThreadResumeConfig` conversion.
+  preserved_wip: Named stash `pm-paused-full-stack-code-health-large-tranche-56-2026-10-10`, hash `4bf7e7c5b10578ed88eb14e8f8029ccf04e50918`, created from canonical `d8900a113e180fb3d644f3892e2a30af35a693d9`. It contains tracked WIP only and excludes the existing untracked `apps/root-worker-prototype/dist-seed-capsule/`. Restore with `git stash apply 4bf7e7c5b10578ed88eb14e8f8029ccf04e50918`; drop only after successful restoration and verification.
+  validation: Paused WIP only ran `git diff --check`, which passed. No build, test, format, lint, or reviewer round was run because the migration is incomplete.
+  next_action: Resume only after the higher-priority Computer Use unified-interface task is installed and accepted. Restore the named stash, continue from the five remaining app-server consumers, reach a compiling coherent boundary, then reuse `/self/owner_main/reviewer`.
+  commit: none
+  pending_capsule_delivery: none
+
+- id: computer-use-unified-target-interface
+  status: queued_after_main_wip_isolation
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/computer-use-background-overlay-protocol`
+  task_type: computer_use_public_api_and_runtime_semantics_change
+  depends_on: canonical main `d8900a113e180fb3d644f3892e2a30af35a693d9`; installed Computer Use release `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`; safe isolation of `full-stack-code-health-large-tranche-56`
+  files: expected `apps/root-worker-prototype/electron/computerUseMacNative.swift`, Swift-native MCP action schemas/policy/audit projection and focused tests; retained Node/dev harness contracts only where parity is still required; packaging only if the real implementation requires it
+  user_direction: The Computer Use interface must not distinguish foreground from background. An operation targets an application/window/control and should retain the same API and semantics regardless of the target application's current visibility.
+  design_intent: Make target identity and target capability the only action-selection inputs. Foreground/background is an observed audit fact, not a caller-selected execution mode and not a capability switch. The runtime must never activate an application or redirect to global input as an implicit fallback.
+  problem_model: The current contract exposes/accepts `executionMode:"foreground"` and returns `needs-foreground` for operations that fall back to global keyboard focus. That makes target visibility part of the public action contract and allows the same requested operation to behave differently depending on which app is frontmost. The desired contract is visibility-neutral: a target-bound action either executes directly against the resolved target or returns a typed capability/unsupported result consistently.
+  invariants: Exact app/window/control resolution; stable helper as the sole Accessibility/Screen Recording/native-control authority; fail-closed ambiguity handling; truthful dispatch/recipient/audit evidence; no system cursor movement; non-activating proxy overlay; bounded compact results; native image content rules; installed helper signing and Runtime Capsule bootstrap compatibility.
+  prohibited_paths: Do not preserve a hidden foreground override; do not activate the target as fallback; do not synthesize global key/type/hotkey/click merely because the target happens to be frontmost; do not branch behavior on current target visibility; do not rename `needs-foreground` while retaining the same semantic distinction; do not special-case Firefox; do not weaken target/recipient proof or tests.
+  expected_implementation: Remove foreground/background execution selection from the model-visible schema and normal action plan. Route semantic press/click/set/confirm through target-bound Accessibility capabilities independent of visibility. Operations without a safe target-bound implementation must return a typed visibility-neutral capability error with `dispatch:none` in both foreground and background. Keep target visibility only in observation/audit output. Define deliberate compatibility behavior for legacy `executionMode` input—prefer typed rejection or strict ignored-with-deprecation only if it cannot re-enable activation—and remove dead activation/global-fallback branches.
+  validation_required: The same action matrix with Firefox frontmost and background: `pressText`, `setText`, and supported `confirmText` produce the same method/result and never activate another app; unsupported confirm, key, hotkey, type, and coordinate input return the same typed capability result with zero dispatch in both states; no public schema exposes foreground/background mode; legacy mode input cannot activate; ambiguous/missing targets fail closed; audit may report visibility but policy/result does not branch on it; system pointer and user's foreground app remain unchanged for background targets; compact result bounds, permission ownership, screenshot, overlay, packaging/signature, focused Swift/Node tests, and debug app-server build pass.
+  next_action: Fast-forward the idle fixed dev checkout to the new PM baseline, dispatch the complete brief to `/self/owner_dev`, and require reuse of `/self/owner_dev/reviewer`.
   commit: none
   pending_capsule_delivery: none
 
