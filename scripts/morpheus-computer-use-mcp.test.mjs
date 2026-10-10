@@ -497,6 +497,83 @@ test("computer use MCP background semantic actions do not activate the target", 
   await server.close();
 });
 
+test("computer use MCP setText accepts one writable AXComboBox matched by description", async () => {
+  const bounds = { x: 376.5, y: 36, width: 1077.5, height: 32 };
+  const nativeClient = fakeNativeClient({
+    targetVisibility: "background",
+    bundleIdentifier: "example.browser",
+    targetWindow: {
+      windowId: 299068,
+      title: "Background browser",
+      position: { x: 300, y: 20 },
+      size: { width: 1200, height: 800 },
+    },
+    accessibilityElements: [
+      {
+        role: "AXComboBox",
+        description: "Ｕｓｅ\u200B Search,\n or enter address",
+        writable: true,
+        bounds,
+        center: {
+          x: bounds.x + bounds.width / 2,
+          y: bounds.y + bounds.height / 2,
+        },
+      },
+    ],
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  await server.callTool("computer.start_session", {
+    app: "example.browser",
+    windowId: 299068,
+  });
+  const result = await server.callTool("computer.act", {
+    action: {
+      type: "setText",
+      query: "enter address",
+      text: "https://example.com",
+    },
+  });
+
+  assert.equal(result.structuredContent.status, "completed");
+  assert.equal(result.structuredContent.execution.dispatch, "target-bound");
+  assert.equal(result.structuredContent.result.matchStatus, "unique");
+  assert.equal(nativeClient.actPayloads.length, 1);
+  assert.deepEqual(nativeClient.actPayloads[0], {
+    type: "setText",
+    targetApp: "example.browser",
+    targetWindowId: 299068,
+    query: "enter address",
+    text: "https://example.com",
+    selector: {
+      version: "ax-candidate-selector-v1",
+      role: "AXComboBox",
+      description: "use search, or enter address",
+      bounds,
+    },
+  });
+  await server.close();
+});
+
+test("computer use MCP setText rejects normalized-empty queries without native dispatch", async () => {
+  for (const query of ["\u200B", "\u0001"]) {
+    const nativeClient = fakeNativeClient();
+    const server = createComputerUseMcpServer({
+      managerFactory: managerFactoryWithNative(nativeClient),
+    });
+    await server.callTool("computer.start_session", {});
+    const result = await server.callTool("computer.act", {
+      action: { type: "setText", query, text: "draft" },
+    });
+
+    assert.equal(result.structuredContent.status, "failed");
+    assert.equal(result.structuredContent.result.matchStatus, "none");
+    assert.deepEqual(nativeClient.actPayloads, []);
+    await server.close();
+  }
+});
+
 test("computer use MCP reports unsupported AXConfirm as target-bound capability without dispatch", async () => {
   const nativeClient = fakeNativeClient({ confirmUnsupported: true });
   const overlayController = fakeOverlayController();
@@ -561,6 +638,12 @@ test("computer use MCP redacts setText text from returned trace state", async ()
     targetApp: "com.apple.finder",
     query: "Search",
     text: "draft phrase",
+    selector: {
+      version: "ax-candidate-selector-v1",
+      role: "AXTextField",
+      title: "search",
+      bounds: { x: 20, y: 90, width: 240, height: 30 },
+    },
   });
   await server.close();
 });

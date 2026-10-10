@@ -14,6 +14,7 @@ const {
   resolveMacNativeComputerUseBackend,
   resolveMacNativeComputerUseExecutablePath,
   resolveMacNativeComputerUseScriptPath,
+  runNativeComputerUseExecutable,
   runNativeComputerUseAppHost,
   runNativeComputerUseService,
 } = require("./computerUse.cjs");
@@ -917,6 +918,168 @@ test("background setText writes one unique writable AX element without activatio
   assert.equal(state.overlay.visible, false);
   assert.equal(overlayController.updates.length, 0);
   assert.ok(overlayController.destroyed >= 1);
+});
+
+test("background setText matches a writable AXComboBox by description only", async () => {
+  const bounds = { x: 376.5, y: 36, width: 1077.5, height: 32 };
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        activeApp: {
+          name: "Finder",
+          bundleIdentifier: "com.apple.finder",
+          processIdentifier: 43,
+        },
+        targetApp: {
+          name: "Browser",
+          bundleIdentifier: "example.browser",
+          processIdentifier: 42,
+          window: {
+            windowId: 299068,
+            title: "Background browser",
+            position: { x: 300, y: 20 },
+            size: { width: 1200, height: 800 },
+          },
+        },
+        targetVisibility: "background",
+        perception: {
+          accessibilityElements: [
+            {
+              role: "AXComboBox",
+              description: "Ｕｓｅ\u200B Search,\n or enter address",
+              writable: true,
+              bounds,
+              center: {
+                x: bounds.x + bounds.width / 2,
+                y: bounds.y + bounds.height / 2,
+              },
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const overlayController = fakeOverlayController();
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+  await manager.startSession({ app: "example.browser", windowId: 299068 });
+
+  const state = await manager.act({
+    type: "setText",
+    query: "enter address",
+    text: "https://example.com",
+  });
+
+  assert.deepEqual(
+    nativeClient.actions.map((action) => action.type),
+    ["setText"],
+  );
+  assert.equal(nativeClient.actions[0].targetWindowId, 299068);
+  assert.deepEqual(nativeClient.actions[0].selector, {
+    version: "ax-candidate-selector-v1",
+    role: "AXComboBox",
+    description: "use search, or enter address",
+    bounds,
+  });
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(state.trace.at(-1).evidence.matchStatus, "unique");
+  assert.equal(state.trace.at(-1).evidence.candidates[0].role, "AXComboBox");
+  assert.equal(
+    state.trace.at(-1).evidence.candidates[0].description,
+    "Use Search, or enter address",
+  );
+  assert.equal(state.trace.at(-1).evidence.targetVisibility, "background");
+  assert.equal(state.trace.at(-1).evidence.visualProof.systemCursorMoved, false);
+  assert.equal(state.overlay.visible, false);
+  assert.equal(overlayController.updates.length, 0);
+});
+
+test("setText preserves typed selector mismatch evidence with dispatched false", async () => {
+  const candidate = {
+    ...axTextField("Search"),
+    value: "Address",
+    description: "Dynamic status",
+  };
+  const nativeFailure = {
+    ok: false,
+    method: "accessibility-set-value",
+    query: "Search",
+    matchStatus: "none",
+    candidates: [candidate],
+    dispatched: false,
+    error: "Observed AX candidate selector no longer matched.",
+  };
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        targetVisibility: "background",
+        perception: {
+          accessibilityElements: [candidate],
+        },
+      },
+    ],
+    async act(action) {
+      assert.deepEqual(action.selector, {
+        version: "ax-candidate-selector-v1",
+        role: "AXTextField",
+        title: "search",
+        bounds: candidate.bounds,
+      });
+      return nativeFailure;
+    },
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({ app: "example.browser" });
+
+  const state = await manager.act({
+    type: "setText",
+    query: "Search",
+    text: "draft",
+  });
+
+  const trace = state.trace.at(-1);
+  assert.equal(trace.status, "failed");
+  assert.equal(trace.error, nativeFailure.error);
+  assert.equal(trace.evidence.ok, false);
+  assert.equal(trace.evidence.method, "accessibility-set-value");
+  assert.equal(trace.evidence.matchStatus, "none");
+  assert.equal(trace.evidence.dispatchAttempted, true);
+  assert.equal(trace.evidence.dispatched, false);
+  assert.deepEqual(trace.evidence.candidates, [candidate]);
+  assert.equal(trace.audit.completion.actionEvidence.dispatched, false);
+});
+
+test("setText rejects cross-field and normalized-empty queries before native dispatch", async () => {
+  for (const query of ["search address", "\u200B", "\u0001"]) {
+    const nativeClient = fakeNativeClient({
+      observations: [
+        {
+          targetVisibility: "background",
+          perception: {
+            accessibilityElements: [
+              {
+                ...axTextField("Search"),
+                value: "Address",
+                description: "Dynamic status",
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const manager = createComputerUseManager({ nativeClient });
+    await manager.startSession({ app: "example.browser" });
+
+    const state = await manager.act({
+      type: "setText",
+      query,
+      text: "draft",
+    });
+
+    assert.deepEqual(nativeClient.actions, [], `query=${JSON.stringify(query)}`);
+    assert.equal(state.trace.at(-1).status, "failed");
+    assert.equal(state.trace.at(-1).evidence.matchStatus, "none");
+    assert.equal(state.trace.at(-1).evidence.dispatchAttempted, undefined);
+  }
 });
 
 test("background pressText presses one unique pressable AX element without activation", async () => {
@@ -4402,6 +4565,73 @@ test("mac native app-host runner propagates native action failures", async () =>
   }
 });
 
+test("mac native executable and app-host preserve typed non-dispatched match failures", async () => {
+  const typedFailure = {
+    ok: false,
+    method: "accessibility-set-value",
+    query: "Search",
+    matchStatus: "none",
+    candidates: [
+      {
+        role: "AXTextField",
+        title: "Search",
+        writable: true,
+        bounds: { x: 20, y: 90, width: 240, height: 30 },
+      },
+    ],
+    dispatched: false,
+    error: "Observed AX candidate selector no longer matched.",
+  };
+  const executableRoot = fs.mkdtempSync(
+    path.join(os.tmpdir(), "computer-use-executable-"),
+  );
+  try {
+    const executablePath = path.join(executableRoot, "native-helper");
+    fs.writeFileSync(
+      executablePath,
+      `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(typedFailure)}'\nexit 1\n`,
+      { mode: 0o700 },
+    );
+    assert.deepEqual(
+      await runNativeComputerUseExecutable(
+        executablePath,
+        "setText",
+        { query: "Search" },
+      ),
+      typedFailure,
+    );
+  } finally {
+    fs.rmSync(executableRoot, { force: true, recursive: true });
+  }
+
+  const appHostRoot = fs.mkdtempSync(
+    path.join(os.tmpdir(), "computer-use-app-host-"),
+  );
+  try {
+    const executablePath = path.join(
+      appHostRoot,
+      "Root Worker Computer Use.app",
+      "Contents",
+      "MacOS",
+      "Root Worker Computer Use",
+    );
+    const result = await runNativeComputerUseAppHost(
+      executablePath,
+      "setText",
+      { query: "Search" },
+      {
+        root: appHostRoot,
+        async launchAppHost({ responsePath }) {
+          fs.writeFileSync(responsePath, JSON.stringify(typedFailure));
+        },
+      },
+    );
+    assert.deepEqual(result, typedFailure);
+  } finally {
+    fs.rmSync(appHostRoot, { force: true, recursive: true });
+  }
+});
+
 test("mac native adapters preserve non-dispatched native limitations as typed results", async () => {
   const limitation = {
     ok: false,
@@ -4540,6 +4770,49 @@ test("mac native service runner preserves non-dispatched native limitations", as
       { socketPath },
     );
     assert.deepEqual(result, limitation);
+  } finally {
+    await closeServer(server);
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("mac native service runner preserves typed non-dispatched match failures", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-service-"));
+  const socketPath = path.join(root, "service.sock");
+  const executablePath = path.join(
+    root,
+    "Root Worker Computer Use.app",
+    "Contents",
+    "MacOS",
+    "Root Worker Computer Use",
+  );
+  const typedFailure = {
+    ok: false,
+    method: "accessibility-set-value",
+    query: "Search",
+    matchStatus: "incomplete",
+    candidates: [],
+    dispatched: false,
+    error: "Writable AX traversal was incomplete.",
+  };
+  const server = await startFakeNativeService(socketPath, (request) => {
+    if (request.command === "status") {
+      return {
+        ok: true,
+        status: "ready",
+        identity: fakeServiceIdentity(root, executablePath),
+      };
+    }
+    return typedFailure;
+  });
+  try {
+    const result = await runNativeComputerUseService(
+      executablePath,
+      "setText",
+      { query: "Search" },
+      { socketPath },
+    );
+    assert.deepEqual(result, typedFailure);
   } finally {
     await closeServer(server);
     fs.rmSync(root, { force: true, recursive: true });
