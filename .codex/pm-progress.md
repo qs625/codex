@@ -37,7 +37,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: computer-use-unified-target-interface
-  status: merged_pending_canonical_validation_and_capsule_delivery
+  status: merged_pending_capsule_delivery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -54,14 +54,14 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   validation_required: The same action matrix with Firefox frontmost and background: `pressText`, `setText`, and supported `confirmText` produce the same method/result and never activate another app; unsupported confirm, key, hotkey, type, and coordinate input return the same typed capability result with zero dispatch in both states; no public schema exposes foreground/background mode; legacy mode input cannot activate; ambiguous/missing targets fail closed; audit may report visibility but policy/result does not branch on it; system pointer and user's foreground app remain unchanged for background targets; compact result bounds, permission ownership, screenshot, overlay, packaging/signature, focused Swift/Node tests, and debug app-server build pass.
   owner_delivery: Commit `c8155b960d95668a876726336624d386412565ff` removes activation/global-input dispatch from the normal action path, rejects legacy `executionMode` before observation/session/dispatch, routes supported semantic actions through target-bound AX, returns `target-bound-action-unsupported` with `dispatched:false` for unsupported input, and gates the non-focusable/click-through overlay on conservative exact-window frontmost visibility with generation ownership and stale-operation cleanup.
   review: Fixed reviewer `/self/owner_dev/reviewer` completed multiple full/incremental rounds, closed all blocking findings, and approved focused validation. Reviewer notes one non-blocking future direct regression for observed unknown plus native frontmost; the implementation currently preserves unknown rather than promoting it.
-  validation: Owner reports overlay 51/51, Swift native 6/6, manager 121/121, MCP 27/27, eight related JS/CJS/MJS syntax checks, and `git diff --check` passed; worktree is clean. Owner did not run release/Capsule/restart as required.
+  validation: Owner reports overlay 51/51, Swift native 6/6, manager 121/121, MCP 27/27, eight related JS/CJS/MJS syntax checks, and `git diff --check` passed. PM canonical validation passed overlay + Swift 57/57, manager + MCP 148/148, all relevant Node syntax checks and `git diff --check`; the combined debug app-server build also passed after clearing only main/dev-2 rebuildable Rust targets to recover disk space.
   pm_design_acceptance: Accepted. Public tool descriptions no longer expose foreground/background selection; legacy `executionMode` is rejected before session/observation/dispatch; production activation and global-input fallback branches are removed; unsupported keyboard/coordinate/confirm capability is visibility-neutral with zero dispatch; successful AX dispatch is explicit; and the overlay is non-focusable/click-through, frontmost exact-window-gated, window-layer-bound rather than globally always-on-top, generation-owned, and fail-closed on stale/invalid/background state.
-  next_action: Complete the Git merge commit, rerun the four canonical Computer Use suites and syntax/diff checks, then include the change in the next full Runtime Capsule plus installed frontmost/background action and overlay matrix.
-  commit: owner `c8155b960d95668a876726336624d386412565ff`
-  pending_capsule_delivery: none
+  next_action: Build a complete Runtime Capsule from canonical main, request one full restart, verify release/manifest/signature/Launcher/payload/app-server/control identity, then run installed self-debug for the frontmost/background action and overlay matrix.
+  commit: owner `c8155b960d95668a876726336624d386412565ff`; canonical merge `6042429543d3c6ca3924ef38383d896a44e31ede`
+  pending_capsule_delivery: canonical `6042429543d3c6ca3924ef38383d896a44e31ede`; current installed release `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`
 
 - id: compact-summary-thread-read-projection
-  status: merged_pending_rust_canonical_validation_and_capsule_delivery
+  status: merged_pending_capsule_delivery
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -78,11 +78,11 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   owner_delivery: Commit `6d92494240f6452749bee6480b90696df39acd8b` introduces typed `ContextCompaction { id, summary }` across live, rollout, replay and `thread/read`, with turn binding, rollback tombstones and stale-completion protection. The client renders one default-collapsed `Conversation summarized` audit item with searchable detail. Owner reports no compact ownership/provider-session change.
   implementation: Completed compact items carry one durable typed `ContextCompaction { id, summary }` identity through live projection, limited rollout persistence, history replay, cold/fresh `thread/read`, and client normalization. Replay distinguishes unbound placeholders from turn-bound compact facts, records rollback tombstones, and rejects stale late compact completions. Legacy compatibility folds only an exact `<compact-id>:summary` item-ID relationship already bound to an existing typed compact item; it does not parse summary text or raw markers.
   review: Fixed reviewer `/self/owner_dev_2/reviewer` completed six full/incremental/schema rounds and reports no blocking findings.
-  validation: Owner reports thread-history turn-state 20/20, frontend targeted suite 417/417, limited-rollout and three app-server compact/read integrations, debug app-server build, production frontend build, schema checks and `git diff --check` passed. Full-crate baselines still contain one unrelated app-server-protocol model/reasoning expectation failure and ten unrelated thread-history collaboration/agent-metadata expectation failures.
+  validation: Owner reports thread-history turn-state 20/20, frontend targeted suite 417/417, limited-rollout and three app-server compact/read integrations, debug app-server build, production frontend build, schema checks and `git diff --check` passed. PM canonical validation passed thread-history turn-state 20/20, frontend targeted suite 417/417, combined debug app-server build, and `git diff --check`. Full-crate baselines still contain one unrelated app-server-protocol model/reasoning expectation failure and ten unrelated thread-history collaboration/agent-metadata expectation failures.
   pm_design_acceptance: Accepted. The authoritative display item is typed and persisted; summary text is not projected as an ordinary assistant reply. The legacy path uses exact item identity plus an existing typed compaction boundary rather than frontend summary-text/raw-marker parsing. Live/persisted/model-context layers remain separate, and no compact ownership/provider-session semantics changed.
-  next_action: Complete the Git merge commit, rerun proportionate canonical focused tests/build, then synchronize/rebranch dev-2 and dispatch the queued followup image projection fix. Include compact behavior in the combined Runtime Capsule and installed self-debug acceptance.
+  next_action: Deliver in the same complete Runtime Capsule as the Computer Use merge, then use installed self-debug to verify compact timeline, switch-away/back, fresh read/reload, collapsed audit rendering, and no ordinary assistant-summary duplication.
   commit: owner `6d92494240f6452749bee6480b90696df39acd8b`; canonical merge `16e9512a5bf89f6a524109c0d3a4edab4815f2b6`
-  pending_capsule_delivery: none
+  pending_capsule_delivery: canonical `6042429543d3c6ca3924ef38383d896a44e31ede`; current installed release `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`
 
 - id: followup-task-image-content-client-projection
   status: in_progress
