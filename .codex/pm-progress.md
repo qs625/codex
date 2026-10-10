@@ -133,19 +133,19 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: canonical `34f756e83c030eed15deb761f3b5106902bf7cb7`; installed release remains `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`
 
 - id: runtime-capsule-orphaned-old-app-server-processes
-  status: queued_pending_owner_capacity
-  owner: unassigned
-  reviewer: unassigned
-  checkout: unassigned
-  branch: unassigned
+  status: dispatched_in_progress
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer_replacement
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/runtime-capsule-orphan-supervision`
   task_type: runtime_capsule_cooperative_supervision_residual_process_bug
   depends_on: installed Runtime Capsule `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`; recovered restart `call_tiQQ3pX3gVypIwwipQtFgqmH`
   files: expected Runtime Capsule Launcher supervision/observation/stop/blocked-state logic, payload app-server child lifecycle, control-state evidence and focused packaging/runtime tests
-  base_commit: `34f756e83c030eed15deb761f3b5106902bf7cb7`
+  base_commit: `c050702c92c82b6f7c5dd87b860c7dcf1e814b0f`
   problem_model: After the completed restart, current app-server PID 64220 is a child of current Runtime PID 64210 and listens on 8921. Two older artifact app-servers remain alive and listening: PID 75537 from release `9211b8d...` on 8920 and PID 90266 from release `a0622163...` on 8919. Both have PPID 1, their former process-group leaders 75527/90257 are gone, stdio sockets have no peers, and their executables/cwd still point at canonical runtime artifacts/workspace. This is concrete orphan/residual evidence, not merely stale control metadata.
   invariants: A complete Capsule restart must stop the observed old Runtime tree before selection/spawn; residual/escaped/ownership-ambiguous processes must produce durable Blocked rather than silently coexist; current/previous release rotation and Seed fallback remain intact; v1 evidence must remain honestly `CooperativeObservedEmpty`, not claim kernel containment.
   prohibited_paths: Do not blindly kill all `app-server` processes by name, port, cwd, or UID; do not special-case these PIDs/releases; do not hide old listeners from diagnostics; do not weaken blocked-state semantics; do not add activation-time codesign or App Bundle writes.
-  next_action: Preserve the two exact orphan PIDs as evidence and do not terminate them without an owner cleanup plan. Dispatch after an appropriate runtime owner checkout is free; prove whether they escaped an older supervision generation, were never adopted into observed descendants, or survived child shutdown, then fix generic ownership/reaping/blocking semantics and add restart residual regressions.
+  next_action: `/self/owner_dev_3` is investigating the generation ownership, observed-descendant collection, cooperative shutdown/reaping and durable Blocked state machine. Preserve the two exact orphan PIDs as evidence and do not terminate them until the owner has a precise ownership-aware cleanup plan. Require generic restart residual regressions, not PID/release/name/port special cases.
   validation: Current read-only proof includes PPID/PGID/start time, exact artifact executable paths, listening ports, absent former PGID leaders, and peerless stdio sockets.
   commit: none
   pending_capsule_delivery: none
