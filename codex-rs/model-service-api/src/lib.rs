@@ -85,10 +85,13 @@ pub use provider_runtime::ModelProvider;
 pub use provider_runtime::ModelProviderFactory;
 pub use provider_runtime::ModelProviderFuture;
 pub use provider_runtime::ModelProviderRequestSetup;
+pub use provider_runtime::ModelProviderRequestAuthSource;
+pub use provider_runtime::PreparedModelProviderRequest;
 pub use provider_runtime::ProviderAccountError;
 pub use provider_runtime::ProviderAccountResult;
 pub use provider_runtime::ProviderAccountState;
 pub use provider_runtime::ProviderCapabilities;
+pub use provider_runtime::WebSearchContentCapability;
 pub use provider_runtime::SharedModelProvider;
 pub use provider_runtime::SharedModelProviderFactory;
 pub use provider_runtime::resolve_provider_auth;
@@ -709,6 +712,14 @@ pub trait ModelClientApi: Send + Sync {
     /// Create a turn-scoped client that owns websocket and sticky-routing state for one turn.
     fn create_turn_client(&self) -> ModelFuture<'_, Result<OwnedModelTurnClientApi, ModelServiceError>>;
 
+    /// Create a turn-scoped client from a provider request prepared during
+    /// turn planning. Implementations should reuse the supplied setup for the
+    /// first and subsequent requests in that turn.
+    fn create_turn_client_with_prepared_request(
+        &self,
+        prepared_request: PreparedModelProviderRequest,
+    ) -> ModelFuture<'_, Result<OwnedModelTurnClientApi, ModelServiceError>>;
+
     /// Prepare provider-specific realtime transport details.
     fn prepare_realtime_transport(
         &self,
@@ -760,6 +771,14 @@ pub trait ModelClientApi: Send + Sync {
 pub trait ModelTurnClientApi: Send {
     /// Return the provider identifier currently bound to this turn-scoped client.
     fn provider(&self) -> Option<&str>;
+
+    /// Replace startup-prewarm request state with the exact request prepared
+    /// for the real turn. Returns false when the implementation cannot safely
+    /// rebind the prewarmed client.
+    fn replace_prepared_request(
+        &mut self,
+        prepared_request: PreparedModelProviderRequest,
+    ) -> bool;
 
     /// Start a new sampling or compact request with an independent transport phase.
     fn begin_request_transport(&mut self);

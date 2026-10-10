@@ -115,6 +115,19 @@ impl ModelProviderFactory for TestModelProviderFactory {
             auth_manager,
         })
     }
+
+    fn create_model_provider_for_id(
+        &self,
+        provider_id: &str,
+        provider_info: ModelProviderInfo,
+        auth_manager: Option<SharedModelProviderAuthManager>,
+    ) -> SharedModelProvider {
+        model_service::DefaultModelProviderFactory.create_model_provider_for_id(
+            provider_id,
+            provider_info,
+            auth_manager,
+        )
+    }
 }
 
 #[derive(Clone, Debug)]

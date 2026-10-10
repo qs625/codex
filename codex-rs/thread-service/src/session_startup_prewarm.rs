@@ -286,11 +286,16 @@ async fn schedule_startup_prewarm_inner(
             "failed to resolve startup prewarm model client api: {err}"
         ))
     })?;
-    let mut client_session = model_client_api.create_turn_client().await.map_err(|err| {
-        protocol::error::CodexErr::Fatal(format!(
-            "failed to create startup prewarm model client: {err}"
-        ))
-    })?;
+    let mut client_session = model_client_api
+        .create_turn_client_with_prepared_request(
+            startup_turn_context.prepared_model_provider_request.clone(),
+        )
+        .await
+        .map_err(|err| {
+            protocol::error::CodexErr::Fatal(format!(
+                "failed to create startup prewarm model client: {err}"
+            ))
+        })?;
     let websocket_warmup_started_at = Instant::now();
     client_session
         .prewarm_websocket(TurnModelRequest {

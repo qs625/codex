@@ -10,13 +10,17 @@ use model_service_api::ModelProvider;
 use model_service_api::ModelProviderFactory;
 use model_service_api::ModelProviderFuture;
 use model_service_api::ModelProviderInfo;
+use model_service_api::ModelProviderRequestAuthSource;
+use model_service_api::ModelProviderRequestSetup;
 use model_service_api::OPENAI_PROVIDER_ID;
 use model_service_api::Provider;
 use model_service_api::ProviderAccountResult;
 use model_service_api::ProviderAccountState;
+use model_service_api::ProviderCapabilities;
 use model_service_api::SharedModelProvider;
 use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelsManager;
+use model_service_api::WebSearchContentCapability;
 use protocol::error::Result as CodexResult;
 use protocol::openai_models::ModelsResponse;
 
@@ -40,17 +44,39 @@ pub fn create_model_provider(
     provider_info: ModelProviderInfo,
     auth_manager: Option<Arc<AuthManager>>,
 ) -> SharedModelProvider {
-    create_model_provider_with_auth_manager(provider_info, auth_manager.map(login_auth_manager))
+    create_model_provider_with_auth_manager(
+        /*provider_id*/ None,
+        provider_info,
+        auth_manager.map(login_auth_manager),
+    )
+}
+
+/// Creates a runtime model provider while preserving its registry identity.
+pub fn create_model_provider_for_id(
+    provider_id: &str,
+    provider_info: ModelProviderInfo,
+    auth_manager: Option<Arc<AuthManager>>,
+) -> SharedModelProvider {
+    create_model_provider_with_auth_manager(
+        Some(provider_id),
+        provider_info,
+        auth_manager.map(login_auth_manager),
+    )
 }
 
 fn create_model_provider_with_auth_manager(
+    provider_id: Option<&str>,
     provider_info: ModelProviderInfo,
     auth_manager: Option<SharedModelProviderAuthManager>,
 ) -> SharedModelProvider {
     if provider_info.is_amazon_bedrock() {
         Arc::new(AmazonBedrockModelProvider::new(provider_info))
     } else {
-        Arc::new(ConfiguredModelProvider::new(provider_info, auth_manager))
+        Arc::new(ConfiguredModelProvider::new(
+            provider_id,
+            provider_info,
+            auth_manager,
+        ))
     }
 }
 
@@ -64,24 +90,40 @@ impl ModelProviderFactory for DefaultModelProviderFactory {
         provider_info: ModelProviderInfo,
         auth_manager: Option<SharedModelProviderAuthManager>,
     ) -> SharedModelProvider {
-        create_model_provider_with_auth_manager(provider_info, auth_manager)
+        create_model_provider_with_auth_manager(
+            /*provider_id*/ None,
+            provider_info,
+            auth_manager,
+        )
+    }
+
+    fn create_model_provider_for_id(
+        &self,
+        provider_id: &str,
+        provider_info: ModelProviderInfo,
+        auth_manager: Option<SharedModelProviderAuthManager>,
+    ) -> SharedModelProvider {
+        create_model_provider_with_auth_manager(Some(provider_id), provider_info, auth_manager)
     }
 }
 
 /// Runtime model provider backed by configured `ModelProviderInfo`.
 #[derive(Clone, Debug)]
 struct ConfiguredModelProvider {
+    provider_id: Option<String>,
     info: ModelProviderInfo,
     auth_manager: Option<SharedModelProviderAuthManager>,
 }
 
 impl ConfiguredModelProvider {
     fn new(
+        provider_id: Option<&str>,
         provider_info: ModelProviderInfo,
         auth_manager: Option<SharedModelProviderAuthManager>,
     ) -> Self {
         let auth_manager = auth_manager_for_provider(auth_manager, &provider_info);
         Self {
+            provider_id: provider_id.map(str::to_string),
             info: provider_info,
             auth_manager,
         }
@@ -91,6 +133,47 @@ impl ConfiguredModelProvider {
 impl ModelProvider for ConfiguredModelProvider {
     fn info(&self) -> &ModelProviderInfo {
         &self.info
+    }
+
+    fn capabilities(&self) -> ProviderCapabilities {
+        if self.provider_id.as_deref() == Some(OPENAI_PROVIDER_ID) {
+            ProviderCapabilities {
+                web_search_content: WebSearchContentCapability::Text,
+                ..ProviderCapabilities::default()
+            }
+        } else {
+            ProviderCapabilities::default()
+        }
+    }
+
+    fn capabilities_for_request_setup(
+        &self,
+        setup: &ModelProviderRequestSetup,
+    ) -> ProviderCapabilities {
+        if self.provider_id.as_deref() != Some(OPENAI_PROVIDER_ID) {
+            return ProviderCapabilities::default();
+        }
+        let web_search_content = match setup.auth.as_ref() {
+            Some(auth) if auth.uses_codex_backend() => {
+                // The built-in OpenAI route is served by rustponsesapi, which
+                // currently accepts hosted text search but rejects image search.
+                WebSearchContentCapability::Text
+            }
+            Some(_) => WebSearchContentCapability::TextAndImage,
+            None => match setup.auth_source {
+                ModelProviderRequestAuthSource::ProviderConfigured => {
+                    WebSearchContentCapability::TextAndImage
+                }
+                ModelProviderRequestAuthSource::Snapshot
+                | ModelProviderRequestAuthSource::Unauthenticated => {
+                    WebSearchContentCapability::Text
+                }
+            },
+        };
+        ProviderCapabilities {
+            web_search_content,
+            ..ProviderCapabilities::default()
+        }
     }
 
     fn auth_manager(&self) -> Option<SharedModelProviderAuthManager> {
@@ -170,7 +253,11 @@ impl ModelProvider for ConfiguredModelProvider {
 mod tests {
     use std::num::NonZeroU64;
 
+    use async_trait::async_trait;
     use codex_login::CodexAuth;
+    use codex_login::ExternalAuth;
+    use codex_login::ExternalAuthRefreshContext;
+    use codex_login::ExternalAuthTokens;
     use model_service_api::DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL;
     use model_service_api::ModelProviderAwsAuthInfo;
     use model_service_api::ProviderCapabilities;
@@ -189,6 +276,48 @@ mod tests {
     use wiremock::matchers::path;
 
     use super::*;
+
+    #[derive(Debug)]
+    struct TestExternalApiKeyAuth;
+
+    #[async_trait]
+    impl ExternalAuth for TestExternalApiKeyAuth {
+        fn auth_mode(&self) -> AuthMode {
+            AuthMode::ApiKey
+        }
+
+        async fn resolve(&self) -> std::io::Result<Option<ExternalAuthTokens>> {
+            Ok(Some(ExternalAuthTokens::access_token_only(
+                "test-external-api-key",
+            )))
+        }
+
+        async fn refresh(
+            &self,
+            _context: ExternalAuthRefreshContext,
+        ) -> std::io::Result<ExternalAuthTokens> {
+            Ok(ExternalAuthTokens::access_token_only(
+                "test-external-api-key",
+            ))
+        }
+    }
+
+    #[derive(Debug)]
+    struct TestUnresolvedExternalApiKeyAuth;
+
+    #[async_trait]
+    impl ExternalAuth for TestUnresolvedExternalApiKeyAuth {
+        fn auth_mode(&self) -> AuthMode {
+            AuthMode::ApiKey
+        }
+
+        async fn refresh(
+            &self,
+            _context: ExternalAuthRefreshContext,
+        ) -> std::io::Result<ExternalAuthTokens> {
+            Err(std::io::Error::other("unresolved test auth"))
+        }
+    }
 
     fn provider_info_with_command_auth() -> ModelProviderInfo {
         ModelProviderInfo {
@@ -233,6 +362,18 @@ mod tests {
         }
     }
 
+    async fn prepared_web_search_capability(
+        provider: &SharedModelProvider,
+    ) -> WebSearchContentCapability {
+        let setup = provider
+            .request_setup()
+            .await
+            .expect("provider request setup should resolve");
+        provider
+            .capabilities_for_request_setup(&setup)
+            .web_search_content
+    }
+
     fn remote_model(slug: &str) -> ModelInfo {
         serde_json::from_value(json!({
             "slug": slug,
@@ -268,6 +409,131 @@ mod tests {
         );
 
         assert_eq!(provider.capabilities(), ProviderCapabilities::default());
+    }
+
+    #[tokio::test]
+    async fn built_in_openai_codex_backend_limits_web_search_to_text() {
+        let provider = create_model_provider_for_id(
+            OPENAI_PROVIDER_ID,
+            ModelProviderInfo::create_openai_provider(/*base_url*/ None),
+            Some(AuthManager::from_auth_for_testing(
+                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            )),
+        );
+
+        assert_eq!(
+            prepared_web_search_capability(&provider).await,
+            WebSearchContentCapability::Text
+        );
+    }
+
+    #[tokio::test]
+    async fn built_in_openai_api_backend_preserves_image_web_search() {
+        let provider = create_model_provider_for_id(
+            OPENAI_PROVIDER_ID,
+            ModelProviderInfo::create_openai_provider(/*base_url*/ None),
+            Some(AuthManager::from_auth_for_testing(CodexAuth::from_api_key(
+                "openai-api-key",
+            ))),
+        );
+
+        assert_eq!(
+            prepared_web_search_capability(&provider).await,
+            WebSearchContentCapability::TextAndImage
+        );
+    }
+
+    #[tokio::test]
+    async fn built_in_openai_unauthenticated_route_limits_web_search_to_text() {
+        let provider = create_model_provider_for_id(
+            OPENAI_PROVIDER_ID,
+            ModelProviderInfo::create_openai_provider(/*base_url*/ None),
+            /*auth_manager*/ None,
+        );
+
+        assert_eq!(
+            prepared_web_search_capability(&provider).await,
+            WebSearchContentCapability::Text
+        );
+    }
+
+    #[tokio::test]
+    async fn built_in_openai_provider_bearer_preserves_image_web_search() {
+        let mut provider_info = ModelProviderInfo::create_openai_provider(/*base_url*/ None);
+        provider_info.experimental_bearer_token = Some("provider-token".to_string());
+        let provider = create_model_provider_for_id(
+            OPENAI_PROVIDER_ID,
+            provider_info,
+            /*auth_manager*/ None,
+        );
+
+        let setup = provider
+            .request_setup()
+            .await
+            .expect("provider bearer setup should resolve");
+        assert_eq!(
+            setup.auth_source,
+            ModelProviderRequestAuthSource::ProviderConfigured
+        );
+        assert_eq!(
+            provider
+                .capabilities_for_request_setup(&setup)
+                .web_search_content,
+            WebSearchContentCapability::TextAndImage
+        );
+    }
+
+    #[tokio::test]
+    async fn external_api_key_override_preserves_image_web_search() {
+        let auth_manager =
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        auth_manager.set_external_auth(Arc::new(TestExternalApiKeyAuth));
+        let provider = create_model_provider_for_id(
+            OPENAI_PROVIDER_ID,
+            ModelProviderInfo::create_openai_provider(/*base_url*/ None),
+            Some(auth_manager),
+        );
+
+        assert_eq!(
+            prepared_web_search_capability(&provider).await,
+            WebSearchContentCapability::TextAndImage
+        );
+    }
+
+    #[tokio::test]
+    async fn unresolved_external_api_key_falls_back_to_text_web_search() {
+        let auth_manager =
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        auth_manager.set_external_auth(Arc::new(TestUnresolvedExternalApiKeyAuth));
+        let provider = create_model_provider_for_id(
+            OPENAI_PROVIDER_ID,
+            ModelProviderInfo::create_openai_provider(/*base_url*/ None),
+            Some(auth_manager),
+        );
+
+        assert_eq!(
+            prepared_web_search_capability(&provider).await,
+            WebSearchContentCapability::Text
+        );
+    }
+
+    #[tokio::test]
+    async fn custom_provider_named_openai_does_not_inherit_openai_search_limit() {
+        let mut provider_info = provider_for("https://example.test/v1".to_string());
+        provider_info.name = "OpenAI".to_string();
+        provider_info.requires_openai_auth = true;
+        let provider = create_model_provider_for_id(
+            "custom-openai",
+            provider_info,
+            Some(AuthManager::from_auth_for_testing(
+                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            )),
+        );
+
+        assert_eq!(
+            prepared_web_search_capability(&provider).await,
+            WebSearchContentCapability::TextAndImage
+        );
     }
 
     #[test]

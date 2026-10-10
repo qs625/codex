@@ -16,6 +16,7 @@ use exec_server_api::ExecEnvironment;
 use model_service_api::ListModelsRequest;
 use model_service_api::ModelCatalogRefresh;
 use model_service_api::ModelProviderFactory;
+use model_service_api::PreparedModelProviderRequest;
 use model_service_api::SharedModelProvider;
 use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelServiceApi;
@@ -33,6 +34,27 @@ use tool_service_api::FunctionCallError;
 
 pub(super) fn image_generation_tool_auth_allowed(auth_runtime: Option<&dyn AuthRuntime>) -> bool {
     auth_runtime.is_some_and(AuthRuntime::current_auth_uses_codex_backend)
+}
+
+pub(super) async fn prepare_model_provider_request(
+    provider: &SharedModelProvider,
+) -> PreparedModelProviderRequest {
+    match provider.request_setup().await {
+        Ok(setup) => PreparedModelProviderRequest {
+            capabilities: provider.capabilities_for_request_setup(&setup),
+            setup: Ok(setup),
+        },
+        Err(err) => {
+            tracing::debug!(
+                error = %err,
+                "provider request setup could not be prepared during turn planning"
+            );
+            PreparedModelProviderRequest {
+                setup: Err(model_service_api::ModelServiceError::new(err.to_string())),
+                capabilities: provider.capabilities(),
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -80,6 +102,7 @@ pub struct TurnContext {
     pub(crate) model_info: ModelInfo,
     pub(crate) session_telemetry: SharedSessionTelemetry,
     pub(crate) provider: SharedModelProvider,
+    pub(crate) prepared_model_provider_request: PreparedModelProviderRequest,
     pub(crate) reasoning_effort: Option<ReasoningEffortConfig>,
     pub(crate) reasoning_summary: ReasoningSummaryConfig,
     pub(crate) session_source: SessionSource,
@@ -683,7 +706,8 @@ impl TurnContext {
             /*developer_instructions*/ None,
         );
         let features = self.features.clone();
-        let provider_capabilities = self.provider.capabilities();
+        let prepared_model_provider_request = prepare_model_provider_request(&self.provider).await;
+        let provider_capabilities = prepared_model_provider_request.capabilities;
         let available_models = model_service
             .list_models(ListModelsRequest {
                 include_hidden: true,
@@ -695,6 +719,7 @@ impl TurnContext {
             model_info: &model_info,
             available_models: &available_models,
             features: &features,
+            provider_capabilities,
             image_generation_tool_auth_allowed: image_generation_tool_auth_allowed(
                 self.auth_runtime.as_deref(),
             ),
@@ -703,9 +728,6 @@ impl TurnContext {
             permission_profile: &self.permission_profile,
             windows_sandbox_level: self.windows_sandbox_level,
         })
-        .with_namespace_tools_capability(provider_capabilities.namespace_tools)
-        .with_image_generation_capability(provider_capabilities.image_generation)
-        .with_web_search_capability(provider_capabilities.web_search)
         .with_unified_exec_shell_mode(self.tools_config.unified_exec_shell_mode.clone())
         .with_web_search_config(self.tools_config.web_search_config.clone())
         .with_allow_login_shell(self.tools_config.allow_login_shell)
@@ -737,6 +759,7 @@ impl TurnContext {
                 .clone()
                 .with_model(model.as_str(), model_info.slug.as_str()),
             provider: self.provider.clone(),
+            prepared_model_provider_request,
             reasoning_effort,
             reasoning_summary: self.reasoning_summary,
             session_source: self.session_source.clone(),
@@ -1006,7 +1029,7 @@ impl Session {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn make_turn_context(
+    pub(crate) async fn make_turn_context(
         thread_id: ThreadId,
         session_id: SessionId,
         auth_runtime: Option<SharedAuthRuntime>,
@@ -1039,23 +1062,26 @@ impl Session {
         let session_source = session_configuration.session_source.clone();
         let image_generation_tool_auth_allowed =
             image_generation_tool_auth_allowed(auth_runtime.as_deref());
-        let provider_for_context =
-            model_provider_factory.create_model_provider(provider, provider_auth_manager);
-        let provider_capabilities = provider_for_context.capabilities();
+        let provider_for_context = model_provider_factory.create_model_provider_for_id(
+            &per_turn_config.model_provider_id,
+            provider,
+            provider_auth_manager,
+        );
+        let prepared_model_provider_request =
+            prepare_model_provider_request(&provider_for_context).await;
+        let provider_capabilities = prepared_model_provider_request.capabilities;
         let session_telemetry_for_context = session_telemetry;
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
             model_info: &model_info,
             available_models,
             features: &per_turn_config.features,
+            provider_capabilities,
             image_generation_tool_auth_allowed,
             web_search_mode: Some(per_turn_config.web_search_mode.value()),
             session_source: session_source.clone(),
             permission_profile: &session_configuration.permission_profile(),
             windows_sandbox_level: session_configuration.windows_sandbox_level,
         })
-        .with_namespace_tools_capability(provider_capabilities.namespace_tools)
-        .with_image_generation_capability(provider_capabilities.image_generation)
-        .with_web_search_capability(provider_capabilities.web_search)
         .with_unified_exec_shell_mode_for_session(
             user_shell.shell_type.tool_user_shell_type(),
             shell_zsh_path,
@@ -1109,6 +1135,7 @@ impl Session {
             model_info: model_info.clone(),
             session_telemetry: session_telemetry_for_context,
             provider: provider_for_context,
+            prepared_model_provider_request,
             reasoning_effort,
             reasoning_summary,
             session_source,
@@ -1360,7 +1387,8 @@ impl Session {
             sub_id,
             skills_outcome,
             goal_tools_supported,
-        );
+        )
+        .await;
         turn_context.session = self.self_weak.get().cloned().unwrap_or_default();
         turn_context.realtime_active = self.conversation.running_state().await.is_some();
 

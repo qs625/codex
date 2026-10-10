@@ -97,7 +97,10 @@ impl SessionTask for CompactTask {
                 return None;
             }
         };
-        let mut client_session = match model_client_api.create_turn_client().await {
+        let mut client_session = match model_client_api
+            .create_turn_client_with_prepared_request(ctx.prepared_model_provider_request.clone())
+            .await
+        {
             Ok(client) => client,
             Err(err) => {
                 tracing::error!("failed to create compact turn client: {err}");

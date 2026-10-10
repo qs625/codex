@@ -207,6 +207,7 @@ mod tests {
             model_info: &model_info,
             available_models: &available_models,
             features: &features,
+            provider_capabilities: model_service_api::ProviderCapabilities::default(),
             image_generation_tool_auth_allowed: true,
             web_search_mode: Some(WebSearchMode::Cached),
             session_source: SessionSource::Cli,
