@@ -30,6 +30,7 @@ const COMPUTER_USE_HELPER_APP_NAME = "Root Worker Computer Use";
 const COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_FILE = COMPUTER_USE_HELPER_APP_NAME;
 const COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER =
   "com.openai.root-worker-prototype.computer-use.dev";
+const COMPUTER_USE_HELPER_IDENTIFIER_REQUIREMENT = `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`;
 const COMPUTER_USE_STABLE_HELPER_APP_PATH = path.join(
   "/Applications",
   `${COMPUTER_USE_HELPER_APP_NAME}.app`,
@@ -295,9 +296,6 @@ function updateInstalledArtifacts(plan, options = {}) {
     fsOps.rmSync(resourceRoot, { force: true, recursive: true });
     normalizeRuntimeCapsuleTree(incomingRoot, fsOps);
     clearExtendedAttributes(incomingRoot, { runCommand });
-    runCommand("codesign", ["--force", "--deep", "--sign", "-", payloadPath], {
-      cwd: plan.workspace,
-    });
     const packagedComputerUseHelper = path.join(
       payloadPath,
       "Contents",
@@ -316,9 +314,19 @@ function updateInstalledArtifacts(plan, options = {}) {
       ],
       { cwd: plan.workspace },
     );
-    runCommand("codesign", ["--force", "--sign", "-", payloadPath], {
+    runCommand(
+      "codesign",
+      ["--verify", "--deep", "--strict", packagedComputerUseHelper],
+      { cwd: plan.workspace },
+    );
+    runCommand("codesign", ["--force", "--deep", "--sign", "-", payloadPath], {
       cwd: plan.workspace,
     });
+    runCommand(
+      "codesign",
+      ["--verify", "--deep", "--strict", packagedComputerUseHelper],
+      { cwd: plan.workspace },
+    );
     runCommand("codesign", ["--verify", "--deep", "--strict", payloadPath], {
       cwd: plan.workspace,
     });
@@ -623,9 +631,16 @@ function materializeStableComputerUseHelperApp({
       targetAppPath,
     };
   }
+  const targetExists = fsOps.existsSync(targetAppPath);
+  if (targetExists && typeof runCommand !== "function") {
+    throw new Error(
+      "Updating or validating the stable Computer Use helper requires a command runner so its signature can be checked and the existing helper service can be stopped before replacement.",
+    );
+  }
   if (
-    fsOps.existsSync(targetAppPath) &&
-    computerUseHelperAppsEquivalent(sourceAppPath, targetAppPath, fsOps)
+    targetExists &&
+    computerUseHelperAppsEquivalent(sourceAppPath, targetAppPath, fsOps) &&
+    isStrictValidComputerUseHelperBundle(targetAppPath, runCommand)
   ) {
     return {
       status: "unchanged",
@@ -633,11 +648,6 @@ function materializeStableComputerUseHelperApp({
       sourceAppPath,
       targetAppPath,
     };
-  }
-  if (fsOps.existsSync(targetAppPath) && typeof runCommand !== "function") {
-    throw new Error(
-      "Updating the stable Computer Use helper requires a command runner so the existing helper service can be stopped before replacement.",
-    );
   }
 
   const targetParent = path.dirname(targetAppPath);
@@ -652,6 +662,8 @@ function materializeStableComputerUseHelperApp({
     targetParent,
     `.${path.basename(targetAppPath)}.${suffix}.previous`,
   );
+  let installedStagedTarget = false;
+  let backupCreated = false;
   try {
     fsOps.rmSync(stagedPath, { force: true, recursive: true });
     fsOps.rmSync(backupPath, { force: true, recursive: true });
@@ -676,13 +688,17 @@ function materializeStableComputerUseHelperApp({
         "codesign",
         [
           "--force",
-          "--deep",
           "--sign",
           "-",
           "--identifier",
           COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
           stagedPath,
         ],
+        { cwd: path.dirname(targetAppPath) },
+      );
+      runCommand(
+        "codesign",
+        ["--verify", "--deep", "--strict", stagedPath],
         { cwd: path.dirname(targetAppPath) },
       );
     }
@@ -696,30 +712,95 @@ function materializeStableComputerUseHelperApp({
         { cwd: path.dirname(targetAppPath) },
       );
       fsOps.renameSync(targetAppPath, backupPath);
+      backupCreated = true;
     }
     fsOps.renameSync(stagedPath, targetAppPath);
-    fsOps.rmSync(backupPath, { force: true, recursive: true });
+    installedStagedTarget = true;
+    if (runCommand) {
+      runCommand(
+        "codesign",
+        ["--verify", "--deep", "--strict", targetAppPath],
+        { cwd: path.dirname(targetAppPath) },
+      );
+    }
+    try {
+      fsOps.rmSync(backupPath, { force: true, recursive: true });
+      backupCreated = false;
+    } catch {
+      // The replacement is already strict-valid. Preserve any remaining
+      // backup instead of risking removal of the verified target.
+    }
     return {
       status: operation,
       sourceAppPath,
       targetAppPath,
     };
   } catch (error) {
-    try {
-      fsOps.rmSync(stagedPath, { force: true, recursive: true });
-      if (!fsOps.existsSync(targetAppPath) && fsOps.existsSync(backupPath)) {
-        fsOps.renameSync(backupPath, targetAppPath);
+    const rollbackErrors = [];
+    const attemptRollback = (label, operation) => {
+      try {
+        operation();
+      } catch (rollbackError) {
+        rollbackErrors.push(
+          new Error(
+            `${label}: ${
+              rollbackError instanceof Error
+                ? rollbackError.message
+                : String(rollbackError)
+            }`,
+            { cause: rollbackError },
+          ),
+        );
       }
-    } catch {
-      // Preserve the primary failure; best-effort cleanup only.
+    };
+    if (installedStagedTarget) {
+      attemptRollback("failed to remove invalid replacement helper", () => {
+        fsOps.rmSync(targetAppPath, { force: true, recursive: true });
+      });
+    }
+    attemptRollback("failed to clean staged helper", () => {
+      fsOps.rmSync(stagedPath, { force: true, recursive: true });
+    });
+    if (backupCreated && !fsOps.existsSync(targetAppPath)) {
+      attemptRollback("failed to restore previous helper", () => {
+        fsOps.renameSync(backupPath, targetAppPath);
+        backupCreated = false;
+      });
+    }
+    if (rollbackErrors.length > 0) {
+      const primaryMessage =
+        error instanceof Error ? error.message : String(error);
+      const rollbackMessage = rollbackErrors
+        .map((rollbackError) => rollbackError.message)
+        .join("; ");
+      const combinedError = new Error(
+        `${primaryMessage}; rollback incomplete: ${rollbackMessage}`,
+        { cause: error },
+      );
+      combinedError.rollbackErrors = rollbackErrors;
+      throw combinedError;
     }
     throw error;
-  } finally {
-    try {
-      fsOps.rmSync(backupPath, { force: true, recursive: true });
-    } catch {
-      // Best-effort cleanup.
-    }
+  }
+}
+
+function isStrictValidComputerUseHelperBundle(appPath, runCommand) {
+  try {
+    runCommand(
+      "codesign",
+      [
+        "--verify",
+        "--deep",
+        "--strict",
+        "--test-requirement",
+        COMPUTER_USE_HELPER_IDENTIFIER_REQUIREMENT,
+        appPath,
+      ],
+      { cwd: path.dirname(appPath) },
+    );
+    return true;
+  } catch {
+    return false;
   }
 }
 
