@@ -551,6 +551,54 @@ test("worker bundle defaults work from an ordinary Node source tree", () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+test("current source worker remains bootstrap-loadable from the previous worker file set", async () => {
+  const bundlePath = fs.mkdtempSync(
+    path.join(os.tmpdir(), "legacy-artifact-worker-"),
+  );
+  try {
+    for (const fileName of [
+      "environment.cjs",
+      "installedArtifactUpdate.cjs",
+      "installedArtifactUpdateWorker.cjs",
+      "runtimeCapsule.cjs",
+      "workspace.cjs",
+    ]) {
+      fs.copyFileSync(
+        path.join(__dirname, fileName),
+        path.join(bundlePath, fileName),
+      );
+    }
+    const workerPath = path.join(
+      bundlePath,
+      "installedArtifactUpdateWorker.cjs",
+    );
+
+    assert.equal(
+      await runInstalledArtifactWorker(
+        "resolvePlan",
+        {
+          env: {},
+          isPackaged: false,
+          platform: "linux",
+          resourcesPath: null,
+        },
+        { workerPath },
+      ),
+      null,
+    );
+    await assert.rejects(
+      runInstalledArtifactWorker("update", { plan: null }, { workerPath }),
+      (error) => {
+        assert.doesNotMatch(error.message, /MODULE_NOT_FOUND|Cannot find module/);
+        assert.match(error.message, /Missing source app path/);
+        return true;
+      },
+    );
+  } finally {
+    fs.rmSync(bundlePath, { force: true, recursive: true });
+  }
+});
+
 test("Electron worker bundle reads packaged sources and writes a raw loadable bundle", async () => {
   const packagedSourceDirectory =
     "/Applications/Morpheus.app/Contents/Resources/app.asar/electron";
@@ -595,11 +643,11 @@ test("Electron worker bundle reads packaged sources and writes a raw loadable bu
     workerSourceDirectory: packagedSourceDirectory,
   });
 
-  assert.equal(sourceReads.length, 6);
+  assert.equal(sourceReads.length, 5);
   assert.equal(
     destinationCalls.filter(([operation]) => operation === "writeFileSync")
       .length,
-    6,
+    5,
   );
   assert.ok(
     destinationCalls.every(
@@ -651,7 +699,6 @@ test("artifact update worker uses source workspace producer for update", async (
     fs.mkdirSync(packagedWorkerDir, { recursive: true });
     fs.mkdirSync(sourceWorkerDir, { recursive: true });
     for (const fileName of [
-      "computerUseHelperSigning.cjs",
       "environment.cjs",
       "installedArtifactUpdate.cjs",
       "installedArtifactUpdateWorker.cjs",

@@ -6,14 +6,12 @@ const { spawnSync } = require("node:child_process");
 const {
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
-  signRuntimeBundleWithComputerUseHelper,
-} = require("../electron/computerUseHelperSigning.cjs");
-const {
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
   GENERATED_SOURCE_DIR_NAMES,
   clearExtendedAttributes,
   normalizeRuntimeCapsuleTree,
+  signRuntimeBundleWithComputerUseHelper,
   stagePayloadResources,
 } = require("../electron/installedArtifactUpdate.cjs");
 const { createRuntimeCapsule } = require("../electron/runtimeCapsule.cjs");

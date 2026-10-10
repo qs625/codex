@@ -5,16 +5,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const {
-  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
-  verifyRuntimeBundleWithComputerUseHelper,
-} = require("../electron/computerUseHelperSigning.cjs");
-const {
   buildMacAppPackagePlan,
   packageMacRuntimeCapsule,
 } = require("./package-mac-app.cjs");
 const {
+  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
   resolveRuntimeLauncherStateRoot,
+  verifyRuntimeBundleWithComputerUseHelper,
 } = require("../electron/installedArtifactUpdate.cjs");
 const {
   collectRuntimeCapsuleEntries,
