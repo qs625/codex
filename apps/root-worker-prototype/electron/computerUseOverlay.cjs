@@ -94,6 +94,34 @@ const OVERLAY_HTML = `<!doctype html>
       background: #0f766e;
       box-shadow: 0 0 0 2px rgba(236, 254, 255, 0.86);
     }
+    #cursor[data-state="press"] .cursor-halo,
+    #cursor[data-state="confirm"] .cursor-halo,
+    #cursor[data-state="text-target"] .cursor-halo {
+      transform: scale(1.28);
+      opacity: 0.96;
+    }
+    #cursor[data-state="success"] .cursor-halo {
+      background: radial-gradient(circle, rgba(240, 253, 244, 0.95) 0%, rgba(34, 197, 94, 0.32) 48%, rgba(34, 197, 94, 0) 74%);
+    }
+    #cursor[data-state="failure"] .cursor-halo {
+      background: radial-gradient(circle, rgba(254, 242, 242, 0.95) 0%, rgba(239, 68, 68, 0.34) 48%, rgba(239, 68, 68, 0) 74%);
+    }
+    #action-label {
+      position: absolute;
+      display: none;
+      max-width: 220px;
+      padding: 4px 7px;
+      border: 1px solid rgba(15, 118, 110, 0.38);
+      border-radius: 7px;
+      color: #ecfeff;
+      background: rgba(15, 23, 42, 0.78);
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.24);
+      font: 500 11px/1.25 -apple-system, BlinkMacSystemFont, sans-serif;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+      transform: translate(14px, 12px);
+    }
   </style>
 </head>
 <body>
@@ -113,10 +141,12 @@ const OVERLAY_HTML = `<!doctype html>
     <span class="cursor-gem"></span>
     <span class="cursor-dot"></span>
   </div>
+  <div id="action-label" aria-hidden="true"></div>
   <script>
     const cursor = document.getElementById("cursor");
     const path = document.getElementById("path");
     const trailTip = document.getElementById("trail-tip");
+    const actionLabel = document.getElementById("action-label");
     let trailTimer = null;
     window.__setComputerUseCursor = (payload) => {
       const point = payload && payload.agentCursor;
@@ -124,14 +154,26 @@ const OVERLAY_HTML = `<!doctype html>
         cursor.style.display = "none";
         path.setAttribute("points", "");
         trailTip.style.opacity = "0";
+        actionLabel.style.display = "none";
         return;
       }
       cursor.style.display = "block";
+      cursor.dataset.state = payload.status || "active";
       cursor.style.transitionDuration = String(payload.durationMs || 0) + "ms";
       const localX = point.x - payload.bounds.x;
       const localY = point.y - payload.bounds.y;
       cursor.style.left = String(localX) + "px";
       cursor.style.top = String(localY) + "px";
+      const label = payload && payload.label;
+      const labelText = label && [label.app, label.action, label.state].filter(Boolean).join(" · ");
+      if (labelText) {
+        actionLabel.textContent = labelText;
+        actionLabel.style.display = "block";
+        actionLabel.style.left = String(localX) + "px";
+        actionLabel.style.top = String(localY) + "px";
+      } else {
+        actionLabel.style.display = "none";
+      }
       const samples = Array.isArray(payload.pathSamples) ? payload.pathSamples : [];
       path.setAttribute(
         "points",
@@ -146,6 +188,7 @@ const OVERLAY_HTML = `<!doctype html>
       trailTimer = setTimeout(() => {
         path.setAttribute("points", "");
         trailTip.style.opacity = "0";
+        actionLabel.style.display = "none";
       }, 900);
     };
   </script>
@@ -195,6 +238,8 @@ class ComputerUseOverlayController {
       pathSamples: payload.pathSamples ?? [],
       status: payload.status ?? "active",
       targetBounds: payload.targetBounds ?? null,
+      label: payload.label ?? null,
+      visualProof: payload.visualProof ?? null,
     };
     await overlayWindow.webContents.executeJavaScript(
       `window.__setComputerUseCursor(${JSON.stringify(overlayPayload)})`,

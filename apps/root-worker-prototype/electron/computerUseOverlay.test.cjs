@@ -251,6 +251,10 @@ test("computer use overlay html contains cursor and trail surfaces", () => {
   assert.match(OVERLAY_HTML, /class="cursor-gem"/);
   assert.match(OVERLAY_HTML, /class="cursor-halo"/);
   assert.match(OVERLAY_HTML, /class="cursor-dot"/);
+  assert.match(OVERLAY_HTML, /id="action-label"/);
+  assert.match(OVERLAY_HTML, /data-state/);
+  assert.match(OVERLAY_HTML, /failure/);
+  assert.match(OVERLAY_HTML, /success/);
   assert.match(OVERLAY_HTML, /transition-property: left, top/);
   assert.doesNotMatch(OVERLAY_HTML, /border-left: 14px solid/);
 });

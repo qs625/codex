@@ -7,6 +7,56 @@ const test = require("node:test");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
 
+test("installed runtime keeps protected desktop APIs inside the Swift helper", () => {
+  const protectedApiPattern =
+    /\b(?:AXIsProcessTrusted(?:WithOptions)?|AXUIElement(?:Create|Copy|Set|Perform)|SCShareableContent|SCStream|CGWindowListCopyWindowInfo|CGDisplayStream|CGEventPost|CGEventTapCreate|desktopCapturer|CGPreflightScreenCaptureAccess|CGRequestScreenCaptureAccess)\b/;
+  const runtimeSources = [
+    "main.cjs",
+    "appServerClient.cjs",
+    "computerUse.cjs",
+    "computerUseOverlay.cjs",
+    "computerUseOverlayBridge.cjs",
+    "../../../scripts/morpheus-computer-use-mcp.mjs",
+  ];
+  for (const relativePath of runtimeSources) {
+    const sourcePath = path.resolve(__dirname, relativePath);
+    const source = fs.readFileSync(sourcePath, "utf8");
+    assert.doesNotMatch(
+      source,
+      protectedApiPattern,
+      `${relativePath} must not directly call macOS desktop-control TCC APIs`,
+    );
+  }
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  assert.match(helperSource, /AXIsProcessTrusted/);
+  assert.match(helperSource, /SCShareableContent/);
+  assert.match(helperSource, /CGEvent\(/);
+});
+
+test("Swift helper bounds socket waits and requires verifiable signing continuity", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  assert.match(helperSource, /func connectUnixSocket\(/);
+  assert.match(helperSource, /clock_gettime\(CLOCK_MONOTONIC/);
+  assert.match(helperSource, /func remainingSocketTimeoutMs\(/);
+  assert.match(helperSource, /func waitForSocket\(/);
+  assert.match(helperSource, /Darwin\.poll\(/);
+  assert.match(helperSource, /func configureSocketNoSigPipe\(/);
+  assert.match(helperSource, /SO_NOSIGPIPE/);
+  assert.match(helperSource, /writeAll\(framed, to: client, deadline: deadline\)/);
+  assert.match(
+    helperSource,
+    /readServiceLine\(from: client, deadline: deadline\)/,
+  );
+  assert.match(
+    helperSource,
+    /stablePermissionSubject": usesStable &&\s+signingAvailable &&\s+identityMatchesBundle &&\s+hasDesignatedRequirement/,
+  );
+  assert.match(
+    helperSource,
+    /authorizationContinuity = !signingAvailable \|\| !identityMatchesBundle \|\| !hasDesignatedRequirement\s+\? "unknown"/,
+  );
+});
+
 function findSwiftc() {
   const pathSwiftc = spawnSync("which", ["swiftc"], {
     encoding: "utf8",
@@ -46,6 +96,8 @@ function compileNativeHelper(t) {
       "ApplicationServices",
       "-framework",
       "ScreenCaptureKit",
+      "-framework",
+      "Security",
       "-o",
       outputPath,
     ],
@@ -97,6 +149,7 @@ function compileNativeProbe(t) {
     `
 import Foundation
 import AppKit
+import Darwin
 
 @main
 struct Probe {
@@ -239,6 +292,171 @@ struct Probe {
       includeImageContent: false,
       includeDiagnostics: true
     )
+    let compactPermissions = mcpCompactResult([
+      "ok": true,
+      "tool": "computer.permissions_status",
+      "sessionId": "default",
+      "status": "completed",
+      "permissions": [
+        "accessibilityTrusted": true,
+        "screenRecording": "granted",
+      ],
+      "diagnostics": [
+        "mcpServer": ["pid": 42],
+        "permissionSubject": [
+          "bundleIdentifier": "com.openai.root-worker-prototype.computer-use.dev",
+          "signingIdentifier": "com.openai.root-worker-prototype.computer-use.dev",
+          "effectiveHelperAppPath": "/Applications/Root Worker Computer Use.app",
+          "stablePermissionSubject": true,
+          "authorizationContinuity": "code-hash",
+        ],
+      ],
+    ])
+    let compactFind = mcpCompactResult([
+      "ok": true,
+      "tool": "computer.find_text",
+      "sessionId": "default",
+      "status": "completed",
+      "evidence": [
+        "ok": true,
+        "method": "accessibility-text-match",
+        "matchStatus": "unique",
+        "matches": [[
+          "role": "AXButton",
+          "title": "Continue",
+          "pressable": true,
+          "bounds": ["x": 20, "y": 40, "width": 100, "height": 30],
+          "center": ["x": 70, "y": 55],
+        ]],
+      ],
+      "state": result["state"] as Any,
+    ])
+    let compactAct = mcpCompactResult([
+      "ok": true,
+      "tool": "computer.act",
+      "sessionId": "default",
+      "status": "completed",
+      "action": ["type": "setText", "characterCount": 12],
+      "evidence": [
+        "ok": true,
+        "method": "accessibility-set-value",
+        "targetVisibility": "background",
+        "characterCount": 12,
+        "matchedElement": [
+          "role": "AXTextField",
+          "title": "Search",
+          "writable": true,
+          "bounds": ["x": 20, "y": 90, "width": 240, "height": 30],
+          "center": ["x": 140, "y": 105],
+        ],
+      ],
+      "state": result["state"] as Any,
+    ])
+    let compactFailure = mcpCompactResult([
+      "ok": true,
+      "tool": "computer.act",
+      "sessionId": "default",
+      "status": "blocked",
+      "action": ["type": "key", "key": "return"],
+      "policy": [
+        "kind": "needs-foreground",
+        "allowed": false,
+        "reason": "explicit foreground required",
+        "riskLevel": "medium",
+      ],
+      "error": "explicit foreground required",
+      "state": result["state"] as Any,
+    ])
+    let longText = String(repeating: "界", count: 2_000)
+    let longMatches: [[String: Any]] = (0..<20).map { index in
+      [
+        "role": "AXButton",
+        "title": "Continue \\(index) \\(longText)",
+        "description": longText,
+        "pressable": true,
+        "bounds": ["x": index, "y": index, "width": 100, "height": 30],
+        "center": ["x": index + 50, "y": index + 15],
+      ]
+    }
+    let longCompact = mcpCompactResult([
+      "ok": true,
+      "tool": "computer.find_text",
+      "sessionId": longText,
+      "status": "completed",
+      "evidence": [
+        "ok": true,
+        "method": "accessibility-text-match",
+        "matchStatus": "multiple",
+        "matches": longMatches,
+      ],
+      "limitations": (0..<12).map { index in
+        ["code": "long-\\(index)-\\(longText)", "message": longText]
+      },
+    ])
+    let forcedFallback = mcpEnforceCompactBudget([
+      "protocol": "computer-use-facts-v1",
+      "ok": false,
+      "tool": "computer.act",
+      "status": "blocked",
+      "policy": [
+        "kind": "needs-foreground",
+        "allowed": false,
+        "reason": longText,
+      ],
+      "action": Dictionary(
+        uniqueKeysWithValues: (0..<100).map {
+          ("field-\\($0)", longText)
+        }
+      ),
+      "result": Dictionary(
+        uniqueKeysWithValues: (0..<100).map {
+          ("field-\\($0)", longText)
+        }
+      ),
+      "error": longText,
+    ])
+    func jsonBytes(_ value: Any) throws -> Int {
+      try JSONSerialization.data(withJSONObject: mcpJsonValue(value)).count
+    }
+    let textMatchSession = McpComputerUseSession(id: "text-match", args: [:])
+    textMatchSession.observation = [
+      "ok": true,
+      "perception": [
+        "accessibilityElements": [
+          [
+            "role": "AXStaticText",
+            "title": "Continue",
+            "pressable": false,
+          ],
+          [
+            "role": "AXButton",
+            "title": "Continue",
+            "pressable": true,
+          ],
+        ],
+      ],
+    ]
+    let uniquePressableMatch = mcpFindText(
+      query: "Continue",
+      maxMatches: 2,
+      session: textMatchSession,
+      requirePressable: true
+    )
+    textMatchSession.observation = [
+      "ok": true,
+      "perception": [
+        "accessibilityElements": [
+          ["role": "AXButton", "title": "Continue", "pressable": true],
+          ["role": "AXButton", "title": "Continue", "pressable": true],
+        ],
+      ],
+    ]
+    let ambiguousPressableMatch = mcpFindText(
+      query: "Continue",
+      maxMatches: 2,
+      session: textMatchSession,
+      requirePressable: true
+    )
     let session = McpComputerUseSession(id: "audit", args: [:])
     let before: [String: Any] = [
       "sequence": 1,
@@ -283,7 +501,7 @@ struct Probe {
       ],
     ]
     let keyboardPolicy = mcpPolicyForAction(
-      ["type": "key", "key": "tab"],
+      ["type": "key", "key": "tab", "executionMode": "foreground"],
       session: policySession
     )
     policySession.observation = [
@@ -307,7 +525,7 @@ struct Probe {
       ],
     ]
     let missingFocusedWindowPolicy = mcpPolicyForAction(
-      ["type": "key", "key": "tab"],
+      ["type": "key", "key": "tab", "executionMode": "foreground"],
       session: policySession
     )
     policySession.observation = [
@@ -359,7 +577,12 @@ struct Probe {
       ],
     ]
     let fallbackPolicy = mcpPolicyForAction(
-      ["type": "key", "key": "t", "modifiers": ["command"]],
+      [
+        "type": "key",
+        "key": "t",
+        "modifiers": ["command"],
+        "executionMode": "foreground",
+      ],
       session: fallbackSession
     )
     fallbackSession.observation?["recipientProof"] = [
@@ -375,7 +598,12 @@ struct Probe {
       ]],
     ]
     let conflictPolicy = mcpPolicyForAction(
-      ["type": "key", "key": "t", "modifiers": ["command"]],
+      [
+        "type": "key",
+        "key": "t",
+        "modifiers": ["command"],
+        "executionMode": "foreground",
+      ],
       session: fallbackSession
     )
     let fallbackProof = canonicalRecipientProof(
@@ -422,6 +650,11 @@ struct Probe {
       "targetApp": ["bundleIdentifier": "target.app"],
     ]
     let foregroundKeyAction: [String: Any] = ["type": "key", "key": "tab"]
+    let explicitForegroundKeyAction: [String: Any] = [
+      "type": "key",
+      "key": "tab",
+      "executionMode": "foreground",
+    ]
     let foregroundClickAction: [String: Any] = ["type": "click", "x": 1, "y": 2]
     let backgroundSetTextAction: [String: Any] = [
       "type": "setText",
@@ -430,6 +663,10 @@ struct Probe {
     ]
     let foregroundKeyPolicy = mcpPolicyForAction(
       foregroundKeyAction,
+      session: foregroundSession
+    )
+    let explicitForegroundKeyPolicy = mcpPolicyForAction(
+      explicitForegroundKeyAction,
       session: foregroundSession
     )
     let foregroundClickPolicy = mcpPolicyForAction(
@@ -507,6 +744,77 @@ struct Probe {
         "targetVisibility": "frontmost",
       ]
     )
+    var trickleSockets = [Int32](repeating: -1, count: 2)
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &trickleSockets) == 0 else {
+      throw NSError(domain: "Probe", code: 1)
+    }
+    defer {
+      close(trickleSockets[0])
+      close(trickleSockets[1])
+    }
+    let trickleWriter = trickleSockets[1]
+    Thread.detachNewThread {
+      var byte: UInt8 = 65
+      for _ in 0..<6 {
+        usleep(40_000)
+        _ = Darwin.write(trickleWriter, &byte, 1)
+      }
+    }
+    let trickleStarted = monotonicNanoseconds()
+    let trickleLine = readServiceLine(
+      from: trickleSockets[0],
+      deadline: socketDeadline(timeoutMs: 180)
+    )
+    let trickleElapsedMs = (monotonicNanoseconds() - trickleStarted) / 1_000_000
+
+    var eofSockets = [Int32](repeating: -1, count: 2)
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &eofSockets) == 0 else {
+      throw NSError(domain: "Probe", code: 2)
+    }
+    defer {
+      close(eofSockets[0])
+      close(eofSockets[1])
+    }
+    let partial = Data("partial".utf8)
+    _ = writeAll(partial, to: eofSockets[1])
+    _ = Darwin.shutdown(eofSockets[1], SHUT_WR)
+    let eofLine = readServiceLine(
+      from: eofSockets[0],
+      deadline: socketDeadline(timeoutMs: 180)
+    )
+
+    var writeSockets = [Int32](repeating: -1, count: 2)
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &writeSockets) == 0 else {
+      throw NSError(domain: "Probe", code: 3)
+    }
+    defer {
+      close(writeSockets[0])
+      close(writeSockets[1])
+    }
+    let writerFlags = fcntl(writeSockets[0], F_GETFL, 0)
+    _ = fcntl(writeSockets[0], F_SETFL, writerFlags | O_NONBLOCK)
+    let writeStarted = monotonicNanoseconds()
+    let writeCompleted = writeAll(
+      Data(count: 8 * 1024 * 1024),
+      to: writeSockets[0],
+      deadline: socketDeadline(timeoutMs: 100)
+    )
+    let writeElapsedMs = (monotonicNanoseconds() - writeStarted) / 1_000_000
+
+    var closedPeerSockets = [Int32](repeating: -1, count: 2)
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &closedPeerSockets) == 0 else {
+      throw NSError(domain: "Probe", code: 4)
+    }
+    defer { close(closedPeerSockets[0]) }
+    guard configureSocketNoSigPipe(closedPeerSockets[0]) else {
+      throw NSError(domain: "Probe", code: 5)
+    }
+    close(closedPeerSockets[1])
+    let closedPeerWriteFailed = !writeAll(
+      Data("request\\n".utf8),
+      to: closedPeerSockets[0],
+      deadline: socketDeadline(timeoutMs: 100)
+    )
     let output: [String: Any] = [
       "rankedIndex": ranked?.index as Any,
       "explicitIndex": explicit?.index as Any,
@@ -529,6 +837,24 @@ struct Probe {
       "diagnosticBytes": try JSONSerialization.data(
         withJSONObject: mcpJsonValue(withDiagnostics["structuredContent"] as Any)
       ).count,
+      "contractSamples": [
+        "permissions": compactPermissions,
+        "find": compactFind,
+        "act": compactAct,
+        "failure": compactFailure,
+      ],
+      "contractBytes": [
+        "permissions": try jsonBytes(compactPermissions),
+        "find": try jsonBytes(compactFind),
+        "act": try jsonBytes(compactAct),
+        "failure": try jsonBytes(compactFailure),
+      ],
+      "longCompactBytes": try jsonBytes(longCompact),
+      "longCompact": longCompact,
+      "forcedFallbackBytes": try jsonBytes(forcedFallback),
+      "forcedFallback": forcedFallback,
+      "uniquePressableMatch": uniquePressableMatch,
+      "ambiguousPressableMatch": ambiguousPressableMatch,
       "trace": session.trace,
       "keyboardPolicy": keyboardPolicy,
       "missingFocusedWindowPolicy": missingFocusedWindowPolicy,
@@ -543,7 +869,12 @@ struct Probe {
         foregroundKeyAction,
         session: foregroundSession
       ),
+      "shouldActivateExplicitForegroundKey": mcpShouldActivateTarget(
+        explicitForegroundKeyAction,
+        session: foregroundSession
+      ),
       "foregroundKeyPolicy": foregroundKeyPolicy,
+      "explicitForegroundKeyPolicy": explicitForegroundKeyPolicy,
       "foregroundClickPolicy": foregroundClickPolicy,
       "backgroundSetTextPolicy": backgroundSetTextPolicy,
       "shouldActivatePlanOnlyKey": mcpShouldActivateTarget(
@@ -559,7 +890,7 @@ struct Probe {
         session: failedObservationSession
       ),
       "failedObservationPolicy": mcpPolicyForAction(
-        foregroundKeyAction,
+        explicitForegroundKeyAction,
         session: failedObservationSession
       ),
       "shouldActivateUnknownPermission": mcpShouldActivateTarget(
@@ -567,19 +898,18 @@ struct Probe {
         session: unknownPermissionSession
       ),
       "unknownPermissionPolicy": mcpPolicyForAction(
-        foregroundKeyAction,
+        explicitForegroundKeyAction,
         session: unknownPermissionSession
       ),
       "dispatchEvidence": dispatchEvidence,
-      "dispatchOutcome": mcpCompactOutcome([
-        "status": "completed",
-        "evidence": ["ok": true, "method": "click"],
-        "audit": [
-          "before": ["observationSequence": 3],
-          "dispatch": ["observationSequence": 4],
-          "after": ["observationSequence": 5],
-        ],
-      ]),
+      "socketDeadline": [
+        "trickleTimedOut": trickleLine == nil,
+        "trickleElapsedMs": trickleElapsedMs,
+        "eofLine": eofLine as Any,
+        "writeTimedOut": !writeCompleted,
+        "writeElapsedMs": writeElapsedMs,
+        "closedPeerWriteFailed": closedPeerWriteFailed,
+      ],
     ]
     let data = try JSONSerialization.data(withJSONObject: mcpJsonValue(output))
     FileHandle.standardOutput.write(data)
@@ -600,6 +930,8 @@ struct Probe {
       "ApplicationServices",
       "-framework",
       "ScreenCaptureKit",
+      "-framework",
+      "Security",
       "-o",
       outputPath,
     ],
@@ -682,7 +1014,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       method: "tools/call",
       params: {
         name: "computer.permissions_status",
-        arguments: { includeObservation: false },
+        arguments: { includeObservation: false, includeDiagnostics: true },
       },
     },
     {
@@ -722,20 +1054,20 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     /native MCP image content blocks/,
   );
   assert.equal(
-    responses[2].result.structuredContent.diagnostics.contract,
+    responses[2].result.structuredContent.debug.fullResult.diagnostics.contract,
     "helper-as-mcp-server",
   );
   assert.equal(
-    responses[2].result.structuredContent.diagnostics.helperMode,
+    responses[2].result.structuredContent.debug.fullResult.diagnostics.helperMode,
     "swift-native-mcp-server",
   );
   assert.equal(
-    responses[2].result.structuredContent.diagnostics.runtimeSubject
+    responses[2].result.structuredContent.debug.fullResult.diagnostics.runtimeSubject
       .ownsAccessibility,
     false,
   );
   assert.equal(
-    responses[2].result.structuredContent.diagnostics.runtimeSubject
+    responses[2].result.structuredContent.debug.fullResult.diagnostics.runtimeSubject
       .ownsScreenRecording,
     false,
   );
@@ -794,6 +1126,47 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   );
   assert.ok(output.withDiagnostics.structuredContent.debug.fullResult.state);
   assert.ok(output.compactBytes < output.diagnosticBytes / 2);
+  assert.deepEqual(Object.keys(output.contractSamples.permissions).sort(), [
+    "helper",
+    "ok",
+    "permissions",
+    "protocol",
+    "sessionId",
+    "status",
+    "tool",
+  ]);
+  assert.equal(output.contractSamples.permissions.diagnostics, undefined);
+  assert.equal(output.contractSamples.act.observation, undefined);
+  assert.equal(output.contractSamples.act.permissions, undefined);
+  assert.equal(output.contractSamples.act.execution.mode, "background");
+  assert.equal(output.contractSamples.act.execution.dispatch, "target-bound");
+  assert.equal(output.contractSamples.act.result.control.category, "text-input");
+  assert.equal(output.contractSamples.failure.policy.kind, "needs-foreground");
+  assert.equal(output.contractSamples.failure.recipient, undefined);
+  for (const [name, bytes] of Object.entries(output.contractBytes)) {
+    assert.ok(
+      bytes <= 1800,
+      `${name} default result must stay within the 1800-byte production budget`,
+    );
+    assert.doesNotMatch(
+      JSON.stringify(output.contractSamples[name]),
+      /:null/,
+      `${name} default result must omit null fields`,
+    );
+  }
+  assert.ok(output.longCompactBytes <= 1800);
+  assert.doesNotMatch(JSON.stringify(output.longCompact), /:null/);
+  assert.ok(output.forcedFallbackBytes <= 1800);
+  assert.deepEqual(Object.keys(output.forcedFallback).sort(), [
+    "ok",
+    "protocol",
+    "status",
+    "tool",
+  ]);
+  assert.equal(output.uniquePressableMatch.matchStatus, "unique");
+  assert.equal(output.uniquePressableMatch.matches.length, 1);
+  assert.equal(output.uniquePressableMatch.matches[0].pressable, true);
+  assert.equal(output.ambiguousPressableMatch.matchStatus, "multiple");
   assert.equal(output.trace[0].observationSequence, 1);
   assert.equal(output.trace[0].postObservationSequence, 2);
   assert.equal(
@@ -827,10 +1200,12 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.fallbackProof.window.id, 123);
   assert.equal(output.missingDirectProof.verified, false);
   assert.equal(output.transientProof.verified, false);
-  assert.equal(output.shouldActivateForegroundKey, true);
-  assert.equal(output.foregroundKeyPolicy.kind, "target-mismatch");
+  assert.equal(output.shouldActivateForegroundKey, false);
+  assert.equal(output.shouldActivateExplicitForegroundKey, true);
+  assert.equal(output.foregroundKeyPolicy.kind, "needs-foreground");
   assert.equal(output.foregroundKeyPolicy.allowed, false);
-  assert.equal(output.foregroundClickPolicy.kind, "target-mismatch");
+  assert.equal(output.explicitForegroundKeyPolicy.kind, "target-mismatch");
+  assert.equal(output.foregroundClickPolicy.kind, "unsupported-coordinate-input");
   assert.equal(output.foregroundClickPolicy.allowed, false);
   assert.equal(output.backgroundSetTextPolicy.allowed, true);
   assert.equal(output.shouldActivatePlanOnlyKey, false);
@@ -845,7 +1220,10 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   );
   assert.equal(output.dispatchEvidence.inputRecipient.observationSequence, 4);
   assert.equal(output.dispatchEvidence.inputRecipient.matchesTarget, true);
-  assert.equal(output.dispatchOutcome.observations.before, 3);
-  assert.equal(output.dispatchOutcome.observations.dispatch, 4);
-  assert.equal(output.dispatchOutcome.observations.after, 5);
+  assert.equal(output.socketDeadline.trickleTimedOut, true);
+  assert.ok(output.socketDeadline.trickleElapsedMs < 750);
+  assert.equal(output.socketDeadline.eofLine, "partial");
+  assert.equal(output.socketDeadline.writeTimedOut, true);
+  assert.ok(output.socketDeadline.writeElapsedMs < 750);
+  assert.equal(output.socketDeadline.closedPeerWriteFailed, true);
 });

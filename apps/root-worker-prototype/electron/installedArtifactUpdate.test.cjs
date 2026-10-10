@@ -296,6 +296,7 @@ function handleFakeSwiftc(command, args) {
   assert.ok(args.includes("AppKit"));
   assert.ok(args.includes("ApplicationServices"));
   assert.ok(args.includes("ScreenCaptureKit"));
+  assert.ok(args.includes("Security"));
   const outputIndex = args.indexOf("-o");
   assert.notEqual(outputIndex, -1);
   const targetPath = args[outputIndex + 1];
@@ -832,6 +833,7 @@ test("materializeStableComputerUseHelperApp installs helper into stable path", (
       sourceAppPath: source,
       targetAppPath: target,
       fsOps: fs,
+      runCommand() {},
     });
 
     assert.deepEqual(result, {
@@ -861,6 +863,7 @@ test("materializeStableComputerUseHelperApp updates existing product helper", ()
       sourceAppPath: source,
       targetAppPath: target,
       fsOps: fs,
+      runCommand() {},
     });
 
     assert.deepEqual(result, {
@@ -869,6 +872,98 @@ test("materializeStableComputerUseHelperApp updates existing product helper", ()
       targetAppPath: target,
     });
     assert.equal(readHelperExecutable(target), "new");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("materializeStableComputerUseHelperApp refuses to replace a running-capable helper without a command runner", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
+    writeHelperApp(source, { marker: "new" });
+    writeHelperApp(target, { marker: "old" });
+
+    assert.throws(
+      () =>
+        materializeStableComputerUseHelperApp({
+          sourceAppPath: source,
+          targetAppPath: target,
+          fsOps: fs,
+        }),
+      /requires a command runner/,
+    );
+    assert.equal(readHelperExecutable(target), "old");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("materializeStableComputerUseHelperApp stops an existing helper service before replacement", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
+    writeHelperApp(source, { marker: "new" });
+    writeHelperApp(target, { marker: "old" });
+    const commands = [];
+
+    const result = materializeStableComputerUseHelperApp({
+      sourceAppPath: source,
+      targetAppPath: target,
+      fsOps: fs,
+      runCommand(command, args) {
+        commands.push({ command, args });
+      },
+    });
+
+    assert.equal(result.status, "updated");
+    assert.equal(commands[0].command, "codesign");
+    assert.match(commands[1].command, /\.staged\/Contents\/MacOS\/Root Worker Computer Use$/);
+    assert.equal(commands[1].args[0], "service-shutdown");
+    assert.match(commands[1].args[1], /morpheus-computer-use-service-.+\/service\.sock$/);
+    assert.equal(readHelperExecutable(target), "new");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("materializeStableComputerUseHelperApp keeps the old helper when service shutdown fails", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
+    writeHelperApp(source, { marker: "new" });
+    writeHelperApp(target, { marker: "old" });
+
+    assert.throws(
+      () =>
+        materializeStableComputerUseHelperApp({
+          sourceAppPath: source,
+          targetAppPath: target,
+          fsOps: fs,
+          runCommand(command) {
+            if (command !== "codesign") {
+              throw new Error("service shutdown failed");
+            }
+          },
+        }),
+      /service shutdown failed/,
+    );
+    assert.equal(readHelperExecutable(target), "old");
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
@@ -1082,6 +1177,7 @@ test("materializeStableComputerUseHelperApp updates when Mach-O code changes", (
       sourceAppPath: source,
       targetAppPath: target,
       fsOps: fs,
+      runCommand() {},
     });
 
     assert.equal(result.status, "updated");
@@ -1129,6 +1225,7 @@ test("materializeStableComputerUseHelperApp updates when fat Mach-O slice code c
       sourceAppPath: source,
       targetAppPath: target,
       fsOps: fs,
+      runCommand() {},
     });
 
     assert.equal(result.status, "updated");
@@ -1159,6 +1256,7 @@ test("materializeStableComputerUseHelperApp updates when server resources differ
       sourceAppPath: source,
       targetAppPath: target,
       fsOps: fs,
+      runCommand() {},
     });
 
     assert.equal(result.status, "updated");
@@ -1298,9 +1396,11 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
       commands.some(
         ({ args, command }) =>
           command === "codesign" &&
-          args.length === 5 &&
+          args.length === 7 &&
           args.slice(0, 4).join(" ") === "--force --deep --sign -" &&
-          args[4].endsWith(".staged"),
+          args[4] === "--identifier" &&
+          args[5] === "com.openai.root-worker-prototype.computer-use.dev" &&
+          args[6].endsWith(".staged"),
       ),
     );
     assert.equal(readHelperPayloadPath(target), `${payloadElectronPath}\n`);

@@ -126,7 +126,7 @@ const TOOL_DEFINITIONS = [
         action: {
           type: "object",
           description:
-            "Computer Use action, for example move/click/type/key/hotkey/drag/wait/clickText/pressText/setText. setText and pressText default to visualization:\"targetBound\": they show proxy cursor/action proof in Morpheus while honestly reporting nativeExecution:\"backgroundAX\" for target-bound Accessibility set-value/press, including background targets without moving the macOS system cursor.",
+            "Computer Use action. pressText, clickText, setText, and confirmText use target-bound Accessibility and may run in the background. Global keyboard actions require executionMode:\"foreground\". Coordinate pointer dispatch is rejected when a safe target-bound action is unavailable.",
           additionalProperties: true,
         },
         sessionId: stringSchema("Session id returned by computer.start_session."),
@@ -161,7 +161,7 @@ const TOOL_DEFINITIONS = [
     inputSchema: objectSchema({
       app: stringSchema("Optional app target to use for the diagnostic observation."),
       includeObservation: booleanSchema(
-        "Run a read-only observe to report Screen Recording and Accessibility evidence. Defaults to true.",
+        "Run an explicit observation after the non-prompting permission preflight. Defaults to false.",
       ),
       includeScreenshotData: booleanSchema(
         "Include bounded screenshots as native MCP image content blocks in the diagnostic result. Defaults to false.",
@@ -200,6 +200,7 @@ export function createComputerUseMcpServer(options = {}) {
       const state = await session.manager.startSession({
         app: args.app ?? undefined,
         windowId: args.windowId,
+        includeScreenshotData: args.includeScreenshotData === true,
       });
       return formatToolResult({
         ok: true,
@@ -213,6 +214,9 @@ export function createComputerUseMcpServer(options = {}) {
 
     if (name === "computer.observe") {
       const session = await getOrCreateSession(args, managerFactory, sessions);
+      session.manager.configureObservation({
+        includeScreenshotData: args.includeScreenshotData === true,
+      });
       const state = await session.manager.observe("mcp");
       return formatToolResult({
         ok: true,
@@ -431,16 +435,20 @@ async function* readFramedJsonRpcMessages(input) {
 
 async function permissionsStatus({ args, managerFactory, diagnosticsFactory }) {
   const diagnostics = diagnosticsFactory();
-  const includeObservation = args.includeObservation !== false;
+  const includeObservation = args.includeObservation === true;
   if (!includeObservation) {
+    const session = await newSession(args, managerFactory);
+    let permissions;
+    try {
+      permissions = await session.manager.permissionsStatus();
+    } finally {
+      await session.manager.cleanup?.();
+    }
     return {
       ok: true,
       tool: "computer.permissions_status",
       status: "completed",
-      permissions: {
-        screenRecording: "unknown",
-        accessibilityTrusted: "unknown",
-      },
+      permissions,
       diagnostics,
       limitations: permissionLimitations(diagnostics),
     };
@@ -451,6 +459,7 @@ async function permissionsStatus({ args, managerFactory, diagnosticsFactory }) {
     const state = await session.manager.startSession({
       app: args.app ?? undefined,
       windowId: args.windowId,
+      includeScreenshotData: args.includeScreenshotData === true,
     });
     return {
       ok: true,
@@ -482,6 +491,9 @@ async function permissionsStatus({ args, managerFactory, diagnosticsFactory }) {
 
 async function runActionTool({ name, action, args, managerFactory, sessions }) {
   const session = await getOrCreateSession(args, managerFactory, sessions);
+  session.manager.configureObservation({
+    includeScreenshotData: args.includeScreenshotData === true,
+  });
   const traceCursor = managerTraceCursor(session.manager);
   const state = await session.manager.act(action);
   const traceItem = newTraceItemForAction(state, action, traceCursor);
@@ -523,6 +535,7 @@ async function getOrCreateSession(args, managerFactory, sessions) {
   await session.manager.startSession({
     app: args.app ?? undefined,
     windowId: args.windowId,
+    includeScreenshotData: args.includeScreenshotData === true,
   });
   sessions.set(id, session);
   return session;
@@ -532,6 +545,7 @@ async function newSession(args, managerFactory, id = sessionIdFromArgs(args)) {
   const manager = await managerFactory({
     includePerception: args.includePerception !== false,
     perceptionLimit: args.perceptionLimit,
+    includeScreenshotData: args.includeScreenshotData === true,
     confirmRisk: args.confirmRisk,
     planOnly: args.planOnly,
   });
@@ -548,6 +562,7 @@ async function defaultManagerFactory(options = {}) {
       : null,
     includePerception: options.includePerception,
     perceptionLimit: options.perceptionLimit,
+    includeScreenshotData: options.includeScreenshotData === true,
     safety: {
       operationBoundary: "computer-use-mcp-session",
       confirmRisk: options.confirmRisk,
@@ -563,14 +578,14 @@ function formatToolResult(result, args = {}) {
   if (args.includeDiagnostics === true) {
     structuredContent.debug = { fullResult };
   }
-  const summary = {
+  const summary = pruneEmpty({
     ok: structuredContent.ok === true,
     tool: structuredContent.tool,
     status: structuredContent.status,
-    sessionId: structuredContent.sessionId ?? null,
-    policyKind: structuredContent.policy?.kind ?? null,
-    error: structuredContent.error ?? null,
-  };
+    sessionId: structuredContent.sessionId,
+    policyKind: structuredContent.policy?.kind,
+    error: structuredContent.error,
+  });
   return {
     content: [
       {
@@ -591,36 +606,255 @@ function compactComputerUseResult(result) {
   const compact = {
     protocol: "computer-use-facts-v1",
     ok: result?.ok === true,
-    tool: result?.tool ?? null,
-    status: result?.status ?? null,
-    sessionId: result?.sessionId ?? null,
-    error: result?.error ?? null,
-    permissions: compactPermissions(result?.permissions),
+    tool: result?.tool ?? "computer.unknown",
+    status: result?.status ?? "unknown",
   };
-  if (result?.action && typeof result.action === "object") {
-    compact.action = compactAction(result.action);
+  assignIfPresent(compact, "sessionId", result?.sessionId);
+  assignIfPresent(compact, "sequence", observation?.sequence ?? state?.sequence);
+  assignIfPresent(compact, "error", result?.error);
+  const tool = result?.tool ?? "";
+  const policyKind = result?.policy?.kind;
+  if (
+    tool === "computer.permissions_status" ||
+    tool === "computer.start_session" ||
+    policyKind === "needs-permission"
+  ) {
+    compact.permissions = compactPermissions(result?.permissions);
   }
-  if (result?.policy && typeof result.policy === "object") {
+  if (
+    result?.status === "blocked" ||
+    (result?.policy && result.policy.allowed !== true)
+  ) {
     compact.policy = compactPolicy(result.policy);
   }
-  if (state) {
+  const target = compactTarget(state, observation);
+  if (target) {
+    compact.target = target;
+  }
+  if (tool === "computer.observe" && state) {
     compact.observation = compactObservation(state, observation);
   }
-  if (result?.evidence || result?.audit || result?.activation) {
-    compact.outcome = compactOutcome(result);
+  if (tool === "computer.find_text") {
+    compact.result = compactFindTextResult(result?.evidence, result?.status);
   }
-  const limitations = Array.isArray(result?.limitations)
-    ? result.limitations
-    : Array.isArray(observation?.limitations)
+  if (tool === "computer.act") {
+    compact.action = { type: result?.action?.type ?? "unknown" };
+    compact.result = compactActionResult(result);
+    compact.execution = compactExecution(result);
+    const recipient = compactConditionalRecipient(result);
+    if (recipient) {
+      compact.recipient = recipient;
+    }
+    if (state?.overlay) {
+      compact.overlay = compactOverlay(state.overlay);
+    }
+  }
+  if (
+    (tool === "computer.start_session" || tool === "computer.stop") &&
+    state?.overlay
+  ) {
+    compact.overlay = compactOverlay(state.overlay);
+  }
+  if (
+    tool === "computer.start_session" &&
+    observation?.screenshot?.imageContentIncluded === true
+  ) {
+    compact.image = compactScreenshot(observation.screenshot);
+  }
+  if (tool === "computer.permissions_status") {
+    const helper = compactHelperIdentity(result?.diagnostics);
+    if (helper) {
+      compact.helper = helper;
+    }
+  }
+  const limitations = [
+    ...(result?.evidence?.limitation ? [result.evidence.limitation] : []),
+    ...(Array.isArray(result?.limitations) ? result.limitations : []),
+    ...(tool === "computer.observe" && Array.isArray(observation?.limitations)
       ? observation.limitations
-      : [];
+      : []),
+  ];
   if (limitations.length > 0) {
-    compact.limitations = limitations.slice(0, 12).map(compactLimitation);
+    compact.limitations = limitations.slice(0, 8).map(compactLimitation);
   }
-  if (result?.tool === "computer.permissions_status") {
-    compact.diagnostics = result.diagnostics ?? null;
+  return enforceCompactBudget(pruneEmpty(compact));
+}
+
+function assignIfPresent(target, key, value) {
+  if (
+    value === undefined ||
+    value === null ||
+    value === "" ||
+    (Array.isArray(value) && value.length === 0)
+  ) {
+    return;
   }
-  return compact;
+  target[key] = value;
+}
+
+function pruneEmpty(value) {
+  if (Array.isArray(value)) {
+    return value
+      .map(pruneEmpty)
+      .filter(
+        (item) =>
+          item !== undefined &&
+          item !== null &&
+          item !== "" &&
+          (!Array.isArray(item) || item.length > 0) &&
+          (!item ||
+            typeof item !== "object" ||
+            Array.isArray(item) ||
+            Object.keys(item).length > 0),
+      );
+  }
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  const entries = [];
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined || item === null || item === "") {
+      continue;
+    }
+    const pruned = pruneEmpty(item);
+    if (
+      (Array.isArray(pruned) && pruned.length === 0) ||
+      (pruned &&
+        typeof pruned === "object" &&
+        !Array.isArray(pruned) &&
+        Object.keys(pruned).length === 0)
+    ) {
+      continue;
+    }
+    entries.push([key, pruned]);
+  }
+  return Object.fromEntries(entries);
+}
+
+function compactTarget(state, observation) {
+  const targetApp = observation?.targetApp ?? state?.targetApp ?? null;
+  const targetWindow = state?.target?.window ?? targetApp?.window ?? null;
+  const target = {};
+  const application =
+    compactApplication(targetApp) ??
+    (state?.target?.app ? { identifier: state.target.app } : null);
+  assignIfPresent(target, "application", application);
+  assignIfPresent(target, "window", compactWindow(targetWindow));
+  assignIfPresent(
+    target,
+    "visibility",
+    observation?.targetVisibility ?? state?.targetVisibility,
+  );
+  return Object.keys(target).length > 0 ? target : null;
+}
+
+function compactFindTextResult(evidence, status) {
+  const matches = Array.isArray(evidence?.matches)
+    ? evidence.matches
+    : Array.isArray(evidence?.candidates)
+      ? evidence.candidates
+      : [];
+  const result = {
+    ok: evidence?.ok ?? status === "completed",
+    method: evidence?.method ?? "accessibility-text-match",
+    matchStatus: evidence?.matchStatus ?? "unknown",
+    matchCount: matches.length,
+  };
+  if (matches.length > 0) {
+    result.matches = matches.slice(0, 20).map(compactControl);
+  }
+  return pruneEmpty(result);
+}
+
+function compactActionResult(result) {
+  const evidence = result?.evidence ?? {};
+  const compact = {
+    ok: evidence.ok ?? result?.status === "completed",
+  };
+  for (const key of [
+    "method",
+    "matchStatus",
+    "characterCount",
+    "waitMs",
+    "dispatched",
+  ]) {
+    assignIfPresent(compact, key, evidence[key]);
+  }
+  if (evidence.matchedElement) {
+    compact.control = compactControl(evidence.matchedElement);
+  }
+  if (evidence.limitation) {
+    compact.limitation = compactLimitation(evidence.limitation);
+  }
+  return pruneEmpty(compact);
+}
+
+function compactExecution(result) {
+  const evidence = result?.evidence ?? {};
+  const action = result?.action ?? {};
+  const activation = result?.activation ?? evidence.activation ?? null;
+  const activated = activation?.result?.activated ?? activation?.activated;
+  const method = evidence.method ?? "";
+  const foreground = ["type", "key", "hotkey"].includes(action.type);
+  const execution = {
+    mode: foreground ? "foreground" : "background",
+    dispatch: method.startsWith("accessibility-")
+      ? "target-bound"
+      : ["type", "key", "hotkey"].includes(action.type)
+        ? "global"
+        : "none",
+  };
+  if (activated === true) {
+    execution.activated = true;
+  }
+  if (action.executionMode === "foreground") {
+    execution.explicit = true;
+  }
+  return execution;
+}
+
+function compactConditionalRecipient(result) {
+  const action = result?.action ?? {};
+  const recipient = result?.evidence?.inputRecipient;
+  if (
+    !recipient ||
+    (!["type", "key", "hotkey"].includes(action.type) &&
+      result?.status === "completed")
+  ) {
+    return null;
+  }
+  const proof = recipient.proof ?? {};
+  return pruneEmpty({
+    kind: recipient.kind ?? "input-recipient",
+    matchesTarget: recipient.matchesTarget === true,
+    verified: proof.verified,
+    source: proof.source,
+    application: compactApplication(proof.application),
+    window: compactWindow(proof.window),
+  });
+}
+
+function compactOverlay(overlay) {
+  return pruneEmpty({
+    visible: overlay?.visible === true,
+    state: overlay?.state,
+    reason: overlay?.visible === true ? undefined : overlay?.reason,
+  });
+}
+
+function compactHelperIdentity(diagnostics) {
+  const subject = diagnostics?.permissionSubject;
+  if (!subject) {
+    return null;
+  }
+  return pruneEmpty({
+    bundleIdentifier: subject.bundleIdentifier,
+    signingIdentifier: subject.signingIdentifier,
+    bundlePath: subject.effectiveHelperAppPath ?? subject.bundlePath,
+    stable: subject.stablePermissionSubject,
+    authorizationContinuity: subject.authorizationContinuity,
+    pid: diagnostics?.mcpServer?.pid,
+  });
 }
 
 function compactPermissions(permissions) {
@@ -639,18 +873,6 @@ function compactPolicy(policy) {
     requiresConfirmation: policy?.requiresConfirmation === true,
     confirmationSatisfied: policy?.confirmationSatisfied === true,
   };
-}
-
-function compactAction(action) {
-  if (action?.type === "setText") {
-    const { text, ...rest } = action;
-    return {
-      ...rest,
-      textOmitted: true,
-      characterCount: String(text ?? "").length,
-    };
-  }
-  return JSON.parse(JSON.stringify(action ?? null));
 }
 
 function compactObservation(state, observation) {
@@ -805,77 +1027,6 @@ function compactScreenshot(screenshot) {
   return compact;
 }
 
-function compactOutcome(result) {
-  const evidence = result?.evidence ?? null;
-  const audit = result?.audit ?? null;
-  const inputRecipient = evidence?.inputRecipient ?? null;
-  const outcome = {
-    status: result?.status ?? "unknown",
-    ok: evidence?.ok ?? result?.status === "completed",
-    method: evidence?.method ?? null,
-    matchStatus: evidence?.matchStatus ?? null,
-    characterCount: evidence?.characterCount ?? null,
-    waitMs: evidence?.waitMs ?? null,
-    observations: {
-      before: audit?.before?.observationSequence ?? null,
-      dispatch:
-        inputRecipient?.observationSequence ??
-        audit?.dispatch?.observationSequence ??
-        null,
-      after: audit?.after?.observationSequence ?? null,
-    },
-  };
-  if (evidence?.point) {
-    outcome.point = evidence.point;
-  }
-  if (inputRecipient) {
-    outcome.recipient = {
-      kind: "keyboard-recipient",
-      matchesTarget: inputRecipient.matchesTarget === true,
-      observationSequence: inputRecipient.observationSequence ?? null,
-      proof: compactRecipientProof(inputRecipient.proof),
-      after: {
-        observationSequence: inputRecipient.after?.observationSequence ?? null,
-        proof: compactRecipientProof(inputRecipient.after?.proof),
-      },
-    };
-  }
-  const activation = result?.activation ?? evidence?.activation ?? null;
-  if (activation) {
-    outcome.activation = compactActivation(activation);
-  }
-  const matches = Array.isArray(evidence?.matches)
-    ? evidence.matches
-    : Array.isArray(evidence?.candidates)
-      ? evidence.candidates
-      : null;
-  if (matches) {
-    outcome.matches = matches.slice(0, 20).map(compactControl);
-  }
-  if (evidence?.matchedElement) {
-    outcome.control = compactControl(evidence.matchedElement);
-  }
-  return outcome;
-}
-
-function compactActivation(activation) {
-  const result = activation?.result ?? activation;
-  return {
-    attempted: activation?.attempted === true || result?.activated !== undefined,
-    activated: result?.activated === true,
-    reason: result?.reason ?? null,
-    waitedMs: result?.waitedMs ?? null,
-    reobserved: {
-      observationSequence:
-        activation?.reobserved?.observationSequence ?? null,
-      visibility: activation?.reobserved?.targetVisibility ?? "unknown",
-      recipientProof: compactRecipientProof(
-        activation?.reobserved?.recipientProof,
-      ),
-    },
-  };
-}
-
 function compactControl(control) {
   const category = (() => {
     switch (control?.role) {
@@ -913,6 +1064,124 @@ function compactLimitation(limitation) {
         ? limitation.message
         : "Computer Use evidence is incomplete.",
   };
+}
+
+const DEFAULT_COMPACT_RESULT_BUDGET_BYTES = 1_800;
+const DEFAULT_COMPACT_STRING_LIMIT = 240;
+
+export function enforceCompactBudget(
+  value,
+  budgetBytes = DEFAULT_COMPACT_RESULT_BUDGET_BYTES,
+) {
+  let bounded = boundCompactStrings(value, DEFAULT_COMPACT_STRING_LIMIT);
+  if (compactByteLength(bounded) <= budgetBytes) {
+    return bounded;
+  }
+  while (compactByteLength(bounded) > budgetBytes && trimLargestArray(bounded)) {
+    // Prefer retaining at least one item from every evidence array.
+  }
+  if (compactByteLength(bounded) <= budgetBytes) {
+    return bounded;
+  }
+  bounded = boundCompactStrings(bounded, 120);
+  for (const key of [
+    "observation",
+    "recipient",
+    "overlay",
+    "helper",
+    "target",
+    "permissions",
+    "limitations",
+    "execution",
+  ]) {
+    if (compactByteLength(bounded) <= budgetBytes) {
+      break;
+    }
+    delete bounded[key];
+  }
+  if (compactByteLength(bounded) <= budgetBytes) {
+    return pruneEmpty(bounded);
+  }
+  const fallback = {
+    protocol: bounded.protocol ?? "computer-use-facts-v1",
+    ok: bounded.ok === true,
+    tool: bounded.tool ?? "computer.unknown",
+    status: bounded.status ?? "unknown",
+  };
+  assignIfPresent(fallback, "sessionId", bounded.sessionId);
+  assignIfPresent(fallback, "sequence", bounded.sequence);
+  assignIfPresent(fallback, "action", bounded.action);
+  assignIfPresent(fallback, "policy", bounded.policy);
+  assignIfPresent(fallback, "result", bounded.result);
+  assignIfPresent(fallback, "error", bounded.error);
+  const boundedFallback = boundCompactStrings(pruneEmpty(fallback), 80);
+  if (compactByteLength(boundedFallback) <= budgetBytes) {
+    return boundedFallback;
+  }
+  delete boundedFallback.result;
+  delete boundedFallback.policy;
+  delete boundedFallback.error;
+  if (compactByteLength(boundedFallback) <= budgetBytes) {
+    return pruneEmpty(boundedFallback);
+  }
+  return {
+    protocol: "computer-use-facts-v1",
+    ok: value?.ok === true,
+    tool: boundCompactStrings(value?.tool ?? "computer.unknown", 80),
+    status: boundCompactStrings(value?.status ?? "unknown", 80),
+  };
+}
+
+function boundCompactStrings(value, limit) {
+  if (typeof value === "string") {
+    if (value.length <= limit) {
+      return value;
+    }
+    return `${value.slice(0, Math.max(0, limit - 1))}…`;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => boundCompactStrings(item, limit));
+  }
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      boundCompactStrings(item, limit),
+    ]),
+  );
+}
+
+function compactByteLength(value) {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+function trimLargestArray(value) {
+  let largest = null;
+  const visit = (candidate) => {
+    if (Array.isArray(candidate)) {
+      if (candidate.length > 1 && (!largest || candidate.length > largest.length)) {
+        largest = candidate;
+      }
+      for (const item of candidate) {
+        visit(item);
+      }
+      return;
+    }
+    if (!candidate || typeof candidate !== "object") {
+      return;
+    }
+    for (const item of Object.values(candidate)) {
+      visit(item);
+    }
+  };
+  visit(value);
+  if (!largest) {
+    return false;
+  }
+  largest.pop();
+  return true;
 }
 
 function extractImageContent(result) {
