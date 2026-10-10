@@ -1054,6 +1054,7 @@ mod tests {
             item: TurnItem::ContextCompaction(
                 serde_json::from_value(json!({
                     "id": "compact-1",
+                    "summary": "LOCAL_SUMMARY",
                     "replacementHistory": [
                         {
                             "type": "agentMessage",
@@ -1086,6 +1087,7 @@ mod tests {
                 completed_at_ms: event.completed_at_ms,
                 item: ThreadItem::ContextCompaction {
                     id: "compact-1".to_string(),
+                    summary: Some("LOCAL_SUMMARY".to_string()),
                 },
             },
         );

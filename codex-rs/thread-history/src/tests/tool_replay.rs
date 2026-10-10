@@ -345,13 +345,12 @@ use super::*;
         assert_eq!(turns.len(), 1);
         assert_eq!(turns[0].id, "turn-compact");
         assert_eq!(
-            turns[0].items.iter().map(ThreadItem::id).collect::<Vec<_>>(),
-            vec![
-                "item-1",
-                "item-2",
-                "item-3",
-                "exec-after-compact",
-            ]
+        turns[0]
+            .items
+            .iter()
+            .map(ThreadItem::id)
+            .collect::<Vec<_>>(),
+        vec!["item-1", "item-2", "item-3", "exec-after-compact",]
         );
         assert!(matches!(
             &turns[0].items[2],

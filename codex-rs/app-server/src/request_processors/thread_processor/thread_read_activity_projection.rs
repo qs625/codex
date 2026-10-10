@@ -166,7 +166,7 @@ fn remove_unmatched_marker_only_compactions(live_turn: &mut Turn, compact_items:
     let persisted_compaction_ids = compact_items
         .iter()
         .filter_map(|item| match item {
-            ThreadItem::ContextCompaction { id } => Some(id.as_str()),
+            ThreadItem::ContextCompaction { id, .. } => Some(id.as_str()),
             _ => None,
         })
         .collect::<HashSet<_>>();
@@ -174,16 +174,10 @@ fn remove_unmatched_marker_only_compactions(live_turn: &mut Turn, compact_items:
     let mut index = 0;
     while index < live_turn.items.len() {
         let should_remove = match &live_turn.items[index] {
-            ThreadItem::ContextCompaction { id }
+            ThreadItem::ContextCompaction { id, summary }
                 if !persisted_compaction_ids.contains(id.as_str()) =>
             {
-                let summary_id = format!("{id}:summary");
-                !live_turn.items.get(index + 1).is_some_and(|item| {
-                    matches!(
-                        item,
-                        ThreadItem::AgentMessage { id, .. } if id == &summary_id
-                    )
-                })
+                summary.is_none()
             }
             _ => false,
         };
@@ -196,25 +190,11 @@ fn remove_unmatched_marker_only_compactions(live_turn: &mut Turn, compact_items:
 }
 
 fn flat_compaction_display_items_for_turn(turn: &Turn) -> Vec<ThreadItem> {
-    let mut items = Vec::new();
-    let mut iter = turn.items.iter().peekable();
-    while let Some(item) = iter.next() {
-        let ThreadItem::ContextCompaction { id, .. } = item else {
-            continue;
-        };
-        items.push(item.clone());
-        if iter.peek().is_some_and(|next_item| {
-            matches!(
-                *next_item,
-                ThreadItem::AgentMessage { id: summary_id, .. }
-                    if summary_id == &format!("{id}:summary")
-            )
-        }) && let Some(summary_item) = iter.next()
-        {
-            items.push(summary_item.clone());
-        }
-    }
-    items
+    turn.items
+        .iter()
+        .filter(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
+        .cloned()
+        .collect()
 }
 
 fn restore_persisted_injected_context_turns(thread: &mut Thread, persisted_turns: &[Turn]) {
@@ -647,7 +627,17 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     fn context_compaction_item(id: &str) -> ThreadItem {
-        ThreadItem::ContextCompaction { id: id.to_string() }
+        ThreadItem::ContextCompaction {
+            id: id.to_string(),
+            summary: None,
+        }
+    }
+
+    fn context_compaction_item_with_summary(id: &str, summary: &str) -> ThreadItem {
+        ThreadItem::ContextCompaction {
+            id: id.to_string(),
+            summary: Some(summary.to_string()),
+        }
     }
 
     fn schedule_subscribe_item(id: &str, subscription_id: &str, label: &str) -> ThreadItem {
@@ -833,8 +823,7 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(
             thread.turns[0].items,
             vec![
-                context_compaction_item("item-1"),
-                agent_message_item("item-1:summary", "compact summary body"),
+                context_compaction_item_with_summary("item-1", "compact summary body"),
                 injected_context_item_with_label(
                     "ctx-1",
                     "User Preferences",
@@ -899,10 +888,12 @@ mod restore_persisted_injected_context_turns_tests {
         assert!(matches!(
             thread.turns[0].items.as_slice(),
             [
-                ThreadItem::ContextCompaction { .. },
-                ThreadItem::AgentMessage { text, .. },
+                ThreadItem::ContextCompaction {
+                    summary: Some(summary),
+                    ..
+                },
                 ThreadItem::InjectedContext { id, .. },
-            ] if text == "latest summary" && id == "latest-ctx"
+            ] if summary == "latest summary" && id == "latest-ctx"
         ));
     }
 
@@ -922,8 +913,10 @@ mod restore_persisted_injected_context_turns_tests {
         let persisted_turns = vec![turn(
             "compact-turn",
             vec![
-                context_compaction_item("item-1"),
-                agent_message_item("item-1:summary", "compact summary body"),
+                ThreadItem::ContextCompaction {
+                    id: "item-1".to_string(),
+                    summary: Some("compact summary body".to_string()),
+                },
                 injected_context_item_with_label(
                     "ctx-1",
                     "User Preferences",
@@ -938,8 +931,10 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(
             thread.turns[0].items,
             vec![
-                context_compaction_item("item-1"),
-                agent_message_item("item-1:summary", "compact summary body"),
+                ThreadItem::ContextCompaction {
+                    id: "item-1".to_string(),
+                    summary: Some("compact summary body".to_string()),
+                },
                 injected_context_item_with_label(
                     "ctx-1",
                     "User Preferences",
@@ -1022,16 +1017,14 @@ mod restore_persisted_injected_context_turns_tests {
                 .iter()
                 .map(ThreadItem::id)
                 .collect::<Vec<_>>(),
-            vec![
-                "item-1",
-                "item-1:summary",
-                init_context_id,
-                "live-message-1"
-            ]
+            vec!["item-1", init_context_id, "live-message-1"]
         );
         assert!(matches!(
-            &thread.turns[0].items[1],
-            ThreadItem::AgentMessage { text, .. } if text == "compact summary body"
+            &thread.turns[0].items[0],
+            ThreadItem::ContextCompaction {
+                summary: Some(summary),
+                ..
+            } if summary == "compact summary body"
         ));
     }
 
@@ -1079,8 +1072,10 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(
             turns[0].items,
             vec![
-                context_compaction_item("item-1"),
-                agent_message_item("item-1:summary", "recovered compact summary"),
+                ThreadItem::ContextCompaction {
+                    id: "item-1".to_string(),
+                    summary: Some("recovered compact summary".to_string()),
+                },
                 injected_context_item_with_label(
                     "ctx-1",
                     "User Preferences",
@@ -1232,10 +1227,10 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
-            vec![
-                context_compaction_item("item-1"),
-                agent_message_item("item-1:summary", "persisted compacted summary"),
-            ]
+            vec![context_compaction_item_with_summary(
+                "item-1",
+                "persisted compacted summary"
+            )]
         );
     }
 

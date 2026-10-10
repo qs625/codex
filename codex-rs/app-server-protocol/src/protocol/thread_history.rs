@@ -7,6 +7,7 @@ use protocol::protocol::ExecCommandSource;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionMetaLine;
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 mod basic_events;
 mod collab;
@@ -41,6 +42,7 @@ pub struct ThreadHistoryBuilder {
     latest_compaction_index: Option<usize>,
     schedule_activities: HashMap<String, ScheduleSubscriptionActivity>,
     command_activities: HashMap<String, CommandExecutionActivity>,
+    rolled_back_turn_ids: HashSet<String>,
 }
 
 impl Default for ThreadHistoryBuilder {
@@ -61,6 +63,7 @@ impl ThreadHistoryBuilder {
             latest_compaction_index: None,
             schedule_activities: HashMap::new(),
             command_activities: HashMap::new(),
+            rolled_back_turn_ids: HashSet::new(),
         }
     }
 

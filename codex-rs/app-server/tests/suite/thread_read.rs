@@ -67,6 +67,8 @@ use core_test_support::responses;
 use core_test_support::streaming_sse::StreamingSseChunk;
 use core_test_support::streaming_sse::start_streaming_sse_server;
 use pretty_assertions::assert_eq;
+use protocol::items::ContextCompactionItem as CoreContextCompactionItem;
+use protocol::items::TurnItem as CoreTurnItem;
 use protocol::models::BaseInstructions;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AgentMessageEvent;
@@ -79,6 +81,7 @@ use protocol::protocol::ExternalReconnectTransport;
 use protocol::protocol::ExternalRestorePlan;
 use protocol::protocol::ExternalTerminalStatus;
 use protocol::protocol::ExternalTerminalStatusEvent;
+use protocol::protocol::ItemCompletedEvent;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::RolloutLine;
 use protocol::protocol::SandboxPolicy;
@@ -743,6 +746,63 @@ async fn thread_read_preserves_cold_persisted_subagent_completed_status() -> Res
     assert_eq!(
         thread.lifecycle_status,
         ThreadLifecycleStatus::completed(Some("done".to_string()))
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_read_cold_replay_preserves_compact_identity_and_typed_summary() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    let filename_ts = "2025-01-05T12-15-00";
+    let meta_rfc3339 = "2025-01-05T12:15:00Z";
+    let thread_id = create_fake_rollout_with_source(
+        codex_home.path(),
+        filename_ts,
+        meta_rfc3339,
+        "cold compact replay",
+        Some("mock_provider"),
+        /*git_info*/ None,
+        ProtocolSessionSource::Cli,
+    )?;
+    append_cold_compaction_items(
+        codex_home.path(),
+        filename_ts,
+        meta_rfc3339,
+        &thread_id,
+        "turn-compact",
+        "live-compact-id",
+        "durable compact summary",
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let thread = read_thread(&mut mcp, &thread_id, /*include_turns*/ true).await?;
+    let compact_items = thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::ContextCompaction { id, summary } => {
+                Some((id.as_str(), summary.as_deref()))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        compact_items,
+        vec![("live-compact-id", Some("durable compact summary"))]
+    );
+    assert!(
+        !thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .any(|item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "durable compact summary"))
     );
 
     Ok(())
@@ -3108,8 +3168,25 @@ instruction_files = [
     for message in ["first", "second", "third"] {
         send_turn_and_wait_for_thread_read(&mut mcp, &thread.id, message).await?;
     }
-    wait_for_context_compaction_started_for_thread_read(&mut mcp).await?;
-    wait_for_context_compaction_completed_for_thread_read(&mut mcp).await?;
+    let compact_started = wait_for_context_compaction_started_for_thread_read(&mut mcp).await?;
+    let compact_completed = wait_for_context_compaction_completed_for_thread_read(&mut mcp).await?;
+    let ThreadItem::ContextCompaction {
+        id: started_compact_id,
+        summary: started_summary,
+    } = compact_started.item
+    else {
+        unreachable!("compaction start helper returned a non-compaction item");
+    };
+    let ThreadItem::ContextCompaction {
+        id: completed_compact_id,
+        summary: completed_summary,
+    } = compact_completed.item
+    else {
+        unreachable!("compaction completion helper returned a non-compaction item");
+    };
+    assert_eq!(started_compact_id, completed_compact_id);
+    assert_eq!(started_summary, None);
+    assert_eq!(completed_summary.as_deref(), Some("LOCAL_SUMMARY"));
 
     let read_id = mcp
         .send_thread_read_request(ThreadReadParams {
@@ -3123,6 +3200,29 @@ instruction_files = [
     )
     .await??;
     let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+
+    let compact_items = thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::ContextCompaction { id, summary } => {
+                Some((id.as_str(), summary.as_deref()))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        compact_items,
+        vec![(completed_compact_id.as_str(), Some("LOCAL_SUMMARY"))],
+        "thread/read should preserve the completed typed compact item exactly once"
+    );
+    assert!(
+        !thread.turns.iter().flat_map(|turn| turn.items.iter()).any(
+            |item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "LOCAL_SUMMARY")
+        ),
+        "thread/read must not project the compact summary as an ordinary assistant message"
+    );
 
     assert!(
         thread
@@ -3744,6 +3844,52 @@ fn append_compacted_item(
     })?;
     let mut file = std::fs::OpenOptions::new().append(true).open(file_path)?;
     writeln!(file, "{line}")?;
+    Ok(())
+}
+
+fn append_cold_compaction_items(
+    codex_home: &Path,
+    filename_ts: &str,
+    meta_rfc3339: &str,
+    thread_id: &str,
+    turn_id: &str,
+    compact_id: &str,
+    summary: &str,
+) -> Result<()> {
+    let thread_id = protocol::ThreadId::from_string(thread_id)?;
+    let file_path = rollout_path(codex_home, filename_ts, &thread_id.to_string());
+    let items = [
+        RolloutItem::Compacted(CompactedItem {
+            message: summary.to_string(),
+            replacement_history: Some(Vec::new()),
+            visible_replacement_history_len: None,
+        }),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: turn_id.to_string(),
+            item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+                id: compact_id.to_string(),
+                summary: Some(summary.to_string()),
+                replacement_history: Vec::new(),
+            }),
+            completed_at_ms: 1,
+        })),
+        RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: turn_id.to_string(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        })),
+    ];
+    let mut file = std::fs::OpenOptions::new().append(true).open(file_path)?;
+    for item in items {
+        let line = serde_json::to_string(&RolloutLine {
+            timestamp: meta_rfc3339.to_string(),
+            item,
+        })?;
+        writeln!(file, "{line}")?;
+    }
     Ok(())
 }
 

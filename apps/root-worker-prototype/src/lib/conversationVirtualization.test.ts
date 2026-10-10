@@ -108,7 +108,7 @@ test("estimates archived history rows separately from compact rows", () => {
   assert.ok(estimateConversationCellHeight(compactCell) > 0);
 });
 
-test("compact row height ignores archived details while accounting for summary text", () => {
+test("compact row height ignores collapsed archived and summary detail bodies", () => {
   const collapsedCompactCell: ConversationCell = {
     id: "compact-collapsed",
     kind: "compact",
@@ -145,7 +145,7 @@ test("compact row height ignores archived details while accounting for summary t
   assert.ok(estimateConversationCellHeight(collapsedCompactCell) > 156);
 });
 
-test("compact row height expands for large compact summaries", () => {
+test("collapsed compact row height does not expand for large summaries", () => {
   const shortCompactCell: ConversationCell = {
     id: "compact-short",
     kind: "compact",
@@ -178,7 +178,7 @@ test("compact row height expands for large compact summaries", () => {
   const longHeight = estimateConversationCellHeight(longCompactCell);
 
   assert.ok(shortHeight > 156);
-  assert.ok(longHeight > shortHeight);
+  assert.equal(longHeight, shortHeight);
 });
 
 test("context section entries are estimated as separate rows", () => {
@@ -294,16 +294,7 @@ test("virtual layout preserves the backend-projected compact sequence", () => {
       timestamp: "09:42",
       attachments: [],
       turnId: "turn-compact",
-    },
-    {
-      id: "compact-1:summary",
-      kind: "message",
-      author: "Morpheus",
-      role: "agent",
-      text: "compact summary",
-      timestamp: "09:42",
-      attachments: [],
-      turnId: "turn-compact",
+      compactSummary: "compact summary",
     },
     {
       ...makeMessageCell("post-compact", "visible after compact").entries[0]!,
@@ -315,8 +306,8 @@ test("virtual layout preserves the backend-projected compact sequence", () => {
 
   assert.deepEqual(
     cells.map((cell) => cell.id),
-    ["compact-1", "compact-1:summary", "post-compact"],
+    ["compact-1", "post-compact"],
   );
   assert.equal(layout.offsets[0], 0);
-  assert.equal(layout.offsets.length, 3);
+  assert.equal(layout.offsets.length, 2);
 });

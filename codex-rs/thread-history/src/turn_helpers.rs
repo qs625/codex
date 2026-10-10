@@ -33,6 +33,7 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn new_turn(&mut self, id: Option<String>) -> PendingTurn {
+        let turn_id_bound = id.is_some();
         let id = id.unwrap_or_else(|| {
             if self.next_rollout_index == 0 {
                 Uuid::now_v7().to_string()
@@ -49,6 +50,7 @@ impl ThreadHistoryBuilder {
             completed_at: None,
             duration_ms: None,
             opened_explicitly: false,
+            turn_id_bound,
             saw_compaction: false,
             saw_context_compacted_event: false,
             rollout_start_index: self.current_rollout_index,
@@ -109,13 +111,9 @@ impl ThreadHistoryBuilder {
             return;
         }
 
-        if self
-            .current_turn
-            .as_ref()
-            .is_some_and(|turn| {
-                turn.opened_explicitly && matches!(turn.status, TurnStatus::InProgress)
-            })
-        {
+        if self.current_turn.as_ref().is_some_and(|turn| {
+            turn.opened_explicitly && matches!(turn.status, TurnStatus::InProgress)
+        }) {
             warn!(
                 item_id = item.id(),
                 "dropping turn-scoped item for unknown turn id `{turn_id}` while another turn is active"

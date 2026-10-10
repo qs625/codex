@@ -134,7 +134,16 @@ export type ThreadItem = ThreadItemTimestamps &
       prompt: string | null;
       model: string | null;
       reasoningEffort: string | null;
-      agentsStates: Record<string, { path?: string | null; agentNickname?: string | null; agentRole?: string | null; lifecycleStatus: ThreadLifecycleStatus; message?: string | null }>;
+        agentsStates: Record<
+          string,
+          {
+            path?: string | null;
+            agentNickname?: string | null;
+            agentRole?: string | null;
+            lifecycleStatus: ThreadLifecycleStatus;
+            message?: string | null;
+          }
+        >;
     }
   | {
       type: "collabAgentMessage";
@@ -293,6 +302,7 @@ export type ThreadItem = ThreadItemTimestamps &
   | {
       type: "contextCompaction";
       id: string;
+        summary?: string | null;
     }
   );
 
@@ -467,7 +477,10 @@ export type ThreadLifecycleStatus =
 
 export type JsonRpcRequestId = string | number;
 
-export type ApprovalRequestKind = "commandExecution" | "fileChange" | "permissions";
+export type ApprovalRequestKind =
+  | "commandExecution"
+  | "fileChange"
+  | "permissions";
 
 export type ApprovalDecision =
   | "accept"
@@ -977,7 +990,13 @@ export type FilePreview = {
     enabled: boolean;
     languageId: string | null;
     lspStatus: {
-      phase: "plain" | "unavailable" | "starting" | "indexing" | "ready" | "error";
+      phase:
+        | "plain"
+        | "unavailable"
+        | "starting"
+        | "indexing"
+        | "ready"
+        | "error";
       detail: string | null;
     };
     serverLabel: string | null;

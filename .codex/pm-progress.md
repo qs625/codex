@@ -57,13 +57,13 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   pending_capsule_delivery: none
 
 - id: compact-summary-thread-read-projection
-  status: queued_for_parallel_investigation
+  status: completed
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
   branch: `fix/shared-responses-transport-fallback`
   task_type: persisted_live_history_read_and_client_projection_bugfix
-  depends_on: canonical main `6a83333826a7d7630ed39c86b9d46ef41370de43`; reproduction on `/self/owner_dev` after an automatic compact while the owner continued working
+  depends_on: dev-2 baseline `2397ec89e709de4d0e8d60b092003f2d28e8a0d2`; reproduction on `/self/owner_dev` after an automatic compact while the owner continued working
   files: expected app-server typed compact/history events, `thread/read` and `thread/turns/list` live/persisted merge, `EventMsg -> ThreadItem` projection, client conversation item ordering/rendering, and focused tests as the real call chain requires
   problem: After `/self/owner_dev` compacted, switching into the thread displayed the compact summary as ordinary content in the middle of the conversation. The owner nevertheless continued correctly and confirmed the compacted model context, task brief, tools, and workflow state were intact. This points to message read/replay classification or ordering rather than compact execution failure.
   product_contract: Compact is a typed context-maintenance event at an exact timeline boundary, not an assistant reply. Live delivery and reload must project the same ordered item sequence. The main conversation may show a compact, collapsed audit event with expandable detail, but must not inject the full summary as ordinary message content or interrupt subsequent agent work.
@@ -71,8 +71,11 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   prohibited_paths: No frontend string filtering, CSS hiding, timestamp sorting guesses, synthetic assistant replacement, history mutation, dropping the durable summary, provider-specific special case, or changes to compact ownership/session semantics without evidence.
   expected_implementation: Reproduce through live stream and fresh `thread/read`/turn listing, locate the first layer where the typed compact fact becomes an ordinary message or moves relative to later items, fix the authoritative projection/merge boundary, and render compact as a dedicated collapsed event while keeping its detail inspectable.
   validation_required: Auto compact while owner continues; manual compact; switch away/back; reload during and after compact; stream disconnect/resume; live and persisted sequences match; summary detail remains durable but is not an ordinary assistant item; subsequent tool calls/messages remain ordered; no duplication after reload; model context and provider-visible compact input are unchanged; focused frontend/Rust tests and debug app-server build when backend paths are touched.
-  next_action: Fast-forward the fixed dev-2 checkout, dispatch investigation to `/self/owner_dev_2`, reuse `/self/owner_dev_2/reviewer`, and require evidence identifying the first incorrect projection layer before implementation.
-  commit: none
+  implementation: Completed compact items now carry one durable typed `ContextCompaction { id, summary }` identity through live projection, limited rollout persistence, history replay, cold/fresh `thread/read`, and client normalization. Replay explicitly distinguishes unbound placeholders from turn-bound compact facts, records rollback tombstones, and rejects stale late compact completions so old turns cannot overwrite or resurrect the latest compact. The client folds only the exact legacy `<compact-id>:summary` relationship, keeps non-matching messages ordinary, renders one collapsed auditable compact row, and preserves search/virtual-list targeting.
+  review_status: The fixed `/self/owner_dev_2/reviewer` completed six full/incremental static review rounds plus the generated-schema material-diff review. The final incremental review approved the compact init-context count correction, exact retained-turn legacy fold, and compact-row locator attribute with no blocking findings.
+  validation: Owner passed `thread-history` focused turn-state tests 20/20 and the frontend compact/conversation/thread/search/virtualization/component suite 417/417 after final formatting cleanup. Earlier owner validation also passed the limited-rollout persistence test, three focused app-server compact/read integrations, the app-server debug build, frontend production build, schema generation/material-diff inspection, and `git diff --check`. Full `app-server-protocol` testing retains one unrelated baseline `serialize_client_response` expectation failure for missing thread model/reasoning fields; full `thread-history` retains ten unrelated baseline collab/agent-metadata expectation failures.
+  next_action: PM should merge the owner commit into canonical main, repeat proportionate canonical checks, then build and install one complete Runtime Capsule and run installed-state `self-debug` acceptance for the user-visible compact timeline/reload behavior.
+  commit: owner commit containing this completed progress entry on `fix/shared-responses-transport-fallback`
   pending_capsule_delivery: none
 
 - id: computer-use-background-actions-proxy-cursor-trail

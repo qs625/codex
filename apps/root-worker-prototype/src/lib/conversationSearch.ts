@@ -77,6 +77,12 @@ function collectEntrySearchSources(
 ): SearchTextSource[] {
   const sources: SearchTextSource[] = [];
   pushTextSource(sources, "text", "Text", entry.text);
+  pushTextSource(
+    sources,
+    "compactSummary",
+    "Compact summary",
+    entry.compactSummary,
+  );
   pushTextSource(sources, "toolName", "Tool", entry.toolName);
   pushTextSource(sources, "toolStatus", "Status", entry.toolStatus);
   pushTextSource(sources, "toolDetails", "Details", entry.toolDetails);

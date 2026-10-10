@@ -5,12 +5,12 @@ use super::support::render_review_output_text;
 use crate::protocol::ThreadItem;
 use crate::protocol::TurnError as V2TurnError;
 use crate::protocol::TurnStatus;
-use crate::protocol::assistant_message_thread_item;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::ContextCompactedEvent;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::ExternalTerminalStatus;
 use protocol::protocol::ExternalTerminalStatusEvent;
+use protocol::protocol::ItemCompletedEvent;
 use protocol::protocol::ThreadRolledBackEvent;
 use protocol::protocol::TurnAbortedEvent;
 use protocol::protocol::TurnCompleteEvent;
@@ -33,7 +33,7 @@ impl ThreadHistoryBuilder {
         let id = self.next_item_id();
         self.ensure_turn()
             .items
-            .push(ThreadItem::ContextCompaction { id });
+            .push(ThreadItem::ContextCompaction { id, summary: None });
     }
 
     pub(super) fn handle_entered_review_mode(
@@ -144,6 +144,7 @@ impl ThreadHistoryBuilder {
             turn.status = TurnStatus::InProgress;
             turn.started_at = payload.started_at;
             turn.opened_explicitly = true;
+            turn.turn_id_bound = true;
             return;
         }
 
@@ -165,11 +166,12 @@ impl ThreadHistoryBuilder {
             return;
         };
 
-        if self
+        if let Some(turn) = self
             .current_turn
-            .as_ref()
-            .is_some_and(|turn| turn.id == *turn_id)
+            .as_mut()
+            .filter(|turn| turn.id == *turn_id)
         {
+            turn.turn_id_bound = true;
             return;
         }
 
@@ -177,10 +179,10 @@ impl ThreadHistoryBuilder {
             && !turn.opened_explicitly
             && (turn.items.is_empty()
                 || turn.has_only_injected_context()
-                || (!turn.saw_context_compacted_event
-                    && turn.has_only_compaction_display_items()))
+                || (!turn.saw_context_compacted_event && turn.has_only_compaction_display_items()))
         {
             turn.id = turn_id.clone();
+            turn.turn_id_bound = true;
             turn.rollout_start_index = self.current_rollout_index;
             return;
         }
@@ -240,16 +242,9 @@ impl ThreadHistoryBuilder {
             {
                 let compact_id = turn.items[compaction_index].id().to_string();
                 turn.items[compaction_index] = ThreadItem::ContextCompaction {
-                    id: compact_id.clone(),
+                    id: compact_id,
+                    summary,
                 };
-                if let Some(summary) = summary {
-                    upsert_compaction_summary_after_marker(
-                        &mut turn.items,
-                        compaction_index,
-                        &compact_id,
-                        summary,
-                    );
-                }
                 return;
             }
         }
@@ -257,44 +252,98 @@ impl ThreadHistoryBuilder {
         let id = self.next_item_id();
         let turn = self.ensure_turn();
         turn.items
-            .push(ThreadItem::ContextCompaction { id: id.clone() });
-        if let Some(summary) = summary {
-            turn.items.push(compaction_summary_item(&id, summary));
+            .push(ThreadItem::ContextCompaction { id, summary });
+    }
+
+    pub(super) fn handle_context_compaction_completed(&mut self, payload: &ItemCompletedEvent) {
+        let protocol::items::TurnItem::ContextCompaction(compaction) = &payload.item else {
+            return;
+        };
+        if self.rolled_back_turn_ids.contains(&payload.turn_id) {
+            tracing::warn!(
+                turn_id = payload.turn_id,
+                item_id = compaction.id,
+                "dropping compaction completion for a rolled-back turn"
+            );
+            return;
         }
+        let item = ThreadItem::ContextCompaction {
+            id: compaction.id.clone(),
+            summary: compaction.summary.clone(),
+        };
+
+        if self
+            .current_turn
+            .as_ref()
+            .is_some_and(|turn| turn.id == payload.turn_id)
+        {
+            if let Some(turn) = self.current_turn.as_mut()
+                && replace_latest_context_compaction(&mut turn.items, item.clone())
+            {
+                return;
+            }
+            self.upsert_item_in_turn_id_or_create_strict(&payload.turn_id, item);
+            return;
+        }
+
+        if let Some(turn) = self
+            .turns
+            .iter_mut()
+            .find(|turn| turn.id == payload.turn_id)
+        {
+            if !replace_latest_context_compaction(&mut turn.items, item.clone()) {
+                super::upsert_turn_item(&mut turn.items, item);
+            }
+            return;
+        }
+
+        if let Some(turn) = self.current_turn.as_mut()
+            && !turn.opened_explicitly
+            && !turn.turn_id_bound
+            && turn.saw_compaction
+            && turn.has_only_compaction_display_items()
+        {
+            turn.id = payload.turn_id.clone();
+            turn.turn_id_bound = true;
+            let replaced = replace_latest_context_compaction(&mut turn.items, item);
+            debug_assert!(
+                replaced,
+                "compaction-only placeholder must contain a marker"
+            );
+            return;
+        }
+
+        if self.current_turn.as_ref().is_some_and(|turn| {
+            !turn.opened_explicitly
+                && turn.turn_id_bound
+                && turn
+                    .items
+                    .iter()
+                    .any(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
+        }) {
+            tracing::warn!(
+                turn_id = payload.turn_id,
+                item_id = compaction.id,
+                "dropping stale compaction completion while a different compact turn is bound"
+            );
+            return;
+        }
+
+        self.upsert_item_in_turn_id_or_create_strict(&payload.turn_id, item);
     }
 
     pub(super) fn handle_thread_rollback(&mut self, payload: &ThreadRolledBackEvent) {
         self.finish_current_turn();
 
         let n = usize::try_from(payload.num_turns).unwrap_or(usize::MAX);
-        if n >= self.turns.len() {
-            self.turns.clear();
-        } else {
-            self.turns.truncate(self.turns.len().saturating_sub(n));
-        }
+        let keep_len = self.turns.len().saturating_sub(n);
+        self.rolled_back_turn_ids
+            .extend(self.turns[keep_len..].iter().map(|turn| turn.id.clone()));
+        self.turns.truncate(keep_len);
 
         let item_count: usize = self.turns.iter().map(|t| t.items.len()).sum();
         self.next_item_index = i64::try_from(item_count.saturating_add(1)).unwrap_or(i64::MAX);
     }
-}
-
-fn upsert_compaction_summary_after_marker(
-    items: &mut Vec<ThreadItem>,
-    compaction_index: usize,
-    compaction_id: &str,
-    summary: String,
-) {
-    let summary_item = compaction_summary_item(compaction_id, summary);
-    let summary_id = summary_item.id().to_string();
-    if let Some(existing_index) = items.iter().position(|item| item.id() == summary_id) {
-        items[existing_index] = summary_item;
-        return;
-    }
-    items.insert(compaction_index + 1, summary_item);
-}
-
-fn compaction_summary_item(compaction_id: &str, summary: String) -> ThreadItem {
-    assistant_message_thread_item(format!("{compaction_id}:summary"), summary, None, None)
 }
 
 fn compact_summary(compacted: &CompactedItem) -> Option<String> {
@@ -303,4 +352,15 @@ fn compact_summary(compacted: &CompactedItem) -> Option<String> {
         return None;
     }
     Some(summary.to_string())
+}
+
+fn replace_latest_context_compaction(items: &mut [ThreadItem], replacement: ThreadItem) -> bool {
+    let Some(index) = items
+        .iter()
+        .rposition(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
+    else {
+        return false;
+    };
+    items[index] = replacement;
+    true
 }

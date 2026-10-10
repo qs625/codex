@@ -297,13 +297,14 @@ fn preserves_compaction_only_turn() {
             items_view: TurnItemsView::Full,
             items: vec![ThreadItem::ContextCompaction {
                 id: "item-1".into(),
+                summary: None,
             }],
         }]
     );
 }
 
 #[test]
-fn compact_head_projects_summary_and_init_context_as_flat_items() {
+fn compact_head_projects_typed_summary_and_init_context() {
     let items = vec![
         RolloutItem::Compacted(CompactedItem {
             message: "summary".into(),
@@ -338,20 +339,16 @@ fn compact_head_projects_summary_and_init_context_as_flat_items() {
     let turns = build_turns_from_rollout_items(&items);
 
     assert_eq!(turns.len(), 1);
-    assert_eq!(turns[0].items.len(), 3);
+    assert_eq!(turns[0].items.len(), 2);
     assert_eq!(
         turns[0].items[0],
         ThreadItem::ContextCompaction {
             id: "item-1".into(),
+            summary: Some("summary".into()),
         }
     );
     assert!(matches!(
         &turns[0].items[1],
-        ThreadItem::AgentMessage { id, text, .. }
-            if id == "item-1:summary" && text == "summary"
-    ));
-    assert!(matches!(
-        &turns[0].items[2],
         ThreadItem::InjectedContext {
             title, sections, ..
         } if title == "Init Context"
@@ -405,7 +402,7 @@ fn compact_head_deduplicates_repeated_flat_init_context_completion() {
     let turns = build_turns_from_rollout_items(&items);
 
     assert_eq!(turns.len(), 1);
-    assert_eq!(turns[0].items.len(), 3);
+    assert_eq!(turns[0].items.len(), 2);
     assert_eq!(
         turns[0]
             .items
@@ -450,6 +447,7 @@ fn init_context_after_compact_turn_context_stays_top_level() {
         turns[0].items[0],
         ThreadItem::ContextCompaction {
             id: "item-1".into(),
+            summary: Some("summary".into()),
         }
     );
     assert!(matches!(
@@ -506,12 +504,7 @@ fn preserves_compaction_turn_display_items_alongside_compaction_marker() {
             },
             ThreadItem::ContextCompaction {
                 id: "item-1".into(),
-            },
-            ThreadItem::AgentMessage {
-                id: "item-1:summary".into(),
-                text: "summary".into(),
-                phase: None,
-                memory_citation: None,
+                summary: Some("summary".into()),
             },
         ]
     );
@@ -554,17 +547,265 @@ fn compact_marker_remains_single_marker_when_context_compacted_repeats() {
             completed_at: None,
             duration_ms: None,
             items_view: TurnItemsView::Full,
-            items: vec![
-                ThreadItem::ContextCompaction {
-                    id: "item-1".into(),
-                },
-                ThreadItem::AgentMessage {
-                    id: "item-1:summary".into(),
-                    text: "summary".into(),
-                    phase: None,
-                    memory_citation: None,
-                }
-            ],
+            items: vec![ThreadItem::ContextCompaction {
+                id: "item-1".into(),
+                summary: Some("summary".into()),
+            }],
+        }]
+    );
+}
+
+#[test]
+fn persisted_completed_compaction_rebinds_generated_marker_to_live_identity() {
+    let items = vec![
+        RolloutItem::Compacted(CompactedItem {
+            message: "summary".into(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+                .expect("valid thread id"),
+            turn_id: "turn-compact".into(),
+            item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+                id: "live-compact-id".into(),
+                summary: Some("summary".into()),
+                replacement_history: Vec::new(),
+            }),
+            completed_at_ms: 1,
+        })),
+        RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: "turn-compact".into(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        })),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::ContextCompaction {
+            id: "live-compact-id".into(),
+            summary: Some("summary".into()),
+        }]
+    );
+}
+
+#[test]
+fn persisted_completed_compaction_before_checkpoint_stays_single_typed_item() {
+    let completed = RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+            .expect("valid thread id"),
+        turn_id: "turn-compact".into(),
+        item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+            id: "live-compact-id".into(),
+            summary: Some("summary".into()),
+            replacement_history: Vec::new(),
+        }),
+        completed_at_ms: 1,
+    }));
+    let items = vec![
+        completed.clone(),
+        RolloutItem::Compacted(CompactedItem {
+            message: "summary".into(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        completed,
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::ContextCompaction {
+            id: "live-compact-id".into(),
+            summary: Some("summary".into()),
+        }]
+    );
+}
+
+#[test]
+fn late_old_compaction_completion_does_not_rebind_new_compaction_turn() {
+    let thread_id =
+        ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread id");
+    let old_completed = RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id,
+        turn_id: "turn-old-compact".into(),
+        item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+            id: "old-live-compact-id".into(),
+            summary: Some("old summary".into()),
+            replacement_history: Vec::new(),
+        }),
+        completed_at_ms: 1,
+    }));
+    let items = vec![
+        RolloutItem::Compacted(CompactedItem {
+            message: "old summary".into(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        old_completed.clone(),
+        RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: "turn-old-compact".into(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        })),
+        RolloutItem::Compacted(CompactedItem {
+            message: "new summary".into(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        RolloutItem::TurnContext(turn_context_item_with_id("turn-new-compact")),
+        old_completed,
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0].id, "turn-old-compact");
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::ContextCompaction {
+            id: "old-live-compact-id".into(),
+            summary: Some("old summary".into()),
+        }]
+    );
+    assert_eq!(turns[1].id, "turn-new-compact");
+    assert_eq!(
+        turns[1].items,
+        vec![ThreadItem::ContextCompaction {
+            id: "item-2".into(),
+            summary: Some("new summary".into()),
+        }]
+    );
+}
+
+#[test]
+fn late_rolled_back_compaction_completion_does_not_rebind_context_bound_turn() {
+    let thread_id =
+        ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread id");
+    let old_completed = RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id,
+        turn_id: "turn-old-compact".into(),
+        item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+            id: "old-live-compact-id".into(),
+            summary: Some("old summary".into()),
+            replacement_history: Vec::new(),
+        }),
+        completed_at_ms: 1,
+    }));
+    let items = vec![
+        RolloutItem::Compacted(CompactedItem {
+            message: "old summary".into(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        old_completed.clone(),
+        RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: "turn-old-compact".into(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        })),
+        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(ThreadRolledBackEvent {
+            num_turns: 1,
+        })),
+        RolloutItem::Compacted(CompactedItem {
+            message: "new summary".into(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        RolloutItem::TurnContext(turn_context_item_with_id("turn-new-compact")),
+        old_completed,
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].id, "turn-new-compact");
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::ContextCompaction {
+            id: "item-1".into(),
+            summary: Some("new summary".into()),
+        }]
+    );
+}
+
+#[test]
+fn late_compaction_completion_immediately_after_rollback_does_not_restore_turn() {
+    let thread_id =
+        ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread id");
+    let old_completed = RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id,
+        turn_id: "turn-old-compact".into(),
+        item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+            id: "old-live-compact-id".into(),
+            summary: Some("old summary".into()),
+            replacement_history: Vec::new(),
+        }),
+        completed_at_ms: 1,
+    }));
+    let items = vec![
+        RolloutItem::Compacted(CompactedItem {
+            message: "old summary".into(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        old_completed.clone(),
+        RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: "turn-old-compact".into(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        })),
+        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(ThreadRolledBackEvent {
+            num_turns: 1,
+        })),
+        old_completed,
+    ];
+
+    assert!(build_turns_from_rollout_items(&items).is_empty());
+}
+
+#[test]
+fn stale_compaction_completion_does_not_replace_typed_only_bound_compact_turn() {
+    let thread_id =
+        ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread id");
+    let completed = |turn_id: &str, item_id: &str, summary: &str| {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: turn_id.into(),
+            item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+                id: item_id.into(),
+                summary: Some(summary.into()),
+                replacement_history: Vec::new(),
+            }),
+            completed_at_ms: 1,
+        }))
+    };
+    let items = vec![
+        completed("turn-new-compact", "new-live-compact-id", "new summary"),
+        completed("turn-old-compact", "old-live-compact-id", "old summary"),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].id, "turn-new-compact");
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::ContextCompaction {
+            id: "new-live-compact-id".into(),
+            summary: Some("new summary".into()),
         }]
     );
 }

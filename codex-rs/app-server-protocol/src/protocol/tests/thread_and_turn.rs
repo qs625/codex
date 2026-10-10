@@ -208,6 +208,7 @@ fn thread_turns_items_list_round_trips() {
             },
             ThreadItem::ContextCompaction {
                 id: "item_2".to_string(),
+                summary: None,
             },
         ],
         next_cursor: None,
@@ -271,6 +272,7 @@ fn thread_provider_capabilities_serializes_fork_thread_as_camel_case() {
 fn context_compaction_serializes_marker_only() {
     let item = ThreadItem::ContextCompaction {
         id: "item_3".to_string(),
+        summary: None,
     };
 
     assert_eq!(
@@ -1078,12 +1080,7 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
         vec![
             ThreadItem::ContextCompaction {
                 id: "item-1".into(),
-            },
-            ThreadItem::AgentMessage {
-                id: "item-1:summary".into(),
-                text: "summary".into(),
-                phase: None,
-                memory_citation: None,
+                summary: Some("summary".into()),
             },
             ThreadItem::InjectedContext {
                 id: init_context_id.into(),

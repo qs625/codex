@@ -849,7 +849,7 @@ function buildContextCompactionEntry(
     text: "Conversation summarized",
     timestamp,
     attachments: [],
-    compactSummary: null,
+    compactSummary: item.summary?.trim() || null,
   };
 }
 

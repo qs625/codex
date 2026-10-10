@@ -85,6 +85,7 @@ mod tests {
             id: "compaction-1".to_string(),
             items: vec![ThreadItem::ContextCompaction {
                 id: "compact-1".to_string(),
+                summary: None,
             }],
             items_view: TurnItemsView::Full,
             error: None,

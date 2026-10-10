@@ -26,6 +26,9 @@ pub(super) struct PendingTurn {
     /// True when this turn originated from an explicit `turn_started`/`turn_complete`
     /// boundary, so we preserve it even if it has no renderable items.
     pub(super) opened_explicitly: bool,
+    /// True once the temporary replay turn has been bound to a persisted runtime turn id.
+    /// Only unbound turns may adopt an id from a later turn-scoped item.
+    pub(super) turn_id_bound: bool,
     /// True when this turn includes a persisted `RolloutItem::Compacted`, which
     /// should keep the turn from being dropped even without normal items.
     pub(super) saw_compaction: bool,
@@ -49,10 +52,8 @@ impl PendingTurn {
         match self.items.as_slice() {
             [ThreadItem::ContextCompaction { .. }] => true,
             [
-                ThreadItem::ContextCompaction { id },
-                ThreadItem::AgentMessage {
-                    id: summary_id, ..
-                },
+                ThreadItem::ContextCompaction { id, .. },
+                ThreadItem::AgentMessage { id: summary_id, .. },
             ] => summary_id == &format!("{id}:summary"),
             _ => false,
         }
@@ -60,6 +61,7 @@ impl PendingTurn {
 
     pub(super) fn opened_explicitly(mut self) -> Self {
         self.opened_explicitly = true;
+        self.turn_id_bound = true;
         self
     }
 

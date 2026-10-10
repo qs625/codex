@@ -344,9 +344,10 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
                 duration_ms,
             })
         }
-        CoreTurnItem::ContextCompaction(compaction) => {
-            Some(ThreadItem::ContextCompaction { id: compaction.id })
-        }
+        CoreTurnItem::ContextCompaction(compaction) => Some(ThreadItem::ContextCompaction {
+            id: compaction.id,
+            summary: compaction.summary,
+        }),
     }
 }
 
