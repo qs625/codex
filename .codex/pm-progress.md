@@ -76,13 +76,13 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: rustponsesapi-web-search-content-capability
-  status: queued_for_owner_dispatch
+  status: in_progress
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer_replacement
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: `fix/rustponses-web-search-content-capability`
   task_type: provider_capability_model_and_hosted_tool_schema_bugfix
-  depends_on: canonical main `2397ec89e709de4d0e8d60b092003f2d28e8a0d2`; observed lifecycle failure `Image web search is not supported by rustponsesapi.` in ordinary owner/reviewer subagent turns; online model catalog marking `gpt-5.6-sol` as `web_search_tool_type: text_and_image`
+  depends_on: canonical main/owner baseline `cb138124f42cd9ba1e5dc9fa611f5a6c0a854987`; observed lifecycle failure `Image web search is not supported by rustponsesapi.` in ordinary owner/reviewer subagent turns; online model catalog marking `gpt-5.6-sol` as `web_search_tool_type: text_and_image`
   files: expected `codex-rs/model-service-api/src/provider_runtime.rs`, provider capability overrides/construction, `codex-rs/tool-config/src/tool_config.rs`, ordinary and resumed turn-context tool configuration, hosted web-search tool planning/spec tests, and provider/model fixtures as required by the real call chain
   design_intent: Model provider-owned web-search content capability independently from model catalog preference. A model may advertise text-and-image search, but a provider that only supports text search must expose a text-only hosted tool. Capability negotiation belongs in provider/tool planning, not prompts or individual agent roles.
   problem_model: `ProviderCapabilities` currently has only `web_search: bool`; `ToolsConfig::new` copies `model_info.web_search_tool_type`, and `.with_web_search_capability(bool)` can only enable or disable the whole tool. `hosted_spec` therefore emits `search_content_types:["text","image"]` whenever the online model catalog says `TextAndImage`, even when the selected `rustponsesapi` backend rejects image web search. Ordinary fixed owner/reviewer threads use the normal turn path, so the separate automatic-review helper that disables search does not protect them.
@@ -90,7 +90,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   prohibited_paths: Do not solve with reviewer prompts, agent-role special cases, model-name checks, globally disabling web search, editing the live model cache, lying in the shared model catalog, swallowing provider errors after dispatch, or changing only the automatic-review helper.
   expected_implementation: Introduce the smallest explicit provider-owned web-search content capability or equivalent typed negotiation that can intersect provider support with `WebSearchToolType`; clamp `TextAndImage` to `Text` for text-only providers before hosted tool schema creation; preserve `TextAndImage` for capable providers and `Disabled/None` semantics; apply the same negotiation to initial, resumed, and per-turn tool configuration; add focused contract tests at capability, tool-config, and hosted-spec/turn-context boundaries.
   validation_required: Text-only provider plus `TextAndImage` model catalog produces a web-search tool without image content types; image-capable provider preserves `["text","image"]`; provider/search disabled emits no tool; `Text` remains text-only; initial and resumed ordinary subagent/reviewer turns share the same result; provider identity does not leak by display name; focused Rust tests, debug app-server build, and `git diff --check` pass; fixed reviewer approves before merge.
-  next_action: Fast-forward the clean dev-3 checkout to the current PM baseline, dispatch the complete brief to `/self/owner_dev_3`, and require reuse of the persistent reviewer.
+  next_action: Owner traces the provider capability data flow, implements typed text/text+image negotiation, reuses `/self/owner_dev_3/reviewer_replacement` without web/image/search calls, then runs focused Rust tests, debug app-server build, and diff check before delivery.
   commit: none
   pending_capsule_delivery: none
 
