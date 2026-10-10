@@ -6,6 +6,15 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { Worker } = require("node:worker_threads");
+const {
+  COMPUTER_USE_HELPER_APP_NAME,
+  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+  COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+  COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
+  signComputerUseHelperBundle,
+  signRuntimeBundleWithComputerUseHelper,
+  verifyComputerUseHelperBundle,
+} = require("./computerUseHelperSigning.cjs");
 const { buildDesktopEnvironment } = require("./environment.cjs");
 const { createRuntimeCapsule } = require("./runtimeCapsule.cjs");
 const { isPackagedApp, resolveDefaultWorkspace } = require("./workspace.cjs");
@@ -26,11 +35,7 @@ const COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH = path.join(
   "native",
   COMPUTER_USE_NATIVE_SCRIPT_FILE,
 );
-const COMPUTER_USE_HELPER_APP_NAME = "Root Worker Computer Use";
 const COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_FILE = COMPUTER_USE_HELPER_APP_NAME;
-const COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER =
-  "com.openai.root-worker-prototype.computer-use.dev";
-const COMPUTER_USE_HELPER_IDENTIFIER_REQUIREMENT = `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`;
 const COMPUTER_USE_STABLE_HELPER_APP_PATH = path.join(
   "/Applications",
   `${COMPUTER_USE_HELPER_APP_NAME}.app`,
@@ -41,11 +46,6 @@ const COMPUTER_USE_SERVICE_SOCKET_PATH = path.join(
     typeof process.getuid === "function" ? process.getuid() : "user"
   }`,
   "service.sock",
-);
-const COMPUTER_USE_HELPER_RESOURCE_DIR_NAME = "computer-use-helper";
-const COMPUTER_USE_HELPER_APP_RELATIVE_PATH = path.join(
-  COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
-  `${COMPUTER_USE_HELPER_APP_NAME}.app`,
 );
 const COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH = path.join(
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
@@ -94,6 +94,7 @@ const GENERATED_SOURCE_DIR_NAMES = [
   "dist-seed-capsule",
 ];
 const WORKER_FILES = [
+  "computerUseHelperSigning.cjs",
   "environment.cjs",
   "installedArtifactUpdate.cjs",
   "installedArtifactUpdateWorker.cjs",
@@ -302,33 +303,11 @@ function updateInstalledArtifacts(plan, options = {}) {
       "Resources",
       COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
     );
-    runCommand(
-      "codesign",
-      [
-        "--force",
-        "--sign",
-        "-",
-        "--identifier",
-        COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
-        packagedComputerUseHelper,
-      ],
-      { cwd: plan.workspace },
-    );
-    runCommand(
-      "codesign",
-      ["--verify", "--deep", "--strict", packagedComputerUseHelper],
-      { cwd: plan.workspace },
-    );
-    runCommand("codesign", ["--force", "--deep", "--sign", "-", payloadPath], {
+    signRuntimeBundleWithComputerUseHelper({
+      helperAppPath: packagedComputerUseHelper,
+      outerAppPath: payloadPath,
       cwd: plan.workspace,
-    });
-    runCommand(
-      "codesign",
-      ["--verify", "--deep", "--strict", packagedComputerUseHelper],
-      { cwd: plan.workspace },
-    );
-    runCommand("codesign", ["--verify", "--deep", "--strict", payloadPath], {
-      cwd: plan.workspace,
+      runCommand,
     });
     const sourceCommit =
       normalizeString(options.sourceCommit) ??
@@ -684,23 +663,11 @@ function materializeStableComputerUseHelperApp({
     }
     normalizeRuntimeCapsuleTree(stagedPath, fsOps);
     if (runCommand) {
-      runCommand(
-        "codesign",
-        [
-          "--force",
-          "--sign",
-          "-",
-          "--identifier",
-          COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
-          stagedPath,
-        ],
-        { cwd: path.dirname(targetAppPath) },
-      );
-      runCommand(
-        "codesign",
-        ["--verify", "--deep", "--strict", stagedPath],
-        { cwd: path.dirname(targetAppPath) },
-      );
+      signComputerUseHelperBundle({
+        appPath: stagedPath,
+        cwd: path.dirname(targetAppPath),
+        runCommand,
+      });
     }
     if (fsOps.existsSync(targetAppPath)) {
       runCommand(
@@ -717,11 +684,11 @@ function materializeStableComputerUseHelperApp({
     fsOps.renameSync(stagedPath, targetAppPath);
     installedStagedTarget = true;
     if (runCommand) {
-      runCommand(
-        "codesign",
-        ["--verify", "--deep", "--strict", targetAppPath],
-        { cwd: path.dirname(targetAppPath) },
-      );
+      verifyComputerUseHelperBundle({
+        appPath: targetAppPath,
+        cwd: path.dirname(targetAppPath),
+        runCommand,
+      });
     }
     try {
       fsOps.rmSync(backupPath, { force: true, recursive: true });
@@ -786,18 +753,11 @@ function materializeStableComputerUseHelperApp({
 
 function isStrictValidComputerUseHelperBundle(appPath, runCommand) {
   try {
-    runCommand(
-      "codesign",
-      [
-        "--verify",
-        "--deep",
-        "--strict",
-        "--test-requirement",
-        COMPUTER_USE_HELPER_IDENTIFIER_REQUIREMENT,
-        appPath,
-      ],
-      { cwd: path.dirname(appPath) },
-    );
+    verifyComputerUseHelperBundle({
+      appPath,
+      cwd: path.dirname(appPath),
+      runCommand,
+    });
     return true;
   } catch {
     return false;

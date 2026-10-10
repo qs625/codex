@@ -3,13 +3,24 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const {
+  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+  verifyRuntimeBundleWithComputerUseHelper,
+} = require("../electron/computerUseHelperSigning.cjs");
 const {
   buildMacAppPackagePlan,
   packageMacRuntimeCapsule,
 } = require("./package-mac-app.cjs");
 const {
+  PAYLOAD_RELATIVE_PATH,
   resolveRuntimeLauncherStateRoot,
 } = require("../electron/installedArtifactUpdate.cjs");
+const {
+  collectRuntimeCapsuleEntries,
+  computeRuntimeCapsuleReleaseId,
+  validateRuntimeCapsuleManifest,
+} = require("../electron/runtimeCapsule.cjs");
 
 function packageMacCapsule({
   activationId,
@@ -19,6 +30,7 @@ function packageMacCapsule({
   now = () => Date.now(),
   packageRuntimeCapsule = packageMacRuntimeCapsule,
   platform = process.platform,
+  runCommand = run,
   stateRoot = resolveRuntimeLauncherStateRoot(env),
 } = {}) {
   if (platform !== "darwin") {
@@ -49,6 +61,22 @@ function packageMacCapsule({
         dereference: false,
         verbatimSymlinks: true,
       });
+      const incomingPayloadPath = path.join(
+        incomingRoot,
+        ...PAYLOAD_RELATIVE_PATH.split(path.sep),
+      );
+      verifyRuntimeBundleWithComputerUseHelper({
+        helperAppPath: path.join(
+          incomingPayloadPath,
+          "Contents",
+          "Resources",
+          COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+        ),
+        outerAppPath: incomingPayloadPath,
+        cwd: plan.sourceAppDir,
+        runCommand,
+      });
+      assertCopiedRuntimeCapsule(incomingRoot, manifest, fsOps);
     } catch (error) {
       try {
         fsOps.rmSync(incomingRoot, { force: true, recursive: true });
@@ -72,6 +100,25 @@ function packageMacCapsule({
       fsOps.rmSync(plan.seedStagingDir, { force: true, recursive: true });
     }
   }
+}
+
+function assertCopiedRuntimeCapsule(incomingRoot, expectedManifest, fsOps = fs) {
+  const manifestPath = path.join(incomingRoot, "capsule.json");
+  const manifest = JSON.parse(fsOps.readFileSync(manifestPath, "utf8"));
+  validateRuntimeCapsuleManifest(manifest);
+  if (JSON.stringify(manifest) !== JSON.stringify(expectedManifest)) {
+    throw new Error("Copied Runtime Capsule manifest changed during staging");
+  }
+  if (computeRuntimeCapsuleReleaseId(manifest) !== manifest.releaseId) {
+    throw new Error("Copied Runtime Capsule releaseId does not match manifest");
+  }
+  const entries = collectRuntimeCapsuleEntries(incomingRoot, { fsOps });
+  if (JSON.stringify(entries) !== JSON.stringify(manifest.entries)) {
+    throw new Error(
+      "Copied Runtime Capsule files do not match manifest hashes and metadata",
+    );
+  }
+  return manifest;
 }
 
 function defaultActivationId(releaseId, timestamp) {
@@ -112,11 +159,27 @@ function printCapsuleResult(result) {
   console.log(`  incomingRoot: ${result.incomingRoot}`);
 }
 
+function run(command, args, options = {}) {
+  const result = (options.spawnSync ?? spawnSync)(command, args, {
+    cwd: options.cwd,
+    encoding: "utf8",
+    env: options.env ?? process.env,
+    stdio: "inherit",
+  });
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(`${command} ${args.join(" ")} exited with ${result.status}`);
+  }
+}
+
 if (require.main === module) {
   packageMacCapsule();
 }
 
 module.exports = {
+  assertCopiedRuntimeCapsule,
   defaultActivationId,
   normalizeActivationId,
   packageMacCapsule,

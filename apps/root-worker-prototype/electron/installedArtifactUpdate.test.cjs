@@ -595,11 +595,11 @@ test("Electron worker bundle reads packaged sources and writes a raw loadable bu
     workerSourceDirectory: packagedSourceDirectory,
   });
 
-  assert.equal(sourceReads.length, 5);
+  assert.equal(sourceReads.length, 6);
   assert.equal(
     destinationCalls.filter(([operation]) => operation === "writeFileSync")
       .length,
-    5,
+    6,
   );
   assert.ok(
     destinationCalls.every(
@@ -651,6 +651,7 @@ test("artifact update worker uses source workspace producer for update", async (
     fs.mkdirSync(packagedWorkerDir, { recursive: true });
     fs.mkdirSync(sourceWorkerDir, { recursive: true });
     for (const fileName of [
+      "computerUseHelperSigning.cjs",
       "environment.cjs",
       "installedArtifactUpdate.cjs",
       "installedArtifactUpdateWorker.cjs",
@@ -945,12 +946,11 @@ test("materializeStableComputerUseHelperApp stops an existing helper service bef
     assert.equal(commands[2].args[0], "service-shutdown");
     assert.match(commands[2].args[1], /morpheus-computer-use-service-.+\/service\.sock$/);
     assert.equal(commands[3].command, "codesign");
-    assert.deepEqual(commands[3].args.slice(0, 3), [
-      "--verify",
-      "--deep",
-      "--strict",
-    ]);
-    assert.equal(commands[3].args[3], target);
+    assertStrictHelperIdentityVerification(
+      commands[3].command,
+      commands[3].args,
+      target,
+    );
     assert.equal(readHelperExecutable(target), "new");
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
@@ -1230,6 +1230,7 @@ test("materializeStableComputerUseHelperApp replaces an equivalent helper with a
     writeHelperApp(source, { marker: "same", serverMarker: "same" });
     writeHelperApp(target, { marker: "same", serverMarker: "same" });
     const commands = [];
+    const identityVerificationTargets = [];
 
     const result = materializeStableComputerUseHelperApp({
       sourceAppPath: source,
@@ -1241,7 +1242,10 @@ test("materializeStableComputerUseHelperApp replaces an equivalent helper with a
           command === "codesign" &&
           args.includes("--test-requirement")
         ) {
-          throw new Error("code has no resources");
+          identityVerificationTargets.push(args.at(-1));
+          if (identityVerificationTargets.length === 1) {
+            throw new Error("code has no resources");
+          }
         }
       },
     });
@@ -1252,6 +1256,10 @@ test("materializeStableComputerUseHelperApp replaces an equivalent helper with a
       commands[0].args,
       target,
     );
+    assert.equal(identityVerificationTargets.length, 3);
+    assert.equal(identityVerificationTargets[0], target);
+    assert.ok(identityVerificationTargets[1].endsWith(".staged"));
+    assert.equal(identityVerificationTargets[2], target);
     assert.ok(
       commands.some(
         ({ args, command }) =>
@@ -1655,7 +1663,7 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
         ({ args, command }) =>
           command === "codesign" &&
           args.slice(0, 3).join(" ") === "--verify --deep --strict" &&
-          args[3] === target,
+          args[5] === target,
       ),
     );
     assert.equal(readHelperPayloadPath(target), `${payloadElectronPath}\n`);
@@ -2143,9 +2151,23 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
           COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
           packagedHelperPath,
         ],
-        ["--verify", "--deep", "--strict", packagedHelperPath],
+        [
+          "--verify",
+          "--deep",
+          "--strict",
+          "--test-requirement",
+          `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`,
+          packagedHelperPath,
+        ],
         ["--force", "--deep", "--sign", "-", payloadPath],
-        ["--verify", "--deep", "--strict", packagedHelperPath],
+        [
+          "--verify",
+          "--deep",
+          "--strict",
+          "--test-requirement",
+          `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`,
+          packagedHelperPath,
+        ],
         ["--verify", "--deep", "--strict", payloadPath],
       ],
     );

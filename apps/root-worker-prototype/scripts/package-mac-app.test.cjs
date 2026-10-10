@@ -4,7 +4,16 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const test = require("node:test");
+const {
+  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+  COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+} = require("../electron/computerUseHelperSigning.cjs");
+const {
+  collectRuntimeCapsuleEntries,
+  computeRuntimeCapsuleReleaseId,
+} = require("../electron/runtimeCapsule.cjs");
 const {
   COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
   LAUNCHER_BINARY_NAME,
@@ -17,6 +26,87 @@ const {
   packageMacRuntimeCapsule,
   prepareSeedCapsule,
 } = require("./package-mac-app.cjs");
+
+function runChecked(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd,
+    encoding: "utf8",
+    stdio: "pipe",
+  });
+  assert.equal(
+    result.status,
+    0,
+    `${command} ${args.join(" ")} failed:\n${result.stdout}${result.stderr}`,
+  );
+  return result;
+}
+
+function writeSyntheticRuntimeBundle(plan) {
+  const executable = path.join(
+    plan.payloadBundlePath,
+    "Contents",
+    "MacOS",
+    "Root Worker Runtime",
+  );
+  fs.mkdirSync(path.dirname(executable), { recursive: true });
+  fs.copyFileSync("/usr/bin/true", executable);
+  fs.chmodSync(executable, 0o755);
+  fs.writeFileSync(
+    path.join(plan.payloadBundlePath, "Contents", "Info.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.openai.root-worker-prototype.runtime.dev</string>
+  <key>CFBundleExecutable</key>
+  <string>Root Worker Runtime</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+</dict>
+</plist>
+`,
+  );
+  const helper = path.join(
+    plan.payloadBundlePath,
+    "Contents",
+    "Resources",
+    COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+  );
+  const helperExecutable = path.join(
+    helper,
+    "Contents",
+    "MacOS",
+    "Root Worker Computer Use",
+  );
+  fs.mkdirSync(path.dirname(helperExecutable), { recursive: true });
+  fs.copyFileSync("/usr/bin/true", helperExecutable);
+  fs.chmodSync(helperExecutable, 0o755);
+  fs.writeFileSync(
+    path.join(helper, "Contents", "Info.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}</string>
+  <key>CFBundleExecutable</key>
+  <string>Root Worker Computer Use</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+</dict>
+</plist>
+`,
+  );
+  const serverResource = path.join(
+    helper,
+    "Contents",
+    "Resources",
+    "server",
+    "computerUseMacNative.swift",
+  );
+  fs.mkdirSync(path.dirname(serverResource), { recursive: true });
+  fs.writeFileSync(serverResource, "// packaged helper resource\n");
+  return { helper, runtime: plan.payloadBundlePath };
+}
 
 test("package plan separates outer app, payload staging, and Seed Capsule", () => {
   const plan = buildMacAppPackagePlan({ cwd: "/repo/apps/root-worker-prototype" });
@@ -152,7 +242,7 @@ test("Seed Capsule contains the signed complete payload and outer app contains o
     assembleOuterApp(plan);
     assertMacRuntimeLayout(plan, manifest);
     assert.match(manifest.releaseId, /^sha256:[0-9a-f]{64}$/);
-    assert.equal(commands.filter(([command]) => command === "codesign").length, 2);
+    assert.equal(commands.filter(([command]) => command === "codesign").length, 5);
     assert.equal(
       fs.existsSync(path.join(plan.appBundlePath, "Contents", "Frameworks")),
       false,
@@ -161,6 +251,56 @@ test("Seed Capsule contains the signed complete payload and outer app contains o
     fs.rmSync(root, { force: true, recursive: true });
   }
 });
+
+test(
+  "prepareSeedCapsule keeps the nested Computer Use helper strict-valid after outer signing",
+  { skip: process.platform !== "darwin" },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "seed-codesign-"));
+    try {
+      const cwd = path.join(root, "apps", "root-worker-prototype");
+      fs.mkdirSync(cwd, { recursive: true });
+      const plan = buildMacAppPackagePlan({ cwd });
+      writeSyntheticRuntimeBundle(plan);
+
+      const manifest = prepareSeedCapsule(plan, {
+        sourceCommit: "deadbeef",
+        runCommand: runChecked,
+      });
+      const helper = path.join(
+        plan.seedPayloadPath,
+        "Contents",
+        "Resources",
+        COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+      );
+      runChecked("codesign", [
+        "--verify",
+        "--deep",
+        "--strict",
+        "--test-requirement",
+        `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`,
+        helper,
+      ]);
+      runChecked("codesign", [
+        "--verify",
+        "--deep",
+        "--strict",
+        plan.seedPayloadPath,
+      ]);
+      assert.equal(
+        computeRuntimeCapsuleReleaseId(manifest),
+        manifest.releaseId,
+      );
+      assert.deepEqual(
+        collectRuntimeCapsuleEntries(plan.seedStagingDir),
+        manifest.entries,
+      );
+      assert.equal(manifest.metadata.sourceCommit, "deadbeef");
+    } finally {
+      fs.rmSync(root, { force: true, recursive: true });
+    }
+  },
+);
 
 test("outer signing does not recursively mutate the sealed Seed Capsule", () => {
   const commands = [];

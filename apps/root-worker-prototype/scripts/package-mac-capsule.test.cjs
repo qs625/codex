@@ -4,12 +4,104 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const test = require("node:test");
+const {
+  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+  COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+} = require("../electron/computerUseHelperSigning.cjs");
+const {
+  createRuntimeCapsule,
+} = require("../electron/runtimeCapsule.cjs");
+const {
+  buildMacAppPackagePlan,
+  prepareSeedCapsule,
+} = require("./package-mac-app.cjs");
 const {
   defaultActivationId,
   normalizeActivationId,
   packageMacCapsule,
 } = require("./package-mac-capsule.cjs");
+
+function runChecked(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd,
+    encoding: "utf8",
+    stdio: "pipe",
+  });
+  assert.equal(
+    result.status,
+    0,
+    `${command} ${args.join(" ")} failed:\n${result.stdout}${result.stderr}`,
+  );
+  return result;
+}
+
+function writeSyntheticRuntimeBundle(plan) {
+  const executable = path.join(
+    plan.payloadBundlePath,
+    "Contents",
+    "MacOS",
+    "Root Worker Runtime",
+  );
+  fs.mkdirSync(path.dirname(executable), { recursive: true });
+  fs.copyFileSync("/usr/bin/true", executable);
+  fs.chmodSync(executable, 0o755);
+  fs.writeFileSync(
+    path.join(plan.payloadBundlePath, "Contents", "Info.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.openai.root-worker-prototype.runtime.dev</string>
+  <key>CFBundleExecutable</key>
+  <string>Root Worker Runtime</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+</dict>
+</plist>
+`,
+  );
+  const helper = path.join(
+    plan.payloadBundlePath,
+    "Contents",
+    "Resources",
+    COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+  );
+  const helperExecutable = path.join(
+    helper,
+    "Contents",
+    "MacOS",
+    "Root Worker Computer Use",
+  );
+  fs.mkdirSync(path.dirname(helperExecutable), { recursive: true });
+  fs.copyFileSync("/usr/bin/true", helperExecutable);
+  fs.chmodSync(helperExecutable, 0o755);
+  fs.writeFileSync(
+    path.join(helper, "Contents", "Info.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}</string>
+  <key>CFBundleExecutable</key>
+  <string>Root Worker Computer Use</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+</dict>
+</plist>
+`,
+  );
+  const resource = path.join(
+    helper,
+    "Contents",
+    "Resources",
+    "server",
+    "computerUseMacNative.swift",
+  );
+  fs.mkdirSync(path.dirname(resource), { recursive: true });
+  fs.writeFileSync(resource, "// helper resource\n");
+}
 
 test("mac capsule-only package stages a complete Capsule under launcher incoming", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mac-capsule-only-"));
@@ -17,35 +109,44 @@ test("mac capsule-only package stages a complete Capsule under launcher incoming
     const cwd = path.join(root, "apps", "root-worker-prototype");
     const stateRoot = path.join(root, "runtime-launcher");
     fs.mkdirSync(cwd, { recursive: true });
-    const releaseId = `sha256:${"b".repeat(64)}`;
     const result = packageMacCapsule({
       activationId: "activation-test",
       cwd,
       fsOps: fs,
       packageRuntimeCapsule(plan) {
-        fs.mkdirSync(path.join(plan.seedStagingDir, "payload", "Runtime.app"), {
+        const executable = path.join(
+          plan.seedStagingDir,
+          "payload",
+          "Root Worker Runtime.app",
+          "runtime",
+        );
+        fs.mkdirSync(path.dirname(executable), {
           recursive: true,
         });
         fs.writeFileSync(
-          path.join(plan.seedStagingDir, "payload", "Runtime.app", "runtime"),
+          executable,
           "#!/bin/sh\n",
           { mode: 0o755 },
         );
-        fs.writeFileSync(
-          path.join(plan.seedStagingDir, "capsule.json"),
-          `${JSON.stringify({ releaseId })}\n`,
-        );
+        const manifest = createRuntimeCapsule(plan.seedStagingDir, {
+          arch: "arm64",
+          executable:
+            "payload/Root Worker Runtime.app/runtime",
+          metadata: { sourceCommit: "deadbeef" },
+          os: "darwin",
+        });
         return {
-          manifest: { releaseId },
+          manifest,
           sourceCommit: "deadbeef",
         };
       },
       platform: "darwin",
+      runCommand() {},
       stateRoot,
     });
 
     assert.equal(result.activationId, "activation-test");
-    assert.equal(result.releaseId, releaseId);
+    assert.match(result.releaseId, /^sha256:[0-9a-f]{64}$/);
     assert.equal(result.sourceCommit, "deadbeef");
     assert.equal(
       result.incomingRoot,
@@ -53,11 +154,21 @@ test("mac capsule-only package stages a complete Capsule under launcher incoming
     );
     assert.equal(
       fs.readFileSync(path.join(result.incomingRoot, "capsule.json"), "utf8"),
-      `${JSON.stringify({ releaseId })}\n`,
+      fs.readFileSync(
+        path.join(result.plan.seedStagingDir, "capsule.json"),
+        "utf8",
+      ),
     );
     assert.equal(
       fs
-        .statSync(path.join(result.incomingRoot, "payload", "Runtime.app", "runtime"))
+        .statSync(
+          path.join(
+            result.incomingRoot,
+            "payload",
+            "Root Worker Runtime.app",
+            "runtime",
+          ),
+        )
         .isFile(),
       true,
     );
@@ -66,6 +177,108 @@ test("mac capsule-only package stages a complete Capsule under launcher incoming
     assert.equal(fs.existsSync(result.plan.payloadStagingDir), false);
     assert.equal(fs.existsSync(result.plan.resourceStagingDir), false);
     assert.equal(fs.existsSync(result.plan.seedStagingDir), true);
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test(
+  "mac capsule-only package preserves strict signatures and manifest hashes in incoming",
+  { skip: process.platform !== "darwin" },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mac-capsule-signed-"));
+    try {
+      const cwd = path.join(root, "apps", "root-worker-prototype");
+      const stateRoot = path.join(root, "runtime-launcher");
+      fs.mkdirSync(cwd, { recursive: true });
+      const result = packageMacCapsule({
+        activationId: "activation-signed",
+        cwd,
+        packageRuntimeCapsule(plan) {
+          writeSyntheticRuntimeBundle(plan);
+          const manifest = prepareSeedCapsule(plan, {
+            sourceCommit: "deadbeef",
+            runCommand: runChecked,
+          });
+          return { manifest, sourceCommit: "deadbeef" };
+        },
+        platform: "darwin",
+        runCommand: runChecked,
+        stateRoot,
+      });
+      const outer = path.join(
+        result.incomingRoot,
+        "payload",
+        "Root Worker Runtime.app",
+      );
+      const helper = path.join(
+        outer,
+        "Contents",
+        "Resources",
+        COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+      );
+      runChecked("codesign", [
+        "--verify",
+        "--deep",
+        "--strict",
+        "--test-requirement",
+        `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`,
+        helper,
+      ]);
+      runChecked("codesign", ["--verify", "--deep", "--strict", outer]);
+      assert.equal(result.manifest.metadata.sourceCommit, "deadbeef");
+    } finally {
+      fs.rmSync(root, { force: true, recursive: true });
+    }
+  },
+);
+
+test("mac capsule-only package removes incomplete incoming when final signature verification fails", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mac-capsule-failure-"));
+  try {
+    const cwd = path.join(root, "apps", "root-worker-prototype");
+    const stateRoot = path.join(root, "runtime-launcher");
+    fs.mkdirSync(cwd, { recursive: true });
+    assert.throws(
+      () =>
+        packageMacCapsule({
+          activationId: "activation-failure",
+          cwd,
+          packageRuntimeCapsule(plan) {
+            const executable = path.join(
+              plan.seedStagingDir,
+              "payload",
+              "Root Worker Runtime.app",
+              "runtime",
+            );
+            fs.mkdirSync(path.dirname(executable), { recursive: true });
+            fs.writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
+            return {
+              manifest: createRuntimeCapsule(plan.seedStagingDir, {
+                arch: "arm64",
+                executable: "payload/Root Worker Runtime.app/runtime",
+                metadata: { sourceCommit: "deadbeef" },
+                os: "darwin",
+              }),
+              sourceCommit: "deadbeef",
+            };
+          },
+          platform: "darwin",
+          runCommand() {
+            throw new Error("nested strict verification failed");
+          },
+          stateRoot,
+        }),
+      /nested strict verification failed/,
+    );
+    assert.equal(
+      fs.existsSync(
+        path.join(stateRoot, "incoming", "activation-failure"),
+      ),
+      false,
+    );
+    const plan = buildMacAppPackagePlan({ cwd });
+    assert.equal(fs.existsSync(plan.seedStagingDir), false);
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
