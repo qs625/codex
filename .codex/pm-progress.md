@@ -34,7 +34,7 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   pending_capsule_delivery: none
 
 - id: computer-use-background-actions-proxy-cursor-trail
-  status: final_packager_followup_completed_pm_merge_validation
+  status: capsule_verified_pending_restart
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -64,9 +64,11 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   remaining_root_cause: The follow-up repaired `electron/installedArtifactUpdate.cjs`, but the actual `package:mac:capsule` entrypoint runs `scripts/package-mac-capsule.cjs -> packageMacRuntimeCapsule -> prepareSeedCapsule` in `scripts/package-mac-app.cjs`. `prepareSeedCapsule` still only deep-signs the outer payload and verifies outer; it never performs the required explicit nested helper sign/verify sequence. The regression therefore exercised a parallel producer path rather than the real final Capsule entrypoint.
   final_packager_followup: Owner commit `d3cbe44a44f485d24d37548eec4043daa49a5b89` adds a shared nested/outer signing contract used by both Electron and script producers, fixes `prepareSeedCapsule`, generates the manifest only after signing, and verifies the copied incoming nested/outer signatures plus exact manifest/releaseId/entry hashes without re-signing. Fixed reviewer completed full and incremental reviews with no blockers.
   final_packager_validation: Owner passed package-mac-app 7/7, package-mac-capsule 5/5, installed artifact 38/38, lifecycle/client 67/67, Swift helper 4/4, syntax and diff checks. A committed-state real `package:mac:capsule` produced release `sha256:d5caf96c9d8b88da656ccb2eafa8ea326f07544159259e5e27f42bc7b8d36ada` with 293 matching entries; Seed and incoming nested helpers have CodeResources, the stable identifier and strict-valid resource seals, and both outer bundles are strict-valid.
-  next_action: PM must merge the final packager follow-up, rerun canonical focused tests, rebuild a new Capsule from canonical main, independently verify incoming nested/outer signatures and manifest/release identity, request full restart, and perform installed acceptance.
+  canonical_final_validation: Final packager follow-up merged to canonical main and PM independently passed package scripts 12/12, installed artifact 38/38, lifecycle/client 67/67, Swift helper 4/4 and `git diff --check`.
+  verified_capsule: Canonical `f3bbac3325bf61a3a9aa85b6def4a99824b3a56c` produced activation `capsule-1791612803924-7297f3600119feff`, release `sha256:c16ce4e890c93cc293eac3cd93ff6877edd699af6a656ef923261134eb89d497`, schema v2, cooperative-observed-v1 and 293 entries. Incoming nested helper has CodeResources, identifier `com.openai.root-worker-prototype.computer-use.dev`, `Info.plist entries=9`, `Sealed Resources version=2 files=1`, passes strict/deep and exact identifier requirement; incoming outer Runtime has identifier `com.openai.root-worker-prototype.runtime.dev`, `Info.plist entries=32`, `Sealed Resources version=2 files=21` and passes strict/deep. Manifest release recomputation, all 293 entry hashes, launch executable, app-server and helper binary hashes match; all executables are arm64.
+  next_action: Request one full Runtime Capsule restart for the verified candidate, then use self-debug/frontend-debug/playwright-cli and installed Computer Use acceptance to prove release identity, helper identity/TCC ownership, background semantic actions, proxy overlay, screenshot opt-in and compact bounded results.
   commit: owner `d0180561cd9df1b1e90032d45e1bc21d427248e2`; original canonical merge `a60e05463ce91ee7b609c922799b8c98570dc07a`; signing follow-up `928b13566dceeb37d46c897b2bbb2a9621517112`; follow-up canonical merge `57bdc6e7c`; final packager follow-up `d3cbe44a44f485d24d37548eec4043daa49a5b89`
-  pending_capsule_delivery: canonical main `57bdc6e7c`; installed release remains `sha256:0b5cd78c07eb5cdd8e5a5c0e114bfff1203a234a57e501393b86f354e7d821a6`
+  pending_capsule_delivery: canonical main `f3bbac3325bf61a3a9aa85b6def4a99824b3a56c`; verified candidate `sha256:c16ce4e890c93cc293eac3cd93ff6877edd699af6a656ef923261134eb89d497`; installed release remains `sha256:0b5cd78c07eb5cdd8e5a5c0e114bfff1203a234a57e501393b86f354e7d821a6`
 
 - id: client-agent-delete-backend-authoritative
   status: installed_effective
