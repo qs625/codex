@@ -8,7 +8,7 @@
 - [Known Issues](#known-issues)
 
 ## Current Goal
-Complete the active runtime fixes with installed-state proof: finish the Computer Use visibility-neutral target interface, correct compact-summary read/replay projection, and repair the `rustponsesapi` web-search capability mismatch so a text-only provider never receives image-search content types. The Browser first-navigation investigation was cancelled by the user on 2026-10-09 and must not be merged.
+Complete the active runtime fixes with installed-state proof: merge the recovered Firefox target-bound `setText` correction, finish Runtime Capsule orphan supervision, replace loaded/running persisted-plus-live conversation composition with one authoritative backend live snapshot, and deliver the merged typed follow-up image projection plus `rustponsesapi` text-only web-search capability in one verified Runtime Capsule. The Browser first-navigation investigation was cancelled by the user on 2026-10-09 and must not be merged.
 
 ## Active Work
 
@@ -37,7 +37,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: computer-use-unified-target-interface
-  status: installed_regression_found_rework_required
+  status: owner_rework_delivered_pending_pm_merge
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -57,9 +57,12 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   validation: Owner reports overlay 51/51, Swift native 6/6, manager 121/121, MCP 27/27, eight related JS/CJS/MJS syntax checks, and `git diff --check` passed. PM canonical validation passed overlay + Swift 57/57, manager + MCP 148/148, all relevant Node syntax checks and `git diff --check`; the combined debug app-server build also passed after clearing only main/dev-2 rebuildable Rust targets to recover disk space.
   pm_design_acceptance: Accepted. Public tool descriptions no longer expose foreground/background selection; legacy `executionMode` is rejected before session/observation/dispatch; production activation and global-input fallback branches are removed; unsupported keyboard/coordinate/confirm capability is visibility-neutral with zero dispatch; successful AX dispatch is explicit; and the overlay is non-focusable/click-through, frontmost exact-window-gated, window-layer-bound rather than globally always-on-top, generation-owned, and fail-closed on stale/invalid/background state.
   installed_validation: Runtime Capsule `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf` from source commit `26e492eae2d27b2c00758cb6e053a9362a0aa968` was installed by recovered restart request `call_tiQQ3pX3gVypIwwipQtFgqmH`. Control state, process paths, arm64 manifest target, cooperative supervision contract, previous-release retention, helper permission identity, and strict/deep Runtime signature passed. Installed Firefox background validation proved `clickText("新建标签页")` dispatches through unique AXPress with `dispatched:true`, leaves Morpheus frontmost before/after, keeps Firefox background, hides the overlay, and does not move the system cursor to the target. Legacy `executionMode` is rejected at the MCP boundary, and unsupported `key` returns typed `target-bound-action-unsupported` with `dispatched:false` and no activation/input. However, background `setText` failed with `dispatch:none` and `No unique writable AX text element matched` even though the same observation contained one writable Firefox address-bar AXComboBox with the queried description. This blocks the promised visibility-neutral semantic action matrix.
-  next_action: Rework dispatched to `/self/owner_dev` on dev baseline `34f756e83c030eed15deb761f3b5106902bf7cb7`. Fix the installed Firefox `setText` semantic match/dispatch path so the unique writable AXComboBox observed in the target window is matched and written without activating Firefox, global input, or cursor movement. Preserve fail-closed ambiguity/non-writable behavior, target-bound unsupported results, overlay gating, and legacy input rejection. Revalidate the same writable field in background and frontmost states with identical semantic result, plus click/press/no-match/ambiguous/unsupported matrices.
-  commit: owner `c8155b960d95668a876726336624d386412565ff`; canonical merge `6042429543d3c6ca3924ef38383d896a44e31ede`
-  pending_capsule_delivery: none; installed release `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`; restart `call_tiQQ3pX3gVypIwwipQtFgqmH`
+  rework_delivery: Owner commit `c6d5b6e9233825276e3c64089b9d0a4bb4513450` introduces a versioned AX candidate selector shared by the JS manager and Swift helper. Observation matching and dispatch rematch now use the same normalized single-field text semantics, role/subrole and bounds. `setText` executes `AXSetValue` only when the observed writable candidate remains uniquely identical; cross-field, normalized-empty, ambiguous, incomplete, stale-bounds and selector-mismatch cases return typed `dispatched:false`. Direct executable, app-host, service and delegated Swift adapters preserve that failure evidence. There is no Firefox/title/PID special case, foreground activation, coordinate click or keyboard fallback.
+  rework_review: Fixed reviewer `/self/owner_dev/reviewer` completed three rounds and approved after installed JS selector propagation, typed failure preservation, cross-field matching and normalized-empty handling were corrected.
+  rework_validation: Owner reports Swift helper/MCP 7/7, Computer Use manager suite, project MCP bridge 29/29, syntax checks, production frontend build and `git diff --check` passed. PM design acceptance confirms the correction is at the shared candidate identity/rematch boundary and preserves visibility-neutral target-bound semantics. Canonical validation remains required after merge.
+  next_action: Merge owner implementation/progress commits into canonical main, run focused canonical tests/build, then include the real background Firefox address-bar case in combined installed self-debug acceptance.
+  commit: original owner `c8155b960d95668a876726336624d386412565ff`; original canonical merge `6042429543d3c6ca3924ef38383d896a44e31ede`; rework owner `c6d5b6e9233825276e3c64089b9d0a4bb4513450`; rework progress `1f2afd50d7672d48d13070c3483d1357173fd3a3`
+  pending_capsule_delivery: none until rework merge; installed release remains `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`
 
 - id: compact-summary-thread-read-projection
   status: installed_regression_found_rework_required
@@ -90,7 +93,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none; installed release `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`; restart `call_tiQQ3pX3gVypIwwipQtFgqmH`
 
 - id: followup-task-image-content-client-projection
-  status: merged_pending_canonical_validation
+  status: merged_pending_capsule_delivery
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -109,10 +112,10 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   owner_delivery: Commit `b19333875b3e9b6df52ffe4e72a366a034711368` carries ordered typed `Text`/`ImageRef` through sender Begin/End events, receiver `InterAgentCommunication`, app-server live mapping, rollout/thread-history replay, protocol DTO/schema and client display. Begin persists sanitized parts with no image URL; End persists the resolved parts and an independent `delivery_succeeded` fact. The backend validates data-image syntax, Base64 and actual image decodability. External image follow-up rejects before dispatch. The client renders ordered Markdown and `ZoomableImage` outside the collapsed audit card while keeping attachment IDs audit-only and excluding image URLs/Base64 from body, audit and search.
   implementation: Sender Begin events persist sanitized ordered text/image-reference parts without image URLs; End events persist the single full resolved content payload plus an explicit delivery outcome. Receiver projection, sender live mapping, and history replay preserve ordered typed parts. Resolved images must be valid decodable `data:image/*;base64` payloads. External follow-up image input fails closed before target resolution because that surface has no attachment authorization/resolve path. The client renders typed text and `ZoomableImage` directly outside collapsed audit details, uses bounded placeholders for pending/unavailable images, keeps attachment IDs in bounded audit/search metadata, omits image URLs from audit/search, and merges typed parts only within the same item variant.
   review: Fixed reviewer `/self/owner_dev_2/reviewer` approved the full implementation after external sender fail-closed, generated schema, frontend/backend MIME compatibility, search de-duplication, empty-parts compatibility and schema cleanup were corrected.
-  validation: Owner reports protocol serde compatibility, focused thread-service/app-server mapping tests, thread-history success/failure replay 2/2, frontend targeted 422/422, schema generation and JSON validation, production frontend build, debug app-server build and `git diff --check` passed. `cargo fmt --all` remains blocked by pre-existing missing test modules; owner removed all broad formatting churn and committed a clean worktree.
-  next_action: Run proportionate canonical focused validation, then sync/rebranch dev-2 and formally dispatch the provider-neutral live snapshot/Compact task. Include the image path in the combined Runtime Capsule and installed self-debug acceptance.
-  commit: owner `b19333875b3e9b6df52ffe4e72a366a034711368`
-  pending_capsule_delivery: none
+  validation: Owner reports protocol serde compatibility, focused thread-service/app-server mapping tests, thread-history success/failure replay 2/2, frontend targeted 422/422, schema generation and JSON validation, production frontend build, debug app-server build and `git diff --check` passed. PM canonical validation passed frontend 422/422, production build, focused thread-history image delivery success/failure replay, app-server-protocol event/receiver mapping, thread-service sanitized parts and external fail-closed integration, debug app-server build and `git diff --check`. The broad `thread-history collab` filter still exposes three known unrelated lifecycle/agent-metadata expectation failures. The thread-service async integration required `RUST_MIN_STACK=16777216`; without it the test process overflows its default stack. `just write-app-server-schema` runs but exposes unrelated baseline AgentDelete/WebSearchAction generated drift, which PM removed rather than mixing into this merge.
+  next_action: Sync/rebranch dev-2 and formally dispatch the provider-neutral live snapshot/Compact task. Include image-only and mixed text/image sender/receiver live/reload proof in the combined Runtime Capsule installed acceptance.
+  commit: owner `b19333875b3e9b6df52ffe4e72a366a034711368`; canonical merge `7fdbef311634b0ec64e84b0d4b281deffc9d76e4`
+  pending_capsule_delivery: canonical main `7fdbef311634b0ec64e84b0d4b281deffc9d76e4`; installed release remains `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`
 
 - id: rustponsesapi-web-search-content-capability
   status: merged_pending_capsule_delivery
