@@ -8,7 +8,7 @@ const {
 
 test("runtime launcher adapter selects a complete Capsule without status CAS", () => {
   const calls = [];
-  let request = null;
+  const requests = [];
   const launcher = createRuntimeLauncher({
     env: {
       MORPHEUS_HOME: "/tmp/morpheus",
@@ -16,9 +16,11 @@ test("runtime launcher adapter selects a complete Capsule without status CAS", (
     },
     spawnSync(_command, args) {
       calls.push(args);
-      if (args.includes("select-candidate")) {
+      if (args.includes("select-candidate") || args.includes("arm-candidate")) {
         const requestPath = args.at(-1);
-        request = JSON.parse(require("node:fs").readFileSync(requestPath, "utf8"));
+        requests.push(
+          JSON.parse(require("node:fs").readFileSync(requestPath, "utf8")),
+        );
         return {
           status: 0,
           stdout: JSON.stringify({
@@ -41,16 +43,54 @@ test("runtime launcher adapter selects a complete Capsule without status CAS", (
     target: { os: "darwin", arch: "arm64" },
     reason: "update",
   });
+  const armed = launcher.armCandidate({ activationId: "candidate-1" });
 
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.ok(calls[0].includes("select-candidate"));
-  assert.deepEqual(request, {
+  assert.ok(calls[1].includes("arm-candidate"));
+  assert.deepEqual(requests[0], {
     schemaVersion: 1,
     activationId: "candidate-1",
     target: { os: "darwin", arch: "arm64" },
     reason: "update",
   });
+  assert.deepEqual(requests[1], {
+    schemaVersion: 1,
+    activationId: "candidate-1",
+  });
   assert.equal(result.releaseId, `sha256:${"a".repeat(64)}`);
+  assert.equal(armed.releaseId, `sha256:${"a".repeat(64)}`);
+});
+
+test("runtime launcher adapter returns typed supervision status", () => {
+  const launcher = createRuntimeLauncher({
+    env: { RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/MorpheusLauncher" },
+    spawnSync() {
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          ok: true,
+          result: {
+            control: {
+              supervisionGate: {
+                kind: "blocked",
+                reason: "residual process",
+                observedProcesses: [],
+              },
+            },
+            failure: null,
+          },
+        }),
+        stderr: "",
+      };
+    },
+  });
+
+  assert.deepEqual(launcher.status().control.supervisionGate, {
+    kind: "blocked",
+    reason: "residual process",
+    observedProcesses: [],
+  });
 });
 
 test("runtime launcher adapter rejects an invalid selection response", () => {

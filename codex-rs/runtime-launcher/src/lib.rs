@@ -82,6 +82,13 @@ pub struct SelectCandidateRequest {
     pub reason: String,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArmCandidateRequest {
+    pub schema_version: u32,
+    pub activation_id: String,
+}
+
 pub fn read_request<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let bytes =
         std::fs::read(path).map_err(|error| io_error(format!("read {}", path.display()), error))?;
@@ -94,6 +101,10 @@ pub fn select_candidate(
     request_path: &Path,
 ) -> Result<SelectCandidateResult> {
     supervisor::select_candidate(paths, read_request(request_path)?)
+}
+
+pub fn arm_candidate(paths: &LauncherPaths, request_path: &Path) -> Result<SelectCandidateResult> {
+    supervisor::arm_candidate(paths, read_request(request_path)?)
 }
 
 pub fn status(paths: &LauncherPaths) -> Result<Status> {

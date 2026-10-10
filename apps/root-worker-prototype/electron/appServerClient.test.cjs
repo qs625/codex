@@ -1283,7 +1283,7 @@ test("app-server client stop rejects pending requests and terminates owned child
   assert.match(rejectedPending.message, /app-server stopping: application quit/);
 });
 
-test("app-server client graceful shutdown uses lifecycle request without killing child", async () => {
+test("app-server client graceful shutdown waits for the owned child to exit", async () => {
   const child = new EventEmitter();
   child.pid = 11;
   child.exitCode = null;
@@ -1295,6 +1295,8 @@ test("app-server client graceful shutdown uses lifecycle request without killing
   client.child = child;
   client.request = async (method, params) => {
     requests.push([method, params]);
+    child.exitCode = 0;
+    queueMicrotask(() => child.emit("exit", 0, null));
     return { shutdown: true };
   };
 
@@ -1304,7 +1306,29 @@ test("app-server client graceful shutdown uses lifecycle request without killing
   assert.deepEqual(requests, [
     ["client/lifecycle/shutdown", { reason: "capsule switch" }],
   ]);
-  assert.equal(client.child, child);
+  assert.equal(client.child, null);
+});
+
+test("app-server graceful shutdown accepts a child already cleared by its exit handler", async () => {
+  const child = new EventEmitter();
+  child.pid = 11;
+  child.exitCode = null;
+  child.kill = () => {
+    throw new Error("an already exited child must not be signaled");
+  };
+  const client = new AppServerClient({ autoStart: false });
+  client.child = child;
+  client.request = async () => {
+    child.exitCode = 0;
+    client.child = null;
+    child.emit("exit", 0, null);
+    return { shutdown: true };
+  };
+
+  const result = await client.gracefulShutdown("capsule switch");
+
+  assert.equal(result.ok, true);
+  assert.equal(client.child, null);
 });
 
 test("app-server client treats signal-exited children as stopped", async () => {

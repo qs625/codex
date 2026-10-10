@@ -709,6 +709,7 @@ export type NotificationEnvelope = {
         | "received"
         | "executing"
         | "preparing"
+        | "candidateStaged"
         | "selected"
         | "shuttingDownAppServer"
         | "exiting"
@@ -733,6 +734,33 @@ export type NotificationEnvelope = {
       createdAtMs?: number | null;
       updatedAtMs?: number | null;
       coalescedInto?: string | null;
+    };
+    runtimeSupervision?: {
+      kind: "cooperative_observed_empty" | "blocked";
+      reason?: string | null;
+      generation?: {
+        releaseId?: string | null;
+        launchInstanceId?: string | null;
+        payload?: {
+          pid?: number | null;
+          startIdentity?: number | null;
+        } | null;
+        processGroup?: {
+          pgid?: number | null;
+        } | null;
+      } | null;
+      observedIdentities?: Array<{
+        pid?: number | null;
+        startIdentity?: number | null;
+      }>;
+      observedProcesses?: Array<{
+        identity?: {
+          pid?: number | null;
+          startIdentity?: number | null;
+        } | null;
+        parentPid?: number | null;
+        pgid?: number | null;
+      }>;
     };
   };
 };

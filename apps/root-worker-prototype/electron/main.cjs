@@ -230,6 +230,30 @@ void computerUseOverlayBridge
   });
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
+function runtimeSupervisionStatus() {
+  if (!runtimeLauncher.supported) {
+    return {};
+  }
+  try {
+    const gate = runtimeLauncher.status()?.control?.supervisionGate;
+    return gate && typeof gate === "object"
+      ? { runtimeSupervision: gate }
+      : {};
+  } catch (error) {
+    console.warn(
+      "[prototype] failed to read Runtime Capsule supervision status",
+      error,
+    );
+    return {};
+  }
+}
+function broadcastRuntimeStatus(status) {
+  broadcast("codex:status", {
+    ...appServerClient.status,
+    ...status,
+    ...runtimeSupervisionStatus(),
+  });
+}
 const appRelaunch = createAppRelaunchAdapter({
   app,
   beforeExit: (reason) =>
@@ -238,11 +262,7 @@ const appRelaunch = createAppRelaunchAdapter({
 const rendererReloadLifecycle = createRendererReloadLifecycleAdapter({
   fullRelaunch: appRelaunch,
   reloadWindows: reloadRendererWindows,
-  broadcastStatus: (status) =>
-    broadcast("codex:status", {
-      ...appServerClient.status,
-      ...status,
-    }),
+  broadcastStatus: broadcastRuntimeStatus,
   logger: console,
 });
 const installedArtifactUpdateLifecycle =
@@ -255,11 +275,7 @@ const installedArtifactUpdateLifecycle =
     updateArtifacts: (plan) => updateInstalledArtifactsInWorker(plan),
     gracefulShutdownAppServer: (reason) =>
       appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch"),
-    broadcastStatus: (status) =>
-      broadcast("codex:status", {
-        ...appServerClient.status,
-        ...status,
-      }),
+    broadcastStatus: broadcastRuntimeStatus,
     logger: console,
   });
 const handleClientRelaunchNotification =
@@ -521,7 +537,7 @@ appServerClient.on("status", (status) => {
       void refreshTerminalPanelSessions(panel);
     }
   }
-  broadcast("codex:status", status);
+  broadcastRuntimeStatus(status);
 });
 
 function registerAppServerRequestHandler(channel, method, buildParams) {
@@ -3392,22 +3408,14 @@ function getRuntimeRestartController() {
             },
           }),
           {
-            broadcastStatus: (status) =>
-              broadcast("codex:status", {
-                ...appServerClient.status,
-                ...status,
-              }),
+            broadcastStatus: broadcastRuntimeStatus,
             logger: console,
             reason: notification.params?.reason ?? notification.method ?? null,
             requestId: notification.params?.requestId ?? null,
           },
         ),
       recover: recoverRuntimeRestartRecord,
-      broadcastStatus: (status) =>
-        broadcast("codex:status", {
-          ...appServerClient.status,
-          ...status,
-        }),
+      broadcastStatus: broadcastRuntimeStatus,
       logger: console,
     });
   }

@@ -1395,6 +1395,13 @@ function RuntimeRestartProgressCard({
     progress.originThreadId ? ["Source", progress.originThreadId] : null,
     progress.releaseId ? ["Release", progress.releaseId] : null,
     progress.activationId ? ["Activation", progress.activationId] : null,
+    progress.generationId ? ["Generation", progress.generationId] : null,
+    progress.supervisionKind === "blocked"
+      ? ["Observed processes", String(progress.observedProcessCount ?? 0)]
+      : null,
+    progress.supervisionKind === "cooperative_observed_empty"
+      ? ["Observed exited", String(progress.observedIdentityCount ?? 0)]
+      : null,
   ].filter((item): item is [string, string] => Boolean(item));
 
   return (

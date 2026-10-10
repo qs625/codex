@@ -31,10 +31,25 @@ function createRuntimeLauncher({
       );
       return normalizeSelectionResult(response, activationId);
     },
+    armCandidate: ({ activationId }) => {
+      const response = invokeLauncherRequest(
+        launcherPath,
+        stateRoot,
+        "arm-candidate",
+        {
+          schemaVersion: 1,
+          activationId: requiredString(activationId),
+        },
+        invocationOptions,
+      );
+      return normalizeSelectionResult(response, activationId);
+    },
     status: () =>
-      invokeLauncher(launcherPath, ["--state-root", stateRoot, "status"], {
-        ...invocationOptions,
-      }),
+      normalizeStatusResult(
+        invokeLauncher(launcherPath, ["--state-root", stateRoot, "status"], {
+          ...invocationOptions,
+        }),
+      ),
   };
 }
 
@@ -48,6 +63,14 @@ function normalizeSelectionResult(response, activationId) {
   }
   if (!normalizeString(result.releaseId) || !result.control || typeof result.control !== "object") {
     throw new Error("Runtime launcher selection result is incomplete");
+  }
+  return result;
+}
+
+function normalizeStatusResult(response) {
+  const result = response?.result ?? response;
+  if (!result?.control || typeof result.control !== "object") {
+    throw new Error("Runtime launcher status did not return typed control state");
   }
   return result;
 }
@@ -178,6 +201,7 @@ module.exports = {
   invokeLauncher,
   invokeLauncherRequest,
   normalizeSelectionResult,
+  normalizeStatusResult,
   resolveRuntimeLauncherPath,
   resolveRuntimeLauncherStateRoot,
 };

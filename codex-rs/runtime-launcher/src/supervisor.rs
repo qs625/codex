@@ -1,6 +1,7 @@
+use crate::ArmCandidateRequest;
 use crate::LauncherError;
-use crate::SelectCandidateRequest;
 use crate::Result;
+use crate::SelectCandidateRequest;
 use crate::capsule::CapsuleRecord;
 use crate::capsule::CapsuleTarget;
 use crate::capsule::gc_unreferenced_external_artifacts;
@@ -15,12 +16,16 @@ use crate::control::ControlState;
 use crate::control::ExecutorEpoch;
 use crate::control::FailureProjection;
 use crate::control::PayloadRegistration;
+use crate::control::PendingSelection;
+use crate::control::RuntimeGeneration;
 use crate::control::SelectedRuntime;
+use crate::control::StateLock;
+use crate::control::SupervisionGate;
 use crate::control::cas_update;
 use crate::control::load_unlocked;
 use crate::control::update_locked;
-use crate::control::StateLock;
 use crate::migration::migrate_legacy_state;
+use crate::process::CooperativeCleanupEvidence;
 use crate::process::ProcessCleanupError;
 use crate::process::ProcessGroupRecord;
 use crate::process::ProcessIdentity;
@@ -35,8 +40,8 @@ use std::collections::BTreeSet;
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::process::ExitStatusExt;
 use std::os::unix::process::CommandExt;
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitStatus;
@@ -97,6 +102,7 @@ pub struct SelectCandidateResult {
 struct LaunchOutcome {
     status: ExitStatus,
     payload_pid: Option<i32>,
+    handoff_committed: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -148,28 +154,98 @@ pub fn select_candidate(
 ) -> Result<SelectCandidateResult> {
     validate_select_candidate(&request)?;
     let _lock = StateLock::acquire(&paths.control)?;
-    load_unlocked(&paths.control)?.ok_or_else(|| {
-        LauncherError::Conflict("run must initialize the trusted Seed before selecting a candidate".to_string())
+    let initialized = load_unlocked(&paths.control)?.ok_or_else(|| {
+        LauncherError::Conflict(
+            "run must initialize the trusted Seed before selecting a candidate".to_string(),
+        )
     })?;
+    if let SupervisionGate::Blocked { reason, .. } = &initialized.supervision_gate {
+        return Err(LauncherError::Blocked(reason.clone()));
+    }
     let candidate = import_incoming(&paths.root, &request.activation_id, &request.target)?;
     let candidate = capsule_ref(&candidate);
     let release_id = candidate.release_id.clone();
     let current = load_unlocked(&paths.control)?.ok_or_else(|| {
         LauncherError::Conflict("control state disappeared during candidate import".to_string())
     })?;
-    let control = if selection_is_already_current(&current, &candidate) {
+    let control = if selection_is_already_current(&current, &candidate)
+        && current.active_launch.is_none()
+        && current.pending_selection.is_none()
+    {
         current
     } else {
         update_locked(&paths.control, |state| {
-            state.external_previous = state.external_current.clone();
-            state.external_current = Some(candidate.clone());
-            state.selected = SelectedRuntime::external(candidate.clone());
+            if let SupervisionGate::Blocked { reason, .. } = &state.supervision_gate {
+                return Err(LauncherError::Blocked(reason.clone()));
+            }
+            if let Some(pending) = &state.pending_selection {
+                if pending.activation_id == request.activation_id && pending.candidate == candidate
+                {
+                    return Ok(());
+                }
+            }
+            let source_generation = state
+                .active_launch
+                .as_ref()
+                .and_then(RuntimeGeneration::from_active_launch);
+            if state.active_launch.is_some() && source_generation.is_none() {
+                return Err(LauncherError::Blocked(
+                    "the active Runtime generation has no durable payload identity".to_string(),
+                ));
+            }
+            state.pending_selection = Some(PendingSelection {
+                activation_id: request.activation_id.clone(),
+                candidate: candidate.clone(),
+                source_generation,
+                handoff_ready: state.active_launch.is_none(),
+            });
+            if state.active_launch.is_none() {
+                commit_pending_selection(state, None)?;
+            }
             Ok(())
         })?
     };
     gc_unreferenced_external_artifacts_locked(paths, &control);
     Ok(SelectCandidateResult {
         activation_id: request.activation_id,
+        release_id,
+        control,
+    })
+}
+
+pub fn arm_candidate(
+    paths: &LauncherPaths,
+    request: ArmCandidateRequest,
+) -> Result<SelectCandidateResult> {
+    validate_arm_candidate(&request)?;
+    let _lock = StateLock::acquire(&paths.control)?;
+    let control = update_locked(&paths.control, |state| {
+        if let SupervisionGate::Blocked { reason, .. } = &state.supervision_gate {
+            return Err(LauncherError::Blocked(reason.clone()));
+        }
+        let pending = state.pending_selection.as_mut().ok_or_else(|| {
+            LauncherError::Conflict("no Runtime Capsule selection is pending".to_string())
+        })?;
+        if pending.activation_id != request.activation_id {
+            return Err(LauncherError::Conflict(
+                "pending Runtime Capsule activation does not match the handoff request".to_string(),
+            ));
+        }
+        if pending.source_generation.is_none() {
+            return Err(LauncherError::Conflict(
+                "a selection without a running source generation commits immediately".to_string(),
+            ));
+        }
+        pending.handoff_ready = true;
+        Ok(())
+    })?;
+    let pending = control.pending_selection.as_ref().ok_or_else(|| {
+        LauncherError::Conflict("pending Runtime Capsule selection disappeared".to_string())
+    })?;
+    let activation_id = pending.activation_id.clone();
+    let release_id = pending.candidate.release_id.clone();
+    Ok(SelectCandidateResult {
+        activation_id,
         release_id,
         control,
     })
@@ -192,11 +268,17 @@ pub fn run(
     let _executor = ExecutorLease::acquire(&paths.executor_lock)?;
     let (seed, _) = discover_seed(outer_bundle, &target)?;
     migrate_legacy_state(&paths.control)?;
-    ControlState::load_or_initialize(&paths.control, seed.clone())?;
+    let initialized = ControlState::load_or_initialize(&paths.control, seed.clone())?;
+    if let SupervisionGate::Blocked { reason, .. } = &initialized.supervision_gate {
+        return Err(LauncherError::Blocked(reason.clone()));
+    }
     ExecutorEpoch::acquire_and_bump_epoch(&paths.control, seed.clone())?;
     let state = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
     let state = reconcile_active_launch(paths, state)?;
+    if let SupervisionGate::Blocked { reason, .. } = &state.supervision_gate {
+        return Err(LauncherError::Blocked(reason.clone()));
+    }
     rebind_seed(paths, state.revision, state.executor_epoch, seed)?;
     gc_unreferenced_external_artifacts_at_safe_boundary(paths);
 
@@ -242,18 +324,13 @@ pub fn run(
                 return Err(error);
             }
         };
-        if is_selected_capsule_switch(&outcome.status) {
+        if should_restart_after_launch(&outcome) {
             continue;
         }
         let Some(failure) = RuntimeFailure::from_exit_status(&outcome.status) else {
             return Ok(RunOutcome::Exited(outcome.status.code().unwrap_or(0)));
         };
-        handle_unexpected_payload_exit(
-            paths,
-            &selected.release_id,
-            outcome.payload_pid,
-            failure,
-        )?;
+        handle_unexpected_payload_exit(paths, &selected.release_id, outcome.payload_pid, failure)?;
     }
 }
 
@@ -266,51 +343,42 @@ fn is_selected_capsule_switch(status: &std::process::ExitStatus) -> bool {
     status.code() == Some(CAPSULE_SWITCH_EXIT_CODE)
 }
 
+fn should_restart_after_launch(outcome: &LaunchOutcome) -> bool {
+    outcome.handoff_committed || is_selected_capsule_switch(&outcome.status)
+}
+
 fn reconcile_active_launch(paths: &LauncherPaths, state: ControlState) -> Result<ControlState> {
+    if let SupervisionGate::Blocked { reason, .. } = &state.supervision_gate {
+        return Err(LauncherError::Blocked(reason.clone()));
+    }
     let Some(active) = state.active_launch.as_ref() else {
         return Ok(state);
     };
-    let manual_cleanup_warning = if let Some(payload) = &active.payload_registration {
-        match ProcessIdentity::observe(payload.payload.pid)
-            .map_err(|error| crate::io_error("observe stale payload", error))?
-        {
-            Some(identity) if identity == payload.payload => {
-                match cleanup_payload(
-                    paths,
-                    &active.launch_instance_id,
-                    payload,
-                    active.known_descendants.iter().copied().collect(),
-                ) {
-                    Ok(_) => None,
-                    Err(ProcessCleanupError::Blocked(error)) => Some(format!(
-                        "prior payload cannot be safely cleaned up automatically: {error}; \
-                         no signal was sent to untracked processes and manual cleanup may be required"
-                    )),
-                    Err(error) => {
-                        return Err(LauncherError::Launch(format!(
-                            "best-effort cleanup of prior payload failed: {error}"
-                        )));
-                    }
-                }
-            }
-            Some(_) => Some(format!(
-                "prior payload pid {} has a different start identity; no signal was sent and \
-                 the stale launch record was discarded",
-                payload.payload.pid
-            )),
-            None => Some(format!(
-                "prior payload root {} is gone; its persisted descendant list is no longer \
-                 safe to signal, so the stale launch record was discarded",
-                payload.payload.pid
-            )),
-        }
-    } else {
-        None
+    let Some(payload) = &active.payload_registration else {
+        return persist_blocked_supervision(
+            paths,
+            active,
+            "a prior launch was reserved without a durable payload registration".to_string(),
+        )
+        .and_then(|_| {
+            Err(LauncherError::Blocked(
+                "a prior launch has no durable payload registration".to_string(),
+            ))
+        });
     };
-    if let Some(warning) = manual_cleanup_warning {
-        write_runtime_diagnostic(paths, &active.selected.capsule().release_id, 1, &warning)?;
+    match cleanup_payload(
+        paths,
+        &active.launch_instance_id,
+        payload,
+        active.known_descendants.iter().copied().collect(),
+    ) {
+        Ok(evidence) => complete_generation_stop(paths, active, evidence.observed_exited),
+        Err(error) => {
+            let reason = format!("prior Runtime generation cleanup failed: {error}");
+            persist_blocked_supervision(paths, active, reason.clone())?;
+            Err(LauncherError::Blocked(reason))
+        }
     }
-    clear_active_launch(paths, &active.launch_instance_id)
 }
 
 fn launch_selected(
@@ -327,7 +395,11 @@ fn launch_selected(
     command
         .args(&verified.manifest.launch.arguments)
         .env_clear()
-        .envs(build_payload_environment(paths, launcher_path, &verified.release_id))
+        .envs(build_payload_environment(
+            paths,
+            launcher_path,
+            &verified.release_id,
+        ))
         .stdin(Stdio::null());
     if let Some(cwd) = &verified.cwd {
         command.current_dir(cwd);
@@ -362,6 +434,7 @@ fn launch_selected(
         return Ok(LaunchOutcome {
             status,
             payload_pid: Some(pid),
+            handoff_committed: false,
         });
     };
     let process_group = match process_group.require_dedicated() {
@@ -404,9 +477,7 @@ fn launch_selected(
                     "direct payload cleanup after registration failure",
                     cleanup_error,
                 )?;
-                Err(LauncherError::Launch(format!(
-                    "{error}; direct payload cleanup failed: {cleanup_error}"
-                )))
+                Err(cleanup_error)
             }
             (Err(record_error), Ok(())) => {
                 clear_active_launch(paths, &launch_instance_id)?;
@@ -415,16 +486,18 @@ fn launch_selected(
                 )))
             }
             (Err(record_error), Err(cleanup_error)) => {
+                let cleanup_context = format!(
+                    "direct payload cleanup after registration failure ({error}; \
+                     could not record cleanup target: {record_error})"
+                );
                 let cleanup_error = handle_direct_cleanup_failure(
                     paths,
                     &selected.release_id,
                     &launch_instance_id,
-                    "direct payload cleanup after registration failure",
+                    &cleanup_context,
                     cleanup_error,
                 )?;
-                Err(LauncherError::Launch(format!(
-                    "{error}; could not record cleanup target: {record_error}; direct payload cleanup failed: {cleanup_error}"
-                )))
+                Err(cleanup_error)
             }
         };
     }
@@ -440,34 +513,52 @@ fn launch_selected(
             .try_wait()
             .map_err(|error| crate::io_error("observe payload exit", error))?
         {
-            if let Err(error) =
-                cleanup_payload(paths, &launch_instance_id, &payload, observed_descendants)
-            {
-                let message = match error {
-                    ProcessCleanupError::Blocked(error) => format!(
-                        "payload exited but remaining processes cannot be safely attributed: \
-                         {error}; no signal was sent to untracked processes and manual cleanup \
-                         may be required"
-                    ),
-                    error => {
-                        return Err(LauncherError::Launch(format!(
-                            "clean up payload after its exit: {error}"
-                        )));
-                    }
-                };
-                write_runtime_diagnostic(
-                    paths,
-                    &selected.release_id,
-                    status.code().unwrap_or(1),
-                    &message,
-                )?;
-                clear_active_launch(paths, &launch_instance_id)?;
-                return Err(LauncherError::Launch(message));
-            }
-            clear_active_launch(paths, &launch_instance_id)?;
+            let cleanup = match cleanup_payload(
+                paths,
+                &launch_instance_id,
+                &payload,
+                observed_descendants,
+            ) {
+                Ok(cleanup) => cleanup,
+                Err(error) => {
+                    let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
+                        LauncherError::Conflict("control state disappeared".to_string())
+                    })?;
+                    let active = latest.active_launch.as_ref().ok_or_else(|| {
+                        LauncherError::Conflict(
+                            "active Runtime generation disappeared during cleanup".to_string(),
+                        )
+                    })?;
+                    let message = format!(
+                        "payload exited but the observed Runtime generation was not empty: {error}"
+                    );
+                    persist_blocked_supervision(paths, active, message.clone())?;
+                    write_runtime_diagnostic(
+                        paths,
+                        &selected.release_id,
+                        status.code().unwrap_or(1),
+                        &message,
+                    )?;
+                    return Err(LauncherError::Blocked(message));
+                }
+            };
+            let latest = ControlState::load(&paths.control)?
+                .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
+            let active = latest.active_launch.as_ref().ok_or_else(|| {
+                LauncherError::Conflict(
+                    "active Runtime generation disappeared before completion".to_string(),
+                )
+            })?;
+            let handoff_committed = latest.pending_selection.as_ref().is_some_and(|pending| {
+                pending.handoff_ready
+                    && pending.source_generation.as_ref()
+                        == RuntimeGeneration::from_active_launch(active).as_ref()
+            });
+            complete_generation_stop(paths, active, cleanup.observed_exited)?;
             return Ok(LaunchOutcome {
                 status,
                 payload_pid: Some(pid),
+                handoff_committed,
             });
         }
         std::thread::sleep(Duration::from_millis(25));
@@ -491,13 +582,15 @@ fn terminate_direct_child(
             payload,
         )?);
         if child.try_wait().map_err(ProcessCleanupError::Io)?.is_some() {
-            return cleanup_payload(paths, launch_instance_id, payload, known_descendants);
+            cleanup_payload(paths, launch_instance_id, payload, known_descendants)?;
+            return Ok(());
         }
         std::thread::sleep(Duration::from_millis(25));
     }
     child.kill().map_err(ProcessCleanupError::Io)?;
     child.wait().map_err(ProcessCleanupError::Io)?;
-    cleanup_payload(paths, launch_instance_id, payload, known_descendants)
+    cleanup_payload(paths, launch_instance_id, payload, known_descendants)?;
+    Ok(())
 }
 
 fn snapshot_and_record_descendants(
@@ -517,7 +610,7 @@ fn cleanup_payload(
     launch_instance_id: &str,
     payload: &PayloadRegistration,
     known_descendants: BTreeSet<ProcessIdentity>,
-) -> std::result::Result<(), ProcessCleanupError> {
+) -> std::result::Result<CooperativeCleanupEvidence, ProcessCleanupError> {
     terminate_and_observe_empty_with_reporter(
         &TerminationTarget {
             root: payload.payload,
@@ -535,8 +628,7 @@ fn cleanup_payload(
             record_observed_descendants(paths, launch_instance_id, &descendants)
                 .map_err(|error| ProcessCleanupError::Io(std::io::Error::other(error.to_string())))
         },
-    )?;
-    Ok(())
+    )
 }
 
 fn handle_direct_cleanup_failure(
@@ -546,18 +638,20 @@ fn handle_direct_cleanup_failure(
     context: &str,
     error: ProcessCleanupError,
 ) -> Result<LauncherError> {
-    match error {
-        ProcessCleanupError::Blocked(error) => {
-            let message = format!(
-                "{context} cannot safely attribute remaining processes: {error}; \
-                 no signal was sent to untracked processes and manual cleanup may be required"
-            );
-            write_runtime_diagnostic(paths, release_id, 1, &message)?;
-            clear_active_launch(paths, launch_instance_id)?;
-            Ok(LauncherError::Launch(message))
-        }
-        error => Ok(LauncherError::Launch(error.to_string())),
-    }
+    let message = format!(
+        "{context} did not prove the observed Runtime generation empty: {error}; \
+         no selection or spawn may proceed until the durable Blocked state is resolved"
+    );
+    write_runtime_diagnostic(paths, release_id, 1, &message)?;
+    let state = ControlState::load(&paths.control)?
+        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
+    let active = state.active_launch.as_ref().ok_or_else(|| {
+        LauncherError::Conflict(format!(
+            "active launch {launch_instance_id} disappeared before blocked evidence"
+        ))
+    })?;
+    persist_blocked_supervision(paths, active, message.clone())?;
+    Ok(LauncherError::Blocked(message))
 }
 
 fn reserve_active_launch(
@@ -783,10 +877,7 @@ fn build_payload_environment(
             "RUNTIME_CAPSULE_LAUNCHER_HOME",
             paths.root.display().to_string(),
         ),
-        (
-            "RUNTIME_CAPSULE_RELEASE_ID",
-            release_id.to_string(),
-        ),
+        ("RUNTIME_CAPSULE_RELEASE_ID", release_id.to_string()),
     ] {
         environment.insert(key.to_string(), value);
     }
@@ -815,6 +906,140 @@ fn clear_active_launch(paths: &LauncherPaths, launch_instance_id: &str) -> Resul
             {
                 next.active_launch = None;
             }
+            Ok(())
+        },
+    )
+}
+
+fn complete_generation_stop(
+    paths: &LauncherPaths,
+    active: &ActiveLaunchRecord,
+    observed_identities: BTreeSet<ProcessIdentity>,
+) -> Result<ControlState> {
+    let generation = RuntimeGeneration::from_active_launch(active).ok_or_else(|| {
+        LauncherError::Blocked(
+            "cannot complete Runtime generation without durable payload identity".to_string(),
+        )
+    })?;
+    let state = ControlState::load(&paths.control)?
+        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
+    cas_update(
+        &paths.control,
+        state.revision,
+        state.executor_epoch,
+        |next| {
+            if next
+                .active_launch
+                .as_ref()
+                .and_then(RuntimeGeneration::from_active_launch)
+                .as_ref()
+                != Some(&generation)
+            {
+                return Err(LauncherError::Conflict(
+                    "active Runtime generation changed before observed-empty commit".to_string(),
+                ));
+            }
+            if let Some(pending) = &next.pending_selection {
+                if pending.source_generation.as_ref() != Some(&generation) {
+                    return Err(LauncherError::Blocked(
+                        "pending selection is not bound to the stopped Runtime generation"
+                            .to_string(),
+                    ));
+                }
+            }
+            next.active_launch = None;
+            next.supervision_gate = SupervisionGate::CooperativeObservedEmpty {
+                generation: Some(generation.clone()),
+                observed_identities: observed_identities.iter().copied().collect(),
+            };
+            if next
+                .pending_selection
+                .as_ref()
+                .is_some_and(|pending| !pending.handoff_ready)
+            {
+                next.pending_selection = None;
+                return Ok(());
+            }
+            commit_pending_selection(next, Some(&generation))
+        },
+    )
+}
+
+fn commit_pending_selection(
+    state: &mut ControlState,
+    stopped_generation: Option<&RuntimeGeneration>,
+) -> Result<()> {
+    let Some(pending) = state.pending_selection.clone() else {
+        return Ok(());
+    };
+    if pending.source_generation.as_ref() != stopped_generation {
+        return Err(LauncherError::Blocked(
+            "pending selection cannot commit before its source generation is observed empty"
+                .to_string(),
+        ));
+    }
+    if !pending.handoff_ready {
+        return Err(LauncherError::Blocked(
+            "pending selection handoff was not armed".to_string(),
+        ));
+    }
+    if !selection_is_already_current(state, &pending.candidate) {
+        state.external_previous = state.external_current.clone();
+        state.external_current = Some(pending.candidate.clone());
+        state.selected = SelectedRuntime::external(pending.candidate);
+    }
+    state.pending_selection = None;
+    Ok(())
+}
+
+fn persist_blocked_supervision(
+    paths: &LauncherPaths,
+    active: &ActiveLaunchRecord,
+    reason: String,
+) -> Result<ControlState> {
+    let generation = RuntimeGeneration::from_active_launch(active);
+    let tracked = active
+        .known_descendants
+        .iter()
+        .copied()
+        .chain(generation.as_ref().map(|generation| generation.payload))
+        .collect::<BTreeSet<_>>();
+    let observed_processes = crate::process::snapshot_processes()
+        .map(|snapshot| {
+            snapshot
+                .into_iter()
+                .filter(|record| {
+                    tracked.contains(&record.identity)
+                        || generation
+                            .as_ref()
+                            .is_some_and(|generation| record.pgid == generation.process_group.pgid)
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let state = ControlState::load(&paths.control)?
+        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
+    cas_update(
+        &paths.control,
+        state.revision,
+        state.executor_epoch,
+        |next| {
+            if next
+                .active_launch
+                .as_ref()
+                .and_then(RuntimeGeneration::from_active_launch)
+                .as_ref()
+                != generation.as_ref()
+            {
+                return Err(LauncherError::Conflict(
+                    "active Runtime generation changed before blocked evidence commit".to_string(),
+                ));
+            }
+            next.supervision_gate = SupervisionGate::Blocked {
+                generation: generation.clone(),
+                reason: reason.clone(),
+                observed_processes: observed_processes.clone(),
+            };
             Ok(())
         },
     )
@@ -899,10 +1124,17 @@ fn gc_unreferenced_external_artifacts_locked(paths: &LauncherPaths, state: &Cont
             SelectedRuntime::External { capsule } => Some(capsule),
             SelectedRuntime::Seed { .. } => None,
         },
-        state.active_launch.as_ref().and_then(|active| match &active.selected {
-            SelectedRuntime::External { capsule } => Some(capsule),
-            SelectedRuntime::Seed { .. } => None,
-        }),
+        state
+            .active_launch
+            .as_ref()
+            .and_then(|active| match &active.selected {
+                SelectedRuntime::External { capsule } => Some(capsule),
+                SelectedRuntime::Seed { .. } => None,
+            }),
+        state
+            .pending_selection
+            .as_ref()
+            .map(|pending| &pending.candidate),
     ]
     .into_iter()
     .flatten()
@@ -998,31 +1230,30 @@ fn write_runtime_failure(
     fallback: Option<SelectedRuntime>,
     payload_pid: Option<i32>,
 ) -> Result<()> {
-    let mut evidence = crate::control::read_json_if_exists::<FailureProjection>(
-        &paths.failure_evidence,
-    )?
-    .filter(|existing| {
-        existing.release_id == failed.release_id
-            && existing.code == "payload_reported_error"
-            && payload_pid.is_some_and(|pid| {
-                existing
-                    .details
-                    .get("payloadPid")
-                    .is_some_and(|recorded| recorded == &pid.to_string())
+    let mut evidence =
+        crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)?
+            .filter(|existing| {
+                existing.release_id == failed.release_id
+                    && existing.code == "payload_reported_error"
+                    && payload_pid.is_some_and(|pid| {
+                        existing
+                            .details
+                            .get("payloadPid")
+                            .is_some_and(|recorded| recorded == &pid.to_string())
+                    })
             })
-    })
-    .unwrap_or_else(|| FailureProjection {
-        activation_id: format!("runtime-{}", unix_time_ms()),
-        release_id: failed.release_id.clone(),
-        occurred_at: rfc3339_now(),
-        fallback_release_id: None,
-        code: failure.code,
-        message: failure.message,
-        failed: Some(failed.clone()),
-        fallback: None,
-        evidence_path: Some(paths.failure_evidence.clone()),
-        details: failure.details,
-    });
+            .unwrap_or_else(|| FailureProjection {
+                activation_id: format!("runtime-{}", unix_time_ms()),
+                release_id: failed.release_id.clone(),
+                occurred_at: rfc3339_now(),
+                fallback_release_id: None,
+                code: failure.code,
+                message: failure.message,
+                failed: Some(failed.clone()),
+                fallback: None,
+                evidence_path: Some(paths.failure_evidence.clone()),
+                details: failure.details,
+            });
     evidence.fallback_release_id = fallback
         .as_ref()
         .map(|selected| selected.capsule().release_id.clone());
@@ -1080,11 +1311,18 @@ fn selection_is_already_current(state: &ControlState, candidate: &CapsuleRef) ->
 }
 
 fn validate_select_candidate(request: &SelectCandidateRequest) -> Result<()> {
-    if request.schema_version != REQUEST_SCHEMA_VERSION
-        || request.activation_id.trim().is_empty()
-    {
+    if request.schema_version != REQUEST_SCHEMA_VERSION || request.activation_id.trim().is_empty() {
         return Err(LauncherError::InvalidRequest(
             "select-candidate request has invalid schemaVersion or activationId".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_arm_candidate(request: &ArmCandidateRequest) -> Result<()> {
+    if request.schema_version != REQUEST_SCHEMA_VERSION || request.activation_id.trim().is_empty() {
+        return Err(LauncherError::InvalidRequest(
+            "arm-candidate request has invalid schemaVersion or activationId".to_string(),
         ));
     }
     Ok(())
@@ -1342,7 +1580,7 @@ mod tests {
             RuntimeFailure::load("load failed".to_string()),
             None,
         )
-            .expect("restore previous")
+        .expect("restore previous")
         {
             ExternalFallback::Restored => {}
             ExternalFallback::SelectionChanged => panic!("selection did not change"),
@@ -1365,7 +1603,10 @@ mod tests {
                 .expect("read fallback evidence")
                 .expect("fallback evidence");
         assert_eq!(evidence.release_id, failed.release_id);
-        assert_eq!(evidence.fallback_release_id.as_deref(), Some("release-previous"));
+        assert_eq!(
+            evidence.fallback_release_id.as_deref(),
+            Some("release-previous")
+        );
     }
 
     #[test]
@@ -1383,7 +1624,7 @@ mod tests {
             RuntimeFailure::spawn_or_load("spawn failed".to_string()),
             None,
         )
-            .expect("restore Seed")
+        .expect("restore Seed")
         {
             ExternalFallback::Restored => {}
             ExternalFallback::SelectionChanged => panic!("selection did not change"),
@@ -1408,11 +1649,10 @@ mod tests {
             .args(["-c", "exit 23"])
             .status()
             .expect("run exited payload");
-        let failure =
-            RuntimeFailure::from_exit_status(&status).expect("abnormal payload exit");
+        let failure = RuntimeFailure::from_exit_status(&status).expect("abnormal payload exit");
 
         handle_unexpected_payload_exit(&paths, "release-current", None, failure)
-        .expect("restore previous");
+            .expect("restore previous");
 
         let restored = ControlState::load(&paths.control)
             .expect("load restored state")
@@ -1424,7 +1664,10 @@ mod tests {
                 .expect("evidence");
         assert_eq!(evidence.code, "payload_exit_code");
         assert_eq!(evidence.details.get("exitCode"), Some(&"23".to_string()));
-        assert_eq!(evidence.fallback_release_id.as_deref(), Some("release-previous"));
+        assert_eq!(
+            evidence.fallback_release_id.as_deref(),
+            Some("release-previous")
+        );
     }
 
     #[test]
@@ -1439,11 +1682,10 @@ mod tests {
             .args(["-c", "kill -TERM $$"])
             .status()
             .expect("run signaled payload");
-        let failure =
-            RuntimeFailure::from_exit_status(&status).expect("abnormal payload exit");
+        let failure = RuntimeFailure::from_exit_status(&status).expect("abnormal payload exit");
 
         handle_unexpected_payload_exit(&paths, "release-current", None, failure)
-        .expect("restore seed");
+            .expect("restore seed");
 
         let restored = ControlState::load(&paths.control)
             .expect("load restored state")
@@ -1490,15 +1732,17 @@ mod tests {
         .expect("abnormal payload exit");
 
         handle_unexpected_payload_exit(&paths, "release-current", None, failed)
-        .expect("ignore stale payload exit");
+            .expect("ignore stale payload exit");
 
         let current = ControlState::load(&paths.control)
             .expect("load current state")
             .expect("state");
         assert_eq!(current.selected.capsule().release_id, "release-replacement");
-        assert!(crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-            .expect("read evidence")
-            .is_none());
+        assert!(
+            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
+                .expect("read evidence")
+                .is_none()
+        );
     }
 
     #[test]
@@ -1548,6 +1792,21 @@ mod tests {
     }
 
     #[test]
+    fn committed_handoff_restarts_after_a_non_switch_payload_exit() {
+        let status = Command::new("/bin/sh")
+            .args(["-c", "exit 9"])
+            .status()
+            .expect("run abnormal payload exit");
+        let outcome = LaunchOutcome {
+            status,
+            payload_pid: Some(123),
+            handoff_committed: true,
+        };
+
+        assert!(should_restart_after_launch(&outcome));
+    }
+
+    #[test]
     fn early_exiting_payload_reason_is_preserved_when_launcher_selects_fallback() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
@@ -1589,7 +1848,10 @@ mod tests {
                 .expect("evidence");
         assert_eq!(evidence.code, "payload_reported_error");
         assert_eq!(evidence.message, "renderer initialization failed");
-        assert_eq!(evidence.fallback_release_id.as_deref(), Some("release-seed"));
+        assert_eq!(
+            evidence.fallback_release_id.as_deref(),
+            Some("release-seed")
+        );
     }
 
     #[test]
@@ -1620,13 +1882,15 @@ mod tests {
             .expect("detect newer selection"),
             ExternalFallback::SelectionChanged
         ));
-        assert!(crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-            .expect("read fallback evidence")
-            .is_none());
+        assert!(
+            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
+                .expect("read fallback evidence")
+                .is_none()
+        );
     }
 
     #[test]
-    fn reused_payload_pid_is_diagnostic_not_a_sticky_launch_gate() {
+    fn reused_payload_pid_without_residuals_is_observed_empty() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -1646,22 +1910,14 @@ mod tests {
 
         let reconciled = reconcile_active_launch(&paths, state).expect("reconcile stale launch");
         assert!(reconciled.active_launch.is_none());
-        assert!(
-            ControlState::load(&paths.control)
-                .expect("load state")
-                .expect("state")
-                .active_launch
-                .is_none()
-        );
-        let diagnostic =
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read diagnostic")
-                .expect("stale launch diagnostic");
-        assert!(diagnostic.message.contains("different start identity"));
+        assert!(matches!(
+            reconciled.supervision_gate,
+            SupervisionGate::CooperativeObservedEmpty { .. }
+        ));
     }
 
     #[test]
-    fn missing_payload_is_diagnostic_not_a_sticky_launch_gate() {
+    fn missing_payload_without_residuals_is_observed_empty() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -1694,19 +1950,14 @@ mod tests {
                 .active_launch
                 .is_none()
         );
-        let diagnostic =
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read diagnostic")
-                .expect("missing payload diagnostic");
-        assert!(
-            diagnostic
-                .message
-                .contains("persisted descendant list is no longer safe")
-        );
+        assert!(matches!(
+            reconciled.supervision_gate,
+            SupervisionGate::CooperativeObservedEmpty { .. }
+        ));
     }
 
     #[test]
-    fn blocked_direct_cleanup_releases_active_launch_but_timeout_does_not() {
+    fn all_direct_cleanup_failures_are_durable_blocked() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -1726,15 +1977,30 @@ mod tests {
             ProcessCleanupError::Blocked("untracked member".to_string()),
         )
         .expect("classify blocked cleanup");
-        assert!(error.to_string().contains("manual cleanup may be required"));
-        assert!(
-            ControlState::load(&paths.control)
-                .expect("load after blocked cleanup")
-                .expect("state")
-                .active_launch
-                .is_none(),
-            "unattributable residuals must not leave a sticky launch reservation"
-        );
+        assert!(error.to_string().contains("durable Blocked state"));
+        let blocked = ControlState::load(&paths.control)
+            .expect("load after blocked cleanup")
+            .expect("state");
+        assert!(blocked.active_launch.is_some());
+        assert!(matches!(
+            blocked.supervision_gate,
+            SupervisionGate::Blocked { .. }
+        ));
+        let selection_error = select_candidate(
+            &paths,
+            SelectCandidateRequest {
+                schema_version: REQUEST_SCHEMA_VERSION,
+                activation_id: "must-not-import".to_string(),
+                target: CapsuleTarget {
+                    os: "darwin".to_string(),
+                    arch: "arm64".to_string(),
+                },
+                reason: "blocked test".to_string(),
+            },
+        )
+        .expect_err("blocked gate must reject selection before import");
+        assert!(matches!(selection_error, LauncherError::Blocked(_)));
+        assert!(!paths.root.join("incoming").join("must-not-import").exists());
 
         let state = active_state(temp.path(), payload);
         crate::control::write_json_atomic(&paths.control.control, &state)
@@ -1748,14 +2014,317 @@ mod tests {
         )
         .expect("classify timeout");
         assert!(error.to_string().contains("timed out"));
+        let timed_out = ControlState::load(&paths.control)
+            .expect("load after timeout")
+            .expect("state");
+        assert!(timed_out.active_launch.is_some());
         assert!(
-            ControlState::load(&paths.control)
-                .expect("load after timeout")
-                .expect("state")
-                .active_launch
-                .is_some(),
-            "attributable timeout failures remain recoverable on the next launch"
+            matches!(timed_out.supervision_gate, SupervisionGate::Blocked { .. }),
+            "timeout must close the durable supervision gate"
         );
+    }
+
+    #[test]
+    fn persisted_blocked_state_is_not_reconciled_or_cleared_on_restart() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let mut state = active_state(temp.path(), payload);
+        let generation =
+            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
+                .expect("generation");
+        state.revision = 17;
+        state.supervision_gate = SupervisionGate::Blocked {
+            generation: Some(generation),
+            reason: "manual resolution required".to_string(),
+            observed_processes: vec![crate::process::ProcessRecord {
+                identity: payload,
+                parent_pid: 1,
+                pgid: payload.pid,
+            }],
+        };
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write blocked state");
+
+        let error = reconcile_active_launch(&paths, state.clone())
+            .expect_err("blocked state must fail closed");
+
+        assert!(matches!(error, LauncherError::Blocked(_)));
+        let persisted = ControlState::load(&paths.control)
+            .expect("load blocked state")
+            .expect("state");
+        assert_eq!(persisted, state);
+    }
+
+    #[test]
+    fn observed_empty_commit_rotates_selection_only_after_generation_stop() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let mut state = active_state(temp.path(), payload);
+        let generation =
+            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
+                .expect("generation");
+        let candidate = capsule(temp.path(), "candidate");
+        state.pending_selection = Some(PendingSelection {
+            activation_id: "candidate-activation".to_string(),
+            candidate: candidate.clone(),
+            source_generation: Some(generation.clone()),
+            handoff_ready: true,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write pending state");
+
+        let completed = complete_generation_stop(
+            &paths,
+            state.active_launch.as_ref().expect("active"),
+            BTreeSet::from([payload]),
+        )
+        .expect("commit observed empty");
+
+        assert!(completed.active_launch.is_none());
+        assert!(completed.pending_selection.is_none());
+        assert_eq!(
+            completed.selected,
+            SelectedRuntime::external(candidate.clone())
+        );
+        assert_eq!(completed.external_current, Some(candidate));
+        assert!(matches!(
+            completed.supervision_gate,
+            SupervisionGate::CooperativeObservedEmpty {
+                generation: Some(ref observed),
+                ..
+            } if observed == &generation
+        ));
+    }
+
+    #[test]
+    fn observed_empty_commits_an_armed_same_release_handoff_without_rotating_history() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let mut state = external_state(temp.path(), true);
+        let current = state
+            .external_current
+            .clone()
+            .expect("current external capsule");
+        let previous = state.external_previous.clone();
+        state.active_launch = Some(ActiveLaunchRecord {
+            selected: state.selected.clone(),
+            launch_instance_id: "launch-1".to_string(),
+            spawn_attempt_id: "spawn-1".to_string(),
+            phase: ActiveLaunchPhase::Running,
+            payload_registration: Some(PayloadRegistration {
+                release_id: current.release_id.clone(),
+                launch_instance_id: "launch-1".to_string(),
+                spawn_attempt_id: "spawn-1".to_string(),
+                payload,
+                process_group: ProcessGroupRecord {
+                    leader: payload,
+                    pgid: payload.pid,
+                },
+            }),
+            known_descendants: Vec::new(),
+        });
+        let generation =
+            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
+                .expect("generation");
+        state.pending_selection = Some(PendingSelection {
+            activation_id: "same-release-restart".to_string(),
+            candidate: current.clone(),
+            source_generation: Some(generation),
+            handoff_ready: true,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write same-release handoff");
+
+        let completed = complete_generation_stop(
+            &paths,
+            state.active_launch.as_ref().expect("active"),
+            BTreeSet::from([payload]),
+        )
+        .expect("commit same-release handoff");
+
+        assert!(completed.active_launch.is_none());
+        assert!(completed.pending_selection.is_none());
+        assert_eq!(
+            completed.selected,
+            SelectedRuntime::external(current.clone())
+        );
+        assert_eq!(completed.external_current, Some(current));
+        assert_eq!(completed.external_previous, previous);
+    }
+
+    #[test]
+    fn observed_empty_discards_a_candidate_without_handoff_authorization() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let mut state = active_state(temp.path(), payload);
+        let generation =
+            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
+                .expect("generation");
+        let original_selection = state.selected.clone();
+        state.pending_selection = Some(PendingSelection {
+            activation_id: "candidate-activation".to_string(),
+            candidate: capsule(temp.path(), "candidate"),
+            source_generation: Some(generation),
+            handoff_ready: false,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write unarmed pending state");
+
+        let completed = complete_generation_stop(
+            &paths,
+            state.active_launch.as_ref().expect("active"),
+            BTreeSet::from([payload]),
+        )
+        .expect("complete without handoff");
+
+        assert!(completed.pending_selection.is_none());
+        assert_eq!(completed.selected, original_selection);
+    }
+
+    #[test]
+    fn arm_candidate_durably_authorizes_only_the_matching_pending_activation() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let mut state = active_state(temp.path(), payload);
+        let generation =
+            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
+                .expect("generation");
+        state.pending_selection = Some(PendingSelection {
+            activation_id: "candidate-activation".to_string(),
+            candidate: capsule(temp.path(), "candidate"),
+            source_generation: Some(generation),
+            handoff_ready: false,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write pending state");
+
+        let armed = arm_candidate(
+            &paths,
+            ArmCandidateRequest {
+                schema_version: REQUEST_SCHEMA_VERSION,
+                activation_id: "candidate-activation".to_string(),
+            },
+        )
+        .expect("arm candidate");
+
+        assert!(
+            armed
+                .control
+                .pending_selection
+                .as_ref()
+                .is_some_and(|pending| pending.handoff_ready)
+        );
+        let error = arm_candidate(
+            &paths,
+            ArmCandidateRequest {
+                schema_version: REQUEST_SCHEMA_VERSION,
+                activation_id: "different-activation".to_string(),
+            },
+        )
+        .expect_err("mismatched activation must be rejected");
+        assert!(error.to_string().contains("does not match"));
+    }
+
+    #[test]
+    fn restart_recovery_reaps_observed_child_after_group_leader_exits() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let child_pid_path = temp.path().join("child.pid");
+        let mut command = std::process::Command::new("/bin/sh");
+        command
+            .args(["-c", "sleep 30 & echo $! > \"$1\"; sleep 0.2", "sh"])
+            .arg(&child_pid_path);
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setpgid(0, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut leader = command.spawn().expect("spawn generation leader");
+        let leader_pid = i32::try_from(leader.id()).expect("leader pid fits i32");
+        let process_group = ProcessGroupRecord::observe(leader_pid)
+            .expect("observe leader")
+            .expect("leader identity")
+            .require_dedicated()
+            .expect("dedicated process group");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let child_pid = loop {
+            if let Ok(raw) = std::fs::read_to_string(&child_pid_path) {
+                if let Ok(pid) = raw.trim().parse::<i32>() {
+                    break pid;
+                }
+            }
+            assert!(Instant::now() < deadline, "child pid was not published");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let child_identity = ProcessIdentity::observe(child_pid)
+            .expect("observe child")
+            .expect("child is alive");
+        leader.wait().expect("wait for leader exit");
+        assert!(
+            child_identity.is_alive().expect("observe reparented child"),
+            "fixture child must survive its leader"
+        );
+
+        let payload = PayloadRegistration {
+            release_id: "release-seed".to_string(),
+            launch_instance_id: "launch-1".to_string(),
+            spawn_attempt_id: "spawn-1".to_string(),
+            payload: process_group.leader,
+            process_group,
+        };
+        let mut state = active_state(temp.path(), payload.payload);
+        state.active_launch = Some(ActiveLaunchRecord {
+            selected: state.selected.clone(),
+            launch_instance_id: "launch-1".to_string(),
+            spawn_attempt_id: "spawn-1".to_string(),
+            phase: ActiveLaunchPhase::Running,
+            payload_registration: Some(payload),
+            known_descendants: vec![child_identity],
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write recoverable generation");
+
+        let reconciled =
+            reconcile_active_launch(&paths, state).expect("reconcile reparented child");
+
+        assert!(reconciled.active_launch.is_none());
+        assert!(
+            !child_identity.is_alive().expect("observe cleaned child"),
+            "persisted child identity must be reaped even after leader exit"
+        );
+        assert!(matches!(
+            reconciled.supervision_gate,
+            SupervisionGate::CooperativeObservedEmpty { .. }
+        ));
     }
 
     #[test]
