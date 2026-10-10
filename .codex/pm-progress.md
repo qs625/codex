@@ -97,7 +97,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: rustponsesapi-web-search-content-capability
-  status: in_progress
+  status: in_progress_reworking_auth_snapshot_consistency
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer_replacement
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
@@ -111,7 +111,9 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   prohibited_paths: Do not solve with reviewer prompts, agent-role special cases, model-name checks, globally disabling web search, editing the live model cache, lying in the shared model catalog, swallowing provider errors after dispatch, or changing only the automatic-review helper.
   expected_implementation: Introduce the smallest explicit provider-owned web-search content capability or equivalent typed negotiation that can intersect provider support with `WebSearchToolType`; clamp `TextAndImage` to `Text` for text-only providers before hosted tool schema creation; preserve `TextAndImage` for capable providers and `Disabled/None` semantics; apply the same negotiation to initial, resumed, and per-turn tool configuration; add focused contract tests at capability, tool-config, and hosted-spec/turn-context boundaries.
   validation_required: Text-only provider plus `TextAndImage` model catalog produces a web-search tool without image content types; image-capable provider preserves `["text","image"]`; provider/search disabled emits no tool; `Text` remains text-only; initial and resumed ordinary subagent/reviewer turns share the same result; provider identity does not leak by display name; focused Rust tests, debug app-server build, and `git diff --check` pass; fixed reviewer approves before merge.
-  next_action: Owner traces the provider capability data flow, implements typed text/text+image negotiation, reuses `/self/owner_dev_3/reviewer_replacement` without web/image/search calls, then runs focused Rust tests, debug app-server build, and diff check before delivery.
+  current_wip: Dev-3 has 25 modified tracked files, approximately `+832/-76`, not yet committed. The owner/reviewer turn ended with a WebSocket disconnect before `response.completed`; preserve this WIP and resume the same owner.
+  review_finding: Current design independently resolves auth in `request_capabilities()` and later `request_setup()`. A stateful external auth change between those calls can advertise image capability from one auth snapshot but route the actual request through cached ChatGPT/rustponsesapi from another, recreating the target error. Capability planning and the first request must derive from/reuse the same prepared request setup/auth snapshot; source-string count tests are insufficient.
+  next_action: Resume `/self/owner_dev_3` on the preserved WIP, fix the P1 auth snapshot consistency gap, add a stateful external-auth regression that would expose schema/request routing divergence, then reuse the fixed reviewer and run focused tests, debug app-server build, and diff check.
   commit: none
   pending_capsule_delivery: none
 
