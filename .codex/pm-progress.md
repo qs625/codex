@@ -37,7 +37,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: computer-use-unified-target-interface
-  status: merged_pending_capsule_delivery
+  status: installed_validation_in_progress
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -56,12 +56,12 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   review: Fixed reviewer `/self/owner_dev/reviewer` completed multiple full/incremental rounds, closed all blocking findings, and approved focused validation. Reviewer notes one non-blocking future direct regression for observed unknown plus native frontmost; the implementation currently preserves unknown rather than promoting it.
   validation: Owner reports overlay 51/51, Swift native 6/6, manager 121/121, MCP 27/27, eight related JS/CJS/MJS syntax checks, and `git diff --check` passed. PM canonical validation passed overlay + Swift 57/57, manager + MCP 148/148, all relevant Node syntax checks and `git diff --check`; the combined debug app-server build also passed after clearing only main/dev-2 rebuildable Rust targets to recover disk space.
   pm_design_acceptance: Accepted. Public tool descriptions no longer expose foreground/background selection; legacy `executionMode` is rejected before session/observation/dispatch; production activation and global-input fallback branches are removed; unsupported keyboard/coordinate/confirm capability is visibility-neutral with zero dispatch; successful AX dispatch is explicit; and the overlay is non-focusable/click-through, frontmost exact-window-gated, window-layer-bound rather than globally always-on-top, generation-owned, and fail-closed on stale/invalid/background state.
-  next_action: Build a complete Runtime Capsule from canonical main, request one full restart, verify release/manifest/signature/Launcher/payload/app-server/control identity, then run installed self-debug for the frontmost/background action and overlay matrix.
+  next_action: Runtime Capsule `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf` from source commit `26e492eae2d27b2c00758cb6e053a9362a0aa968` was installed by recovered restart request `call_tiQQ3pX3gVypIwwipQtFgqmH`. Control state, process paths, arm64 manifest target, cooperative supervision contract, previous-release retention, and strict/deep Runtime signature are verified. Complete installed self-debug for the frontmost/background action and overlay matrix.
   commit: owner `c8155b960d95668a876726336624d386412565ff`; canonical merge `6042429543d3c6ca3924ef38383d896a44e31ede`
-  pending_capsule_delivery: canonical `6042429543d3c6ca3924ef38383d896a44e31ede`; current installed release `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`
+  pending_capsule_delivery: none; installed release `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`; restart `call_tiQQ3pX3gVypIwwipQtFgqmH`
 
 - id: compact-summary-thread-read-projection
-  status: merged_pending_capsule_delivery
+  status: installed_regression_found_rework_required
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -80,9 +80,10 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   review: Fixed reviewer `/self/owner_dev_2/reviewer` completed six full/incremental/schema rounds and reports no blocking findings.
   validation: Owner reports thread-history turn-state 20/20, frontend targeted suite 417/417, limited-rollout and three app-server compact/read integrations, debug app-server build, production frontend build, schema checks and `git diff --check` passed. PM canonical validation passed thread-history turn-state 20/20, frontend targeted suite 417/417, combined debug app-server build, and `git diff --check`. Full-crate baselines still contain one unrelated app-server-protocol model/reasoning expectation failure and ten unrelated thread-history collaboration/agent-metadata expectation failures.
   pm_design_acceptance: Accepted. The authoritative display item is typed and persisted; summary text is not projected as an ordinary assistant reply. The legacy path uses exact item identity plus an existing typed compaction boundary rather than frontend summary-text/raw-marker parsing. Live/persisted/model-context layers remain separate, and no compact ownership/provider-session semantics changed.
-  next_action: Deliver in the same complete Runtime Capsule as the Computer Use merge, then use installed self-debug to verify compact timeline, switch-away/back, fresh read/reload, collapsed audit rendering, and no ordinary assistant-summary duplication.
+  installed_validation: Runtime Capsule `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf` from source commit `26e492eae2d27b2c00758cb6e053a9362a0aa968` was installed by recovered restart request `call_tiQQ3pX3gVypIwwipQtFgqmH`. Control/release/process/signature identity passed. Playwright attached to the installed Electron renderer with Electron 37.10.3 and console 0 errors/warnings. Direct `thread/read` for `/self` returned one typed `contextCompaction` (`53863c4e-4821-43d3-891c-af004cebc742`, summary length 9617). Switching from another project back to `/self` and navigating the virtual list to its beginning rendered exactly one collapsed `.compact-summary-body`, with no ordinary agent-message copy of the summary. However, after renderer reload, the same direct `thread/read` still returned that typed compaction while the DOM/virtual list contained no compact row and exposed only the current turn window; repeated top navigation did not restore it. This violates fresh-read/reload parity and blocks acceptance.
+  next_action: Rework the reload/fresh-read conversation baseline or initial virtual anchor so the authoritative typed `contextCompaction` survives reload and remains reachable/rendered exactly once before the current post-compact turn. Do not patch with summary-text parsing, CSS, forced scroll loops, or synthetic duplicate messages. Revalidate switch-away/back, reload, active-turn live reconciliation, compact row reachability, and no ordinary assistant-summary duplication before building the next Capsule.
   commit: owner `6d92494240f6452749bee6480b90696df39acd8b`; canonical merge `16e9512a5bf89f6a524109c0d3a4edab4815f2b6`
-  pending_capsule_delivery: canonical `6042429543d3c6ca3924ef38383d896a44e31ede`; current installed release `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`
+  pending_capsule_delivery: none; installed release `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`; restart `call_tiQQ3pX3gVypIwwipQtFgqmH`
 
 - id: followup-task-image-content-client-projection
   status: in_progress
@@ -106,7 +107,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: rustponsesapi-web-search-content-capability
-  status: in_progress_reworking_auth_snapshot_consistency
+  status: owner_delivered_pending_pm_design_acceptance
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer_replacement
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
@@ -120,10 +121,11 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   prohibited_paths: Do not solve with reviewer prompts, agent-role special cases, model-name checks, globally disabling web search, editing the live model cache, lying in the shared model catalog, swallowing provider errors after dispatch, or changing only the automatic-review helper.
   expected_implementation: Introduce the smallest explicit provider-owned web-search content capability or equivalent typed negotiation that can intersect provider support with `WebSearchToolType`; clamp `TextAndImage` to `Text` for text-only providers before hosted tool schema creation; preserve `TextAndImage` for capable providers and `Disabled/None` semantics; apply the same negotiation to initial, resumed, and per-turn tool configuration; add focused contract tests at capability, tool-config, and hosted-spec/turn-context boundaries.
   validation_required: Text-only provider plus `TextAndImage` model catalog produces a web-search tool without image content types; image-capable provider preserves `["text","image"]`; provider/search disabled emits no tool; `Text` remains text-only; initial and resumed ordinary subagent/reviewer turns share the same result; provider identity does not leak by display name; focused Rust tests, debug app-server build, and `git diff --check` pass; fixed reviewer approves before merge.
-  current_wip: Dev-3 has 25 modified tracked files, approximately `+832/-76`, not yet committed. The owner/reviewer turn ended with a WebSocket disconnect before `response.completed`; preserve this WIP and resume the same owner.
+  current_wip: Owner completed the typed provider-capability negotiation, turn/request-scoped prepared setup, 401 recovery gate, prewarm rebinding, unprepared-session auth rotation preservation, and Bedrock hosted-search disablement in commit `26059a49486838135faf18ba49b1153a36820fd1`. Dev-3 is reported clean.
   review_finding: Current design independently resolves auth in `request_capabilities()` and later `request_setup()`. A stateful external auth change between those calls can advertise image capability from one auth snapshot but route the actual request through cached ChatGPT/rustponsesapi from another, recreating the target error. Capability planning and the first request must derive from/reuse the same prepared request setup/auth snapshot; source-string count tests are insufficient.
-  next_action: Resume `/self/owner_dev_3` on the preserved WIP, fix the P1 auth snapshot consistency gap, add a stateful external-auth regression that would expose schema/request routing divergence, then reuse the fixed reviewer and run focused tests, debug app-server build, and diff check.
-  commit: none
+  owner_validation: `model-service` tests passed (177 unit tests plus integration tests); `tool-config` passed; thread-service provider clamp tests passed; `cargo check -p codex-tool-service --lib` passed; debug app-server build passed; targeted rustfmt and `git diff --check` passed. The fixed reviewer approved after verifying prepared sessions keep exact setup, unprepared sessions preserve cross-request auth rotation, same-request 401 refresh remains request-scoped, and prewarm rebinds the real turn setup. Known pre-existing test-target/dev-dependency and missing `sandboxing-api/src/policy_engine_tests.rs` workspace-fmt issues remain outside this task.
+  next_action: PM inspects the 28-file diff against the capability/auth invariants and regression matrix, then either requests focused rework or merges commit `26059a49486838135faf18ba49b1153a36820fd1` into canonical main and runs canonical focused validation.
+  commit: owner `26059a49486838135faf18ba49b1153a36820fd1`
   pending_capsule_delivery: none
 
 - id: computer-use-background-actions-proxy-cursor-trail
