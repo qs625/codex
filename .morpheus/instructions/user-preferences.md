@@ -17,6 +17,7 @@
 - 我们自己的配置 home 入口应使用 Morpheus 命名；不要把新的配置目录环境变量命名为 `CODEX_HOME`。
 - 代码 crate、模块、变量名默认使用语义名，除非明确表达产品本身语义，否则不要带 Morpheus/Codex 等产品名。
 - ThreadProvider / agent provider 设计中 external agent 和内置 agent 都应作为一等公民平等对待；遇到能力不对等时，默认补齐 provider-neutral runtime 语义，而不是通过隐藏 external 工具或降低 external 能力来表面对齐。
+- 对仍 loaded/running 的 thread，`thread/read` 必须直接返回后端 live runtime 的完整权威快照；不要读取持久化 history 后再由 app-server 或客户端与 live state 合并。持久化读取只用于 unloaded/cold restore 或明确的 durability fallback，客户端不负责拼装当前运行真相。
 - 讨论或推进多个设计方向时，应把每个设计都作为一等公民平等对待；不要默认把某个设计降级为临时、次等或只能被隐藏的路径。
 - workflow JS 脚本等待 agent 完成时应使用语义化 `await agent.wait()`；`poll_event` 是 agent 内部等待事件的 tool，`wf.pollEvent()` 只作为低层/advanced API 保留，不作为普通脚本的推荐等待入口。
 - PM 汇报任务数量和状态时必须覆盖完整队列，包括 queued、dispatched、in-progress、merged、pending_capsule_delivery、installed_effective；不要只报当前正在验收或刚触发的任务，避免遗漏用户之前已提出但暂未派发的排队任务。
