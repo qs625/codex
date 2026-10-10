@@ -57,7 +57,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: compact-summary-thread-read-projection
-  status: in_progress_owner_review_and_validation
+  status: owner_delivered_pending_pm_design_acceptance
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -71,8 +71,11 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   prohibited_paths: No frontend string filtering, CSS hiding, timestamp sorting guesses, synthetic assistant replacement, history mutation, dropping the durable summary, provider-specific special case, or changes to compact ownership/session semantics without evidence.
   expected_implementation: Reproduce through live stream and fresh `thread/read`/turn listing, locate the first layer where the typed compact fact becomes an ordinary message or moves relative to later items, fix the authoritative projection/merge boundary, and render compact as a dedicated collapsed event while keeping its detail inspectable.
   validation_required: Auto compact while owner continues; manual compact; switch away/back; reload during and after compact; stream disconnect/resume; live and persisted sequences match; summary detail remains durable but is not an ordinary assistant item; subsequent tool calls/messages remain ordered; no duplication after reload; model context and provider-visible compact input are unchanged; focused frontend/Rust tests and debug app-server build when backend paths are touched.
-  next_action: Fast-forward the fixed dev-2 checkout, dispatch investigation to `/self/owner_dev_2`, reuse `/self/owner_dev_2/reviewer`, and require evidence identifying the first incorrect projection layer before implementation.
-  commit: none
+  owner_delivery: Commit `6d92494240f6452749bee6480b90696df39acd8b` introduces typed `ContextCompaction { id, summary }` across live, rollout, replay and `thread/read`, with turn binding, rollback tombstones and stale-completion protection. The client renders one default-collapsed `Conversation summarized` audit item with searchable detail. Owner reports no compact ownership/provider-session change.
+  review: Fixed reviewer `/self/owner_dev_2/reviewer` completed six full/incremental/schema rounds and reports no blocking findings.
+  validation: Owner reports thread-history turn-state 20/20, frontend targeted suite 417/417, limited-rollout and three app-server compact/read integrations, debug app-server build, production frontend build, schema checks and `git diff --check` passed. Full-crate baselines still contain one unrelated app-server-protocol model/reasoning expectation failure and ten unrelated thread-history collaboration/agent-metadata expectation failures.
+  next_action: PM inspects the typed projection and legacy compatibility path against the prohibited-path brief, confirms branch cleanliness and commit ancestry, merges through Git into canonical main, reruns proportionate focused validation, then synchronizes/rebranches dev-2 for the queued followup image projection fix.
+  commit: owner `6d92494240f6452749bee6480b90696df39acd8b`
   pending_capsule_delivery: none
 
 - id: followup-task-image-content-client-projection
