@@ -403,9 +403,10 @@ test("selected candidate installs stable Computer Use helper from selected artif
       commands.some(
         ({ args, command }) =>
           command === "codesign" &&
-          args.length === 5 &&
-          args.slice(0, 4).join(" ") === "--force --deep --sign -" &&
-          args[4].endsWith(".staged"),
+          args.length === 7 &&
+          args.slice(0, 6).join(" ") ===
+            "--force --deep --sign - --identifier com.openai.root-worker-prototype.computer-use.dev" &&
+          args[6].endsWith(".staged"),
       ),
     );
     assert.deepEqual(events, [{ type: "exit", code: CAPSULE_SWITCH_EXIT_CODE }]);

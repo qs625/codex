@@ -34,6 +34,13 @@ const COMPUTER_USE_STABLE_HELPER_APP_PATH = path.join(
   "/Applications",
   `${COMPUTER_USE_HELPER_APP_NAME}.app`,
 );
+const COMPUTER_USE_SERVICE_SOCKET_PATH = path.join(
+  os.tmpdir(),
+  `morpheus-computer-use-service-${
+    typeof process.getuid === "function" ? process.getuid() : "user"
+  }`,
+  "service.sock",
+);
 const COMPUTER_USE_HELPER_RESOURCE_DIR_NAME = "computer-use-helper";
 const COMPUTER_USE_HELPER_APP_RELATIVE_PATH = path.join(
   COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
@@ -291,6 +298,27 @@ function updateInstalledArtifacts(plan, options = {}) {
     runCommand("codesign", ["--force", "--deep", "--sign", "-", payloadPath], {
       cwd: plan.workspace,
     });
+    const packagedComputerUseHelper = path.join(
+      payloadPath,
+      "Contents",
+      "Resources",
+      COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+    );
+    runCommand(
+      "codesign",
+      [
+        "--force",
+        "--sign",
+        "-",
+        "--identifier",
+        COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+        packagedComputerUseHelper,
+      ],
+      { cwd: plan.workspace },
+    );
+    runCommand("codesign", ["--force", "--sign", "-", payloadPath], {
+      cwd: plan.workspace,
+    });
     runCommand("codesign", ["--verify", "--deep", "--strict", payloadPath], {
       cwd: plan.workspace,
     });
@@ -508,6 +536,8 @@ function compileComputerUseNativeHelper({
     "ApplicationServices",
     "-framework",
     "ScreenCaptureKit",
+    "-framework",
+    "Security",
     "-o",
     targetPath,
   ];
@@ -604,6 +634,11 @@ function materializeStableComputerUseHelperApp({
       targetAppPath,
     };
   }
+  if (fsOps.existsSync(targetAppPath) && typeof runCommand !== "function") {
+    throw new Error(
+      "Updating the stable Computer Use helper requires a command runner so the existing helper service can be stopped before replacement.",
+    );
+  }
 
   const targetParent = path.dirname(targetAppPath);
   fsOps.mkdirSync(targetParent, { recursive: true, mode: 0o755 });
@@ -637,11 +672,29 @@ function materializeStableComputerUseHelperApp({
     }
     normalizeRuntimeCapsuleTree(stagedPath, fsOps);
     if (runCommand) {
-      runCommand("codesign", ["--force", "--deep", "--sign", "-", stagedPath], {
-        cwd: path.dirname(targetAppPath),
-      });
+      runCommand(
+        "codesign",
+        [
+          "--force",
+          "--deep",
+          "--sign",
+          "-",
+          "--identifier",
+          COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+          stagedPath,
+        ],
+        { cwd: path.dirname(targetAppPath) },
+      );
     }
     if (fsOps.existsSync(targetAppPath)) {
+      runCommand(
+        path.join(
+          stagedPath,
+          COMPUTER_USE_HELPER_EXECUTABLE_PATH_INSIDE_APP,
+        ),
+        ["service-shutdown", COMPUTER_USE_SERVICE_SOCKET_PATH],
+        { cwd: path.dirname(targetAppPath) },
+      );
       fsOps.renameSync(targetAppPath, backupPath);
     }
     fsOps.renameSync(stagedPath, targetAppPath);

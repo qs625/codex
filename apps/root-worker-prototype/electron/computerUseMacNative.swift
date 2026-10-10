@@ -3,6 +3,7 @@ import ApplicationServices
 import Darwin
 import Foundation
 import ScreenCaptureKit
+import Security
 
 let serviceProtocol = "morpheus-computer-use-service"
 let serviceProtocolVersion = 1
@@ -60,6 +61,45 @@ func helperBundlePaths() -> (
     resources: resources,
     server: resources.appendingPathComponent("server")
   )
+}
+
+func currentCodeSigningIdentity() -> [String: Any] {
+  var dynamicCode: SecCode?
+  guard SecCodeCopySelf([], &dynamicCode) == errSecSuccess,
+    let dynamicCode = dynamicCode
+  else {
+    return ["status": "unavailable"]
+  }
+  var staticCode: SecStaticCode?
+  guard SecCodeCopyStaticCode(dynamicCode, [], &staticCode) == errSecSuccess,
+    let staticCode = staticCode
+  else {
+    return ["status": "unavailable"]
+  }
+  var information: CFDictionary?
+  let infoStatus = SecCodeCopySigningInformation(
+    staticCode,
+    SecCSFlags(rawValue: kSecCSSigningInformation),
+    &information
+  )
+  var result: [String: Any] = ["status": infoStatus == errSecSuccess ? "available" : "unavailable"]
+  if let info = information as? [String: Any] {
+    result["identifier"] = info[kSecCodeInfoIdentifier as String]
+    result["teamIdentifier"] = info[kSecCodeInfoTeamIdentifier as String]
+    if let unique = info[kSecCodeInfoUnique as String] as? Data {
+      result["cdHash"] = unique.map { String(format: "%02x", $0) }.joined()
+    }
+  }
+  var requirement: SecRequirement?
+  if SecCodeCopyDesignatedRequirement(staticCode, [], &requirement) == errSecSuccess,
+    let requirement = requirement {
+    var requirementText: CFString?
+    if SecRequirementCopyString(requirement, [], &requirementText) == errSecSuccess,
+      let requirementText = requirementText {
+      result["designatedRequirement"] = requirementText as String
+    }
+  }
+  return result
 }
 
 func trim(_ value: String) -> String {
@@ -147,23 +187,60 @@ func writeServiceJSON(_ value: [String: Any], to fd: Int32) {
   guard let data = try? JSONSerialization.data(withJSONObject: value, options: []) else {
     return
   }
+  _ = writeAll(data, to: fd)
+  _ = writeAll(Data([10]), to: fd)
+}
+
+func writeAll(
+  _ data: Data,
+  to fd: Int32,
+  deadline: UInt64? = nil
+) -> Bool {
   data.withUnsafeBytes { buffer in
-    if let base = buffer.baseAddress {
-      _ = Darwin.write(fd, base, data.count)
+    guard let base = buffer.baseAddress else {
+      return data.isEmpty
     }
-  }
-  "\n".data(using: .utf8)!.withUnsafeBytes { buffer in
-    if let base = buffer.baseAddress {
-      _ = Darwin.write(fd, base, 1)
+    var offset = 0
+    while offset < data.count {
+      if let deadline = deadline,
+        !waitForSocket(fd, events: Int16(POLLOUT), deadline: deadline) {
+        return false
+      }
+      let count = Darwin.write(fd, base.advanced(by: offset), data.count - offset)
+      if count > 0 {
+        offset += count
+        continue
+      }
+      if count < 0 && errno == EINTR {
+        continue
+      }
+      if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
+        continue
+      }
+      return false
     }
+    return true
   }
 }
 
-func readServiceLine(from fd: Int32) -> String? {
+func readServiceLine(
+  from fd: Int32,
+  deadline: UInt64? = nil
+) -> String? {
   var bytes: [UInt8] = []
   var buffer = [UInt8](repeating: 0, count: 4096)
   while true {
+    if let deadline = deadline,
+      !waitForSocket(fd, events: Int16(POLLIN), deadline: deadline) {
+      return nil
+    }
     let count = Darwin.read(fd, &buffer, buffer.count)
+    if count < 0 && errno == EINTR {
+      continue
+    }
+    if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
+      continue
+    }
     if count <= 0 {
       return bytes.isEmpty ? nil : String(bytes: bytes, encoding: .utf8)
     }
@@ -176,6 +253,108 @@ func readServiceLine(from fd: Int32) -> String? {
       return nil
     }
   }
+}
+
+let computerUseSocketTimeoutMs: Int32 = 1_500
+
+func monotonicNanoseconds() -> UInt64 {
+  var value = timespec()
+  guard clock_gettime(CLOCK_MONOTONIC, &value) == 0 else {
+    return 0
+  }
+  return UInt64(value.tv_sec) * 1_000_000_000 + UInt64(value.tv_nsec)
+}
+
+func socketDeadline(timeoutMs: Int32 = computerUseSocketTimeoutMs) -> UInt64 {
+  let now = monotonicNanoseconds()
+  guard now > 0 else {
+    return 0
+  }
+  return now + UInt64(max(0, timeoutMs)) * 1_000_000
+}
+
+func remainingSocketTimeoutMs(_ deadline: UInt64) -> Int32 {
+  let now = monotonicNanoseconds()
+  guard now < deadline else {
+    return 0
+  }
+  let remainingNanoseconds = deadline - now
+  let roundedUpMs = (remainingNanoseconds + 999_999) / 1_000_000
+  return Int32(min(roundedUpMs, UInt64(Int32.max)))
+}
+
+func waitForSocket(
+  _ fd: Int32,
+  events: Int16,
+  deadline: UInt64
+) -> Bool {
+  while true {
+    let timeoutMs = remainingSocketTimeoutMs(deadline)
+    guard timeoutMs > 0 else {
+      return false
+    }
+    var descriptor = pollfd(fd: fd, events: events, revents: 0)
+    let result = Darwin.poll(&descriptor, 1, timeoutMs)
+    if result < 0 && errno == EINTR {
+      continue
+    }
+    guard result > 0 else {
+      return false
+    }
+    if descriptor.revents & events != 0 {
+      return true
+    }
+    if events == Int16(POLLIN), descriptor.revents & Int16(POLLHUP) != 0 {
+      return true
+    }
+    return false
+  }
+}
+
+func configureSocketNoSigPipe(_ fd: Int32) -> Bool {
+  var enabled: Int32 = 1
+  return setsockopt(
+    fd,
+    SOL_SOCKET,
+    SO_NOSIGPIPE,
+    &enabled,
+    socklen_t(MemoryLayout<Int32>.size)
+  ) == 0
+}
+
+func connectUnixSocket(
+  _ fd: Int32,
+  path: String,
+  deadline: UInt64
+) -> Bool {
+  let originalFlags = fcntl(fd, F_GETFL, 0)
+  guard configureSocketNoSigPipe(fd),
+    originalFlags >= 0,
+    fcntl(fd, F_SETFL, originalFlags | O_NONBLOCK) == 0 else {
+    return false
+  }
+  var address = sockaddrForUnixPath(path)
+  let result = withUnsafePointer(to: &address) { pointer in
+    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
+      Darwin.connect(fd, socketAddress, socklen_t(MemoryLayout<sockaddr_un>.size))
+    }
+  }
+  if result == 0 {
+    return true
+  }
+  guard errno == EINPROGRESS else {
+    return false
+  }
+  guard waitForSocket(fd, events: Int16(POLLOUT), deadline: deadline) else {
+    return false
+  }
+  var socketError: Int32 = 0
+  var errorSize = socklen_t(MemoryLayout<Int32>.size)
+  guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorSize) == 0,
+    socketError == 0 else {
+    return false
+  }
+  return true
 }
 
 func serviceIdentity() -> [String: Any] {
@@ -239,6 +418,9 @@ func redirectStandardOutputToFileDescriptor(_ fd: Int32, _ body: () -> Void) {
 
 func handleServiceConnection(_ fd: Int32) -> Bool {
   defer { close(fd) }
+  guard configureSocketNoSigPipe(fd) else {
+    return true
+  }
   guard
     let line = readServiceLine(from: fd),
     let data = line.data(using: .utf8),
@@ -336,6 +518,67 @@ func runService(socketPath: String) -> Never {
   }
 }
 
+func shutdownService(socketPath: String) {
+  var parentStat = stat()
+  let parentPath = URL(fileURLWithPath: socketPath).deletingLastPathComponent().path
+  if lstat(parentPath, &parentStat) != 0 && errno == ENOENT {
+    json(["ok": true, "status": "not-running"])
+    return
+  }
+  guard (parentStat.st_mode & S_IFMT) == S_IFDIR,
+    parentStat.st_uid == getuid(),
+    (parentStat.st_mode & 0o077) == 0
+  else {
+    error("Computer Use service socket parent is not private and user-owned")
+  }
+  var socketStat = stat()
+  if lstat(socketPath, &socketStat) != 0 && errno == ENOENT {
+    json(["ok": true, "status": "not-running"])
+    return
+  }
+  guard (socketStat.st_mode & S_IFMT) == S_IFSOCK,
+    socketStat.st_uid == getuid()
+  else {
+    error("Computer Use service path is not a user-owned socket")
+  }
+  let client = socket(AF_UNIX, SOCK_STREAM, 0)
+  guard client >= 0 else {
+    error("Could not create Computer Use service shutdown socket")
+  }
+  defer { close(client) }
+  let deadline = socketDeadline()
+  guard connectUnixSocket(client, path: socketPath, deadline: deadline) else {
+    error("Could not connect to the existing Computer Use service")
+  }
+  let request: [String: Any] = [
+    "protocol": serviceProtocol,
+    "protocolVersion": serviceProtocolVersion,
+    "id": UUID().uuidString,
+    "command": "shutdown",
+    "payload": [:],
+  ]
+  var framed = (try? JSONSerialization.data(withJSONObject: request)) ?? Data()
+  framed.append(10)
+  guard
+    !framed.isEmpty,
+    writeAll(framed, to: client, deadline: deadline),
+    let line = readServiceLine(from: client, deadline: deadline),
+    let responseData = line.data(using: .utf8),
+    let response = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
+    response["ok"] as? Bool == true
+  else {
+    error("Existing Computer Use service did not acknowledge shutdown")
+  }
+  for _ in 0..<50 {
+    if lstat(socketPath, &socketStat) != 0 && errno == ENOENT {
+      json(["ok": true, "status": "stopped"])
+      return
+    }
+    usleep(20_000)
+  }
+  error("Existing Computer Use service did not release its socket")
+}
+
 func number(_ value: Any?) -> Double? {
   if let value = value as? Double { return value }
   if let value = value as? Int { return Double(value) }
@@ -421,12 +664,16 @@ func axWritable(_ element: AXUIElement, role: String?) -> Bool {
 }
 
 func axPressable(_ element: AXUIElement) -> Bool {
+  axSupportsAction(element, kAXPressAction as String)
+}
+
+func axSupportsAction(_ element: AXUIElement, _ action: String) -> Bool {
   var value: CFArray?
   guard AXUIElementCopyActionNames(element, &value) == .success,
         let actions = value as? [String] else {
     return false
   }
-  return actions.contains(kAXPressAction)
+  return actions.contains(action)
 }
 
 func axBool(_ element: AXUIElement, _ attribute: String) -> Bool? {
@@ -1205,6 +1452,7 @@ func observe(_ object: [String: Any]) {
     "recipientProof": frontmostResolution.recipientProof,
     "targetVisibility": targetVisibility,
     "accessibilityTrusted": trusted,
+    "screenRecordingGranted": CGPreflightScreenCaptureAccess(),
   ]
   if let targetApp = targetApp {
     response["targetApp"] = targetApp
@@ -1271,6 +1519,16 @@ func observe(_ object: [String: Any]) {
     response["limitations"] = limitations
   }
   json(response)
+}
+
+func permissionsStatus() {
+  json([
+    "ok": true,
+    "accessibilityTrusted": AXIsProcessTrusted(),
+    "screenRecording": CGPreflightScreenCaptureAccess()
+      ? "granted"
+      : "not-granted",
+  ])
 }
 
 func activate(_ object: [String: Any]) {
@@ -1605,6 +1863,69 @@ func pressText(_ object: [String: Any]) {
     "method": "accessibility-press",
     "targetVisibility": targetVisibility,
     "query": text,
+    "matchStatus": "unique",
+    "matchedElement": candidate,
+  ])
+}
+
+func confirmText(_ object: [String: Any]) {
+  guard AXIsProcessTrusted() else {
+    error("Accessibility permission is required before confirming AX text")
+  }
+  guard let targetIdentifier = object["targetApp"] as? String else {
+    error("confirmText requires targetApp")
+  }
+  guard let query = object["query"] as? String,
+    !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  else {
+    error("confirmText requires a non-empty query")
+  }
+  guard let target = targetApplication(targetIdentifier) else {
+    error("Target app \(targetIdentifier) is not running")
+  }
+  let targetWindowId = number(object["targetWindowId"]).map(Int.init)
+  guard let window = preferredWindow(
+    pid: target.processIdentifier,
+    explicitWindowId: targetWindowId
+  )?.element else {
+    error(targetWindowId == nil
+      ? "Target window was not available through Accessibility"
+      : "Explicit target window id \(targetWindowId!) was not available through Accessibility; no fallback window was selected")
+  }
+  let matched = matchingWritableElements(window: window, query: query, limit: 2)
+  if matched.truncated {
+    error("Writable AX text match is ambiguous because traversal was truncated")
+  }
+  if matched.matches.isEmpty {
+    error("No unique writable AX text element matched query: \(query)")
+  }
+  if matched.matches.count > 1 {
+    error("Multiple writable AX text elements matched query: \(query)")
+  }
+  let (element, candidate) = matched.matches[0]
+  guard axSupportsAction(element, kAXConfirmAction as String) else {
+    json([
+      "ok": false,
+      "limitation": [
+        "code": "needs-foreground",
+        "message": "The matched text control does not expose AXConfirm; submitting it would require explicit foreground keyboard input.",
+      ],
+      "matchStatus": "unique",
+      "matchedElement": candidate,
+      "dispatched": false,
+    ])
+    return
+  }
+  let result = AXUIElementPerformAction(element, kAXConfirmAction as CFString)
+  guard result == .success else {
+    error("AX confirm failed: \(result.rawValue)")
+  }
+  let frontmost = resolvedFrontmostApplication()
+  json([
+    "ok": true,
+    "method": "accessibility-confirm",
+    "targetVisibility": frontmost?.processIdentifier == target.processIdentifier ? "frontmost" : "background",
+    "query": query,
     "matchStatus": "unique",
     "matchedElement": candidate,
   ])
@@ -1981,6 +2302,9 @@ let mcpServerInfo: [String: Any] = [
 let mcpProtocolVersion = "2025-06-18"
 let defaultMcpSessionId = "default"
 let maxMcpScreenshotBytes = 12 * 1024 * 1024
+let computerUseOverlaySocketEnvironment = "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH"
+let maxMcpPointerPathItems = 48
+let mcpAgentCursorMoveSamples = 10
 
 final class McpComputerUseSession {
   let id: String
@@ -1997,6 +2321,13 @@ final class McpComputerUseSession {
   var trace: [[String: Any]] = []
   var policy: [String: Any]?
   var error: [String: Any]?
+  var agentCursor: [String: Double]?
+  var pointerPath: [[String: Any]] = []
+  var overlay: [String: Any] = [
+    "mode": "target-bound",
+    "visible": false,
+    "reason": "No visual proof has been published.",
+  ]
   let createdAtMs: Int64
   var updatedAtMs: Int64
 
@@ -2035,6 +2366,7 @@ final class McpComputerUseSession {
     [
       "id": id,
       "status": status,
+      "sequence": sequence,
       "createdAtMs": createdAtMs,
       "updatedAtMs": updatedAtMs,
       "target": [
@@ -2047,21 +2379,211 @@ final class McpComputerUseSession {
       "frontmostApp": observation?["frontmostApp"] ?? observation?["activeApp"] ?? NSNull(),
       "targetApp": observation?["targetApp"] ?? NSNull(),
       "systemCursor": observation?["systemCursor"] ?? observation?["cursor"] ?? NSNull(),
-      "agentCursor": observation?["cursor"] ?? NSNull(),
-      "cursor": observation?["cursor"] ?? NSNull(),
-      "pointerPath": [],
+      "agentCursor": agentCursor as Any,
+      "cursor": agentCursor as Any,
+      "pointerPath": pointerPath,
       "limitations": observation?["limitations"] ?? [],
-      "overlay": [
-        "mode": "target-bound",
-        "visible": false,
-        "reason": "Swift-native Computer Use MCP server does not require a local renderer-owned session; overlay bridge drawing remains disabled unless a foreground target-bound proof is produced.",
-      ],
+      "overlay": overlay,
       "trace": trace,
       "pendingAction": NSNull(),
       "policy": policy as Any,
       "error": error as Any,
     ]
   }
+}
+
+func mcpOverlaySocketPath() -> String? {
+  guard
+    let raw = ProcessInfo.processInfo.environment[computerUseOverlaySocketEnvironment],
+    raw.hasPrefix("/")
+  else {
+    return nil
+  }
+  return raw
+}
+
+func mcpOverlayRequest(_ message: [String: Any]) -> [String: Any] {
+  guard let socketPath = mcpOverlaySocketPath() else {
+    return [
+      "available": false,
+      "visible": false,
+      "reason": "Computer Use overlay bridge is unavailable for this session.",
+    ]
+  }
+  var parentStat = stat()
+  let parentPath = URL(fileURLWithPath: socketPath).deletingLastPathComponent().path
+  guard lstat(parentPath, &parentStat) == 0,
+    (parentStat.st_mode & S_IFMT) == S_IFDIR,
+    parentStat.st_uid == getuid(),
+    (parentStat.st_mode & 0o077) == 0
+  else {
+    return [
+      "available": false,
+      "visible": false,
+      "reason": "Computer Use overlay bridge parent is not private and user-owned.",
+    ]
+  }
+  var socketStat = stat()
+  guard lstat(socketPath, &socketStat) == 0,
+    (socketStat.st_mode & S_IFMT) == S_IFSOCK,
+    socketStat.st_uid == getuid()
+  else {
+    return [
+      "available": false,
+      "visible": false,
+      "reason": "Computer Use overlay bridge socket is unavailable or not user-owned.",
+    ]
+  }
+  let client = socket(AF_UNIX, SOCK_STREAM, 0)
+  guard client >= 0 else {
+    return ["available": false, "visible": false, "reason": "Could not create overlay bridge socket."]
+  }
+  defer { close(client) }
+  let deadline = socketDeadline()
+  guard connectUnixSocket(client, path: socketPath, deadline: deadline) else {
+    return [
+      "available": false,
+      "visible": false,
+      "reason": "Could not connect to Computer Use overlay bridge.",
+    ]
+  }
+  var request = message
+  request["id"] = UUID().uuidString
+  guard let data = try? JSONSerialization.data(
+    withJSONObject: mcpJsonValue(request),
+    options: []
+  ) else {
+    return ["available": false, "visible": false, "reason": "Could not encode overlay update."]
+  }
+  var framed = data
+  framed.append(10)
+  guard writeAll(framed, to: client, deadline: deadline),
+    let line = readServiceLine(from: client, deadline: deadline),
+    let responseData = line.data(using: .utf8),
+    let response = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any]
+  else {
+    return ["available": false, "visible": false, "reason": "Overlay bridge did not return a response."]
+  }
+  guard response["ok"] as? Bool == true else {
+    return [
+      "available": false,
+      "visible": false,
+      "reason": response["error"] ?? "Overlay bridge rejected the update.",
+    ]
+  }
+  return response
+}
+
+func mcpPoint(_ value: Any?) -> [String: Double]? {
+  guard
+    let point = value as? [String: Any],
+    let x = number(point["x"]),
+    let y = number(point["y"])
+  else {
+    return nil
+  }
+  return ["x": x, "y": y]
+}
+
+func mcpTargetWindowBounds(_ observation: [String: Any]?) -> [String: Any]? {
+  guard
+    let targetApp = observation?["targetApp"] as? [String: Any],
+    let window = targetApp["window"] as? [String: Any]
+  else {
+    return nil
+  }
+  return mcpWindowBounds(window)
+}
+
+func mcpAgentCursorPath(
+  from origin: [String: Double],
+  to destination: [String: Double],
+  source: String
+) -> [[String: Any]] {
+  let steps = max(2, mcpAgentCursorMoveSamples)
+  let startedAt = nowUnixTimestampMs()
+  return (0..<steps).map { index in
+    let progress = Double(index + 1) / Double(steps)
+    return [
+      "x": (origin["x"] ?? 0) + ((destination["x"] ?? 0) - (origin["x"] ?? 0)) * progress,
+      "y": (origin["y"] ?? 0) + ((destination["y"] ?? 0) - (origin["y"] ?? 0)) * progress,
+      "atMs": startedAt + Int64(index * 18),
+      "source": source,
+    ]
+  }
+}
+
+func mcpPublishOverlay(
+  _ session: McpComputerUseSession,
+  point: [String: Double]?,
+  actionType: String?,
+  actionState: String,
+  method: String?,
+  error: String? = nil
+) -> [String: Any] {
+  guard let point = point else {
+    session.overlay = [
+      "mode": "target-bound",
+      "visible": false,
+      "reason": "The resolved control did not expose a safe screen-space target point.",
+    ]
+    _ = mcpOverlayRequest(["type": "destroy"])
+    return session.overlay
+  }
+  let origin = session.agentCursor ??
+    mcpPoint(session.observation?["systemCursor"] ?? session.observation?["cursor"]) ??
+    point
+  let path = mcpAgentCursorPath(from: origin, to: point, source: actionType ?? "action")
+  session.agentCursor = point
+  session.pointerPath.append(contentsOf: path)
+  if session.pointerPath.count > maxMcpPointerPathItems {
+    session.pointerPath.removeFirst(session.pointerPath.count - maxMcpPointerPathItems)
+  }
+  let proof: [String: Any] = [
+    "version": "computer-use-visual-proof-v1",
+    "action": actionType as Any,
+    "state": actionState,
+    "method": method as Any,
+    "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
+    "systemCursorMoved": false,
+    "error": error as Any,
+  ]
+  let response = mcpOverlayRequest([
+    "type": "update",
+    "payload": [
+      "agentCursor": point,
+      "durationMs": 180,
+      "pathSamples": path,
+      "pointerPath": session.pointerPath,
+      "status": actionState,
+      "targetBounds": mcpTargetWindowBounds(session.observation) as Any,
+      "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
+      "visualProof": proof,
+      "label": [
+        "app": session.targetApp as Any,
+        "action": actionType as Any,
+        "state": actionState,
+      ],
+    ],
+  ])
+  let visible = response["visible"] as? Bool ?? response["available"] as? Bool ?? false
+  session.overlay = [
+    "mode": "target-bound",
+    "visible": visible,
+    "state": actionState,
+    "reason": visible ? NSNull() : response["reason"] ?? "Overlay update was unavailable.",
+  ]
+  return session.overlay
+}
+
+func mcpDestroyOverlay(_ session: McpComputerUseSession?) {
+  _ = mcpOverlayRequest(["type": "destroy"])
+  session?.overlay = [
+    "mode": "target-bound",
+    "visible": false,
+    "state": "stopped",
+    "reason": "Agent cursor overlay is stopped.",
+  ]
 }
 
 func runMcpServer() {
@@ -2223,6 +2745,7 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
     let session = sessions.removeValue(forKey: id)
     session?.status = "stopped"
     session?.updatedAtMs = nowUnixTimestampMs()
+    mcpDestroyOverlay(session)
     return formatMcpToolResult([
       "ok": true,
       "tool": name,
@@ -2262,7 +2785,9 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) {
     request["targetWindowId"] = targetWindowId
   }
   var result = runNativeHelperCommand("observe", request)
-  mcpAttachScreenshots(to: &result, includeScreenshotData: session.includeScreenshotData)
+  if session.includeScreenshotData {
+    mcpAttachScreenshots(to: &result, includeScreenshotData: true)
+  }
   session.sequence += 1
   session.observation = result
   session.observation?["sequence"] = session.sequence
@@ -2273,6 +2798,9 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) {
   if session.targetApp == nil,
     let app = result["frontmostApp"] as? [String: Any] ?? result["activeApp"] as? [String: Any] {
     session.targetApp = app["bundleIdentifier"] as? String ?? app["name"] as? String
+  }
+  if session.agentCursor == nil {
+    session.agentCursor = mcpPoint(result["systemCursor"] ?? result["cursor"])
   }
   session.updatedAtMs = nowUnixTimestampMs()
 }
@@ -2324,6 +2852,7 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
       beforeObservation: beforeObservation,
       dispatchObservation: dispatchObservation
     )
+    mcpDestroyOverlay(session)
     return [
       "ok": true,
       "tool": "computer.act",
@@ -2346,12 +2875,30 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     ]
   }
   let rawEvidence: Any
-  let status: String
-  let errorMessage: String?
+  var status: String
+  var errorMessage: String?
+  var finalPolicy = policy
   do {
     rawEvidence = try executeMcpAction(normalized, session: session)
-    status = ((rawEvidence as? [String: Any])?["ok"] as? Bool) == false ? "failed" : "completed"
-    errorMessage = (rawEvidence as? [String: Any])?["error"] as? String
+    let evidenceObject = rawEvidence as? [String: Any]
+    let limitation = evidenceObject?["limitation"] as? [String: Any]
+    let limitationCode = limitation?["code"] as? String
+    status = evidenceObject?["ok"] as? Bool == false ? "failed" : "completed"
+    errorMessage = evidenceObject?["error"] as? String ??
+      evidenceObject?["reason"] as? String ??
+      limitation?["message"] as? String
+    if limitationCode == "needs-foreground" &&
+      evidenceObject?["dispatched"] as? Bool != true {
+      status = "blocked"
+      finalPolicy = mcpPolicy(
+        kind: "needs-foreground",
+        risk: mcpRiskLevel(normalized),
+        allowed: false,
+        reason: errorMessage ?? "Explicit foreground input is required.",
+        session: session
+      )
+      session.policy = finalPolicy
+    }
   } catch {
     rawEvidence = ["ok": false, "error": "\(error)"]
     status = "failed"
@@ -2365,10 +2912,30 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     before: dispatchObservation,
     after: session.observation
   )
+  let visualPoint = mcpVisualPoint(action: normalized, evidence: evidence)
+  if status == "completed" {
+    _ = mcpPublishOverlay(
+      session,
+      point: visualPoint,
+      actionType: normalized["type"] as? String,
+      actionState: "success",
+      method: (evidence as? [String: Any])?["method"] as? String
+    )
+  } else {
+    _ = mcpPublishOverlay(
+      session,
+      point: visualPoint,
+      actionType: normalized["type"] as? String,
+      actionState: "failure",
+      method: (evidence as? [String: Any])?["method"] as? String,
+      error: errorMessage
+    )
+    mcpDestroyOverlay(session)
+  }
   appendMcpTrace(
     session,
     action: traceMcpAction(normalized),
-    policy: policy,
+    policy: finalPolicy,
     evidence: evidence,
     status: status,
     error: errorMessage,
@@ -2381,7 +2948,7 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     "sessionId": session.id,
     "action": traceMcpAction(normalized),
     "status": status,
-    "policy": policy,
+    "policy": finalPolicy,
     "evidence": evidence,
     "audit": mcpAudit(
       session: session,
@@ -2394,6 +2961,30 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     "permissions": mcpPermissions(from: session.observation),
     "state": session.state(),
   ]
+}
+
+func mcpVisualPoint(action: [String: Any], evidence: Any) -> [String: Double]? {
+  if let evidence = evidence as? [String: Any] {
+    if let point = mcpPoint(evidence["point"]) {
+      return point
+    }
+    if let matched = evidence["matchedElement"] as? [String: Any] {
+      if let point = mcpPoint(matched["point"] ?? matched["center"]) {
+        return point
+      }
+      if let bounds = matched["bounds"] as? [String: Any],
+        let x = number(bounds["x"]),
+        let y = number(bounds["y"]),
+        let width = number(bounds["width"]),
+        let height = number(bounds["height"]) {
+        return ["x": x + width / 2, "y": y + height / 2]
+      }
+    }
+  }
+  guard let x = number(action["x"]), let y = number(action["y"]) else {
+    return nil
+  }
+  return ["x": x, "y": y]
 }
 
 func mcpEvidenceWithActivation(
@@ -2410,17 +3001,16 @@ func mcpEvidenceWithActivation(
 
 func mcpRequiresForegroundTarget(_ action: [String: Any]) -> Bool {
   let type = action["type"] as? String ?? ""
-  return [
-    "click",
-    "clickText",
-    "doubleClick",
-    "rightClick",
-    "scroll",
-    "drag",
-    "type",
-    "key",
-    "hotkey",
-  ].contains(type)
+  return ["type", "key", "hotkey"].contains(type)
+}
+
+func mcpIsGlobalPointerAction(_ action: [String: Any]) -> Bool {
+  let type = action["type"] as? String ?? ""
+  return ["click", "doubleClick", "rightClick", "scroll", "drag"].contains(type)
+}
+
+func mcpHasExplicitForegroundIntent(_ action: [String: Any]) -> Bool {
+  action["executionMode"] as? String == "foreground"
 }
 
 func mcpShouldActivateTarget(
@@ -2429,6 +3019,7 @@ func mcpShouldActivateTarget(
 ) -> Bool {
   mcpPolicyBeforeActivation(action, session: session) == nil &&
     mcpRequiresForegroundTarget(action) &&
+    mcpHasExplicitForegroundIntent(action) &&
     session.targetApp != nil &&
     session.observation?["targetVisibility"] as? String != "frontmost"
 }
@@ -2471,7 +3062,18 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
   let type = action["type"] as? String ?? ""
   switch type {
   case "move":
-    return ["ok": true, "method": "agent-cursor", "point": ["x": action["x"] ?? 0, "y": action["y"] ?? 0]]
+    let point: [String: Double] = [
+      "x": number(action["x"]) ?? 0,
+      "y": number(action["y"]) ?? 0,
+    ]
+    let overlay = mcpPublishOverlay(
+      session,
+      point: point,
+      actionType: type,
+      actionState: "target",
+      method: "agent-cursor"
+    )
+    return ["ok": true, "method": "agent-cursor", "point": point, "visualProof": overlay]
   case "wait":
     let waitMs = boundedMcpInt(action["ms"], fallback: 1_000, min: 0, max: 10_000)
     usleep(useconds_t(waitMs * 1_000))
@@ -2479,15 +3081,35 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
   case "findText":
     return mcpFindText(query: try mcpRequiredString(action["text"], "text"), maxMatches: boundedMcpInt(action["maxMatches"], fallback: 20, min: 1, max: 20), session: session)
   case "clickText":
-    let match = mcpFindText(query: try mcpRequiredString(action["text"], "text"), maxMatches: 2, session: session)
+    let match = mcpFindText(
+      query: try mcpRequiredString(action["text"], "text"),
+      maxMatches: 2,
+      session: session,
+      requirePressable: true
+    )
     guard match["matchStatus"] as? String == "unique",
-      let point = match["point"] as? [String: Any] else {
+      let point = mcpPoint(match["point"]) else {
       return match
     }
-    var nativeAction = point
-    nativeAction["type"] = "click"
-    let native = runNativeHelperCommand("click", nativeAction)
-    return mergeDictionaries(match, ["compiledAction": nativeAction, "nativeResult": native])
+    _ = mcpPublishOverlay(
+      session,
+      point: point,
+      actionType: type,
+      actionState: "press",
+      method: "accessibility-press"
+    )
+    guard let targetApp = session.targetApp else {
+      return ["ok": false, "reason": "clickText requires a target app"]
+    }
+    var nativeAction: [String: Any] = [
+      "targetApp": targetApp,
+      "text": try mcpRequiredString(action["text"], "text"),
+    ]
+    if let targetWindowId = session.targetWindowId {
+      nativeAction["targetWindowId"] = targetWindowId
+    }
+    let native = runNativeHelperCommand("pressText", nativeAction)
+    return mergeDictionaries(match, native)
   case "setText":
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "setText requires a target app"]
@@ -2499,6 +3121,17 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
     ]
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
+    }
+    let match = mcpFindText(query: nativeAction["query"] as? String ?? "", maxMatches: 2, session: session)
+    if match["matchStatus"] as? String == "unique",
+      let point = mcpPoint(match["point"]) {
+      _ = mcpPublishOverlay(
+        session,
+        point: point,
+        actionType: type,
+        actionState: "text-target",
+        method: "accessibility-set-value"
+      )
     }
     return runNativeHelperCommand("setText", nativeAction)
   case "pressText":
@@ -2512,9 +3145,50 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
     }
+    let match = mcpFindText(query: nativeAction["text"] as? String ?? "", maxMatches: 2, session: session)
+    if match["matchStatus"] as? String == "unique",
+      let point = mcpPoint(match["point"]) {
+      _ = mcpPublishOverlay(
+        session,
+        point: point,
+        actionType: type,
+        actionState: "press",
+        method: "accessibility-press"
+      )
+    }
     return runNativeHelperCommand("pressText", nativeAction)
+  case "confirmText":
+    guard let targetApp = session.targetApp else {
+      return ["ok": false, "reason": "confirmText requires a target app"]
+    }
+    var nativeAction: [String: Any] = [
+      "targetApp": targetApp,
+      "query": try mcpRequiredString(action["query"], "query"),
+    ]
+    if let targetWindowId = session.targetWindowId {
+      nativeAction["targetWindowId"] = targetWindowId
+    }
+    let match = mcpFindText(query: nativeAction["query"] as? String ?? "", maxMatches: 2, session: session)
+    if match["matchStatus"] as? String == "unique",
+      let point = mcpPoint(match["point"]) {
+      _ = mcpPublishOverlay(
+        session,
+        point: point,
+        actionType: type,
+        actionState: "confirm",
+        method: "accessibility-confirm"
+      )
+    }
+    return runNativeHelperCommand("confirmText", nativeAction)
   case "click", "doubleClick", "rightClick", "scroll", "drag", "type", "key", "hotkey":
-    return runNativeHelperCommand(type, action)
+    var nativeAction = action
+    if let targetApp = session.targetApp {
+      nativeAction["targetApp"] = targetApp
+    }
+    if let targetWindowId = session.targetWindowId {
+      nativeAction["targetWindowId"] = targetWindowId
+    }
+    return runNativeHelperCommand(type, nativeAction)
   default:
     throw McpServerError(code: -32602, message: "Unsupported Computer Use action: \(type)")
   }
@@ -2554,12 +3228,16 @@ func runNativeHelperCommand(_ command: String, _ payload: [String: Any]) -> [Str
 
 func mcpPermissionsStatus(_ args: [String: Any]) -> [String: Any] {
   let diagnostics = mcpPermissionDiagnostics()
-  if args["includeObservation"] as? Bool == false {
+  let permissionProbe: [String: Any] = [
+    "accessibilityTrusted": AXIsProcessTrusted(),
+    "screenRecording": CGPreflightScreenCaptureAccess() ? "granted" : "not-granted",
+  ]
+  if args["includeObservation"] as? Bool != true {
     return [
       "ok": true,
       "tool": "computer.permissions_status",
       "status": "completed",
-      "permissions": ["screenRecording": "unknown", "accessibilityTrusted": "unknown"],
+      "permissions": permissionProbe,
       "diagnostics": diagnostics,
       "limitations": mcpPermissionLimitations(diagnostics),
     ]
@@ -2581,8 +3259,20 @@ func mcpPermissionsStatus(_ args: [String: Any]) -> [String: Any] {
 
 func mcpPermissionDiagnostics() -> [String: Any] {
   let paths = helperBundlePaths()
+  let signing = currentCodeSigningIdentity()
   let stablePath = ProcessInfo.processInfo.environment["MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH"] ?? "/Applications/Root Worker Computer Use.app"
   let usesStable = URL(fileURLWithPath: stablePath).standardizedFileURL.path == paths.bundle.standardizedFileURL.path
+  let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.openai.root-worker-prototype.computer-use.dev"
+  let signingIdentifier = signing["identifier"] as? String
+  let signingAvailable = signing["status"] as? String == "available"
+  let identityMatchesBundle = signingAvailable && signingIdentifier == bundleIdentifier
+  let designatedRequirement = signing["designatedRequirement"] as? String ?? ""
+  let hasDesignatedRequirement = !designatedRequirement.isEmpty
+  let authorizationContinuity = !signingAvailable || !identityMatchesBundle || !hasDesignatedRequirement
+    ? "unknown"
+    : designatedRequirement.contains("cdhash")
+      ? "code-hash"
+      : "signed-requirement"
   return [
     "contract": "helper-as-mcp-server",
     "helperMode": "swift-native-mcp-server",
@@ -2592,9 +3282,15 @@ func mcpPermissionDiagnostics() -> [String: Any] {
       "ppid": Int(getppid()),
       "platform": "darwin",
       "overlaySocketPath": ProcessInfo.processInfo.environment["MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH"] as Any,
+      "codeSigning": signing,
     ],
     "permissionSubject": [
-      "bundleIdentifier": Bundle.main.bundleIdentifier ?? "com.openai.root-worker-prototype.computer-use.dev",
+      "bundleIdentifier": bundleIdentifier,
+      "signingAvailable": signingAvailable,
+      "signingIdentifier": signingIdentifier as Any,
+      "signingIdentityMatchesBundle": identityMatchesBundle,
+      "hasDesignatedRequirement": hasDesignatedRequirement,
+      "authorizationContinuity": authorizationContinuity,
       "bundlePath": paths.bundle.path,
       "executablePath": paths.executable.path,
       "helperExecutablePath": paths.executable.path,
@@ -2607,7 +3303,10 @@ func mcpPermissionDiagnostics() -> [String: Any] {
       "packagedNativeHelperExecutable": true,
       "nativeHelperIsBundleExecutable": true,
       "nativeInvocationMode": "swift-native-mcp-server",
-      "stablePermissionSubject": usesStable,
+      "stablePermissionSubject": usesStable &&
+        signingAvailable &&
+        identityMatchesBundle &&
+        hasDesignatedRequirement,
       "nativeControlSubject": usesStable ? "stable-swift-native-mcp-server" : "release-local-swift-native-mcp-server",
       "ownedCapabilities": ["accessibility", "screen-recording", "native-input"],
       "note": usesStable
@@ -2640,7 +3339,9 @@ func mcpPermissionLimitations(_ diagnostics: [String: Any]) -> [[String: String]
 
 func mcpPermissions(from observation: [String: Any]?) -> [String: Any] {
   [
-    "screenRecording": observation?["screenshot"] == nil ? "unknown" : "granted",
+    "screenRecording": observation?["screenRecordingGranted"] as? Bool == true
+      ? "granted"
+      : observation?["screenshot"] == nil ? "unknown" : "granted",
     "accessibilityTrusted": observation?["accessibilityTrusted"] as Any? ?? "unknown",
     "targetVisibility": observation?["targetVisibility"] ?? "unknown",
   ]
@@ -2796,7 +3497,12 @@ func mcpAppendPerceptionLimitation(to observation: inout [String: Any], _ limita
   observation["perception"] = perception
 }
 
-func mcpFindText(query: String, maxMatches: Int, session: McpComputerUseSession) -> [String: Any] {
+func mcpFindText(
+  query: String,
+  maxMatches: Int,
+  session: McpComputerUseSession,
+  requirePressable: Bool = false
+) -> [String: Any] {
   if session.observation == nil {
     observeMcpSession(session, reason: "find-text")
   }
@@ -2808,7 +3514,9 @@ func mcpFindText(query: String, maxMatches: Int, session: McpComputerUseSession)
       element["value"] as? String,
       element["description"] as? String,
     ].compactMap { $0 }.joined(separator: " ").lowercased()
-    return !normalized.isEmpty && text.contains(normalized)
+    return !normalized.isEmpty &&
+      text.contains(normalized) &&
+      (!requirePressable || element["pressable"] as? Bool == true)
   }.prefix(maxMatches).map { element -> [String: Any] in
     var copy = element
     if copy["point"] == nil {
@@ -2849,6 +3557,8 @@ func normalizeMcpAction(_ action: [String: Any]) throws -> [String: Any] {
   case "setText":
     normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"] ?? action["textQuery"], "query")
     normalized["text"] = action["text"] as? String ?? ""
+  case "confirmText":
+    normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"] ?? action["text"], "query")
   case "type":
     normalized["text"] = action["text"] as? String ?? ""
   case "key", "hotkey":
@@ -2857,6 +3567,12 @@ func normalizeMcpAction(_ action: [String: Any]) throws -> [String: Any] {
     normalized["ms"] = boundedMcpInt(action["ms"], fallback: 1_000, min: 0, max: 10_000)
   default:
     throw McpServerError(code: -32602, message: "Unsupported Computer Use action: \(type)")
+  }
+  if let executionMode = action["executionMode"] as? String {
+    guard ["background", "foreground"].contains(executionMode) else {
+      throw McpServerError(code: -32602, message: "executionMode must be background or foreground")
+    }
+    normalized["executionMode"] = executionMode
   }
   return normalized
 }
@@ -2880,7 +3596,7 @@ func mcpPolicyForAction(_ action: [String: Any], session: McpComputerUseSession)
       kind: "target-mismatch",
       risk: risk,
       allowed: false,
-      reason: "Target app is not the Accessibility focused frontmost input recipient after activation; refusing to send global native input.",
+      reason: "The explicitly requested foreground target is not the verified input recipient after activation; refusing to send global native input.",
       session: session
     )
   }
@@ -2916,6 +3632,24 @@ func mcpPolicyBeforeActivation(
 ) -> [String: Any]? {
   let type = action["type"] as? String ?? ""
   let risk = mcpRiskLevel(action)
+  if mcpIsGlobalPointerAction(action) {
+    return mcpPolicy(
+      kind: "unsupported-coordinate-input",
+      risk: risk,
+      allowed: false,
+      reason: "Coordinate pointer dispatch is disabled because it cannot preserve the system cursor and prove an unobscured recipient; use a target-bound Accessibility action.",
+      session: session
+    )
+  }
+  if mcpRequiresForegroundTarget(action) && !mcpHasExplicitForegroundIntent(action) {
+    return mcpPolicy(
+      kind: "needs-foreground",
+      risk: risk,
+      allowed: false,
+      reason: "This global keyboard action requires action.executionMode=\"foreground\"; no application was activated and no native input was dispatched.",
+      session: session
+    )
+  }
   if session.planOnly && (risk == "medium" || risk == "high") {
     return mcpPolicy(kind: "plan-only", risk: risk, allowed: false, reason: "Computer Use plan-only mode blocked this real desktop side-effect before native input.", session: session)
   }
@@ -2992,7 +3726,7 @@ func mcpRiskLevel(_ action: [String: Any]) -> String {
     ["delete", "q", "w"].contains(key) {
     return "high"
   }
-  return ["click", "clickText", "pressText", "doubleClick", "rightClick", "scroll", "type", "key", "hotkey", "drag", "setText"].contains(type) ? "medium" : "low"
+  return ["click", "clickText", "pressText", "doubleClick", "rightClick", "scroll", "type", "key", "hotkey", "drag", "setText", "confirmText"].contains(type) ? "medium" : "low"
 }
 
 func appendMcpTrace(
@@ -3109,14 +3843,14 @@ func formatMcpToolResult(
       "fullResult": fullResult,
     ]
   }
-  let summary: [String: Any] = mcpJsonValue([
+  var summary: [String: Any] = [
     "ok": structured["ok"] as? Bool == true,
-    "tool": structured["tool"] ?? NSNull(),
-    "status": structured["status"] ?? NSNull(),
-    "sessionId": structured["sessionId"] ?? NSNull(),
-    "policyKind": (structured["policy"] as? [String: Any])?["kind"] ?? NSNull(),
-    "error": structured["error"] ?? NSNull(),
-  ]) as? [String: Any] ?? [:]
+    "tool": structured["tool"] ?? "computer.unknown",
+    "status": structured["status"] ?? "unknown",
+  ]
+  mcpAssign(&summary, "sessionId", structured["sessionId"])
+  mcpAssign(&summary, "policyKind", (structured["policy"] as? [String: Any])?["kind"])
+  mcpAssign(&summary, "error", structured["error"])
   let text: String
   if let data = try? JSONSerialization.data(withJSONObject: summary, options: []),
     let encoded = String(data: data, encoding: .utf8) {
@@ -3139,33 +3873,378 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   var compact: [String: Any] = [
     "protocol": "computer-use-facts-v1",
     "ok": result["ok"] as? Bool == true,
-    "tool": result["tool"] ?? NSNull(),
-    "status": result["status"] ?? NSNull(),
-    "sessionId": result["sessionId"] ?? NSNull(),
-    "error": result["error"] ?? NSNull(),
-    "permissions": mcpCompactPermissions(result["permissions"]),
+    "tool": result["tool"] ?? "computer.unknown",
+    "status": result["status"] ?? "unknown",
   ]
-  if let action = result["action"] as? [String: Any] {
-    compact["action"] = traceMcpAction(action)
+  mcpAssign(&compact, "sessionId", result["sessionId"])
+  mcpAssign(&compact, "sequence", observation?["sequence"] ?? state?["sequence"])
+  mcpAssign(&compact, "error", result["error"])
+  let tool = result["tool"] as? String ?? ""
+  let policy = result["policy"] as? [String: Any]
+  let evidence = result["evidence"] as? [String: Any]
+
+  if tool == "computer.permissions_status" || tool == "computer.start_session" ||
+    policy?["kind"] as? String == "needs-permission" {
+    compact["permissions"] = mcpCompactPermissions(result["permissions"])
   }
-  if let policy = result["policy"] as? [String: Any] {
-    compact["policy"] = mcpCompactPolicy(policy)
+  if (result["status"] as? String) == "blocked" || policy?["allowed"] as? Bool == false {
+    if let policy = policy {
+      compact["policy"] = mcpCompactPolicy(policy)
+    }
   }
-  if state != nil {
+  if let target = mcpCompactTarget(state: state, observation: observation) {
+    compact["target"] = target
+  }
+
+  switch tool {
+  case "computer.observe":
     compact["observation"] = mcpCompactObservation(state, observation: observation)
+  case "computer.find_text":
+    compact["result"] = mcpCompactFindTextResult(
+      evidence,
+      status: result["status"] as? String
+    )
+  case "computer.act":
+    if let action = result["action"] as? [String: Any] {
+      compact["action"] = ["type": action["type"] ?? "unknown"]
+    }
+    compact["result"] = mcpCompactActionResult(result)
+    compact["execution"] = mcpCompactExecution(result)
+    if let recipient = mcpCompactConditionalRecipient(result) {
+      compact["recipient"] = recipient
+    }
+    if let overlay = state?["overlay"] as? [String: Any] {
+      compact["overlay"] = mcpCompactOverlay(overlay)
+    }
+  case "computer.start_session", "computer.stop":
+    if let overlay = state?["overlay"] as? [String: Any] {
+      compact["overlay"] = mcpCompactOverlay(overlay)
+    }
+    if tool == "computer.start_session",
+      let screenshot = observation?["screenshot"] as? [String: Any] {
+      compact["image"] = mcpCompactScreenshot(screenshot)
+    }
+  case "computer.permissions_status":
+    if let helper = mcpCompactHelperIdentity(result["diagnostics"] as? [String: Any]) {
+      compact["helper"] = helper
+    }
+  default:
+    break
   }
-  if result["evidence"] != nil || result["audit"] != nil || result["activation"] != nil {
-    compact["outcome"] = mcpCompactOutcome(result)
+
+  var limitations: [[String: Any]] = []
+  if let limitation = evidence?["limitation"] as? [String: Any] {
+    limitations.append(limitation)
   }
-  if let limitations = result["limitations"] as? [[String: Any]] {
-    compact["limitations"] = Array(limitations.prefix(12))
-  } else if let limitations = observation?["limitations"] as? [[String: Any]] {
-    compact["limitations"] = Array(limitations.prefix(12))
+  if let values = result["limitations"] as? [[String: Any]] {
+    limitations.append(contentsOf: values)
+  } else if let values = observation?["limitations"] as? [[String: Any]], tool == "computer.observe" {
+    limitations.append(contentsOf: values)
   }
-  if result["tool"] as? String == "computer.permissions_status" {
-    compact["diagnostics"] = result["diagnostics"] ?? NSNull()
+  if !limitations.isEmpty {
+    compact["limitations"] = Array(limitations.prefix(8)).map(mcpCompactLimitation)
   }
-  return mcpJsonValue(compact) as? [String: Any] ?? [:]
+  return mcpEnforceCompactBudget(mcpPrunedJsonObject(compact))
+}
+
+func mcpAssign(_ target: inout [String: Any], _ key: String, _ value: Any?) {
+  guard let value = value, !(value is NSNull) else {
+    return
+  }
+  if let string = value as? String, string.isEmpty {
+    return
+  }
+  if let array = value as? [Any], array.isEmpty {
+    return
+  }
+  if let dictionary = value as? [String: Any], dictionary.isEmpty {
+    return
+  }
+  target[key] = value
+}
+
+func mcpPrunedJsonObject(_ value: [String: Any]) -> [String: Any] {
+  var result: [String: Any] = [:]
+  for (key, item) in value {
+    if item is NSNull {
+      continue
+    }
+    if let nested = item as? [String: Any] {
+      let pruned = mcpPrunedJsonObject(nested)
+      if !pruned.isEmpty {
+        result[key] = pruned
+      }
+      continue
+    }
+    if let array = item as? [[String: Any]] {
+      let pruned = array.map(mcpPrunedJsonObject).filter { !$0.isEmpty }
+      if !pruned.isEmpty {
+        result[key] = pruned
+      }
+      continue
+    }
+    result[key] = item
+  }
+  return result
+}
+
+func mcpCompactTarget(
+  state: [String: Any]?,
+  observation: [String: Any]?
+) -> [String: Any]? {
+  let stateTarget = state?["target"] as? [String: Any]
+  let targetApp = observation?["targetApp"] as? [String: Any] ??
+    state?["targetApp"] as? [String: Any]
+  let targetWindow = stateTarget?["window"] as? [String: Any] ??
+    targetApp?["window"] as? [String: Any]
+  var target: [String: Any] = [:]
+  let application = canonicalAppFact(targetApp)
+  if !(application is NSNull) {
+    target["application"] = application
+  } else if let identifier = stateTarget?["app"] as? String {
+    target["application"] = ["identifier": identifier]
+  }
+  let window = canonicalWindowFact(targetWindow)
+  if !(window is NSNull) {
+    target["window"] = window
+  }
+  mcpAssign(&target, "visibility", observation?["targetVisibility"] ?? state?["targetVisibility"])
+  return target.isEmpty ? nil : mcpPrunedJsonObject(target)
+}
+
+func mcpCompactFindTextResult(
+  _ evidence: [String: Any]?,
+  status: String?
+) -> [String: Any] {
+  let matches = evidence?["matches"] as? [[String: Any]] ??
+    evidence?["candidates"] as? [[String: Any]] ?? []
+  var result: [String: Any] = [
+    "ok": (evidence?["ok"] as? Bool) ?? (status == "completed"),
+    "method": evidence?["method"] ?? "accessibility-text-match",
+    "matchStatus": evidence?["matchStatus"] ?? "unknown",
+    "matchCount": matches.count,
+  ]
+  if !matches.isEmpty {
+    result["matches"] = Array(matches.prefix(20)).map(mcpCompactControlFact)
+  }
+  return mcpPrunedJsonObject(result)
+}
+
+func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
+  let evidence = result["evidence"] as? [String: Any]
+  var compact: [String: Any] = [
+    "ok": evidence?["ok"] as? Bool ?? ((result["status"] as? String) == "completed"),
+  ]
+  mcpAssign(&compact, "method", evidence?["method"])
+  mcpAssign(&compact, "matchStatus", evidence?["matchStatus"])
+  mcpAssign(&compact, "characterCount", evidence?["characterCount"])
+  mcpAssign(&compact, "waitMs", evidence?["waitMs"])
+  mcpAssign(&compact, "dispatched", evidence?["dispatched"])
+  if let matched = evidence?["matchedElement"] as? [String: Any] {
+    compact["control"] = mcpCompactControlFact(matched)
+  }
+  if let limitation = evidence?["limitation"] as? [String: Any] {
+    compact["limitation"] = mcpCompactLimitation(limitation)
+  }
+  return mcpPrunedJsonObject(compact)
+}
+
+func mcpCompactExecution(_ result: [String: Any]) -> [String: Any] {
+  let evidence = result["evidence"] as? [String: Any]
+  let action = result["action"] as? [String: Any]
+  let activation = result["activation"] as? [String: Any] ??
+    evidence?["activation"] as? [String: Any]
+  let activationResult = activation?["result"] as? [String: Any]
+  let method = evidence?["method"] as? String ?? ""
+  let foreground = mcpRequiresForegroundTarget(action ?? [:])
+  var execution: [String: Any] = [
+    "mode": foreground ? "foreground" : "background",
+  ]
+  if activationResult?["activated"] as? Bool == true {
+    execution["activated"] = true
+  }
+  if action?["executionMode"] as? String == "foreground" {
+    execution["explicit"] = true
+  }
+  if method.hasPrefix("accessibility-") {
+    execution["dispatch"] = "target-bound"
+  } else if mcpRequiresForegroundTarget(action ?? [:]) {
+    execution["dispatch"] = "global"
+  } else {
+    execution["dispatch"] = "none"
+  }
+  return execution
+}
+
+func mcpCompactConditionalRecipient(_ result: [String: Any]) -> [String: Any]? {
+  let evidence = result["evidence"] as? [String: Any]
+  let action = result["action"] as? [String: Any] ?? [:]
+  let status = result["status"] as? String ?? "unknown"
+  guard
+    mcpRequiresForegroundTarget(action) || status != "completed",
+    let recipient = evidence?["inputRecipient"] as? [String: Any]
+  else {
+    return nil
+  }
+  var compact: [String: Any] = [
+    "kind": recipient["kind"] ?? "input-recipient",
+    "matchesTarget": recipient["matchesTarget"] as? Bool == true,
+  ]
+  if let proof = recipient["proof"] as? [String: Any] {
+    let application = canonicalAppFact(proof["application"])
+    if !(application is NSNull) {
+      compact["application"] = application
+    }
+    let window = canonicalWindowFact(proof["window"] as? [String: Any])
+    if !(window is NSNull) {
+      compact["window"] = window
+    }
+    mcpAssign(&compact, "verified", proof["verified"])
+    mcpAssign(&compact, "source", proof["source"])
+  }
+  return mcpPrunedJsonObject(compact)
+}
+
+func mcpCompactOverlay(_ overlay: [String: Any]) -> [String: Any] {
+  var compact: [String: Any] = [
+    "visible": overlay["visible"] as? Bool == true,
+  ]
+  mcpAssign(&compact, "state", overlay["state"])
+  if overlay["visible"] as? Bool != true {
+    mcpAssign(&compact, "reason", overlay["reason"])
+  }
+  return mcpPrunedJsonObject(compact)
+}
+
+func mcpCompactHelperIdentity(_ diagnostics: [String: Any]?) -> [String: Any]? {
+  guard let subject = diagnostics?["permissionSubject"] as? [String: Any] else {
+    return nil
+  }
+  var helper: [String: Any] = [:]
+  mcpAssign(&helper, "bundleIdentifier", subject["bundleIdentifier"])
+  mcpAssign(&helper, "signingIdentifier", subject["signingIdentifier"])
+  mcpAssign(&helper, "bundlePath", subject["effectiveHelperAppPath"] ?? subject["bundlePath"])
+  mcpAssign(&helper, "stable", subject["stablePermissionSubject"])
+  mcpAssign(&helper, "authorizationContinuity", subject["authorizationContinuity"])
+  if let server = diagnostics?["mcpServer"] as? [String: Any] {
+    mcpAssign(&helper, "pid", server["pid"])
+  }
+  return helper.isEmpty ? nil : mcpPrunedJsonObject(helper)
+}
+
+func mcpCompactLimitation(_ limitation: [String: Any]) -> [String: Any] {
+  [
+    "code": limitation["code"] ?? "computer-use-limitation",
+    "message": limitation["message"] ?? "Computer Use evidence is incomplete.",
+  ]
+}
+
+let mcpCompactBudgetBytes = 1_800
+
+func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
+  let firstPass = mcpBoundCompactValue(
+    value,
+    stringLimit: 240,
+    arrayLimit: 8
+  ) as? [String: Any] ?? value
+  if mcpJsonByteCount(firstPass) <= mcpCompactBudgetBytes {
+    return firstPass
+  }
+  var secondPass = mcpBoundCompactValue(
+    firstPass,
+    stringLimit: 120,
+    arrayLimit: 1
+  ) as? [String: Any] ?? firstPass
+  for key in [
+    "observation",
+    "recipient",
+    "overlay",
+    "helper",
+    "target",
+    "permissions",
+    "limitations",
+    "execution",
+  ] where mcpJsonByteCount(secondPass) > mcpCompactBudgetBytes {
+    secondPass.removeValue(forKey: key)
+  }
+  if mcpJsonByteCount(secondPass) <= mcpCompactBudgetBytes {
+    return mcpPrunedJsonObject(secondPass)
+  }
+  var fallback: [String: Any] = [
+    "protocol": secondPass["protocol"] ?? "computer-use-facts-v1",
+    "ok": secondPass["ok"] as? Bool == true,
+    "tool": secondPass["tool"] ?? "computer.unknown",
+    "status": secondPass["status"] ?? "unknown",
+  ]
+  for key in ["sessionId", "sequence", "action", "policy", "result", "error"] {
+    mcpAssign(&fallback, key, secondPass[key])
+  }
+  var boundedFallback = mcpBoundCompactValue(
+    mcpPrunedJsonObject(fallback),
+    stringLimit: 80,
+    arrayLimit: 1
+  ) as? [String: Any] ?? fallback
+  if mcpJsonByteCount(boundedFallback) > mcpCompactBudgetBytes {
+    boundedFallback.removeValue(forKey: "result")
+  }
+  if mcpJsonByteCount(boundedFallback) > mcpCompactBudgetBytes {
+    boundedFallback.removeValue(forKey: "policy")
+    boundedFallback.removeValue(forKey: "error")
+  }
+  if mcpJsonByteCount(boundedFallback) > mcpCompactBudgetBytes {
+    return [
+      "protocol": "computer-use-facts-v1",
+      "ok": value["ok"] as? Bool == true,
+      "tool": String((value["tool"] as? String ?? "computer.unknown").prefix(80)),
+      "status": String((value["status"] as? String ?? "unknown").prefix(80)),
+    ]
+  }
+  return mcpPrunedJsonObject(boundedFallback)
+}
+
+func mcpBoundCompactValue(
+  _ value: Any,
+  stringLimit: Int,
+  arrayLimit: Int
+) -> Any {
+  if let string = value as? String {
+    guard string.count > stringLimit else {
+      return string
+    }
+    return String(string.prefix(max(0, stringLimit - 1))) + "…"
+  }
+  if let dictionary = value as? [String: Any] {
+    return dictionary.mapValues {
+      mcpBoundCompactValue(
+        $0,
+        stringLimit: stringLimit,
+        arrayLimit: arrayLimit
+      )
+    }
+  }
+  if let array = value as? [Any] {
+    return Array(array.prefix(arrayLimit)).map {
+      mcpBoundCompactValue(
+        $0,
+        stringLimit: stringLimit,
+        arrayLimit: arrayLimit
+      )
+    }
+  }
+  if let array = value as? [[String: Any]] {
+    return Array(array.prefix(arrayLimit)).map {
+      mcpBoundCompactValue(
+        $0,
+        stringLimit: stringLimit,
+        arrayLimit: arrayLimit
+      )
+    }
+  }
+  return value
+}
+
+func mcpJsonByteCount(_ value: [String: Any]) -> Int {
+  (try? JSONSerialization.data(withJSONObject: value, options: []).count) ?? Int.max
 }
 
 func mcpCompactPermissions(_ value: Any?) -> [String: Any] {
@@ -3257,79 +4336,6 @@ func mcpCompactScreenshot(_ screenshot: [String: Any]) -> [String: Any] {
     compact["omission"] = omission
   }
   return compact
-}
-
-func mcpCompactOutcome(_ result: [String: Any]) -> [String: Any] {
-  let evidence = result["evidence"] as? [String: Any]
-  let audit = result["audit"] as? [String: Any]
-  let before = audit?["before"] as? [String: Any]
-  let dispatch = audit?["dispatch"] as? [String: Any]
-  let after = audit?["after"] as? [String: Any]
-  var outcome: [String: Any] = [
-    "status": result["status"] ?? "unknown",
-    "ok": (evidence?["ok"] as? Bool) ?? ((result["status"] as? String) == "completed"),
-    "method": evidence?["method"] ?? NSNull(),
-    "matchStatus": evidence?["matchStatus"] ?? NSNull(),
-    "characterCount": evidence?["characterCount"] ?? NSNull(),
-    "waitMs": evidence?["waitMs"] ?? NSNull(),
-    "observations": [
-      "before": before?["observationSequence"] ?? NSNull(),
-      "dispatch": ((evidence?["inputRecipient"] as? [String: Any])?["observationSequence"]) ??
-        dispatch?["observationSequence"] ??
-        NSNull(),
-      "after": after?["observationSequence"] ?? NSNull(),
-    ],
-  ]
-  if let point = evidence?["point"] as? [String: Any] {
-    outcome["point"] = point
-  }
-  if let inputRecipient = evidence?["inputRecipient"] as? [String: Any] {
-    outcome["recipient"] = mcpCompactInputRecipient(inputRecipient)
-  }
-  let activation = result["activation"] as? [String: Any] ??
-    evidence?["activation"] as? [String: Any]
-  if let activation = activation {
-    outcome["activation"] = mcpCompactActivation(activation)
-  }
-  let matches = evidence?["matches"] as? [[String: Any]] ??
-    evidence?["candidates"] as? [[String: Any]]
-  if let matches = matches {
-    outcome["matches"] = Array(matches.prefix(20)).map(mcpCompactControlFact)
-  }
-  if let matched = evidence?["matchedElement"] as? [String: Any] {
-    outcome["control"] = mcpCompactControlFact(matched)
-  }
-  return outcome
-}
-
-func mcpCompactInputRecipient(_ recipient: [String: Any]) -> [String: Any] {
-  let after = recipient["after"] as? [String: Any]
-  return [
-    "kind": "keyboard-recipient",
-    "matchesTarget": recipient["matchesTarget"] as? Bool == true,
-    "observationSequence": recipient["observationSequence"] ?? NSNull(),
-    "proof": mcpCompactRecipientProof(recipient["proof"]),
-    "after": [
-      "observationSequence": after?["observationSequence"] ?? NSNull(),
-      "proof": mcpCompactRecipientProof(after?["proof"]),
-    ],
-  ]
-}
-
-func mcpCompactActivation(_ activation: [String: Any]) -> [String: Any] {
-  let result = activation["result"] as? [String: Any]
-  let reobserved = activation["reobserved"] as? [String: Any]
-  return [
-    "attempted": activation["attempted"] as? Bool == true,
-    "activated": result?["activated"] as? Bool == true,
-    "reason": result?["reason"] ?? NSNull(),
-    "waitedMs": result?["waitedMs"] ?? NSNull(),
-    "reobserved": [
-      "observationSequence": reobserved?["observationSequence"] ?? NSNull(),
-      "visibility": reobserved?["targetVisibility"] ?? "unknown",
-      "recipientProof": mcpCompactRecipientProof(reobserved?["recipientProof"]),
-    ],
-  ]
 }
 
 func mcpCompactControlFact(_ control: [String: Any]) -> [String: Any] {
@@ -3562,7 +4568,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "name": "computer.act",
       "description": "Run a typed Computer Use action through the shared safety policy, permission gate, and audit trail.",
       "inputSchema": objectSchema([
-        "action": ["type": "object", "description": "Computer Use action, for example move/click/type/key/hotkey/drag/wait/clickText/pressText/setText. setText and pressText default to visualization:\"targetBound\": they show proxy cursor/action proof in Morpheus while honestly reporting nativeExecution:\"backgroundAX\" for target-bound Accessibility set-value/press, including background targets without moving the macOS system cursor.", "additionalProperties": true],
+        "action": ["type": "object", "description": "Computer Use action. pressText, clickText, setText, and confirmText use target-bound Accessibility and may run in the background. Global keyboard actions require executionMode:\"foreground\". Coordinate pointer dispatch is rejected when a safe target-bound action is unavailable.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
@@ -3582,7 +4588,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "description": "Report the Computer Use MCP helper permission subject and optional read-only observation status.",
       "inputSchema": objectSchema([
         "app": stringSchema("Optional app target to use for the diagnostic observation."),
-        "includeObservation": booleanSchema("Run a read-only observe to report Screen Recording and Accessibility evidence. Defaults to true."),
+        "includeObservation": booleanSchema("Run an explicit observation after the non-prompting permission preflight. Defaults to false."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks in the diagnostic result. Defaults to false."),
         "includePerception": booleanSchema("Include bounded Accessibility/window perception facts. Defaults to true."),
         "perceptionLimit": integerSchema("Maximum returned perception elements, from 0 to 80.", 0, 80),
@@ -3618,6 +4624,8 @@ func dispatch(_ command: String, _ object: [String: Any]) {
     captureScreenshot(object)
   case "observe":
     observe(object)
+  case "permissionsStatus":
+    permissionsStatus()
   case "activate":
     activate(object)
   case "move":
@@ -3636,6 +4644,8 @@ func dispatch(_ command: String, _ object: [String: Any]) {
     setText(object)
   case "pressText":
     pressText(object)
+  case "confirmText":
+    confirmText(object)
   case "key":
     pressKey(object)
   case "hotkey":
@@ -3656,6 +4666,12 @@ if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "mcp-server" {
 if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "service" {
   let socketPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : defaultServiceSocketPath()
   runService(socketPath: socketPath)
+}
+
+if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "service-shutdown" {
+  let socketPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : defaultServiceSocketPath()
+  shutdownService(socketPath: socketPath)
+  exit(0)
 }
 
 if CommandLine.arguments.count > 3 && CommandLine.arguments[1] == "ipc-command" {

@@ -162,6 +162,41 @@ function fakeNativeClient(options = {}) {
           },
         };
       }
+      if (action.type === "confirmText") {
+        if (options.confirmUnsupported) {
+          return {
+            ok: false,
+            matchStatus: "unique",
+            matchedElement: {
+              role: "AXTextField",
+              title: action.query,
+              writable: true,
+              bounds: { x: 30, y: 40, width: 200, height: 30 },
+              center: { x: 130, y: 55 },
+            },
+            dispatched: false,
+            limitation: {
+              code: "needs-foreground",
+              message: "The matched text control does not expose AXConfirm.",
+            },
+          };
+        }
+        return {
+          ok: true,
+          method: "accessibility-confirm",
+          targetVisibility: "background",
+          query: action.query,
+          matchStatus: "unique",
+          matchedElement: {
+            role: "AXTextField",
+            title: action.query,
+            writable: true,
+            bounds: { x: 30, y: 40, width: 200, height: 30 },
+            center: { x: 130, y: 55 },
+          },
+          dispatched: true,
+        };
+      }
       if (action.type === "key" || action.type === "hotkey") {
         return {
           ok: true,
@@ -455,11 +490,13 @@ test("background target observe accepts real window and AX perception evidence",
   );
 });
 
-test("clickText requires a unique accessibility match before native click", async () => {
+test("clickText requires a unique pressable accessibility match before AXPress", async () => {
   const nativeClient = fakeNativeClient({
     observations: [
       frontmostPerceptionObservation({
-        accessibilityElements: [axButton("Open")],
+        accessibilityElements: [
+          axPressableButton("Open", { x: 10, y: 10, width: 80, height: 30 }),
+        ],
       }),
     ],
   });
@@ -468,19 +505,16 @@ test("clickText requires a unique accessibility match before native click", asyn
 
   const state = await manager.act({ type: "clickText", text: "Open" });
 
-  assert.equal(nativeClient.actions.at(-1).type, "click");
+  assert.equal(nativeClient.actions.at(-1).type, "pressText");
   assert.deepEqual(nativeClient.actions.at(-1), {
-    type: "click",
-    x: 50,
-    y: 25,
+    type: "pressText",
+    targetApp: "Firefox",
+    text: "Open",
   });
   assert.equal(state.trace.at(-1).status, "completed");
   assert.equal(state.trace.at(-1).evidence.matchStatus, "unique");
-  assert.deepEqual(state.trace.at(-1).evidence.compiledAction, {
-    type: "click",
-    x: 50,
-    y: 25,
-  });
+  assert.equal(state.trace.at(-1).evidence.method, "accessibility-press");
+  assert.equal(state.trace.at(-1).evidence.compiledAction, undefined);
 });
 
 test("clickText blocks ambiguous accessibility matches before native click", async () => {
@@ -488,8 +522,8 @@ test("clickText blocks ambiguous accessibility matches before native click", asy
     observations: [
       frontmostPerceptionObservation({
         accessibilityElements: [
-          axButton("Open"),
-          axButton("Open Recent", { x: 110, y: 10, width: 100, height: 30 }),
+          axPressableButton("Open"),
+          axPressableButton("Open Recent", { x: 110, y: 10, width: 100, height: 30 }),
         ],
       }),
     ],
@@ -513,8 +547,8 @@ test("confirmed clickText still blocks multiple matches before native click", as
     observations: [
       frontmostPerceptionObservation({
         accessibilityElements: [
-          axButton("Delete"),
-          axButton("Delete Message", { x: 110, y: 10, width: 120, height: 30 }),
+          axPressableButton("Delete"),
+          axPressableButton("Delete Message", { x: 110, y: 10, width: 120, height: 30 }),
         ],
       }),
     ],
@@ -544,8 +578,8 @@ test("clickText maxMatches only limits evidence and cannot hide ambiguity", asyn
     observations: [
       frontmostPerceptionObservation({
         accessibilityElements: [
-          axButton("Open"),
-          axButton("Open Recent", { x: 110, y: 10, width: 100, height: 30 }),
+          axPressableButton("Open"),
+          axPressableButton("Open Recent", { x: 110, y: 10, width: 100, height: 30 }),
         ],
       }),
     ],
@@ -577,7 +611,7 @@ test("clickText fails when perception candidates are truncated", async () => {
               "Accessibility element output reached the configured candidate limit before traversal completed.",
           },
         ],
-        accessibilityElements: [axButton("Open")],
+        accessibilityElements: [axPressableButton("Open")],
       }),
     ],
   });
@@ -657,11 +691,11 @@ test("background setText writes one unique writable AX element without activatio
   );
   assert.equal(
     state.trace.at(-1).evidence.visualProof.backgroundDesktopOverlaySuppressed,
-    true,
+    false,
   );
   assert.equal(
     state.trace.at(-1).visualProof.method,
-    "morpheus-target-window-proof",
+    "target-bound-overlay",
   );
   assert.equal(state.trace.at(-1).visualProof.characterCount, 16);
   assert.ok(state.trace.at(-1).visualProof.pathSamples.length >= 2);
@@ -735,17 +769,83 @@ test("background pressText presses one unique pressable AX element without activ
   );
   assert.equal(
     state.trace.at(-1).evidence.visualProof.backgroundDesktopOverlaySuppressed,
-    true,
+    false,
   );
   assert.equal(
     state.trace.at(-1).visualProof.method,
-    "morpheus-target-window-proof",
+    "target-bound-overlay",
   );
   assert.deepEqual(state.trace.at(-1).visualProof.point, { x: 120, y: 105 });
   assert.equal(
     state.trace.at(-1).audit.completion.actionEvidence.method,
     "accessibility-press",
   );
+});
+
+test("background confirmText uses AXConfirm without activation", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        activeApp: {
+          name: "Finder",
+          bundleIdentifier: "com.apple.finder",
+          processIdentifier: 43,
+        },
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            title: "Firefox background",
+            position: { x: 40, y: 50 },
+            size: { width: 500, height: 400 },
+          },
+        },
+        targetVisibility: "background",
+        perception: {
+          accessibilityElements: [axTextField("Search")],
+        },
+      },
+    ],
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({ app: "org.mozilla.firefox" });
+
+  const state = await manager.act({ type: "confirmText", query: "Search" });
+
+  assert.deepEqual(
+    nativeClient.actions.map((action) => action.type),
+    ["confirmText"],
+  );
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(state.trace.at(-1).evidence.method, "accessibility-confirm");
+  assert.equal(state.trace.at(-1).evidence.dispatched, true);
+});
+
+test("unsupported AXConfirm returns needs-foreground and cleans overlay proof", async () => {
+  const nativeClient = fakeNativeClient({
+    confirmUnsupported: true,
+    observations: [
+      {
+        targetVisibility: "frontmost",
+        perception: {
+          accessibilityElements: [axTextField("Search")],
+        },
+      },
+    ],
+  });
+  const overlayController = fakeOverlayController();
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+  await manager.startSession({ app: "Firefox" });
+
+  const state = await manager.act({ type: "confirmText", query: "Search" });
+
+  assert.equal(state.trace.at(-1).status, "blocked");
+  assert.equal(state.trace.at(-1).policy.kind, "needs-foreground");
+  assert.equal(state.trace.at(-1).evidence.dispatched, false);
+  assert.equal(state.trace.at(-1).evidence.limitation.code, "needs-foreground");
+  assert.equal(overlayController.updates.at(-1).status, "failure");
+  assert.ok(overlayController.destroyed >= 1);
 });
 
 test("failed semantic native action does not leave completed visual proof", async () => {
@@ -811,6 +911,7 @@ test("frontmost pressText shows target-bound proxy cursor proof without real cur
   const proofUpdate = overlayController.updates.find(
     (update) => update.visualProof?.visualAction === "press",
   );
+  assert.equal(proofUpdate.status, "success");
   assert.equal(proofUpdate.visualProof.nativeExecution, "backgroundAX");
   assert.deepEqual(proofUpdate.agentCursor, { x: 120, y: 105 });
   assert.ok(proofUpdate.pathSamples.length >= 2);
@@ -1186,30 +1287,46 @@ test("frontmost target move outside target window hides target-bound overlay", a
   assert.ok(overlayController.destroyed >= 1);
 });
 
-test("click moves the agent cursor before native desktop click", async () => {
+test("coordinate click is rejected without moving the agent or system cursor", async () => {
   const nativeClient = fakeNativeClient();
   const overlayController = fakeOverlayController();
   const manager = createComputerUseManager({ nativeClient, overlayController });
   await manager.startSession();
+  const overlayUpdatesBeforeAction = overlayController.updates.length;
 
   const state = await manager.act({ type: "click", x: 320, y: 240 });
 
-  assert.deepEqual(nativeClient.actions, [{ type: "click", x: 320, y: 240 }]);
-  assert.deepEqual(state.agentCursor, { x: 320, y: 240 });
-  assert.ok(state.trace[0].agentCursorPath.length >= 2);
-  assert.ok(
-    overlayController.updates.some(
-      (update) => update.pathSamples?.at(-1)?.x === 320,
-    ),
-  );
+  assert.deepEqual(nativeClient.actions, []);
+  assert.equal(state.trace[0].status, "blocked");
+  assert.equal(state.trace[0].policy.kind, "unsupported-coordinate-input");
+  assert.notDeepEqual(state.agentCursor, { x: 320, y: 240 });
+  assert.equal(overlayController.updates.length, overlayUpdatesBeforeAction + 1);
+  assert.equal(overlayController.updates.at(-1).visualProof, null);
 });
 
-test("high-risk actions require confirmation before native side effects", async () => {
+test("high-risk global keyboard requires foreground intent before confirmation", async () => {
   const nativeClient = fakeNativeClient();
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession();
 
   const state = await manager.act({ type: "type", text: "send password" });
+
+  assert.deepEqual(nativeClient.actions, []);
+  assert.equal(state.trace[0].status, "blocked");
+  assert.equal(state.trace[0].policy.kind, "needs-foreground");
+  assert.equal(state.trace[0].policy.riskLevel, "high");
+});
+
+test("explicit foreground high-risk keyboard requires confirmation before native side effects", async () => {
+  const nativeClient = fakeNativeClient();
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession();
+
+  const state = await manager.act({
+    type: "type",
+    text: "send password",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace[0].status, "blocked");
@@ -1232,7 +1349,11 @@ test("confirmed warning and drag actions execute with audit evidence", async () 
   });
   await manager.startSession();
 
-  const warned = await manager.act({ type: "type", text: "send password" });
+  const warned = await manager.act({
+    type: "type",
+    text: "send password",
+    executionMode: "foreground",
+  });
   const dragged = await manager.act({
     type: "drag",
     from: { x: 10, y: 20 },
@@ -1240,8 +1361,7 @@ test("confirmed warning and drag actions execute with audit evidence", async () 
   });
 
   assert.deepEqual(nativeClient.actions, [
-    { type: "type", text: "send password" },
-    { type: "drag", from: { x: 10, y: 20 }, to: { x: 30, y: 40 } },
+    { type: "type", text: "send password", executionMode: "foreground" },
   ]);
   assert.equal(warned.trace[0].status, "completed");
   assert.equal(warned.trace[0].policy.kind, "side-effect-warning");
@@ -1258,18 +1378,13 @@ test("confirmed warning and drag actions execute with audit evidence", async () 
     warned.trace[0].audit.completion.actionEvidence.source,
     "native-bridge",
   );
-  assert.equal(dragged.trace[1].status, "completed");
-  assert.equal(dragged.trace[1].policy.kind, "side-effect");
+  assert.equal(dragged.trace[1].status, "blocked");
+  assert.equal(dragged.trace[1].policy.kind, "unsupported-coordinate-input");
   assert.equal(dragged.trace[1].policy.riskLevel, "medium");
-  assert.ok(dragged.trace[1].agentCursorPath.length >= 2);
-  assert.deepEqual(dragged.agentCursor, { x: 30, y: 40 });
-  assert.equal(dragged.trace[1].evidence.systemCursorRestored, false);
-  assert.equal(dragged.trace[1].audit.before.observationSequence, 4);
-  assert.equal(dragged.trace[1].audit.dispatch.observationSequence, 4);
-  assert.equal(dragged.trace[1].audit.after.observationSequence, 5);
+  assert.equal(dragged.trace[1].evidence, undefined);
 });
 
-test("new semantic actions execute through manager with trace evidence", async () => {
+test("coordinate variants fail closed while explicit foreground hotkey and wait execute", async () => {
   const nativeClient = fakeNativeClient();
   const overlayController = fakeOverlayController();
   const manager = createComputerUseManager({ nativeClient, overlayController });
@@ -1296,27 +1411,28 @@ test("new semantic actions execute through manager with trace evidence", async (
     type: "hotkey",
     key: "p",
     modifiers: ["cmd", "shift"],
+    executionMode: "foreground",
   });
   const waited = await manager.act({ type: "pause", ms: 0 });
 
   assert.deepEqual(nativeClient.actions, [
-    { type: "doubleClick", x: 320, y: 240 },
-    { type: "rightClick", x: 330, y: 250 },
-    { type: "scroll", x: 340, y: 260, deltaX: 0, deltaY: -240 },
-    { type: "hotkey", key: "p", modifiers: ["cmd", "shift"] },
+    {
+      type: "hotkey",
+      key: "p",
+      modifiers: ["cmd", "shift"],
+      executionMode: "foreground",
+    },
   ]);
-  assert.equal(doubleClicked.trace[0].evidence.button, "left");
-  assert.equal(doubleClicked.trace[0].evidence.clickCount, 2);
-  assert.equal(rightClicked.trace[1].evidence.button, "right");
-  assert.equal(scrolled.trace[2].evidence.method, "scroll-wheel");
-  assert.equal(scrolled.trace[2].evidence.deltaY, -240);
+  assert.equal(doubleClicked.trace[0].policy.kind, "unsupported-coordinate-input");
+  assert.equal(rightClicked.trace[1].policy.kind, "unsupported-coordinate-input");
+  assert.equal(scrolled.trace[2].policy.kind, "unsupported-coordinate-input");
   assert.equal(hotkeyed.trace[3].evidence.key, "p");
   assert.deepEqual(hotkeyed.trace[3].evidence.modifiers, ["cmd", "shift"]);
   assert.equal(waited.trace[4].action.type, "wait");
   assert.equal(waited.trace[4].policy.kind, "low-risk");
   assert.equal(waited.trace[4].evidence.method, "timer");
   assert.equal(waited.trace[4].evidence.waitMs, 0);
-  assert.deepEqual(waited.agentCursor, { x: 340, y: 260 });
+  assert.notDeepEqual(waited.agentCursor, { x: 340, y: 260 });
 });
 
 test("wait remains low-risk for background targets without native side effects", async () => {
@@ -1334,6 +1450,34 @@ test("wait remains low-risk for background targets without native side effects",
   assert.equal(state.trace[0].policy.kind, "low-risk");
   assert.equal(state.trace[0].policy.requiresConfirmation, false);
   assert.equal(state.trace[0].evidence.waitMs, 0);
+});
+
+test("global keyboard input requires explicit foreground execution", async () => {
+  const nativeClient = fakeNativeClient();
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession();
+
+  const state = await manager.act({ type: "key", key: "Tab" });
+
+  assert.deepEqual(nativeClient.actions, []);
+  assert.equal(state.trace.at(-1).status, "blocked");
+  assert.equal(state.trace.at(-1).policy.kind, "needs-foreground");
+});
+
+test("confirmText query participates in high-risk confirmation", async () => {
+  const nativeClient = fakeNativeClient();
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession();
+
+  const state = await manager.act({
+    type: "confirmText",
+    query: "Delete account permanently",
+  });
+
+  assert.deepEqual(nativeClient.actions, []);
+  assert.equal(state.trace.at(-1).status, "blocked");
+  assert.equal(state.trace.at(-1).policy.kind, "requires-confirmation");
+  assert.equal(state.trace.at(-1).policy.riskLevel, "high");
 });
 
 test("policy keeps safe keyboard shortcuts available", () => {
@@ -1432,7 +1576,11 @@ test("actions stay blocked when activation cannot prove the target app", async (
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "org.mozilla.firefox" });
 
-  const state = await manager.act({ type: "click", x: 10, y: 10 });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
@@ -1467,7 +1615,11 @@ test("action preflight activates then blocks if the active app still changed aft
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "org.mozilla.firefox" });
 
-  const state = await manager.act({ type: "click", x: 10, y: 10 });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
@@ -1478,7 +1630,7 @@ test("action preflight activates then blocks if the active app still changed aft
   assert.equal(state.observation.activeApp.name, "Finder");
 });
 
-test("background target side effect activates target before native action", async () => {
+test("background target explicit foreground keyboard activates before native action", async () => {
   const overlayController = fakeOverlayController();
   const nativeClient = fakeNativeClient({
     observations: [
@@ -1585,17 +1737,19 @@ test("background target side effect activates target before native action", asyn
   assert.equal(moved.targetVisibility, "background");
   assert.equal(moved.overlay.mode, "target-bound");
   assert.equal(moved.overlay.visible, false);
-  assert.match(moved.overlay.reason, /background target/);
-  assert.match(moved.overlay.reason, /foreground app/);
-  assert.match(moved.overlay.reason, /subsequent observe or move/);
+  assert.match(moved.overlay.reason, /bounds are unavailable/);
   assert.ok(overlayController.destroyed >= 1);
   assert.deepEqual(moved.agentCursor, { x: 500, y: 400 });
 
-  const clicked = await manager.act({ type: "click", x: 500, y: 400 });
+  const clicked = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
-    ["activate", "click"],
+    ["activate", "key"],
   );
   assert.equal(clicked.trace.at(-1).status, "completed");
   assert.equal(clicked.trace.at(-1).policy.kind, "side-effect");
@@ -1657,7 +1811,11 @@ test("background target side effect fails without native action when activation 
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "org.mozilla.firefox" });
 
-  const state = await manager.act({ type: "key", key: "Tab" });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
@@ -1687,7 +1845,11 @@ test("background target side effect records activation throw evidence", async ()
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "org.mozilla.firefox" });
 
-  const state = await manager.act({ type: "click", x: 20, y: 30 });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
@@ -1722,7 +1884,11 @@ test("background target side effect records missing activation capability", asyn
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "org.mozilla.firefox" });
 
-  const state = await manager.act({ type: "key", key: "Tab" });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace.at(-1).status, "failed");
@@ -1784,7 +1950,11 @@ test("background target side effect blocks when activation foregrounds another a
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "org.mozilla.firefox" });
 
-  const state = await manager.act({ type: "type", text: "hello" });
+  const state = await manager.act({
+    type: "type",
+    text: "hello",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
@@ -1820,7 +1990,10 @@ test("background target without window metadata does not inherit frontmost windo
   });
   const manager = createComputerUseManager({ nativeClient });
 
-  const state = await manager.startSession({ app: "org.mozilla.firefox" });
+  const state = await manager.startSession({
+    app: "org.mozilla.firefox",
+    includeScreenshotData: true,
+  });
 
   assert.equal(
     state.frontmostApp.window.title,
@@ -1842,7 +2015,7 @@ test("actions are blocked until observe proves accessibility permission", async 
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession();
 
-  const state = await manager.act({ type: "click", x: 10, y: 10 });
+  const state = await manager.act({ type: "pressText", text: "Continue" });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace[0].status, "blocked");
@@ -1867,7 +2040,7 @@ test("unknown Accessibility permission blocks side effects", async () => {
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession();
 
-  const state = await manager.act({ type: "click", x: 10, y: 10 });
+  const state = await manager.act({ type: "pressText", text: "Continue" });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace.at(-1).status, "blocked");
@@ -1929,7 +2102,11 @@ test("background target is not activated before permission and explicit-window g
     const manager = createComputerUseManager({ nativeClient });
     await manager.startSession({ app: "target.app", windowId: 123 });
 
-    const state = await manager.act({ type: "click", x: 10, y: 10 });
+    const state = await manager.act({
+      type: "key",
+      key: "Tab",
+      executionMode: "foreground",
+    });
 
     assert.deepEqual(
       nativeClient.actions,
@@ -1953,7 +2130,11 @@ test("permission gate preserves action risk metadata", async () => {
   });
   await manager.startSession();
 
-  const state = await manager.act({ type: "type", text: "send password" });
+  const state = await manager.act({
+    type: "type",
+    text: "send password",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace[0].status, "blocked");
@@ -2019,7 +2200,11 @@ test("stale explicit target window id blocks instead of using another window", a
     windowId: 123,
   });
 
-  const state = await manager.act({ type: "key", key: "Tab" });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace.at(-1).status, "blocked");
@@ -2068,7 +2253,11 @@ test("raw keyboard input requires the explicit window to be AX focused", async (
     windowId: 123,
   });
 
-  const state = await manager.act({ type: "key", key: "Tab" });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace.at(-1).status, "blocked");
@@ -2120,6 +2309,7 @@ test("raw keyboard input accepts workspace direct focused window fallback", asyn
     type: "key",
     key: "t",
     modifiers: ["command"],
+    executionMode: "foreground",
   });
 
   assert.equal(state.trace.at(-1).status, "completed");
@@ -2172,7 +2362,11 @@ test("native keyboard result cannot override observation-derived recipient proof
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "target.app", windowId: 123 });
 
-  const state = await manager.act({ type: "key", key: "Tab" });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
   const recipient = state.trace.at(-1).evidence.inputRecipient;
 
   assert.notEqual(recipient.observationSequence, 999);
@@ -2250,7 +2444,11 @@ test("raw keyboard input blocks incomplete or conflicting recipient fallback", a
     const manager = createComputerUseManager({ nativeClient });
     await manager.startSession({ app: "target.app", windowId: 123 });
 
-    const state = await manager.act({ type: "key", key: "Tab" });
+    const state = await manager.act({
+      type: "key",
+      key: "Tab",
+      executionMode: "foreground",
+    });
 
     assert.deepEqual(nativeClient.actions, []);
     assert.equal(state.trace.at(-1).status, "blocked");
@@ -2312,8 +2510,16 @@ test("raw keyboard recipient proof is revalidated for every action", async () =>
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "target.app", windowId: 123 });
 
-  const first = await manager.act({ type: "key", key: "Tab" });
-  const second = await manager.act({ type: "key", key: "Tab" });
+  const first = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
+  const second = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.equal(first.trace.at(-1).status, "completed");
   assert.equal(second.trace.at(-1).status, "blocked");
@@ -2380,10 +2586,19 @@ test("side effects without an explicit target bind to the observed frontmost app
   });
   const manager = createComputerUseManager({ nativeClient });
 
-  const state = await manager.act({ type: "key", key: "Tab" });
+  const state = await manager.act({
+    type: "key",
+    key: "Tab",
+    executionMode: "foreground",
+  });
 
   assert.deepEqual(nativeClient.actions, [
-    { type: "key", key: "Tab", modifiers: [] },
+    {
+      type: "key",
+      key: "Tab",
+      modifiers: [],
+      executionMode: "foreground",
+    },
   ]);
   assert.equal(state.trace[0].status, "completed");
   assert.equal(state.trace[0].policy.kind, "side-effect");
@@ -2449,11 +2664,57 @@ test("native screenshot cache removes the previous observe evidence", async () =
     },
   });
 
-  await client.observe();
-  await client.observe();
+  await client.observe({ includeScreenshotData: true });
+  await client.observe({ includeScreenshotData: true });
   await client.cleanup();
 
   assert.deepEqual(removed, ["/tmp/screen-1.png", "/tmp/screen-2.png"]);
+});
+
+test("native adapter skips screenshot capture by default and uses preflight permission status", async () => {
+  const nativeCalls = [];
+  let screenshotCount = 0;
+  const client = createMacNativeComputerUseClientWithAdapters({
+    executablePath: "/helper/Contents/MacOS/Root Worker Computer Use",
+    tmpDir: "/tmp",
+    async runNative(targetPath, command, payload) {
+      nativeCalls.push({ targetPath, command, payload });
+      if (command === "permissionsStatus") {
+        return {
+          accessibilityTrusted: true,
+          screenRecording: "granted",
+        };
+      }
+      return {
+        accessibilityTrusted: true,
+        cursor: { x: 1, y: 2 },
+      };
+    },
+    async screenshotCapture() {
+      screenshotCount += 1;
+      return {
+        path: "/tmp/should-not-exist.png",
+        mimeType: "image/png",
+        byteSize: 1,
+        dataUrl: "data:image/png;base64,AA==",
+      };
+    },
+    async removeFile() {},
+  });
+
+  const observed = await client.observe();
+  const permissions = await client.permissionsStatus();
+
+  assert.equal(screenshotCount, 0);
+  assert.equal(observed.screenshot, undefined);
+  assert.deepEqual(permissions, {
+    accessibilityTrusted: true,
+    screenRecording: "granted",
+  });
+  assert.deepEqual(
+    nativeCalls.map(({ command }) => command),
+    ["observe", "permissionsStatus"],
+  );
 });
 
 test("native adapter captures background target window by window id", async () => {
@@ -2493,7 +2754,10 @@ test("native adapter captures background target window by window id", async () =
     async removeFile() {},
   });
 
-  const observed = await client.observe({ includePerception: true });
+  const observed = await client.observe({
+    includePerception: true,
+    includeScreenshotData: true,
+  });
 
   assert.deepEqual(captureTargets, [null, { windowId: 123 }]);
   assert.equal(
@@ -2551,6 +2815,7 @@ test("native adapter does not crop a fallback window when explicit window is mis
 
   const observed = await client.observe({
     includePerception: true,
+    includeScreenshotData: true,
     targetWindowId: 999,
   });
 
@@ -2613,9 +2878,15 @@ test("background target window capture failure keeps observe with typed limitati
     },
     async removeFile() {},
   });
-  const manager = createComputerUseManager({ nativeClient: client });
+  const manager = createComputerUseManager({
+    nativeClient: client,
+    includeScreenshotData: true,
+  });
 
-  const state = await manager.startSession({ app: "org.mozilla.firefox" });
+  const state = await manager.startSession({
+    app: "org.mozilla.firefox",
+    includeScreenshotData: true,
+  });
 
   assert.deepEqual(captureTargets, [null, { windowId: 123 }]);
   assert.equal(state.observation.perception.windowCrop.screenshot, null);
@@ -2628,8 +2899,9 @@ test("background target window capture failure keeps observe with typed limitati
   );
 });
 
-test("native observe failure removes the just-captured screenshot", async () => {
+test("native observe failure does not capture a screenshot", async () => {
   const removed = [];
+  let screenshotCount = 0;
   const client = createMacNativeComputerUseClientWithAdapters({
     scriptPath: "/tmp/native.swift",
     tmpDir: "/tmp",
@@ -2637,6 +2909,7 @@ test("native observe failure removes the just-captured screenshot", async () => 
       throw new Error("native observe failed");
     },
     async screenshotCapture() {
+      screenshotCount += 1;
       return {
         path: "/tmp/screen-failed.png",
         mimeType: "image/png",
@@ -2649,9 +2922,13 @@ test("native observe failure removes the just-captured screenshot", async () => 
     },
   });
 
-  await assert.rejects(() => client.observe(), /native observe failed/);
+  await assert.rejects(
+    () => client.observe({ includeScreenshotData: true }),
+    /native observe failed/,
+  );
 
-  assert.deepEqual(removed, ["/tmp/screen-failed.png"]);
+  assert.equal(screenshotCount, 0);
+  assert.deepEqual(removed, []);
 });
 
 test("mac native script resolver prefers packaged resource file", () => {
@@ -2811,13 +3088,13 @@ test("mac native executable adapter uses native helper for observe and screensho
     async removeFile() {},
   });
 
-  await client.observe();
+  await client.observe({ includeScreenshotData: true });
 
   assert.deepEqual(nativeCalls, [
     {
       targetPath: "/helper/Contents/MacOS/Root Worker Computer Use",
       command: "observe",
-      payload: {},
+      payload: { includeScreenshotData: true },
     },
   ]);
   assert.deepEqual(screenshotCalls, [
@@ -2917,6 +3194,53 @@ test("mac native app-host runner propagates native action failures", async () =>
   }
 });
 
+test("mac native adapters preserve non-dispatched native limitations as typed results", async () => {
+  const limitation = {
+    ok: false,
+    dispatched: false,
+    limitation: {
+      code: "needs-foreground",
+      message: "AXConfirm is unavailable.",
+    },
+  };
+  const directClient = createMacNativeComputerUseClientWithAdapters({
+    executablePath: "/helper/Contents/MacOS/Root Worker Computer Use",
+    async runNative() {
+      return limitation;
+    },
+  });
+
+  assert.deepEqual(
+    await directClient.act({ type: "confirmText", query: "Search" }),
+    limitation,
+  );
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-app-host-"));
+  try {
+    const executablePath = path.join(
+      root,
+      "Root Worker Computer Use.app",
+      "Contents",
+      "MacOS",
+      "Root Worker Computer Use",
+    );
+    const result = await runNativeComputerUseAppHost(
+      executablePath,
+      "confirmText",
+      { query: "Search" },
+      {
+        root,
+        async launchAppHost({ responsePath }) {
+          fs.writeFileSync(responsePath, JSON.stringify(limitation));
+        },
+      },
+    );
+    assert.deepEqual(result, limitation);
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("mac native service runner sends commands over Unix socket", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-service-"));
   const socketPath = path.join(root, "service.sock");
@@ -2966,6 +3290,48 @@ test("mac native service runner sends commands over Unix socket", async () => {
     assert.equal(requests[1].command, "observe");
     assert.deepEqual(requests[1].payload, { includePerception: true });
     assert.equal(requests[0].expected.payloadElectronPath, process.execPath);
+  } finally {
+    await closeServer(server);
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("mac native service runner preserves non-dispatched native limitations", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-service-"));
+  const socketPath = path.join(root, "service.sock");
+  const executablePath = path.join(
+    root,
+    "Root Worker Computer Use.app",
+    "Contents",
+    "MacOS",
+    "Root Worker Computer Use",
+  );
+  const limitation = {
+    ok: false,
+    dispatched: false,
+    limitation: {
+      code: "needs-foreground",
+      message: "AXConfirm is unavailable.",
+    },
+  };
+  const server = await startFakeNativeService(socketPath, (request) => {
+    if (request.command === "status") {
+      return {
+        ok: true,
+        status: "ready",
+        identity: fakeServiceIdentity(root, executablePath),
+      };
+    }
+    return limitation;
+  });
+  try {
+    const result = await runNativeComputerUseService(
+      executablePath,
+      "confirmText",
+      { query: "Search" },
+      { socketPath },
+    );
+    assert.deepEqual(result, limitation);
   } finally {
     await closeServer(server);
     fs.rmSync(root, { force: true, recursive: true });

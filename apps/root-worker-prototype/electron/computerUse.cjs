@@ -53,6 +53,7 @@ class ComputerUseManager {
       enabled: options.includePerception !== false,
       limit: boundedPerceptionLimit(options.perceptionLimit),
     };
+    this.includeScreenshotData = options.includeScreenshotData === true;
     this.safety = normalizeSafetyOptions(options.safety);
     this.session = null;
   }
@@ -64,6 +65,7 @@ class ComputerUseManager {
   }
 
   async startSession(options = {}) {
+    this.includeScreenshotData = options.includeScreenshotData === true;
     if (!this.session || this.session.status === "stopped") {
       this.session = createEmptySession(this.clock(), options);
     }
@@ -96,10 +98,24 @@ class ComputerUseManager {
     return this.state();
   }
 
+  configureObservation(options = {}) {
+    this.includeScreenshotData = options.includeScreenshotData === true;
+  }
+
+  async permissionsStatus() {
+    if (typeof this.nativeClient.permissionsStatus !== "function") {
+      return {
+        accessibilityTrusted: "unknown",
+        screenRecording: "unknown",
+      };
+    }
+    return this.nativeClient.permissionsStatus();
+  }
+
   async act(action) {
     this.ensureSession();
     const normalized = normalizeAction(action);
-    let policy = this.applyRuntimeSafetyPolicy(classifyComputerUseAction(normalized));
+    let policy = this.initialPolicyForAction(normalized);
     const startedAtMs = this.clock();
     const initialObservation = observationAuditEvidence(this.session);
     const traceItem = {
@@ -214,20 +230,31 @@ class ComputerUseManager {
           waitMs: normalized.ms,
         });
       } else if (normalized.type === "clickText") {
-        const match = findTextInObservation(normalized, this.session.observation);
+        const match = findTextInObservation(
+          { ...normalized, requirePressable: true },
+          this.session.observation,
+        );
         applyActionEvidence(traceItem, match);
         if (!match.ok || match.matchStatus !== "unique") {
           throw new Error(match.reason || `Could not uniquely match visible text: ${normalized.text}`);
         }
-        await this.moveAgentCursor({ type: "click", ...match.point }, traceItem);
         const actionResult = await this.nativeClient.act({
-          type: "click",
-          ...match.point,
+          type: "pressText",
+          targetApp: this.session.target?.app,
+          ...(this.session.target?.windowId
+            ? { targetWindowId: this.session.target.windowId }
+            : {}),
+          text: normalized.text,
         });
-        applyActionEvidence(traceItem, {
-          ...actionResult,
-          compiledAction: { type: "click", ...match.point },
+        applyActionEvidence(traceItem, actionResult);
+        await this.recordSemanticVisualProof({
+          action: normalized,
+          match,
+          traceItem,
+          visualAction: "press",
+          nativeExecution: "backgroundAX",
         });
+        applyActionEvidence(traceItem, { visualProof: traceItem.visualProof });
       } else if (normalized.type === "pressText") {
         const match = findTextInObservation(
           { ...normalized, requirePressable: true },
@@ -292,6 +319,32 @@ class ComputerUseManager {
         applyActionEvidence(traceItem, {
           visualProof: traceItem.visualProof,
         });
+      } else if (normalized.type === "confirmText") {
+        const match = findTextInObservation(
+          { ...normalized, text: normalized.query, requireWritable: true },
+          this.session.observation,
+        );
+        applyActionEvidence(traceItem, match);
+        if (!match.ok || match.matchStatus !== "unique") {
+          throw new Error(match.reason || `Could not uniquely match writable text: ${normalized.query}`);
+        }
+        const actionResult = await this.nativeClient.act({
+          type: "confirmText",
+          targetApp: this.session.target?.app,
+          ...(this.session.target?.windowId
+            ? { targetWindowId: this.session.target.windowId }
+            : {}),
+          query: normalized.query,
+        });
+        applyActionEvidence(traceItem, actionResult);
+        await this.recordSemanticVisualProof({
+          action: normalized,
+          match,
+          traceItem,
+          visualAction: "confirm",
+          nativeExecution: "backgroundAX",
+        });
+        applyActionEvidence(traceItem, { visualProof: traceItem.visualProof });
       } else {
         if (["click", "doubleClick", "rightClick", "scroll"].includes(normalized.type)) {
           await this.moveAgentCursor(normalized, traceItem);
@@ -300,6 +353,40 @@ class ComputerUseManager {
         }
         const actionResult = await this.nativeClient.act(normalized);
         applyActionEvidence(traceItem, actionResult);
+      }
+      if (
+        traceItem.evidence?.ok === false &&
+        traceItem.evidence?.limitation?.code === "needs-foreground" &&
+        traceItem.evidence?.dispatched !== true
+      ) {
+        policy = {
+          ...traceItem.policy,
+          kind: "needs-foreground",
+          allowed: false,
+          reason:
+            traceItem.evidence.limitation.message ||
+            "Explicit foreground input is required.",
+        };
+        traceItem.policy = policy;
+        traceItem.status = "blocked";
+        traceItem.error = policy.reason;
+        traceItem.completedAtMs = this.clock();
+        completeActionAudit(traceItem, this.session, "blocked");
+        this.session.lastVisualProof = {
+          ...(this.session.lastVisualProof ?? {}),
+          proofStatus: "failed",
+          error: policy.reason,
+        };
+        await this.updateOverlay({
+          durationMs: SEMANTIC_VISUAL_PROOF_DURATION_MS,
+          pathSamples: traceItem.agentCursorPath ?? [],
+        });
+        await this.overlayController?.destroy?.();
+        this.markOverlayStopped();
+        this.session.policy = policy;
+        this.session.status = "active";
+        this.session.updatedAtMs = this.clock();
+        return this.state();
       }
       traceItem.status = "completed";
       traceItem.completedAtMs = this.clock();
@@ -319,12 +406,25 @@ class ComputerUseManager {
   }
 
   policyBeforeActivation(action) {
+    const intentPolicy = foregroundIntentPolicy(action);
+    if (intentPolicy) {
+      return intentPolicy;
+    }
     const basePolicy = this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action));
     if (!basePolicy.allowed) {
       return basePolicy;
     }
     if (["wait", "move"].includes(action.type)) {
       return basePolicy;
+    }
+    if (isGlobalPointerAction(action)) {
+      return {
+        ...basePolicy,
+        kind: "unsupported-coordinate-input",
+        allowed: false,
+        reason:
+          "Coordinate pointer dispatch is disabled because it cannot preserve the system cursor and prove an unobscured recipient; use a target-bound Accessibility action.",
+      };
     }
     if (!this.session.observation) {
       return {
@@ -426,6 +526,13 @@ class ComputerUseManager {
     return applyRuntimeSafetyPolicy(policy, this.safety);
   }
 
+  initialPolicyForAction(action) {
+    return (
+      foregroundIntentPolicy(action) ??
+      this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action))
+    );
+  }
+
   async activateTargetForAction(traceItem) {
     const targetApp = this.session.target?.app;
     if (!targetApp) {
@@ -491,6 +598,7 @@ class ComputerUseManager {
       targetWindowId: this.session?.target?.windowId ?? null,
       includePerception: this.perception.enabled,
       perceptionLimit: this.perception.limit,
+      includeScreenshotData: this.includeScreenshotData,
     });
     this.applyObservation(observation, reason);
     if (reason !== "post-action") {
@@ -646,16 +754,14 @@ class ComputerUseManager {
       targetApp: compactAppIdentity(this.session.targetApp),
       frontmostApp: compactAppIdentity(this.session.frontmostApp),
       method:
-        targetVisibility === "frontmost"
-          ? "target-bound-overlay"
-          : "morpheus-target-window-proof",
+        "target-bound-overlay",
       proofStatus: "completed",
       systemCursorMoved: false,
-      backgroundDesktopOverlaySuppressed: targetVisibility !== "frontmost",
+      backgroundDesktopOverlaySuppressed: false,
       reason:
         targetVisibility === "frontmost"
           ? "Target-bound proxy cursor can be drawn over the frontmost target window."
-          : "Target-bound proxy cursor proof is retained in Morpheus state instead of drawing over an unrelated foreground app.",
+          : "Target-bound proxy cursor is drawn without activating the background target.",
       point,
       targetWindowBounds: targetWindow,
       matchedElement: matchedElement
@@ -734,14 +840,11 @@ class ComputerUseManager {
       return;
     }
     const targetVisibility = this.session.targetVisibility ?? "unknown";
-    if (targetVisibility === "background" || targetVisibility === "unknown") {
+    if (targetVisibility === "unknown") {
       this.session.overlay = {
         mode: "target-bound",
         visible: false,
-        reason:
-          targetVisibility === "background"
-            ? "Agent cursor is tracking a background target; target-bound overlay is hidden to avoid drawing over the user's current foreground app. After the target becomes frontmost, a subsequent observe or move can show target-bound cursor feedback."
-            : "Agent cursor overlay is hidden because target visibility is unknown.",
+        reason: "Agent cursor overlay is hidden because target visibility is unknown.",
       };
       await this.overlayController.destroy?.();
       return;
@@ -772,10 +875,16 @@ class ComputerUseManager {
       durationMs,
       pathSamples: pathSamples.filter((point) => pointInRect(point, targetBounds)),
       pointerPath: this.session.pointerPath,
-      status: this.session.status,
+      status:
+        overlayActionState(this.session.lastVisualProof, this.session.status),
       targetBounds,
       targetVisibility,
       visualProof: this.session.lastVisualProof ?? null,
+      label: {
+        app: this.session.target?.app ?? null,
+        action: this.session.lastVisualProof?.visualAction ?? null,
+        state: this.session.lastVisualProof?.proofStatus ?? this.session.status,
+      },
     });
     if (
       overlayResult &&
@@ -1048,7 +1157,8 @@ function classifyComputerUseAction(action) {
     ((action.type === "type" ||
       action.type === "clickText" ||
       action.type === "pressText" ||
-      action.type === "setText") &&
+      action.type === "setText" ||
+      action.type === "confirmText") &&
       riskyTextPattern.test(riskyText ?? "")) ||
     ((action.type === "key" || action.type === "hotkey") &&
       modifiers.includes("cmd") &&
@@ -1074,6 +1184,7 @@ function classifyComputerUseAction(action) {
       "hotkey",
       "drag",
       "setText",
+      "confirmText",
     ].includes(action.type)
   ) {
     return withRisk({
@@ -1102,7 +1213,8 @@ function riskyActionCategories(action) {
     action.type === "type" ||
     action.type === "clickText" ||
     action.type === "pressText" ||
-    action.type === "setText"
+    action.type === "setText" ||
+    action.type === "confirmText"
   ) {
     categories.push("text-intent");
   }
@@ -1118,6 +1230,9 @@ function textIntentForRisk(action) {
   }
   if (action.type === "setText") {
     return action.text;
+  }
+  if (action.type === "confirmText") {
+    return action.query;
   }
   return "";
 }
@@ -1188,19 +1303,53 @@ function isSideEffectAction(action) {
     "hotkey",
     "drag",
     "setText",
+    "confirmText",
   ].includes(action?.type);
 }
 
 function shouldActivateTargetBeforeAction(action, session) {
   return (
     isForegroundRequiredSideEffectAction(action) &&
+    action.executionMode === "foreground" &&
     Boolean(session?.target?.app) &&
     session.targetVisibility !== "frontmost"
   );
 }
 
 function isForegroundRequiredSideEffectAction(action) {
-  return isSideEffectAction(action) && !["setText", "pressText"].includes(action?.type);
+  return ["type", "key", "hotkey"].includes(action?.type);
+}
+
+function foregroundIntentPolicy(action) {
+  if (
+    !isForegroundRequiredSideEffectAction(action) ||
+    action.executionMode === "foreground"
+  ) {
+    return null;
+  }
+  return {
+    ...classifyComputerUseAction(action),
+    kind: "needs-foreground",
+    allowed: false,
+    reason:
+      'This global keyboard action requires action.executionMode="foreground"; no native input was dispatched.',
+  };
+}
+
+function overlayActionState(visualProof, fallback) {
+  if (visualProof?.proofStatus === "failed") {
+    return "failure";
+  }
+  if (visualProof?.proofStatus === "completed") {
+    return "success";
+  }
+  return visualProof?.visualAction ?? fallback;
+}
+
+function isGlobalPointerAction(action) {
+  return ["click", "doubleClick", "rightClick", "scroll", "drag"].includes(
+    action?.type,
+  );
 }
 
 function normalizeAction(action) {
@@ -1212,13 +1361,18 @@ function normalizeAction(action) {
     case "click":
     case "doubleClick":
     case "rightClick":
-      return { type: action.type, ...requirePoint(action) };
+      return {
+        type: action.type,
+        ...requirePoint(action),
+        ...normalizeExecutionMode(action.executionMode),
+      };
     case "scroll":
       return {
         type: "scroll",
         ...requirePoint(action),
         deltaX: finiteNumberOrDefault(action.deltaX, 0, "deltaX"),
         deltaY: finiteNumberOrDefault(action.deltaY, 0, "deltaY"),
+        ...normalizeExecutionMode(action.executionMode),
       };
     case "findText":
       return {
@@ -1247,8 +1401,19 @@ function normalizeAction(action) {
         maxMatches: boundedMaxMatches(action.maxMatches),
         visualization: normalizeVisualizationMode(action.visualization),
       };
+    case "confirmText":
+      return {
+        type: "confirmText",
+        query: requireTextQuery(action.query ?? action.target ?? action.text),
+        maxMatches: boundedMaxMatches(action.maxMatches),
+        visualization: normalizeVisualizationMode(action.visualization),
+      };
     case "type":
-      return { type: "type", text: String(action.text ?? "") };
+      return {
+        type: "type",
+        text: String(action.text ?? ""),
+        ...normalizeExecutionMode(action.executionMode),
+      };
     case "key":
     case "hotkey":
       return normalizeKeyboardAction(action);
@@ -1257,6 +1422,7 @@ function normalizeAction(action) {
         type: "drag",
         from: requirePoint(action.from ?? {}),
         to: requirePoint(action.to ?? {}),
+        ...normalizeExecutionMode(action.executionMode),
       };
     case "wait":
     case "pause":
@@ -1267,6 +1433,16 @@ function normalizeAction(action) {
     default:
       throw new Error(`Unsupported Computer Use action: ${String(action.type)}`);
   }
+}
+
+function normalizeExecutionMode(value) {
+  if (value === undefined || value === null || value === "") {
+    return {};
+  }
+  if (value === "background" || value === "foreground") {
+    return { executionMode: value };
+  }
+  throw new Error("Computer Use executionMode must be background or foreground");
 }
 
 function normalizeVisualizationMode(value) {
@@ -1352,6 +1528,7 @@ function normalizeKeyboardAction(action) {
     type: action.type,
     key,
     modifiers,
+    ...normalizeExecutionMode(action.executionMode),
   };
 }
 
@@ -1735,6 +1912,21 @@ function applyActionEvidence(traceItem, actionResult) {
   }
   if (typeof actionResult.reason === "string") {
     evidence.reason = actionResult.reason;
+  }
+  if (typeof actionResult.dispatched === "boolean") {
+    evidence.dispatched = actionResult.dispatched;
+  }
+  if (actionResult.limitation && typeof actionResult.limitation === "object") {
+    evidence.limitation = {
+      code:
+        typeof actionResult.limitation.code === "string"
+          ? actionResult.limitation.code
+          : "computer-use-limitation",
+      message:
+        typeof actionResult.limitation.message === "string"
+          ? actionResult.limitation.message
+          : "Computer Use action could not be dispatched safely.",
+    };
   }
   if (Number.isSafeInteger(actionResult.matchCount)) {
     evidence.matchCount = actionResult.matchCount;
@@ -2393,12 +2585,15 @@ function createMacNativeComputerUseClientWithAdapters({
       let screenshot = null;
       let cropScreenshot = null;
       try {
-        screenshot = await screenshotCapture(root, null, executablePath);
         const native = await runNative(
           executablePath ?? scriptPath,
           "observe",
           payload,
         );
+        const includeScreenshotData = payload.includeScreenshotData === true;
+        if (includeScreenshotData) {
+          screenshot = await screenshotCapture(root, null, executablePath);
+        }
         const explicitWindowId = Number.isSafeInteger(payload.targetWindowId)
           ? payload.targetWindowId
           : null;
@@ -2416,7 +2611,11 @@ function createMacNativeComputerUseClientWithAdapters({
           Number.isSafeInteger(observedWindowId)
             ? { windowId: observedWindowId }
             : cropBounds;
-        if (payload.includePerception !== false && captureTarget) {
+        if (
+          includeScreenshotData &&
+          payload.includePerception !== false &&
+          captureTarget
+        ) {
           try {
             cropScreenshot = await screenshotCapture(
               root,
@@ -2438,7 +2637,7 @@ function createMacNativeComputerUseClientWithAdapters({
         }
         const previousScreenshotPath = lastScreenshotPath;
         const previousCropScreenshotPath = lastCropScreenshotPath;
-        lastScreenshotPath = screenshot.path;
+        lastScreenshotPath = screenshot?.path ?? null;
         lastCropScreenshotPath = cropScreenshot?.path ?? null;
         if (previousScreenshotPath) {
           await removeFile(previousScreenshotPath);
@@ -2448,7 +2647,7 @@ function createMacNativeComputerUseClientWithAdapters({
         }
         return {
           ...native,
-          screenshot,
+          ...(screenshot ? { screenshot } : {}),
         };
       } catch (error) {
         if (screenshot?.path) {
@@ -2462,6 +2661,13 @@ function createMacNativeComputerUseClientWithAdapters({
     },
     async act(action) {
       return runNative(executablePath ?? scriptPath, action.type, action);
+    },
+    async permissionsStatus() {
+      return runNative(
+        executablePath ?? scriptPath,
+        "permissionsStatus",
+        {},
+      );
     },
     async activateTarget(payload) {
       return runNative(executablePath ?? scriptPath, "activate", payload);
@@ -2492,6 +2698,9 @@ async function runNativeComputerUseExecutable(executablePath, command, payload) 
   }
   const parsed = JSON.parse(String(stdout || "{}"));
   if (!parsed.ok) {
+    if (isNonDispatchedNativeLimitation(parsed)) {
+      return parsed;
+    }
     throw new Error(parsed.error || `${command} failed`);
   }
   delete parsed.ok;
@@ -2521,6 +2730,9 @@ async function runNativeComputerUseAppHost(
     await launchAppHost({ bundlePath, requestPath, responsePath });
     const parsed = await readNativeAppHostResponse(responsePath, command);
     if (!parsed.ok) {
+      if (isNonDispatchedNativeLimitation(parsed)) {
+        return parsed;
+      }
       throw new Error(parsed.error || `${command} failed`);
     }
     delete parsed.ok;
@@ -2643,12 +2855,27 @@ async function sendNativeServiceCommand(service, request, options = {}) {
       mismatch.code = code;
       throw mismatch;
     }
+    if (isNonDispatchedNativeLimitation(response)) {
+      const result = { ...response };
+      delete result.id;
+      return result;
+    }
     throw new Error(response.error || `${request.command} failed`);
   }
   const result = { ...(response ?? {}) };
   delete result.ok;
   delete result.id;
   return result;
+}
+
+function isNonDispatchedNativeLimitation(result) {
+  return (
+    result?.ok === false &&
+    result?.dispatched === false &&
+    result?.limitation &&
+    typeof result.limitation === "object" &&
+    typeof result.limitation.code === "string"
+  );
 }
 
 async function ensureNativeComputerUseService(service, options = {}) {
