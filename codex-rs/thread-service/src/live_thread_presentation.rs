@@ -131,9 +131,7 @@ pub(crate) fn replace_live_fields_from_rollout_items(
     for item in items {
         let user_message = match item {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
-                TurnItem::UserMessage(item) => {
-                    Some((Some(event.turn_id.clone()), item.message()))
-                }
+                TurnItem::UserMessage(item) => Some((Some(event.turn_id.clone()), item.message())),
                 _ => None,
             },
             RolloutItem::EventMsg(EventMsg::UserMessage(event)) => {
@@ -162,9 +160,7 @@ pub(crate) fn replace_live_fields_from_rollout_items(
             if pending_turn_skills
                 .as_ref()
                 .is_some_and(|(pending_turn_id, _)| {
-                    turns
-                        .last()
-                        .is_some_and(|turn| turn.id == *pending_turn_id)
+                    turns.last().is_some_and(|turn| turn.id == *pending_turn_id)
                 })
             {
                 pending_turn_skills = None;
@@ -202,9 +198,7 @@ pub(crate) fn replace_live_fields_from_rollout_items(
                 current_turn_id = None;
                 pending_turn_skills = None;
             }
-            RolloutItem::EventMsg(
-                EventMsg::TurnComplete(_) | EventMsg::TurnAborted(_),
-            ) => {
+            RolloutItem::EventMsg(EventMsg::TurnComplete(_) | EventMsg::TurnAborted(_)) => {
                 current_turn_id = None;
                 pending_turn_skills = None;
             }
