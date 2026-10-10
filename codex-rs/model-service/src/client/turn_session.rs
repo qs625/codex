@@ -2,6 +2,48 @@ use super::*;
 use crate::responses_websocket_client::is_websocket_request_send_closed_error;
 use crate::responses_websocket_client::is_websocket_stream_disconnect_error;
 
+fn same_prepared_transport(current: &CurrentClientSetup, replacement: &CurrentClientSetup) -> bool {
+    let current_provider = &current.api_provider;
+    let replacement_provider = &replacement.api_provider;
+    current.auth_source != model_service_api::ModelProviderRequestAuthSource::ProviderConfigured
+        && current.auth_source == replacement.auth_source
+        && current.auth == replacement.auth
+        && current_provider.name == replacement_provider.name
+        && current_provider.base_url == replacement_provider.base_url
+        && current_provider.query_params == replacement_provider.query_params
+        && current_provider.headers == replacement_provider.headers
+        && current_provider.retry.max_attempts == replacement_provider.retry.max_attempts
+        && current_provider.retry.base_delay == replacement_provider.retry.base_delay
+        && current_provider.retry.retry_429 == replacement_provider.retry.retry_429
+        && current_provider.retry.retry_5xx == replacement_provider.retry.retry_5xx
+        && current_provider.retry.retry_transport == replacement_provider.retry.retry_transport
+        && current_provider.stream_idle_timeout == replacement_provider.stream_idle_timeout
+}
+
+fn provider_capabilities_cover(
+    available: ProviderCapabilities,
+    planned: ProviderCapabilities,
+) -> bool {
+    let web_search_covers = matches!(
+        (available.web_search_content, planned.web_search_content),
+        (
+            WebSearchContentCapability::TextAndImage,
+            WebSearchContentCapability::TextAndImage
+                | WebSearchContentCapability::Text
+                | WebSearchContentCapability::Disabled
+        ) | (
+            WebSearchContentCapability::Text,
+            WebSearchContentCapability::Text | WebSearchContentCapability::Disabled
+        ) | (
+            WebSearchContentCapability::Disabled,
+            WebSearchContentCapability::Disabled
+        )
+    );
+    (!planned.namespace_tools || available.namespace_tools)
+        && (!planned.image_generation || available.image_generation)
+        && web_search_covers
+}
+
 impl Drop for ModelClientSession {
     fn drop(&mut self) {
         let mut websocket_session = std::mem::take(&mut self.websocket_session);
@@ -13,10 +55,52 @@ impl Drop for ModelClientSession {
 }
 
 impl ModelClientSession {
+    pub fn replace_prepared_request(
+        &mut self,
+        prepared_request: model_service_api::PreparedModelProviderRequest,
+    ) {
+        self.turn_provider_capabilities = Some(prepared_request.capabilities);
+        self.settle_active_probe_unhealthy();
+        self.request_transport_phase = RequestTransportPhase::Uninitialized;
+        self.request_transport_binding = None;
+        match prepared_request.setup {
+            Ok(setup) => {
+                let client_setup = CurrentClientSetup {
+                    auth: setup.auth,
+                    auth_source: setup.auth_source,
+                    api_provider: setup.api_provider,
+                    api_auth: setup.api_auth,
+                };
+                let can_reuse_prewarmed_transport = self
+                    .turn_client_setup
+                    .as_ref()
+                    .is_some_and(|current| same_prepared_transport(current, &client_setup));
+                if !can_reuse_prewarmed_transport {
+                    self.reset_websocket_session_local();
+                    self.websocket_transport_state = None;
+                    self.turn_state_identity = None;
+                    self.turn_state = Arc::new(OnceLock::new());
+                }
+                self.turn_client_setup = Some(client_setup.clone());
+                self.turn_client_setup_error = None;
+                self.request_client_setup = Some(client_setup);
+            }
+            Err(error) => {
+                self.reset_websocket_session_local();
+                self.websocket_transport_state = None;
+                self.turn_state_identity = None;
+                self.turn_state = Arc::new(OnceLock::new());
+                self.turn_client_setup = None;
+                self.turn_client_setup_error = Some(error);
+                self.request_client_setup = None;
+            }
+        }
+    }
+
     pub fn begin_request_transport(&mut self) {
         self.settle_active_probe_unhealthy();
         self.request_transport_phase = RequestTransportPhase::Uninitialized;
-        self.request_client_setup = None;
+        self.request_client_setup = self.turn_client_setup.clone();
         self.request_transport_binding = None;
     }
 
@@ -123,21 +207,42 @@ impl ModelClientSession {
         }
     }
 
-    async fn ensure_request_client_setup(&mut self) -> Result<CurrentClientSetup> {
-        if !matches!(
-            self.request_transport_phase,
-            RequestTransportPhase::Uninitialized
-        ) && let Some(client_setup) = self.request_client_setup.as_ref()
-        {
+    pub(super) async fn ensure_request_client_setup(&mut self) -> Result<CurrentClientSetup> {
+        if let Some(error) = self.turn_client_setup_error.as_ref() {
+            return Err(CodexErr::Fatal(format!(
+                "provider request setup failed during turn planning: {error}"
+            )));
+        }
+        if let Some(client_setup) = self.request_client_setup.clone() {
+            if matches!(
+                self.request_transport_phase,
+                RequestTransportPhase::Uninitialized
+            ) {
+                self.initialize_request_transport(client_setup.clone());
+            }
             return Ok(client_setup.clone());
         }
         let client_setup = self.client.current_client_setup().await?;
+        self.turn_provider_capabilities =
+            Some(self.client.capabilities_for_client_setup(&client_setup));
         self.initialize_request_transport(client_setup.clone());
         Ok(client_setup)
     }
 
-    async fn refresh_request_client_setup(&mut self) -> Result<CurrentClientSetup> {
+    pub(super) async fn refresh_request_client_setup(&mut self) -> Result<CurrentClientSetup> {
+        let prepared_turn_setup = self.turn_client_setup.is_some();
         let client_setup = self.client.current_client_setup().await?;
+        let refreshed_capabilities = self.client.capabilities_for_client_setup(&client_setup);
+        if self
+            .turn_provider_capabilities
+            .is_some_and(|planned| !provider_capabilities_cover(refreshed_capabilities, planned))
+        {
+            self.settle_active_probe_unhealthy();
+            return Err(CodexErr::Fatal(
+                "provider capabilities changed incompatibly during authentication recovery"
+                    .to_string(),
+            ));
+        }
         let refreshed_binding = self
             .client
             .responses_transport_binding_for(client_setup.auth.as_ref());
@@ -166,6 +271,9 @@ impl ModelClientSession {
             }
         }
         self.request_transport_binding = Some(refreshed_binding);
+        if prepared_turn_setup {
+            self.turn_client_setup = Some(client_setup.clone());
+        }
         self.request_client_setup = Some(client_setup.clone());
         Ok(client_setup)
     }
@@ -608,7 +716,7 @@ impl ModelClientSession {
             return Ok(());
         }
 
-        let client_setup = self.client.current_client_setup().await?;
+        let client_setup = self.ensure_request_client_setup().await?;
         let ResponsesTransportBinding {
             identity,
             state: transport_state,
@@ -857,6 +965,90 @@ mod probe_lease_tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn auth_recovery_cannot_reduce_planned_web_search_capability() {
+        let planned = ProviderCapabilities {
+            web_search_content: WebSearchContentCapability::TextAndImage,
+            ..ProviderCapabilities::default()
+        };
+        let refreshed = ProviderCapabilities {
+            web_search_content: WebSearchContentCapability::Text,
+            ..ProviderCapabilities::default()
+        };
+
+        assert!(!provider_capabilities_cover(refreshed, planned));
+        assert!(provider_capabilities_cover(planned, refreshed));
+    }
+
+    #[tokio::test]
+    async fn provider_configured_credentials_do_not_reuse_prewarmed_transport() {
+        let mut provider_info = ModelProviderInfo::create_openai_provider(/*base_url*/ None);
+        provider_info.experimental_bearer_token = Some("provider-token".to_string());
+        let provider = crate::create_model_provider_for_id(
+            model_service_api::OPENAI_PROVIDER_ID,
+            provider_info,
+            /*auth_manager*/ None,
+        );
+        let setup = provider
+            .request_setup()
+            .await
+            .expect("provider-configured setup should resolve");
+        let current = CurrentClientSetup {
+            auth: setup.auth.clone(),
+            auth_source: setup.auth_source,
+            api_provider: setup.api_provider.clone(),
+            api_auth: Arc::clone(&setup.api_auth),
+        };
+        let replacement = CurrentClientSetup {
+            auth: setup.auth,
+            auth_source: setup.auth_source,
+            api_provider: setup.api_provider,
+            api_auth: setup.api_auth,
+        };
+
+        assert!(!same_prepared_transport(&current, &replacement));
+    }
+
+    #[tokio::test]
+    async fn unprepared_text_route_can_refresh_without_false_capability_downgrade() {
+        let client = ModelClient::new_with_transport_registry(
+            /*provider_auth_manager*/ None,
+            SessionId::new(),
+            ThreadId::new(),
+            "test-installation".to_string(),
+            Arc::new(model_service_api::DisabledApiRuntimeFactory),
+            Arc::new(crate::DefaultModelProviderFactory),
+            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string())),
+            SessionSource::Exec,
+            None,
+            HashMap::new(),
+            false,
+            false,
+            None,
+            None,
+            Arc::new(ModelTransportStateRegistry::default()),
+            model_service_api::OPENAI_PROVIDER_ID.to_string(),
+        );
+        let mut session = client.new_session();
+
+        session.begin_request_transport();
+        session
+            .ensure_request_client_setup()
+            .await
+            .expect("initial unprepared setup should resolve");
+        session
+            .refresh_request_client_setup()
+            .await
+            .expect("same text-only route should remain recoverable");
+
+        assert_eq!(
+            session
+                .turn_provider_capabilities
+                .map(|capabilities| capabilities.web_search_content),
+            Some(WebSearchContentCapability::Text)
+        );
+    }
 
     fn active_probe(state: &Arc<ResponsesTransportState>) -> (u64, Arc<RequestProbeLease>) {
         state.mark_websocket_unhealthy();

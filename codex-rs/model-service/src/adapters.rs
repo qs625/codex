@@ -4,6 +4,7 @@ use model_service_api::MemorySummarizeModelRequest;
 use model_service_api::ModelCompactResult;
 use model_service_api::ModelFuture;
 use model_service_api::ModelServiceError;
+use model_service_api::PreparedModelProviderRequest;
 use model_service_api::TurnModelRequest;
 
 #[derive(Debug, Clone)]
@@ -44,6 +45,23 @@ impl ModelClientApi for LegacyModelClientAdapter {
         let provider = self.descriptor.provider.clone();
         Box::pin(async move {
             let session = client.new_session();
+            Ok(Box::new(LegacyTurnModelClientAdapter { session, provider })
+                as OwnedModelTurnClientApi)
+        })
+    }
+
+    fn create_turn_client_with_prepared_request(
+        &self,
+        prepared_request: PreparedModelProviderRequest,
+    ) -> ModelFuture<'_, Result<OwnedModelTurnClientApi, ModelServiceError>> {
+        let client = self.client.clone();
+        let provider = self.descriptor.provider.clone();
+        Box::pin(async move {
+            let capabilities = prepared_request.capabilities;
+            let session = match prepared_request.setup {
+                Ok(setup) => client.new_session_with_setup(setup, capabilities),
+                Err(error) => client.new_session_with_setup_error(error, capabilities),
+            };
             Ok(Box::new(LegacyTurnModelClientAdapter { session, provider })
                 as OwnedModelTurnClientApi)
         })
@@ -322,6 +340,11 @@ impl ModelClientApi for LegacyModelClientAdapter {
 impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
     fn provider(&self) -> Option<&str> {
         self.provider.as_deref()
+    }
+
+    fn replace_prepared_request(&mut self, prepared_request: PreparedModelProviderRequest) -> bool {
+        self.session.replace_prepared_request(prepared_request);
+        true
     }
 
     fn begin_request_transport(&mut self) {

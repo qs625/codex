@@ -227,11 +227,14 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     let mut current_turn_input_exceeds_context_window =
         user_input_exceeds_context_window(&input, turn_context.as_ref());
     let turn_provider_id = Some(turn_context.config.model_provider_id.as_str());
-    let prewarmed_client_session = if turn_provider_id.is_none() {
-        prewarmed_client_session
-    } else {
-        prewarmed_client_session.filter(|client| client.provider() == turn_provider_id)
-    };
+    let prewarmed_client_session = prewarmed_client_session.and_then(|mut client| {
+        if client.provider() != turn_provider_id {
+            return None;
+        }
+        client
+            .replace_prepared_request(turn_context.prepared_model_provider_request.clone())
+            .then_some(client)
+    });
     let model_client_api = match model_client_api_for_turn(&sess, &turn_context).await {
         Ok(client) => client,
         Err(err) => {
@@ -241,7 +244,12 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     };
     let mut client_session = match prewarmed_client_session {
         Some(client) => client,
-        None => match model_client_api.create_turn_client().await {
+        None => match model_client_api
+            .create_turn_client_with_prepared_request(
+                turn_context.prepared_model_provider_request.clone(),
+            )
+            .await
+        {
             Ok(client) => client,
             Err(err) => {
                 error!("failed to create turn model client: {err}");

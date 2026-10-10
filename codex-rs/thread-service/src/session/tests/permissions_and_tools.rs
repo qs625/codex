@@ -51,6 +51,51 @@ async fn request_permissions_is_auto_denied_when_granular_policy_blocks_tool_req
 }
 
 #[tokio::test]
+async fn codex_backend_turn_configs_clamp_image_web_search_to_text() {
+    let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
+        CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+        Vec::new(),
+        |config| {
+            let mut model_catalog = model_service::bundled_models_response()
+                .expect("bundled model catalog should parse");
+            for model in &mut model_catalog.models {
+                model.web_search_tool_type =
+                    protocol::openai_models::WebSearchToolType::TextAndImage;
+            }
+            config.model_catalog = Some(model_catalog);
+            config
+                .web_search_mode
+                .set(WebSearchMode::Live)
+                .expect("test config should allow live web search");
+        },
+    )
+    .await;
+
+    assert_eq!(
+        turn_context.model_info.web_search_tool_type,
+        protocol::openai_models::WebSearchToolType::TextAndImage,
+        "fixture must preserve the model catalog preference"
+    );
+    assert_eq!(
+        turn_context.tools_config.web_search_tool_type,
+        protocol::openai_models::WebSearchToolType::Text,
+        "initial/resumed turn construction must clamp rustponsesapi to text search"
+    );
+
+    let switched_context = turn_context
+        .with_model(
+            turn_context.model_info.slug.clone(),
+            &session.services.model_service,
+        )
+        .await;
+    assert_eq!(
+        switched_context.tools_config.web_search_tool_type,
+        protocol::openai_models::WebSearchToolType::Text,
+        "per-turn model switching must preserve the same provider negotiation"
+    );
+}
+
+#[tokio::test]
 async fn agent_role_load_config_uses_current_session_overlays_as_base() {
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
@@ -1661,7 +1706,8 @@ where
         "turn_id".to_string(),
         skills_outcome,
         /*goal_tools_supported*/ true,
-    );
+    )
+    .await;
 
     let (mailbox, mailbox_rx) = crate::Mailbox::new();
     let session = Arc::new(Session {

@@ -23,6 +23,13 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
         None
     }
 
+    fn replace_prepared_request(
+        &mut self,
+        _prepared_request: model_service_api::PreparedModelProviderRequest,
+    ) -> bool {
+        true
+    }
+
     fn begin_request_transport(&mut self) {
         self.http_fallback_active = false;
     }

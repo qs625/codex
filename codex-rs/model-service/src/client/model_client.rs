@@ -62,8 +62,11 @@ impl ModelClient {
         provider_transport_states: Arc<ModelTransportStateRegistry>,
         provider_identity: String,
     ) -> Self {
-        let model_provider =
-            model_provider_factory.create_model_provider(provider_info, provider_auth_manager);
+        let model_provider = model_provider_factory.create_model_provider_for_id(
+            &provider_identity,
+            provider_info,
+            provider_auth_manager,
+        );
         let codex_api_key_env_enabled = model_provider
             .auth_manager()
             .as_ref()
@@ -108,11 +111,43 @@ impl ModelClient {
             websocket_session: self.take_cached_websocket_session(),
             websocket_transport_state: None,
             request_transport_phase: RequestTransportPhase::Uninitialized,
+            turn_provider_capabilities: None,
+            turn_client_setup: None,
+            turn_client_setup_error: None,
             request_client_setup: None,
             request_transport_binding: None,
             turn_state_identity: None,
             turn_state: Arc::new(OnceLock::new()),
         }
+    }
+
+    pub fn new_session_with_setup(
+        &self,
+        setup: model_service_api::ModelProviderRequestSetup,
+        capabilities: ProviderCapabilities,
+    ) -> ModelClientSession {
+        let client_setup = CurrentClientSetup {
+            auth: setup.auth,
+            auth_source: setup.auth_source,
+            api_provider: setup.api_provider,
+            api_auth: setup.api_auth,
+        };
+        let mut session = self.new_session();
+        session.turn_provider_capabilities = Some(capabilities);
+        session.turn_client_setup = Some(client_setup.clone());
+        session.request_client_setup = Some(client_setup);
+        session
+    }
+
+    pub fn new_session_with_setup_error(
+        &self,
+        error: model_service_api::ModelServiceError,
+        capabilities: ProviderCapabilities,
+    ) -> ModelClientSession {
+        let mut session = self.new_session();
+        session.turn_provider_capabilities = Some(capabilities);
+        session.turn_client_setup_error = Some(error);
+        session
     }
 
     pub fn new_session_for_provider(
@@ -485,14 +520,30 @@ impl ModelClient {
     pub(super) async fn current_client_setup(&self) -> Result<CurrentClientSetup> {
         let model_service_api::ModelProviderRequestSetup {
             auth,
+            auth_source,
             api_provider,
             api_auth,
         } = self.state.provider.request_setup().await?;
         Ok(CurrentClientSetup {
             auth,
+            auth_source,
             api_provider,
             api_auth,
         })
+    }
+
+    pub(super) fn capabilities_for_client_setup(
+        &self,
+        setup: &CurrentClientSetup,
+    ) -> ProviderCapabilities {
+        self.state.provider.capabilities_for_request_setup(
+            &model_service_api::ModelProviderRequestSetup {
+                auth: setup.auth.clone(),
+                auth_source: setup.auth_source,
+                api_provider: setup.api_provider.clone(),
+                api_auth: Arc::clone(&setup.api_auth),
+            },
+        )
     }
 }
 
@@ -502,9 +553,14 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
 
+    use async_trait::async_trait;
     use codex_auth_types::AuthMode;
     use codex_auth_types::BearerRequestAuthSnapshot;
     use codex_auth_types::RequestAuthSnapshot;
+    use codex_login::CodexAuth;
+    use codex_login::ExternalAuth;
+    use codex_login::ExternalAuthRefreshContext;
+    use codex_login::ExternalAuthTokens;
     use model_service_api::DisabledApiRuntimeFactory;
     use model_service_api::ModelProviderAuthFuture;
     use model_service_api::ModelProviderAuthManager;
@@ -560,8 +616,38 @@ mod tests {
         }
     }
 
+    #[derive(Debug)]
+    struct ApiKeyThenUnavailableExternalAuth {
+        resolve_calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ExternalAuth for ApiKeyThenUnavailableExternalAuth {
+        fn auth_mode(&self) -> AuthMode {
+            AuthMode::ApiKey
+        }
+
+        async fn resolve(&self) -> std::io::Result<Option<ExternalAuthTokens>> {
+            let call = self.resolve_calls.fetch_add(1, Ordering::Relaxed);
+            if call == 0 {
+                Ok(Some(ExternalAuthTokens::access_token_only(
+                    "external-api-key",
+                )))
+            } else {
+                Ok(None)
+            }
+        }
+
+        async fn refresh(
+            &self,
+            _context: ExternalAuthRefreshContext,
+        ) -> std::io::Result<ExternalAuthTokens> {
+            Err(std::io::Error::other("external auth became unavailable"))
+        }
+    }
+
     #[tokio::test]
-    async fn request_setup_uses_one_auth_snapshot() {
+    async fn prepared_turn_session_reuses_one_auth_snapshot() {
         let auth = RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
             auth_mode: AuthMode::Chatgpt,
             token: Some("token-a".to_string()),
@@ -612,5 +698,215 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("account-a")
         );
+
+        let mut session = client.new_session_with_setup(
+            model_service_api::ModelProviderRequestSetup {
+                auth: setup.auth,
+                auth_source: setup.auth_source,
+                api_provider: setup.api_provider,
+                api_auth: setup.api_auth,
+            },
+            ProviderCapabilities::default(),
+        );
+        session.begin_request_transport();
+        let first_request_setup = session
+            .ensure_request_client_setup()
+            .await
+            .expect("prepared setup should initialize the first request");
+        session.begin_request_transport();
+        let second_request_setup = session
+            .ensure_request_client_setup()
+            .await
+            .expect("prepared setup should initialize the next request");
+
+        assert_eq!(auth_manager.auth_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(first_request_setup.auth.as_ref(), Some(&auth));
+        assert_eq!(second_request_setup.auth.as_ref(), Some(&auth));
+    }
+
+    #[tokio::test]
+    async fn unprepared_turn_session_records_capabilities_from_first_request_setup() {
+        let auth = RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
+            auth_mode: AuthMode::Chatgpt,
+            token: Some("token-a".to_string()),
+            account_id: Some("account-a".to_string()),
+            chatgpt_user_id: Some("user-a".to_string()),
+            is_workspace_account: true,
+            is_fedramp_account: false,
+        });
+        let auth_manager = Arc::new(CountingAuthManager::new(auth));
+        let client = ModelClient::new_with_transport_registry(
+            Some(auth_manager.clone()),
+            SessionId::new(),
+            ThreadId::new(),
+            "test-installation".to_string(),
+            Arc::new(DisabledApiRuntimeFactory),
+            Arc::new(DefaultModelProviderFactory),
+            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string())),
+            SessionSource::Exec,
+            None,
+            HashMap::new(),
+            false,
+            false,
+            None,
+            None,
+            Arc::new(ModelTransportStateRegistry::default()),
+            model_service_api::OPENAI_PROVIDER_ID.to_string(),
+        );
+        let mut session = client.new_session();
+
+        session.begin_request_transport();
+        session
+            .ensure_request_client_setup()
+            .await
+            .expect("first unprepared request setup should resolve");
+
+        assert_eq!(auth_manager.auth_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            session
+                .turn_provider_capabilities
+                .map(|capabilities| capabilities.web_search_content),
+            Some(model_service_api::WebSearchContentCapability::Text)
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_prepared_setup_is_replayed_without_auth_reresolution() {
+        let auth = RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
+            auth_mode: AuthMode::Chatgpt,
+            token: Some("token-a".to_string()),
+            account_id: Some("account-a".to_string()),
+            chatgpt_user_id: Some("user-a".to_string()),
+            is_workspace_account: true,
+            is_fedramp_account: false,
+        });
+        let auth_manager = Arc::new(CountingAuthManager::new(auth));
+        let client = ModelClient::new(
+            Some(auth_manager.clone()),
+            SessionId::new(),
+            ThreadId::new(),
+            "test-installation".to_string(),
+            Arc::new(DisabledApiRuntimeFactory),
+            Arc::new(DefaultModelProviderFactory),
+            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string())),
+            SessionSource::Exec,
+            None,
+            HashMap::new(),
+            false,
+            false,
+            None,
+            None,
+        );
+        let mut session = client.new_session_with_setup_error(
+            model_service_api::ModelServiceError::new("planned setup failure"),
+            ProviderCapabilities::default(),
+        );
+
+        session.begin_request_transport();
+        let error = session
+            .ensure_request_client_setup()
+            .await
+            .err()
+            .expect("prepared setup failure should stop before request resolution");
+
+        assert!(
+            error
+                .to_string()
+                .contains("provider request setup failed during turn planning")
+        );
+        assert_eq!(auth_manager.auth_calls.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn prepared_external_api_key_drives_schema_and_first_request_from_one_snapshot() {
+        let auth_manager = codex_login::AuthManager::from_auth_for_testing(
+            CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+        );
+        let external_auth = Arc::new(ApiKeyThenUnavailableExternalAuth {
+            resolve_calls: AtomicUsize::new(0),
+        });
+        auth_manager.set_external_auth(external_auth.clone());
+        let provider_info =
+            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string()));
+        let provider = crate::create_model_provider_for_id(
+            model_service_api::OPENAI_PROVIDER_ID,
+            provider_info.clone(),
+            Some(auth_manager.clone()),
+        );
+        let prepared_setup = provider
+            .request_setup()
+            .await
+            .expect("external API key request setup should resolve");
+        let capabilities = provider.capabilities_for_request_setup(&prepared_setup);
+
+        assert_eq!(
+            capabilities.web_search_content,
+            model_service_api::WebSearchContentCapability::TextAndImage
+        );
+        assert_eq!(
+            capabilities
+                .web_search_content
+                .negotiate(protocol::openai_models::WebSearchToolType::TextAndImage),
+            Some(protocol::openai_models::WebSearchToolType::TextAndImage)
+        );
+        assert_eq!(external_auth.resolve_calls.load(Ordering::Relaxed), 1);
+
+        let model_provider_auth_manager =
+            crate::provider_auth_support::login_auth_manager(auth_manager.clone());
+        let client = ModelClient::new(
+            Some(model_provider_auth_manager),
+            SessionId::new(),
+            ThreadId::new(),
+            "test-installation".to_string(),
+            Arc::new(DisabledApiRuntimeFactory),
+            Arc::new(DefaultModelProviderFactory),
+            provider_info,
+            SessionSource::Exec,
+            None,
+            HashMap::new(),
+            false,
+            false,
+            None,
+            None,
+        );
+        let mut session = client.new_session_with_setup(
+            model_service_api::ModelProviderRequestSetup {
+                auth: prepared_setup.auth,
+                auth_source: prepared_setup.auth_source,
+                api_provider: prepared_setup.api_provider,
+                api_auth: prepared_setup.api_auth,
+            },
+            capabilities,
+        );
+
+        session.begin_request_transport();
+        let actual_first_request = session
+            .ensure_request_client_setup()
+            .await
+            .expect("first request should reuse prepared setup");
+
+        assert_eq!(external_auth.resolve_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            actual_first_request
+                .auth
+                .as_ref()
+                .map(RequestAuthSnapshot::auth_mode),
+            Some(AuthMode::ApiKey)
+        );
+        let mut headers = ApiHeaderMap::new();
+        actual_first_request.api_auth.add_auth_headers(&mut headers);
+        assert_eq!(
+            headers
+                .get(http::header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok()),
+            Some("Bearer external-api-key")
+        );
+
+        let later_auth = auth_manager
+            .auth()
+            .await
+            .expect("cached ChatGPT auth should remain available");
+        assert_eq!(external_auth.resolve_calls.load(Ordering::Relaxed), 2);
+        assert_eq!(later_auth.auth_mode(), AuthMode::Chatgpt);
     }
 }

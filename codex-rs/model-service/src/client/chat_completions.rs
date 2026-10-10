@@ -16,7 +16,7 @@ impl ModelClientSession {
         )
     )]
     pub(super) async fn stream_chat_completions_api(
-        &self,
+        &mut self,
         prompt: &Prompt,
         model_info: &ModelInfo,
         session_telemetry: &SharedSessionTelemetry,
@@ -32,8 +32,8 @@ impl ModelClientSession {
             .as_ref()
             .and_then(|auth_manager| auth_manager.unauthorized_recovery());
         let mut pending_retry = PendingUnauthorizedRetry::default();
+        let mut client_setup = self.ensure_request_client_setup().await?;
         loop {
-            let client_setup = self.client.current_client_setup().await?;
             let request_auth_context = AuthRequestTelemetryContext::new(
                 client_setup
                     .auth
@@ -66,7 +66,10 @@ impl ModelClientSession {
                 .client
                 .state
                 .api_runtime_factory
-                .chat_completions_client(client_setup.api_provider, client_setup.api_auth);
+                .chat_completions_client(
+                    client_setup.api_provider.clone(),
+                    Arc::clone(&client_setup.api_auth),
+                );
             let stream_result = client
                 .create(ChatCompletionsRuntimeRequest {
                     request,
@@ -104,6 +107,7 @@ impl ModelClientSession {
                         )
                         .await?,
                     );
+                    client_setup = self.refresh_request_client_setup().await?;
                     continue;
                 }
                 Err(err) => {

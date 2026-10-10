@@ -2,6 +2,7 @@ use crate::can_request_original_image_detail;
 use codex_features::Feature;
 use codex_features::Features;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use model_service_api::ProviderCapabilities;
 use protocol::config_types::ModeKind;
 use protocol::config_types::TUI_VISIBLE_COLLABORATION_MODES;
 use protocol::config_types::WebSearchConfig;
@@ -134,6 +135,7 @@ pub struct ToolsConfigParams<'a> {
     pub model_info: &'a ModelInfo,
     pub available_models: &'a [ModelPreset],
     pub features: &'a Features,
+    pub provider_capabilities: ProviderCapabilities,
     pub image_generation_tool_auth_allowed: bool,
     pub web_search_mode: Option<WebSearchMode>,
     pub session_source: SessionSource,
@@ -168,6 +170,7 @@ impl ToolsConfig {
             model_info,
             available_models,
             features,
+            provider_capabilities,
             image_generation_tool_auth_allowed,
             web_search_mode,
             session_source,
@@ -186,7 +189,8 @@ impl ToolsConfig {
         let include_original_image_detail = can_request_original_image_detail(model_info);
         // API-key auth bypasses Codex backend entitlement/tool normalization, so
         // callers must confirm ChatGPT auth before exposing the built-in tool.
-        let include_image_gen_tool = *image_generation_tool_auth_allowed
+        let include_image_gen_tool = provider_capabilities.image_generation
+            && *image_generation_tool_auth_allowed
             && features.enabled(Feature::ImageGeneration)
             && supports_image_generation(model_info);
         let exec_permission_approvals_enabled = features.enabled(Feature::ExecPermissionApprovals);
@@ -230,6 +234,10 @@ impl ToolsConfig {
                     if label.starts_with("agent_job:")
             );
 
+        let web_search_tool_type = provider_capabilities
+            .web_search_content
+            .negotiate(model_info.web_search_tool_type);
+
         Self {
             available_models: available_models.to_vec(),
             shell_type,
@@ -238,12 +246,12 @@ impl ToolsConfig {
             environment_mode: ToolEnvironmentMode::Single,
             allow_login_shell: true,
             apply_patch_tool_type,
-            web_search_mode: *web_search_mode,
+            web_search_mode: web_search_tool_type.and(*web_search_mode),
             web_search_config: None,
-            web_search_tool_type: model_info.web_search_tool_type,
+            web_search_tool_type: web_search_tool_type.unwrap_or(WebSearchToolType::Text),
             image_gen_tool: include_image_gen_tool,
             search_tool: include_search_tool,
-            namespace_tools: true,
+            namespace_tools: provider_capabilities.namespace_tools,
             tool_suggest: include_tool_suggest,
             exec_permission_approvals_enabled,
             request_permissions_tool_enabled,
@@ -274,27 +282,6 @@ impl ToolsConfig {
 
     pub fn with_agent_tool_patterns(mut self, agent_tool_patterns: Option<Vec<String>>) -> Self {
         self.agent_tool_patterns = agent_tool_patterns;
-        self
-    }
-
-    pub fn with_namespace_tools_capability(mut self, namespace_tools: bool) -> Self {
-        if !namespace_tools {
-            self.namespace_tools = false;
-        }
-        self
-    }
-
-    pub fn with_image_generation_capability(mut self, image_generation: bool) -> Self {
-        if !image_generation {
-            self.image_gen_tool = false;
-        }
-        self
-    }
-
-    pub fn with_web_search_capability(mut self, web_search: bool) -> Self {
-        if !web_search {
-            self.web_search_mode = None;
-        }
         self
     }
 

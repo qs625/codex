@@ -3537,6 +3537,7 @@ dependencies = [
  "hooks-api",
  "mcp-service-api",
  "mcp-types",
+ "model-service-api",
  "permissions-service-api",
  "protocol",
  "serde",
@@ -13971,6 +13972,7 @@ dependencies = [
  "codex-features",
  "codex-utils-absolute-path",
  "codex-utils-pty",
+ "model-service-api",
  "protocol",
  "tracing",
 ]

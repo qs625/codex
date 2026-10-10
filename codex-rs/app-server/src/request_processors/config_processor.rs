@@ -50,7 +50,7 @@ use config_service::NetworkUnixSocketPermissionsToml;
 use config_service::SandboxModeRequirement as CoreSandboxModeRequirement;
 use futures::future::BoxFuture;
 use mcp_service as core_connectors;
-use model_service::create_model_provider;
+use model_service::create_model_provider_for_id;
 use plugin_service::PluginsManager;
 use plugin_service_api::PluginId;
 use protocol::config_types::WebSearchMode;
@@ -236,12 +236,16 @@ impl ConfigRequestProcessor {
         &self,
     ) -> Result<ModelProviderCapabilitiesReadResponse, JSONRPCErrorError> {
         let config = self.load_latest_config(/*fallback_cwd*/ None).await?;
-        let provider = create_model_provider(config.model_provider, /*auth_manager*/ None);
+        let provider = create_model_provider_for_id(
+            &config.model_provider_id,
+            config.model_provider,
+            /*auth_manager*/ None,
+        );
         let capabilities = provider.capabilities();
         Ok(ModelProviderCapabilitiesReadResponse {
             namespace_tools: capabilities.namespace_tools,
             image_generation: capabilities.image_generation,
-            web_search: capabilities.web_search,
+            web_search: capabilities.web_search_content.is_enabled(),
         })
     }
 

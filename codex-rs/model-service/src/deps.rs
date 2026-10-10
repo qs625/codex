@@ -144,7 +144,11 @@ impl ModelService {
         );
         let models_manager = deps
             .model_provider_factory
-            .create_model_provider(provider, deps.provider_auth_manager.clone())
+            .create_model_provider_for_id(
+                &provider_id,
+                provider,
+                deps.provider_auth_manager.clone(),
+            )
             .models_manager(&provider_id, deps.codex_home, deps.config_model_catalog);
         Self::new_with_transport_state(
             ModelServiceDeps {

@@ -2311,6 +2311,13 @@ impl model_service_api::ModelTurnClientApi for ResetTrackingTurnClient {
         self.inner.provider.as_deref()
     }
 
+    fn replace_prepared_request(
+        &mut self,
+        prepared_request: model_service_api::PreparedModelProviderRequest,
+    ) -> bool {
+        self.inner.replace_prepared_request(prepared_request)
+    }
+
     fn begin_request_transport(&mut self) {
         self.inner.begin_request_transport();
     }
@@ -2361,6 +2368,13 @@ impl model_service_api::ModelTurnClientApi for ResetTrackingTurnClient {
 impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
     fn provider(&self) -> Option<&str> {
         self.provider.as_deref()
+    }
+
+    fn replace_prepared_request(
+        &mut self,
+        _prepared_request: model_service_api::PreparedModelProviderRequest,
+    ) -> bool {
+        true
     }
 
     fn begin_request_transport(&mut self) {}
@@ -2457,6 +2471,13 @@ impl model_service_api::ModelTurnClientApi for ContextWindowExceededTurnClient {
         None
     }
 
+    fn replace_prepared_request(
+        &mut self,
+        _prepared_request: model_service_api::PreparedModelProviderRequest,
+    ) -> bool {
+        true
+    }
+
     fn begin_request_transport(&mut self) {}
 
     fn fallback_transport_active(&self) -> bool {
@@ -2509,6 +2530,13 @@ impl model_service_api::ModelTurnClientApi for ContextWindowExceededTurnClient {
 impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
     fn provider(&self) -> Option<&str> {
         self.provider.as_deref()
+    }
+
+    fn replace_prepared_request(
+        &mut self,
+        _prepared_request: model_service_api::PreparedModelProviderRequest,
+    ) -> bool {
+        true
     }
 
     fn begin_request_transport(&mut self) {

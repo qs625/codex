@@ -51,7 +51,9 @@ use model_service_api::Compression;
 use model_service_api::MemorySummarizeInput as ApiMemorySummarizeInput;
 use model_service_api::MemorySummarizeOutput as ApiMemorySummarizeOutput;
 use model_service_api::MemorySummarizeRuntimeRequest;
+use model_service_api::ModelServiceError;
 use model_service_api::Provider as ApiProvider;
+use model_service_api::ProviderCapabilities;
 use model_service_api::RawMemory as ApiRawMemory;
 use model_service_api::RealtimeCallRuntimeRequest;
 use model_service_api::RealtimeSessionConfig as ApiRealtimeSessionConfig;
@@ -69,6 +71,7 @@ use model_service_api::ResponsesWsRequest;
 use model_service_api::SharedAuthProvider;
 use model_service_api::SseEventTelemetry;
 use model_service_api::SseTelemetry;
+use model_service_api::WebSearchContentCapability;
 use model_service_api::WebsocketEventTelemetry;
 use model_service_api::WebsocketTelemetry;
 use model_service_api::X_RESPONSESAPI_INCLUDE_TIMING_METRICS_HEADER;
@@ -274,6 +277,7 @@ impl std::fmt::Debug for ModelClientState {
 #[derive(Clone)]
 struct CurrentClientSetup {
     auth: Option<codex_auth_types::RequestAuthSnapshot>,
+    auth_source: model_service_api::ModelProviderRequestAuthSource,
     api_provider: ApiProvider,
     api_auth: SharedAuthProvider,
 }
@@ -320,6 +324,9 @@ pub struct ModelClientSession {
     websocket_session: WebsocketSession,
     websocket_transport_state: Option<Arc<ResponsesTransportState>>,
     request_transport_phase: RequestTransportPhase,
+    turn_provider_capabilities: Option<ProviderCapabilities>,
+    turn_client_setup: Option<CurrentClientSetup>,
+    turn_client_setup_error: Option<ModelServiceError>,
     request_client_setup: Option<CurrentClientSetup>,
     request_transport_binding: Option<ResponsesTransportBinding>,
     turn_state_identity: Option<ProviderTransportIdentity>,

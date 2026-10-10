@@ -1,4 +1,5 @@
 use super::turn_context::image_generation_tool_auth_allowed;
+use super::turn_context::prepare_model_provider_request;
 use super::*;
 use model_service_api::ListModelsRequest;
 use model_service_api::ModelCatalogRefresh;
@@ -31,7 +32,9 @@ pub(super) async fn spawn_review_thread(
     let _ = review_features.disable(Feature::WebSearchCached);
     let review_web_search_mode = WebSearchMode::Disabled;
     let goal_tools_supported = !config.ephemeral && parent_turn_context.tools_config.goal_tools;
-    let provider_capabilities = parent_turn_context.provider.capabilities();
+    let prepared_model_provider_request =
+        prepare_model_provider_request(&parent_turn_context.provider).await;
+    let provider_capabilities = prepared_model_provider_request.capabilities;
     let tools_config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &review_model_info,
         available_models: &sess
@@ -44,6 +47,7 @@ pub(super) async fn spawn_review_thread(
             .await
             .unwrap_or_default(),
         features: &review_features,
+        provider_capabilities,
         image_generation_tool_auth_allowed: image_generation_tool_auth_allowed(
             parent_turn_context.auth_runtime.as_deref(),
         ),
@@ -52,9 +56,6 @@ pub(super) async fn spawn_review_thread(
         permission_profile: &parent_turn_context.permission_profile,
         windows_sandbox_level: parent_turn_context.windows_sandbox_level,
     })
-    .with_namespace_tools_capability(provider_capabilities.namespace_tools)
-    .with_image_generation_capability(provider_capabilities.image_generation)
-    .with_web_search_capability(provider_capabilities.web_search)
     .with_unified_exec_shell_mode_for_session(
         sess.services.user_shell.shell_type.tool_user_shell_type(),
         sess.services.shell_zsh_path.as_ref(),
@@ -129,6 +130,7 @@ pub(super) async fn spawn_review_thread(
         model_info: model_info.clone(),
         session_telemetry: session_telemetry_for_context,
         provider: provider_for_context,
+        prepared_model_provider_request,
         reasoning_effort,
         reasoning_summary,
         session_source,

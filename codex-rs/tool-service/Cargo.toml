@@ -54,4 +54,5 @@ codex-context-manager = { workspace = true }
 codex-utils-string = { workspace = true }
 
 [dev-dependencies]
+model-service-api = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }

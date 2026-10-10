@@ -5,11 +5,14 @@ use crate::ResponsesApiTool;
 use crate::ToolName;
 use codex_features::Feature;
 use codex_features::Features;
+use model_service_api::ProviderCapabilities;
+use model_service_api::WebSearchContentCapability;
 use pretty_assertions::assert_eq;
 use protocol::config_types::WebSearchMode;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::PermissionProfile;
 use protocol::openai_models::ModelInfo;
+use protocol::openai_models::WebSearchToolType;
 use protocol::protocol::SessionSource;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -24,6 +27,7 @@ fn hosted_model_tool_specs_include_web_search_and_image_generation() {
         model_info: &model_info,
         available_models: &available_models,
         features: &features,
+        provider_capabilities: ProviderCapabilities::default(),
         image_generation_tool_auth_allowed: true,
         web_search_mode: Some(WebSearchMode::Live),
         session_source: SessionSource::Cli,
@@ -46,6 +50,83 @@ fn hosted_model_tool_specs_include_web_search_and_image_generation() {
             },
         ]
     );
+}
+
+#[test]
+fn text_only_provider_clamps_text_and_image_model_search() {
+    let config = web_search_tools_config(
+        WebSearchToolType::TextAndImage,
+        WebSearchContentCapability::Text,
+        Some(WebSearchMode::Live),
+    );
+
+    assert_eq!(
+        hosted_model_tool_specs(&config),
+        vec![ToolSpec::WebSearch {
+            external_web_access: Some(true),
+            filters: None,
+            user_location: None,
+            search_context_size: None,
+            search_content_types: None,
+        }]
+    );
+}
+
+#[test]
+fn image_capable_provider_preserves_text_and_image_model_search() {
+    let config = web_search_tools_config(
+        WebSearchToolType::TextAndImage,
+        WebSearchContentCapability::TextAndImage,
+        Some(WebSearchMode::Live),
+    );
+
+    assert_eq!(
+        hosted_model_tool_specs(&config),
+        vec![ToolSpec::WebSearch {
+            external_web_access: Some(true),
+            filters: None,
+            user_location: None,
+            search_context_size: None,
+            search_content_types: Some(vec!["text".to_string(), "image".to_string()]),
+        }]
+    );
+}
+
+#[test]
+fn text_model_search_stays_text_only_for_image_capable_provider() {
+    let config = web_search_tools_config(
+        WebSearchToolType::Text,
+        WebSearchContentCapability::TextAndImage,
+        Some(WebSearchMode::Live),
+    );
+
+    assert_eq!(
+        hosted_model_tool_specs(&config),
+        vec![ToolSpec::WebSearch {
+            external_web_access: Some(true),
+            filters: None,
+            user_location: None,
+            search_context_size: None,
+            search_content_types: None,
+        }]
+    );
+}
+
+#[test]
+fn disabled_provider_or_mode_omits_hosted_web_search() {
+    let provider_disabled = web_search_tools_config(
+        WebSearchToolType::TextAndImage,
+        WebSearchContentCapability::Disabled,
+        Some(WebSearchMode::Live),
+    );
+    let mode_disabled = web_search_tools_config(
+        WebSearchToolType::TextAndImage,
+        WebSearchContentCapability::TextAndImage,
+        Some(WebSearchMode::Disabled),
+    );
+
+    assert!(hosted_model_tool_specs(&provider_disabled).is_empty());
+    assert!(hosted_model_tool_specs(&mode_disabled).is_empty());
 }
 
 #[test]
@@ -298,6 +379,7 @@ fn tools_config_with_agent_tool_patterns(patterns: Vec<String>) -> ToolsConfig {
         model_info: &model_info,
         available_models: &available_models,
         features: &features,
+        provider_capabilities: ProviderCapabilities::default(),
         image_generation_tool_auth_allowed: true,
         web_search_mode: Some(WebSearchMode::Live),
         session_source: SessionSource::Cli,
@@ -305,6 +387,31 @@ fn tools_config_with_agent_tool_patterns(patterns: Vec<String>) -> ToolsConfig {
         windows_sandbox_level: WindowsSandboxLevel::Disabled,
     })
     .with_agent_tool_patterns(Some(patterns))
+}
+
+fn web_search_tools_config(
+    model_preference: WebSearchToolType,
+    provider_capability: WebSearchContentCapability,
+    web_search_mode: Option<WebSearchMode>,
+) -> ToolsConfig {
+    let features = Features::with_defaults();
+    let mut model_info = model_info();
+    model_info.web_search_tool_type = model_preference;
+    let available_models = Vec::new();
+    ToolsConfig::new(&crate::ToolsConfigParams {
+        model_info: &model_info,
+        available_models: &available_models,
+        features: &features,
+        provider_capabilities: ProviderCapabilities {
+            web_search_content: provider_capability,
+            ..ProviderCapabilities::default()
+        },
+        image_generation_tool_auth_allowed: false,
+        web_search_mode,
+        session_source: SessionSource::Cli,
+        permission_profile: &PermissionProfile::Disabled,
+        windows_sandbox_level: WindowsSandboxLevel::Disabled,
+    })
 }
 
 fn model_info() -> ModelInfo {

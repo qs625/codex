@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::BearerAuthProvider;
+use crate::ModelServiceError;
 use crate::ModelProviderInfo;
 use crate::SharedModelProviderAuthManager;
 use crate::SharedModelsManager;
@@ -17,6 +18,7 @@ use codex_auth_types::RequestAuthSnapshot;
 use protocol::account::ProviderAccount;
 use protocol::error::Result as CodexResult;
 use protocol::openai_models::ModelsResponse;
+use protocol::openai_models::WebSearchToolType;
 
 /// Boxed future returned by object-safe model provider APIs.
 pub type ModelProviderFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -30,7 +32,7 @@ pub type ModelProviderFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a
 pub struct ProviderCapabilities {
     pub namespace_tools: bool,
     pub image_generation: bool,
-    pub web_search: bool,
+    pub web_search_content: WebSearchContentCapability,
 }
 
 impl Default for ProviderCapabilities {
@@ -38,8 +40,39 @@ impl Default for ProviderCapabilities {
         Self {
             namespace_tools: true,
             image_generation: true,
-            web_search: true,
+            web_search_content: WebSearchContentCapability::TextAndImage,
         }
+    }
+}
+
+/// Provider-owned upper bound for hosted web-search content.
+///
+/// Model catalog metadata expresses the model's preferred search shape. The
+/// effective tool shape is the intersection of that preference and this
+/// provider capability.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WebSearchContentCapability {
+    Disabled,
+    Text,
+    #[default]
+    TextAndImage,
+}
+
+impl WebSearchContentCapability {
+    pub fn negotiate(self, model_preference: WebSearchToolType) -> Option<WebSearchToolType> {
+        match (self, model_preference) {
+            (Self::Disabled, _) => None,
+            (Self::Text, _) | (Self::TextAndImage, WebSearchToolType::Text) => {
+                Some(WebSearchToolType::Text)
+            }
+            (Self::TextAndImage, WebSearchToolType::TextAndImage) => {
+                Some(WebSearchToolType::TextAndImage)
+            }
+        }
+    }
+
+    pub fn is_enabled(self) -> bool {
+        !matches!(self, Self::Disabled)
     }
 }
 
@@ -51,10 +84,41 @@ pub struct ProviderAccountState {
 }
 
 /// Request-scoped provider configuration derived from one coherent auth snapshot.
+#[derive(Clone)]
 pub struct ModelProviderRequestSetup {
     pub auth: Option<RequestAuthSnapshot>,
+    pub auth_source: ModelProviderRequestAuthSource,
     pub api_provider: Provider,
     pub api_auth: SharedAuthProvider,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelProviderRequestAuthSource {
+    Snapshot,
+    ProviderConfigured,
+    Unauthenticated,
+}
+
+impl fmt::Debug for ModelProviderRequestSetup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ModelProviderRequestSetup")
+            .field("auth", &self.auth.as_ref().map(RequestAuthSnapshot::auth_mode))
+            .field("auth_source", &self.auth_source)
+            .field("api_provider", &"<redacted>")
+            .field("api_auth", &"<redacted>")
+            .finish()
+    }
+}
+
+/// A provider request prepared once for a turn.
+///
+/// The setup result and its capabilities must travel together so tool planning
+/// and outbound transport cannot observe different auth resolutions. A failed
+/// setup is replayed as the first-request failure rather than resolved again.
+#[derive(Clone, Debug)]
+pub struct PreparedModelProviderRequest {
+    pub setup: Result<ModelProviderRequestSetup, ModelServiceError>,
+    pub capabilities: ProviderCapabilities,
 }
 
 /// Error returned when a provider cannot construct its app-visible account state.
@@ -98,6 +162,17 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
         ProviderCapabilities::default()
     }
 
+    /// Returns capability upper bounds for one already-resolved request setup.
+    ///
+    /// Providers whose routing depends on auth should override this pure
+    /// projection instead of resolving auth independently from request setup.
+    fn capabilities_for_request_setup(
+        &self,
+        _setup: &ModelProviderRequestSetup,
+    ) -> ProviderCapabilities {
+        self.capabilities()
+    }
+
     /// Returns the preferred model used for automatic approval review.
     ///
     /// Providers that require backend-specific model IDs should override this.
@@ -127,9 +202,26 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
                 self.info(),
                 auth.as_ref().map(RequestAuthSnapshot::auth_mode),
             );
-            let api_auth = resolve_provider_auth(auth.as_ref(), self.info())?;
+            let (api_auth, auth_source) =
+                if let Some(provider_auth) = bearer_auth_for_provider(self.info())? {
+                    (
+                        Arc::new(provider_auth) as SharedAuthProvider,
+                        ModelProviderRequestAuthSource::ProviderConfigured,
+                    )
+                } else if let Some(auth) = auth.as_ref() {
+                    (
+                        auth_provider_from_auth_snapshot(auth),
+                        ModelProviderRequestAuthSource::Snapshot,
+                    )
+                } else {
+                    (
+                        unauthenticated_auth_provider(),
+                        ModelProviderRequestAuthSource::Unauthenticated,
+                    )
+                };
             Ok(ModelProviderRequestSetup {
                 auth,
+                auth_source,
                 api_provider,
                 api_auth,
             })
@@ -184,6 +276,19 @@ pub trait ModelProviderFactory: fmt::Debug + Send + Sync {
         provider_info: ModelProviderInfo,
         auth_manager: Option<SharedModelProviderAuthManager>,
     ) -> SharedModelProvider;
+
+    /// Create a runtime provider while preserving its registry identity.
+    ///
+    /// Provider-owned capabilities that differ by registered backend must use
+    /// this entry point rather than inferring identity from display metadata.
+    fn create_model_provider_for_id(
+        &self,
+        _provider_id: &str,
+        provider_info: ModelProviderInfo,
+        auth_manager: Option<SharedModelProviderAuthManager>,
+    ) -> SharedModelProvider {
+        self.create_model_provider(provider_info, auth_manager)
+    }
 }
 
 /// Shared runtime model provider factory handle.

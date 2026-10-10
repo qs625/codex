@@ -19,6 +19,7 @@ use model_service_api::ProviderCapabilities;
 use model_service_api::SharedAuthProvider;
 use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelsManager;
+use model_service_api::WebSearchContentCapability;
 use protocol::account::ProviderAccount;
 use protocol::error::Result;
 use protocol::openai_models::ModelsResponse;
@@ -60,7 +61,7 @@ impl ModelProvider for AmazonBedrockModelProvider {
         ProviderCapabilities {
             namespace_tools: false,
             image_generation: false,
-            web_search: false,
+            web_search_content: WebSearchContentCapability::Disabled,
         }
     }
 
@@ -92,6 +93,7 @@ impl ModelProvider for AmazonBedrockModelProvider {
             let api_auth = resolve_provider_auth(&self.aws).await?;
             Ok(ModelProviderRequestSetup {
                 auth: None,
+                auth_source: model_service_api::ModelProviderRequestAuthSource::ProviderConfigured,
                 api_provider,
                 api_auth,
             })
@@ -160,7 +162,7 @@ mod tests {
             ProviderCapabilities {
                 namespace_tools: false,
                 image_generation: false,
-                web_search: false,
+                web_search_content: WebSearchContentCapability::Disabled,
             }
         );
     }
