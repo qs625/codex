@@ -90,7 +90,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none; installed release `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`; restart `call_tiQQ3pX3gVypIwwipQtFgqmH`
 
 - id: followup-task-image-content-client-projection
-  status: in_progress
+  status: owner_delivered_pending_pm_design_acceptance
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -106,8 +106,11 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   expected_implementation: Reproduce a mixed text + image follow-up and compare sender live event, target pending/model input, persisted rollout, fresh `thread/read`, and client-normalized items. Identify the first boundary that replaces typed image content with preview text. Preserve structured inter-agent content/image metadata through the authoritative event and `ThreadItem` projection, then render it with the existing native conversation image component. Keep the ID in expandable audit detail if useful, not as the visible image substitute.
   validation_required: Image-only and text+image `followup_task`; mixed part order; invalid/invisible/ambiguous ID fails closed; sender and target thread live display; switch away/back; full reload/resume; no duplicate image; model receives the same resolved image; no raw Base64 in JSON/text; compact before/after the event preserves one typed image; focused Rust protocol/thread/app-server tests, frontend projection/render tests, production frontend build, debug app-server build, and `git diff --check`; installed Electron self-debug after merge/restart must exercise a real image follow-up and visually/DOM-confirm the image renders instead of only its ID.
   non_goals: Do not redesign the attachment picker or image storage; do not add arbitrary remote-image fetch; do not expand unsupported external-provider image delivery unless investigation shows the shared typed event path already carries it and only display is missing.
-  next_action: Owner reproduces sender/receiver live and fresh-read behavior, identifies the first typed-content loss boundary, implements durable image projection without text parsing, reuses the fixed reviewer, and runs focused Rust/frontend tests plus debug app-server/frontend builds before delivery.
-  commit: none
+  owner_delivery: Commit `b19333875b3e9b6df52ffe4e72a366a034711368` carries ordered typed `Text`/`ImageRef` through sender Begin/End events, receiver `InterAgentCommunication`, app-server live mapping, rollout/thread-history replay, protocol DTO/schema and client display. Begin persists sanitized parts with no image URL; End persists the resolved parts and an independent `delivery_succeeded` fact. The backend validates data-image syntax, Base64 and actual image decodability. External image follow-up rejects before dispatch. The client renders ordered Markdown and `ZoomableImage` outside the collapsed audit card while keeping attachment IDs audit-only and excluding image URLs/Base64 from body, audit and search.
+  review: Fixed reviewer `/self/owner_dev_2/reviewer` completed multiple static rounds and approved after external sender fail-closed, generated schema, frontend/backend MIME compatibility and search de-duplication were corrected.
+  validation: Owner reports protocol serde, focused thread-service/app-server mapping tests, thread-history success/failure replay 2/2, frontend targeted 422/422, schema generation and JSON validation, production frontend build, debug app-server build and `git diff --check` passed. `cargo fmt --all` remains blocked by pre-existing missing test modules; owner removed all broad formatting churn and committed a clean worktree.
+  next_action: PM verifies the typed-loss boundary, persistence/privacy semantics, external fail-closed and generated schema scope; if accepted, merge through Git into canonical main, resolve the owner progress-file conflict in favor of current canonical state, run focused canonical validation, then immediately sync/rebranch dev-2 and formally dispatch the provider-neutral live snapshot/Compact task.
+  commit: owner `b19333875b3e9b6df52ffe4e72a366a034711368`
   pending_capsule_delivery: none
 
 - id: rustponsesapi-web-search-content-capability
