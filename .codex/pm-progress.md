@@ -143,9 +143,9 @@ Complete the active runtime fixes with installed-state proof: merge the recovere
   pending_capsule_delivery: canonical `34f756e83c030eed15deb761f3b5106902bf7cb7`; installed release remains `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`
 
 - id: runtime-capsule-orphaned-old-app-server-processes
-  status: dispatched_in_progress
+  status: owner_delivered_pending_pm_design_acceptance
   owner: /self/owner_dev_3
-  reviewer: /self/owner_dev_3/reviewer_replacement
+  reviewer: /self/owner_dev_3/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: `fix/runtime-capsule-orphan-supervision`
   task_type: runtime_capsule_cooperative_supervision_residual_process_bug
@@ -155,10 +155,12 @@ Complete the active runtime fixes with installed-state proof: merge the recovere
   problem_model: After the completed restart, current app-server PID 64220 is a child of current Runtime PID 64210 and listens on 8921. Two older artifact app-servers remain alive and listening: PID 75537 from release `9211b8d...` on 8920 and PID 90266 from release `a0622163...` on 8919. Both have PPID 1, their former process-group leaders 75527/90257 are gone, stdio sockets have no peers, and their executables/cwd still point at canonical runtime artifacts/workspace. This is concrete orphan/residual evidence, not merely stale control metadata.
   invariants: A complete Capsule restart must stop the observed old Runtime tree before selection/spawn; residual/escaped/ownership-ambiguous processes must produce durable Blocked rather than silently coexist; current/previous release rotation and Seed fallback remain intact; v1 evidence must remain honestly `CooperativeObservedEmpty`, not claim kernel containment.
   prohibited_paths: Do not blindly kill all `app-server` processes by name, port, cwd, or UID; do not special-case these PIDs/releases; do not hide old listeners from diagnostics; do not weaken blocked-state semantics; do not add activation-time codesign or App Bundle writes.
-  next_action: `/self/owner_dev_3` is investigating the generation ownership, observed-descendant collection, cooperative shutdown/reaping and durable Blocked state machine. Preserve the two exact orphan PIDs as evidence and do not terminate them until the owner has a precise ownership-aware cleanup plan. Require generic restart residual regressions, not PID/release/name/port special cases.
-  validation: Current read-only proof includes PPID/PGID/start time, exact artifact executable paths, listening ports, absent former PGID leaders, and peerless stdio sockets.
-  commit: none
-  pending_capsule_delivery: none
+  owner_delivery: Commit `799bea46acb8e8c67c7df2c5c0348c12db0b4388` adds control schema v4 with durable Runtime generation, pending candidate and supervision gate facts; persists payload identity/process group ownership; refuses selection/spawn after residual, ambiguity or timeout; records `Blocked` until resolved; commits a candidate only after the observed old generation is empty; preserves same-release complete restart, previous fallback/Seed semantics, legacy `full` compatibility and typed `hot` rejection. Electron stops and waits for its owned app-server after shutdown ACK, stages then arms the candidate, and exits 75 so the outer Launcher owns the final stop/observe/commit/spawn transition. Frontend status projects `Blocked` and `CooperativeObservedEmpty` evidence.
+  review: Fixed reviewer `/self/owner_dev_3/reviewer` completed multiple rounds and explicitly approved the final state-machine implementation.
+  validation: Owner reports runtime-launcher 59 tests; appLifecycle 13; appServerClient 57; runtimeLauncher 4; runtimeRestartIntent 25; runtimeRestartProgress 9; RightPanel 76; `node --check main.cjs`; production Vite build; debug app-server build; focused `rustfmt --check`; and `git diff --check` passed.
+  next_action: PM must verify that durable Blocked is written before every selection/fallback/commit/new-spawn path, observed-empty and candidate commit are atomic, and half-stopped ACK/arm/exit75 recovery is safe. If accepted, merge through Git and run canonical focused tests/build. Delivery requires rebuilding/installing the complete Desktop/App Bundle because an ordinary external Runtime Capsule cannot update the read-only outer Launcher binary; then perform one full restart and verify control schema/gate, Launcher, payload, app-server and ready identity. Do not treat manual cleanup of the current orphan PIDs as delivery.
+  commit: owner `799bea46acb8e8c67c7df2c5c0348c12db0b4388`
+  pending_capsule_delivery: none until canonical merge; complete Desktop/App Bundle delivery required
 
 - id: computer-use-background-actions-proxy-cursor-trail
   status: installed_effective
