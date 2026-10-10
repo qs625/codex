@@ -20,7 +20,6 @@ mod runtime;
 mod start;
 mod support;
 mod thread_read_activity_projection;
-mod thread_read_projection;
 mod thread_turns_projection;
 
 pub(super) use self::ops::unsupported_external_root_active_op;
@@ -38,7 +37,6 @@ pub(crate) use self::thread_read_activity_projection::build_display_turns_from_r
 pub(crate) use self::thread_read_activity_projection::populate_projected_display_turns_from_rollout_items;
 pub(crate) use self::thread_read_activity_projection::restore_persisted_display_turns_from_rollout_items;
 use self::thread_read_activity_projection::*;
-use self::thread_read_projection::*;
 use self::thread_turns_projection::*;
 
 const THREAD_LIST_DEFAULT_LIMIT: usize = 25;

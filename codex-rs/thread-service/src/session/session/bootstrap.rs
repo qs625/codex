@@ -26,6 +26,11 @@ impl Session {
         let mut state = self.state.lock().await;
         let skills = merge_thread_skills(state.thread_skills(), additions)?;
         state.set_thread_skills(skills.clone());
+        self.display_presentation
+            .lock()
+            .await
+            .skills
+            .clone_from(&skills);
         Some(skills)
     }
 
@@ -568,6 +573,72 @@ impl Session {
                 watch::channel(false);
 
             let (mailbox, mailbox_rx) = Mailbox::new();
+            let initial_live_items = match live_thread_init.as_ref() {
+                Some(live_thread) => live_thread
+                    .load_history(/*include_archived*/ false)
+                    .await
+                    .map(|history| history.items)
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            let display_rollout_items = match &initial_history {
+                InitialHistory::Resumed(history) => history.history.clone(),
+                InitialHistory::Forked(items) => initial_live_items
+                    .into_iter()
+                    .chain(items.iter().cloned())
+                    .collect(),
+                InitialHistory::New | InitialHistory::Cleared => initial_live_items,
+            };
+            let now = Utc::now().timestamp();
+            let stored_presentation = match live_thread_init.as_ref() {
+                Some(live_thread) => live_thread
+                    .read_thread(
+                        /*include_archived*/ true,
+                        /*include_history*/ false,
+                    )
+                    .await
+                    .ok()
+                    .map(|stored_thread| {
+                        crate::live_thread_presentation::presentation_from_stored_thread(
+                            &stored_thread,
+                        )
+                    }),
+                None => None,
+            };
+            let has_stored_presentation = stored_presentation.is_some();
+            let mut display_presentation = match stored_presentation {
+                Some(presentation) => presentation,
+                None => {
+                    let mut presentation = thread_service_api::LiveThreadPresentationSnapshot {
+                        forked_from_id: init.forked_from_id,
+                        preview: String::new(),
+                        name: thread_name,
+                        created_at: 0,
+                        updated_at: now,
+                        cli_version: String::new(),
+                        git_info: None,
+                        skills: state.thread_skills(),
+                    };
+                    crate::live_thread_presentation::hydrate_presentation_from_rollout_items(
+                        &mut presentation,
+                        &display_rollout_items,
+                    );
+                    if presentation.created_at == 0 {
+                        presentation.created_at = now;
+                    }
+                    if presentation.cli_version.is_empty() {
+                        presentation.cli_version = env!("CARGO_PKG_VERSION").to_string();
+                    }
+                    presentation
+                }
+            };
+            if !has_stored_presentation || matches!(&initial_history, InitialHistory::Forked(_)) {
+                crate::live_thread_presentation::replace_live_fields_from_rollout_items(
+                    &mut display_presentation,
+                    &display_rollout_items,
+                );
+            }
+            state.set_thread_skills(display_presentation.skills.clone());
             let sess = Arc::new(Session {
                 self_weak: OnceLock::new(),
                 conversation_id: init.thread_id,
@@ -588,6 +659,8 @@ impl Session {
                 last_parent_child_notification_status: Mutex::new(None),
                 last_system_error_message: Mutex::new(None),
                 model_observed_display_events: Mutex::new(HashMap::new()),
+                display_rollout_items: Mutex::new(display_rollout_items),
+                display_presentation: Mutex::new(display_presentation),
                 scheduler: Mutex::new(()),
                 #[cfg(test)]
                 force_wait_command_for_tests: AtomicBool::new(false),

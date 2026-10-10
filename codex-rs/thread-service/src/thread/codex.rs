@@ -522,6 +522,12 @@ impl CodexThread {
         self.codex.session.flush_rollout().await?;
         self.codex
             .session
+            .append_display_rollout_items(&[protocol::protocol::RolloutItem::EventMsg(
+                event_msg.clone(),
+            )])
+            .await;
+        self.codex
+            .session
             .deliver_event_raw(Event {
                 id: event.activation_id,
                 msg: event_msg,
@@ -564,6 +570,10 @@ impl CodexThread {
         live_thread.load_history(include_archived).await
     }
 
+    pub async fn live_display_snapshot(&self) -> thread_service_api::LiveThreadDisplaySnapshot {
+        self.codex.session.live_display_snapshot().await
+    }
+
     pub async fn read_thread(
         &self,
         include_archived: bool,
@@ -593,7 +603,14 @@ impl CodexThread {
             .map_err(|err| ThreadStoreError::Internal {
                 message: err.to_string(),
             })?;
-        live_thread.update_metadata(patch, include_archived).await
+        let stored_thread = live_thread.update_metadata(patch, include_archived).await?;
+        self.codex
+            .session
+            .replace_live_thread_presentation(
+                crate::live_thread_presentation::presentation_from_stored_thread(&stored_thread),
+            )
+            .await;
+        Ok(stored_thread)
     }
 
     pub fn state_db(&self) -> Option<StateDbHandle> {

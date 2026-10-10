@@ -12,6 +12,7 @@ use crate::session::INITIAL_SUBMIT_ID;
 use crate::session::SteerInputError;
 use crate::tasks::interrupted_turn_history_marker_from_config;
 use crate::thread::CodexThread;
+use chrono::Utc;
 use codex_agent_runtime::AgentMetadata;
 use codex_agent_runtime::AgentRegistry;
 use codex_agent_runtime::LiveAgentShutdownAction;
@@ -91,6 +92,7 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::Op;
 use protocol::protocol::ResumedHistory;
+use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
@@ -166,6 +168,8 @@ type SharedCapturedOps = Arc<std::sync::Mutex<CapturedOps>>;
 #[derive(Clone, Debug)]
 struct ExternalLiveThreadRecord {
     snapshot: LiveThreadSnapshot,
+    display_items: Vec<RolloutItem>,
+    presentation: thread_service_api::LiveThreadPresentationSnapshot,
     features: codex_features::Features,
     status: AgentStatus,
     status_tx: tokio::sync::watch::Sender<AgentStatus>,
@@ -1013,7 +1017,8 @@ impl ThreadService {
                 .await
                 .map_err(|err| thread_store_metadata_update_error(thread_id, err));
         }
-        self.state
+        let stored_thread = self
+            .state
             .thread_store
             .update_thread_metadata(UpdateThreadMetadataParams {
                 thread_id,
@@ -1026,7 +1031,18 @@ impl ThreadService {
                     CodexErr::ThreadNotFound(thread_id)
                 }
                 err => thread_store_metadata_update_error(thread_id, err),
-            })
+            })?;
+        if let Some(record) = self
+            .state
+            .external_live_threads
+            .write()
+            .await
+            .get_mut(&thread_id)
+        {
+            record.presentation =
+                crate::live_thread_presentation::presentation_from_stored_thread(&stored_thread);
+        }
+        Ok(stored_thread)
     }
 
     /// List `thread_id` plus all known descendants in its spawn subtree.
@@ -1871,12 +1887,61 @@ impl ThreadServiceState {
         snapshot: LiveThreadSnapshot,
         features: codex_features::Features,
         status: AgentStatus,
+        initial_display_items: Vec<RolloutItem>,
     ) {
         let (status_tx, _status_rx) = tokio::sync::watch::channel(status.clone());
+        let now = Utc::now().timestamp();
+        let stored_presentation = self
+            .thread_store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .ok()
+            .map(|stored_thread| {
+                crate::live_thread_presentation::presentation_from_stored_thread(&stored_thread)
+            });
+        let has_stored_presentation = stored_presentation.is_some();
+        let mut presentation = match stored_presentation {
+            Some(presentation) => presentation,
+            None => {
+                let mut presentation = thread_service_api::LiveThreadPresentationSnapshot {
+                    forked_from_id: None,
+                    preview: String::new(),
+                    name: None,
+                    created_at: 0,
+                    updated_at: now,
+                    cli_version: String::new(),
+                    git_info: None,
+                    skills: Vec::new(),
+                };
+                crate::live_thread_presentation::hydrate_presentation_from_rollout_items(
+                    &mut presentation,
+                    &initial_display_items,
+                );
+                if presentation.created_at == 0 {
+                    presentation.created_at = now;
+                }
+                if presentation.cli_version.is_empty() {
+                    presentation.cli_version = env!("CARGO_PKG_VERSION").to_string();
+                }
+                presentation
+            }
+        };
+        if !has_stored_presentation {
+            crate::live_thread_presentation::replace_live_fields_from_rollout_items(
+                &mut presentation,
+                &initial_display_items,
+            );
+        }
         self.external_live_threads.write().await.insert(
             thread_id,
             ExternalLiveThreadRecord {
                 snapshot,
+                display_items: initial_display_items,
+                presentation,
                 features,
                 status,
                 status_tx,
@@ -1892,6 +1957,21 @@ impl ThreadServiceState {
         if let Some(record) = self.external_live_threads.write().await.get_mut(&thread_id) {
             record.status = status.clone();
             record.status_tx.send_replace(status);
+        }
+    }
+
+    pub(crate) async fn append_external_live_thread_display_items(
+        &self,
+        thread_id: ThreadId,
+        items: &[RolloutItem],
+    ) {
+        if let Some(record) = self.external_live_threads.write().await.get_mut(&thread_id) {
+            record.display_items.extend_from_slice(items);
+            crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
+                &mut record.presentation,
+                items,
+            );
+            record.presentation.updated_at = Utc::now().timestamp();
         }
     }
 
@@ -2691,6 +2771,43 @@ impl thread_service_api::LiveThreadClientRecoveryRuntime for ThreadServiceState 
 
 #[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
+    fn live_thread_display_snapshot(
+        &self,
+        thread_id: ThreadId,
+    ) -> impl std::future::Future<
+        Output = CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
+    > + Send
+    + '_ {
+        async move {
+            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
+                let active_subscription_snapshot = record
+                    .display_items
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .find_map(|(index, item)| match item {
+                        RolloutItem::SessionMeta(meta) => meta
+                            .meta
+                            .subscriptions
+                            .clone()
+                            .map(|subscriptions| (subscriptions, index + 1)),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                return Ok(thread_service_api::LiveThreadDisplaySnapshot {
+                    items: record.display_items.clone(),
+                    token_usage: None,
+                    context_usage: None,
+                    active_subscriptions: active_subscription_snapshot.0,
+                    active_subscription_events_start: active_subscription_snapshot.1,
+                    presentation: record.presentation.clone(),
+                });
+            }
+            let thread = self.get_thread(thread_id).await?;
+            Ok(thread.live_display_snapshot().await)
+        }
+    }
+
     fn live_thread_history(
         &self,
         thread_id: ThreadId,
@@ -3180,6 +3297,11 @@ delegate_thread_service_state_runtime! {
 
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadHistoryRuntime {
+        fn live_thread_display_snapshot(thread_id: ThreadId)
+            -> impl std::future::Future<
+                Output = CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
+            > + Send + '_;
+
         fn live_thread_history(thread_id: ThreadId, include_archived: bool)
             -> impl std::future::Future<Output = ThreadStoreResult<StoredThreadHistory>> + Send + '_;
 
@@ -3416,6 +3538,7 @@ impl ThreadServiceState {
             snapshot,
             codex_features::Features::with_defaults(),
             status,
+            Vec::new(),
         )
         .await;
     }

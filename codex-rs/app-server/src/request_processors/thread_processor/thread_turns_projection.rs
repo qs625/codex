@@ -20,36 +20,44 @@ fn project_turn_items_view(turn: &mut Turn, items_view: TurnItemsView) {
 }
 
 fn project_turn_summary_items_view(turn: &mut Turn) {
-    let first_user_message = turn
+    let first_user_message_id = turn
         .items
         .iter()
         .find(|item| matches!(item, ThreadItem::UserMessage { .. }))
-        .cloned();
-    let final_agent_message = turn
+        .map(|item| item.id().to_string());
+    let final_agent_message_id = turn
         .items
         .iter()
         .rev()
         .find(|item| matches!(item, ThreadItem::AgentMessage { .. }))
-        .cloned();
-    let initial_injected_context = turn
+        .map(|item| item.id().to_string());
+    let initial_injected_context_id = turn
         .items
         .iter()
         .find(|item| matches!(item, ThreadItem::InjectedContext { .. }))
-        .cloned();
+        .map(|item| item.id().to_string());
+    let include_injected_context =
+        first_user_message_id.is_none() && final_agent_message_id.is_none();
 
-    turn.items = match (
-        first_user_message,
-        final_agent_message,
-        initial_injected_context,
-    ) {
-        (Some(user_message), Some(agent_message), _) if user_message.id() != agent_message.id() => {
-            vec![user_message, agent_message]
+    turn.items.retain(|item| match item {
+        ThreadItem::ContextCompaction { .. } => true,
+        ThreadItem::UserMessage { .. } => first_user_message_id
+            .as_deref()
+            .is_some_and(|id| id == item.id()),
+        ThreadItem::AgentMessage { .. } => {
+            final_agent_message_id
+                .as_deref()
+                .is_some_and(|id| id == item.id())
+                && first_user_message_id.as_deref() != Some(item.id())
         }
-        (Some(user_message), _, _) => vec![user_message],
-        (None, Some(agent_message), _) => vec![agent_message],
-        (None, None, Some(injected_context)) => vec![injected_context],
-        (None, None, None) => Vec::new(),
-    };
+        ThreadItem::InjectedContext { .. } => {
+            include_injected_context
+                && initial_injected_context_id
+                    .as_deref()
+                    .is_some_and(|id| id == item.id())
+        }
+        _ => false,
+    });
     turn.items_view = TurnItemsView::Summary;
 }
 
@@ -101,6 +109,13 @@ mod tests {
                 label: "Instructions".to_string(),
                 text: text.to_string(),
             }],
+        }
+    }
+
+    fn context_compaction(id: &str, summary: &str) -> ThreadItem {
+        ThreadItem::ContextCompaction {
+            id: id.to_string(),
+            summary: Some(summary.to_string()),
         }
     }
 
@@ -181,6 +196,21 @@ mod tests {
                 .map(ThreadItem::id)
                 .collect::<Vec<_>>(),
             vec!["ctx-1"]
+        );
+    }
+
+    #[test]
+    fn summary_keeps_context_compaction_summary() {
+        let mut turns = vec![turn(vec![context_compaction(
+            "compact-1",
+            "full compact summary",
+        )])];
+
+        project_thread_turn_items_view(&mut turns, TurnItemsView::Summary);
+
+        assert_eq!(
+            turns[0].items,
+            vec![context_compaction("compact-1", "full compact summary")]
         );
     }
 

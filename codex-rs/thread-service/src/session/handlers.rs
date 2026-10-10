@@ -465,8 +465,9 @@ pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32
         .await;
     sess.recompute_token_usage(turn_context.as_ref()).await;
 
-    sess.persist_rollout_items(&[RolloutItem::EventMsg(rollback_msg.clone())])
+    sess.persist_rollout_items_without_display(&[RolloutItem::EventMsg(rollback_msg.clone())])
         .await;
+    sess.replace_display_rollout_items(replay_items).await;
     if let Err(err) = sess.flush_rollout().await {
         sess.send_event(
             turn_context.as_ref(),

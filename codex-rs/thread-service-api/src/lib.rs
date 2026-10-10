@@ -36,14 +36,18 @@ use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::Event;
+use protocol::protocol::GitInfo;
 use protocol::protocol::Op;
+use protocol::protocol::RolloutItem;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadContextUsage;
+use protocol::protocol::ThreadSkill;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TokenUsageInfo;
 use protocol::protocol::W3cTraceContext;
+use protocol::subscriptions::PersistedSubscription;
 use skill_service_api::SkillWatchPath;
 use state_api::ExternalGoalSet;
 use state_api::SharedStateDbRuntime;
@@ -170,6 +174,33 @@ pub struct LiveThreadInfo {
 pub struct LiveThreadSnapshot {
     pub info: LiveThreadInfo,
     pub config_snapshot: ThreadConfigSnapshot,
+}
+
+/// Ordered display facts owned by a loaded live thread.
+///
+/// This is the authoritative source for reconstructing the current conversation
+/// view of a loaded thread. Persisted history is a durability/cold-restore
+/// source and must not be merged into this snapshot by consumers.
+#[derive(Clone, Debug, Default)]
+pub struct LiveThreadDisplaySnapshot {
+    pub items: Vec<RolloutItem>,
+    pub token_usage: Option<TokenUsageInfo>,
+    pub context_usage: Option<ThreadContextUsage>,
+    pub active_subscriptions: Vec<PersistedSubscription>,
+    pub active_subscription_events_start: usize,
+    pub presentation: LiveThreadPresentationSnapshot,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LiveThreadPresentationSnapshot {
+    pub forked_from_id: Option<ThreadId>,
+    pub preview: String,
+    pub name: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub cli_version: String,
+    pub git_info: Option<GitInfo>,
+    pub skills: Vec<ThreadSkill>,
 }
 
 /// Runtime facts needed to decide whether a live thread is still active.
@@ -327,16 +358,22 @@ pub trait LiveThreadClientRecoveryRuntime: Send + Sync {
     ) -> impl Future<Output = CodexResult<bool>> + Send + '_;
 }
 
-/// Persisted history read surface for loaded live threads without exposing handles.
+/// Display snapshot and explicit durability read surface for loaded live threads.
 pub trait LiveThreadHistoryRuntime: Send + Sync {
-    /// Return live persisted history for a specific loaded thread.
+    /// Return the complete authoritative display snapshot for a loaded thread.
+    fn live_thread_display_snapshot(
+        &self,
+        thread_id: ThreadId,
+    ) -> impl Future<Output = CodexResult<LiveThreadDisplaySnapshot>> + Send + '_;
+
+    /// Return persisted history for an explicit durability operation.
     fn live_thread_history(
         &self,
         thread_id: ThreadId,
         include_archived: bool,
     ) -> impl Future<Output = ThreadStoreResult<StoredThreadHistory>> + Send + '_;
 
-    /// Return a full stored thread for a specific loaded thread.
+    /// Return a full stored thread for an explicit durability operation.
     fn read_live_thread(
         &self,
         thread_id: ThreadId,

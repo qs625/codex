@@ -1649,6 +1649,7 @@ impl Session {
                 CodexErr::Fatal(format!("failed to flush compact checkpoint: {err}"))
             })?;
         }
+        self.append_display_rollout_items(&rollout_items).await;
 
         let mut state = self.state.lock().await;
         state.session_configuration.user_instructions = user_instructions;
@@ -2208,6 +2209,85 @@ impl Session {
         {
             error!("failed to record rollout items: {e:#}");
         }
+        self.append_display_rollout_items(items).await;
+    }
+
+    pub(crate) async fn persist_rollout_items_without_display(&self, items: &[RolloutItem]) {
+        if let Some(live_thread) = self.live_thread()
+            && let Err(e) = live_thread.append_items(items).await
+        {
+            error!("failed to record rollout items: {e:#}");
+        }
+    }
+
+    pub(crate) async fn append_display_rollout_items(&self, items: &[RolloutItem]) {
+        let mut display_items = self.display_rollout_items.lock().await;
+        display_items.extend_from_slice(items);
+        let mut presentation = self.display_presentation.lock().await;
+        crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
+            &mut presentation,
+            items,
+        );
+        presentation.updated_at = Utc::now().timestamp();
+    }
+
+    pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
+        let mut state = self.state.lock().await;
+        let mut display_items = self.display_rollout_items.lock().await;
+        *display_items = items.clone();
+        let mut presentation = self.display_presentation.lock().await;
+        crate::live_thread_presentation::replace_live_fields_from_rollout_items(
+            &mut presentation,
+            &items,
+        );
+        presentation.updated_at = Utc::now().timestamp();
+        state.set_thread_skills(presentation.skills.clone());
+    }
+
+    pub(crate) async fn live_display_snapshot(
+        &self,
+    ) -> thread_service_api::LiveThreadDisplaySnapshot {
+        let (items, presentation) = {
+            let display_items = self.display_rollout_items.lock().await;
+            let presentation = self.display_presentation.lock().await;
+            (display_items.clone(), presentation.clone())
+        };
+        let active_subscription_snapshot = items
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, item)| match item {
+                RolloutItem::SessionMeta(meta) => meta
+                    .meta
+                    .subscriptions
+                    .clone()
+                    .map(|subscriptions| (subscriptions, index + 1)),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let token_usage = self.token_usage_info().await;
+        let context_usage = self.thread_context_usage().await;
+        thread_service_api::LiveThreadDisplaySnapshot {
+            items,
+            token_usage,
+            context_usage: Some(context_usage),
+            active_subscriptions: active_subscription_snapshot.0,
+            active_subscription_events_start: active_subscription_snapshot.1,
+            presentation,
+        }
+    }
+
+    pub(crate) async fn replace_live_thread_presentation(
+        &self,
+        presentation: thread_service_api::LiveThreadPresentationSnapshot,
+    ) {
+        self.state
+            .lock()
+            .await
+            .session_configuration
+            .thread_name
+            .clone_from(&presentation.name);
+        *self.display_presentation.lock().await = presentation;
     }
 
     pub(crate) async fn clone_history(&self) -> ContextManager {
@@ -2490,7 +2570,6 @@ impl Session {
         self.emit_turn_item_completed(turn_context, turn_item).await;
         self.ensure_rollout_materialized().await;
     }
-
 }
 
 fn response_item_id(item: &ResponseItem) -> Option<&str> {

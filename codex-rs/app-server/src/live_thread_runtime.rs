@@ -147,6 +147,11 @@ where
 }
 
 pub(crate) trait AppServerLiveThreadHistoryRuntime: Send + Sync {
+    fn live_thread_display_snapshot(
+        &self,
+        thread_id: ThreadId,
+    ) -> BoxFuture<'_, CodexResult<thread_service_api::LiveThreadDisplaySnapshot>>;
+
     fn live_thread_history(
         &self,
         thread_id: ThreadId,
@@ -163,6 +168,10 @@ pub(crate) trait AppServerLiveThreadHistoryRuntime: Send + Sync {
 
 delegate_app_server_live_thread_runtime! {
     impl AppServerLiveThreadHistoryRuntime for LiveThreadHistoryRuntime {
+        fn live_thread_display_snapshot => live_thread_display_snapshot(
+            thread_id: ThreadId,
+        ) -> CodexResult<thread_service_api::LiveThreadDisplaySnapshot>;
+
         fn live_thread_history => live_thread_history(
             thread_id: ThreadId,
             include_archived: bool,

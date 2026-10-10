@@ -160,7 +160,7 @@ test("estimates archived history rows separately from compact rows", () => {
   assert.ok(estimateConversationCellHeight(compactCell) > 0);
 });
 
-test("compact row height ignores collapsed archived and summary detail bodies", () => {
+test("compact row height includes inline summary but ignores collapsed archived bodies", () => {
   const collapsedCompactCell: ConversationCell = {
     id: "compact-collapsed",
     kind: "compact",
@@ -197,7 +197,7 @@ test("compact row height ignores collapsed archived and summary detail bodies", 
   assert.ok(estimateConversationCellHeight(collapsedCompactCell) > 156);
 });
 
-test("collapsed compact row height does not expand for large summaries", () => {
+test("compact row height expands for large inline summaries", () => {
   const shortCompactCell: ConversationCell = {
     id: "compact-short",
     kind: "compact",
@@ -230,7 +230,7 @@ test("collapsed compact row height does not expand for large summaries", () => {
   const longHeight = estimateConversationCellHeight(longCompactCell);
 
   assert.ok(shortHeight > 156);
-  assert.equal(longHeight, shortHeight);
+  assert.ok(longHeight > shortHeight);
 });
 
 test("context section entries are estimated as separate rows", () => {
