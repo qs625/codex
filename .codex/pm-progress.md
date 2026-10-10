@@ -34,11 +34,11 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   pending_capsule_delivery: none
 
 - id: computer-use-background-actions-proxy-cursor-trail
-  status: merged_followup_required_helper_signature_blocker
+  status: owner_followup_completed_pm_merge_validation
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: `fix/computer-use-background-execution`
+  branch: `fix/computer-use-background-overlay-protocol`
   task_type: computer_use_native_background_interaction_and_visual_proof_bugfix
   depends_on: installed Swift-native Computer Use MCP/helper, `computer-use-facts-v1`, stable helper-owned Accessibility/Screen Recording/native input permissions, and Firefox installed acceptance on 2026-10-10
   files: expected `apps/root-worker-prototype/electron/computerUseMacNative.swift`, helper overlay/proxy-cursor bridge and focused tests, packaging only if the real call chain requires it
@@ -57,8 +57,11 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   pm_design_acceptance: Accepted. PM confirmed semantic AX actions remain background and target-bound; global keyboard activation requires explicit `executionMode:"foreground"`; coordinate pointer actions fail closed; AXConfirm returns typed `needs-foreground` without dispatch when unsupported; proxy cursor/trail events are generated from the helper action point/path and state; screenshots are explicit opt-in; compact results prune null/default/duplicate facts and enforce a 1800-byte hard budget; default permission status omits full diagnostics after projection. A whole-tree protected API search outside `computerUseMacNative.swift` found no non-test Runtime/Electron/app-server call to Accessibility, ScreenCaptureKit/desktop capture, CGEvent posting or permission-request APIs.
   canonical_validation: Passed all merged Computer Use/overlay/Swift helper/MCP harness/installed-artifact/app-lifecycle/app-server-client Node tests with exit code 0; debug app-server build passed with only existing compact-unwind/future-incompat warnings; `git diff --check` passed.
   capsule_blocker: Full Capsule build produced activation `capsule-1791609665167-f734830cb7f07647`, release `sha256:183aa74ec334fccda5141de84403f3be1d1e92a1d46b13987663df10230eef19`, source commit `a60e05463ce91ee7b609c922799b8c98570dc07a`. Outer Runtime app passes `codesign --verify --deep --strict`, but the nested packaged `Contents/Resources/computer-use-helper/Root Worker Computer Use.app` fails strict verification with `code has no resources but signature indicates they must be present`. The candidate must not be selected or restarted.
-  next_action: Owner follow-up must repair the nested helper bundle resource/signing order and add a regression that verifies the exact packaged nested helper with strict codesign after final payload signing. Reuse the fixed reviewer, deliver an additional commit, then PM will merge, rebuild from scratch, verify both outer and nested signatures, restart, and perform installed acceptance.
-  commit: owner `d0180561cd9df1b1e90032d45e1bc21d427248e2`; canonical merge `a60e05463ce91ee7b609c922799b8c98570dc07a`
+  signing_followup: Owner follow-up `928b13566df24228e67bd8a55e60c3e04a2b9aa7` identified that the failed nested helper retained only a Swift linker signature (`Info.plist=not bound`, `Sealed Resources=none`) because the old order deep-signed outer, re-signed nested, then shallow-signed outer without boundary verification. The new sequence signs and strict-verifies nested, deep-signs outer, then re-verifies nested and outer. Stable helper materialization now strict-verifies staged and final bundles with the stable identifier requirement, self-heals content-equivalent invalid signatures, and preserves `.previous` when rollback cleanup or restore fails.
+  signing_followup_review: Fixed reviewer found and owner fixed invalid-equivalent helper self-healing and rollback backup-loss gaps; second full review and post-validation incremental review approved with no blockers.
+  signing_followup_validation: Owner passed installed artifact update 38/38, app lifecycle/app-server client 67/67, Swift native 4/4, syntax checks and `git diff --check`; a real macOS regression independently strict-verifies nested after outer signing and after stable materialization, including the exact identifier requirement.
+  next_action: PM must merge follow-up, run canonical focused validation, rebuild the complete Capsule from scratch, independently strict-verify packaged nested helper and outer Runtime plus manifest/release identity, then request full restart and perform installed Firefox/helper/TCC/compact/overlay acceptance.
+  commit: owner `d0180561cd9df1b1e90032d45e1bc21d427248e2`; canonical merge `a60e05463ce91ee7b609c922799b8c98570dc07a`; signing follow-up `928b13566df24228e67bd8a55e60c3e04a2b9aa7`
   pending_capsule_delivery: canonical main `a60e05463ce91ee7b609c922799b8c98570dc07a`; installed release remains `sha256:0b5cd78c07eb5cdd8e5a5c0e114bfff1203a234a57e501393b86f354e7d821a6`
 
 - id: client-agent-delete-backend-authoritative
