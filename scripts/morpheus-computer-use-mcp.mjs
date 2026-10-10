@@ -126,7 +126,7 @@ const TOOL_DEFINITIONS = [
         action: {
           type: "object",
           description:
-            "Computer Use action. pressText, clickText, setText, and confirmText use target-bound Accessibility and may run in the background. Global keyboard actions require executionMode:\"foreground\". Coordinate pointer dispatch is rejected when a safe target-bound action is unavailable.",
+            "Computer Use action. pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Key, hotkey, type, coordinate, and unsupported confirm actions return the same typed capability result regardless of target visibility.",
           additionalProperties: true,
         },
         sessionId: stringSchema("Session id returned by computer.start_session."),
@@ -490,6 +490,12 @@ async function permissionsStatus({ args, managerFactory, diagnosticsFactory }) {
 }
 
 async function runActionTool({ name, action, args, managerFactory, sessions }) {
+  if (Object.prototype.hasOwnProperty.call(action, "executionMode")) {
+    throw jsonRpcError(
+      -32602,
+      "executionMode is no longer supported; actions are target-bound or return a typed capability result",
+    );
+  }
   const session = await getOrCreateSession(args, managerFactory, sessions);
   session.manager.configureObservation({
     includeScreenshotData: args.includeScreenshotData === true,
@@ -505,7 +511,6 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
     status: traceItem?.status ?? "completed",
     policy: traceItem?.policy ?? null,
     evidence: traceItem?.evidence ?? null,
-    activation: traceItem?.activation ?? null,
     audit: traceItem?.audit ?? null,
     error: traceItem?.error ?? null,
     permissions: permissionsFromState(state),
@@ -641,10 +646,6 @@ function compactComputerUseResult(result) {
     compact.action = { type: result?.action?.type ?? "unknown" };
     compact.result = compactActionResult(result);
     compact.execution = compactExecution(result);
-    const recipient = compactConditionalRecipient(result);
-    if (recipient) {
-      compact.recipient = recipient;
-    }
     if (state?.overlay) {
       compact.overlay = compactOverlay(state.overlay);
     }
@@ -791,47 +792,12 @@ function compactActionResult(result) {
 
 function compactExecution(result) {
   const evidence = result?.evidence ?? {};
-  const action = result?.action ?? {};
-  const activation = result?.activation ?? evidence.activation ?? null;
-  const activated = activation?.result?.activated ?? activation?.activated;
   const method = evidence.method ?? "";
-  const foreground = ["type", "key", "hotkey"].includes(action.type);
-  const execution = {
-    mode: foreground ? "foreground" : "background",
+  return {
     dispatch: method.startsWith("accessibility-")
       ? "target-bound"
-      : ["type", "key", "hotkey"].includes(action.type)
-        ? "global"
-        : "none",
+      : "none",
   };
-  if (activated === true) {
-    execution.activated = true;
-  }
-  if (action.executionMode === "foreground") {
-    execution.explicit = true;
-  }
-  return execution;
-}
-
-function compactConditionalRecipient(result) {
-  const action = result?.action ?? {};
-  const recipient = result?.evidence?.inputRecipient;
-  if (
-    !recipient ||
-    (!["type", "key", "hotkey"].includes(action.type) &&
-      result?.status === "completed")
-  ) {
-    return null;
-  }
-  const proof = recipient.proof ?? {};
-  return pruneEmpty({
-    kind: recipient.kind ?? "input-recipient",
-    matchesTarget: recipient.matchesTarget === true,
-    verified: proof.verified,
-    source: proof.source,
-    application: compactApplication(proof.application),
-    window: compactWindow(proof.window),
-  });
 }
 
 function compactOverlay(overlay) {
@@ -1086,7 +1052,6 @@ export function enforceCompactBudget(
   bounded = boundCompactStrings(bounded, 120);
   for (const key of [
     "observation",
-    "recipient",
     "overlay",
     "helper",
     "target",

@@ -31,6 +31,27 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   assert.match(helperSource, /AXIsProcessTrusted/);
   assert.match(helperSource, /SCShareableContent/);
   assert.match(helperSource, /CGEvent\(/);
+  assert.match(
+    helperSource,
+    /response\["superseded"\].*response\["ignored"\]/,
+  );
+  const ignoredBranch = helperSource.indexOf(
+    'if response["superseded"] as? Bool == true || response["ignored"] as? Bool == true',
+  );
+  const visibleParse = helperSource.indexOf(
+    'let visible = response["visible"] as? Bool',
+    ignoredBranch,
+  );
+  assert.ok(ignoredBranch >= 0);
+  assert.ok(visibleParse > ignoredBranch);
+  assert.match(
+    helperSource.slice(ignoredBranch, visibleParse),
+    /return session\.overlay/,
+  );
+  assert.doesNotMatch(
+    helperSource.slice(ignoredBranch, visibleParse),
+    /pointerPath|agentCursor|mcpDestroyOverlay|mcpOverlayRequest\(\["type": "destroy"\]\)|session\.overlay\s*=/,
+  );
 });
 
 test("Swift helper bounds socket waits and requires verifiable signing continuity", () => {
@@ -54,6 +75,44 @@ test("Swift helper bounds socket waits and requires verifiable signing continuit
   assert.match(
     helperSource,
     /authorizationContinuity = !signingAvailable \|\| !identityMatchesBundle \|\| !hasDesignatedRequirement\s+\? "unknown"/,
+  );
+});
+
+test("Swift target-bound AX success payloads explicitly report dispatch", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  for (const [functionName, nextFunctionName] of [
+    ["setText", "pressText"],
+    ["pressText", "confirmText"],
+    ["confirmText", "rectFromPayload"],
+  ]) {
+    const start = helperSource.indexOf(`func ${functionName}(`);
+    const end = helperSource.indexOf(`func ${nextFunctionName}(`, start);
+    assert.ok(start >= 0, `${functionName} source is missing`);
+    assert.ok(end > start, `${functionName} source boundary is missing`);
+    assert.match(
+      helperSource.slice(start, end),
+      /"ok": true,[\s\S]*"dispatched": true/,
+      `${functionName} success must report dispatched:true`,
+    );
+  }
+});
+
+test("Swift unsupported AXConfirm reports dispatch-near target visibility", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const start = helperSource.indexOf("func confirmText(");
+  const end = helperSource.indexOf("func rectFromPayload(", start);
+  const confirmSource = helperSource.slice(start, end);
+  const visibilityIndex = confirmSource.indexOf(
+    "let targetVisibility = frontmost?.processIdentifier == target.processIdentifier",
+  );
+  const capabilityIndex = confirmSource.indexOf(
+    "guard axSupportsAction(element, kAXConfirmAction as String)",
+  );
+  assert.ok(visibilityIndex >= 0);
+  assert.ok(capabilityIndex > visibilityIndex);
+  assert.match(
+    confirmSource.slice(capabilityIndex),
+    /"ok": false,[\s\S]*"targetVisibility": targetVisibility,[\s\S]*"dispatched": false/,
   );
 });
 
@@ -359,12 +418,20 @@ struct Probe {
       "status": "blocked",
       "action": ["type": "key", "key": "return"],
       "policy": [
-        "kind": "needs-foreground",
+        "kind": "target-bound-action-unsupported",
         "allowed": false,
-        "reason": "explicit foreground required",
+        "reason": "no safe target-bound implementation",
         "riskLevel": "medium",
       ],
-      "error": "explicit foreground required",
+      "evidence": [
+        "ok": false,
+        "dispatched": false,
+        "limitation": [
+          "code": "target-bound-action-unsupported",
+          "message": "no safe target-bound implementation",
+        ],
+      ],
+      "error": "no safe target-bound implementation",
       "state": result["state"] as Any,
     ])
     let longText = String(repeating: "界", count: 2_000)
@@ -399,7 +466,7 @@ struct Probe {
       "tool": "computer.act",
       "status": "blocked",
       "policy": [
-        "kind": "needs-foreground",
+        "kind": "target-bound-action-unsupported",
         "allowed": false,
         "reason": longText,
       ],
@@ -479,271 +546,213 @@ struct Probe {
       error: nil,
       beforeObservation: before
     )
-    let policySession = McpComputerUseSession(
-      id: "policy",
-      args: ["app": "target.app", "windowId": 123]
-    )
-    policySession.observation = [
-      "ok": true,
-      "accessibilityTrusted": true,
-      "targetVisibility": "frontmost",
-      "targetApp": [
-        "window": ["windowId": 123],
-      ],
-      "recipientProof": [
-        "kind": "keyboard-recipient",
-        "verified": true,
-        "source": "system-focused-application",
-        "application": ["identifier": "target.app"],
-        "window": ["id": 456, "category": "standard"],
-        "verifiedBy": ["system-focused-application", "system-focused-window"],
-        "limitations": [],
-      ],
-    ]
-    let keyboardPolicy = mcpPolicyForAction(
-      ["type": "key", "key": "tab", "executionMode": "foreground"],
-      session: policySession
-    )
-    policySession.observation = [
-      "ok": true,
-      "accessibilityTrusted": true,
-      "targetVisibility": "frontmost",
-      "targetApp": [
-        "window": ["windowId": 123],
-      ],
-      "recipientProof": [
-        "kind": "keyboard-recipient",
-        "verified": false,
-        "source": "workspace-frontmost-direct-focused-window",
-        "application": ["identifier": "target.app"],
-        "window": NSNull(),
-        "verifiedBy": ["workspace-frontmost-application"],
-        "limitations": [[
-          "code": "direct-focused-window-unavailable",
-          "message": "missing",
-        ]],
-      ],
-    ]
-    let missingFocusedWindowPolicy = mcpPolicyForAction(
-      ["type": "key", "key": "tab", "executionMode": "foreground"],
-      session: policySession
-    )
-    policySession.observation = [
-      "ok": true,
-      "accessibilityTrusted": true,
-      "targetVisibility": "frontmost",
-      "targetApp": [
-        "windowSelection": ["status": "not-found"],
-      ],
-    ]
-    let waitPolicy = mcpPolicyForAction(
-      ["type": "wait", "ms": 0],
-      session: policySession
-    )
-    let movePolicy = mcpPolicyForAction(
-      ["type": "move", "x": 1, "y": 2],
-      session: policySession
-    )
-    let fallbackSession = McpComputerUseSession(
-      id: "fallback",
-      args: ["app": "target.app", "windowId": 123]
-    )
-    fallbackSession.observation = [
-      "ok": true,
-      "accessibilityTrusted": true,
-      "targetVisibility": "frontmost",
-      "targetApp": ["window": ["windowId": 123]],
-      "frontmostEvidence": [
-        "systemFocusedApplicationLookup": "unavailable",
-        "accessibilityFocusedApp": NSNull(),
-        "accessibilityFocusedWindow": NSNull(),
-        "workspaceFrontmostApp": ["bundleIdentifier": "target.app"],
-        "workspaceDirectFocusedWindow": ["windowId": 123],
-      ],
-      "recipientProof": [
-        "kind": "keyboard-recipient",
-        "verified": true,
-        "source": "workspace-frontmost-direct-focused-window",
-        "application": ["identifier": "target.app"],
-        "window": ["id": 123, "category": "standard"],
-        "verifiedBy": [
-          "workspace-frontmost-application",
-          "direct-application-focused-window",
-        ],
-        "limitations": [[
-          "code": "system-focused-application-unavailable",
-          "message": "system lookup unavailable",
-        ]],
-      ],
-    ]
-    let fallbackPolicy = mcpPolicyForAction(
-      [
-        "type": "key",
-        "key": "t",
-        "modifiers": ["command"],
-        "executionMode": "foreground",
-      ],
-      session: fallbackSession
-    )
-    fallbackSession.observation?["recipientProof"] = [
-      "kind": "keyboard-recipient",
-      "verified": false,
-      "source": "conflicting-foreground-sources",
-      "application": ["identifier": "target.app"],
-      "window": ["id": 123, "category": "standard"],
-      "verifiedBy": ["system-focused-application"],
-      "limitations": [[
-        "code": "foreground-source-conflict",
-        "message": "conflict",
-      ]],
-    ]
-    let conflictPolicy = mcpPolicyForAction(
-      [
-        "type": "key",
-        "key": "t",
-        "modifiers": ["command"],
-        "executionMode": "foreground",
-      ],
-      session: fallbackSession
-    )
-    let fallbackProof = canonicalRecipientProof(
-      systemFocusedApp: nil,
-      systemFocusedWindow: nil,
-      workspaceApp: NSRunningApplication.current,
-      workspaceDirectFocusedWindow: [
-        "windowId": 123,
-        "subrole": "AXStandardWindow",
-        "position": ["x": 0.0, "y": 0.0],
-        "size": ["width": 800.0, "height": 600.0],
-      ],
-      workspaceIsRegular: true,
-      sourcesAgree: false
-    )
-    let missingDirectProof = canonicalRecipientProof(
-      systemFocusedApp: nil,
-      systemFocusedWindow: nil,
-      workspaceApp: NSRunningApplication.current,
-      workspaceDirectFocusedWindow: nil,
-      workspaceIsRegular: true,
-      sourcesAgree: false
-    )
-    let transientProof = canonicalRecipientProof(
-      systemFocusedApp: nil,
-      systemFocusedWindow: nil,
-      workspaceApp: NSRunningApplication.current,
-      workspaceDirectFocusedWindow: [
-        "windowId": 123,
-        "subrole": "AXStandardWindow",
-      ],
-      workspaceIsRegular: false,
-      sourcesAgree: false
-    )
-    let foregroundSession = McpComputerUseSession(
-      id: "foreground",
+    let frontmostSession = McpComputerUseSession(
+      id: "frontmost",
       args: ["app": "target.app"]
     )
-    foregroundSession.observation = [
+    frontmostSession.observation = [
+      "ok": true,
+      "accessibilityTrusted": true,
+      "targetVisibility": "frontmost",
+      "targetApp": ["bundleIdentifier": "target.app"],
+    ]
+    let backgroundSession = McpComputerUseSession(
+      id: "background",
+      args: ["app": "target.app"]
+    )
+    backgroundSession.observation = [
       "ok": true,
       "accessibilityTrusted": true,
       "targetVisibility": "background",
-      "frontmostApp": ["bundleIdentifier": "other.app"],
       "targetApp": ["bundleIdentifier": "target.app"],
     ]
-    let foregroundKeyAction: [String: Any] = ["type": "key", "key": "tab"]
-    let explicitForegroundKeyAction: [String: Any] = [
-      "type": "key",
-      "key": "tab",
-      "executionMode": "foreground",
+    let unsupportedActions: [[String: Any]] = [
+      ["type": "key", "key": "tab"],
+      ["type": "hotkey", "key": "p", "modifiers": ["command"]],
+      ["type": "type", "text": "hello"],
+      ["type": "click", "x": 1, "y": 2],
+      ["type": "doubleClick", "x": 1, "y": 2],
+      ["type": "rightClick", "x": 1, "y": 2],
+      ["type": "scroll", "x": 1, "y": 2],
+      ["type": "drag", "from": ["x": 1, "y": 2], "to": ["x": 3, "y": 4]],
     ]
-    let foregroundClickAction: [String: Any] = ["type": "click", "x": 1, "y": 2]
-    let backgroundSetTextAction: [String: Any] = [
+    let frontmostUnsupportedPolicies = unsupportedActions.map {
+      mcpPolicyForAction($0, session: frontmostSession)
+    }
+    let backgroundUnsupportedPolicies = unsupportedActions.map {
+      mcpPolicyForAction($0, session: backgroundSession)
+    }
+    let semanticAction: [String: Any] = [
       "type": "setText",
       "query": "Search",
       "text": "value",
     ]
-    let foregroundKeyPolicy = mcpPolicyForAction(
-      foregroundKeyAction,
-      session: foregroundSession
+    let frontmostSemanticPolicy = mcpPolicyForAction(
+      semanticAction,
+      session: frontmostSession
     )
-    let explicitForegroundKeyPolicy = mcpPolicyForAction(
-      explicitForegroundKeyAction,
-      session: foregroundSession
+    let backgroundSemanticPolicy = mcpPolicyForAction(
+      semanticAction,
+      session: backgroundSession
     )
-    let foregroundClickPolicy = mcpPolicyForAction(
-      foregroundClickAction,
-      session: foregroundSession
+    let permissionSession = McpComputerUseSession(
+      id: "permission",
+      args: ["app": "target.app"]
     )
-    let backgroundSetTextPolicy = mcpPolicyForAction(
-      backgroundSetTextAction,
-      session: foregroundSession
+    permissionSession.observation = [
+      "ok": true,
+      "accessibilityTrusted": false,
+      "targetVisibility": "frontmost",
+      "targetApp": ["bundleIdentifier": "target.app"],
+    ]
+    let permissionPolicy = mcpPolicyForAction(
+      semanticAction,
+      session: permissionSession
     )
     let planOnlySession = McpComputerUseSession(
       id: "plan-only",
       args: ["app": "target.app", "planOnly": true]
     )
-    planOnlySession.observation = foregroundSession.observation
-    let explicitMissingSession = McpComputerUseSession(
-      id: "explicit-missing",
+    planOnlySession.observation = frontmostSession.observation
+    let planOnlyPolicy = mcpPolicyForAction(
+      semanticAction,
+      session: planOnlySession
+    )
+    let highRiskAction: [String: Any] = [
+      "type": "pressText",
+      "text": "Delete account",
+    ]
+    let highRiskPolicy = mcpPolicyForAction(
+      highRiskAction,
+      session: frontmostSession
+    )
+    let confirmedSession = McpComputerUseSession(
+      id: "confirmed",
+      args: ["app": "target.app", "confirmRisk": "high"]
+    )
+    confirmedSession.observation = frontmostSession.observation
+    let confirmedHighRiskPolicy = mcpPolicyForAction(
+      highRiskAction,
+      session: confirmedSession
+    )
+    let explicitWindowSession = McpComputerUseSession(
+      id: "explicit-window",
       args: ["app": "target.app", "windowId": 999]
     )
-    explicitMissingSession.observation = foregroundSession.observation
-    let failedObservationSession = McpComputerUseSession(
-      id: "failed-observation",
-      args: ["app": "target.app"]
-    )
-    failedObservationSession.observation = [
-      "ok": false,
-      "targetVisibility": "unknown",
-    ]
-    failedObservationSession.error = [
-      "phase": "observe",
-      "message": "observe failed",
-    ]
-    let unknownPermissionSession = McpComputerUseSession(
-      id: "unknown-permission",
-      args: ["app": "target.app"]
-    )
-    unknownPermissionSession.observation = [
+    explicitWindowSession.observation = [
       "ok": true,
-      "targetVisibility": "background",
-    ]
-    let dispatchEvidence = mcpActionEvidence(
-      ["ok": true],
-      action: foregroundKeyAction,
-      targetApp: "target.app",
-      before: [
-        "sequence": 4,
-        "recipientProof": [
-          "kind": "keyboard-recipient",
-          "verified": true,
-          "source": "workspace-frontmost-direct-focused-window",
-          "application": ["identifier": "target.app"],
-          "window": ["id": 123, "category": "standard"],
-          "verifiedBy": [
-            "workspace-frontmost-application",
-            "direct-application-focused-window",
-          ],
-          "limitations": [],
-        ],
-        "targetVisibility": "frontmost",
+      "accessibilityTrusted": true,
+      "targetVisibility": "frontmost",
+      "targetApp": [
+        "bundleIdentifier": "target.app",
+        "window": ["windowId": 123],
       ],
-      after: [
-        "sequence": 5,
-        "recipientProof": [
-          "kind": "keyboard-recipient",
-          "verified": true,
-          "source": "workspace-frontmost-direct-focused-window",
-          "application": ["identifier": "target.app"],
-          "window": ["id": 123, "category": "standard"],
-          "verifiedBy": [
-            "workspace-frontmost-application",
-            "direct-application-focused-window",
+    ]
+    let explicitWindowPolicy = mcpPolicyForAction(
+      semanticAction,
+      session: explicitWindowSession
+    )
+    let waitPolicy = mcpPolicyForAction(
+      ["type": "wait", "ms": 0],
+      session: backgroundSession
+    )
+    let movePolicy = mcpPolicyForAction(
+      ["type": "move", "x": 1, "y": 2],
+      session: backgroundSession
+    )
+    var legacyExecutionModeError: [String: Any] = [:]
+    do {
+      _ = try normalizeMcpAction([
+        "type": "key",
+        "key": "tab",
+        "executionMode": "foreground",
+      ])
+    } catch let error as McpServerError {
+      legacyExecutionModeError = [
+        "code": error.code,
+        "message": error.message,
+      ]
+    }
+    var directLegacySessions: [String: McpComputerUseSession] = [:]
+    var directLegacyError: [String: Any] = [:]
+    do {
+      _ = try callMcpTool(
+        "computer.act",
+        [
+          "action": [
+            "type": "key",
+            "key": "tab",
+            "executionMode": "foreground",
           ],
-          "limitations": [],
         ],
-        "targetVisibility": "frontmost",
+        sessions: &directLegacySessions
+      )
+    } catch let error as McpServerError {
+      directLegacyError = [
+        "code": error.code,
+        "message": error.message,
+      ]
+    }
+    let targetVisibilityEvidence = mcpActionEvidence(
+      ["ok": true, "method": "accessibility-set-value"],
+      before: ["targetVisibility": "background"]
+    )
+    let visualProofFailure = mcpEvidenceWithVisualProofFailure(
+      ["ok": true, "method": "accessibility-set-value"],
+      action: semanticAction,
+      overlay: [
+        "visible": false,
+        "reason": "target window disappeared",
       ]
     )
+    let pointlessOverlaySession = McpComputerUseSession(
+      id: "pointless-overlay",
+      args: ["app": "target.app"]
+    )
+    pointlessOverlaySession.agentCursor = ["x": 10, "y": 20]
+    pointlessOverlaySession.pointerPath = [
+      ["x": 10, "y": 20, "source": "old"],
+    ]
+    let pointlessOverlay = mcpPublishOverlay(
+      pointlessOverlaySession,
+      point: nil,
+      actionType: "pressText",
+      actionState: "failure",
+      method: "accessibility-press"
+    )
+    let frontmostOverlayContext = mcpTargetWindowOverlayContext([
+      "targetVisibility": "frontmost",
+      "targetApp": [
+        "window": [
+          "windowId": 123,
+          "minimized": false,
+          "position": ["x": 10, "y": 20],
+          "size": ["width": 300, "height": 200],
+        ],
+      ],
+    ])
+    let backgroundOverlayContext = mcpTargetWindowOverlayContext([
+      "targetVisibility": "background",
+      "targetApp": [
+        "window": [
+          "windowId": 123,
+          "minimized": false,
+          "position": ["x": 10, "y": 20],
+          "size": ["width": 300, "height": 200],
+        ],
+      ],
+    ])
+    let minimizedOverlayContext = mcpTargetWindowOverlayContext([
+      "targetVisibility": "frontmost",
+      "targetApp": [
+        "window": [
+          "windowId": 123,
+          "minimized": true,
+          "position": ["x": 10, "y": 20],
+          "size": ["width": 300, "height": 200],
+        ],
+      ],
+    ])
     var trickleSockets = [Int32](repeating: -1, count: 2)
     guard socketpair(AF_UNIX, SOCK_STREAM, 0, &trickleSockets) == 0 else {
       throw NSError(domain: "Probe", code: 1)
@@ -856,52 +865,28 @@ struct Probe {
       "uniquePressableMatch": uniquePressableMatch,
       "ambiguousPressableMatch": ambiguousPressableMatch,
       "trace": session.trace,
-      "keyboardPolicy": keyboardPolicy,
-      "missingFocusedWindowPolicy": missingFocusedWindowPolicy,
       "waitPolicy": waitPolicy,
       "movePolicy": movePolicy,
-      "fallbackPolicy": fallbackPolicy,
-      "conflictPolicy": conflictPolicy,
-      "fallbackProof": fallbackProof,
-      "missingDirectProof": missingDirectProof,
-      "transientProof": transientProof,
-      "shouldActivateForegroundKey": mcpShouldActivateTarget(
-        foregroundKeyAction,
-        session: foregroundSession
-      ),
-      "shouldActivateExplicitForegroundKey": mcpShouldActivateTarget(
-        explicitForegroundKeyAction,
-        session: foregroundSession
-      ),
-      "foregroundKeyPolicy": foregroundKeyPolicy,
-      "explicitForegroundKeyPolicy": explicitForegroundKeyPolicy,
-      "foregroundClickPolicy": foregroundClickPolicy,
-      "backgroundSetTextPolicy": backgroundSetTextPolicy,
-      "shouldActivatePlanOnlyKey": mcpShouldActivateTarget(
-        foregroundKeyAction,
-        session: planOnlySession
-      ),
-      "shouldActivateMissingExplicitWindow": mcpShouldActivateTarget(
-        foregroundKeyAction,
-        session: explicitMissingSession
-      ),
-      "shouldActivateFailedObservation": mcpShouldActivateTarget(
-        foregroundKeyAction,
-        session: failedObservationSession
-      ),
-      "failedObservationPolicy": mcpPolicyForAction(
-        explicitForegroundKeyAction,
-        session: failedObservationSession
-      ),
-      "shouldActivateUnknownPermission": mcpShouldActivateTarget(
-        foregroundKeyAction,
-        session: unknownPermissionSession
-      ),
-      "unknownPermissionPolicy": mcpPolicyForAction(
-        explicitForegroundKeyAction,
-        session: unknownPermissionSession
-      ),
-      "dispatchEvidence": dispatchEvidence,
+      "frontmostUnsupportedPolicies": frontmostUnsupportedPolicies,
+      "backgroundUnsupportedPolicies": backgroundUnsupportedPolicies,
+      "frontmostSemanticPolicy": frontmostSemanticPolicy,
+      "backgroundSemanticPolicy": backgroundSemanticPolicy,
+      "permissionPolicy": permissionPolicy,
+      "planOnlyPolicy": planOnlyPolicy,
+      "highRiskPolicy": highRiskPolicy,
+      "confirmedHighRiskPolicy": confirmedHighRiskPolicy,
+      "explicitWindowPolicy": explicitWindowPolicy,
+      "legacyExecutionModeError": legacyExecutionModeError,
+      "directLegacyExecutionModeError": directLegacyError,
+      "directLegacySessionCount": directLegacySessions.count,
+      "targetVisibilityEvidence": targetVisibilityEvidence,
+      "visualProofFailure": visualProofFailure,
+      "pointlessOverlay": pointlessOverlay,
+      "pointlessOverlayAgentCursor": pointlessOverlaySession.agentCursor as Any,
+      "pointlessOverlayPathCount": pointlessOverlaySession.pointerPath.count,
+      "frontmostOverlayContext": frontmostOverlayContext as Any,
+      "backgroundOverlayContext": backgroundOverlayContext as Any,
+      "minimizedOverlayContext": minimizedOverlayContext as Any,
       "socketDeadline": [
         "trickleTimedOut": trickleLine == nil,
         "trickleElapsedMs": trickleElapsedMs,
@@ -1022,13 +1007,28 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       id: 4,
       method: "tools/call",
       params: {
+        name: "computer.act",
+        arguments: {
+          action: {
+            type: "key",
+            key: "tab",
+            executionMode: "foreground",
+          },
+        },
+      },
+    },
+    {
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: {
         name: "computer.stop",
-        arguments: { sessionId: "missing-session" },
+        arguments: {},
       },
     },
   ]);
 
-  assert.equal(responses.length, 4);
+  assert.equal(responses.length, 5);
   assert.deepEqual(responses[0].result.serverInfo, {
     name: "morpheus-computer-use",
     version: "0.1.0",
@@ -1048,10 +1048,21 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   const startTool = responses[1].result.tools.find(
     (tool) => tool.name === "computer.start_session",
   );
+  const actTool = responses[1].result.tools.find(
+    (tool) => tool.name === "computer.act",
+  );
   assert.equal(startTool.inputSchema.properties.windowId.type, "integer");
   assert.match(
     startTool.inputSchema.properties.includeScreenshotData.description,
     /native MCP image content blocks/,
+  );
+  assert.doesNotMatch(
+    actTool.inputSchema.properties.action.description,
+    /executionMode|foreground mode|background mode/,
+  );
+  assert.match(
+    actTool.inputSchema.properties.action.description,
+    /same typed capability result/,
   );
   assert.equal(
     responses[2].result.structuredContent.debug.fullResult.diagnostics.contract,
@@ -1071,13 +1082,18 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       .ownsScreenRecording,
     false,
   );
-  assert.equal(responses[3].result.structuredContent.status, "skipped");
+  assert.equal(responses[3].error.code, -32602);
+  assert.match(
+    responses[3].error.message,
+    /executionMode is no longer supported/,
+  );
+  assert.equal(responses[4].result.structuredContent.status, "skipped");
   assert.equal(
-    responses[3].result.structuredContent.protocol,
+    responses[4].result.structuredContent.protocol,
     "computer-use-facts-v1",
   );
-  assert.equal(responses[3].result.structuredContent.state, undefined);
-  assert.equal(responses[3].result.structuredContent.observation, undefined);
+  assert.equal(responses[4].result.structuredContent.state, undefined);
+  assert.equal(responses[4].result.structuredContent.observation, undefined);
 });
 
 test("Swift native Computer Use helper ranks windows and bounds MCP images", (t) => {
@@ -1138,10 +1154,15 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.contractSamples.permissions.diagnostics, undefined);
   assert.equal(output.contractSamples.act.observation, undefined);
   assert.equal(output.contractSamples.act.permissions, undefined);
-  assert.equal(output.contractSamples.act.execution.mode, "background");
+  assert.equal(output.contractSamples.act.execution.mode, undefined);
   assert.equal(output.contractSamples.act.execution.dispatch, "target-bound");
   assert.equal(output.contractSamples.act.result.control.category, "text-input");
-  assert.equal(output.contractSamples.failure.policy.kind, "needs-foreground");
+  assert.equal(
+    output.contractSamples.failure.policy.kind,
+    "target-bound-action-unsupported",
+  );
+  assert.equal(output.contractSamples.failure.execution.dispatch, "none");
+  assert.equal(output.contractSamples.failure.result.dispatched, false);
   assert.equal(output.contractSamples.failure.recipient, undefined);
   for (const [name, bytes] of Object.entries(output.contractBytes)) {
     assert.ok(
@@ -1177,49 +1198,59 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     output.trace[0].audit.after.frontmostApp.bundleIdentifier,
     "after.app",
   );
-  assert.equal(
-    output.keyboardPolicy.kind,
-    "input-recipient-window-mismatch",
-  );
-  assert.equal(output.keyboardPolicy.allowed, false);
-  assert.equal(
-    output.missingFocusedWindowPolicy.kind,
-    "input-recipient-window-mismatch",
-  );
-  assert.equal(output.missingFocusedWindowPolicy.allowed, false);
   assert.equal(output.waitPolicy.allowed, true);
   assert.equal(output.movePolicy.allowed, true);
-  assert.equal(output.fallbackPolicy.allowed, true);
-  assert.equal(output.conflictPolicy.kind, "input-recipient-window-mismatch");
-  assert.equal(output.conflictPolicy.allowed, false);
-  assert.equal(output.fallbackProof.verified, true);
-  assert.equal(
-    output.fallbackProof.source,
-    "workspace-frontmost-direct-focused-window",
+  assert.deepEqual(
+    output.frontmostUnsupportedPolicies,
+    output.backgroundUnsupportedPolicies,
   );
-  assert.equal(output.fallbackProof.window.id, 123);
-  assert.equal(output.missingDirectProof.verified, false);
-  assert.equal(output.transientProof.verified, false);
-  assert.equal(output.shouldActivateForegroundKey, false);
-  assert.equal(output.shouldActivateExplicitForegroundKey, true);
-  assert.equal(output.foregroundKeyPolicy.kind, "needs-foreground");
-  assert.equal(output.foregroundKeyPolicy.allowed, false);
-  assert.equal(output.explicitForegroundKeyPolicy.kind, "target-mismatch");
-  assert.equal(output.foregroundClickPolicy.kind, "unsupported-coordinate-input");
-  assert.equal(output.foregroundClickPolicy.allowed, false);
-  assert.equal(output.backgroundSetTextPolicy.allowed, true);
-  assert.equal(output.shouldActivatePlanOnlyKey, false);
-  assert.equal(output.shouldActivateMissingExplicitWindow, false);
-  assert.equal(output.shouldActivateFailedObservation, false);
-  assert.equal(output.failedObservationPolicy.kind, "observation-unavailable");
-  assert.equal(output.shouldActivateUnknownPermission, false);
-  assert.equal(output.unknownPermissionPolicy.kind, "needs-permission");
-  assert.equal(
-    output.dispatchEvidence.inputRecipient.proof.application.identifier,
-    "target.app",
+  for (const policy of output.frontmostUnsupportedPolicies) {
+    assert.equal(policy.kind, "target-bound-action-unsupported");
+    assert.equal(policy.allowed, false);
+  }
+  assert.deepEqual(
+    output.frontmostSemanticPolicy,
+    output.backgroundSemanticPolicy,
   );
-  assert.equal(output.dispatchEvidence.inputRecipient.observationSequence, 4);
-  assert.equal(output.dispatchEvidence.inputRecipient.matchesTarget, true);
+  assert.equal(output.frontmostSemanticPolicy.allowed, true);
+  assert.equal(output.permissionPolicy.kind, "needs-permission");
+  assert.equal(output.permissionPolicy.allowed, false);
+  assert.equal(output.planOnlyPolicy.kind, "plan-only");
+  assert.equal(output.planOnlyPolicy.allowed, false);
+  assert.equal(output.highRiskPolicy.kind, "requires-confirmation");
+  assert.equal(output.highRiskPolicy.allowed, false);
+  assert.equal(output.confirmedHighRiskPolicy.allowed, true);
+  assert.equal(output.explicitWindowPolicy.kind, "target-window-mismatch");
+  assert.equal(output.explicitWindowPolicy.allowed, false);
+  assert.equal(output.legacyExecutionModeError.code, -32602);
+  assert.match(
+    output.legacyExecutionModeError.message,
+    /executionMode is no longer supported/,
+  );
+  assert.equal(output.directLegacyExecutionModeError.code, -32602);
+  assert.match(
+    output.directLegacyExecutionModeError.message,
+    /executionMode is no longer supported/,
+  );
+  assert.equal(output.directLegacySessionCount, 0);
+  assert.equal(output.targetVisibilityEvidence.targetVisibility, "background");
+  assert.equal(output.visualProofFailure.visualProof.proofStatus, "failed");
+  assert.match(
+    output.visualProofFailure.visualProof.error,
+    /target window disappeared/,
+  );
+  assert.equal(output.pointlessOverlay.visible, false);
+  assert.equal(output.pointlessOverlayAgentCursor, null);
+  assert.equal(output.pointlessOverlayPathCount, 0);
+  assert.equal(output.frontmostOverlayContext.targetWindowId, 123);
+  assert.deepEqual(output.frontmostOverlayContext.targetBounds, {
+    x: 10,
+    y: 20,
+    width: 300,
+    height: 200,
+  });
+  assert.equal(output.backgroundOverlayContext, null);
+  assert.equal(output.minimizedOverlayContext, null);
   assert.equal(output.socketDeadline.trickleTimedOut, true);
   assert.ok(output.socketDeadline.trickleElapsedMs < 750);
   assert.equal(output.socketDeadline.eofLine, "partial");
