@@ -56,6 +56,25 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   commit: none
   pending_capsule_delivery: none
 
+- id: compact-summary-thread-read-projection
+  status: queued_for_parallel_investigation
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `fix/shared-responses-transport-fallback`
+  task_type: persisted_live_history_read_and_client_projection_bugfix
+  depends_on: canonical main `6a83333826a7d7630ed39c86b9d46ef41370de43`; reproduction on `/self/owner_dev` after an automatic compact while the owner continued working
+  files: expected app-server typed compact/history events, `thread/read` and `thread/turns/list` live/persisted merge, `EventMsg -> ThreadItem` projection, client conversation item ordering/rendering, and focused tests as the real call chain requires
+  problem: After `/self/owner_dev` compacted, switching into the thread displayed the compact summary as ordinary content in the middle of the conversation. The owner nevertheless continued correctly and confirmed the compacted model context, task brief, tools, and workflow state were intact. This points to message read/replay classification or ordering rather than compact execution failure.
+  product_contract: Compact is a typed context-maintenance event at an exact timeline boundary, not an assistant reply. Live delivery and reload must project the same ordered item sequence. The main conversation may show a compact, collapsed audit event with expandable detail, but must not inject the full summary as ordinary message content or interrupt subsequent agent work.
+  invariants: Preserve the actual compact summary as durable/model-visible audit evidence; preserve live runtime, persisted history, and model context as distinct layers; preserve chronological event ordering, turn boundaries, reload/resume equivalence, provider transparency, and current compact semantics; use typed events/items rather than raw-marker or summary-text parsing.
+  prohibited_paths: No frontend string filtering, CSS hiding, timestamp sorting guesses, synthetic assistant replacement, history mutation, dropping the durable summary, provider-specific special case, or changes to compact ownership/session semantics without evidence.
+  expected_implementation: Reproduce through live stream and fresh `thread/read`/turn listing, locate the first layer where the typed compact fact becomes an ordinary message or moves relative to later items, fix the authoritative projection/merge boundary, and render compact as a dedicated collapsed event while keeping its detail inspectable.
+  validation_required: Auto compact while owner continues; manual compact; switch away/back; reload during and after compact; stream disconnect/resume; live and persisted sequences match; summary detail remains durable but is not an ordinary assistant item; subsequent tool calls/messages remain ordered; no duplication after reload; model context and provider-visible compact input are unchanged; focused frontend/Rust tests and debug app-server build when backend paths are touched.
+  next_action: Fast-forward the fixed dev-2 checkout, dispatch investigation to `/self/owner_dev_2`, reuse `/self/owner_dev_2/reviewer`, and require evidence identifying the first incorrect projection layer before implementation.
+  commit: none
+  pending_capsule_delivery: none
+
 - id: computer-use-background-actions-proxy-cursor-trail
   status: installed_effective
   owner: /self/owner_dev
