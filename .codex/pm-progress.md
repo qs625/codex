@@ -34,7 +34,7 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   pending_capsule_delivery: none
 
 - id: computer-use-background-actions-proxy-cursor-trail
-  status: worker_bootstrap_followup_completed_pm_merge_validation
+  status: bootstrap_fixed_capsule_verified_pending_new_restart
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -70,9 +70,11 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   bootstrap_constraint: Runtime update code must remain loadable through the previous installed Runtime's worker-bundle dependency closure. Adding a new top-level relative dependency to `installedArtifactUpdate.cjs` is not self-bootstrapping even if the new source `WORKER_FILES` includes it, because that new list is not active until after installation.
   bootstrap_followup: Owner commit `2ccdc57de3f1f390bb3140f5630aac5a95db914c` moves the authoritative signing primitives into the already bundled `installedArtifactUpdate.cjs`, restores the prior five-file worker closure, deletes the new module, and keeps both package scripts consuming the same implementation. A real temp-worker regression copies only the previous five files and proves both resolve and update paths load without `MODULE_NOT_FOUND`. Fixed reviewer approved with no blockers.
   bootstrap_followup_validation: Owner passed installed artifact/bootstrap 39/39, package app 7/7, package capsule 5/5, lifecycle/client 67/67, syntax/diff checks and no stale module references. Committed-state package release `sha256:f15c7c6e1175d824de03927550bea1100dbb94d4d781988ab9f6ee74cdae9d3a` has 293 matching entries; Seed/incoming nested and outer bundles are strict-valid with the expected seals and identifier.
-  next_action: PM must merge, rerun canonical bootstrap/signing tests, rebuild and verify a fresh Capsule, then issue a new restart request (not a retry of `call_N1sE8J3erQosaYSbaRHd60Ee`) and perform self-debug plus installed Computer Use acceptance.
+  canonical_bootstrap_validation: Bootstrap follow-up merged and PM passed installed artifact/bootstrap 39/39, package scripts 12/12, lifecycle/client 67/67, stale-reference check and `git diff --check`.
+  bootstrap_fixed_capsule: Canonical `d8c851874030124815bce14761c76715c62f04b8` produced activation `capsule-1791613500389-d48e2f53e428e3df`, release `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`, schema v2, cooperative-observed-v1 and 293 entries. Incoming nested helper has CodeResources, stable identifier and strict-valid seal; outer Runtime is strict-valid; release recomputation and all entry hashes match.
+  next_action: Issue one new full restart request for the bootstrap-fixed source (not a retry of `call_N1sE8J3erQosaYSbaRHd60Ee`), then perform self-debug plus installed Computer Use acceptance.
   commit: owner `d0180561cd9df1b1e90032d45e1bc21d427248e2`; original canonical merge `a60e05463ce91ee7b609c922799b8c98570dc07a`; signing follow-up `928b13566dceeb37d46c897b2bbb2a9621517112`; follow-up canonical merge `57bdc6e7c`; final packager follow-up `d3cbe44a44f485d24d37548eec4043daa49a5b89`
-  pending_capsule_delivery: canonical main `db8d23066`; verified-but-not-installable candidate `sha256:c16ce4e890c93cc293eac3cd93ff6877edd699af6a656ef923261134eb89d497`; installed release remains `sha256:0b5cd78c07eb5cdd8e5a5c0e114bfff1203a234a57e501393b86f354e7d821a6`
+  pending_capsule_delivery: canonical main `d8c851874030124815bce14761c76715c62f04b8`; verified candidate `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`; installed release remains `sha256:0b5cd78c07eb5cdd8e5a5c0e114bfff1203a234a57e501393b86f354e7d821a6`
 
 - id: client-agent-delete-backend-authoritative
   status: installed_effective
