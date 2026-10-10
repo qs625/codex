@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
+use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -50,12 +51,14 @@ impl ProcessGroupRecord {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessRecord {
     pub identity: ProcessIdentity,
     pub parent_pid: i32,
     pub pgid: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -533,7 +536,20 @@ mod platform {
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
             Err(error) => return Err(error),
         };
-        parse_proc_stat(&stat).map(Some)
+        let mut record = parse_proc_stat(&stat)?;
+        record.executable = match fs::read_link(format!("/proc/{pid}/exe")) {
+            Ok(path) => Some(path),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                None
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(Some(record))
     }
 
     pub(super) fn snapshot_processes() -> Result<Vec<ProcessRecord>, ProcessCleanupError> {
@@ -585,6 +601,7 @@ mod platform {
             },
             parent_pid,
             pgid,
+            executable: None,
         })
     }
 
@@ -612,9 +629,11 @@ mod platform {
 mod platform {
     use super::*;
     use std::mem;
+    use std::os::unix::ffi::OsStringExt;
 
     const PROC_ALL_PIDS: u32 = 1;
     const PROC_PIDTBSDINFO: i32 = 3;
+    const PROC_PIDPATHINFO_MAXSIZE: usize = 4096;
 
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -657,6 +676,7 @@ mod platform {
             buffer: *mut libc::c_void,
             buffersize: i32,
         ) -> i32;
+        fn proc_pidpath(pid: i32, buffer: *mut libc::c_void, buffersize: u32) -> i32;
     }
 
     pub(super) fn process_record(pid: i32) -> io::Result<Option<ProcessRecord>> {
@@ -687,6 +707,20 @@ mod platform {
                 format!("proc_pidinfo returned {read} bytes, expected {expected}"),
             ));
         }
+        let mut path = vec![0_u8; PROC_PIDPATHINFO_MAXSIZE];
+        let path_length = unsafe {
+            proc_pidpath(
+                pid,
+                path.as_mut_ptr().cast(),
+                PROC_PIDPATHINFO_MAXSIZE as u32,
+            )
+        };
+        let executable = if path_length > 0 {
+            path.truncate(path_length as usize);
+            Some(PathBuf::from(std::ffi::OsString::from_vec(path)))
+        } else {
+            None
+        };
         Ok(Some(ProcessRecord {
             identity: ProcessIdentity {
                 pid: info.pbi_pid as i32,
@@ -697,6 +731,7 @@ mod platform {
             },
             parent_pid: info.pbi_ppid as i32,
             pgid: info.pbi_pgid as i32,
+            executable,
         }))
     }
 
@@ -769,6 +804,7 @@ mod tests {
             },
             parent_pid,
             pgid: 1,
+            executable: None,
         }
     }
 
@@ -795,6 +831,7 @@ mod tests {
             },
             parent_pid: 1,
             pgid: 10,
+            executable: None,
         };
         let unrelated_child = record(11, 10);
         assert!(
@@ -827,11 +864,13 @@ mod tests {
                 identity: root,
                 parent_pid: 1,
                 pgid: 10,
+                executable: None,
             },
             ProcessRecord {
                 identity: escaped,
                 parent_pid: 10,
                 pgid: 11,
+                executable: None,
             },
         ];
 
@@ -854,9 +893,17 @@ mod tests {
             },
             parent_pid: escaped.pid,
             pgid: escaped.pid,
+            executable: None,
         };
         let mut tracked = BTreeSet::from([root, escaped]);
-        extend_observed_descendants(&mut tracked, &[processes[0], processes[1], late_child]);
+        extend_observed_descendants(
+            &mut tracked,
+            &[
+                processes[0].clone(),
+                processes[1].clone(),
+                late_child.clone(),
+            ],
+        );
         assert!(tracked.contains(&late_child.identity));
     }
 
@@ -883,6 +930,7 @@ mod tests {
             identity: descendant,
             parent_pid: 1,
             pgid: root.pid,
+            executable: None,
         }];
         assert_eq!(
             tracked_identities_requiring_direct_signal(
@@ -917,6 +965,7 @@ mod tests {
             },
             parent_pid: 1,
             pgid: root.pid,
+            executable: None,
         };
         let error = require_cooperative_group(
             &target,
@@ -926,6 +975,7 @@ mod tests {
                     identity: root,
                     parent_pid: 1,
                     pgid: root.pid,
+                    executable: None,
                 },
                 untracked,
             ],

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-pub const CONTROL_SCHEMA_VERSION: u32 = 4;
+pub const CONTROL_SCHEMA_VERSION: u32 = 5;
 
 #[derive(Clone, Debug)]
 pub struct ControlPaths {
@@ -146,8 +146,43 @@ pub struct PendingSelection {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
-pub enum SupervisionGate {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SupervisionWarning {
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<ProcessIdentity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<String>,
+    pub first_observed_at: String,
+    pub last_attempted_at: String,
+    #[serde(default)]
+    pub attempt_count: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    tag = "kind",
+    deny_unknown_fields
+)]
+pub enum SupervisionObservation {
+    Unobserved {
+        reason: String,
+        observed_at: String,
+    },
+    LegacyTakeoverComplete {
+        #[serde(
+            default,
+            rename = "observedIdentities",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        observed_identities: Vec<ProcessIdentity>,
+        observed_at: String,
+    },
     CooperativeObservedEmpty {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<RuntimeGeneration>,
@@ -157,8 +192,9 @@ pub enum SupervisionGate {
             skip_serializing_if = "Vec::is_empty"
         )]
         observed_identities: Vec<ProcessIdentity>,
+        observed_at: String,
     },
-    Blocked {
+    Degraded {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<RuntimeGeneration>,
         reason: String,
@@ -168,14 +204,17 @@ pub enum SupervisionGate {
             skip_serializing_if = "Vec::is_empty"
         )]
         observed_processes: Vec<ProcessRecord>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        warnings: Vec<SupervisionWarning>,
+        observed_at: String,
     },
 }
 
-impl Default for SupervisionGate {
+impl Default for SupervisionObservation {
     fn default() -> Self {
-        Self::CooperativeObservedEmpty {
-            generation: None,
-            observed_identities: Vec::new(),
+        Self::Unobserved {
+            reason: "no Runtime generation has been supervised yet".to_string(),
+            observed_at: timestamp_now(),
         }
     }
 }
@@ -217,7 +256,9 @@ pub struct ControlState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_selection: Option<PendingSelection>,
     #[serde(default)]
-    pub supervision_gate: SupervisionGate,
+    pub supervision: SupervisionObservation,
+    #[serde(default)]
+    pub legacy_takeover_pending: bool,
 }
 
 impl ControlState {
@@ -232,7 +273,8 @@ impl ControlState {
             external_previous: None,
             active_launch: None,
             pending_selection: None,
-            supervision_gate: SupervisionGate::default(),
+            supervision: SupervisionObservation::default(),
+            legacy_takeover_pending: false,
         }
     }
 
@@ -332,26 +374,51 @@ impl ControlState {
                 }
             }
         }
-        if let SupervisionGate::Blocked {
-            generation, reason, ..
-        } = &self.supervision_gate
-        {
-            if reason.trim().is_empty() {
-                return Err(LauncherError::Conflict(
-                    "blocked supervision requires a reason".to_string(),
-                ));
-            }
-            if let Some(generation) = generation {
-                if self
-                    .active_launch
-                    .as_ref()
-                    .and_then(RuntimeGeneration::from_active_launch)
-                    .as_ref()
-                    != Some(generation)
-                {
+        match &self.supervision {
+            SupervisionObservation::Unobserved {
+                reason,
+                observed_at,
+            } => {
+                if reason.trim().is_empty() || observed_at.trim().is_empty() {
                     return Err(LauncherError::Conflict(
-                        "blocked supervision generation does not match the active launch"
-                            .to_string(),
+                        "unobserved supervision requires a reason and timestamp".to_string(),
+                    ));
+                }
+            }
+            SupervisionObservation::CooperativeObservedEmpty { observed_at, .. } => {
+                if observed_at.trim().is_empty() {
+                    return Err(LauncherError::Conflict(
+                        "observed-empty supervision requires a timestamp".to_string(),
+                    ));
+                }
+            }
+            SupervisionObservation::LegacyTakeoverComplete { observed_at, .. } => {
+                if observed_at.trim().is_empty() {
+                    return Err(LauncherError::Conflict(
+                        "legacy takeover supervision requires a timestamp".to_string(),
+                    ));
+                }
+            }
+            SupervisionObservation::Degraded {
+                reason,
+                warnings,
+                observed_at,
+                ..
+            } => {
+                if reason.trim().is_empty() || observed_at.trim().is_empty() {
+                    return Err(LauncherError::Conflict(
+                        "degraded supervision requires a reason and timestamp".to_string(),
+                    ));
+                }
+                if warnings.iter().any(|warning| {
+                    warning.code.trim().is_empty()
+                        || warning.message.trim().is_empty()
+                        || warning.first_observed_at.trim().is_empty()
+                        || warning.last_attempted_at.trim().is_empty()
+                        || warning.attempt_count == 0
+                }) {
+                    return Err(LauncherError::Conflict(
+                        "degraded supervision warnings require stable evidence".to_string(),
                     ));
                 }
             }
@@ -572,12 +639,94 @@ fn migrate_control_shape(value: &mut serde_json::Value) {
         "schemaVersion".to_string(),
         serde_json::Value::from(CONTROL_SCHEMA_VERSION),
     );
-    root.entry("supervisionGate".to_string())
-        .or_insert_with(|| {
-            serde_json::json!({
-                "kind": "cooperative_observed_empty"
-            })
-        });
+    let observed_at = timestamp_now();
+    let previous_supervision = root
+        .remove("supervision")
+        .or_else(|| root.remove("supervisionGate"));
+    let supervision = match previous_supervision {
+        Some(mut value)
+            if value.get("kind").and_then(serde_json::Value::as_str) == Some("blocked") =>
+        {
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "kind".to_string(),
+                    serde_json::Value::String("degraded".to_string()),
+                );
+                object.insert(
+                    "observedAt".to_string(),
+                    serde_json::Value::String(observed_at.clone()),
+                );
+                let reason = object
+                    .get("reason")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("historical blocked supervision evidence")
+                    .to_string();
+                let mut warnings = object
+                    .get("observedProcesses")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|processes| {
+                        processes
+                            .iter()
+                            .filter_map(|process| {
+                                let identity = process.get("identity")?.clone();
+                                Some(serde_json::json!({
+                                    "code": "historical_blocked_supervision",
+                                    "message": reason.clone(),
+                                    "identity": identity,
+                                    "firstObservedAt": observed_at.clone(),
+                                    "lastAttemptedAt": observed_at.clone(),
+                                    "attemptCount": 1
+                                }))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                if warnings.is_empty() {
+                    warnings.push(serde_json::json!({
+                        "code": "historical_blocked_supervision",
+                        "message": reason,
+                        "firstObservedAt": observed_at.clone(),
+                        "lastAttemptedAt": observed_at.clone(),
+                        "attemptCount": 1
+                    }));
+                }
+                object.insert("warnings".to_string(), serde_json::Value::Array(warnings));
+            }
+            value
+        }
+        Some(mut value)
+            if value.get("kind").and_then(serde_json::Value::as_str)
+                == Some("cooperative_observed_empty") =>
+        {
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "observedAt".to_string(),
+                    serde_json::Value::String(observed_at.clone()),
+                );
+            }
+            value
+        }
+        Some(value)
+            if value.get("kind").and_then(serde_json::Value::as_str) == Some("degraded") =>
+        {
+            value
+        }
+        Some(value)
+            if value.get("kind").and_then(serde_json::Value::as_str) == Some("unobserved") =>
+        {
+            value
+        }
+        _ => serde_json::json!({
+            "kind": "unobserved",
+            "reason": "legacy control state requires bounded managed-process takeover",
+            "observedAt": observed_at
+        }),
+    };
+    root.insert("supervision".to_string(), supervision);
+    root.insert(
+        "legacyTakeoverPending".to_string(),
+        serde_json::Value::Bool(true),
+    );
     root.remove("activation");
     if let Some(active) = root
         .get_mut("activeLaunch")
@@ -603,6 +752,14 @@ fn migrate_control_shape(value: &mut serde_json::Value) {
             payload.remove("guardRegistrationDigest");
         }
     }
+}
+
+fn timestamp_now() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .to_string()
 }
 
 #[cfg(test)]
@@ -693,10 +850,7 @@ mod tests {
         });
         let mut value = serde_json::to_value(&state).expect("serialize state");
         value["schemaVersion"] = serde_json::Value::from(3);
-        value
-            .as_object_mut()
-            .expect("object")
-            .remove("supervisionGate");
+        value.as_object_mut().expect("object").remove("supervision");
         value
             .as_object_mut()
             .expect("object")
@@ -717,11 +871,56 @@ mod tests {
             vec![descendant]
         );
         assert!(matches!(
-            migrated.supervision_gate,
-            SupervisionGate::CooperativeObservedEmpty {
-                generation: None,
+            migrated.supervision,
+            SupervisionObservation::Unobserved { .. }
+        ));
+        assert!(migrated.legacy_takeover_pending);
+    }
+
+    #[test]
+    fn historical_blocked_supervision_migrates_to_non_gating_degraded_evidence() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = ControlPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let mut state = ControlState::initialize(TrustedSeed {
+            capsule: CapsuleRef {
+                release_id: "release-seed".to_string(),
+                root: temp.path().join("seed"),
+                entrypoint: temp.path().join("seed/bin/runtime"),
+                metadata: serde_json::Value::Null,
+            },
+            trust_anchor: temp.path().join("outer.app"),
+            metadata: serde_json::Value::Null,
+        });
+        let identity = ProcessIdentity {
+            pid: 42,
+            start_identity: 9001,
+        };
+        let mut value = serde_json::to_value(&state).expect("serialize");
+        value["schemaVersion"] = serde_json::Value::from(4);
+        value.as_object_mut().expect("object").remove("supervision");
+        value["supervisionGate"] = serde_json::json!({
+            "kind": "blocked",
+            "reason": "historical residual",
+            "observedProcesses": [{
+                "identity": identity,
+                "parentPid": 1,
+                "pgid": 42
+            }]
+        });
+        write_json_atomic(&paths.control, &value).expect("write schema 4");
+
+        state = load_unlocked(&paths).expect("load").expect("state");
+
+        assert!(state.legacy_takeover_pending);
+        assert!(matches!(
+            state.supervision,
+            SupervisionObservation::Degraded {
+                ref reason,
+                ref warnings,
                 ..
-            }
+            } if reason == "historical residual"
+                && warnings.iter().any(|warning| warning.identity == Some(identity))
         ));
     }
 }

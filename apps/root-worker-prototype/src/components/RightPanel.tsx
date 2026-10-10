@@ -1396,10 +1396,14 @@ function RuntimeRestartProgressCard({
     progress.releaseId ? ["Release", progress.releaseId] : null,
     progress.activationId ? ["Activation", progress.activationId] : null,
     progress.generationId ? ["Generation", progress.generationId] : null,
-    progress.supervisionKind === "blocked"
+    progress.supervisionKind === "degraded"
       ? ["Observed processes", String(progress.observedProcessCount ?? 0)]
       : null,
-    progress.supervisionKind === "cooperative_observed_empty"
+    progress.supervisionKind === "degraded"
+      ? ["Warnings", String(progress.warningCount ?? 0)]
+      : null,
+    progress.supervisionKind === "cooperative_observed_empty" ||
+    progress.supervisionKind === "legacy_takeover_complete"
       ? ["Observed exited", String(progress.observedIdentityCount ?? 0)]
       : null,
   ].filter((item): item is [string, string] => Boolean(item));
@@ -1418,7 +1422,8 @@ function RuntimeRestartProgressCard({
         </span>
       </div>
       <p className="runtime-restart-message">{progress.message}</p>
-      {progress.reason && progress.status === "failed" ? (
+      {progress.reason &&
+      (progress.status === "failed" || progress.status === "degraded") ? (
         <p className="runtime-restart-reason">{progress.reason}</p>
       ) : null}
       {meta.length > 0 ? (
@@ -1441,6 +1446,8 @@ function formatRuntimeRestartStatus(status: RuntimeRestartProgress["status"]) {
       return "Running";
     case "completed":
       return "Completed";
+    case "degraded":
+      return "Available with warnings";
     case "failed":
       return "Failed";
     case "recovered":

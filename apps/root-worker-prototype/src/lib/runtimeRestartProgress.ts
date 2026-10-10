@@ -3,6 +3,7 @@ import type { BootstrapResponse, NotificationEnvelope } from "../types";
 export type RuntimeRestartProgressStatus =
   | "active"
   | "completed"
+  | "degraded"
   | "failed"
   | "recovered";
 
@@ -16,10 +17,15 @@ export type RuntimeRestartProgress = {
   reason: string | null;
   activationId: string | null;
   releaseId: string | null;
-  supervisionKind?: "cooperative_observed_empty" | "blocked" | null;
+  supervisionKind?:
+    | "legacy_takeover_complete"
+    | "cooperative_observed_empty"
+    | "degraded"
+    | null;
   generationId?: string | null;
   observedIdentityCount?: number;
   observedProcessCount?: number;
+  warningCount?: number;
   updatedAtMs: number;
 };
 
@@ -29,12 +35,15 @@ export function runtimeRestartProgressFromStatus(
   now = Date.now,
 ): RuntimeRestartProgress | null {
   const supervision = status?.runtimeSupervision;
-  if (supervision?.kind === "blocked") {
-    return progressFromSupervision(supervision, previous, now);
-  }
   const runtimeRestart = status?.runtimeRestart;
   if (runtimeRestart) {
     return progressFromRuntimeRestart(runtimeRestart, previous, now);
+  }
+  if (supervision?.kind === "degraded") {
+    if (previous?.status === "failed") {
+      return previous;
+    }
+    return progressFromSupervision(supervision, previous, now);
   }
 
   const lifecycle = status?.lifecycle;
@@ -42,10 +51,13 @@ export function runtimeRestartProgressFromStatus(
     lifecycle?.type !== "installedArtifactUpdate" &&
     lifecycle?.type !== "clientRelaunch"
   ) {
-    return supervision?.kind === "cooperative_observed_empty" &&
-      supervision.generation &&
+    return ((supervision?.kind === "cooperative_observed_empty" &&
+      supervision.generation) ||
+      supervision?.kind === "legacy_takeover_complete") &&
       previous &&
-      (previous.status === "completed" || previous.status === "recovered")
+      (previous.status === "completed" ||
+        previous.status === "recovered" ||
+        previous.status === "degraded")
       ? progressFromSupervision(supervision, previous, now)
       : previous;
   }
@@ -74,7 +86,8 @@ function progressFromSupervision(
   previous: RuntimeRestartProgress | null,
   now: () => number,
 ): RuntimeRestartProgress {
-  const blocked = supervision.kind === "blocked";
+  const degraded = supervision.kind === "degraded";
+  const legacyTakeover = supervision.kind === "legacy_takeover_complete";
   const generationId = stringOrNull(supervision.generation?.launchInstanceId);
   const releaseId =
     stringOrNull(supervision.generation?.releaseId) ??
@@ -82,18 +95,29 @@ function progressFromSupervision(
     null;
   const observedIdentityCount = supervision.observedIdentities?.length ?? 0;
   const observedProcessCount = supervision.observedProcesses?.length ?? 0;
+  const warningCount = supervision.warnings?.length ?? 0;
   const reason = stringOrNull(supervision.reason);
   return {
-    status: blocked ? "failed" : "completed",
+    status: degraded ? "degraded" : "completed",
     requestId: previous?.requestId ?? null,
     originThreadId: previous?.originThreadId ?? null,
-    stage: blocked ? "blocked" : "cooperativeObservedEmpty",
+    stage: degraded
+      ? "supervisionDegraded"
+      : legacyTakeover
+        ? "legacyTakeoverComplete"
+        : "cooperativeObservedEmpty",
     stageLabel: stageLabel(
-      blocked ? "blocked" : "cooperativeObservedEmpty",
+      degraded
+        ? "supervisionDegraded"
+        : legacyTakeover
+          ? "legacyTakeoverComplete"
+          : "cooperativeObservedEmpty",
     ),
-    message: blocked
-      ? `Runtime supervision is blocked and no selection or spawn may proceed. ${observedProcessCount} observed process${observedProcessCount === 1 ? "" : "es"} remain in the durable evidence.`
-      : `The previous Runtime generation is cooperatively observed empty. ${observedIdentityCount} tracked process identit${observedIdentityCount === 1 ? "y" : "ies"} were observed exited.`,
+    message: degraded
+      ? `Runtime supervision retained non-gating cleanup warnings and continued availability. ${observedProcessCount} observed process${observedProcessCount === 1 ? "" : "es"} remain in the durable evidence.`
+      : legacyTakeover
+        ? `Legacy Runtime takeover completed without claiming a tracked generation was observed empty. ${observedIdentityCount} verified managed process identit${observedIdentityCount === 1 ? "y was" : "ies were"} observed exited.`
+        : `The previous Runtime generation is cooperatively observed empty. ${observedIdentityCount} tracked process identit${observedIdentityCount === 1 ? "y" : "ies"} were observed exited.`,
     reason,
     activationId: previous?.activationId ?? null,
     releaseId,
@@ -101,6 +125,7 @@ function progressFromSupervision(
     generationId,
     observedIdentityCount,
     observedProcessCount,
+    warningCount,
     updatedAtMs: now(),
   };
 }
@@ -170,6 +195,8 @@ function statusForStage(stage: string): RuntimeRestartProgressStatus {
       return "failed";
     case "recovered":
       return "recovered";
+    case "degraded":
+      return "degraded";
     default:
       return "active";
   }
@@ -187,8 +214,10 @@ function stageLabel(stage: string) {
       return "Candidate staged";
     case "cooperativeObservedEmpty":
       return "Old generation observed empty";
-    case "blocked":
-      return "Supervision blocked";
+    case "legacyTakeoverComplete":
+      return "Legacy takeover complete";
+    case "supervisionDegraded":
+      return "Supervision degraded";
     case "selected":
       return "Candidate selected";
     case "shuttingDownAppServer":
@@ -219,8 +248,10 @@ function stageMessage(stage: string, reason: string | null | undefined) {
       return `The candidate Runtime Capsule is staged pending old-generation shutdown.${suffix}`;
     case "cooperativeObservedEmpty":
       return `The previous Runtime generation is cooperatively observed empty.${suffix}`;
-    case "blocked":
-      return reason || "Runtime supervision is durably blocked.";
+    case "legacyTakeoverComplete":
+      return `Legacy Runtime takeover completed without asserting generation-empty proof.${suffix}`;
+    case "supervisionDegraded":
+      return reason || "Runtime supervision continued with non-gating warnings.";
     case "selected":
       return `The candidate Runtime Capsule has been selected.${suffix}`;
     case "shuttingDownAppServer":
