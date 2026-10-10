@@ -9,6 +9,7 @@
 - 后续 follow-up 任务如果明显延续同一文件区域、同一 UI/Runtime 语义链路或同一 owner 刚完成的修复，应优先续派给刚处理过该区域的 owner/checkout，以保留局部上下文；只有该 checkout 忙、依赖不满足、存在冲突或任务需要隔离并行时，才改派其他 owner，并在派发时说明理由。
 - 当前项目的 PM / owner / reviewer 协作规则以 `.morpheus/agents/project-pm.agent.md` 及对应 owner agent 定义为准。
 - `.codex/pm-progress.md` 是当前调度状态文件，只保留最近半个月左右的活跃/近期进度和当前约束；更早历史归档到 `.codex/pm-progress-archive/` 并通过 `index.md` 查找。
+- 代码健康工作采用容量触发的独占 tranche：当普通 feature/bugfix 队列清空且没有 merge、Capsule/restart、安装态验收等高风险交付在途时，PM 主动从架构审计中选择一个高杠杆的前端、后端或跨层边界，由 `owner_main` 在 canonical checkout 独占推进。每个 tranche 必须有明确 before/after ownership、删除或收窄的旧路径、完整回归矩阵和安全收口点；不能演变成无限期背景重写，也不能阻塞后来进入的高优先级产品任务。
 - 我们自己的 agent/runtime 产品名定为 Morpheus；外部官方 Codex provider 仍称 `codex_cli` / external Codex CLI provider。
 - 代码 crate、模块、变量名默认使用语义名，除非明确表达产品本身语义，否则不要带 Morpheus/Codex 等产品名。
 
