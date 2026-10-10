@@ -115,6 +115,11 @@ pub fn thread_item_from_inter_agent_communication(
             .map(|path| path.to_string())
             .collect(),
         content: communication.content,
+        content_parts: communication
+            .content_parts
+            .into_iter()
+            .map(Into::into)
+            .collect(),
         trigger_turn: communication.trigger_turn,
     }
 }
@@ -128,6 +133,7 @@ mod projection_tests {
     use protocol::AgentPath;
     use protocol::ThreadId;
     use protocol::protocol::AgentStatus;
+    use protocol::protocol::InterAgentContentPart;
 
     #[test]
     fn child_completion_projection_preserves_agent_metadata() {
@@ -208,6 +214,50 @@ mod projection_tests {
                     agent_role: None,
                 },
             }
+        );
+    }
+
+    #[test]
+    fn followup_projection_preserves_ordered_display_content() {
+        let communication = InterAgentCommunication::new(
+            AgentPath::try_from("/root/worker").expect("agent path"),
+            AgentPath::root(),
+            Vec::new(),
+            "before\n[image:image-1]\nafter".into(),
+            CoreInterAgentOperation::FollowupTask,
+        )
+        .with_content_parts(vec![
+            InterAgentContentPart::Text {
+                text: "before".into(),
+            },
+            InterAgentContentPart::ImageRef {
+                attachment_id: "image-1".into(),
+                image_url: Some("data:image/png;base64,cG5n".into()),
+            },
+            InterAgentContentPart::Text {
+                text: "after".into(),
+            },
+        ]);
+
+        let item = thread_item_from_inter_agent_communication("item-1".into(), communication);
+
+        let ThreadItem::CollabAgentMessage { content_parts, .. } = item else {
+            panic!("expected collab agent message");
+        };
+        assert_eq!(
+            content_parts,
+            vec![
+                crate::protocol::InterAgentDisplayContentPart::Text {
+                    text: "before".into(),
+                },
+                crate::protocol::InterAgentDisplayContentPart::ImageRef {
+                    attachment_id: "image-1".into(),
+                    image_url: Some("data:image/png;base64,cG5n".into()),
+                },
+                crate::protocol::InterAgentDisplayContentPart::Text {
+                    text: "after".into(),
+                },
+            ]
         );
     }
 }

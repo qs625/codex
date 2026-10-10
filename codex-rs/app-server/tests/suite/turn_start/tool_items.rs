@@ -539,6 +539,7 @@ async fn turn_start_emits_spawn_agent_item_with_model_metadata_v2() -> Result<()
             receiver_thread_ids: Vec::new(),
             receiver_paths: Vec::new(),
             prompt: Some(CHILD_PROMPT.to_string()),
+            content_parts: Vec::new(),
             model: Some(REQUESTED_MODEL.to_string()),
             reasoning_effort: Some(REQUESTED_REASONING_EFFORT),
             timeout_ms: None,

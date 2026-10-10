@@ -492,10 +492,12 @@ export function ZoomableImage({
   src,
   alt,
   className,
+  onError,
 }: {
   src: string;
   alt: string;
   className?: string;
+  onError?: React.ReactEventHandler<HTMLImageElement>;
 }) {
   const [zoomed, setZoomed] = useState(false);
 
@@ -505,6 +507,7 @@ export function ZoomableImage({
         src={src}
         alt={alt}
         className={`${className ?? ""} image-zoom-trigger`.trim()}
+        onError={onError}
         onClick={() => setZoomed(true)}
         role="button"
         tabIndex={0}
@@ -997,13 +1000,14 @@ function InterAgentToolRow({
       <div className={`event-icon tool-icon tool-icon-${toolCategory}`}>
         {icon}
       </div>
-      <details
-        className={`tool-card tool-card-${toolCategory} inter-agent-card inter-agent-card-${direction}`}
-        open={isOpen}
-        onToggle={(event) => {
-          onToggleOpen?.(event.currentTarget.open);
-        }}
-      >
+      <div className="inter-agent-card-stack">
+        <details
+          className={`tool-card tool-card-${toolCategory} inter-agent-card inter-agent-card-${direction}`}
+          open={isOpen}
+          onToggle={(event) => {
+            onToggleOpen?.(event.currentTarget.open);
+          }}
+        >
         <summary
           className="tool-card-summary inter-agent-summary"
           aria-label={
@@ -1077,7 +1081,11 @@ function InterAgentToolRow({
             })}
           </div>
         )}
-      </details>
+        </details>
+        {entries.map((entry) => (
+          <InterAgentOrderedContent key={entry.id} entry={entry} />
+        ))}
+      </div>
     </article>
   );
 }
@@ -1098,7 +1106,10 @@ function InterAgentSummaryContent({
       </div>
     );
   }
-  const body = presentation.body?.trim() || entry.text;
+  const hasTypedContent = (presentation.contentParts?.length ?? 0) > 0;
+  const body = hasTypedContent
+    ? ""
+    : presentation.body?.trim() || entry.text;
   return (
     <div className={`inter-agent-main${compact ? " compact" : ""}`}>
       <div className="inter-agent-route">
@@ -1116,6 +1127,68 @@ function InterAgentSummaryContent({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function InterAgentOrderedContent({ entry }: { entry: ConversationEntry }) {
+  const parts = entry.interAgent?.contentParts ?? [];
+  if (parts.length === 0) {
+    return null;
+  }
+  const isSending =
+    entry.interAgent?.status === "sending" ||
+    entry.toolStatus === "inProgress";
+  return (
+    <div className="inter-agent-content" aria-label="Follow-up content">
+      {parts.map((part, index) =>
+        part.type === "text" ? (
+          <div
+            key={`${entry.id}:text:${index}`}
+            className="inter-agent-content-text"
+          >
+            <MarkdownContent text={part.text} />
+          </div>
+        ) : (
+          <InterAgentImagePart
+            key={`${entry.id}:image:${index}`}
+            imageUrl={part.imageUrl}
+            isSending={isSending}
+          />
+        ),
+      )}
+    </div>
+  );
+}
+
+function InterAgentImagePart({
+  imageUrl,
+  isSending,
+}: {
+  imageUrl: string | null;
+  isSending: boolean;
+}) {
+  const [unavailable, setUnavailable] = useState(false);
+  const supportedImageUrl =
+    imageUrl &&
+    /^data:image\/[^;,]+;base64,/i.test(imageUrl)
+      ? imageUrl
+      : null;
+  if (!supportedImageUrl || unavailable) {
+    return (
+      <div className="inter-agent-image-placeholder" role="status">
+        {isSending && !imageUrl ? "Sending image" : "Image unavailable"}
+      </div>
+    );
+  }
+  return (
+    <figure className="inter-agent-image-card">
+      <ZoomableImage
+        src={supportedImageUrl}
+        alt="Follow-up image"
+        className="inter-agent-image"
+        onError={() => setUnavailable(true)}
+      />
+    </figure>
   );
 }
 

@@ -91,15 +91,34 @@ fn external_followup_message_content_rejects_image_attachment_tag_in_text_part()
 }
 
 #[test]
-fn external_followup_message_content_includes_structured_image_ref_preview() {
+fn external_followup_message_content_rejects_structured_image_ref() {
     let parts = vec![InterAgentContentPart::ImageRef {
         attachment_id: "image-1".to_string(),
         image_url: None,
     }];
-    let preview = external_followup_message_content(&parts)
-        .expect("external structured image_ref should be previewed");
+    let err = external_followup_message_content(&parts)
+        .expect_err("external image_ref should fail closed");
 
-    assert_eq!(preview, "[image:image-1]");
+    assert!(matches!(err, FunctionCallError::RespondToModel(message)
+        if message.contains("does not support image_ref")));
+}
+
+#[test]
+fn external_followup_message_content_rejects_mixed_text_and_image() {
+    let parts = vec![
+        InterAgentContentPart::Text {
+            text: "please review".to_string(),
+        },
+        InterAgentContentPart::ImageRef {
+            attachment_id: "image-1".to_string(),
+            image_url: None,
+        },
+    ];
+    let err = external_followup_message_content(&parts)
+        .expect_err("mixed external image_ref should fail closed");
+
+    assert!(matches!(err, FunctionCallError::RespondToModel(message)
+        if message.contains("does not support image_ref")));
 }
 
 #[test]
@@ -3650,7 +3669,7 @@ async fn external_tool_call_malformed_arguments_returns_bounded_error() {
 }
 
 #[tokio::test]
-async fn external_tool_call_followup_to_native_uses_agent_bus() {
+async fn external_tool_call_followup_image_ref_fails_without_marker_delivery() {
     let harness = AgentControlHarness::new().await;
     let root_thread_id = ThreadId::new();
     harness.control.state.register_root_thread(root_thread_id);
@@ -3703,18 +3722,20 @@ async fn external_tool_call_followup_to_native_uses_agent_bus() {
         )
         .await;
 
-    assert!(result.ok);
+    assert!(!result.ok);
+    assert!(
+        result
+            .error
+            .as_ref()
+            .is_some_and(|error| error.message.contains("does not support image_ref"))
+    );
     let captured = harness.manager.captured_ops();
-    assert!(captured.iter().any(|(thread_id, op)| {
+    assert!(!captured.iter().any(|(thread_id, op)| {
         *thread_id == native_thread_id
             && matches!(
                 op,
                 Op::InterAgentCommunication { communication }
-                    if communication.author == external_agent_path
-                        && communication.recipient == native_agent_path
-                        && communication.content == "please review\n[image:image-1]"
-                        && communication.content_parts.is_empty()
-                        && communication.trigger_turn
+                    if communication.content.contains("[image:image-1]")
             )
     }));
 }

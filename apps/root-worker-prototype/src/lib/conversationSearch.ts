@@ -85,8 +85,28 @@ function collectEntrySearchSources(
   );
   pushTextSource(sources, "toolName", "Tool", entry.toolName);
   pushTextSource(sources, "toolStatus", "Status", entry.toolStatus);
-  pushTextSource(sources, "toolDetails", "Details", entry.toolDetails);
   pushTextSource(sources, "toolOutput", "Output", entry.toolOutput?.text);
+  const interAgentContentParts = entry.interAgent?.contentParts ?? [];
+  if (interAgentContentParts.length === 0) {
+    pushTextSource(sources, "toolDetails", "Details", entry.toolDetails);
+  }
+  interAgentContentParts.forEach((part, index) => {
+    if (part.type === "text") {
+      pushTextSource(
+        sources,
+        `inter-agent-content-${index}`,
+        "Inter-agent content",
+        part.text,
+      );
+    } else {
+      pushTextSource(
+        sources,
+        `inter-agent-image-${index}`,
+        "Attachment",
+        part.attachmentId,
+      );
+    }
+  });
 
   entry.attachments.forEach((attachment, index) => {
     const prefix = `attachment-${index}`;

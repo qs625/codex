@@ -9,6 +9,7 @@ import {
   buildConversationCells,
   extractCompactConversationDetails,
 } from "./conversationCompact";
+import { buildConversationSearchResults } from "./conversationSearch";
 import { formatClockTime, normalizeThreadSnapshot } from "./thread";
 import type { ConversationEntry, Thread } from "../types";
 
@@ -2195,6 +2196,7 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
 });
 
 test("shows structured follow-up text and image refs in outgoing inter-agent items", () => {
+  const imageUrl = "data:image/png;base64,cG5n";
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -2207,6 +2209,14 @@ test("shows structured follow-up text and image refs in outgoing inter-agent ite
         receiverThreadIds: ["thread-2"],
         receiverPaths: ["/root/worker"],
         prompt: "please compare this\n[image:image-1]",
+        contentParts: [
+          { type: "text", text: "please compare this" },
+          {
+            type: "image_ref",
+            attachmentId: "image-1",
+            imageUrl,
+          },
+        ],
         model: null,
         reasoningEffort: null,
         agentsStates: {
@@ -2226,14 +2236,16 @@ test("shows structured follow-up text and image refs in outgoing inter-agent ite
     ]),
   );
 
-  assert.equal(
-    entries[0]?.interAgent?.body,
-    "please compare this\n[image:image-1]",
-  );
+  assert.equal(entries[0]?.interAgent?.body, null);
+  assert.deepEqual(entries[0]?.interAgent?.contentParts, [
+    { type: "text", text: "please compare this" },
+    { type: "image_ref", attachmentId: "image-1", imageUrl },
+  ]);
   assert.match(
     entries[0]?.toolDetails ?? "",
-    /content\nplease compare this\n\[image:image-1\]/,
+    /content\nText 1\nplease compare this\n\nImage 2\nimage-1/,
   );
+  assert.doesNotMatch(entries[0]?.toolDetails ?? "", /base64/);
   assert.match(entries[0]?.toolDetails ?? "", /target\n\/root\/worker/);
   assert.doesNotMatch(entries[0]?.toolDetails ?? "", /Sender/);
   assert.doesNotMatch(entries[0]?.toolDetails ?? "", /Receivers/);
@@ -2244,6 +2256,13 @@ test("shows structured follow-up text and image refs in outgoing inter-agent ite
     /stale previous task result/,
   );
   assert.doesNotMatch(entries[0]?.text ?? "", /stale previous task result/);
+  const cells = buildConversationCells(entries);
+  assert.equal(
+    buildConversationSearchResults(cells, "please compare this").length,
+    1,
+  );
+  assert.equal(buildConversationSearchResults(cells, "image-1").length, 1);
+  assert.equal(buildConversationSearchResults(cells, "base64").length, 0);
 });
 
 test("shows legacy sendMessage collab messages as follow-up messages", () => {

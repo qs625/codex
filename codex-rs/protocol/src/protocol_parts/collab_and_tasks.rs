@@ -612,4 +612,8 @@ pub struct CollabAgentInteractionBeginEvent {
     /// Prompt sent from the sender to the receiver. Can be empty to prevent CoT
     /// leaking at the beginning.
     pub prompt: String,
+    /// Ordered display content for the interaction. Image URLs are omitted from
+    /// begin events so the resolved payload is persisted only once.
+    #[serde(default)]
+    pub content_parts: Vec<InterAgentContentPart>,
 }

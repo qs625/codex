@@ -3637,6 +3637,17 @@ body.macos-window-chrome
   background: rgba(248, 250, 252, 0.9);
 }
 
+.inter-agent-card-stack {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inter-agent-card-stack > .inter-agent-card {
+  width: 100%;
+}
+
 .inter-agent-card[open] {
   background: linear-gradient(
     180deg,
@@ -3784,6 +3795,47 @@ body.macos-window-chrome
 
 .inter-agent-audit {
   border-top-color: rgba(20, 184, 166, 0.16);
+}
+
+.inter-agent-content {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(20, 184, 166, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.inter-agent-content-text {
+  min-width: 0;
+  color: #292524;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.inter-agent-image-card {
+  margin: 0;
+  min-width: 0;
+}
+
+.inter-agent-image {
+  display: block;
+  width: auto;
+  max-width: min(100%, 560px);
+  max-height: 220px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.inter-agent-image-placeholder {
+  display: grid;
+  min-height: 72px;
+  place-items: center;
+  border: 1px dashed rgba(120, 113, 108, 0.35);
+  border-radius: 10px;
+  color: #78716c;
+  font-size: 13px;
 }
 
 .tool-card-childCompletion .tool-card-copy span,

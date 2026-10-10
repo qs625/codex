@@ -1,3 +1,7 @@
+fn default_delivery_succeeded() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, JsonSchema, TS)]
 pub struct CollabAgentInteractionEndEvent {
     /// Identifier for the collab tool call.
@@ -21,6 +25,13 @@ pub struct CollabAgentInteractionEndEvent {
     /// Prompt sent from the sender to the receiver. Can be empty to prevent CoT
     /// leaking at the beginning.
     pub prompt: String,
+    /// Ordered resolved display content for the interaction.
+    #[serde(default)]
+    pub content_parts: Vec<InterAgentContentPart>,
+    /// Whether the communication was delivered successfully. This is separate
+    /// from the receiver lifecycle status.
+    #[serde(default = "default_delivery_succeeded")]
+    pub delivery_succeeded: bool,
     /// Last known status of the receiver agent reported to the sender agent.
     pub status: AgentStatus,
 }
@@ -222,6 +233,34 @@ mod tests {
     use std::path::PathBuf;
     use tempfile::NamedTempFile;
     use tempfile::TempDir;
+
+    #[test]
+    fn collab_interaction_delivery_outcome_is_explicit_and_backward_compatible() {
+        let event = CollabAgentInteractionEndEvent {
+            call_id: "send-1".into(),
+            completed_at_ms: 1,
+            sender_thread_id: ThreadId::new(),
+            sender_agent_path: "/root".into(),
+            receiver_thread_id: ThreadId::new(),
+            receiver_agent_path: "/root/worker".into(),
+            receiver_agent_nickname: None,
+            receiver_agent_role: None,
+            prompt: "continue".into(),
+            content_parts: Vec::new(),
+            delivery_succeeded: false,
+            status: AgentStatus::Running,
+        };
+        let mut value = serde_json::to_value(&event).expect("serialize interaction end");
+        assert_eq!(value["delivery_succeeded"], json!(false));
+
+        value
+            .as_object_mut()
+            .expect("interaction end object")
+            .remove("delivery_succeeded");
+        let legacy: CollabAgentInteractionEndEvent =
+            serde_json::from_value(value).expect("deserialize legacy interaction end");
+        assert!(legacy.delivery_succeeded);
+    }
 
     fn sorted_writable_roots(roots: Vec<WritableRoot>) -> Vec<(PathBuf, Vec<PathBuf>)> {
         let mut sorted_roots: Vec<(PathBuf, Vec<PathBuf>)> = roots

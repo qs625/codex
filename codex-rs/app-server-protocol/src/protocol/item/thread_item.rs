@@ -22,6 +22,7 @@ use protocol::parse_command::ParsedCommand as CoreParsedCommand;
 use protocol::protocol::AgentStatus as CoreAgentStatus;
 use protocol::protocol::ExecCommandSource as CoreExecCommandSource;
 use protocol::protocol::ExecCommandStatus as CoreExecCommandStatus;
+use protocol::protocol::InterAgentContentPart as CoreInterAgentContentPart;
 use protocol::protocol::InterAgentOperation as CoreInterAgentOperation;
 use protocol::protocol::PatchApplyStatus as CorePatchApplyStatus;
 use protocol::protocol::ThreadLifecycleFinalStatus;
@@ -84,6 +85,38 @@ pub enum FileChangeApprovalDecision {
     AcceptForSession,
     Decline,
     Cancel,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema-export", ts(tag = "type", rename_all = "snake_case"))]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub enum InterAgentDisplayContentPart {
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
+    Text { text: String },
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
+    ImageRef {
+        attachment_id: String,
+        image_url: Option<String>,
+    },
+}
+
+impl From<CoreInterAgentContentPart> for InterAgentDisplayContentPart {
+    fn from(value: CoreInterAgentContentPart) -> Self {
+        match value {
+            CoreInterAgentContentPart::Text { text } => Self::Text { text },
+            CoreInterAgentContentPart::ImageRef {
+                attachment_id,
+                image_url,
+            } => Self::ImageRef {
+                attachment_id,
+                image_url,
+            },
+        }
+    }
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -428,6 +461,8 @@ pub enum ThreadItem {
         recipient_path: String,
         other_recipient_paths: Vec<String>,
         content: String,
+        #[serde(default)]
+        content_parts: Vec<InterAgentDisplayContentPart>,
         trigger_turn: bool,
     },
     #[serde(rename_all = "camelCase")]
@@ -458,6 +493,8 @@ pub enum ThreadItem {
         receiver_paths: Vec<String>,
         timeout_ms: Option<i64>,
         prompt: Option<String>,
+        #[serde(default)]
+        content_parts: Vec<InterAgentDisplayContentPart>,
         model: Option<String>,
         reasoning_effort: Option<ReasoningEffort>,
         agents_states: HashMap<String, CollabAgentState>,

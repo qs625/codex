@@ -252,6 +252,7 @@ use super::*;
                 other_recipient_paths: Vec::new(),
                 operation: CollabAgentOperation::Unknown,
                 content: "raw json should not leak".into(),
+                content_parts: Vec::new(),
                 trigger_turn: true,
             }]
         );

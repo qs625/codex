@@ -7153,6 +7153,91 @@ test("updateThreadItem preserves same-turn collab agent messages with different 
   ]);
 });
 
+test("updateThreadItem preserves typed inter-agent content across legacy same-type updates", () => {
+  const initial = updateThreadItem(makeThread(), "turn-1", {
+    type: "collabAgentToolCall",
+    id: "send-image",
+    tool: "sendInput",
+    status: "inProgress",
+    senderThreadId: "thread-1",
+    senderPath: "/root",
+    receiverThreadIds: ["thread-2"],
+    receiverPaths: ["/root/worker"],
+    prompt: "[image:image-1]",
+    contentParts: [
+      {
+        type: "image_ref",
+        attachmentId: "image-1",
+        imageUrl: null,
+      },
+    ],
+    model: null,
+    reasoningEffort: null,
+    agentsStates: {},
+  });
+
+  const updated = updateThreadItem(initial, "turn-1", {
+    type: "collabAgentToolCall",
+    id: "send-image",
+    tool: "sendInput",
+    status: "completed",
+    senderThreadId: "thread-1",
+    senderPath: "/root",
+    receiverThreadIds: ["thread-2"],
+    receiverPaths: ["/root/worker"],
+    prompt: "[image:image-1]",
+    model: null,
+    reasoningEffort: null,
+    agentsStates: {},
+  });
+
+  assert.deepEqual(
+    updated.turns[0]?.items[0]?.type === "collabAgentToolCall"
+      ? updated.turns[0].items[0].contentParts
+      : null,
+    [
+      {
+        type: "image_ref",
+        attachmentId: "image-1",
+        imageUrl: null,
+      },
+    ],
+  );
+});
+
+test("updateThreadItem never carries typed inter-agent content across item variants", () => {
+  const initial = updateThreadItem(makeThread(), "turn-1", {
+    type: "collabAgentMessage",
+    id: "shared-id",
+    operation: "followupTask",
+    senderThreadId: "thread-2",
+    senderPath: "/root/worker",
+    recipientThreadId: "thread-1",
+    recipientPath: "/root",
+    otherRecipientPaths: [],
+    content: "[image:image-1]",
+    contentParts: [
+      {
+        type: "image_ref",
+        attachmentId: "image-1",
+        imageUrl: "data:image/png;base64,cG5n",
+      },
+    ],
+    triggerTurn: true,
+  });
+
+  const updated = updateThreadItem(initial, "turn-1", {
+    type: "agentMessage",
+    id: "shared-id",
+    text: "replacement",
+    phase: null,
+    memoryCitation: null,
+  });
+
+  assert.equal(updated.turns[0]?.items[0]?.type, "agentMessage");
+  assert.equal("contentParts" in (updated.turns[0]?.items[0] ?? {}), false);
+});
+
 test("updateThreadItem keeps only the latest context compaction marker", () => {
   const thread = updateThreadItem(makeThread(), "turn-1", {
     type: "contextCompaction",

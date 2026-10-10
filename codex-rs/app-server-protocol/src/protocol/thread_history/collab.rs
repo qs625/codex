@@ -23,6 +23,7 @@ impl ThreadHistoryBuilder {
             receiver_paths: Vec::new(),
             timeout_ms: None,
             prompt: Some(payload.prompt.clone()),
+            content_parts: Vec::new(),
             model: Some(payload.model.clone()),
             reasoning_effort: Some(payload.reasoning_effort),
             agents_states: HashMap::new(),
@@ -64,6 +65,7 @@ impl ThreadHistoryBuilder {
             receiver_paths: payload.new_agent_path.clone().into_iter().collect(),
             timeout_ms: None,
             prompt: Some(payload.prompt.clone()),
+            content_parts: Vec::new(),
             model: Some(payload.model.clone()),
             reasoning_effort: Some(payload.reasoning_effort),
             agents_states,
@@ -84,6 +86,12 @@ impl ThreadHistoryBuilder {
             receiver_paths: vec![payload.receiver_agent_path.clone()],
             timeout_ms: None,
             prompt: Some(payload.prompt.clone()),
+            content_parts: payload
+                .content_parts
+                .clone()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             model: None,
             reasoning_effort: None,
             agents_states: HashMap::new(),
@@ -95,9 +103,10 @@ impl ThreadHistoryBuilder {
         &mut self,
         payload: &protocol::protocol::CollabAgentInteractionEndEvent,
     ) {
-        let status = match &payload.status {
-            AgentStatus::Errored(_) | AgentStatus::NotFound => CollabAgentToolCallStatus::Failed,
-            _ => CollabAgentToolCallStatus::Completed,
+        let status = if payload.delivery_succeeded {
+            CollabAgentToolCallStatus::Completed
+        } else {
+            CollabAgentToolCallStatus::Failed
         };
         let receiver_id = payload.receiver_thread_id.to_string();
         let mut received_status = CollabAgentState::from(payload.status.clone());
@@ -114,6 +123,12 @@ impl ThreadHistoryBuilder {
             receiver_paths: vec![payload.receiver_agent_path.clone()],
             timeout_ms: None,
             prompt: Some(payload.prompt.clone()),
+            content_parts: payload
+                .content_parts
+                .clone()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             model: None,
             reasoning_effort: None,
             agents_states: [(receiver_id, received_status)].into_iter().collect(),
@@ -134,6 +149,7 @@ impl ThreadHistoryBuilder {
             receiver_paths: Vec::new(),
             timeout_ms: None,
             prompt: payload.path_prefix.clone(),
+            content_parts: Vec::new(),
             model: None,
             reasoning_effort: None,
             agents_states: HashMap::new(),
@@ -175,6 +191,7 @@ impl ThreadHistoryBuilder {
             receiver_paths,
             timeout_ms: None,
             prompt: payload.path_prefix.clone(),
+            content_parts: Vec::new(),
             model: None,
             reasoning_effort: None,
             agents_states,
@@ -203,6 +220,7 @@ impl ThreadHistoryBuilder {
                 .collect(),
             timeout_ms: Some(payload.timeout_ms),
             prompt: None,
+            content_parts: Vec::new(),
             model: None,
             reasoning_effort: None,
             agents_states: HashMap::new(),
@@ -270,6 +288,7 @@ impl ThreadHistoryBuilder {
                 .collect(),
             timeout_ms: Some(payload.timeout_ms),
             prompt: None,
+            content_parts: Vec::new(),
             model: None,
             reasoning_effort: None,
             agents_states,
@@ -290,6 +309,7 @@ impl ThreadHistoryBuilder {
             receiver_paths: vec![payload.receiver_agent_path.clone()],
             timeout_ms: None,
             prompt: None,
+            content_parts: Vec::new(),
             model: None,
             reasoning_effort: None,
             agents_states: HashMap::new(),
@@ -321,6 +341,7 @@ impl ThreadHistoryBuilder {
             receiver_paths: vec![payload.receiver_agent_path.clone()],
             timeout_ms: None,
             prompt: None,
+            content_parts: Vec::new(),
             model: None,
             reasoning_effort: None,
             agents_states,
@@ -341,6 +362,7 @@ impl ThreadHistoryBuilder {
             receiver_paths: vec![payload.receiver_agent_path.clone()],
             timeout_ms: None,
             prompt: None,
+            content_parts: Vec::new(),
             model: None,
             reasoning_effort: None,
             agents_states: HashMap::new(),
@@ -372,6 +394,7 @@ impl ThreadHistoryBuilder {
             receiver_paths: vec![payload.receiver_agent_path.clone()],
             timeout_ms: None,
             prompt: None,
+            content_parts: Vec::new(),
             model: None,
             reasoning_effort: None,
             agents_states,

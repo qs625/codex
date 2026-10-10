@@ -630,6 +630,7 @@ mod tests {
                 receiver_thread_id,
                 receiver_agent_path: receiver_agent_path.clone(),
                 prompt: "continue".into(),
+                content_parts: Vec::new(),
             }),
             EventMsg::CollabAgentInteractionEnd(CollabAgentInteractionEndEvent {
                 call_id: "send-end".into(),
@@ -641,6 +642,8 @@ mod tests {
                 receiver_agent_nickname: None,
                 receiver_agent_role: None,
                 prompt: "continue".into(),
+                content_parts: Vec::new(),
+                delivery_succeeded: true,
                 status: AgentStatus::Completed(None),
             }),
             EventMsg::CollabWaitingBegin(CollabWaitingBeginEvent {

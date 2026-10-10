@@ -551,6 +551,56 @@
       ],
       "type": "object"
     },
+    "InterAgentDisplayContentPart": {
+      "oneOf": [
+        {
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "text"
+              ],
+              "title": "TextInterAgentDisplayContentPartType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "type"
+          ],
+          "title": "TextInterAgentDisplayContentPart",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "attachmentId": {
+              "type": "string"
+            },
+            "imageUrl": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "image_ref"
+              ],
+              "title": "ImageRefInterAgentDisplayContentPartType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "attachmentId",
+            "type"
+          ],
+          "title": "ImageRefInterAgentDisplayContentPart",
+          "type": "object"
+        }
+      ]
+    },
     "McpToolCallError": {
       "properties": {
         "message": {
@@ -1773,6 +1823,13 @@
             "content": {
               "type": "string"
             },
+            "contentParts": {
+              "default": [],
+              "items": {
+                "$ref": "#/definitions/InterAgentDisplayContentPart"
+              },
+              "type": "array"
+            },
             "id": {
               "type": "string"
             },
@@ -1885,6 +1942,13 @@
                 "$ref": "#/definitions/CollabAgentState"
               },
               "type": "object"
+            },
+            "contentParts": {
+              "default": [],
+              "items": {
+                "$ref": "#/definitions/InterAgentDisplayContentPart"
+              },
+              "type": "array"
             },
             "id": {
               "type": "string"

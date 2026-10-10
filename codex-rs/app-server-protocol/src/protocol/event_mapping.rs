@@ -111,6 +111,7 @@ pub fn item_event_to_server_notification(
                 receiver_paths: Vec::new(),
                 timeout_ms: None,
                 prompt: Some(begin_event.prompt),
+                content_parts: Vec::new(),
                 model: Some(begin_event.model),
                 reasoning_effort: Some(begin_event.reasoning_effort),
                 agents_states: HashMap::new(),
@@ -154,6 +155,7 @@ pub fn item_event_to_server_notification(
                 receiver_paths: end_event.new_agent_path.into_iter().collect(),
                 timeout_ms: None,
                 prompt: Some(end_event.prompt),
+                content_parts: Vec::new(),
                 model: Some(end_event.model),
                 reasoning_effort: Some(end_event.reasoning_effort),
                 agents_states,
@@ -177,6 +179,11 @@ pub fn item_event_to_server_notification(
                 receiver_paths: vec![begin_event.receiver_agent_path],
                 timeout_ms: None,
                 prompt: Some(begin_event.prompt),
+                content_parts: begin_event
+                    .content_parts
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::new(),
@@ -189,10 +196,10 @@ pub fn item_event_to_server_notification(
             })
         }
         EventMsg::CollabAgentInteractionEnd(end_event) => {
-            let status = match &end_event.status {
-                protocol::protocol::AgentStatus::Errored(_)
-                | protocol::protocol::AgentStatus::NotFound => CollabAgentToolCallStatus::Failed,
-                _ => CollabAgentToolCallStatus::Completed,
+            let status = if end_event.delivery_succeeded {
+                CollabAgentToolCallStatus::Completed
+            } else {
+                CollabAgentToolCallStatus::Failed
             };
             let receiver_id = end_event.receiver_thread_id.to_string();
             let mut received_status = CollabAgentState::from(end_event.status);
@@ -209,6 +216,11 @@ pub fn item_event_to_server_notification(
                 receiver_paths: vec![end_event.receiver_agent_path],
                 timeout_ms: None,
                 prompt: Some(end_event.prompt),
+                content_parts: end_event
+                    .content_parts
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: [(receiver_id, received_status)].into_iter().collect(),
@@ -231,6 +243,7 @@ pub fn item_event_to_server_notification(
                 receiver_paths: Vec::new(),
                 timeout_ms: None,
                 prompt: begin_event.path_prefix,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::new(),
@@ -273,6 +286,7 @@ pub fn item_event_to_server_notification(
                 receiver_paths,
                 timeout_ms: None,
                 prompt: end_event.path_prefix,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states,
@@ -304,6 +318,7 @@ pub fn item_event_to_server_notification(
                     .collect(),
                 timeout_ms: Some(begin_event.timeout_ms),
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::new(),
@@ -371,6 +386,7 @@ pub fn item_event_to_server_notification(
                     .collect(),
                 timeout_ms: Some(end_event.timeout_ms),
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states,
@@ -393,6 +409,7 @@ pub fn item_event_to_server_notification(
                 receiver_paths: vec![begin_event.receiver_agent_path],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::new(),
@@ -428,6 +445,7 @@ pub fn item_event_to_server_notification(
                 receiver_paths: vec![end_event.receiver_agent_path],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states,
@@ -450,6 +468,7 @@ pub fn item_event_to_server_notification(
                 receiver_paths: vec![begin_event.receiver_agent_path],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::new(),
@@ -485,6 +504,7 @@ pub fn item_event_to_server_notification(
                 receiver_paths: vec![end_event.receiver_agent_path],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states,
@@ -761,6 +781,7 @@ mod tests {
                     receiver_paths: vec![event.receiver_agent_path],
                     timeout_ms: None,
                     prompt: None,
+                    content_parts: Vec::new(),
                     model: None,
                     reasoning_effort: None,
                     agents_states: HashMap::new(),
@@ -805,6 +826,7 @@ mod tests {
                     receiver_paths: vec![event.receiver_agent_path.clone()],
                     timeout_ms: None,
                     prompt: None,
+                    content_parts: Vec::new(),
                     model: None,
                     reasoning_effort: None,
                     agents_states: [(
@@ -814,6 +836,69 @@ mod tests {
                             agent_nickname: None,
                             agent_role: None,
                             ..CollabAgentState::from(protocol::protocol::AgentStatus::NotFound)
+                        },
+                    )]
+                    .into_iter()
+                    .collect(),
+                },
+            },
+        );
+    }
+
+    #[test]
+    fn collab_interaction_end_uses_delivery_outcome_and_preserves_content() {
+        let event = protocol::protocol::CollabAgentInteractionEndEvent {
+            call_id: "send-image".to_string(),
+            completed_at_ms: 456,
+            sender_thread_id: ThreadId::new(),
+            sender_agent_path: "/root".to_string(),
+            receiver_thread_id: ThreadId::new(),
+            receiver_agent_path: "/root/scout".to_string(),
+            receiver_agent_nickname: None,
+            receiver_agent_role: None,
+            prompt: "[image:image-1]".to_string(),
+            content_parts: vec![protocol::protocol::InterAgentContentPart::ImageRef {
+                attachment_id: "image-1".to_string(),
+                image_url: Some("data:image/png;base64,cG5n".to_string()),
+            }],
+            delivery_succeeded: false,
+            status: protocol::protocol::AgentStatus::Running,
+        };
+        let receiver_id = event.receiver_thread_id.to_string();
+
+        let notification = item_event_to_server_notification(
+            EventMsg::CollabAgentInteractionEnd(event.clone()),
+            "thread-2",
+            "turn-2",
+        );
+
+        assert_item_completed_server_notification(
+            notification,
+            ItemCompletedNotification {
+                thread_id: "thread-2".to_string(),
+                turn_id: "turn-2".to_string(),
+                completed_at_ms: event.completed_at_ms,
+                item: ThreadItem::CollabAgentToolCall {
+                    id: event.call_id,
+                    tool: CollabAgentTool::SendInput,
+                    status: CollabAgentToolCallStatus::Failed,
+                    sender_thread_id: event.sender_thread_id.to_string(),
+                    sender_path: event.sender_agent_path,
+                    receiver_thread_ids: vec![receiver_id.clone()],
+                    receiver_paths: vec![event.receiver_agent_path.clone()],
+                    timeout_ms: None,
+                    prompt: Some(event.prompt),
+                    content_parts: vec![crate::protocol::InterAgentDisplayContentPart::ImageRef {
+                        attachment_id: "image-1".to_string(),
+                        image_url: Some("data:image/png;base64,cG5n".to_string()),
+                    }],
+                    model: None,
+                    reasoning_effort: None,
+                    agents_states: [(
+                        receiver_id,
+                        CollabAgentState {
+                            path: Some(event.receiver_agent_path),
+                            ..CollabAgentState::from(protocol::protocol::AgentStatus::Running)
                         },
                     )]
                     .into_iter()
@@ -863,6 +948,7 @@ mod tests {
                     receiver_paths: vec!["/root/scout".to_string()],
                     timeout_ms: Some(30_000),
                     prompt: None,
+                    content_parts: Vec::new(),
                     model: None,
                     reasoning_effort: None,
                     agents_states: HashMap::new(),
@@ -1338,6 +1424,15 @@ mod tests {
             "status update".to_string(),
             InterAgentOperation::FollowupTask,
         )
+        .with_content_parts(vec![
+            protocol::protocol::InterAgentContentPart::Text {
+                text: "status update".to_string(),
+            },
+            protocol::protocol::InterAgentContentPart::ImageRef {
+                attachment_id: "image-1".to_string(),
+                image_url: Some("data:image/png;base64,cG5n".to_string()),
+            },
+        ])
         .with_trigger_turn(false);
         let event = ResponseItemCompletedEvent {
             thread_id: ThreadId::new(),
@@ -1370,6 +1465,15 @@ mod tests {
                     recipient_path: "/root".to_string(),
                     other_recipient_paths: Vec::new(),
                     content: "status update".to_string(),
+                    content_parts: vec![
+                        crate::protocol::InterAgentDisplayContentPart::Text {
+                            text: "status update".to_string(),
+                        },
+                        crate::protocol::InterAgentDisplayContentPart::ImageRef {
+                            attachment_id: "image-1".to_string(),
+                            image_url: Some("data:image/png;base64,cG5n".to_string()),
+                        },
+                    ],
                     trigger_turn: false,
                 },
             },

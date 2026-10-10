@@ -198,6 +198,7 @@ export type { InjectedContextSection } from "./InjectedContextSection";
 export type { InputModality } from "./InputModality";
 export type { InterAgentCommunication } from "./InterAgentCommunication";
 export type { InterAgentContentPart } from "./InterAgentContentPart";
+export type { InterAgentDisplayContentPart } from "./InterAgentDisplayContentPart";
 export type { InterAgentOperation } from "./InterAgentOperation";
 export type { ItemCompletedNotification } from "./ItemCompletedNotification";
 export type { ItemGuardianApprovalReviewCompletedNotification } from "./ItemGuardianApprovalReviewCompletedNotification";

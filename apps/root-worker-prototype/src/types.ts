@@ -30,6 +30,17 @@ export type ThreadItemTimestamps = {
   completedAtMs?: number | null;
 };
 
+export type InterAgentDisplayContentPart =
+  | {
+      type: "text";
+      text: string;
+    }
+  | {
+      type: "image_ref";
+      attachmentId: string;
+      imageUrl: string | null;
+    };
+
 export type ThreadItem = ThreadItemTimestamps &
   (
     | {
@@ -132,6 +143,7 @@ export type ThreadItem = ThreadItemTimestamps &
       receiverPaths: string[];
       timeoutMs?: number | null;
       prompt: string | null;
+      contentParts?: InterAgentDisplayContentPart[];
       model: string | null;
       reasoningEffort: string | null;
         agentsStates: Record<
@@ -155,6 +167,7 @@ export type ThreadItem = ThreadItemTimestamps &
       recipientPath: string;
       otherRecipientPaths: string[];
       content: string;
+      contentParts?: InterAgentDisplayContentPart[];
       triggerTurn: boolean;
     }
   | {
@@ -899,6 +912,7 @@ export type ConversationEntry = {
     primaryPath: string;
     title: string;
     body?: string | null;
+    contentParts?: InterAgentDisplayContentPart[];
     status?: string | null;
     chips?: string[];
   };

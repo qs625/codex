@@ -2399,6 +2399,36 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
     };
   }
 
+  if (
+    existing.type === "collabAgentToolCall" &&
+    next.type === "collabAgentToolCall"
+  ) {
+    return {
+      ...existing,
+      ...next,
+      ...timestamps,
+      contentParts:
+        next.contentParts && next.contentParts.length > 0
+          ? next.contentParts
+          : existing.contentParts,
+    };
+  }
+
+  if (
+    existing.type === "collabAgentMessage" &&
+    next.type === "collabAgentMessage"
+  ) {
+    return {
+      ...existing,
+      ...next,
+      ...timestamps,
+      contentParts:
+        next.contentParts && next.contentParts.length > 0
+          ? next.contentParts
+          : existing.contentParts,
+    };
+  }
+
   return {
     ...next,
     ...timestamps,
