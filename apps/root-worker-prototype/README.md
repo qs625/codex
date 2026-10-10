@@ -140,9 +140,9 @@ Actions include `move`, `click`,
 `setText`, `key`, `hotkey`, `type`, `drag`, `wait`, and `stop`. `move` remains
 agent-cursor evidence only and does not move the macOS system cursor. `wait`
 records bounded timer evidence. `clickText` resolves a unique visible
-Accessibility text candidate to ordinary screen coordinates before using the
-same target gate and native click path; ambiguous or missing matches fail with
-candidate evidence instead of guessing.
+pressable Accessibility control and performs `AXPress` directly on that
+resolved target; ambiguous, missing, or non-pressable matches fail with
+candidate evidence instead of guessing or falling back to coordinate input.
 
 `pressText` is a semantic macOS Accessibility press: it performs `AXPress` on
 one unique pressable AX element in the target app, including background targets
@@ -151,25 +151,35 @@ proof, and never sends background mouse events. `setText` is a semantic macOS
 Accessibility write: it sets one unique writable AX value element in the target
 app, including background targets when real AX evidence is available, records
 target-bound proxy cursor/type proof, and never sends background keyboard
-events. These semantic background actions report
-`nativeExecution: "backgroundAX"` in `visualProof`; they are not represented as
-real macOS system cursor or keyboard input.
+events. These semantic actions report `nativeExecution: "targetBoundAX"` in
+`visualProof`; target visibility remains observation/audit evidence and is not
+an execution mode.
 
 Side effects require a matched target app, Accessibility permission must be
 available, and native backend failures are reported as failed action results
 rather than fake success. Background `observe` and `findText` may read real
-target-window/AX evidence without activating the app. Ordinary keyboard and
-mouse side effects (`click`, `clickText`, `scroll`, `key`, `hotkey`, `type`,
-`drag`) still activate a background target, re-observe the desktop, and only
-send native input after the target is confirmed frontmost/matched; activation
-failure or a different foreground app is reported as a failed or blocked action.
+target-window/AX evidence without activating the app. `pressText`, `clickText`,
+`setText`, and controls that expose `AXConfirm` execute only through the
+resolved Accessibility target and never activate the app. Global keyboard and
+coordinate actions (`key`, `hotkey`, `type`, `click`, `doubleClick`,
+`rightClick`, `scroll`, `drag`) have no safe target-bound implementation and
+return `target-bound-action-unsupported` with `dispatched: false`, regardless
+of whether the target is frontmost or in the background. Legacy
+`executionMode` input is rejected instead of selecting a dispatch path.
 Target observes include bounded perception facts when macOS exposes real
 evidence: target window crop metadata/screenshot when available, and a limited
 Accessibility element candidate list with screen-coordinate bounds/centers and
 writable flags. The overlay bridge creates narrow target-bound agent cursor
-feedback when the target can be safely drawn; background targets are not drawn
-over an unrelated foreground app before activation, and background semantic
-actions retain Morpheus-side target-window proof instead.
+feedback only while the exact target app is frontmost and its resolved window
+is visible. The click-through, non-activating overlay is sized to that window
+and ordered directly above its window id rather than globally always-on-top, so
+other windows naturally occlude it and proxy pixels cannot leak into another
+app or target window. Each visual proof host is destroyed after a bounded
+900 ms lifetime. Later actions create a new host from newly observed target
+geometry; ordinary observations can invalidate an existing proof but never
+republish or extend it. Background/minimized/closed/invalid targets destroy the
+overlay while the target-bound action still returns audit evidence; returning
+frontmost does not replay a stale trail.
 
 ## Electron
 

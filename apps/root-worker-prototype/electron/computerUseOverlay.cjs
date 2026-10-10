@@ -148,14 +148,19 @@ const OVERLAY_HTML = `<!doctype html>
     const trailTip = document.getElementById("trail-tip");
     const actionLabel = document.getElementById("action-label");
     let trailTimer = null;
-    window.__setComputerUseCursor = (payload) => {
+    let latestGeneration = 0;
+    window.__setComputerUseCursor = (payload, generation = 0) => {
+      if (generation < latestGeneration) {
+        return false;
+      }
+      latestGeneration = generation;
       const point = payload && payload.agentCursor;
       if (!point) {
         cursor.style.display = "none";
         path.setAttribute("points", "");
         trailTip.style.opacity = "0";
         actionLabel.style.display = "none";
-        return;
+        return true;
       }
       cursor.style.display = "block";
       cursor.dataset.state = payload.status || "active";
@@ -190,6 +195,7 @@ const OVERLAY_HTML = `<!doctype html>
         trailTip.style.opacity = "0";
         actionLabel.style.display = "none";
       }, 900);
+      return true;
     };
   </script>
 </body>
@@ -203,99 +209,333 @@ class ComputerUseOverlayController {
   constructor({
     BrowserWindow,
     hostApp,
-    screen,
     logger = console,
     restoreActivationPolicy = true,
+    setTimeoutFn = setTimeout,
+    clearTimeoutFn = clearTimeout,
+    proofLifetimeMs = 900,
   } = {}) {
     this.BrowserWindow = BrowserWindow;
     this.hostApp = hostApp ?? null;
-    this.screen = screen;
     this.logger = logger;
     this.restoreActivationPolicy = restoreActivationPolicy;
+    this.setTimeoutFn = setTimeoutFn;
+    this.clearTimeoutFn = clearTimeoutFn;
+    this.proofLifetimeMs = proofLifetimeMs;
     this.window = null;
     this.readyPromise = null;
+    this.targetWindowId = null;
+    this.destroyTimer = null;
+    this.operationGeneration = 0;
+    this.activeOperation = null;
   }
 
   async update(payload) {
-    if (!payload?.agentCursor) {
+    const operation = this.beginOperation();
+    try {
+      return await this.updateOperation(payload, operation);
+    } finally {
+      if (this.activeOperation === operation) {
+        this.activeOperation = null;
+      }
+    }
+  }
+
+  async updateOperation(payload, operation) {
+    const generation = operation.generation;
+    const targetBounds = normalizeOverlayBounds(payload?.targetBounds);
+    const targetWindowId = normalizeTargetWindowId(payload?.targetWindowId);
+    const agentCursor = normalizeOverlayPoint(payload?.agentCursor);
+    if (
+      !agentCursor ||
+      payload?.targetVisibility !== "frontmost" ||
+      !targetBounds ||
+      !targetWindowId ||
+      !pointInOverlayBounds(agentCursor, targetBounds)
+    ) {
       await this.destroy();
-      return;
+      return {
+        available: true,
+        visible: false,
+        reason:
+          payload?.targetVisibility !== "frontmost"
+            ? "Agent cursor overlay is hidden because the target app is not frontmost."
+            : "Agent cursor overlay is hidden because the resolved target window is unavailable.",
+      };
+    }
+    this.cancelDestroyTimer();
+    if (this.targetWindowId !== null && this.targetWindowId !== targetWindowId) {
+      await this.destroyWindow();
+      if (!this.ownsOperation(generation)) {
+        return supersededOverlayResult();
+      }
     }
     const overlayWindow = this.ensureWindow();
-    const bounds = displayUnionBounds(this.screen);
-    overlayWindow.setBounds(bounds);
-    if (typeof overlayWindow.showInactive === "function") {
-      overlayWindow.showInactive();
-    } else {
-      overlayWindow.show();
+    this.scheduleDestroy();
+    const readyPromise = this.readyPromise;
+    try {
+      const readyResult = await this.waitForOperation(operation, readyPromise);
+      if (readyResult.cancelled) {
+        return supersededOverlayResult();
+      }
+    } catch (error) {
+      return this.handleOperationError(generation, overlayWindow, error);
     }
+    if (!this.ownsOperation(generation, overlayWindow)) {
+      return supersededOverlayResult();
+    }
+    if (overlayWindow.isDestroyed()) {
+      return this.handleOperationError(
+        generation,
+        overlayWindow,
+        new Error("Computer Use overlay window was destroyed while becoming ready."),
+      );
+    }
+    try {
+      const clearResult = await this.waitForOperation(
+        operation,
+        overlayWindow.webContents.executeJavaScript(
+          `window.__setComputerUseCursor(null, ${generation})`,
+        ),
+      );
+      if (clearResult.cancelled) {
+        return supersededOverlayResult();
+      }
+    } catch (error) {
+      return this.handleOperationError(generation, overlayWindow, error);
+    }
+    if (!this.ownsOperation(generation, overlayWindow)) {
+      return supersededOverlayResult();
+    }
+    if (overlayWindow.isDestroyed()) {
+      return this.handleOperationError(
+        generation,
+        overlayWindow,
+        new Error("Computer Use overlay window was destroyed while clearing stale proof."),
+      );
+    }
+    if (typeof overlayWindow.moveAbove !== "function") {
+      await this.destroy();
+      return {
+        available: false,
+        visible: false,
+        reason: "Computer Use overlay cannot bind to the resolved target window.",
+      };
+    }
+    try {
+      overlayWindow.setBounds(targetBounds);
+      if (typeof overlayWindow.showInactive === "function") {
+        overlayWindow.showInactive();
+      } else {
+        overlayWindow.show();
+      }
+      // Keep the overlay immediately above the resolved target window, not at a
+      // global level. Any other window above the target therefore occludes it.
+      overlayWindow.moveAbove(`window:${targetWindowId}:0`);
+    } catch (error) {
+      return this.handleOperationError(generation, overlayWindow, error);
+    }
+    this.targetWindowId = targetWindowId;
     this.restoreRegularActivationPolicy();
-    await this.readyPromise;
     const overlayPayload = {
-      agentCursor: payload.agentCursor,
-      bounds,
+      agentCursor,
+      bounds: targetBounds,
       durationMs: payload.durationMs ?? 0,
-      pathSamples: payload.pathSamples ?? [],
+      pathSamples: Array.isArray(payload.pathSamples)
+        ? payload.pathSamples
+            .map(normalizeOverlayPoint)
+            .filter(
+              (point) => point && pointInOverlayBounds(point, targetBounds),
+            )
+        : [],
       status: payload.status ?? "active",
-      targetBounds: payload.targetBounds ?? null,
+      targetBounds,
+      targetWindowId,
       label: payload.label ?? null,
       visualProof: payload.visualProof ?? null,
+      generation,
     };
-    await overlayWindow.webContents.executeJavaScript(
-      `window.__setComputerUseCursor(${JSON.stringify(overlayPayload)})`,
-    );
+    try {
+      const publishResult = await this.waitForOperation(
+        operation,
+        overlayWindow.webContents.executeJavaScript(
+          `window.__setComputerUseCursor(${JSON.stringify(overlayPayload)}, ${generation})`,
+        ),
+      );
+      if (publishResult.cancelled) {
+        return supersededOverlayResult();
+      }
+    } catch (error) {
+      return this.handleOperationError(generation, overlayWindow, error);
+    }
+    if (!this.ownsOperation(generation, overlayWindow)) {
+      return supersededOverlayResult();
+    }
+    if (overlayWindow.isDestroyed()) {
+      return this.handleOperationError(
+        generation,
+        overlayWindow,
+        new Error("Computer Use overlay window was destroyed while publishing proof."),
+      );
+    }
+    this.scheduleDestroy();
+    return {
+      available: true,
+      visible: true,
+      targetWindowId,
+    };
   }
 
   async destroy() {
+    this.cancelActiveOperation();
+    this.operationGeneration += 1;
+    await this.destroyWindow();
+  }
+
+  async destroyWindow() {
+    this.cancelDestroyTimer();
     const overlayWindow = this.window;
     this.window = null;
     this.readyPromise = null;
+    this.targetWindowId = null;
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.close();
     }
     this.restoreRegularActivationPolicy();
   }
 
+  ownsOperation(generation, overlayWindow = null) {
+    return (
+      generation === this.operationGeneration &&
+      (!overlayWindow || this.window === overlayWindow)
+    );
+  }
+
+  beginOperation() {
+    this.cancelActiveOperation();
+    const generation = ++this.operationGeneration;
+    let cancel;
+    const cancellation = new Promise((resolve) => {
+      cancel = resolve;
+    });
+    const operation = {
+      generation,
+      cancellation,
+      cancel,
+      cancelled: false,
+    };
+    this.activeOperation = operation;
+    return operation;
+  }
+
+  cancelActiveOperation() {
+    const operation = this.activeOperation;
+    if (operation && !operation.cancelled) {
+      operation.cancelled = true;
+      operation.cancel();
+    }
+    this.activeOperation = null;
+  }
+
+  async waitForOperation(operation, promise) {
+    const outcome = await Promise.race([
+      Promise.resolve(promise).then(
+        (value) => ({ kind: "value", value }),
+        (error) => ({ kind: "error", error }),
+      ),
+      operation.cancellation.then(() => ({ kind: "cancelled" })),
+    ]);
+    if (outcome.kind === "cancelled") {
+      return { cancelled: true };
+    }
+    if (outcome.kind === "error") {
+      throw outcome.error;
+    }
+    return { cancelled: false, value: outcome.value };
+  }
+
+  async handleOperationError(generation, overlayWindow, error) {
+    if (!this.ownsOperation(generation, overlayWindow)) {
+      return supersededOverlayResult();
+    }
+    await this.destroy();
+    throw error;
+  }
+
+  scheduleDestroy() {
+    this.cancelDestroyTimer();
+    this.destroyTimer = this.setTimeoutFn(() => {
+      this.destroyTimer = null;
+      void this.destroy();
+    }, this.proofLifetimeMs);
+    this.destroyTimer?.unref?.();
+  }
+
+  cancelDestroyTimer() {
+    if (this.destroyTimer !== null) {
+      this.clearTimeoutFn(this.destroyTimer);
+      this.destroyTimer = null;
+    }
+  }
+
   ensureWindow() {
     if (this.window && !this.window.isDestroyed()) {
       return this.window;
     }
-    if (!this.BrowserWindow || !this.screen) {
-      throw new Error("Computer Use overlay requires Electron BrowserWindow and screen");
-    }
-    const overlayWindow = new this.BrowserWindow({
-      ...displayUnionBounds(this.screen),
-      frame: false,
-      transparent: true,
-      resizable: false,
-      movable: false,
-      focusable: false,
-      skipTaskbar: true,
-      show: false,
-      hasShadow: false,
-      alwaysOnTop: true,
-      fullscreenable: false,
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    overlayWindow.setIgnoreMouseEvents(true, { forward: true });
-    overlayWindow.setAlwaysOnTop(true, "screen-saver");
-    if (typeof overlayWindow.setVisibleOnAllWorkspaces === "function") {
-      overlayWindow.setVisibleOnAllWorkspaces(true, {
-        visibleOnFullScreen: true,
+    this.window = null;
+    this.readyPromise = null;
+    this.targetWindowId = null;
+    let overlayWindow = null;
+    try {
+      if (!this.BrowserWindow) {
+        throw new Error("Computer Use overlay requires Electron BrowserWindow");
+      }
+      overlayWindow = new this.BrowserWindow({
+        frame: false,
+        transparent: true,
+        resizable: false,
+        movable: false,
+        focusable: false,
+        skipTaskbar: true,
+        show: false,
+        hasShadow: false,
+        fullscreenable: false,
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
       });
-    }
-    this.restoreRegularActivationPolicy();
-    this.readyPromise = overlayWindow
-      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(OVERLAY_HTML)}`)
-      .catch((error) => {
+      this.window = overlayWindow;
+      overlayWindow.setIgnoreMouseEvents(true);
+      this.restoreRegularActivationPolicy();
+      this.readyPromise = Promise.resolve(
+        overlayWindow.loadURL(
+          `data:text/html;charset=utf-8,${encodeURIComponent(OVERLAY_HTML)}`,
+        ),
+      ).catch((error) => {
         this.logger.warn?.("Computer Use overlay failed to load", error);
         throw error;
       });
-    this.window = overlayWindow;
-    return overlayWindow;
+      return overlayWindow;
+    } catch (error) {
+      if (this.window === overlayWindow) {
+        this.window = null;
+        this.readyPromise = null;
+        this.targetWindowId = null;
+      }
+      try {
+        if (overlayWindow && !overlayWindow.isDestroyed()) {
+          overlayWindow.close();
+        }
+      } catch (closeError) {
+        this.logger.warn?.(
+          "Computer Use overlay failed to close after initialization error",
+          closeError,
+        );
+      }
+      this.restoreRegularActivationPolicy();
+      throw error;
+    }
   }
 
   restoreRegularActivationPolicy() {
@@ -303,6 +543,55 @@ class ComputerUseOverlayController {
       restoreRegularActivationPolicy(this.hostApp);
     }
   }
+}
+
+function normalizeOverlayBounds(value) {
+  const x = Number(value?.x);
+  const y = Number(value?.y);
+  const width = Number(value?.width);
+  const height = Number(value?.height);
+  if (
+    ![x, y, width, height].every(Number.isFinite) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
+function normalizeTargetWindowId(value) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function normalizeOverlayPoint(value) {
+  const x = Number(value?.x);
+  const y = Number(value?.y);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+}
+
+function pointInOverlayBounds(point, bounds) {
+  return (
+    point.x >= bounds.x &&
+    point.x <= bounds.x + bounds.width &&
+    point.y >= bounds.y &&
+    point.y <= bounds.y + bounds.height
+  );
+}
+
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function supersededOverlayResult() {
+  return {
+    available: true,
+    visible: false,
+    superseded: true,
+    ignored: true,
+    reason: "Computer Use overlay update was superseded by newer target state.",
+  };
 }
 
 function restoreRegularActivationPolicy(hostApp) {
@@ -320,30 +609,8 @@ function restoreRegularActivationPolicy(hostApp) {
   } catch {}
 }
 
-function displayUnionBounds(screen) {
-  const displays =
-    typeof screen?.getAllDisplays === "function" ? screen.getAllDisplays() : [];
-  const boundsList = displays
-    .map((display) => display.bounds)
-    .filter((bounds) => bounds && Number.isFinite(bounds.width) && Number.isFinite(bounds.height));
-  if (boundsList.length === 0) {
-    return { x: 0, y: 0, width: 1, height: 1 };
-  }
-  const minX = Math.min(...boundsList.map((bounds) => bounds.x));
-  const minY = Math.min(...boundsList.map((bounds) => bounds.y));
-  const maxX = Math.max(...boundsList.map((bounds) => bounds.x + bounds.width));
-  const maxY = Math.max(...boundsList.map((bounds) => bounds.y + bounds.height));
-  return {
-    x: minX,
-    y: minY,
-    width: maxX - minX,
-    height: maxY - minY,
-  };
-}
-
 module.exports = {
   OVERLAY_HTML,
   createComputerUseOverlayController,
-  displayUnionBounds,
   restoreRegularActivationPolicy,
 };

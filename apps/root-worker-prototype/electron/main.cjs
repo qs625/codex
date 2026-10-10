@@ -13,7 +13,6 @@ const {
   protocol,
   session,
   shell,
-  screen,
   systemPreferences,
   webContents: electronWebContents,
   WebContentsView,
@@ -206,7 +205,6 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
     createComputerUseOverlayController({
       BrowserWindow,
       hostApp: app,
-      screen,
       logger: console,
     }),
   beforeUpdate: () => app.whenReady(),

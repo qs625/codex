@@ -37,7 +37,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: computer-use-unified-target-interface
-  status: owner_delivered_pending_pm_design_acceptance
+  status: merged_pending_canonical_validation_and_capsule_delivery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -55,7 +55,8 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   owner_delivery: Commit `c8155b960d95668a876726336624d386412565ff` removes activation/global-input dispatch from the normal action path, rejects legacy `executionMode` before observation/session/dispatch, routes supported semantic actions through target-bound AX, returns `target-bound-action-unsupported` with `dispatched:false` for unsupported input, and gates the non-focusable/click-through overlay on conservative exact-window frontmost visibility with generation ownership and stale-operation cleanup.
   review: Fixed reviewer `/self/owner_dev/reviewer` completed multiple full/incremental rounds, closed all blocking findings, and approved focused validation. Reviewer notes one non-blocking future direct regression for observed unknown plus native frontmost; the implementation currently preserves unknown rather than promoting it.
   validation: Owner reports overlay 51/51, Swift native 6/6, manager 121/121, MCP 27/27, eight related JS/CJS/MJS syntax checks, and `git diff --check` passed; worktree is clean. Owner did not run release/Capsule/restart as required.
-  next_action: PM inspects public schema, legacy rejection, target-bound dispatch, truthful `dispatched` evidence, visibility-neutral unsupported matrix, exact-window overlay gate and stale cleanup against the brief; if accepted, merge via Git, rerun canonical focused validation, and include in the next full Runtime Capsule plus installed frontmost/background self-debug matrix.
+  pm_design_acceptance: Accepted. Public tool descriptions no longer expose foreground/background selection; legacy `executionMode` is rejected before session/observation/dispatch; production activation and global-input fallback branches are removed; unsupported keyboard/coordinate/confirm capability is visibility-neutral with zero dispatch; successful AX dispatch is explicit; and the overlay is non-focusable/click-through, frontmost exact-window-gated, window-layer-bound rather than globally always-on-top, generation-owned, and fail-closed on stale/invalid/background state.
+  next_action: Complete the Git merge commit, rerun the four canonical Computer Use suites and syntax/diff checks, then include the change in the next full Runtime Capsule plus installed frontmost/background action and overlay matrix.
   commit: owner `c8155b960d95668a876726336624d386412565ff`
   pending_capsule_delivery: none
 

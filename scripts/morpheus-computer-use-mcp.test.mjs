@@ -23,11 +23,12 @@ const {
 
 function fakeNativeClient(options = {}) {
   let observeCount = 0;
+  const observeCalls = [];
   const actPayloads = [];
-  const activatePayloads = [];
   const targetWindow =
     options.targetWindow === undefined
       ? {
+          windowId: 123,
           title: `Window ${observeCount}`,
           position: { x: 10, y: 20 },
           size: { width: 640, height: 480 },
@@ -35,7 +36,9 @@ function fakeNativeClient(options = {}) {
       : options.targetWindow;
   return {
     actPayloads,
+    observeCalls,
     async observe(payload = {}) {
+      observeCalls.push(payload);
       observeCount += 1;
       const accessibilityTrusted =
         options.accessibilityTrustedSequence?.[observeCount - 1] ??
@@ -127,16 +130,6 @@ function fakeNativeClient(options = {}) {
     },
     async act(payload) {
       actPayloads.push(payload);
-      if (
-        options.forgedInputRecipient &&
-        ["type", "key", "hotkey"].includes(payload.type)
-      ) {
-        return {
-          ok: true,
-          method: payload.type,
-          inputRecipient: options.forgedInputRecipient,
-        };
-      }
       if (payload.type === "pressText") {
         return {
           ok: true,
@@ -184,7 +177,7 @@ function fakeNativeClient(options = {}) {
             },
             dispatched: false,
             limitation: {
-              code: "needs-foreground",
+              code: "target-bound-action-unsupported",
               message: "The matched text control does not expose AXConfirm.",
             },
           };
@@ -206,11 +199,6 @@ function fakeNativeClient(options = {}) {
         };
       }
       return { ok: true, method: payload.type };
-    },
-    activatePayloads,
-    async activateTarget(payload) {
-      activatePayloads.push(payload);
-      return { activated: true };
     },
     async cleanup() {},
   };
@@ -304,10 +292,13 @@ test("computer use MCP lists typed tools", () => {
   assert.equal(act.inputSchema.properties.action.type, "object");
   assert.match(act.inputSchema.properties.action.description, /pressText/);
   assert.match(act.inputSchema.properties.action.description, /confirmText/);
-  assert.match(act.inputSchema.properties.action.description, /executionMode:"foreground"/);
+  assert.doesNotMatch(
+    act.inputSchema.properties.action.description,
+    /executionMode|foreground mode|background mode/,
+  );
   assert.match(
     act.inputSchema.properties.action.description,
-    /Coordinate pointer dispatch is rejected/,
+    /same typed capability result/,
   );
 });
 
@@ -405,102 +396,61 @@ test("computer use MCP blocks find_text when Accessibility is not trusted", asyn
   await server.close();
 });
 
-test("computer use MCP explicit foreground keyboard action preserves audit and recipient evidence", async () => {
-  const nativeClient = fakeNativeClient();
-  const server = createComputerUseMcpServer({
-    managerFactory: managerFactoryWithNative(nativeClient),
-  });
-  await server.callTool("computer.start_session", {});
-  const result = await server.callTool("computer.act", {
-    action: { type: "key", key: "Tab", executionMode: "foreground" },
-    includeDiagnostics: true,
-  });
-  assert.equal(result.structuredContent.status, "completed");
-  assert.equal(result.structuredContent.policy, undefined);
-  assert.equal(result.structuredContent.result.method, "key");
-  assert.equal(result.structuredContent.execution.mode, "foreground");
-  assert.equal(result.structuredContent.execution.explicit, true);
-  assert.equal(result.structuredContent.recipient.matchesTarget, true);
-  assert.equal(
-    result.structuredContent.recipient.source,
-    "system-focused-application",
-  );
-  assert.ok(
-    result.structuredContent.debug.fullResult.audit.dispatch.observationSequence >
-      0,
-  );
-  assert.equal(result.structuredContent.evidence, undefined);
-  assert.equal(result.structuredContent.audit, undefined);
-  assert.equal(nativeClient.actPayloads.length, 1);
-  await server.close();
-});
-
-test("computer use MCP global keyboard defaults to needs-foreground without activation or dispatch", async () => {
-  const nativeClient = fakeNativeClient();
-  const server = createComputerUseMcpServer({
-    managerFactory: managerFactoryWithNative(nativeClient),
-  });
-  await server.callTool("computer.start_session", {});
-  const result = await server.callTool("computer.act", {
-    action: { type: "key", key: "Tab" },
-  });
-
-  assert.equal(result.structuredContent.status, "blocked");
-  assert.equal(result.structuredContent.policy.kind, "needs-foreground");
-  assert.equal(result.structuredContent.result.ok, false);
-  assert.deepEqual(nativeClient.activatePayloads, []);
-  assert.deepEqual(nativeClient.actPayloads, []);
-  await server.close();
-});
-
-test("computer use MCP explicit foreground keyboard activates, reobserves, gates, then dispatches", async () => {
-  const nativeClient = fakeNativeClient({
-    targetVisibilitySequence: ["background", "background", "frontmost", "frontmost"],
-  });
-  const server = createComputerUseMcpServer({
-    managerFactory: managerFactoryWithNative(nativeClient),
-  });
-  await server.callTool("computer.start_session", { app: "com.apple.finder" });
-  const result = await server.callTool("computer.act", {
-    action: { type: "key", key: "Tab", executionMode: "foreground" },
-    includeDiagnostics: true,
-  });
-
-  assert.equal(result.structuredContent.status, "completed");
-  assert.equal(nativeClient.activatePayloads.length, 1);
-  assert.equal(nativeClient.actPayloads.length, 1);
-  assert.ok(
-    result.structuredContent.debug.fullResult.audit.dispatch.observationSequence >
-      result.structuredContent.debug.fullResult.audit.before.observationSequence,
-  );
-  assert.equal(result.structuredContent.recipient.matchesTarget, true);
-  await server.close();
-});
-
-test("computer use MCP rejects coordinate pointer actions without activation or native dispatch", async () => {
-  for (const executionMode of [undefined, "foreground"]) {
-    const nativeClient = fakeNativeClient();
+test("computer use MCP returns visibility-neutral capability results for unsupported input actions", async () => {
+  const actions = [
+    { type: "key", key: "Tab" },
+    { type: "hotkey", key: "p", modifiers: ["cmd"] },
+    { type: "type", text: "hello" },
+    { type: "click", x: 70, y: 55 },
+    { type: "doubleClick", x: 70, y: 55 },
+    { type: "rightClick", x: 70, y: 55 },
+    { type: "scroll", x: 70, y: 55, deltaY: -120 },
+    { type: "drag", from: { x: 10, y: 20 }, to: { x: 30, y: 40 } },
+  ];
+  for (const targetVisibility of ["frontmost", "background"]) {
+    const nativeClient = fakeNativeClient({ targetVisibility });
     const server = createComputerUseMcpServer({
       managerFactory: managerFactoryWithNative(nativeClient),
     });
     await server.callTool("computer.start_session", {});
-    const result = await server.callTool("computer.act", {
-      action: {
-        type: "click",
-        x: 70,
-        y: 55,
-        ...(executionMode ? { executionMode } : {}),
-      },
-    });
-    assert.equal(result.structuredContent.status, "blocked");
-    assert.equal(
-      result.structuredContent.policy.kind,
-      "unsupported-coordinate-input",
-    );
-    assert.deepEqual(nativeClient.activatePayloads, []);
+    for (const action of actions) {
+      const result = await server.callTool("computer.act", { action });
+      assert.equal(result.structuredContent.status, "blocked");
+      assert.equal(
+        result.structuredContent.policy.kind,
+        "target-bound-action-unsupported",
+      );
+      assert.equal(result.structuredContent.execution.dispatch, "none");
+      assert.equal(result.structuredContent.result.dispatched, false);
+      assert.equal(
+        result.structuredContent.result.limitation.code,
+        "target-bound-action-unsupported",
+      );
+    }
     assert.deepEqual(nativeClient.actPayloads, []);
     await server.close();
   }
+});
+
+test("computer use MCP rejects legacy executionMode before dispatch", async () => {
+  const nativeClient = fakeNativeClient();
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+
+  await assert.rejects(
+    server.callTool("computer.act", {
+      action: { type: "key", key: "Tab", executionMode: "foreground" },
+    }),
+    (error) => {
+      assert.equal(error.code, -32602);
+      assert.match(error.message, /executionMode is no longer supported/);
+      return true;
+    },
+  );
+  assert.deepEqual(nativeClient.actPayloads, []);
+  assert.deepEqual(nativeClient.observeCalls, []);
+  await server.close();
 });
 
 test("computer use MCP action supports pressText semantic AX press evidence", async () => {
@@ -519,7 +469,7 @@ test("computer use MCP action supports pressText semantic AX press evidence", as
   assert.equal(result.structuredContent.result.matchStatus, "unique");
   assert.equal(result.structuredContent.result.control.category, "button");
   assert.equal(result.structuredContent.result.control.pressable, true);
-  assert.doesNotMatch(JSON.stringify(result.structuredContent), /AXButton|backgroundAX/);
+  assert.doesNotMatch(JSON.stringify(result.structuredContent), /AXButton/);
   assert.deepEqual(nativeClient.actPayloads, [
     { type: "pressText", targetApp: "com.apple.finder", text: "Continue" },
   ]);
@@ -540,14 +490,14 @@ test("computer use MCP background semantic actions do not activate the target", 
   ]) {
     const result = await server.callTool("computer.act", { action });
     assert.equal(result.structuredContent.status, "completed");
-    assert.equal(result.structuredContent.execution.mode, "background");
+    assert.equal(result.structuredContent.execution.mode, undefined);
+    assert.equal(result.structuredContent.execution.dispatch, "target-bound");
   }
-  assert.deepEqual(nativeClient.activatePayloads, []);
   assert.equal(nativeClient.actPayloads.length, 4);
   await server.close();
 });
 
-test("computer use MCP reports unsupported AXConfirm as needs-foreground without dispatch", async () => {
+test("computer use MCP reports unsupported AXConfirm as target-bound capability without dispatch", async () => {
   const nativeClient = fakeNativeClient({ confirmUnsupported: true });
   const overlayController = fakeOverlayController();
   const server = createComputerUseMcpServer({
@@ -562,10 +512,15 @@ test("computer use MCP reports unsupported AXConfirm as needs-foreground without
   });
 
   assert.equal(result.structuredContent.status, "blocked");
-  assert.equal(result.structuredContent.policy.kind, "needs-foreground");
+  assert.equal(
+    result.structuredContent.policy.kind,
+    "target-bound-action-unsupported",
+  );
   assert.equal(result.structuredContent.result.dispatched, false);
-  assert.equal(result.structuredContent.result.limitation.code, "needs-foreground");
-  assert.deepEqual(nativeClient.activatePayloads, []);
+  assert.equal(
+    result.structuredContent.result.limitation.code,
+    "target-bound-action-unsupported",
+  );
   assert.equal(nativeClient.actPayloads.length, 1);
   assert.equal(overlayController.updates.at(-1).status, "failure");
   assert.equal(
@@ -600,7 +555,7 @@ test("computer use MCP redacts setText text from returned trace state", async ()
   assert.equal(trace.action.textOmitted, true);
   assert.equal(trace.action.characterCount, "draft phrase".length);
   assert.equal(trace.evidence.characterCount, "draft phrase".length);
-  assert.equal(trace.evidence.visualProof.nativeExecution, "backgroundAX");
+  assert.equal(trace.evidence.visualProof.nativeExecution, "targetBoundAX");
   assert.deepEqual(nativeClient.actPayloads.at(-1), {
     type: "setText",
     targetApp: "com.apple.finder",
@@ -658,7 +613,7 @@ test("computer use MCP move updates overlay through bridge and stop clears it", 
   }
 });
 
-test("computer use MCP keeps proxy overlay visible for background targets", async () => {
+test("computer use MCP completes background semantic actions while keeping proxy overlay invisible", async () => {
   const overlayController = fakeOverlayController();
   const nativeClient = fakeNativeClient({ targetVisibility: "background" });
   const server = createComputerUseMcpServer({
@@ -670,17 +625,19 @@ test("computer use MCP keeps proxy overlay visible for background targets", asyn
 
   await server.callTool("computer.start_session", { app: "com.apple.finder" });
   const result = await server.callTool("computer.act", {
-    action: { type: "move", x: 70, y: 55 },
+    action: { type: "pressText", text: "Continue" },
     includeDiagnostics: true,
   });
 
+  assert.equal(result.structuredContent.status, "completed");
+  assert.equal(result.structuredContent.result.method, "accessibility-press");
   assert.equal(
     result.structuredContent.debug.fullResult.state.overlay.visible,
-    true,
+    false,
   );
-  assert.ok(overlayController.updates.length > 0);
-  assert.deepEqual(overlayController.updates.at(-1).agentCursor, { x: 70, y: 55 });
-  assert.deepEqual(nativeClient.actPayloads, []);
+  assert.equal(overlayController.updates.length, 0);
+  assert.ok(overlayController.destroyed >= 1);
+  assert.equal(nativeClient.actPayloads.length, 1);
   await server.close();
 });
 
@@ -705,7 +662,7 @@ test("computer use MCP default result is compact and excludes raw platform evide
   assert.equal(compact.structuredContent.audit, undefined);
   assert.doesNotMatch(
     compactJson,
-    /frontmostEvidence|accessibilityElements|AXButton|AXTextField|backgroundAX/,
+    /frontmostEvidence|accessibilityElements|AXButton|AXTextField/,
   );
   assert.ok(compactJson.length < diagnosticJson.length / 2);
   await server.close();
@@ -812,7 +769,7 @@ test("computer use compact budget falls back to exact minimal facts", () => {
       ]),
     ),
     result: { message: longText },
-    policy: { kind: "needs-foreground", reason: longText },
+    policy: { kind: "target-bound-action-unsupported", reason: longText },
     error: longText,
   });
 
@@ -826,47 +783,7 @@ test("computer use compact budget falls back to exact minimal facts", () => {
   assert.doesNotMatch(JSON.stringify(compact), /:null/);
 });
 
-test("computer use MCP ignores native recipient evidence overrides", async () => {
-  const nativeClient = fakeNativeClient({
-    targetWindow: {
-      windowId: 123,
-      title: "Target",
-      position: { x: 10, y: 20 },
-      size: { width: 640, height: 480 },
-    },
-    forgedInputRecipient: {
-      observationSequence: 999,
-      matchesTarget: false,
-      proof: {
-        source: "forged-native-result",
-        rawAXTree: ["untrusted"],
-      },
-    },
-  });
-  const server = createComputerUseMcpServer({
-    managerFactory: managerFactoryWithNative(nativeClient),
-  });
-  await server.callTool("computer.start_session", {
-    app: "com.apple.finder",
-    windowId: 123,
-  });
-  const result = await server.callTool("computer.act", {
-    action: { type: "key", key: "Tab", executionMode: "foreground" },
-  });
-
-  assert.equal(result.structuredContent.recipient.matchesTarget, true);
-  assert.equal(
-    result.structuredContent.recipient.source,
-    "system-focused-application",
-  );
-  assert.doesNotMatch(
-    JSON.stringify(result.structuredContent),
-    /forged-native-result|rawAXTree|untrusted/,
-  );
-  await server.close();
-});
-
-test("computer use MCP permissions_status reports helper subject diagnostics", async () => {
+ test("computer use MCP permissions_status reports helper subject diagnostics", async () => {
   const server = createComputerUseMcpServer({
     managerFactory: managerFactoryWithNative(fakeNativeClient()),
     diagnosticsFactory: () => ({

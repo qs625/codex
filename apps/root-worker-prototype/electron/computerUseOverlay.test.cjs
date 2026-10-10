@@ -2,14 +2,14 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const vm = require("node:vm");
 const {
   OVERLAY_HTML,
   createComputerUseOverlayController,
-  displayUnionBounds,
   restoreRegularActivationPolicy,
 } = require("./computerUseOverlay.cjs");
 
-test("computer use overlay uses a click-through transparent window", async () => {
+test("computer use overlay binds a click-through transparent window directly above the resolved target window", async () => {
   const windows = [];
   const activationCalls = [];
   class FakeBrowserWindow {
@@ -28,12 +28,6 @@ test("computer use overlay uses a click-through transparent window", async () =>
     setIgnoreMouseEvents(ignore, options) {
       this.ignoreMouseEvents = { ignore, options };
     }
-    setAlwaysOnTop(enabled, level) {
-      this.alwaysOnTop = { enabled, level };
-    }
-    setVisibleOnAllWorkspaces(enabled, options) {
-      this.visibleOnAllWorkspaces = { enabled, options };
-    }
     loadURL(url) {
       this.url = url;
       return Promise.resolve();
@@ -43,6 +37,9 @@ test("computer use overlay uses a click-through transparent window", async () =>
     }
     showInactive() {
       this.shownInactive = true;
+    }
+    moveAbove(mediaSourceId) {
+      this.movedAbove = mediaSourceId;
     }
     isDestroyed() {
       return this.closed;
@@ -63,19 +60,15 @@ test("computer use overlay uses a click-through transparent window", async () =>
         },
       },
     },
-    screen: {
-      getAllDisplays: () => [
-        { bounds: { x: 0, y: 0, width: 500, height: 400 } },
-        { bounds: { x: 500, y: -100, width: 300, height: 500 } },
-      ],
-    },
   });
 
-  await controller.update({
+  const result = await controller.update({
     agentCursor: { x: 240, y: 220 },
     durationMs: 180,
     pathSamples: [{ x: 100, y: 100 }, { x: 240, y: 220 }],
     targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
   });
 
   assert.equal(windows.length, 1);
@@ -83,15 +76,25 @@ test("computer use overlay uses a click-through transparent window", async () =>
   assert.equal(windows[0].options.focusable, false);
   assert.equal(windows[0].options.skipTaskbar, true);
   assert.equal(windows[0].options.show, false);
+  assert.equal(windows[0].options.alwaysOnTop, undefined);
   assert.deepEqual(windows[0].ignoreMouseEvents, {
     ignore: true,
-    options: { forward: true },
+    options: undefined,
   });
-  assert.deepEqual(windows[0].bounds, { x: 0, y: -100, width: 800, height: 500 });
+  assert.deepEqual(windows[0].bounds, { x: 10, y: 20, width: 300, height: 200 });
   assert.equal(windows[0].shownInactive, true);
-  assert.match(windows[0].webContents.scripts[0], /agentCursor/);
-  assert.match(windows[0].webContents.scripts[0], /pathSamples/);
-  assert.match(windows[0].webContents.scripts[0], /targetBounds/);
+  assert.equal(windows[0].movedAbove, "window:123:0");
+  assert.equal(windows[0].alwaysOnTop, undefined);
+  assert.equal(windows[0].visibleOnAllWorkspaces, undefined);
+  assert.deepEqual(result, {
+    available: true,
+    visible: true,
+    targetWindowId: 123,
+  });
+  assert.match(windows[0].webContents.scripts[0], /Cursor\(null,\s*\d+\)/);
+  assert.match(windows[0].webContents.scripts.at(-1), /agentCursor/);
+  assert.match(windows[0].webContents.scripts.at(-1), /pathSamples/);
+  assert.match(windows[0].webContents.scripts.at(-1), /targetBounds/);
   assert.deepEqual(activationCalls, [
     ["setActivationPolicy", "regular"],
     ["dock.show"],
@@ -107,7 +110,112 @@ test("computer use overlay uses a click-through transparent window", async () =>
   ]);
 });
 
-test("computer use overlay can stay non-activating for CLI helper windows", async () => {
+test("computer use overlay uses show fallback before moveAbove and publish", async () => {
+  const windows = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.scripts = [];
+      this.webContents = {
+        executeJavaScript: async (script) => {
+          this.scripts.push(script);
+        },
+      };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds(bounds) {
+      this.bounds = bounds;
+    }
+    show() {
+      this.shown = true;
+    }
+    moveAbove(mediaSourceId) {
+      assert.equal(this.shown, true);
+      this.movedAbove = mediaSourceId;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+  });
+
+  const result = await controller.update({
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+
+  assert.equal(result.visible, true);
+  assert.equal(windows[0].shown, true);
+  assert.equal(windows[0].movedAbove, "window:123:0");
+  assert.match(windows[0].scripts.at(-1), /"targetWindowId":123/);
+  await controller.destroy();
+});
+
+test("computer use overlay never shows when exact-window moveAbove is unavailable", async () => {
+  const windows = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = {
+        async executeJavaScript() {},
+      };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds() {
+      this.boundsSet = true;
+    }
+    showInactive() {
+      this.shownInactive = true;
+    }
+    show() {
+      this.shown = true;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+  });
+
+  const result = await controller.update({
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.visible, false);
+  assert.match(result.reason, /cannot bind/);
+  assert.equal(windows[0].boundsSet, undefined);
+  assert.equal(windows[0].shownInactive, undefined);
+  assert.equal(windows[0].shown, undefined);
+  assert.equal(windows[0].closed, true);
+  assert.equal(controller.window, null);
+});
+
+test("computer use overlay stays completely hidden for background targets", async () => {
   const windows = [];
   const activationCalls = [];
   class FakeBrowserWindow {
@@ -125,21 +233,12 @@ test("computer use overlay can stay non-activating for CLI helper windows", asyn
     setIgnoreMouseEvents(ignore, options) {
       this.ignoreMouseEvents = { ignore, options };
     }
-    setAlwaysOnTop(enabled, level) {
-      this.alwaysOnTop = { enabled, level };
-    }
-    setVisibleOnAllWorkspaces(enabled, options) {
-      this.visibleOnAllWorkspaces = { enabled, options };
-    }
     loadURL(url) {
       this.url = url;
       return Promise.resolve();
     }
     setBounds(bounds) {
       this.bounds = bounds;
-    }
-    showInactive() {
-      this.shownInactive = true;
     }
     isDestroyed() {
       return this.closed;
@@ -161,24 +260,1331 @@ test("computer use overlay can stay non-activating for CLI helper windows", asyn
       },
     },
     restoreActivationPolicy: false,
-    screen: {
-      getAllDisplays: () => [
-        { bounds: { x: 0, y: 0, width: 500, height: 400 } },
-      ],
+  });
+
+  const result = await controller.update({
+    agentCursor: { x: 240, y: 220 },
+    targetBounds: { x: 0, y: 0, width: 500, height: 400 },
+    targetWindowId: 123,
+    targetVisibility: "background",
+  });
+  await controller.destroy();
+
+  assert.equal(windows.length, 0);
+  assert.equal(result.visible, false);
+  assert.match(result.reason, /not frontmost/);
+  assert.deepEqual(activationCalls, []);
+});
+
+test("computer use overlay follows target bounds and recreates instead of crossing target window layers", async () => {
+  const windows = [];
+  class FakeBrowserWindow {
+    constructor(options) {
+      this.options = options;
+      this.closed = false;
+      this.webContents = {
+        async executeJavaScript() {},
+      };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents(ignore, options) {
+      this.ignoreMouseEvents = { ignore, options };
+    }
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds(bounds) {
+      this.bounds = bounds;
+    }
+    showInactive() {}
+    moveAbove(mediaSourceId) {
+      this.movedAbove = mediaSourceId;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+  });
+
+  await controller.update({
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+  await controller.update({
+    agentCursor: { x: 80, y: 90 },
+    targetBounds: { x: 30, y: 40, width: 500, height: 320 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+
+  assert.equal(windows.length, 1);
+  assert.deepEqual(windows[0].bounds, { x: 30, y: 40, width: 500, height: 320 });
+  assert.equal(windows[0].movedAbove, "window:123:0");
+
+  await controller.update({
+    agentCursor: { x: 90, y: 100 },
+    targetBounds: { x: 60, y: 70, width: 400, height: 240 },
+    targetWindowId: 456,
+    targetVisibility: "frontmost",
+  });
+
+  assert.equal(windows.length, 2);
+  assert.equal(windows[0].closed, true);
+  assert.equal(windows[1].movedAbove, "window:456:0");
+});
+
+test("computer use overlay cleans up when the resolved target window is invalidated", async () => {
+  const windows = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = {
+        async executeJavaScript() {},
+      };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {
+      throw new Error("window disappeared");
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+  });
+
+  await assert.rejects(
+    controller.update({
+      agentCursor: { x: 40, y: 50 },
+      targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+      targetWindowId: 123,
+      targetVisibility: "frontmost",
+    }),
+    /window disappeared/,
+  );
+
+  assert.equal(windows[0].closed, true);
+  assert.equal(controller.window, null);
+});
+
+test("computer use overlay destroys the exact-window host after a bounded proof lifetime", async () => {
+  const windows = [];
+  const timers = new Map();
+  let nextTimerId = 1;
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = {
+        async executeJavaScript() {},
+      };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds(bounds) {
+      this.bounds = bounds;
+    }
+    showInactive() {}
+    moveAbove(mediaSourceId) {
+      this.movedAbove = mediaSourceId;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    proofLifetimeMs: 900,
+    setTimeoutFn(callback, delay) {
+      const id = nextTimerId++;
+      timers.set(id, {
+        callback() {
+          timers.delete(id);
+          callback();
+        },
+        delay,
+      });
+      return id;
+    },
+    clearTimeoutFn(id) {
+      timers.delete(id);
     },
   });
 
   await controller.update({
-    agentCursor: { x: 240, y: 220 },
-    targetBounds: { x: 0, y: 0, width: 500, height: 400 },
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
   });
-  await controller.destroy();
 
-  assert.equal(windows.length, 1);
-  assert.equal(windows[0].options.focusable, false);
-  assert.equal(windows[0].options.show, false);
-  assert.equal(windows[0].shownInactive, true);
-  assert.deepEqual(activationCalls, []);
+  assert.equal(windows[0].closed, false);
+  assert.equal(timers.size, 1);
+  const [{ callback, delay }] = timers.values();
+  assert.equal(delay, 900);
+
+  callback();
+  await Promise.resolve();
+
+  assert.equal(windows[0].closed, true);
+  assert.equal(controller.window, null);
+  assert.equal(timers.size, 0);
+});
+
+test("computer use overlay cancels the old proof timer before an in-flight update", { timeout: 2_000 }, async (t) => {
+  const timers = new Map();
+  let nextTimerId = 1;
+  let clearCount = 0;
+  let releaseSecondClear;
+  let markSecondClearStarted;
+  const secondClear = new Promise((resolve) => {
+    releaseSecondClear = resolve;
+  });
+  const secondClearStarted = new Promise((resolve) => {
+    markSecondClearStarted = resolve;
+  });
+  t.after(() => releaseSecondClear());
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = {
+        executeJavaScript(script) {
+          if (/Cursor\(null/.test(script)) {
+            clearCount += 1;
+            if (clearCount === 2) {
+              markSecondClearStarted();
+              return secondClear;
+            }
+          }
+          return Promise.resolve();
+        },
+      };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {}
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    setTimeoutFn(callback) {
+      const id = nextTimerId++;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeoutFn(id) {
+      timers.delete(id);
+    },
+  });
+  const payload = {
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  };
+  await controller.update(payload);
+  const [oldTimerId] = timers.keys();
+
+  const secondUpdate = controller.update({
+    ...payload,
+    agentCursor: { x: 60, y: 70 },
+  });
+  await secondClearStarted;
+
+  assert.equal(timers.has(oldTimerId), false);
+  assert.equal(controller.window.closed, false);
+
+  releaseSecondClear();
+  await secondUpdate;
+
+  assert.equal(controller.window.closed, false);
+  assert.equal(timers.size, 1);
+});
+
+test("new target owns final host when an older publish resumes later", { timeout: 2_000 }, async (t) => {
+  const timers = new Map();
+  let nextTimerId = 1;
+  let releaseOldPublish;
+  let markOldPublishStarted;
+  const oldPublish = new Promise((resolve) => {
+    releaseOldPublish = resolve;
+  });
+  const oldPublishStarted = new Promise((resolve) => {
+    markOldPublishStarted = resolve;
+  });
+  t.after(() => releaseOldPublish());
+  const windows = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.scripts = [];
+      this.webContents = {
+        executeJavaScript: (script) => {
+          this.scripts.push(script);
+          if (/"targetWindowId":123/.test(script)) {
+            markOldPublishStarted();
+            return oldPublish;
+          }
+          return Promise.resolve();
+        },
+      };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds(bounds) {
+      this.bounds = bounds;
+    }
+    showInactive() {}
+    moveAbove(mediaSourceId) {
+      this.movedAbove = mediaSourceId;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    setTimeoutFn(callback) {
+      const id = nextTimerId++;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeoutFn(id) {
+      timers.delete(id);
+    },
+  });
+  const oldUpdate = controller.update({
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+  await oldPublishStarted;
+  assert.equal(controller.targetWindowId, 123);
+  assert.equal(windows[0].movedAbove, "window:123:0");
+
+  const newResult = await controller.update({
+    agentCursor: { x: 100, y: 110 },
+    targetBounds: { x: 60, y: 70, width: 400, height: 240 },
+    targetWindowId: 456,
+    targetVisibility: "frontmost",
+  });
+  releaseOldPublish();
+  const oldResult = await oldUpdate;
+
+  assert.equal(newResult.visible, true);
+  assert.equal(newResult.targetWindowId, 456);
+  assert.equal(oldResult.visible, false);
+  assert.equal(oldResult.superseded, true);
+  assert.equal(oldResult.ignored, true);
+  assert.match(oldResult.reason, /superseded/);
+  assert.equal(windows.length, 2);
+  assert.equal(windows[0].closed, true);
+  assert.equal(controller.window, windows[1]);
+  assert.deepEqual(windows[1].bounds, {
+    x: 60,
+    y: 70,
+    width: 400,
+    height: 240,
+  });
+  assert.equal(windows[1].movedAbove, "window:456:0");
+  assert.equal(
+    windows[1].scripts.filter((script) => /"targetWindowId":456/.test(script))
+      .length,
+    1,
+  );
+  assert.equal(timers.size, 1);
+});
+
+test("same-target newer publish keeps ownership when the older publish resolves last", { timeout: 2_000 }, async (t) => {
+  const timers = new Map();
+  let nextTimerId = 1;
+  let releaseOldPublish;
+  let markOldPublishStarted;
+  let blocked = false;
+  const oldPublish = new Promise((resolve) => {
+    releaseOldPublish = resolve;
+  });
+  const oldPublishStarted = new Promise((resolve) => {
+    markOldPublishStarted = resolve;
+  });
+  t.after(() => releaseOldPublish());
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.scripts = [];
+      this.webContents = {
+        executeJavaScript: (script) => {
+          this.scripts.push(script);
+          if (!blocked && /"targetWindowId":123/.test(script)) {
+            blocked = true;
+            markOldPublishStarted();
+            return oldPublish;
+          }
+          return Promise.resolve();
+        },
+      };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds(bounds) {
+      this.bounds = bounds;
+    }
+    showInactive() {}
+    moveAbove(mediaSourceId) {
+      this.movedAbove = mediaSourceId;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    setTimeoutFn(callback) {
+      const id = nextTimerId++;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeoutFn(id) {
+      timers.delete(id);
+    },
+  });
+  const oldUpdate = controller.update({
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+  await oldPublishStarted;
+  const overlayWindow = controller.window;
+
+  const newResult = await controller.update({
+    agentCursor: { x: 80, y: 90 },
+    targetBounds: { x: 20, y: 30, width: 320, height: 220 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+  const timerIdsAfterNewPublish = [...timers.keys()];
+  releaseOldPublish();
+  const oldResult = await oldUpdate;
+
+  assert.equal(newResult.visible, true);
+  assert.equal(oldResult.superseded, true);
+  assert.equal(controller.window, overlayWindow);
+  assert.equal(overlayWindow.closed, false);
+  assert.deepEqual(overlayWindow.bounds, {
+    x: 20,
+    y: 30,
+    width: 320,
+    height: 220,
+  });
+  assert.deepEqual([...timers.keys()], timerIdsAfterNewPublish);
+  assert.equal(timers.size, 1);
+});
+
+for (const pendingStage of ["ready", "clear", "publish"]) {
+  for (const replacementTargetWindowId of [123, 456]) {
+    test(`late ${pendingStage} rejection cannot clean up a newer ${replacementTargetWindowId === 123 ? "same-target" : "cross-target"} host`, { timeout: 2_000 }, async (t) => {
+      const timers = new Map();
+      const windows = [];
+      let nextTimerId = 1;
+      let resolveOldStage;
+      let rejectOldStage;
+      let markOldStageStarted;
+      const oldStage = new Promise((resolve, reject) => {
+        resolveOldStage = resolve;
+        rejectOldStage = reject;
+      });
+      const oldStageStarted = new Promise((resolve) => {
+        markOldStageStarted = resolve;
+      });
+      t.after(() => resolveOldStage());
+      class FakeBrowserWindow {
+        constructor() {
+          this.closed = false;
+          this.scripts = [];
+          this.webContents = {
+            executeJavaScript: (script) => {
+              this.scripts.push(script);
+              if (
+                this === windows[0] &&
+                ((pendingStage === "clear" && /Cursor\(null/.test(script)) ||
+                  (pendingStage === "publish" &&
+                    /"targetWindowId":123/.test(script)))
+              ) {
+                markOldStageStarted();
+                return oldStage;
+              }
+              return Promise.resolve();
+            },
+          };
+          windows.push(this);
+        }
+        setIgnoreMouseEvents() {}
+        loadURL() {
+          if (this === windows[0] && pendingStage === "ready") {
+            markOldStageStarted();
+            return oldStage;
+          }
+          return Promise.resolve();
+        }
+        setBounds(bounds) {
+          this.bounds = bounds;
+        }
+        showInactive() {}
+        moveAbove(mediaSourceId) {
+          this.movedAbove = mediaSourceId;
+        }
+        isDestroyed() {
+          return this.closed;
+        }
+        close() {
+          this.closed = true;
+        }
+      }
+      const controller = createComputerUseOverlayController({
+        BrowserWindow: FakeBrowserWindow,
+        restoreActivationPolicy: false,
+        logger: { warn() {} },
+        setTimeoutFn(callback) {
+          const id = nextTimerId++;
+          timers.set(id, callback);
+          return id;
+        },
+        clearTimeoutFn(id) {
+          timers.delete(id);
+        },
+      });
+      const oldUpdate = controller.update({
+        agentCursor: { x: 40, y: 50 },
+        targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+        targetWindowId: 123,
+        targetVisibility: "frontmost",
+      });
+      await oldStageStarted;
+      const oldWindow = controller.window;
+      oldWindow.closed = true;
+
+      const newResult = await controller.update({
+        agentCursor: { x: 100, y: 110 },
+        targetBounds: { x: 60, y: 70, width: 400, height: 240 },
+        targetWindowId: replacementTargetWindowId,
+        targetVisibility: "frontmost",
+      });
+      const oldResult = await oldUpdate;
+      const newWindow = controller.window;
+      const newReadyPromise = controller.readyPromise;
+      const timerIdsAfterNewPublish = [...timers.keys()];
+
+      rejectOldStage(new Error(`late ${pendingStage} rejection`));
+      await Promise.resolve();
+      await Promise.resolve();
+
+      assert.equal(oldResult.superseded, true);
+      assert.equal(oldResult.ignored, true);
+      assert.equal(newResult.visible, true);
+      assert.equal(newResult.targetWindowId, replacementTargetWindowId);
+      assert.equal(windows.length, 2);
+      assert.equal(oldWindow.closed, true);
+      assert.equal(controller.window, newWindow);
+      assert.equal(newWindow, windows[1]);
+      assert.equal(newWindow.closed, false);
+      assert.equal(controller.readyPromise, newReadyPromise);
+      assert.equal(controller.targetWindowId, replacementTargetWindowId);
+      assert.deepEqual(newWindow.bounds, {
+        x: 60,
+        y: 70,
+        width: 400,
+        height: 240,
+      });
+      assert.equal(
+        newWindow.movedAbove,
+        `window:${replacementTargetWindowId}:0`,
+      );
+      assert.deepEqual([...timers.keys()], timerIdsAfterNewPublish);
+      assert.equal(timers.size, 1);
+    });
+  }
+}
+
+test("destroy invalidates an in-flight overlay update before it can publish", { timeout: 2_000 }, async (t) => {
+  const timers = new Map();
+  let releaseClear;
+  let markClearStarted;
+  const blockedClear = new Promise((resolve) => {
+    releaseClear = resolve;
+  });
+  const clearStarted = new Promise((resolve) => {
+    markClearStarted = resolve;
+  });
+  t.after(() => releaseClear());
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = {
+        executeJavaScript(script) {
+          if (/Cursor\(null/.test(script)) {
+            markClearStarted();
+            return blockedClear;
+          }
+          return Promise.resolve();
+        },
+      };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds() {
+      throw new Error("stale update set bounds after destroy");
+    }
+    showInactive() {
+      throw new Error("stale update showed after destroy");
+    }
+    moveAbove() {
+      throw new Error("stale update moved above after destroy");
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    setTimeoutFn(callback) {
+      const id = timers.size + 1;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeoutFn(id) {
+      timers.delete(id);
+    },
+  });
+  const update = controller.update({
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+  await clearStarted;
+
+  await controller.destroy();
+  const result = await update;
+
+  assert.equal(result.visible, false);
+  assert.equal(result.superseded, true);
+  assert.equal(result.ignored, true);
+  assert.match(result.reason, /superseded/);
+  assert.equal(controller.window, null);
+  assert.equal(timers.size, 0);
+});
+
+test("destroy settles an overlay update with permanently pending readiness", { timeout: 2_000 }, async (t) => {
+  const timers = new Map();
+  let releaseReady;
+  let markReadyStarted;
+  const blockedReady = new Promise((resolve) => {
+    releaseReady = resolve;
+  });
+  const readyStarted = new Promise((resolve) => {
+    markReadyStarted = resolve;
+  });
+  t.after(() => releaseReady());
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = {
+        async executeJavaScript() {},
+      };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      markReadyStarted();
+      return blockedReady;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    setTimeoutFn(callback) {
+      const id = timers.size + 1;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeoutFn(id) {
+      timers.delete(id);
+    },
+  });
+  const update = controller.update({
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+  await readyStarted;
+
+  await controller.destroy();
+  const result = await update;
+
+  assert.equal(result.visible, false);
+  assert.equal(result.superseded, true);
+  assert.equal(result.ignored, true);
+  assert.equal(controller.window, null);
+  assert.equal(timers.size, 0);
+});
+
+for (const pendingStage of ["ready", "clear", "publish"]) {
+  for (const termination of ["destroy", "watchdog"]) {
+    for (const lateOutcome of ["resolve", "reject"]) {
+      test(`${termination} settles permanently pending ${pendingStage} and ignores late ${lateOutcome}`, { timeout: 2_000 }, async (t) => {
+        const timers = new Map();
+        let nextTimerId = 1;
+        let releasePending;
+        let rejectPending;
+        let markPendingStarted;
+        const pending = new Promise((resolve, reject) => {
+          releasePending = resolve;
+          rejectPending = reject;
+        });
+        const pendingStarted = new Promise((resolve) => {
+          markPendingStarted = resolve;
+        });
+        t.after(() => releasePending());
+        class FakeBrowserWindow {
+          constructor() {
+            this.closed = false;
+            this.webContents = {
+              executeJavaScript(script) {
+                if (
+                  (pendingStage === "clear" && /Cursor\(null/.test(script)) ||
+                  (pendingStage === "publish" &&
+                    /"targetWindowId":123/.test(script))
+                ) {
+                  markPendingStarted();
+                  return pending;
+                }
+                return Promise.resolve();
+              },
+            };
+          }
+          setIgnoreMouseEvents() {}
+          loadURL() {
+            if (pendingStage === "ready") {
+              markPendingStarted();
+              return pending;
+            }
+            return Promise.resolve();
+          }
+          setBounds() {}
+          showInactive() {}
+          moveAbove() {}
+          isDestroyed() {
+            return this.closed;
+          }
+          close() {
+            this.closed = true;
+          }
+        }
+        const controller = createComputerUseOverlayController({
+          BrowserWindow: FakeBrowserWindow,
+          restoreActivationPolicy: false,
+          setTimeoutFn(callback) {
+            const id = nextTimerId++;
+            timers.set(id, () => {
+              timers.delete(id);
+              callback();
+            });
+            return id;
+          },
+          clearTimeoutFn(id) {
+            timers.delete(id);
+          },
+        });
+        const update = controller.update({
+          agentCursor: { x: 40, y: 50 },
+          targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+          targetWindowId: 123,
+          targetVisibility: "frontmost",
+        });
+        await pendingStarted;
+        const ownedWindow = controller.window;
+
+        if (termination === "destroy") {
+          await controller.destroy();
+        } else {
+          assert.equal(timers.size, 1);
+          const [watchdog] = timers.values();
+          watchdog();
+        }
+        const result = await update;
+
+        assert.equal(result.superseded, true);
+        assert.equal(result.ignored, true);
+        assert.equal(ownedWindow.closed, true);
+        assert.equal(controller.window, null);
+        assert.equal(controller.readyPromise, null);
+        assert.equal(controller.targetWindowId, null);
+        assert.equal(timers.size, 0);
+
+        if (lateOutcome === "reject") {
+          rejectPending(new Error(`late ${pendingStage} rejection`));
+        } else {
+          releasePending();
+        }
+        await Promise.resolve();
+        await Promise.resolve();
+
+        assert.equal(controller.window, null);
+        assert.equal(controller.readyPromise, null);
+        assert.equal(controller.targetWindowId, null);
+        assert.equal(timers.size, 0);
+      });
+    }
+  }
+}
+
+for (const destroyedStage of ["ready", "clear", "publish"]) {
+  test(`current overlay reports a host destroyed after ${destroyedStage} resolves`, { timeout: 2_000 }, async (t) => {
+    const timers = new Map();
+    const activationCalls = [];
+    let nextTimerId = 1;
+    let resolveStage;
+    let markStageStarted;
+    const stageGate = new Promise((resolve) => {
+      resolveStage = resolve;
+    });
+    const stageStarted = new Promise((resolve) => {
+      markStageStarted = resolve;
+    });
+    t.after(() => resolveStage());
+    class FakeBrowserWindow {
+      constructor() {
+        this.closed = false;
+        this.webContents = {
+          executeJavaScript: (script) => {
+            if (
+              (destroyedStage === "clear" && /Cursor\(null/.test(script)) ||
+              (destroyedStage === "publish" &&
+                /"targetWindowId":123/.test(script))
+            ) {
+              markStageStarted();
+              return stageGate;
+            }
+            return Promise.resolve();
+          },
+        };
+      }
+      setIgnoreMouseEvents() {}
+      loadURL() {
+        if (destroyedStage === "ready") {
+          markStageStarted();
+          return stageGate;
+        }
+        return Promise.resolve();
+      }
+      setBounds() {}
+      showInactive() {}
+      moveAbove() {}
+      isDestroyed() {
+        return this.closed;
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    const controller = createComputerUseOverlayController({
+      BrowserWindow: FakeBrowserWindow,
+      hostApp: {
+        setActivationPolicy(policy) {
+          activationCalls.push(["setActivationPolicy", policy]);
+        },
+        dock: {
+          show() {
+            activationCalls.push(["dock.show"]);
+          },
+        },
+      },
+      setTimeoutFn(callback) {
+        const id = nextTimerId++;
+        timers.set(id, callback);
+        return id;
+      },
+      clearTimeoutFn(id) {
+        timers.delete(id);
+      },
+    });
+    const update = controller.update({
+      agentCursor: { x: 40, y: 50 },
+      targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+      targetWindowId: 123,
+      targetVisibility: "frontmost",
+    });
+    await stageStarted;
+    const ownedWindow = controller.window;
+    const activationCallCountBeforeFailure = activationCalls.length;
+
+    ownedWindow.closed = true;
+    resolveStage();
+
+    const expectedFailure = {
+      ready: /destroyed while becoming ready/,
+      clear: /destroyed while clearing stale proof/,
+      publish: /destroyed while publishing proof/,
+    }[destroyedStage];
+    await assert.rejects(update, expectedFailure);
+
+    assert.equal(ownedWindow.closed, true);
+    assert.equal(controller.window, null);
+    assert.equal(controller.readyPromise, null);
+    assert.equal(controller.targetWindowId, null);
+    assert.equal(timers.size, 0);
+    assert.equal(
+      activationCalls.length,
+      activationCallCountBeforeFailure + 2,
+    );
+    assert.deepEqual(
+      activationCalls.slice(activationCallCountBeforeFailure),
+      [
+        ["setActivationPolicy", "regular"],
+        ["dock.show"],
+      ],
+    );
+  });
+}
+
+for (const initializationStage of [
+  "constructor",
+  "setIgnoreMouseEvents",
+  "loadURL",
+]) {
+  test(`overlay cleans up when ${initializationStage} throws synchronously`, async () => {
+    const windows = [];
+    const timers = new Map();
+    const activationCalls = [];
+    class FakeBrowserWindow {
+      constructor() {
+        if (initializationStage === "constructor") {
+          throw new Error("constructor failed");
+        }
+        this.closed = false;
+        this.webContents = {
+          async executeJavaScript() {},
+        };
+        windows.push(this);
+      }
+      setIgnoreMouseEvents() {
+        if (initializationStage === "setIgnoreMouseEvents") {
+          throw new Error("setIgnoreMouseEvents failed");
+        }
+      }
+      loadURL() {
+        if (initializationStage === "loadURL") {
+          throw new Error("loadURL failed");
+        }
+        return Promise.resolve();
+      }
+      isDestroyed() {
+        return this.closed;
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    const controller = createComputerUseOverlayController({
+      BrowserWindow: FakeBrowserWindow,
+      hostApp: {
+        setActivationPolicy(policy) {
+          activationCalls.push(["setActivationPolicy", policy]);
+        },
+        dock: {
+          show() {
+            activationCalls.push(["dock.show"]);
+          },
+        },
+      },
+      setTimeoutFn(callback) {
+        const id = timers.size + 1;
+        timers.set(id, callback);
+        return id;
+      },
+      clearTimeoutFn(id) {
+        timers.delete(id);
+      },
+    });
+    if (initializationStage === "constructor") {
+      controller.window = {
+        isDestroyed() {
+          return true;
+        },
+      };
+      controller.readyPromise = Promise.resolve();
+      controller.targetWindowId = 123;
+    }
+
+    await assert.rejects(
+      controller.update({
+        agentCursor: { x: 40, y: 50 },
+        targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+        targetWindowId: 123,
+        targetVisibility: "frontmost",
+      }),
+      new RegExp(`${initializationStage} failed`),
+    );
+
+    assert.equal(windows.length, initializationStage === "constructor" ? 0 : 1);
+    if (windows[0]) {
+      assert.equal(windows[0].closed, true);
+    }
+    assert.equal(controller.window, null);
+    assert.equal(controller.readyPromise, null);
+    assert.equal(controller.targetWindowId, null);
+    assert.equal(timers.size, 0);
+    const activationRestore = [
+      ["setActivationPolicy", "regular"],
+      ["dock.show"],
+    ];
+    assert.deepEqual(
+      activationCalls,
+      initializationStage === "loadURL"
+        ? [...activationRestore, ...activationRestore]
+        : activationRestore,
+    );
+  });
+}
+
+for (const rejectionStage of [
+  "ready",
+  "clear",
+  "setBounds",
+  "showInactive",
+  "show",
+  "moveAbove",
+  "publish",
+  "publishDestroyed",
+]) {
+  test(`current overlay ${rejectionStage} rejection destroys its owned host`, async () => {
+    const windows = [];
+    const timers = new Map();
+    let nextTimerId = 1;
+    class FakeBrowserWindow {
+      constructor() {
+        this.closed = false;
+        const overlayWindow = this;
+        if (rejectionStage === "show") {
+          this.showInactive = undefined;
+        }
+        this.webContents = {
+          executeJavaScript(script) {
+            if (
+              rejectionStage === "clear" &&
+              /Cursor\(null/.test(script)
+            ) {
+              return Promise.reject(new Error("clear rejected"));
+            }
+            if (
+              rejectionStage === "publish" &&
+              /"targetWindowId":123/.test(script)
+            ) {
+              return Promise.reject(new Error("publish rejected"));
+            }
+            if (
+              rejectionStage === "publishDestroyed" &&
+              /"targetWindowId":123/.test(script)
+            ) {
+              overlayWindow.closed = true;
+              return Promise.reject(
+                new Error("publishDestroyed rejected"),
+              );
+            }
+            return Promise.resolve();
+          },
+        };
+        windows.push(this);
+      }
+      setIgnoreMouseEvents() {}
+      loadURL() {
+        return rejectionStage === "ready"
+          ? Promise.reject(new Error("ready rejected"))
+          : Promise.resolve();
+      }
+      setBounds() {
+        if (rejectionStage === "setBounds") {
+          throw new Error("setBounds rejected");
+        }
+      }
+      showInactive() {
+        if (rejectionStage === "showInactive") {
+          throw new Error("showInactive rejected");
+        }
+      }
+      show() {
+        if (rejectionStage === "show") {
+          throw new Error("show rejected");
+        }
+      }
+      moveAbove() {
+        if (rejectionStage === "moveAbove") {
+          throw new Error("moveAbove rejected");
+        }
+      }
+      isDestroyed() {
+        return this.closed;
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    const controller = createComputerUseOverlayController({
+      BrowserWindow: FakeBrowserWindow,
+      restoreActivationPolicy: false,
+      logger: { warn() {} },
+      setTimeoutFn(callback) {
+        const id = nextTimerId++;
+        timers.set(id, callback);
+        return id;
+      },
+      clearTimeoutFn(id) {
+        timers.delete(id);
+      },
+    });
+
+    await assert.rejects(
+      controller.update({
+        agentCursor: { x: 40, y: 50 },
+        targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+        targetWindowId: 123,
+        targetVisibility: "frontmost",
+      }),
+      new RegExp(`${rejectionStage} rejected`),
+    );
+
+    assert.equal(windows[0].closed, true);
+    assert.equal(controller.window, null);
+    assert.equal(timers.size, 0);
+  });
+}
+
+for (const newerTargetWindowId of [123, 456]) {
+  test(`stale synchronous error does not destroy newer ${newerTargetWindowId === 123 ? "same-target" : "cross-target"} host`, async () => {
+    const windows = [];
+    const timers = new Map();
+    let nextTimerId = 1;
+    let controller;
+    let newerUpdate;
+    let armReentrantError = false;
+    class FakeBrowserWindow {
+      constructor() {
+        this.closed = false;
+        this.webContents = {
+          async executeJavaScript() {},
+        };
+        windows.push(this);
+      }
+      setIgnoreMouseEvents() {}
+      loadURL() {
+        return Promise.resolve();
+      }
+      setBounds(bounds) {
+        if (armReentrantError) {
+          armReentrantError = false;
+          newerUpdate = controller.update({
+            agentCursor: { x: 100, y: 110 },
+            targetBounds: { x: 60, y: 70, width: 400, height: 240 },
+            targetWindowId: newerTargetWindowId,
+            targetVisibility: "frontmost",
+          });
+          throw new Error("stale setBounds rejected");
+        }
+        this.bounds = bounds;
+      }
+      showInactive() {}
+      moveAbove(mediaSourceId) {
+        this.movedAbove = mediaSourceId;
+      }
+      isDestroyed() {
+        return this.closed;
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    controller = createComputerUseOverlayController({
+      BrowserWindow: FakeBrowserWindow,
+      restoreActivationPolicy: false,
+      setTimeoutFn(callback) {
+        const id = nextTimerId++;
+        timers.set(id, callback);
+        return id;
+      },
+      clearTimeoutFn(id) {
+        timers.delete(id);
+      },
+    });
+    await controller.update({
+      agentCursor: { x: 40, y: 50 },
+      targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+      targetWindowId: 123,
+      targetVisibility: "frontmost",
+    });
+    armReentrantError = true;
+
+    const staleResult = await controller.update({
+      agentCursor: { x: 50, y: 60 },
+      targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+      targetWindowId: 123,
+      targetVisibility: "frontmost",
+    });
+    const newerResult = await newerUpdate;
+
+    assert.equal(staleResult.superseded, true);
+    assert.equal(staleResult.ignored, true);
+    assert.equal(newerResult.visible, true);
+    assert.equal(controller.window.closed, false);
+    assert.equal(controller.targetWindowId, newerTargetWindowId);
+    assert.equal(timers.size, 1);
+    if (newerTargetWindowId === 456) {
+      assert.equal(windows.length, 2);
+      assert.equal(windows[0].closed, true);
+      assert.equal(controller.window, windows[1]);
+    } else {
+      assert.equal(windows.length, 1);
+    }
+  });
+}
+
+test("in-flight overlay watchdog bounds a permanently blocked publish", { timeout: 2_000 }, async (t) => {
+  const timers = new Map();
+  let nextTimerId = 1;
+  let releasePublish;
+  let markPublishStarted;
+  const blockedPublish = new Promise((resolve) => {
+    releasePublish = resolve;
+  });
+  const publishStarted = new Promise((resolve) => {
+    markPublishStarted = resolve;
+  });
+  t.after(() => releasePublish());
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = {
+        executeJavaScript(script) {
+          if (/"targetWindowId":123/.test(script)) {
+            markPublishStarted();
+            return blockedPublish;
+          }
+          return Promise.resolve();
+        },
+      };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {}
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    setTimeoutFn(callback, delay) {
+      const id = nextTimerId++;
+      timers.set(id, {
+        callback() {
+          timers.delete(id);
+          callback();
+        },
+        delay,
+      });
+      return id;
+    },
+    clearTimeoutFn(id) {
+      timers.delete(id);
+    },
+  });
+  const update = controller.update({
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    targetVisibility: "frontmost",
+  });
+  await publishStarted;
+  assert.equal(timers.size, 1);
+  const [{ callback, delay }] = timers.values();
+  assert.equal(delay, 900);
+
+  callback();
+  await Promise.resolve();
+  const result = await update;
+
+  assert.equal(result.superseded, true);
+  assert.equal(result.ignored, true);
+  assert.equal(controller.window, null);
+  assert.equal(timers.size, 0);
 });
 
 test("computer use overlay destroy restores regular app activation without a window", async () => {
@@ -231,20 +1637,9 @@ test("regular activation restore is a no-op without Electron app APIs", async ()
   await Promise.resolve();
 });
 
-test("computer use overlay bounds cover all displays", () => {
-  assert.deepEqual(
-    displayUnionBounds({
-      getAllDisplays: () => [
-        { bounds: { x: -100, y: 0, width: 100, height: 100 } },
-        { bounds: { x: 0, y: 50, width: 200, height: 150 } },
-      ],
-    }),
-    { x: -100, y: 0, width: 300, height: 200 },
-  );
-});
-
 test("computer use overlay html contains cursor and trail surfaces", () => {
   assert.match(OVERLAY_HTML, /__setComputerUseCursor/);
+  assert.match(OVERLAY_HTML, /generation < latestGeneration/);
   assert.match(OVERLAY_HTML, /<polyline id="path"/);
   assert.match(OVERLAY_HTML, /id="agent-trail-gradient"/);
   assert.match(OVERLAY_HTML, /id="trail-tip"/);
@@ -257,4 +1652,53 @@ test("computer use overlay html contains cursor and trail surfaces", () => {
   assert.match(OVERLAY_HTML, /success/);
   assert.match(OVERLAY_HTML, /transition-property: left, top/);
   assert.doesNotMatch(OVERLAY_HTML, /border-left: 14px solid/);
+});
+
+test("overlay renderer ignores older cursor generations", () => {
+  const elements = new Map();
+  const element = (id) => {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        style: {},
+        dataset: {},
+        attributes: {},
+        textContent: "",
+        setAttribute(name, value) {
+          this.attributes[name] = value;
+        },
+      });
+    }
+    return elements.get(id);
+  };
+  const script = OVERLAY_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);
+  const context = {
+    window: {},
+    document: {
+      getElementById: element,
+    },
+    setTimeout() {
+      return 1;
+    },
+    clearTimeout() {},
+  };
+  vm.runInNewContext(script, context);
+  const newerPayload = {
+    agentCursor: { x: 80, y: 90 },
+    bounds: { x: 10, y: 20 },
+    durationMs: 0,
+    pathSamples: [],
+    status: "success",
+  };
+  const olderPayload = {
+    ...newerPayload,
+    agentCursor: { x: 30, y: 40 },
+  };
+
+  assert.equal(context.window.__setComputerUseCursor(newerPayload, 2), true);
+  assert.equal(context.window.__setComputerUseCursor(olderPayload, 1), false);
+  assert.equal(element("cursor").style.left, "70px");
+  assert.equal(element("cursor").style.top, "70px");
+  assert.equal(context.window.__setComputerUseCursor(null, 1), false);
+  assert.equal(element("cursor").style.display, "block");
 });
