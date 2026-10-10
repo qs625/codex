@@ -192,10 +192,11 @@ function makeAgentMessage(id: string, text: string): ThreadItem {
   };
 }
 
-function makeCompactItem(id: string): ThreadItem {
+function makeCompactItem(id: string, summary?: string): ThreadItem {
   return {
     type: "contextCompaction",
     id,
+    ...(summary === undefined ? {} : { summary }),
   };
 }
 
@@ -3698,7 +3699,13 @@ test("upsertThread preserves backend facts from compact markers onward", () => {
 
   assert.deepEqual(
     thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary", "after-compact"],
+    ["compact-1", "after-compact"],
+  );
+  assert.equal(
+    thread.turns[0]?.items[0]?.type === "contextCompaction"
+      ? thread.turns[0].items[0].summary
+      : null,
+    "summarizing old context",
   );
 });
 
@@ -4349,7 +4356,7 @@ test("updateThreadItem preserves active subscriptions when a compact notificatio
   );
 });
 
-test("late same-turn item notifications keep flat summaries and post-compact facts", () => {
+test("late same-turn summary notifications update the typed compact item", () => {
   const compactedThread = updateThreadItem(
     {
       ...makeThread(),
@@ -4384,25 +4391,19 @@ test("late same-turn item notifications keep flat summaries and post-compact fac
     lateSummaryThread.turns.flatMap((turn) =>
       turn.items.map((item) => [
         item.id,
-        item.type === "agentMessage" ? item.text : "",
+        item.type === "contextCompaction" ? item.summary : "",
       ]),
     ),
-    [
-      ["compact-1", ""],
-      ["compact-1:summary", "late summary completion"],
-    ],
+    [["compact-1", "late summary completion"]],
   );
   assert.deepEqual(
     lateSummaryDeltaThread.turns.flatMap((turn) =>
       turn.items.map((item) => [
         item.id,
-        item.type === "agentMessage" ? item.text : "",
+        item.type === "contextCompaction" ? item.summary : "",
       ]),
     ),
-    [
-      ["compact-1", ""],
-      ["compact-1:summary", " late delta"],
-    ],
+    [["compact-1", " late delta"]],
   );
   assert.deepEqual(
     lateOrdinaryThread.turns.flatMap((turn) =>
@@ -4438,7 +4439,13 @@ test("active compact turn keeps live item output after init context", () => {
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary", "ctx-1", "after-init-context"],
+    ["compact-1", "ctx-1", "after-init-context"],
+  );
+  assert.equal(
+    updated.turns[0]?.items[0]?.type === "contextCompaction"
+      ? updated.turns[0].items[0].summary
+      : null,
+    "compact summary",
   );
 });
 
@@ -4480,18 +4487,20 @@ test("compact projection follows marker order when the marker arrives late", () 
 
   assert.deepEqual(
     normalized.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary", "ctx-1"],
+    ["compact-1", "ctx-1"],
   );
   assert.deepEqual(
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["compact-1:summary", "message"],
       ["ctx-1:section:0", "tool"],
       ["ctx-1:section:1", "tool"],
     ],
   );
-  assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
+  assert.equal(
+    conversation.cells[0]?.entries[0]?.compactSummary,
+    "compact summary",
+  );
   assert.equal(
     conversation.cells
       .flatMap((cell) => cell.entries)
@@ -4531,18 +4540,20 @@ test("compact projection drops same-turn output ordered before a late marker", (
 
   assert.deepEqual(
     normalized.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary", "ctx-1"],
+    ["compact-1", "ctx-1"],
   );
   assert.deepEqual(
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["compact-1:summary", "message"],
       ["ctx-1:section:0", "tool"],
       ["ctx-1:section:1", "tool"],
     ],
   );
-  assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
+  assert.equal(
+    conversation.cells[0]?.entries[0]?.compactSummary,
+    "compact summary",
+  );
 });
 
 test("active compact turn appends a later ordinary item notification", () => {
@@ -4575,7 +4586,7 @@ test("active compact turn appends a later ordinary item notification", () => {
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary", "ctx-1", "old-at-boundary"],
+    ["compact-1", "ctx-1", "old-at-boundary"],
   );
 });
 
@@ -4613,10 +4624,15 @@ test("active compact turn keeps live agent delta after init context", () => {
     ),
     [
       ["compact-1", ""],
-      ["compact-1:summary", "compact summary"],
       ["ctx-1", ""],
       ["after-init-context", "streamed after init context"],
     ],
+  );
+  assert.equal(
+    updated.turns[0]?.items[0]?.type === "contextCompaction"
+      ? updated.turns[0].items[0].summary
+      : null,
+    "compact summary",
   );
 });
 
@@ -4648,18 +4664,12 @@ test("active compact head keeps strictly later follow-up user item visible", () 
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary", "ctx-1", "user-after-compact"],
+    ["compact-1", "ctx-1", "user-after-compact"],
   );
   assert.equal(updated.turns.at(-1)?.id, "turn-followup");
   assert.deepEqual(
     entries.map((entry) => entry.id),
-    [
-      "compact-1",
-      "compact-1:summary",
-      "ctx-1:section:0",
-      "ctx-1:section:1",
-      "user-after-compact",
-    ],
+    ["compact-1", "ctx-1:section:0", "ctx-1:section:1", "user-after-compact"],
   );
 });
 
@@ -5141,19 +5151,12 @@ test("active compact thread rejects untimed missing command but keeps later chil
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    [
-      "compact-1",
-      "compact-1:summary",
-      "ctx-1",
-      "user-after-compact",
-      "child-after-compact",
-    ],
+    ["compact-1", "ctx-1", "user-after-compact", "child-after-compact"],
   );
   assert.deepEqual(
     entries.map((entry) => entry.id),
     [
       "compact-1",
-      "compact-1:summary",
       "ctx-1:section:0",
       "ctx-1:section:1",
       "user-after-compact",
@@ -5272,7 +5275,7 @@ test("active compact thread rejects missing-turn live item at compact boundary",
   );
 });
 
-test("late backend compact message summary can arrive after the marker", () => {
+test("late legacy compact summary notification updates the marker", () => {
   const compactedThread = updateThreadItem(
     makeThread(),
     "turn-compact",
@@ -5290,11 +5293,17 @@ test("late backend compact message summary can arrive after the marker", () => {
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary"],
+    ["compact-1"],
+  );
+  assert.equal(
+    updated.turns[0]?.items[0]?.type === "contextCompaction"
+      ? updated.turns[0].items[0].summary
+      : null,
+    "summary from compacted item message",
   );
 });
 
-test("late backend compact message summary delta can create the exact summary item", () => {
+test("late legacy compact summary delta updates the typed compact item", () => {
   const compactedThread = updateThreadItem(
     makeThread(),
     "turn-compact",
@@ -5318,19 +5327,51 @@ test("late backend compact message summary delta can create the exact summary it
     updated.turns.flatMap((turn) =>
       turn.items.map((item) => [
         item.id,
-        item.type === "agentMessage" ? item.text : "",
+        item.type === "contextCompaction" ? item.summary : "",
       ]),
     ),
-    [
-      ["compact-1", ""],
-      ["compact-1:summary", "streamed compact summary"],
-    ],
+    [["compact-1", "streamed compact summary"]],
   );
   assert.deepEqual(
     lateOrdinaryDelta.turns.flatMap((turn) =>
       turn.items.map((item) => item.id),
     ),
     ["compact-1", "ordinary-agent"],
+  );
+});
+
+test("late legacy compact summary delta updates a marker from a missing turn", () => {
+  const compactedThread = updateThreadItem(
+    makeThread(),
+    "turn-compact",
+    makeCompactItem("compact-1"),
+  );
+
+  const updated = appendAgentDelta(
+    compactedThread,
+    "missing-compact-turn",
+    "compact-1:summary",
+    "streamed compact summary",
+  );
+  const ordinaryDelta = appendAgentDelta(
+    compactedThread,
+    "missing-compact-turn",
+    "ordinary-agent",
+    "old ordinary delta",
+  );
+
+  assert.deepEqual(
+    updated.turns.flatMap((turn) =>
+      turn.items.map((item) => [
+        item.id,
+        item.type === "contextCompaction" ? item.summary : "",
+      ]),
+    ),
+    [["compact-1", "streamed compact summary"]],
+  );
+  assert.deepEqual(
+    ordinaryDelta.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1"],
   );
 });
 
@@ -5352,7 +5393,13 @@ test("late backend compact message summary can arrive from a missing turn", () =
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary"],
+    ["compact-1"],
+  );
+  assert.equal(
+    updated.turns[0]?.items[0]?.type === "contextCompaction"
+      ? updated.turns[0].items[0].summary
+      : null,
+    "summary from compacted item message",
   );
 });
 
@@ -5445,7 +5492,7 @@ test("late compact turn snapshot preserves existing live follow-up cells", () =>
   assert.deepEqual(
     updated.turns.map((turn) => [turn.id, turn.items.map((item) => item.id)]),
     [
-      ["turn-compact", ["compact-1", "compact-1:summary", "ctx-1"]],
+      ["turn-compact", ["compact-1", "ctx-1"]],
       ["turn-live", ["user-live"]],
     ],
   );
@@ -5453,13 +5500,15 @@ test("late compact turn snapshot preserves existing live follow-up cells", () =>
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["compact-1:summary", "message"],
       ["ctx-1:section:0", "tool"],
       ["ctx-1:section:1", "tool"],
       ["user-live", "message"],
     ],
   );
-  assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
+  assert.equal(
+    conversation.cells[0]?.entries[0]?.compactSummary,
+    "compact summary",
+  );
   assert.equal(
     conversation.cells
       .flatMap((cell) => cell.entries)
@@ -5681,7 +5730,7 @@ test("pending old-turn updates do not diverge from a fresh compact reload", () =
   assert.equal(pendingUpdates.size, 0);
 });
 
-test("compact threads reject legacy summary notifications for missing turns", () => {
+test("compact threads treat non-matching compact-summary ids as ordinary output", () => {
   const compactedThread = upsertThread([], {
     ...makeThread(),
     turns: [
@@ -5714,7 +5763,7 @@ test("compact threads reject legacy summary notifications for missing turns", ()
     lateTimestampedLegacySummaryThread.turns.flatMap((turn) =>
       turn.items.map((item) => item.id),
     ),
-    ["compact-1", "after-compact"],
+    ["compact-1", "after-compact", "compact-summary"],
   );
 });
 

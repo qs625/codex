@@ -603,7 +603,7 @@ test("virtual list cell instance keys are scoped to their conversation", () => {
   assert.equal(conversationCellInstanceKey(null, "item-1"), "item-1");
 });
 
-test("virtual list renders backend compact summary read projection as a visible message", () => {
+test("virtual list renders backend compact summary as collapsed compact detail", () => {
   const thread = normalizeThreadSnapshot({
     id: "thread-1",
     sessionId: "session-1",
@@ -658,13 +658,10 @@ test("virtual list renders backend compact summary read projection as a visible 
               },
             ],
           },
-          { type: "contextCompaction", id: "item-1" },
           {
-            type: "agentMessage",
-            id: "item-1:summary",
-            text: "compact summary body from thread/read",
-            phase: null,
-            memoryCitation: null,
+            type: "contextCompaction",
+            id: "item-1",
+            summary: "compact summary body from thread/read",
           },
           {
             type: "injectedContext",
@@ -696,8 +693,8 @@ test("virtual list renders backend compact summary read projection as a visible 
       focusedItem={null}
       onOpenLocalFile={() => {}}
       onOpenArtifactUrl={() => {}}
-      searchCurrentCellId="item-1:summary"
-      searchMatchCellIds={new Set(["item-1:summary"])}
+      searchCurrentCellId="item-1"
+      searchMatchCellIds={new Set(["item-1"])}
     />,
   );
 
@@ -710,7 +707,7 @@ test("virtual list renders backend compact summary read projection as a visible 
   assert.doesNotMatch(markup, /previous-context/i);
   assert.doesNotMatch(markup, /old answer hidden by compact/);
   assert.doesNotMatch(markup, /same-turn user hidden above compact summary/);
-  assert.match(markup, /data-conversation-entry-ids="item-1:summary"/);
+  assert.match(markup, /data-conversation-entry-ids="item-1"/);
   const searchCurrentRowMarkup =
     markup.match(
       /<div class="conversation-virtual-row search-match search-current"[\s\S]*?(?=<div class="conversation-virtual-row|$)/,
@@ -720,7 +717,9 @@ test("virtual list renders backend compact summary read projection as a visible 
     /compact summary body from thread\/read/,
   );
   assert.doesNotMatch(searchCurrentRowMarkup, /old answer hidden by compact/);
-  assert.doesNotMatch(markup, /compact-summary-details/);
+  assert.match(markup, /<details class="compact-summary-details">/);
+  assert.match(markup, /<summary>View summary<\/summary>/);
+  assert.doesNotMatch(markup, /<details class="compact-summary-details" open/);
 });
 
 test("compact rows show archived artifact evidence without inline previews", () => {
@@ -1389,21 +1388,7 @@ test("compact-first snapshots follow the bottom without an explicit navigation t
           text: "Conversation summarized",
           timestamp: "09:43",
           attachments: [],
-        },
-      ],
-    },
-    {
-      id: "compact-1:summary",
-      kind: "message",
-      entries: [
-        {
-          id: "compact-1:summary",
-          kind: "message",
-          author: "Morpheus",
-          role: "agent",
-          text: "Compact summary",
-          timestamp: "09:44",
-          attachments: [],
+          compactSummary: "Compact summary",
         },
       ],
     },
@@ -1547,7 +1532,7 @@ test("conversation measurements mark rows measured even when height matches the 
   );
 });
 
-test("compact rows render the marker and full compact summary without grouped history body", () => {
+test("compact rows render the marker and a collapsed full summary detail", () => {
   const markup = renderToStaticMarkup(
     <CompactRow
       entry={{
@@ -1565,6 +1550,9 @@ test("compact rows render the marker and full compact summary without grouped hi
 
   assert.match(markup, /Conversation summarized/);
   assert.match(markup, /Compacted summary remains visible in the chat/);
+  assert.match(markup, /<details class="compact-summary-details">/);
+  assert.match(markup, /<summary>View summary<\/summary>/);
+  assert.doesNotMatch(markup, /<details class="compact-summary-details" open/);
   assert.match(markup, /09:43/);
   assert.doesNotMatch(markup, /button/);
   assert.doesNotMatch(markup, /load the archived conversation/);
@@ -1592,8 +1580,9 @@ test("compact rows render compact summary text as readable markdown content", ()
   assert.match(markup, /<div class="compact-summary-body">/);
   assert.match(markup, /Preserve compact summary/);
   assert.doesNotMatch(markup, /Summary available/);
-  assert.doesNotMatch(markup, /<details class="compact-summary-details">/);
-  assert.doesNotMatch(markup, /<summary>View summary<\/summary>/);
+  assert.match(markup, /<details class="compact-summary-details">/);
+  assert.match(markup, /<summary>View summary<\/summary>/);
+  assert.doesNotMatch(markup, /<details class="compact-summary-details" open/);
 });
 
 test("compact rows omit fallback text when summary is missing", () => {
@@ -1636,11 +1625,12 @@ test("compact row renders large compact summaries without preview truncation", (
   );
 
   assert.match(markup, /Conversation summarized/);
-  assert.doesNotMatch(markup, /View summary/);
+  assert.match(markup, /View summary/);
   assert.match(markup, /summary line/);
   assert.doesNotMatch(markup, /\[truncated: [\d,]+ characters omitted\]/);
   assert.match(markup, /UNBOUNDED_COMPACT_SENTINEL/);
-  assert.doesNotMatch(markup, /<details class="compact-summary-details">/);
+  assert.match(markup, /<details class="compact-summary-details">/);
+  assert.doesNotMatch(markup, /<details class="compact-summary-details" open/);
 });
 
 test("compact rows hide archived history evidence in the main timeline", () => {

@@ -57,13 +57,13 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: compact-summary-thread-read-projection
-  status: owner_delivered_pending_pm_design_acceptance
+  status: merged_pending_canonical_validation_and_capsule_delivery
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
   branch: `fix/shared-responses-transport-fallback`
   task_type: persisted_live_history_read_and_client_projection_bugfix
-  depends_on: canonical main `6a83333826a7d7630ed39c86b9d46ef41370de43`; reproduction on `/self/owner_dev` after an automatic compact while the owner continued working
+  depends_on: dev-2 baseline `2397ec89e709de4d0e8d60b092003f2d28e8a0d2`; reproduction on `/self/owner_dev` after an automatic compact while the owner continued working
   files: expected app-server typed compact/history events, `thread/read` and `thread/turns/list` live/persisted merge, `EventMsg -> ThreadItem` projection, client conversation item ordering/rendering, and focused tests as the real call chain requires
   problem: After `/self/owner_dev` compacted, switching into the thread displayed the compact summary as ordinary content in the middle of the conversation. The owner nevertheless continued correctly and confirmed the compacted model context, task brief, tools, and workflow state were intact. This points to message read/replay classification or ordering rather than compact execution failure.
   product_contract: Compact is a typed context-maintenance event at an exact timeline boundary, not an assistant reply. Live delivery and reload must project the same ordered item sequence. The main conversation may show a compact, collapsed audit event with expandable detail, but must not inject the full summary as ordinary message content or interrupt subsequent agent work.
@@ -72,9 +72,11 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   expected_implementation: Reproduce through live stream and fresh `thread/read`/turn listing, locate the first layer where the typed compact fact becomes an ordinary message or moves relative to later items, fix the authoritative projection/merge boundary, and render compact as a dedicated collapsed event while keeping its detail inspectable.
   validation_required: Auto compact while owner continues; manual compact; switch away/back; reload during and after compact; stream disconnect/resume; live and persisted sequences match; summary detail remains durable but is not an ordinary assistant item; subsequent tool calls/messages remain ordered; no duplication after reload; model context and provider-visible compact input are unchanged; focused frontend/Rust tests and debug app-server build when backend paths are touched.
   owner_delivery: Commit `6d92494240f6452749bee6480b90696df39acd8b` introduces typed `ContextCompaction { id, summary }` across live, rollout, replay and `thread/read`, with turn binding, rollback tombstones and stale-completion protection. The client renders one default-collapsed `Conversation summarized` audit item with searchable detail. Owner reports no compact ownership/provider-session change.
+  implementation: Completed compact items carry one durable typed `ContextCompaction { id, summary }` identity through live projection, limited rollout persistence, history replay, cold/fresh `thread/read`, and client normalization. Replay distinguishes unbound placeholders from turn-bound compact facts, records rollback tombstones, and rejects stale late compact completions. Legacy compatibility folds only an exact `<compact-id>:summary` item-ID relationship already bound to an existing typed compact item; it does not parse summary text or raw markers.
   review: Fixed reviewer `/self/owner_dev_2/reviewer` completed six full/incremental/schema rounds and reports no blocking findings.
   validation: Owner reports thread-history turn-state 20/20, frontend targeted suite 417/417, limited-rollout and three app-server compact/read integrations, debug app-server build, production frontend build, schema checks and `git diff --check` passed. Full-crate baselines still contain one unrelated app-server-protocol model/reasoning expectation failure and ten unrelated thread-history collaboration/agent-metadata expectation failures.
-  next_action: PM inspects the typed projection and legacy compatibility path against the prohibited-path brief, confirms branch cleanliness and commit ancestry, merges through Git into canonical main, reruns proportionate focused validation, then synchronizes/rebranches dev-2 for the queued followup image projection fix.
+  pm_design_acceptance: Accepted. The authoritative display item is typed and persisted; summary text is not projected as an ordinary assistant reply. The legacy path uses exact item identity plus an existing typed compaction boundary rather than frontend summary-text/raw-marker parsing. Live/persisted/model-context layers remain separate, and no compact ownership/provider-session semantics changed.
+  next_action: Complete the Git merge commit, rerun proportionate canonical focused tests/build, then synchronize/rebranch dev-2 and dispatch the queued followup image projection fix. Include compact behavior in the combined Runtime Capsule and installed self-debug acceptance.
   commit: owner `6d92494240f6452749bee6480b90696df39acd8b`
   pending_capsule_delivery: none
 

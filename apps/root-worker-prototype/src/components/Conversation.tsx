@@ -1690,7 +1690,11 @@ export const CompactRow = memo(function CompactRow({
   const compactSummary = entry.compactSummary?.trim() ?? "";
 
   return (
-    <section className="compact-row" aria-label="Conversation summarized">
+    <section
+      className="compact-row"
+      aria-label="Conversation summarized"
+      data-conversation-entry-ids={entry.id}
+    >
       <div className="event-icon compact-icon">
         <ShareIcon />
       </div>
@@ -1704,12 +1708,15 @@ export const CompactRow = memo(function CompactRow({
           </div>
         </div>
         {compactSummary ? (
-          <div className="compact-summary-body">
-            <MarkdownContent
-              text={compactSummary}
-              {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
-            />
-          </div>
+          <details className="compact-summary-details">
+            <summary>View summary</summary>
+            <div className="compact-summary-body">
+              <MarkdownContent
+                text={compactSummary}
+                {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
+              />
+            </div>
+          </details>
         ) : null}
         {hasArchivedHistory ? (
           <details

@@ -701,7 +701,17 @@ mod build_api_turns_from_rollout_items_tests {
     }
 
     fn context_compaction(id: &str) -> ThreadItem {
-        ThreadItem::ContextCompaction { id: id.into() }
+        ThreadItem::ContextCompaction {
+            id: id.into(),
+            summary: None,
+        }
+    }
+
+    fn context_compaction_with_summary(id: &str, summary: &str) -> ThreadItem {
+        ThreadItem::ContextCompaction {
+            id: id.into(),
+            summary: Some(summary.into()),
+        }
     }
 
     fn compacted_rollout_item() -> RolloutItem {
@@ -808,10 +818,7 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
-            vec![
-                context_compaction("item-1"),
-                agent_message("item-1:summary", "summary")
-            ]
+            vec![context_compaction_with_summary("item-1", "summary")]
         );
     }
 
@@ -835,15 +842,12 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
-            vec![
-                context_compaction("item-1"),
-                agent_message("item-1:summary", "summary")
-            ]
+            vec![context_compaction_with_summary("item-1", "summary")]
         );
     }
 
     #[test]
-    fn compacted_item_projects_summary_as_independent_agent_message() {
+    fn compacted_item_projects_summary_on_typed_compaction_item() {
         let turns = build_api_turns_from_rollout_items(&[RolloutItem::Compacted(
             protocol::protocol::CompactedItem {
                 message: "## Current Goal\n\n- Compact summary".to_string(),
@@ -855,10 +859,10 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
-            vec![
-                context_compaction("item-1"),
-                agent_message("item-1:summary", "## Current Goal\n\n- Compact summary"),
-            ]
+            vec![context_compaction_with_summary(
+                "item-1",
+                "## Current Goal\n\n- Compact summary"
+            )]
         );
     }
 
@@ -928,14 +932,13 @@ mod build_api_turns_from_rollout_items_tests {
         let turns = build_api_turns_from_rollout_items(&persisted);
 
         assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].items.len(), 3);
-        assert_eq!(turns[0].items[0], context_compaction("item-1"));
+        assert_eq!(turns[0].items.len(), 2);
         assert_eq!(
-            turns[0].items[1],
-            agent_message("item-1:summary", "summary")
+            turns[0].items[0],
+            context_compaction_with_summary("item-1", "summary")
         );
         assert!(matches!(
-            &turns[0].items[2],
+            &turns[0].items[1],
             ThreadItem::InjectedContext { title, sections, .. }
                 if title == "Init Context"
                     && sections.iter().map(|section| section.label.as_str()).collect::<Vec<_>>()
@@ -985,11 +988,10 @@ mod build_api_turns_from_rollout_items_tests {
 
         let turns = build_api_turns_from_rollout_items(&persisted);
 
-        assert_eq!(turns[0].items.len(), 3);
-        assert_eq!(turns[0].items[0], context_compaction("item-1"));
+        assert_eq!(turns[0].items.len(), 2);
         assert_eq!(
-            turns[0].items[1],
-            agent_message("item-1:summary", "summary")
+            turns[0].items[0],
+            context_compaction_with_summary("item-1", "summary")
         );
         assert_eq!(
             turns[0]
@@ -1013,14 +1015,13 @@ mod build_api_turns_from_rollout_items_tests {
         let turns = build_api_turns_from_rollout_items(&items);
 
         assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].items.len(), 3);
-        assert_eq!(turns[0].items[0], context_compaction("item-1"));
+        assert_eq!(turns[0].items.len(), 2);
         assert_eq!(
-            turns[0].items[1],
-            agent_message("item-1:summary", "summary")
+            turns[0].items[0],
+            context_compaction_with_summary("item-1", "summary")
         );
         assert!(matches!(
-            &turns[0].items[2],
+            &turns[0].items[1],
             ThreadItem::InjectedContext {
                 title,
                 preview,
@@ -1045,10 +1046,9 @@ mod build_api_turns_from_rollout_items_tests {
         let turns = build_api_turns_from_rollout_items(&items);
 
         assert_eq!(turns.len(), 2);
-        assert_eq!(turns[0].items[0], context_compaction("item-1"));
         assert_eq!(
-            turns[0].items[1],
-            agent_message("item-1:summary", "summary")
+            turns[0].items[0],
+            context_compaction_with_summary("item-1", "summary")
         );
         assert!(matches!(
             &turns[1].items[0],

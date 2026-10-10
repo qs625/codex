@@ -3196,50 +3196,90 @@ test("lazy compact details include all same-turn pre-compact cells", () => {
   );
 });
 
-test("keeps compact marker and summary as independent visible cells", () => {
+test("lazy compact details preserve non-matching summary-like agent messages", () => {
+  const thread = makeThreadWithTurns([
+    makeTurn(
+      [
+        {
+          type: "agentMessage",
+          id: "compact-summary",
+          text: "ordinary fixed-id audit message",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "agentMessage",
+          id: "other:summary",
+          text: "ordinary unmatched summary-like message",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "contextCompaction",
+          id: "compact-1",
+        },
+      ],
+      { id: "turn-compact" },
+    ),
+  ]);
+
+  const details = extractCompactConversationDetails(
+    buildConversationEntries(thread),
+    "compact-1",
+  );
+
+  assert.deepEqual(
+    details?.archivedCells.flatMap((cell) =>
+      cell.entries.map((entry) => [entry.id, entry.text]),
+    ),
+    [
+      ["compact-summary", "ordinary fixed-id audit message"],
+      ["other:summary", "ordinary unmatched summary-like message"],
+    ],
+  );
+});
+
+test("folds a legacy compact summary message into the compact cell", () => {
   const state = buildConversationState(
-    makeThreadWithTurns([
-      makeTurn(
-        [
-          {
-            type: "contextCompaction",
-            id: "compact-1",
-          },
-          {
-            type: "agentMessage",
-            id: "compact-1:summary",
-            text: "Summarizing previous context.",
-            phase: null,
-            memoryCitation: null,
-          },
-          {
-            type: "agentMessage",
-            id: "after-compact",
-            text: "continued",
-            phase: null,
-            memoryCitation: null,
-          },
-        ],
-        { id: "turn-2", startedAt: 2, completedAt: 2 },
-      ),
-    ]),
+    normalizeThreadSnapshot(
+      makeThreadWithTurns([
+        makeTurn(
+          [
+            {
+              type: "contextCompaction",
+              id: "compact-1",
+            },
+            {
+              type: "agentMessage",
+              id: "compact-1:summary",
+              text: "Summarizing previous context.",
+              phase: null,
+              memoryCitation: null,
+            },
+            {
+              type: "agentMessage",
+              id: "after-compact",
+              text: "continued",
+              phase: null,
+              memoryCitation: null,
+            },
+          ],
+          { id: "turn-2", startedAt: 2, completedAt: 2 },
+        ),
+      ]),
+    ),
   );
 
   assert.deepEqual(
     state.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["compact-1:summary", "message"],
       ["after-compact", "message"],
     ],
   );
   const compactEntry = state.cells[0]?.entries[0];
   assert.equal(compactEntry?.kind, "compact");
-  assert.equal(compactEntry?.compactSummary, null);
-  assert.equal(
-    state.cells[1]?.entries[0]?.text,
-    "Summarizing previous context.",
-  );
+  assert.equal(compactEntry?.compactSummary, "Summarizing previous context.");
 });
 
 test("renders backend thread/read compact projection with summary and init context", () => {
@@ -3251,13 +3291,7 @@ test("renders backend thread/read compact projection with summary and init conte
             {
               type: "contextCompaction",
               id: "item-1",
-            },
-            {
-              type: "agentMessage",
-              id: "item-1:summary",
-              text: "compact summary body from thread/read",
-              phase: null,
-              memoryCitation: null,
+              summary: "compact summary body from thread/read",
             },
             {
               type: "injectedContext",
@@ -3282,14 +3316,12 @@ test("renders backend thread/read compact projection with summary and init conte
     state.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["item-1", "compact"],
-      ["item-1:summary", "message"],
       ["ctx-1:section:0", "tool"],
     ],
   );
   assert.equal(state.cells[0]?.entries[0]?.kind, "compact");
-  assert.equal(state.cells[0]?.entries[0]?.compactSummary, null);
   assert.equal(
-    state.cells[1]?.entries[0]?.text,
+    state.cells[0]?.entries[0]?.compactSummary,
     "compact summary body from thread/read",
   );
   assert.deepEqual(
@@ -3309,13 +3341,7 @@ test("compact read projection preserves command and tool evidence across the bou
           {
             type: "contextCompaction",
             id: "compact-1",
-          },
-          {
-            type: "agentMessage",
-            id: "compact-1:summary",
-            text: "compact summary body from thread/read",
-            phase: null,
-            memoryCitation: null,
+            summary: "compact summary body from thread/read",
           },
         ],
         { id: "compact-turn", startedAt: 2, completedAt: 2 },
@@ -3361,16 +3387,13 @@ test("compact read projection preserves command and tool evidence across the bou
 
   const compactEntry = state.cells[0]?.entries[0];
   assert.equal(compactEntry?.kind, "compact");
-  assert.equal(compactEntry?.compactSummary, null);
+  assert.equal(
+    compactEntry?.compactSummary,
+    "compact summary body from thread/read",
+  );
   assert.deepEqual(
     state.cells.flatMap((cell) => cell.entries.map((entry) => entry.id)),
-    [
-      "compact-1",
-      "compact-1:summary",
-      "post-agent",
-      "post-cmd",
-      "post-builtin",
-    ],
+    ["compact-1", "post-agent", "post-cmd", "post-builtin"],
   );
 });
 
@@ -3523,17 +3546,12 @@ test("multiple compactions keep only the latest backend-projected boundary", () 
     state.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-2", "compact"],
-      ["compact-2:summary", "message"],
       ["after-second-compact", "message"],
     ],
   );
   const compactEntry = state.cells[0]?.entries[0];
   assert.equal(compactEntry?.kind, "compact");
-  assert.equal(compactEntry?.compactSummary, null);
-  assert.equal(
-    state.cells[1]?.entries[0]?.text,
-    "summary after second compact",
-  );
+  assert.equal(compactEntry?.compactSummary, "summary after second compact");
 });
 
 test("compact marker keeps same-turn and later-turn entries after the boundary", () => {
@@ -3610,7 +3628,6 @@ test("compact marker keeps same-turn and later-turn entries after the boundary",
     state.cells.map((cell) => cell.id),
     [
       "compact-1",
-      "compact-1:summary",
       "ctx-1:section:0",
       "same-turn-agent-after",
       "same-turn-tool-after",
@@ -3650,13 +3667,10 @@ test("live compact projection matches a fresh reload build", () => {
     makeTurn(
       [
         ...initialThread.turns[0]!.items,
-        { type: "contextCompaction", id: "compact-1" },
         {
-          type: "agentMessage",
-          id: "compact-1:summary",
-          text: "summary",
-          phase: null,
-          memoryCitation: null,
+          type: "contextCompaction",
+          id: "compact-1",
+          summary: "summary",
         },
         {
           type: "injectedContext",
@@ -3699,8 +3713,9 @@ test("live compact projection matches a fresh reload build", () => {
   assert.deepEqual(project(liveState), project(reloadState));
   assert.deepEqual(
     liveState.cells.map((cell) => cell.id),
-    ["compact-1", "compact-1:summary", "ctx-1:section:0"],
+    ["compact-1", "ctx-1:section:0"],
   );
+  assert.equal(liveState.cells[0]?.entries[0]?.compactSummary, "summary");
 });
 
 test("hides reasoning entries while keeping adjacent builtin schedule tools visible", () => {

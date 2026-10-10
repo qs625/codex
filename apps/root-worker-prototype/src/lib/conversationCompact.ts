@@ -204,12 +204,6 @@ function shouldMergeConversationEntry(
     nextEntry.role === "agent"
   ) {
     if (
-      isPotentialCompactSummaryResultEntry(previousEntry) ||
-      isPotentialCompactSummaryResultEntry(nextEntry)
-    ) {
-      return false;
-    }
-    if (
       previousEntry.turnId === undefined ||
       nextEntry.turnId === undefined ||
       previousEntry.turnId !== nextEntry.turnId
@@ -276,28 +270,6 @@ function isCompactSummaryResultEntry(
   return (
     entry.kind === "message" &&
     entry.role === "agent" &&
-    (entry.id === `${compactEntry.id}:summary` ||
-      isLegacyCompactSummaryEntryForTurn(entry, compactEntry.turnId))
-  );
-}
-
-function isLegacyCompactSummaryEntryForTurn(
-  entry: ConversationEntry,
-  compactTurnId: string | undefined,
-) {
-  return (
-    entry.kind === "message" &&
-    entry.role === "agent" &&
-    entry.id === "compact-summary" &&
-    compactTurnId !== undefined &&
-    entry.turnId === compactTurnId
-  );
-}
-
-function isPotentialCompactSummaryResultEntry(entry: ConversationEntry) {
-  return (
-    entry.kind === "message" &&
-    entry.role === "agent" &&
-    (entry.id === "compact-summary" || entry.id.endsWith(":summary"))
+    entry.id === `${compactEntry.id}:summary`
   );
 }

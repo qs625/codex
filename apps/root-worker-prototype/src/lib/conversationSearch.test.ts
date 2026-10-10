@@ -174,9 +174,7 @@ test("search follows the backend-projected compact timeline", () => {
       kind: "compact",
       role: "system",
       turnId: "turn-compact",
-    }),
-    makeEntry("compact-1:summary", "current compact summary", {
-      turnId: "turn-compact",
+      compactSummary: "current compact summary",
     }),
     makeEntry("post-compact", "visible compact needle", {
       turnId: "turn-compact",
@@ -185,9 +183,9 @@ test("search follows the backend-projected compact timeline", () => {
 
   assert.deepEqual(
     buildConversationSearchResults(cells, "current compact summary").map(
-      (result) => result.cellId,
+      (result) => [result.cellId, result.source],
     ),
-    ["compact-1:summary"],
+    [["compact-1", "compactSummary"]],
   );
   assert.deepEqual(
     buildConversationSearchResults(cells, "visible compact needle").map(

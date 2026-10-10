@@ -2,9 +2,9 @@ use super::ThreadHistoryBuilder;
 use crate::protocol::CollabAgentState;
 use crate::protocol::CollabAgentTool;
 use crate::protocol::CollabAgentToolCallStatus;
+use crate::protocol::ThreadItem;
 use crate::protocol::ThreadLifecycleFinalStatus;
 use crate::protocol::ThreadLifecycleStatus;
-use crate::protocol::ThreadItem;
 use protocol::protocol::AgentStatus;
 use std::collections::HashMap;
 
@@ -214,25 +214,24 @@ impl ThreadHistoryBuilder {
         &mut self,
         payload: &protocol::protocol::CollabWaitingEndEvent,
     ) {
-        let status = if payload
-            .lifecycle_statuses
-            .values()
-            .any(|status| {
-                matches!(
-                    status,
-                    ThreadLifecycleStatus::Final {
-                        result: ThreadLifecycleFinalStatus::Errored { .. }
-                    } | ThreadLifecycleStatus::NotLoaded
-                        | ThreadLifecycleStatus::SystemError { .. }
-                )
-            })
-        {
+        let status = if payload.lifecycle_statuses.values().any(|status| {
+            matches!(
+                status,
+                ThreadLifecycleStatus::Final {
+                    result: ThreadLifecycleFinalStatus::Errored { .. }
+                } | ThreadLifecycleStatus::NotLoaded
+                    | ThreadLifecycleStatus::SystemError { .. }
+            )
+        }) {
             CollabAgentToolCallStatus::Failed
         } else {
             CollabAgentToolCallStatus::Completed
         };
-        let mut receiver_thread_ids: Vec<String> =
-            payload.lifecycle_statuses.keys().map(ToString::to_string).collect();
+        let mut receiver_thread_ids: Vec<String> = payload
+            .lifecycle_statuses
+            .keys()
+            .map(ToString::to_string)
+            .collect();
         receiver_thread_ids.sort();
         let agents_states = payload
             .lifecycle_statuses

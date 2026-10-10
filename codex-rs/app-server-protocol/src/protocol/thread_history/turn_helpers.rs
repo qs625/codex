@@ -21,6 +21,7 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn new_turn(&mut self, id: Option<String>) -> PendingTurn {
+        let turn_id_bound = id.is_some();
         let id = id.unwrap_or_else(|| {
             if self.next_rollout_index == 0 {
                 Uuid::now_v7().to_string()
@@ -37,6 +38,7 @@ impl ThreadHistoryBuilder {
             completed_at: None,
             duration_ms: None,
             opened_explicitly: false,
+            turn_id_bound,
             saw_compaction: false,
             saw_context_compacted_event: false,
             rollout_start_index: self.current_rollout_index,
@@ -73,6 +75,44 @@ impl ThreadHistoryBuilder {
             item_id = item.id(),
             "dropping turn-scoped item for unknown turn id `{turn_id}`"
         );
+    }
+
+    pub(super) fn upsert_item_in_turn_id_or_create_strict(
+        &mut self,
+        turn_id: &str,
+        item: ThreadItem,
+    ) {
+        if turn_id.is_empty() {
+            self.upsert_item_in_current_turn(item);
+            return;
+        }
+
+        if let Some(turn) = self.current_turn.as_mut()
+            && turn.id == turn_id
+        {
+            upsert_turn_item(&mut turn.items, item);
+            return;
+        }
+
+        if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == turn_id) {
+            upsert_turn_item(&mut turn.items, item);
+            return;
+        }
+
+        if self.current_turn.as_ref().is_some_and(|turn| {
+            turn.opened_explicitly && matches!(turn.status, TurnStatus::InProgress)
+        }) {
+            warn!(
+                item_id = item.id(),
+                "dropping turn-scoped item for unknown turn id `{turn_id}` while another turn is active"
+            );
+            return;
+        }
+
+        self.finish_current_turn();
+        let mut turn = self.new_turn(Some(turn_id.to_string()));
+        upsert_turn_item(&mut turn.items, item);
+        self.current_turn = Some(turn);
     }
 
     pub(super) fn upsert_item_in_turn_id_or_create(&mut self, turn_id: &str, item: ThreadItem) {

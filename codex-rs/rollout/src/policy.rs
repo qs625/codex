@@ -228,6 +228,7 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
                 protocol::items::TurnItem::Plan(_)
                     | protocol::items::TurnItem::InjectedContext(_)
                     | protocol::items::TurnItem::ConversationArtifact(_)
+                    | protocol::items::TurnItem::ContextCompaction(_)
             ) {
                 Some(EventPersistenceMode::Limited)
             } else {
@@ -295,6 +296,7 @@ mod tests {
     use super::should_persist_event_msg;
     use crate::rollout_protocol::RolloutItem;
     use protocol::ThreadId;
+    use protocol::items::ContextCompactionItem;
     use protocol::items::ConversationArtifactItem;
     use protocol::items::InjectedContextItem;
     use protocol::items::InjectedContextSection;
@@ -534,6 +536,26 @@ mod tests {
                     label: "Developer".to_string(),
                     text: "Agent type file body: always inspect the active task.".to_string(),
                 }],
+            }),
+        });
+
+        assert_eq!(
+            should_persist_event_msg(&event, EventPersistenceMode::Limited),
+            true
+        );
+    }
+
+    #[test]
+    fn limited_mode_persists_context_compaction_item_completed() {
+        let event = EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+                .expect("valid thread"),
+            turn_id: "turn-compact".to_string(),
+            completed_at_ms: 1_000,
+            item: TurnItem::ContextCompaction(ContextCompactionItem {
+                id: "compact-1".to_string(),
+                summary: Some("durable compact summary".to_string()),
+                replacement_history: Vec::new(),
             }),
         });
 

@@ -3,6 +3,13 @@ use super::CommandExecutionActivity;
 use super::ThreadHistoryBuilder;
 use super::is_recoverable_command_source;
 use super::support::convert_dynamic_tool_content_items;
+use crate::protocol::CommandExecutionStatus;
+use crate::protocol::DynamicToolCallStatus;
+use crate::protocol::McpToolCallError;
+use crate::protocol::McpToolCallResult;
+use crate::protocol::McpToolCallStatus;
+use crate::protocol::ThreadItem;
+use crate::protocol::WebSearchAction;
 use crate::protocol::event_item_projection::ProjectedEventItem;
 use crate::protocol::event_item_projection::project_event_msg_item;
 use crate::protocol::item_builders::build_command_execution_begin_item;
@@ -11,13 +18,6 @@ use crate::protocol::item_builders::build_file_change_approval_request_item;
 use crate::protocol::item_builders::build_file_change_begin_item;
 use crate::protocol::item_builders::build_file_change_end_item;
 use crate::protocol::item_builders::build_item_from_guardian_event;
-use crate::protocol::CommandExecutionStatus;
-use crate::protocol::DynamicToolCallStatus;
-use crate::protocol::McpToolCallError;
-use crate::protocol::McpToolCallResult;
-use crate::protocol::McpToolCallStatus;
-use crate::protocol::ThreadItem;
-use crate::protocol::WebSearchAction;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::DynamicToolCallResponseEvent;
 use protocol::protocol::EventMsg;
@@ -268,10 +268,7 @@ impl ThreadHistoryBuilder {
         self.upsert_item_in_current_turn(item);
     }
 
-    pub(super) fn handle_image_generation_begin(
-        &mut self,
-        payload: &ImageGenerationBeginEvent,
-    ) {
+    pub(super) fn handle_image_generation_begin(&mut self, payload: &ImageGenerationBeginEvent) {
         let item = ThreadItem::ImageGeneration {
             id: payload.call_id.clone(),
             status: String::new(),
@@ -282,10 +279,7 @@ impl ThreadHistoryBuilder {
         self.upsert_item_in_current_turn(item);
     }
 
-    pub(super) fn handle_image_generation_end(
-        &mut self,
-        payload: &ImageGenerationEndEvent,
-    ) {
+    pub(super) fn handle_image_generation_end(&mut self, payload: &ImageGenerationEndEvent) {
         let item = ThreadItem::ImageGeneration {
             id: payload.call_id.clone(),
             status: payload.status.clone(),

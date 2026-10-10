@@ -882,9 +882,20 @@ export function updateThreadItem(
     syntheticTurnStatus?: "running" | "completed";
   },
 ) {
-  const nextItem = normalizeThreadItemSnapshot(
-    applyItemTimestamps(item, timestamps),
+  const nextItem = projectLegacyCompactionSummaryNotification(
+    thread,
+    normalizeThreadItemSnapshot(applyItemTimestamps(item, timestamps)),
   );
+  const targetTurnId =
+    nextItem.type === "contextCompaction"
+      ? (thread.turns.find((turn) =>
+          turn.items.some(
+            (candidate) =>
+              candidate.type === "contextCompaction" &&
+              candidate.id === nextItem.id,
+          ),
+        )?.id ?? turnId)
+      : turnId;
   const nextItemIsInitContext = initContextItemKey(nextItem) !== null;
   let shouldUpdateActiveCommandItems = false;
   const finalize = (updated: Thread) => {
@@ -899,7 +910,7 @@ export function updateThreadItem(
   );
   const completedCollabSyntheticTurns = thread.turns.filter(
     (turn) =>
-      turn.id !== turnId &&
+      turn.id !== targetTurnId &&
       isLiveDerivedCompletedAgentTurn(turn) &&
       turn.items.every(isCollabCompletionNotificationItem),
   );
@@ -915,7 +926,7 @@ export function updateThreadItem(
       if (completedCollabSyntheticTurnIds.has(turn.id)) {
         return null;
       }
-      if (turn.id !== turnId) {
+      if (turn.id !== targetTurnId) {
         return turn;
       }
       foundTurn = true;
@@ -1015,7 +1026,7 @@ export function updateThreadItem(
         ...thread,
         turns: [
           ...thread.turns,
-          createSyntheticTurn(turnId, nextItem, timestamps),
+          createSyntheticTurn(targetTurnId, nextItem, timestamps),
         ],
       }),
       existingCompactItemIds,
@@ -1171,6 +1182,29 @@ export function appendAgentDelta(
   itemId: string,
   delta: string,
 ) {
+  const legacyCompactionId = legacyCompactionIdFromSummaryItemId(itemId);
+  if (legacyCompactionId) {
+    let updated = false;
+    const turns = thread.turns.map((turn) => {
+      const items = turn.items.map((item) => {
+        if (
+          item.type !== "contextCompaction" ||
+          item.id !== legacyCompactionId
+        ) {
+          return item;
+        }
+        updated = true;
+        return {
+          ...item,
+          summary: `${item.summary ?? ""}${delta}`,
+        };
+      });
+      return updated ? { ...turn, items } : turn;
+    });
+    if (updated) {
+      return pruneThreadSnapshotToLatestCompact({ ...thread, turns });
+    }
+  }
   if (
     threadHasCompactItem(thread) &&
     !thread.turns.some((turn) => turn.id === turnId)
@@ -1279,9 +1313,6 @@ function shouldRejectMissingTurnItemAfterCompact(
     initContextItemKey(item) !== null
   ) {
     return false;
-  }
-  if (item.type === "agentMessage" && item.id === "compact-summary") {
-    return true;
   }
   const itemTimestampMs = threadItemOrderTimestampMs(item);
   return (
@@ -1983,11 +2014,16 @@ export function pruneThreadSnapshotToLatestCompact(thread: Thread): Thread {
   if (latestCompact) {
     turns = turns
       .slice(latestCompact.turnIndex)
-      .map((turn, index) =>
-        index === 0
-          ? { ...turn, items: turn.items.slice(latestCompact.itemIndex) }
-          : turn,
-      )
+      .map((turn, index) => {
+        const retainedTurn =
+          index === 0
+            ? { ...turn, items: turn.items.slice(latestCompact.itemIndex) }
+            : turn;
+        const items = foldLegacyCompactionSummaryItems(retainedTurn.items);
+        return items === retainedTurn.items
+          ? retainedTurn
+          : { ...retainedTurn, items };
+      })
       .filter((turn) => turn.items.length > 0 || turn.status === "running");
   }
 
@@ -2065,13 +2101,50 @@ function normalizeTurnSnapshot(turn: Turn): Turn {
         : existing,
     );
   }, []);
+  const foldedItems = foldLegacyCompactionSummaryItems(items);
   const reconciledItems =
-    reconcileCommandExecutionExitNotificationsInItems(items);
+    reconcileCommandExecutionExitNotificationsInItems(foldedItems);
 
   return reconciledItems.length === turn.items.length &&
     reconciledItems.every((item, index) => item === turn.items[index])
     ? turn
     : { ...turn, items: reconciledItems };
+}
+
+function foldLegacyCompactionSummaryItems(items: ThreadItem[]) {
+  let changed = false;
+  const folded: ThreadItem[] = [];
+  const compactionIndexes = new Map<string, number>();
+
+  for (const item of items) {
+    if (item.type === "contextCompaction") {
+      compactionIndexes.set(item.id, folded.length);
+      folded.push(item);
+      continue;
+    }
+
+    if (item.type === "agentMessage") {
+      const compactionId = legacyCompactionIdFromSummaryItemId(item.id);
+      const compactionIndex = compactionId
+        ? compactionIndexes.get(compactionId)
+        : undefined;
+      const compaction =
+        compactionIndex === undefined ? undefined : folded[compactionIndex];
+      if (compaction?.type === "contextCompaction") {
+        folded[compactionIndex] = {
+          ...compaction,
+          ...mergeItemTimestamps(compaction, item),
+          summary: preferMoreCompleteText(compaction.summary ?? "", item.text),
+        };
+        changed = true;
+        continue;
+      }
+    }
+
+    folded.push(item);
+  }
+
+  return changed ? folded : items;
 }
 
 function dropDuplicateInitContextItems(thread: Thread): Thread {
@@ -2314,6 +2387,18 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
     };
   }
 
+  if (
+    existing.type === "contextCompaction" &&
+    next.type === "contextCompaction"
+  ) {
+    return {
+      ...existing,
+      ...next,
+      ...timestamps,
+      summary: next.summary ?? existing.summary ?? null,
+    };
+  }
+
   return {
     ...next,
     ...timestamps,
@@ -2322,6 +2407,40 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
 
 function normalizeThreadItemSnapshot(item: ThreadItem): ThreadItem {
   return item;
+}
+
+function projectLegacyCompactionSummaryNotification(
+  thread: Thread,
+  item: ThreadItem,
+): ThreadItem {
+  if (item.type !== "agentMessage") {
+    return item;
+  }
+  const compactionId = legacyCompactionIdFromSummaryItemId(item.id);
+  if (
+    !compactionId ||
+    !thread.turns.some((turn) =>
+      turn.items.some(
+        (candidate) =>
+          candidate.type === "contextCompaction" &&
+          candidate.id === compactionId,
+      ),
+    )
+  ) {
+    return item;
+  }
+  return {
+    type: "contextCompaction",
+    id: compactionId,
+    summary: item.text,
+    startedAtMs: item.startedAtMs,
+    completedAtMs: item.completedAtMs,
+  };
+}
+
+function legacyCompactionIdFromSummaryItemId(itemId: string) {
+  const suffix = ":summary";
+  return itemId.endsWith(suffix) ? itemId.slice(0, -suffix.length) : null;
 }
 
 function reconcileThreadCommandExecutionExitNotifications(thread: Thread) {

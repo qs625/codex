@@ -871,18 +871,28 @@ fn assert_context_compaction_lifecycle(
     started: ItemStartedNotification,
     completed: ItemCompletedNotification,
     thread_id: &str,
-    _expected_final_output: &str,
+    expected_final_output: &str,
 ) -> Result<()> {
-    let ThreadItem::ContextCompaction { id: started_id } = started.item else {
+    let ThreadItem::ContextCompaction {
+        id: started_id,
+        summary: started_summary,
+    } = started.item
+    else {
         unreachable!("started item should be context compaction");
     };
-    let ThreadItem::ContextCompaction { id: completed_id } = completed.item else {
+    let ThreadItem::ContextCompaction {
+        id: completed_id,
+        summary: completed_summary,
+    } = completed.item
+    else {
         unreachable!("completed item should be context compaction");
     };
 
     assert_eq!(started.thread_id, thread_id);
     assert_eq!(completed.thread_id, thread_id);
     assert_eq!(started_id, completed_id);
+    assert_eq!(started_summary, None);
+    assert_eq!(completed_summary.as_deref(), Some(expected_final_output));
 
     Ok(())
 }

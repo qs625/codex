@@ -1,23 +1,23 @@
 use super::ActivityItem;
 use super::CommandExecutionActivity;
 use super::ThreadHistoryBuilder;
-use super::is_recoverable_command_source;
 use super::compat_items::build_command_execution_begin_item;
 use super::compat_items::build_command_execution_end_item;
 use super::compat_items::build_file_change_approval_request_item;
 use super::compat_items::build_file_change_begin_item;
 use super::compat_items::build_file_change_end_item;
 use super::compat_items::build_item_from_guardian_event;
+use super::is_recoverable_command_source;
 use super::support::convert_dynamic_tool_content_items;
-use app_server_protocol::ProjectedEventItem;
-use app_server_protocol::project_event_msg_item;
 use app_server_protocol::CommandExecutionStatus;
 use app_server_protocol::DynamicToolCallStatus;
 use app_server_protocol::McpToolCallError;
 use app_server_protocol::McpToolCallResult;
 use app_server_protocol::McpToolCallStatus;
+use app_server_protocol::ProjectedEventItem;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::WebSearchAction;
+use app_server_protocol::project_event_msg_item;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::DynamicToolCallResponseEvent;
 use protocol::protocol::EventMsg;
@@ -268,10 +268,7 @@ impl ThreadHistoryBuilder {
         self.upsert_item_in_current_turn(item);
     }
 
-    pub(super) fn handle_image_generation_begin(
-        &mut self,
-        payload: &ImageGenerationBeginEvent,
-    ) {
+    pub(super) fn handle_image_generation_begin(&mut self, payload: &ImageGenerationBeginEvent) {
         let item = ThreadItem::ImageGeneration {
             id: payload.call_id.clone(),
             status: String::new(),
@@ -282,10 +279,7 @@ impl ThreadHistoryBuilder {
         self.upsert_item_in_current_turn(item);
     }
 
-    pub(super) fn handle_image_generation_end(
-        &mut self,
-        payload: &ImageGenerationEndEvent,
-    ) {
+    pub(super) fn handle_image_generation_end(&mut self, payload: &ImageGenerationEndEvent) {
         let item = ThreadItem::ImageGeneration {
             id: payload.call_id.clone(),
             status: payload.status.clone(),
