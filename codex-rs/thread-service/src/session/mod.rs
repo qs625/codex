@@ -1517,7 +1517,8 @@ impl Session {
 
                 // If persisting, persist all rollout items as-is (the store filters).
                 if !rollout_items.is_empty() {
-                    self.persist_rollout_items(&rollout_items).await;
+                    self.persist_rollout_items_without_display(&rollout_items)
+                        .await;
                 }
 
                 // Forked threads should remain file-backed immediately after startup.

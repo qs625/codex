@@ -583,12 +583,19 @@ impl AgentControl {
             ThreadSource::User,
             &agent_metadata,
         );
-        self.upgrade()?
+        let initial_display_items = live_thread
+            .load_history(/*include_archived*/ false)
+            .await
+            .map(|history| history.items)
+            .unwrap_or_default();
+        let state = self.upgrade()?;
+        state
             .register_external_live_thread_snapshot_with_features(
                 thread_id,
                 snapshot,
                 config.features.clone(),
                 AgentStatus::Running,
+                initial_display_items,
             )
             .await;
 
@@ -920,8 +927,13 @@ impl AgentControl {
                 control.cleanup_rejected_spawn(thread_id).await;
                 return Err(err);
             }
-            control
-                .upgrade()?
+            let initial_display_items = live_thread
+                .load_history(/*include_archived*/ false)
+                .await
+                .map(|history| history.items)
+                .unwrap_or_default();
+            let state = control.upgrade()?;
+            state
                 .register_external_live_thread_snapshot_with_features(
                     thread_id,
                     external_live_thread_snapshot(
@@ -932,6 +944,7 @@ impl AgentControl {
                     ),
                     config.features.clone(),
                     AgentStatus::Running,
+                    initial_display_items,
                 )
                 .await;
 
@@ -1386,6 +1399,11 @@ impl AgentControl {
         }
         if let Err(err) = live_thread.flush().await {
             warn!("failed to flush external thread items for {thread_id}: {err}");
+        }
+        if let Ok(state) = self.upgrade() {
+            state
+                .append_external_live_thread_display_items(thread_id, &items)
+                .await;
         }
         if let Some(turn_id) = turn_id {
             for item in items {

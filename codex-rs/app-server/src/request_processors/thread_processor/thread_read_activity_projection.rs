@@ -274,6 +274,29 @@ pub(super) fn apply_live_active_command_items_from_active_turn(
     thread.active_command_items = Some(active_command_items);
 }
 
+pub(super) fn apply_active_command_items_from_rollout_items(
+    thread: &mut Thread,
+    rollout_items: &[RolloutItem],
+) {
+    let mut seen = HashSet::new();
+    let active_command_items = build_display_turns_from_rollout_items(rollout_items)
+        .into_iter()
+        .flat_map(|turn| turn.items)
+        .filter(|item| {
+            matches!(
+                item,
+                ThreadItem::CommandExecution {
+                    status: CommandExecutionStatus::InProgress,
+                    ..
+                }
+            )
+        })
+        .filter(|item| seen.insert(item.id().to_string()))
+        .collect();
+    thread.active_command_items = Some(active_command_items);
+    reconcile_command_execution_exit_notifications(thread);
+}
+
 fn active_command_items_from_live_turn(
     turn: &Turn,
     exited_command_item_ids: &HashSet<String>,
@@ -433,18 +456,69 @@ pub(super) fn is_active_subscriptions_turn(turn: &Turn) -> bool {
     turn.id == "active-subscriptions"
 }
 
-pub(super) fn active_subscription_items_from_snapshot(
-    subscriptions: &[PersistedSubscription],
+pub(super) fn active_subscription_items_from_rollout_items(
+    active_subscriptions: &[PersistedSubscription],
+    rollout_items: &[RolloutItem],
 ) -> Vec<ThreadItem> {
-    subscriptions
+    let mut active = active_subscriptions
         .iter()
-        .filter_map(active_subscription_item_from_snapshot)
-        .collect()
+        .enumerate()
+        .filter_map(|(index, subscription)| {
+            active_subscription_item_from_snapshot(subscription)
+                .map(|(subscription_id, item)| (subscription_id, (index, item)))
+        })
+        .collect::<HashMap<_, _>>();
+    let base_index = active_subscriptions.len();
+    for (index, item) in rollout_items.iter().enumerate() {
+        let RolloutItem::EventMsg(event) = item else {
+            continue;
+        };
+        let EventMsg::BuiltinToolCallCompleted(event) = event else {
+            continue;
+        };
+        if event.status != protocol::protocol::BuiltinToolCallStatus::Completed {
+            continue;
+        }
+        let Some(subscription_id) = event
+            .output
+            .as_ref()
+            .and_then(|output| output.get("subscription_id"))
+            .and_then(|value| value.as_str())
+        else {
+            continue;
+        };
+        match event.tool.as_str() {
+            "schedule_subscribe" => {
+                let Some(app_server_protocol::ProjectedEventItem::Completed { item, .. }) =
+                    app_server_protocol::project_event_msg_item(
+                        &EventMsg::BuiltinToolCallCompleted(event.clone()),
+                    )
+                else {
+                    continue;
+                };
+                active.insert(subscription_id.to_string(), (base_index + index, item));
+            }
+            "schedule_unsubscribe"
+                if event
+                    .output
+                    .as_ref()
+                    .and_then(|output| output.get("unsubscribed"))
+                    .and_then(|value| value.as_bool())
+                    == Some(true) =>
+            {
+                active.remove(subscription_id);
+            }
+            _ => {}
+        }
+    }
+    let mut items = active.into_values().collect::<Vec<_>>();
+    items.sort_by_key(|(index, _)| *index);
+    items.into_iter().map(|(_, item)| item).collect()
 }
 
 fn active_subscription_item_from_snapshot(
     subscription: &PersistedSubscription,
-) -> Option<ThreadItem> {
+) -> Option<(String, ThreadItem)> {
     let PersistedSubscription::Schedule {
         subscription_id,
         schedule,
@@ -454,10 +528,7 @@ fn active_subscription_item_from_snapshot(
     else {
         return None;
     };
-
-    let mut arguments = serde_json::json!({
-        "schedule": schedule,
-    });
+    let mut arguments = serde_json::json!({ "schedule": schedule });
     if let Some(object) = arguments.as_object_mut() {
         if let Some(label) = label {
             object.insert(
@@ -472,16 +543,16 @@ fn active_subscription_item_from_snapshot(
             );
         }
     }
-
-    Some(ThreadItem::BuiltinToolCall {
-        id: format!("active-subscription:{subscription_id}"),
-        tool: "schedule_subscribe".to_string(),
-        arguments,
-        status: DynamicToolCallStatus::Completed,
-        output: Some(serde_json::json!({
-            "subscription_id": subscription_id,
-        })),
-    })
+    Some((
+        subscription_id.clone(),
+        ThreadItem::BuiltinToolCall {
+            id: format!("active-subscription:{subscription_id}"),
+            tool: "schedule_subscribe".to_string(),
+            arguments,
+            status: DynamicToolCallStatus::Completed,
+            output: Some(serde_json::json!({ "subscription_id": subscription_id })),
+        },
+    ))
 }
 
 pub(super) fn is_active_commands_turn(turn: &Turn) -> bool {
@@ -1369,8 +1440,8 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn active_subscription_items_from_snapshot_projects_schedule_subscribe_item() {
-        let subscriptions = vec![protocol::subscriptions::PersistedSubscription::Schedule {
+    fn active_subscription_snapshot_projects_current_schedule_state() {
+        let subscriptions = vec![PersistedSubscription::Schedule {
             subscription_id: "sub-schedule".to_string(),
             schedule: protocol::subscriptions::ScheduleSpec::EveryInterval {
                 interval_ms: 60_000,
@@ -1379,7 +1450,7 @@ mod restore_persisted_injected_context_turns_tests {
             message: Some("Run standup checks".to_string()),
         }];
 
-        let items = active_subscription_items_from_snapshot(subscriptions.as_slice());
+        let items = active_subscription_items_from_rollout_items(&subscriptions, &[]);
 
         assert_eq!(
             items,

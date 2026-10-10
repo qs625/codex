@@ -4102,6 +4102,14 @@ body.macos-window-chrome
   overflow: hidden;
 }
 
+.compact-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
 .compact-summary,
 .archive-summary {
   display: flex;
@@ -4116,33 +4124,16 @@ body.macos-window-chrome
 .compact-marker {
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
-  border-bottom: 1px solid rgba(75, 85, 99, 0.1);
+  padding: 2px 0 8px;
+  border-bottom: 0;
 }
 
 .compact-summary-body {
   min-width: 0;
-  padding: 14px 16px;
-  border-bottom: 1px solid rgba(75, 85, 99, 0.08);
-  background: rgba(255, 255, 255, 0.58);
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
   overflow-wrap: anywhere;
-}
-
-.compact-summary-details {
-  border-top: 1px solid rgba(75, 85, 99, 0.08);
-}
-
-.compact-summary-details > summary {
-  cursor: pointer;
-  padding: 10px 14px;
-  color: #4b5563;
-  font-size: 12px;
-  font-weight: 700;
-  list-style: none;
-}
-
-.compact-summary-details > summary::-webkit-details-marker {
-  display: none;
 }
 
 .archive-summary {
@@ -4194,7 +4185,10 @@ body.macos-window-chrome
 }
 
 .compact-marker .compact-copy strong {
-  font-size: 13px;
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
 }
 
 .compact-summary-inline {

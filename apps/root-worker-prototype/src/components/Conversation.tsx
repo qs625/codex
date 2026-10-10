@@ -1765,7 +1765,7 @@ export const CompactRow = memo(function CompactRow({
   return (
     <section
       className="compact-row"
-      aria-label="Conversation summarized"
+      aria-label="Context compacted"
       data-conversation-entry-ids={entry.id}
     >
       <div className="event-icon compact-icon">
@@ -1774,22 +1774,19 @@ export const CompactRow = memo(function CompactRow({
       <div className="compact-card">
         <div className="compact-summary compact-marker" role="note">
           <div className="compact-copy">
-            <strong>Conversation summarized</strong>
+            <strong>Context compacted</strong>
           </div>
           <div className="compact-meta">
             <time>{entry.timestamp}</time>
           </div>
         </div>
         {compactSummary ? (
-          <details className="compact-summary-details">
-            <summary>View summary</summary>
-            <div className="compact-summary-body">
-              <MarkdownContent
-                text={compactSummary}
-                {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
-              />
-            </div>
-          </details>
+          <div className="compact-summary-body">
+            <MarkdownContent
+              text={compactSummary}
+              {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
+            />
+          </div>
         ) : null}
         {hasArchivedHistory ? (
           <details

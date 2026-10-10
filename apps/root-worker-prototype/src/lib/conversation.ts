@@ -847,7 +847,7 @@ function buildContextCompactionEntry(
     kind: "compact",
     author,
     role: "system",
-    text: "Conversation summarized",
+    text: "Context compacted",
     timestamp,
     attachments: [],
     compactSummary: item.summary?.trim() || null,

@@ -185,6 +185,7 @@ async fn external_live_thread_feature_enabled_reads_registered_features() -> any
             live_thread_snapshot_for_config(&config, enabled_thread_id),
             enabled_features,
             AgentStatus::Running,
+            Vec::new(),
         )
         .await;
 
@@ -207,6 +208,7 @@ async fn external_live_thread_feature_enabled_reads_registered_features() -> any
             live_thread_snapshot_for_config(&config, disabled_thread_id),
             disabled_features,
             AgentStatus::Running,
+            Vec::new(),
         )
         .await;
 

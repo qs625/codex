@@ -87,6 +87,8 @@ pub struct Session {
     pub(crate) last_parent_child_notification_status: Mutex<Option<ThreadLifecycleStatus>>,
     pub(crate) last_system_error_message: Mutex<Option<String>>,
     pub(crate) model_observed_display_events: Mutex<HashMap<String, Vec<EventMsg>>>,
+    pub(crate) display_rollout_items: Mutex<Vec<RolloutItem>>,
+    pub(crate) display_presentation: Mutex<thread_service_api::LiveThreadPresentationSnapshot>,
     pub(crate) scheduler: Mutex<()>,
     #[cfg(test)]
     pub(crate) force_wait_command_for_tests: AtomicBool,

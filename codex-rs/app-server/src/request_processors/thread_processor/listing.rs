@@ -424,10 +424,6 @@ impl ThreadRequestProcessor {
                         "ephemeral threads do not support includeTurns".to_string(),
                     ));
                 }
-                // Loaded thread with turns: read through the live runtime so
-                // rollout remains an internal recovery source, not an
-                // authoritative UI/read snapshot that can overwrite current
-                // runtime command/tool state.
                 let runtime_thread = match self
                     .load_runtime_thread_for_read(thread_id, /*include_turns*/ true)
                     .await
@@ -442,8 +438,12 @@ impl ThreadRequestProcessor {
                     }
                     Err(err) => return Err(err),
                 };
-                self.load_live_thread_view(thread_id, include_turns, live_snapshot, runtime_thread)
-                    .await?
+                (
+                    runtime_thread.unwrap_or_else(|| {
+                        build_thread_from_live_snapshot(thread_id, live_snapshot)
+                    }),
+                    false,
+                )
             } else if let Some(thread) = self
                 .load_persisted_thread_for_read(thread_id, include_turns)
                 .await?
@@ -457,17 +457,10 @@ impl ThreadRequestProcessor {
                 )));
             }
         } else if let Some(live_snapshot) = live_snapshot.as_ref() {
-            // Loaded metadata-only read follows the same read-through-runtime
-            // contract as includeTurns. Runtime may satisfy this from its own
-            // durable recovery source, but request handling should not bypass
-            // runtime current-state projection for loaded threads.
-            let thread = if live_snapshot.config_snapshot.ephemeral {
-                build_thread_from_live_snapshot(thread_id, live_snapshot)
-            } else {
-                self.load_runtime_thread_for_read(thread_id, include_turns)
-                    .await?
-                    .unwrap_or_else(|| build_thread_from_live_snapshot(thread_id, live_snapshot))
-            };
+            let thread = self
+                .load_runtime_thread_for_read(thread_id, include_turns)
+                .await?
+                .unwrap_or_else(|| build_thread_from_live_snapshot(thread_id, live_snapshot));
             let has_live_in_progress_turn = self
                 .active_in_progress_turn_snapshot(thread_id)
                 .await
@@ -488,18 +481,11 @@ impl ThreadRequestProcessor {
         let LiveThreadLifecycleOverlay {
             status,
             has_live_in_progress_turn,
-            has_live_metadata_evidence,
+            ..
         } = self
             .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
             .await;
         set_thread_status_and_interrupt_stale_turns(&mut thread, status, has_live_in_progress_turn);
-        let agent_directory_entry = self.agent_directory_entry_for_thread(thread_id).await;
-        self.apply_live_thread_metadata_overlay(
-            &mut thread,
-            has_live_metadata_evidence,
-            agent_directory_entry.as_ref(),
-        )
-        .await;
         Ok(thread)
     }
 
@@ -525,15 +511,6 @@ impl ThreadRequestProcessor {
                     .collect()
             })
             .unwrap_or_default()
-    }
-
-    async fn agent_directory_entry_for_thread(
-        &self,
-        thread_id: ThreadId,
-    ) -> Option<AgentDirectoryEntry> {
-        self.agent_directory_entries_by_thread_id(Some(thread_id))
-            .await
-            .remove(&thread_id)
     }
 
     async fn apply_live_thread_metadata_overlay(
@@ -628,6 +605,19 @@ impl ThreadRequestProcessor {
             Ok(stored_thread) => {
                 let (mut thread, history) =
                     thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
+                let subscriptions = self
+                    .thread_store
+                    .read_thread_subscriptions(thread_id, /*include_archived*/ true)
+                    .await
+                    .map_err(|err| {
+                        ThreadReadViewError::Internal(format!(
+                            "failed to read persisted thread subscriptions: {err}"
+                        ))
+                    })?
+                    .unwrap_or_default();
+                thread.active_subscription_items = Some(
+                    active_subscription_items_from_rollout_items(&subscriptions, &[]),
+                );
                 if include_turns && let Some(history) = history {
                     populate_thread_turns_for_persisted_read(&mut thread, &history.items);
                 }
@@ -655,201 +645,61 @@ impl ThreadRequestProcessor {
         thread_id: ThreadId,
         include_turns: bool,
     ) -> Result<Option<Thread>, ThreadReadViewError> {
-        let fallback_provider = self.config.model_provider_id.as_str();
-        match self
-            .live_thread_history
-            .read_live_thread(
-                thread_id, /*include_archived*/ true, /*include_history*/ true,
-            )
-            .await
-        {
-            Ok(stored_thread) => {
-                let (mut thread, history) =
-                    thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
-                if include_turns && let Some(history) = history {
-                    populate_thread_turns_for_persisted_read(&mut thread, &history.items);
-                }
-                Ok(Some(thread))
-            }
-            Err(ThreadStoreError::InvalidRequest { message })
-                if message == format!("no rollout found for thread id {thread_id}") =>
-            {
-                Ok(None)
-            }
-            Err(ThreadStoreError::ThreadNotFound {
-                thread_id: missing_thread_id,
-            }) if missing_thread_id == thread_id => Ok(None),
-            Err(ThreadStoreError::InvalidRequest { message }) => {
-                Err(ThreadReadViewError::InvalidRequest(message))
-            }
-            Err(err) => Err(ThreadReadViewError::Internal(format!(
-                "failed to read live thread through runtime: {err}"
-            ))),
-        }
-    }
-
-    /// Builds a `thread/read` view from a loaded thread plus optional persisted metadata.
-    pub(super) async fn load_live_thread_view(
-        &self,
-        thread_id: ThreadId,
-        include_turns: bool,
-        live_snapshot: &LiveThreadSnapshot,
-        persisted_thread: Option<Thread>,
-    ) -> Result<(Thread, bool), ThreadReadViewError> {
-        let config_snapshot = &live_snapshot.config_snapshot;
-        if include_turns && config_snapshot.ephemeral {
-            return Err(ThreadReadViewError::InvalidRequest(
-                "ephemeral threads do not support includeTurns".to_string(),
-            ));
-        }
-        let fallback_thread = build_thread_from_live_snapshot(thread_id, live_snapshot);
-        let LiveThreadReadProjectionBase { mut thread } =
-            live_thread_read_projection_base(fallback_thread, persisted_thread);
-        let runtime_status = self
-            .thread_lifecycle_runtime
-            .live_thread_runtime_status(thread_id)
-            .await
-            .ok();
-        let active_turn = self
-            .live_current_turn_snapshot(thread_id, runtime_status)
-            .await;
-        let has_live_in_progress_turn = match self
-            .apply_thread_read_store_fields(
-                thread_id,
-                &mut thread,
-                include_turns,
-                active_turn.as_ref(),
-            )
-            .await
-        {
-            Ok(has_live_in_progress_turn) => has_live_in_progress_turn,
-            Err(ThreadReadViewError::InvalidRequest(message))
-                if include_turns
-                    && Self::is_include_turns_unavailable_before_first_user_message(&message) =>
-            {
-                false
-            }
-            Err(err) => return Err(err),
-        };
-        if include_turns {
-            self.apply_persisted_subscription_snapshot_items(thread_id, &mut thread)
-                .await?;
-        }
-        apply_live_active_command_items_from_active_turn(&mut thread, active_turn.as_ref());
-        Ok((thread, has_live_in_progress_turn))
-    }
-
-    async fn apply_persisted_subscription_snapshot_items(
-        &self,
-        thread_id: ThreadId,
-        thread: &mut Thread,
-    ) -> Result<(), ThreadReadViewError> {
-        if thread.active_subscription_items.is_some() {
-            return Ok(());
-        }
-
-        match self
-            .thread_store
-            .read_thread_subscriptions(thread_id, /*include_archived*/ true)
-            .await
-        {
-            Ok(Some(subscriptions)) => {
-                thread.active_subscription_items = Some(active_subscription_items_from_snapshot(
-                    subscriptions.as_slice(),
-                ));
-                Ok(())
-            }
-            Ok(None) => Ok(()),
-            Err(ThreadStoreError::ThreadNotFound {
-                thread_id: missing_thread_id,
-            }) if missing_thread_id == thread_id => Ok(()),
-            Err(ThreadStoreError::InvalidRequest { message })
-                if message == format!("no rollout found for thread id {thread_id}") =>
-            {
-                Ok(())
-            }
-            Err(ThreadStoreError::InvalidRequest { message }) => {
-                Err(ThreadReadViewError::InvalidRequest(message))
-            }
-            Err(ThreadStoreError::Unsupported { operation }) => {
-                Err(ThreadReadViewError::Unsupported(operation))
-            }
-            Err(err) => Err(ThreadReadViewError::Internal(format!(
-                "failed to read thread subscriptions for {thread_id}: {err}"
-            ))),
-        }
-    }
-
-    pub(super) async fn apply_thread_read_store_fields(
-        &self,
-        thread_id: ThreadId,
-        thread: &mut Thread,
-        include_turns: bool,
-        active_turn: Option<&Turn>,
-    ) -> Result<bool, ThreadReadViewError> {
-        self.attach_thread_name(thread_id, thread).await;
-        let history = match self
-            .live_thread_history
-            .live_thread_history(thread_id, /*include_archived*/ true)
-            .await
-        {
-            Ok(history) => history,
-            Err(err) if is_missing_thread_history_error(&err, thread_id) => {
-                let items = read_thread_history_items(self.thread_store.as_ref(), thread_id)
-                    .await
-                    .map_err(|err| thread_read_history_load_error(thread_id, err))?;
-                thread_store::StoredThreadHistory { thread_id, items }
-            }
-            Err(err) => return Err(thread_read_history_load_error(thread_id, err)),
-        };
-        apply_thread_stats_from_rollout_items(thread, history.items.as_slice());
-        if let Some(token_usage) = self
-            .live_thread_usage
-            .thread_token_usage_info(thread_id)
+        let live_snapshot = self
+            .live_thread_inspection
+            .live_thread_snapshot(thread_id)
             .await
             .map_err(|err| {
-                ThreadReadViewError::Internal(format!("failed to read token usage: {err}"))
-            })?
+                ThreadReadViewError::Internal(format!(
+                    "failed to read live thread metadata through runtime: {err}"
+                ))
+            })?;
+        let display_snapshot = self
+            .live_thread_history
+            .live_thread_display_snapshot(thread_id)
+            .await
+            .map_err(|err| {
+                ThreadReadViewError::Internal(format!(
+                    "failed to read authoritative live thread display snapshot: {err}"
+                ))
+            })?;
+        let mut thread = build_thread_from_live_snapshot(thread_id, &live_snapshot);
+        let presentation = &display_snapshot.presentation;
+        thread.forked_from_id = presentation.forked_from_id.map(|id| id.to_string());
+        thread.preview.clone_from(&presentation.preview);
+        thread.name.clone_from(&presentation.name);
+        thread.created_at = presentation.created_at;
+        thread.updated_at = presentation.updated_at;
+        thread.cli_version.clone_from(&presentation.cli_version);
+        thread.git_info = presentation.git_info.clone().map(|info| ApiGitInfo {
+            sha: info.commit_hash.map(|sha| sha.0),
+            branch: info.branch,
+            origin_url: info.repository_url,
+        });
+        thread.skills = presentation
+            .skills
+            .iter()
+            .cloned()
             .map(Into::into)
-        {
+            .collect();
+        apply_thread_stats_from_rollout_items(&mut thread, &display_snapshot.items);
+        populate_projected_display_turns_from_rollout_items(&mut thread, &display_snapshot.items);
+        thread.active_subscription_items = Some(active_subscription_items_from_rollout_items(
+            &display_snapshot.active_subscriptions,
+            display_snapshot
+                .items
+                .get(display_snapshot.active_subscription_events_start..)
+                .unwrap_or_default(),
+        ));
+        apply_active_command_items_from_rollout_items(&mut thread, &display_snapshot.items);
+        if let Some(token_usage) = display_snapshot.token_usage.map(Into::into) {
             thread.token_usage = Some(token_usage);
         }
-        if thread.context_usage.is_none() {
-            let context_usage = if let Some(usage) =
-                super::context_usage_replay::latest_nonzero_thread_context_usage_from_rollout_items(
-                    history.items.as_slice(),
-                ) {
-                usage
-            } else {
-                let usage = self
-                    .live_thread_usage
-                    .thread_context_usage(thread_id)
-                    .await
-                    .map_err(|err| {
-                        ThreadReadViewError::Internal(format!(
-                            "failed to read context usage: {err}"
-                        ))
-                    })?;
-                if usage.total_bytes > 0 {
-                    usage
-                } else {
-                    super::context_usage_replay::legacy_thread_context_usage_from_rollout_items(
-                        history.items.as_slice(),
-                    )
-                    .unwrap_or(usage)
-                }
-            };
-            thread.context_usage = Some(context_usage.into());
+        thread.context_usage = display_snapshot.context_usage.map(Into::into);
+        if !include_turns {
+            thread.turns.clear();
         }
-
-        let has_live_in_progress_turn = active_turn
-            .as_ref()
-            .is_some_and(|turn| matches!(turn.status, TurnStatus::InProgress));
-        if include_turns {
-            populate_thread_turns_from_history(thread, &history.items, active_turn);
-        }
-
-        Ok(has_live_in_progress_turn)
+        Ok(Some(thread))
     }
 
     pub(super) async fn thread_turns_list_response_inner(
@@ -877,31 +727,29 @@ impl ThreadRequestProcessor {
         // every request. Rollback and compaction events can change earlier turns, so
         // the server has to rebuild the full turn list until turn metadata is indexed
         // separately.
-        let live_agent_status = self
-            .thread_lifecycle_runtime
-            .live_thread_agent_status(thread_uuid)
+        let mut turns = if self
+            .live_thread_inspection
+            .is_live_thread_loaded(thread_uuid)
             .await
-            .ok();
-        let has_live_running_thread = matches!(live_agent_status, Some(AgentStatus::Running));
-        let runtime_status = self
-            .thread_lifecycle_runtime
-            .live_thread_runtime_status(thread_uuid)
-            .await
-            .ok();
-        let active_turn = if live_agent_status.is_some() || runtime_status.is_some() {
-            self.live_current_turn_snapshot(thread_uuid, runtime_status)
-                .await
+        {
+            let mut turns = build_display_turns_from_rollout_items(&items);
+            prune_turns_to_latest_compaction_boundary(&mut turns);
+            turns
         } else {
-            None
+            let live_agent_status = self
+                .thread_lifecycle_runtime
+                .live_thread_agent_status(thread_uuid)
+                .await
+                .ok();
+            reconstruct_thread_turns_for_turns_list(
+                &items,
+                self.thread_watch_manager
+                    .loaded_status_for_thread(&thread_uuid.to_string())
+                    .await,
+                matches!(live_agent_status, Some(AgentStatus::Running)),
+                None,
+            )
         };
-        let mut turns = reconstruct_thread_turns_for_turns_list(
-            &items,
-            self.thread_watch_manager
-                .loaded_status_for_thread(&thread_uuid.to_string())
-                .await,
-            has_live_running_thread,
-            active_turn,
-        );
         turns.retain(|turn| !is_active_subscriptions_turn(turn) && !is_active_commands_turn(turn));
         project_thread_turn_items_view(&mut turns, items_view);
         let page = paginate_thread_turns(
@@ -932,15 +780,16 @@ impl ThreadRequestProcessor {
                     "ephemeral threads do not support thread/turns/list".to_string(),
                 ));
             }
-            match self
+            return self
                 .live_thread_history
-                .live_thread_history(thread_id, /*include_archived*/ true)
+                .live_thread_display_snapshot(thread_id)
                 .await
-            {
-                Ok(history) => return Ok(history.items),
-                Err(err) if is_missing_thread_history_error(&err, thread_id) => {}
-                Err(err) => return Err(thread_turns_list_history_load_error(thread_id, err)),
-            }
+                .map(|snapshot| snapshot.items)
+                .map_err(|err| {
+                    ThreadReadViewError::Internal(format!(
+                        "failed to read authoritative live thread display snapshot: {err}"
+                    ))
+                });
         }
 
         match read_thread_history_items(self.thread_store.as_ref(), thread_id).await {
@@ -974,10 +823,14 @@ impl ThreadRequestProcessor {
         }
 
         self.live_thread_history
-            .live_thread_history(thread_id, /*include_archived*/ true)
+            .live_thread_display_snapshot(thread_id)
             .await
-            .map(|history| history.items)
-            .map_err(|err| thread_turns_list_history_load_error(thread_id, err))
+            .map(|snapshot| snapshot.items)
+            .map_err(|err| {
+                ThreadReadViewError::Internal(format!(
+                    "failed to read authoritative live thread display snapshot: {err}"
+                ))
+            })
     }
 
     pub(crate) fn thread_created_receiver(&self) -> broadcast::Receiver<ThreadCreatedEvent> {

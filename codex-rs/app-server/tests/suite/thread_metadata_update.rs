@@ -3,6 +3,7 @@ use app_server_protocol::GitInfo;
 use app_server_protocol::JSONRPCError;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
+use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadMetadataGitInfoUpdateParams;
 use app_server_protocol::ThreadMetadataUpdateParams;
 use app_server_protocol::ThreadMetadataUpdateResponse;
@@ -12,7 +13,6 @@ use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::ThreadLifecycleStatus;
 use app_test_support::McpProcess;
 use app_test_support::create_fake_rollout;
 use app_test_support::create_mock_responses_server_repeating_assistant;
@@ -86,7 +86,10 @@ async fn thread_metadata_update_patches_git_branch_and_returns_updated_thread() 
             origin_url: None,
         })
     );
-    assert_eq!(updated.lifecycle_status, ThreadLifecycleStatus::completed(None));
+    assert_eq!(
+        updated.lifecycle_status,
+        ThreadLifecycleStatus::completed(None)
+    );
     let updated_thread_json = update_result
         .get("thread")
         .and_then(Value::as_object)
@@ -125,7 +128,10 @@ async fn thread_metadata_update_patches_git_branch_and_returns_updated_thread() 
             origin_url: None,
         })
     );
-    assert_eq!(read.lifecycle_status, ThreadLifecycleStatus::completed(None));
+    assert_eq!(
+        read.lifecycle_status,
+        ThreadLifecycleStatus::completed(None)
+    );
 
     Ok(())
 }
@@ -281,6 +287,74 @@ async fn thread_metadata_update_repairs_missing_sqlite_row_for_stored_thread() -
 }
 
 #[tokio::test]
+async fn resumed_thread_read_keeps_persisted_updated_at_and_git_metadata() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+
+    let thread_id = create_fake_rollout(
+        codex_home.path(),
+        "2025-01-06T07-00-00",
+        "2025-01-06T07:00:00Z",
+        "Resume metadata preview",
+        Some("mock_provider"),
+        /*git_info*/ None,
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let update_id = mcp
+        .send_thread_metadata_update_request(ThreadMetadataUpdateParams {
+            thread_id: thread_id.clone(),
+            git_info: Some(ThreadMetadataGitInfoUpdateParams {
+                sha: None,
+                branch: Some(Some("feature/resumed-thread".to_string())),
+                origin_url: None,
+            }),
+        })
+        .await?;
+    let update_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(update_id)),
+    )
+    .await??;
+    let ThreadMetadataUpdateResponse { thread: updated } =
+        to_response::<ThreadMetadataUpdateResponse>(update_resp)?;
+
+    let resume_id = mcp
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread_id.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let resume_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(resume_id)),
+    )
+    .await??;
+    let _: ThreadResumeResponse = to_response::<ThreadResumeResponse>(resume_resp)?;
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id,
+            include_turns: false,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse { thread: read, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+
+    assert_eq!(read.updated_at, updated.updated_at);
+    assert_eq!(read.git_info, updated.git_info);
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn thread_metadata_update_repairs_loaded_thread_without_resetting_summary() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
@@ -356,6 +430,24 @@ async fn thread_metadata_update_repairs_loaded_thread_without_resetting_summary(
             origin_url: None,
         })
     );
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse { thread: read, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+
+    assert_eq!(read.preview, preview);
+    assert_eq!(read.created_at, 1736152200);
+    assert_eq!(read.updated_at, updated.updated_at);
+    assert_eq!(read.git_info, updated.git_info);
 
     Ok(())
 }
