@@ -65,7 +65,7 @@ Complete the active runtime fixes with installed-state proof: merge the recovere
   pending_capsule_delivery: canonical main `0d4bbedd5`; installed release remains `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`
 
 - id: compact-summary-thread-read-projection
-  status: merged_pending_canonical_validation
+  status: merged_pending_desktop_bundle_delivery
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -94,9 +94,10 @@ Complete the active runtime fixes with installed-state proof: merge the recovere
   rework_validation: Owner reports live-thread presentation 3/3; thread-history compact 21/21; rollback 4/4; focused app-server summary/subscription tests; frontend Conversation/conversation/virtualization 153/153; production frontend build; debug app-server build; targeted formatting; and `git diff --check` passed. Known broad baseline blockers remain: app-server integration fixture compilation drift around `CollabAgentToolCall.content_parts`, one full app-server lib stack overflow, and four old thread-service rollback fixtures blocked before business logic by `Arc::get_mut`/`Weak<Session>`.
   pm_design_acceptance_rework: Accepted before merge. PM confirmed loaded app-server read/list no longer calls persisted `read_live_thread`; native and external runtimes both own complete in-memory display snapshots; fresh client reads use full replacement rather than `mergeThreadSnapshot`; active commands are projected from the same rollout snapshot; rollback reconstructs presentation from typed visible user turns; and compact summary is full inline with no `<details>` or button.
   prohibited_paths_preserved: No persisted/live overlay for loaded threads; no client merge heuristic, timestamp guessing, text dedupe, raw marker parsing, CSS hiding, forced scrolling, provider special case or collapsible compact control.
-  next_action: Run canonical focused validation, record the canonical merge hash, then build/install the complete Desktop/App Bundle and perform combined installed self-debug acceptance.
-  commit: original owner `6d92494240f6452749bee6480b90696df39acd8b`; original canonical merge `16e9512a5bf89f6a524109c0d3a4edab4815f2b6`; rework owner `cc58289b7`; rework progress `85e25dd31`; canonical merge pending
-  pending_capsule_delivery: none; installed release `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`; restart `call_tiQQ3pX3gVypIwwipQtFgqmH`
+  canonical_validation: Canonical merge `9b227846b` plus format-only follow-up merge passed `thread-service live_thread_presentation` 3/3, `thread-history compact` 21/21, `thread-history rollback` 4/4, focused app-server compact summary and active subscription projection tests, debug `app-server` build, frontend Conversation/conversation/virtualization 141/141 plus scroll/search 17/17, production Vite build, targeted stable rustfmt and `git diff --check`. The first app-server build attempt failed only because disk space reached 163 MiB; PM removed explicit rebuildable `codex-rs/target` directories from the three idle dev checkouts, recovered about 82 GiB free, and the retry passed. Full-workspace rustfmt still exposes unrelated canonical formatting debt, so the fixed owner supplied minimal format-only commit `644b17ecd`, independently reviewed and revalidated.
+  next_action: Build and install the complete Desktop/App Bundle from canonical main, relaunch through the new outer Launcher, request one complete Runtime restart, then perform combined installed self-debug acceptance.
+  commit: original owner `6d92494240f6452749bee6480b90696df39acd8b`; original canonical merge `16e9512a5bf89f6a524109c0d3a4edab4815f2b6`; rework owner `cc58289b7`; rework progress `85e25dd31`; canonical merge `9b227846b`; format-only owner `644b17ecd`; format merge `368637fe7`
+  pending_capsule_delivery: canonical main after format-only merge; installed release remains `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`; complete Desktop/App Bundle required because the outer Launcher changed
 
 - id: followup-task-image-content-client-projection
   status: merged_pending_capsule_delivery
