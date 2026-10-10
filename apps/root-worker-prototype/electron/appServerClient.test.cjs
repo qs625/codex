@@ -246,9 +246,20 @@ test("app-server environment self-heals missing stable Computer Use helper befor
       env.MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH,
       stableHelperAppPath,
     );
-    assert.equal(commands.length, 1);
+    assert.equal(commands.length, 3);
     assert.equal(commands[0].command, "codesign");
     assert.match(commands[0].args.at(-1), /\.staged$/);
+    assert.deepEqual(commands[1].args.slice(0, 3), [
+      "--verify",
+      "--deep",
+      "--strict",
+    ]);
+    assert.deepEqual(commands[2].args.slice(0, 3), [
+      "--verify",
+      "--deep",
+      "--strict",
+    ]);
+    assert.equal(commands[2].args.at(-1), stableHelperAppPath);
     assert.equal(fs.readFileSync(stableHelperExecutable, "utf8"), "release-helper");
     assert.equal(
       fs.readFileSync(
@@ -296,7 +307,15 @@ test("app-server environment keeps matching stable Computer Use helper without w
         resourcesPath,
         runCommand(command, args) {
           commands.push({ command, args });
-          throw new Error("codesign should not run");
+          assert.equal(command, "codesign");
+          assert.deepEqual(args, [
+            "--verify",
+            "--deep",
+            "--strict",
+            "--test-requirement",
+            '=identifier "com.openai.root-worker-prototype.computer-use.dev"',
+            stableHelperAppPath,
+          ]);
         },
         selfHealComputerUseHelper: true,
         stableComputerUseHelperAppPath: stableHelperAppPath,
@@ -314,7 +333,7 @@ test("app-server environment keeps matching stable Computer Use helper without w
       env.MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH,
       stableHelperAppPath,
     );
-    assert.deepEqual(commands, []);
+    assert.equal(commands.length, 1);
     assert.deepEqual(warnings, []);
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
@@ -363,7 +382,15 @@ test("app-server environment keeps matching signed stable Computer Use helper wi
         resourcesPath,
         runCommand(command, args) {
           commands.push({ command, args });
-          throw new Error("codesign should not run");
+          assert.equal(command, "codesign");
+          assert.deepEqual(args, [
+            "--verify",
+            "--deep",
+            "--strict",
+            "--test-requirement",
+            '=identifier "com.openai.root-worker-prototype.computer-use.dev"',
+            stableHelperAppPath,
+          ]);
         },
         selfHealComputerUseHelper: true,
         stableComputerUseHelperAppPath: stableHelperAppPath,
@@ -378,7 +405,7 @@ test("app-server environment keeps matching signed stable Computer Use helper wi
       stableHelperExecutable,
     );
     assert.deepEqual(fs.readFileSync(stableHelperExecutable), before);
-    assert.deepEqual(commands, []);
+    assert.equal(commands.length, 1);
     assert.deepEqual(warnings, []);
   } finally {
     fs.rmSync(root, { force: true, recursive: true });

@@ -325,6 +325,18 @@ function capsulePath(...segments) {
   return segments.join("/");
 }
 
+function assertStrictHelperIdentityVerification(command, args, target) {
+  assert.equal(command, "codesign");
+  assert.deepEqual(args, [
+    "--verify",
+    "--deep",
+    "--strict",
+    "--test-requirement",
+    `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`,
+    target,
+  ]);
+}
+
 test("candidate packager excludes every generated packaging directory", () => {
   assert.deepEqual(GENERATED_SOURCE_DIR_NAMES, [
     "dist-app",
@@ -928,9 +940,17 @@ test("materializeStableComputerUseHelperApp stops an existing helper service bef
 
     assert.equal(result.status, "updated");
     assert.equal(commands[0].command, "codesign");
-    assert.match(commands[1].command, /\.staged\/Contents\/MacOS\/Root Worker Computer Use$/);
-    assert.equal(commands[1].args[0], "service-shutdown");
-    assert.match(commands[1].args[1], /morpheus-computer-use-service-.+\/service\.sock$/);
+    assert.equal(commands[1].command, "codesign");
+    assert.match(commands[2].command, /\.staged\/Contents\/MacOS\/Root Worker Computer Use$/);
+    assert.equal(commands[2].args[0], "service-shutdown");
+    assert.match(commands[2].args[1], /morpheus-computer-use-service-.+\/service\.sock$/);
+    assert.equal(commands[3].command, "codesign");
+    assert.deepEqual(commands[3].args.slice(0, 3), [
+      "--verify",
+      "--deep",
+      "--strict",
+    ]);
+    assert.equal(commands[3].args[3], target);
     assert.equal(readHelperExecutable(target), "new");
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
@@ -969,6 +989,185 @@ test("materializeStableComputerUseHelperApp keeps the old helper when service sh
   }
 });
 
+test("materializeStableComputerUseHelperApp restores the old helper when final signature verification fails", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
+    writeHelperApp(source, { marker: "new" });
+    writeHelperApp(target, { marker: "old" });
+    let codesignCalls = 0;
+
+    assert.throws(
+      () =>
+        materializeStableComputerUseHelperApp({
+          sourceAppPath: source,
+          targetAppPath: target,
+          fsOps: fs,
+          runCommand(command) {
+            if (command === "codesign") {
+              codesignCalls += 1;
+              if (codesignCalls === 3) {
+                throw new Error("final signature verification failed");
+              }
+            }
+          },
+        }),
+      /final signature verification failed/,
+    );
+    assert.equal(codesignCalls, 3);
+    assert.equal(readHelperExecutable(target), "old");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("materializeStableComputerUseHelperApp preserves the previous helper backup when invalid target cleanup fails", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const targetParent = path.join(root, "Applications");
+    const target = path.join(targetParent, "Root Worker Computer Use.app");
+    writeHelperApp(source, { marker: "new" });
+    writeHelperApp(target, { marker: "old" });
+    let codesignCalls = 0;
+    const fsOps = new Proxy(fs, {
+      get(targetFs, property) {
+        if (property === "rmSync") {
+          return (targetPath, options) => {
+            if (targetPath === target) {
+              throw new Error("cannot remove invalid replacement");
+            }
+            return targetFs.rmSync(targetPath, options);
+          };
+        }
+        return targetFs[property];
+      },
+    });
+
+    assert.throws(
+      () =>
+        materializeStableComputerUseHelperApp({
+          sourceAppPath: source,
+          targetAppPath: target,
+          fsOps,
+          runCommand(command) {
+            if (command === "codesign") {
+              codesignCalls += 1;
+              if (codesignCalls === 3) {
+                throw new Error("final signature verification failed");
+              }
+            }
+          },
+        }),
+      /rollback incomplete: failed to remove invalid replacement helper/,
+    );
+    assert.equal(readHelperExecutable(target), "new");
+    const backup = fs
+      .readdirSync(targetParent)
+      .find((entry) => entry.endsWith(".previous"));
+    assert.ok(backup);
+    assert.equal(readHelperExecutable(path.join(targetParent, backup)), "old");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("materializeStableComputerUseHelperApp preserves the previous helper backup when restore fails", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const targetParent = path.join(root, "Applications");
+    const target = path.join(targetParent, "Root Worker Computer Use.app");
+    writeHelperApp(source, { marker: "new" });
+    writeHelperApp(target, { marker: "old" });
+    let codesignCalls = 0;
+    const fsOps = new Proxy(fs, {
+      get(targetFs, property) {
+        if (property === "renameSync") {
+          return (sourcePath, targetPath) => {
+            if (sourcePath.endsWith(".previous") && targetPath === target) {
+              throw new Error("cannot restore previous helper");
+            }
+            return targetFs.renameSync(sourcePath, targetPath);
+          };
+        }
+        return targetFs[property];
+      },
+    });
+
+    assert.throws(
+      () =>
+        materializeStableComputerUseHelperApp({
+          sourceAppPath: source,
+          targetAppPath: target,
+          fsOps,
+          runCommand(command) {
+            if (command === "codesign") {
+              codesignCalls += 1;
+              if (codesignCalls === 3) {
+                throw new Error("final signature verification failed");
+              }
+            }
+          },
+        }),
+      /rollback incomplete: failed to restore previous helper/,
+    );
+    assert.equal(fs.existsSync(target), false);
+    const backup = fs
+      .readdirSync(targetParent)
+      .find((entry) => entry.endsWith(".previous"));
+    assert.ok(backup);
+    assert.equal(readHelperExecutable(path.join(targetParent, backup)), "old");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("materializeStableComputerUseHelperApp cleans a failed fresh installation", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const targetParent = path.join(root, "Applications");
+    const target = path.join(targetParent, "Root Worker Computer Use.app");
+    writeHelperApp(source, { marker: "new" });
+    let codesignCalls = 0;
+
+    assert.throws(
+      () =>
+        materializeStableComputerUseHelperApp({
+          sourceAppPath: source,
+          targetAppPath: target,
+          fsOps: fs,
+          runCommand(command) {
+            if (command === "codesign") {
+              codesignCalls += 1;
+              if (codesignCalls === 3) {
+                throw new Error("final signature verification failed");
+              }
+            }
+          },
+        }),
+      /final signature verification failed/,
+    );
+    assert.equal(fs.existsSync(target), false);
+    assert.deepEqual(
+      fs
+        .readdirSync(targetParent)
+        .filter(
+          (entry) => entry.endsWith(".staged") || entry.endsWith(".previous"),
+        ),
+      [],
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("materializeStableComputerUseHelperApp keeps matching helper unchanged", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
@@ -1000,8 +1199,8 @@ test("materializeStableComputerUseHelperApp keeps matching helper unchanged", ()
       targetAppPath: target,
       payloadElectronPath: "/new/payload",
       fsOps: fs,
-      runCommand() {
-        throw new Error("codesign should not run for unchanged helper");
+      runCommand(command, args) {
+        assertStrictHelperIdentityVerification(command, args, target);
       },
     });
 
@@ -1014,6 +1213,54 @@ test("materializeStableComputerUseHelperApp keeps matching helper unchanged", ()
     assert.equal(readHelperExecutable(target), "same");
     assert.equal(readHelperPayloadPath(target), "/old/payload\n");
     assert.equal(fs.statSync(executablePath).ino, before.ino);
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("materializeStableComputerUseHelperApp replaces an equivalent helper with an invalid signature", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
+    writeHelperApp(source, { marker: "same", serverMarker: "same" });
+    writeHelperApp(target, { marker: "same", serverMarker: "same" });
+    const commands = [];
+
+    const result = materializeStableComputerUseHelperApp({
+      sourceAppPath: source,
+      targetAppPath: target,
+      fsOps: fs,
+      runCommand(command, args) {
+        commands.push({ args, command });
+        if (
+          command === "codesign" &&
+          args.includes("--test-requirement")
+        ) {
+          throw new Error("code has no resources");
+        }
+      },
+    });
+
+    assert.equal(result.status, "updated");
+    assertStrictHelperIdentityVerification(
+      commands[0].command,
+      commands[0].args,
+      target,
+    );
+    assert.ok(
+      commands.some(
+        ({ args, command }) =>
+          command === "codesign" &&
+          args[0] === "--force" &&
+          args.at(-1).endsWith(".staged"),
+      ),
+    );
+    assert.equal(readHelperExecutable(target), "same");
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
@@ -1050,8 +1297,8 @@ test("materializeStableComputerUseHelperApp ignores Mach-O code signature differ
       sourceAppPath: source,
       targetAppPath: target,
       fsOps: fs,
-      runCommand() {
-        throw new Error("codesign should not run for equivalent signed helper");
+      runCommand(command, args) {
+        assertStrictHelperIdentityVerification(command, args, target);
       },
     });
 
@@ -1092,8 +1339,8 @@ test("materializeStableComputerUseHelperApp ignores Mach-O linkedit signature si
       sourceAppPath: source,
       targetAppPath: target,
       fsOps: fs,
-      runCommand() {
-        throw new Error("codesign should not run for equivalent signed helper");
+      runCommand(command, args) {
+        assertStrictHelperIdentityVerification(command, args, target);
       },
     });
 
@@ -1141,8 +1388,8 @@ test("materializeStableComputerUseHelperApp ignores fat Mach-O signature offsets
         sourceAppPath: source,
         targetAppPath: target,
         fsOps: fs,
-        runCommand() {
-          throw new Error("codesign should not run for equivalent fat helper");
+        runCommand(command, args) {
+          assertStrictHelperIdentityVerification(command, args, target);
         },
       });
 
@@ -1396,11 +1643,19 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
       commands.some(
         ({ args, command }) =>
           command === "codesign" &&
-          args.length === 7 &&
-          args.slice(0, 4).join(" ") === "--force --deep --sign -" &&
-          args[4] === "--identifier" &&
-          args[5] === "com.openai.root-worker-prototype.computer-use.dev" &&
-          args[6].endsWith(".staged"),
+          args.length === 6 &&
+          args.slice(0, 3).join(" ") === "--force --sign -" &&
+          args[3] === "--identifier" &&
+          args[4] === "com.openai.root-worker-prototype.computer-use.dev" &&
+          args[5].endsWith(".staged"),
+      ),
+    );
+    assert.ok(
+      commands.some(
+        ({ args, command }) =>
+          command === "codesign" &&
+          args.slice(0, 3).join(" ") === "--verify --deep --strict" &&
+          args[3] === target,
       ),
     );
     assert.equal(readHelperPayloadPath(target), `${payloadElectronPath}\n`);
@@ -1438,6 +1693,154 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
     fs.rmSync(root, { force: true, recursive: true });
   }
 });
+
+test(
+  "macOS helper remains independently strict-valid after outer signing and stable materialization",
+  { skip: process.platform !== "darwin" },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "helper-codesign-"));
+    const runChecked = (command, args, options = {}) => {
+      const result = spawnSync(command, args, {
+        cwd: options.cwd,
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+      assert.equal(
+        result.status,
+        0,
+        `${command} ${args.join(" ")} failed:\n${result.stdout}${result.stderr}`,
+      );
+      return result;
+    };
+    try {
+      const resourceRoot = path.join(root, "resources");
+      stageComputerUseHelperApp(
+        {
+          sourceAppDir: path.resolve(__dirname, ".."),
+          workspace: path.resolve(__dirname, "..", "..", ".."),
+        },
+        resourceRoot,
+        {
+          compileNativeHelper({ fsOps, targetPath }) {
+            fsOps.mkdirSync(path.dirname(targetPath), { recursive: true });
+            fsOps.copyFileSync("/usr/bin/true", targetPath);
+            fsOps.chmodSync(targetPath, 0o755);
+          },
+          fsOps: fs,
+          nativeSource: path.join(__dirname, "computerUseMacNative.swift"),
+        },
+      );
+      const stagedHelper = path.join(
+        resourceRoot,
+        ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),
+      );
+      const outer = path.join(root, `${APP_NAME}.app`);
+      const outerExecutable = path.join(
+        outer,
+        "Contents",
+        "MacOS",
+        APP_NAME,
+      );
+      fs.mkdirSync(path.dirname(outerExecutable), { recursive: true });
+      fs.copyFileSync("/usr/bin/true", outerExecutable);
+      fs.chmodSync(outerExecutable, 0o755);
+      fs.writeFileSync(
+        path.join(outer, "Contents", "Info.plist"),
+        `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.openai.root-worker-prototype.runtime.dev</string>
+  <key>CFBundleExecutable</key>
+  <string>${APP_NAME}</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+</dict>
+</plist>
+`,
+      );
+      const packagedHelper = path.join(
+        outer,
+        "Contents",
+        "Resources",
+        ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),
+      );
+      fs.mkdirSync(path.dirname(packagedHelper), { recursive: true });
+      fs.cpSync(stagedHelper, packagedHelper, { recursive: true });
+
+      runChecked("codesign", [
+        "--force",
+        "--sign",
+        "-",
+        "--identifier",
+        COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+        packagedHelper,
+      ]);
+      runChecked("codesign", [
+        "--verify",
+        "--deep",
+        "--strict",
+        packagedHelper,
+      ]);
+      runChecked("codesign", ["--force", "--deep", "--sign", "-", outer]);
+      runChecked("codesign", [
+        "--verify",
+        "--deep",
+        "--strict",
+        packagedHelper,
+      ]);
+      runChecked("codesign", ["--verify", "--deep", "--strict", outer]);
+
+      const target = path.join(
+        root,
+        "Applications",
+        `${COMPUTER_USE_HELPER_APP_NAME}.app`,
+      );
+      const materialized = materializeStableComputerUseHelperApp({
+        fsOps: fs,
+        payloadElectronPath: outerExecutable,
+        runCommand: runChecked,
+        sourceAppPath: packagedHelper,
+        targetAppPath: target,
+      });
+      assert.equal(materialized.status, "installed");
+      runChecked("codesign", ["--verify", "--deep", "--strict", target]);
+      const signature = runChecked("codesign", [
+        "-d",
+        "--verbose=4",
+        "-r-",
+        target,
+      ]);
+      assert.match(
+        `${signature.stdout}${signature.stderr}`,
+        new RegExp(
+          `Identifier=${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER.replaceAll(".", "\\.")}`,
+        ),
+      );
+      assert.match(
+        `${signature.stdout}${signature.stderr}`,
+        /^# designated => /m,
+      );
+      runChecked("codesign", [
+        "--verify",
+        "--deep",
+        "--strict",
+        "--test-requirement",
+        `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`,
+        target,
+      ]);
+      assert.ok(
+        fs
+          .readFileSync(path.join(target, "Contents", "Info.plist"), "utf8")
+          .includes(
+            `<string>${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}</string>`,
+          ),
+      );
+    } finally {
+      fs.rmSync(root, { force: true, recursive: true });
+    }
+  },
+);
 
 test("producer does not install stable helper when source commit capture fails", () => {
   const root = fs.mkdtempSync(
@@ -1600,6 +2003,7 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
       },
     });
     let packagerArgs = null;
+    const commands = [];
     const result = updateInstalledArtifacts(plan, {
       activationId: "activation-test",
       defaultFsOps: patchedFs,
@@ -1607,6 +2011,7 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
       loadOriginalFileSystem: () => rawFs,
       sourceCommit: "deadbeef",
       runCommand(command, args) {
+        commands.push({ args, command });
         if (handleFakeSwiftc(command, args)) {
           return;
         }
@@ -1712,6 +2117,38 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
     assert.equal(iconEntry?.type, "file");
     assert.match(iconEntry?.sha256, /^[0-9a-f]{64}$/);
     assert.ok(rawAppAsarReads > 0);
+    const packagedHelperPath = path.join(
+      result.incomingRoot,
+      "payload",
+      `${APP_NAME}.app`,
+      "Contents",
+      "Resources",
+      ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),
+    );
+    const payloadPath = path.join(
+      result.incomingRoot,
+      "payload",
+      `${APP_NAME}.app`,
+    );
+    assert.deepEqual(
+      commands
+        .filter(({ command }) => command === "codesign")
+        .map(({ args }) => args),
+      [
+        [
+          "--force",
+          "--sign",
+          "-",
+          "--identifier",
+          COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+          packagedHelperPath,
+        ],
+        ["--verify", "--deep", "--strict", packagedHelperPath],
+        ["--force", "--deep", "--sign", "-", payloadPath],
+        ["--verify", "--deep", "--strict", packagedHelperPath],
+        ["--verify", "--deep", "--strict", payloadPath],
+      ],
+    );
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
