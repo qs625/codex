@@ -9,7 +9,7 @@ const test = require("node:test");
 const {
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
-} = require("../electron/computerUseHelperSigning.cjs");
+} = require("../electron/installedArtifactUpdate.cjs");
 const {
   createRuntimeCapsule,
 } = require("../electron/runtimeCapsule.cjs");
