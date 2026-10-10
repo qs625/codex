@@ -736,8 +736,13 @@ export type NotificationEnvelope = {
       coalescedInto?: string | null;
     };
     runtimeSupervision?: {
-      kind: "cooperative_observed_empty" | "blocked";
+      kind:
+        | "unobserved"
+        | "legacy_takeover_complete"
+        | "cooperative_observed_empty"
+        | "degraded";
       reason?: string | null;
+      observedAt?: string | null;
       generation?: {
         releaseId?: string | null;
         launchInstanceId?: string | null;
@@ -760,6 +765,20 @@ export type NotificationEnvelope = {
         } | null;
         parentPid?: number | null;
         pgid?: number | null;
+        executable?: string | null;
+      }>;
+      warnings?: Array<{
+        code?: string | null;
+        message?: string | null;
+        identity?: {
+          pid?: number | null;
+          startIdentity?: number | null;
+        } | null;
+        executable?: string | null;
+        releaseId?: string | null;
+        firstObservedAt?: string | null;
+        lastAttemptedAt?: string | null;
+        attemptCount?: number | null;
       }>;
     };
   };

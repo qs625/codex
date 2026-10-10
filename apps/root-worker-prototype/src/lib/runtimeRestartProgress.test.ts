@@ -138,12 +138,12 @@ test("runtime restart progress ignores lifecycle without restart context", () =>
   );
 });
 
-test("runtime restart progress projects durable blocked supervision evidence", () => {
+test("runtime restart progress projects durable non-gating degraded evidence", () => {
   const progress = runtimeRestartProgressFromStatus(
     {
       connected: false,
       runtimeSupervision: {
-        kind: "blocked",
+        kind: "degraded",
         reason: "untracked process group member",
         generation: {
           releaseId: "release-old",
@@ -156,20 +156,72 @@ test("runtime restart progress projects durable blocked supervision evidence", (
             pgid: 40,
           },
         ],
+        warnings: [
+          {
+            code: "cleanup_residual",
+            message: "untracked process group member",
+            attemptCount: 1,
+          },
+        ],
       },
     },
     null,
     () => 1000,
   );
 
-  assert.equal(progress?.status, "failed");
-  assert.equal(progress?.stage, "blocked");
-  assert.equal(progress?.stageLabel, "Supervision blocked");
+  assert.equal(progress?.status, "degraded");
+  assert.equal(progress?.stage, "supervisionDegraded");
+  assert.equal(progress?.stageLabel, "Supervision degraded");
   assert.equal(progress?.reason, "untracked process group member");
   assert.equal(progress?.releaseId, "release-old");
   assert.equal(progress?.generationId, "launch-old");
   assert.equal(progress?.observedProcessCount, 1);
-  assert.match(progress?.message ?? "", /no selection or spawn may proceed/i);
+  assert.equal(progress?.warningCount, 1);
+  assert.match(progress?.message ?? "", /continued availability/i);
+});
+
+test("active restart status takes precedence over degraded supervision evidence", () => {
+  const progress = runtimeRestartProgressFromStatus({
+    connected: true,
+    runtimeRestart: {
+      requestId: "restart-active",
+      requestedByThreadId: "thread-active",
+      phase: "executing",
+    },
+    runtimeSupervision: {
+      kind: "degraded",
+      reason: "historical residual",
+      observedProcesses: [],
+    },
+  });
+
+  assert.equal(progress?.status, "active");
+  assert.equal(progress?.stage, "executing");
+});
+
+test("degraded supervision evidence does not hide an unrelated failed restart", () => {
+  const failed = runtimeRestartProgressFromBootstrap({
+    recoveredThreadIds: [],
+    failedThreadIds: ["thread-failed"],
+    expectedRequestIds: ["restart-failed"],
+    expectedThreadIds: ["thread-failed"],
+    recoveryOccurrenceId: "runtime-restart:restart-failed",
+    focusThreadId: "thread-failed",
+  });
+
+  const progress = runtimeRestartProgressFromStatus(
+    {
+      connected: true,
+      runtimeSupervision: {
+        kind: "degraded",
+        reason: "historical residual",
+        observedProcesses: [],
+      },
+    },
+    failed,
+  );
+
+  assert.equal(progress, failed);
 });
 
 test("runtime restart progress projects observed-empty proof after reconnect", () => {

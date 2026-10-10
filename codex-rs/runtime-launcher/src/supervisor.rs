@@ -2,6 +2,7 @@ use crate::ArmCandidateRequest;
 use crate::LauncherError;
 use crate::Result;
 use crate::SelectCandidateRequest;
+use crate::capsule::CapsuleEntry;
 use crate::capsule::CapsuleRecord;
 use crate::capsule::CapsuleTarget;
 use crate::capsule::gc_unreferenced_external_artifacts;
@@ -20,7 +21,8 @@ use crate::control::PendingSelection;
 use crate::control::RuntimeGeneration;
 use crate::control::SelectedRuntime;
 use crate::control::StateLock;
-use crate::control::SupervisionGate;
+use crate::control::SupervisionObservation;
+use crate::control::SupervisionWarning;
 use crate::control::cas_update;
 use crate::control::load_unlocked;
 use crate::control::update_locked;
@@ -29,10 +31,12 @@ use crate::process::CooperativeCleanupEvidence;
 use crate::process::ProcessCleanupError;
 use crate::process::ProcessGroupRecord;
 use crate::process::ProcessIdentity;
+use crate::process::ProcessRecord;
 use crate::process::TerminationPolicy;
 use crate::process::TerminationTarget;
 use crate::process::signal_identity_if_exact;
 use crate::process::terminate_and_observe_empty_with_reporter;
+use crate::process::terminate_identity_tree_and_observe_empty;
 use crate::seed::discover_seed;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -112,6 +116,19 @@ struct RuntimeFailure {
     details: BTreeMap<String, String>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ManagedExecutable {
+    release_id: String,
+    executable: PathBuf,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum ManagedProcessClassification {
+    Verified(ManagedExecutable),
+    Ambiguous,
+    Unrelated,
+}
+
 enum ExternalFallback {
     Restored,
     SelectionChanged,
@@ -154,14 +171,11 @@ pub fn select_candidate(
 ) -> Result<SelectCandidateResult> {
     validate_select_candidate(&request)?;
     let _lock = StateLock::acquire(&paths.control)?;
-    let initialized = load_unlocked(&paths.control)?.ok_or_else(|| {
+    load_unlocked(&paths.control)?.ok_or_else(|| {
         LauncherError::Conflict(
             "run must initialize the trusted Seed before selecting a candidate".to_string(),
         )
     })?;
-    if let SupervisionGate::Blocked { reason, .. } = &initialized.supervision_gate {
-        return Err(LauncherError::Blocked(reason.clone()));
-    }
     let candidate = import_incoming(&paths.root, &request.activation_id, &request.target)?;
     let candidate = capsule_ref(&candidate);
     let release_id = candidate.release_id.clone();
@@ -175,9 +189,6 @@ pub fn select_candidate(
         current
     } else {
         update_locked(&paths.control, |state| {
-            if let SupervisionGate::Blocked { reason, .. } = &state.supervision_gate {
-                return Err(LauncherError::Blocked(reason.clone()));
-            }
             if let Some(pending) = &state.pending_selection {
                 if pending.activation_id == request.activation_id && pending.candidate == candidate
                 {
@@ -189,9 +200,10 @@ pub fn select_candidate(
                 .as_ref()
                 .and_then(RuntimeGeneration::from_active_launch);
             if state.active_launch.is_some() && source_generation.is_none() {
-                return Err(LauncherError::Blocked(
-                    "the active Runtime generation has no durable payload identity".to_string(),
-                ));
+                retire_unidentified_active_launch(
+                    state,
+                    "candidate selection found an active launch without durable payload identity",
+                );
             }
             state.pending_selection = Some(PendingSelection {
                 activation_id: request.activation_id.clone(),
@@ -220,9 +232,6 @@ pub fn arm_candidate(
     validate_arm_candidate(&request)?;
     let _lock = StateLock::acquire(&paths.control)?;
     let control = update_locked(&paths.control, |state| {
-        if let SupervisionGate::Blocked { reason, .. } = &state.supervision_gate {
-            return Err(LauncherError::Blocked(reason.clone()));
-        }
         let pending = state.pending_selection.as_mut().ok_or_else(|| {
             LauncherError::Conflict("no Runtime Capsule selection is pending".to_string())
         })?;
@@ -231,7 +240,7 @@ pub fn arm_candidate(
                 "pending Runtime Capsule activation does not match the handoff request".to_string(),
             ));
         }
-        if pending.source_generation.is_none() {
+        if pending.source_generation.is_none() && state.active_launch.is_none() {
             return Err(LauncherError::Conflict(
                 "a selection without a running source generation commits immediately".to_string(),
             ));
@@ -266,19 +275,14 @@ pub fn run(
 ) -> Result<RunOutcome> {
     paths.ensure()?;
     let _executor = ExecutorLease::acquire(&paths.executor_lock)?;
-    let (seed, _) = discover_seed(outer_bundle, &target)?;
+    let (seed, seed_record) = discover_seed(outer_bundle, &target)?;
     migrate_legacy_state(&paths.control)?;
-    let initialized = ControlState::load_or_initialize(&paths.control, seed.clone())?;
-    if let SupervisionGate::Blocked { reason, .. } = &initialized.supervision_gate {
-        return Err(LauncherError::Blocked(reason.clone()));
-    }
+    ControlState::load_or_initialize(&paths.control, seed.clone())?;
     ExecutorEpoch::acquire_and_bump_epoch(&paths.control, seed.clone())?;
     let state = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
     let state = reconcile_active_launch(paths, state)?;
-    if let SupervisionGate::Blocked { reason, .. } = &state.supervision_gate {
-        return Err(LauncherError::Blocked(reason.clone()));
-    }
+    let state = reconcile_legacy_takeover(paths, state, &seed_record, &target)?;
     rebind_seed(paths, state.revision, state.executor_epoch, seed)?;
     gc_unreferenced_external_artifacts_at_safe_boundary(paths);
 
@@ -347,24 +351,273 @@ fn should_restart_after_launch(outcome: &LaunchOutcome) -> bool {
     outcome.handoff_committed || is_selected_capsule_switch(&outcome.status)
 }
 
-fn reconcile_active_launch(paths: &LauncherPaths, state: ControlState) -> Result<ControlState> {
-    if let SupervisionGate::Blocked { reason, .. } = &state.supervision_gate {
-        return Err(LauncherError::Blocked(reason.clone()));
+fn reconcile_legacy_takeover(
+    paths: &LauncherPaths,
+    state: ControlState,
+    seed: &CapsuleRecord,
+    target: &CapsuleTarget,
+) -> Result<ControlState> {
+    if !state.legacy_takeover_pending {
+        return Ok(state);
     }
+    let inventory = managed_executable_inventory(paths, seed, target);
+    let snapshot = match crate::process::snapshot_processes() {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            return persist_legacy_takeover(
+                paths,
+                Vec::new(),
+                vec![SupervisionWarning {
+                    code: "legacy_discovery_failed".to_string(),
+                    message: format!("bounded legacy process discovery failed: {error}"),
+                    identity: None,
+                    executable: None,
+                    release_id: None,
+                    first_observed_at: rfc3339_now(),
+                    last_attempted_at: rfc3339_now(),
+                    attempt_count: 1,
+                }],
+            );
+        }
+    };
+    let managed_roots = inventory
+        .iter()
+        .filter_map(|entry| entry.executable.parent())
+        .map(Path::to_path_buf)
+        .collect::<Vec<_>>();
+    let mut observed_exited = Vec::new();
+    let mut warnings = Vec::new();
+    for process in snapshot {
+        let Some(executable) = process.executable.as_ref() else {
+            continue;
+        };
+        let canonical = std::fs::canonicalize(executable).ok();
+        match classify_managed_process(
+            executable,
+            canonical.as_deref(),
+            &inventory,
+            &paths.root,
+            seed,
+            &managed_roots,
+        ) {
+            ManagedProcessClassification::Verified(managed) => {
+            match terminate_identity_tree_and_observe_empty(
+                process.identity,
+                TerminationPolicy::default(),
+            ) {
+                Ok(evidence) => observed_exited.extend(evidence.observed_exited),
+                Err(error) => warnings.push(SupervisionWarning {
+                    code: "legacy_managed_cleanup_failed".to_string(),
+                    message: format!(
+                        "bounded cleanup of verified managed executable failed: {error}"
+                    ),
+                    identity: Some(process.identity),
+                    executable: canonical.clone(),
+                    release_id: Some(managed.release_id.clone()),
+                    first_observed_at: rfc3339_now(),
+                    last_attempted_at: rfc3339_now(),
+                    attempt_count: 1,
+                }),
+            }
+            }
+            ManagedProcessClassification::Ambiguous => warnings.push(SupervisionWarning {
+                    code: "legacy_process_ownership_ambiguous".to_string(),
+                    message: "process executable was near a managed Capsule but did not match a verified manifest-declared executable; it was not signaled".to_string(),
+                    identity: Some(process.identity),
+                    executable: Some(executable.clone()),
+                    release_id: None,
+                    first_observed_at: rfc3339_now(),
+                    last_attempted_at: rfc3339_now(),
+                    attempt_count: 1,
+                }),
+            ManagedProcessClassification::Unrelated => {}
+        }
+    }
+    persist_legacy_takeover(paths, observed_exited, warnings)
+}
+
+fn classify_managed_process(
+    executable: &Path,
+    canonical: Option<&Path>,
+    inventory: &[ManagedExecutable],
+    state_root: &Path,
+    seed: &CapsuleRecord,
+    executable_parents: &[PathBuf],
+) -> ManagedProcessClassification {
+    if let Some(managed) =
+        canonical.and_then(|candidate| inventory.iter().find(|entry| entry.executable == candidate))
+    {
+        return ManagedProcessClassification::Verified(managed.clone());
+    }
+    if executable_is_under_managed_root(executable, state_root, seed, executable_parents) {
+        ManagedProcessClassification::Ambiguous
+    } else {
+        ManagedProcessClassification::Unrelated
+    }
+}
+
+fn managed_executable_inventory(
+    paths: &LauncherPaths,
+    seed: &CapsuleRecord,
+    target: &CapsuleTarget,
+) -> Vec<ManagedExecutable> {
+    let mut records = vec![seed.clone()];
+    let artifacts = paths.root.join("artifacts");
+    if let Ok(entries) = std::fs::read_dir(&artifacts) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir())
+                || entry.file_name().to_string_lossy().starts_with('.')
+            {
+                continue;
+            }
+            if let Ok(record) = load_and_verify_capsule(&path, target) {
+                records.push(record);
+            }
+        }
+    }
+    let mut inventory = records
+        .into_iter()
+        .flat_map(|record| {
+            let release_id = record.release_id.clone();
+            let root = record.root.clone();
+            record
+                .manifest
+                .entries
+                .into_iter()
+                .filter_map(move |entry| {
+                    let CapsuleEntry::File {
+                        path,
+                        executable: true,
+                        ..
+                    } = entry
+                    else {
+                        return None;
+                    };
+                    let executable = std::fs::canonicalize(root.join(path)).ok()?;
+                    Some(ManagedExecutable {
+                        release_id: release_id.clone(),
+                        executable,
+                    })
+                })
+        })
+        .collect::<Vec<_>>();
+    inventory.sort_by(|left, right| left.executable.cmp(&right.executable));
+    inventory.dedup();
+    inventory
+}
+
+fn executable_is_under_managed_root(
+    executable: &Path,
+    state_root: &Path,
+    seed: &CapsuleRecord,
+    executable_parents: &[PathBuf],
+) -> bool {
+    executable.starts_with(state_root.join("artifacts"))
+        || executable.starts_with(&seed.root)
+        || executable_parents
+            .iter()
+            .any(|parent| executable.starts_with(parent))
+}
+
+fn persist_legacy_takeover(
+    paths: &LauncherPaths,
+    observed_exited: Vec<ProcessIdentity>,
+    warnings: Vec<SupervisionWarning>,
+) -> Result<ControlState> {
+    let state = ControlState::load(&paths.control)?
+        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
+    cas_update(
+        &paths.control,
+        state.revision,
+        state.executor_epoch,
+        |next| {
+            next.legacy_takeover_pending = false;
+            let mut combined_warnings = match &next.supervision {
+                SupervisionObservation::Degraded { warnings, .. } => warnings.clone(),
+                _ => Vec::new(),
+            };
+            let mut prior_processes = match &next.supervision {
+                SupervisionObservation::Degraded {
+                    observed_processes, ..
+                } => observed_processes.clone(),
+                _ => Vec::new(),
+            };
+            let prior_reason = match &next.supervision {
+                SupervisionObservation::Degraded { reason, .. } => Some(reason.clone()),
+                _ => None,
+            };
+            combined_warnings.extend(warnings.clone());
+            combined_warnings.sort_by(|left, right| {
+                (left.identity, &left.code).cmp(&(right.identity, &right.code))
+            });
+            combined_warnings
+                .dedup_by(|left, right| left.identity == right.identity && left.code == right.code);
+            if combined_warnings.is_empty()
+                && matches!(
+                    &next.supervision,
+                    SupervisionObservation::CooperativeObservedEmpty { .. }
+                )
+                && observed_exited.is_empty()
+            {
+                return Ok(());
+            }
+            if combined_warnings.is_empty() {
+                next.supervision = SupervisionObservation::LegacyTakeoverComplete {
+                    observed_identities: observed_exited.clone(),
+                    observed_at: rfc3339_now(),
+                };
+            } else {
+                let identities = combined_warnings
+                    .iter()
+                    .filter_map(|warning| warning.identity)
+                    .collect::<BTreeSet<_>>();
+                let observed_processes: Vec<ProcessRecord> = crate::process::snapshot_processes()
+                    .map(|snapshot| {
+                        snapshot
+                            .into_iter()
+                            .filter(|process| identities.contains(&process.identity))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                prior_processes.extend(observed_processes);
+                prior_processes.sort_by_key(|process| process.identity);
+                prior_processes.dedup_by_key(|process| process.identity);
+                next.supervision = SupervisionObservation::Degraded {
+                    generation: None,
+                    reason: prior_reason.map_or_else(
+                        || {
+                            "legacy Runtime takeover completed with non-gating warnings"
+                                .to_string()
+                        },
+                        |reason| {
+                            format!(
+                                "{reason}; legacy Runtime takeover completed with non-gating warnings"
+                            )
+                        },
+                    ),
+                    observed_processes: prior_processes,
+                    warnings: combined_warnings,
+                    observed_at: rfc3339_now(),
+                };
+            }
+            Ok(())
+        },
+    )
+}
+
+fn reconcile_active_launch(paths: &LauncherPaths, state: ControlState) -> Result<ControlState> {
     let Some(active) = state.active_launch.as_ref() else {
         return Ok(state);
     };
     let Some(payload) = &active.payload_registration else {
-        return persist_blocked_supervision(
+        return complete_generation_degraded(
             paths,
             active,
             "a prior launch was reserved without a durable payload registration".to_string(),
-        )
-        .and_then(|_| {
-            Err(LauncherError::Blocked(
-                "a prior launch has no durable payload registration".to_string(),
-            ))
-        });
+            Vec::new(),
+            Vec::new(),
+        );
     };
     match cleanup_payload(
         paths,
@@ -375,8 +628,9 @@ fn reconcile_active_launch(paths: &LauncherPaths, state: ControlState) -> Result
         Ok(evidence) => complete_generation_stop(paths, active, evidence.observed_exited),
         Err(error) => {
             let reason = format!("prior Runtime generation cleanup failed: {error}");
-            persist_blocked_supervision(paths, active, reason.clone())?;
-            Err(LauncherError::Blocked(reason))
+            let observed_processes = observed_generation_processes(active);
+            let warnings = cleanup_warnings(&reason, &observed_processes, None);
+            complete_generation_degraded(paths, active, reason, observed_processes, warnings)
         }
     }
 }
@@ -532,14 +786,30 @@ fn launch_selected(
                     let message = format!(
                         "payload exited but the observed Runtime generation was not empty: {error}"
                     );
-                    persist_blocked_supervision(paths, active, message.clone())?;
+                    let observed_processes = observed_generation_processes(active);
+                    let warnings =
+                        cleanup_warnings(&message, &observed_processes, Some(&selected.release_id));
+                    complete_generation_degraded(
+                        paths,
+                        active,
+                        message.clone(),
+                        observed_processes,
+                        warnings,
+                    )?;
                     write_runtime_diagnostic(
                         paths,
                         &selected.release_id,
                         status.code().unwrap_or(1),
                         &message,
                     )?;
-                    return Err(LauncherError::Blocked(message));
+                    return Ok(LaunchOutcome {
+                        status,
+                        payload_pid: Some(pid),
+                        handoff_committed: latest
+                            .pending_selection
+                            .as_ref()
+                            .is_some_and(|pending| pending.handoff_ready),
+                    });
                 }
             };
             let latest = ControlState::load(&paths.control)?
@@ -640,18 +910,20 @@ fn handle_direct_cleanup_failure(
 ) -> Result<LauncherError> {
     let message = format!(
         "{context} did not prove the observed Runtime generation empty: {error}; \
-         no selection or spawn may proceed until the durable Blocked state is resolved"
+         the residual is retained as non-gating degraded supervision evidence"
     );
     write_runtime_diagnostic(paths, release_id, 1, &message)?;
     let state = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
     let active = state.active_launch.as_ref().ok_or_else(|| {
         LauncherError::Conflict(format!(
-            "active launch {launch_instance_id} disappeared before blocked evidence"
+            "active launch {launch_instance_id} disappeared before degraded evidence"
         ))
     })?;
-    persist_blocked_supervision(paths, active, message.clone())?;
-    Ok(LauncherError::Blocked(message))
+    let observed_processes = observed_generation_processes(active);
+    let warnings = cleanup_warnings(&message, &observed_processes, Some(release_id));
+    complete_generation_degraded(paths, active, message.clone(), observed_processes, warnings)?;
+    Ok(LauncherError::Launch(message))
 }
 
 fn reserve_active_launch(
@@ -917,7 +1189,7 @@ fn complete_generation_stop(
     observed_identities: BTreeSet<ProcessIdentity>,
 ) -> Result<ControlState> {
     let generation = RuntimeGeneration::from_active_launch(active).ok_or_else(|| {
-        LauncherError::Blocked(
+        LauncherError::Conflict(
             "cannot complete Runtime generation without durable payload identity".to_string(),
         )
     })?;
@@ -941,17 +1213,20 @@ fn complete_generation_stop(
             }
             if let Some(pending) = &next.pending_selection {
                 if pending.source_generation.as_ref() != Some(&generation) {
-                    return Err(LauncherError::Blocked(
+                    return Err(LauncherError::Conflict(
                         "pending selection is not bound to the stopped Runtime generation"
                             .to_string(),
                     ));
                 }
             }
             next.active_launch = None;
-            next.supervision_gate = SupervisionGate::CooperativeObservedEmpty {
-                generation: Some(generation.clone()),
-                observed_identities: observed_identities.iter().copied().collect(),
-            };
+            if !matches!(&next.supervision, SupervisionObservation::Degraded { .. }) {
+                next.supervision = SupervisionObservation::CooperativeObservedEmpty {
+                    generation: Some(generation.clone()),
+                    observed_identities: observed_identities.iter().copied().collect(),
+                    observed_at: rfc3339_now(),
+                };
+            }
             if next
                 .pending_selection
                 .as_ref()
@@ -973,13 +1248,13 @@ fn commit_pending_selection(
         return Ok(());
     };
     if pending.source_generation.as_ref() != stopped_generation {
-        return Err(LauncherError::Blocked(
+        return Err(LauncherError::Conflict(
             "pending selection cannot commit before its source generation is observed empty"
                 .to_string(),
         ));
     }
     if !pending.handoff_ready {
-        return Err(LauncherError::Blocked(
+        return Err(LauncherError::Conflict(
             "pending selection handoff was not armed".to_string(),
         ));
     }
@@ -992,11 +1267,156 @@ fn commit_pending_selection(
     Ok(())
 }
 
-fn persist_blocked_supervision(
+fn complete_generation_degraded(
     paths: &LauncherPaths,
     active: &ActiveLaunchRecord,
     reason: String,
+    observed_processes: Vec<ProcessRecord>,
+    warnings: Vec<SupervisionWarning>,
 ) -> Result<ControlState> {
+    let generation = RuntimeGeneration::from_active_launch(active);
+    let state = ControlState::load(&paths.control)?
+        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
+    cas_update(
+        &paths.control,
+        state.revision,
+        state.executor_epoch,
+        |next| {
+            if next
+                .active_launch
+                .as_ref()
+                .map(|value| &value.launch_instance_id)
+                != Some(&active.launch_instance_id)
+            {
+                return Err(LauncherError::Conflict(
+                    "active Runtime generation changed before degraded evidence commit".to_string(),
+                ));
+            }
+            let handoff_ready = next
+                .pending_selection
+                .as_ref()
+                .is_some_and(|pending| pending.handoff_ready);
+            next.active_launch = None;
+            merge_degraded_supervision(
+                next,
+                generation.clone(),
+                &reason,
+                &observed_processes,
+                &warnings,
+            );
+            if !handoff_ready {
+                next.pending_selection = None;
+                return Ok(());
+            }
+            commit_pending_selection_after_degraded(next)
+        },
+    )
+}
+
+fn merge_degraded_supervision(
+    state: &mut ControlState,
+    generation: Option<RuntimeGeneration>,
+    reason: &str,
+    observed_processes: &[ProcessRecord],
+    warnings: &[SupervisionWarning],
+) {
+    let (
+        had_existing_degraded,
+        existing_generation,
+        existing_reason,
+        mut combined_processes,
+        mut combined_warnings,
+        observed_at,
+    ) = match &state.supervision {
+        SupervisionObservation::Degraded {
+            generation,
+            reason,
+            observed_processes,
+            warnings,
+            observed_at,
+        } => (
+            true,
+            generation.clone(),
+            Some(reason.clone()),
+            observed_processes.clone(),
+            warnings.clone(),
+            observed_at.clone(),
+        ),
+        _ => (false, None, None, Vec::new(), Vec::new(), rfc3339_now()),
+    };
+    combined_processes.extend_from_slice(observed_processes);
+    combined_processes.sort_by_key(|process| process.identity);
+    combined_processes.dedup_by_key(|process| process.identity);
+    for warning in warnings {
+        if let Some(existing) = combined_warnings
+            .iter_mut()
+            .find(|existing| existing.identity == warning.identity && existing.code == warning.code)
+        {
+            existing.message = warning.message.clone();
+            existing.last_attempted_at = warning.last_attempted_at.clone();
+            existing.attempt_count = existing.attempt_count.saturating_add(warning.attempt_count);
+            if existing.executable.is_none() {
+                existing.executable = warning.executable.clone();
+            }
+            if existing.release_id.is_none() {
+                existing.release_id = warning.release_id.clone();
+            }
+        } else {
+            combined_warnings.push(warning.clone());
+        }
+    }
+    combined_warnings
+        .sort_by(|left, right| (left.identity, &left.code).cmp(&(right.identity, &right.code)));
+    let combined_reason = merge_degraded_reason(existing_reason.as_deref(), reason);
+    let combined_generation = if !had_existing_degraded {
+        generation
+    } else if existing_generation == generation {
+        existing_generation
+    } else {
+        None
+    };
+    state.supervision = SupervisionObservation::Degraded {
+        generation: combined_generation,
+        reason: combined_reason,
+        observed_processes: combined_processes,
+        warnings: combined_warnings,
+        observed_at,
+    };
+}
+
+fn merge_degraded_reason(existing: Option<&str>, new_reason: &str) -> String {
+    let mut reasons = existing
+        .into_iter()
+        .flat_map(|value| value.split("; "))
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    for reason in new_reason.split("; ").filter(|value| !value.is_empty()) {
+        if !reasons.iter().any(|existing| existing == reason) {
+            reasons.push(reason.to_string());
+        }
+    }
+    reasons.join("; ")
+}
+
+fn commit_pending_selection_after_degraded(state: &mut ControlState) -> Result<()> {
+    let Some(pending) = state.pending_selection.clone() else {
+        return Ok(());
+    };
+    if !pending.handoff_ready {
+        state.pending_selection = None;
+        return Ok(());
+    }
+    if !selection_is_already_current(state, &pending.candidate) {
+        state.external_previous = state.external_current.clone();
+        state.external_current = Some(pending.candidate.clone());
+        state.selected = SelectedRuntime::external(pending.candidate);
+    }
+    state.pending_selection = None;
+    Ok(())
+}
+
+fn observed_generation_processes(active: &ActiveLaunchRecord) -> Vec<ProcessRecord> {
     let generation = RuntimeGeneration::from_active_launch(active);
     let tracked = active
         .known_descendants
@@ -1004,7 +1424,7 @@ fn persist_blocked_supervision(
         .copied()
         .chain(generation.as_ref().map(|generation| generation.payload))
         .collect::<BTreeSet<_>>();
-    let observed_processes = crate::process::snapshot_processes()
+    crate::process::snapshot_processes()
         .map(|snapshot| {
             snapshot
                 .into_iter()
@@ -1016,33 +1436,62 @@ fn persist_blocked_supervision(
                 })
                 .collect::<Vec<_>>()
         })
-        .unwrap_or_default();
-    let state = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    cas_update(
-        &paths.control,
-        state.revision,
-        state.executor_epoch,
-        |next| {
-            if next
-                .active_launch
-                .as_ref()
-                .and_then(RuntimeGeneration::from_active_launch)
-                .as_ref()
-                != generation.as_ref()
-            {
-                return Err(LauncherError::Conflict(
-                    "active Runtime generation changed before blocked evidence commit".to_string(),
-                ));
-            }
-            next.supervision_gate = SupervisionGate::Blocked {
-                generation: generation.clone(),
-                reason: reason.clone(),
-                observed_processes: observed_processes.clone(),
-            };
-            Ok(())
-        },
-    )
+        .unwrap_or_default()
+}
+
+fn cleanup_warnings(
+    reason: &str,
+    processes: &[ProcessRecord],
+    release_id: Option<&str>,
+) -> Vec<SupervisionWarning> {
+    let observed_at = rfc3339_now();
+    if processes.is_empty() {
+        return vec![SupervisionWarning {
+            code: "cleanup_unproven".to_string(),
+            message: reason.to_string(),
+            identity: None,
+            executable: None,
+            release_id: release_id.map(str::to_string),
+            first_observed_at: observed_at.clone(),
+            last_attempted_at: observed_at,
+            attempt_count: 1,
+        }];
+    }
+    processes
+        .iter()
+        .map(|process| SupervisionWarning {
+            code: "cleanup_residual".to_string(),
+            message: reason.to_string(),
+            identity: Some(process.identity),
+            executable: process.executable.clone(),
+            release_id: release_id.map(str::to_string),
+            first_observed_at: observed_at.clone(),
+            last_attempted_at: observed_at.clone(),
+            attempt_count: 1,
+        })
+        .collect()
+}
+
+fn retire_unidentified_active_launch(state: &mut ControlState, reason: &str) {
+    let launch_instance_id = state
+        .active_launch
+        .as_ref()
+        .map(|active| active.launch_instance_id.clone());
+    state.active_launch = None;
+    let warning = SupervisionWarning {
+        code: "missing_generation_identity".to_string(),
+        message: launch_instance_id
+            .as_ref()
+            .map(|launch| format!("{reason}; launchInstanceId={launch}"))
+            .unwrap_or_else(|| reason.to_string()),
+        identity: None,
+        executable: None,
+        release_id: None,
+        first_observed_at: rfc3339_now(),
+        last_attempted_at: rfc3339_now(),
+        attempt_count: 1,
+    };
+    merge_degraded_supervision(state, None, reason, &[], &[warning]);
 }
 
 fn restore_failed_external(
@@ -1369,6 +1818,8 @@ mod tests {
     use super::*;
     use crate::control::CapsuleRef;
     use crate::control::TrustedSeed;
+    use sha2::Digest;
+    use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
 
     fn capsule(root: &Path, id: &str) -> CapsuleRef {
@@ -1379,6 +1830,311 @@ mod tests {
             root,
             metadata: serde_json::Value::Null,
         }
+    }
+
+    fn capsule_record(root: &Path, id: &str) -> CapsuleRecord {
+        let root = root.join(id);
+        let executable = root.join("bin/runtime");
+        CapsuleRecord {
+            release_id: format!("release-{id}"),
+            digest: id.to_string(),
+            root,
+            executable,
+            cwd: None,
+            manifest: crate::capsule::CapsuleManifest {
+                schema_version: 1,
+                release_id: format!("release-{id}"),
+                target: CapsuleTarget {
+                    os: "darwin".to_string(),
+                    arch: "arm64".to_string(),
+                },
+                launch: crate::capsule::CapsuleLaunch {
+                    executable: "bin/runtime".to_string(),
+                    arguments: Vec::new(),
+                    cwd: None,
+                },
+                process_supervision: crate::capsule::CapsuleProcessSupervision {
+                    contract: "cooperative-observed-v1".to_string(),
+                    prohibited_behaviors: Vec::new(),
+                },
+                entries: Vec::new(),
+                metadata: serde_json::Value::Null,
+            },
+        }
+    }
+
+    fn write_incoming_capsule(root: &Path, target: &CapsuleTarget, payload: &[u8]) {
+        let executable = root.join("bin/runtime");
+        std::fs::create_dir_all(executable.parent().expect("bin")).expect("bin");
+        std::fs::create_dir_all(root.join("work")).expect("work");
+        std::fs::write(&executable, payload).expect("runtime");
+        for directory in [root.to_path_buf(), root.join("bin"), root.join("work")] {
+            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755))
+                .expect("directory mode");
+        }
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+            .expect("executable mode");
+        let mut manifest = crate::capsule::CapsuleManifest {
+            schema_version: 2,
+            release_id: format!("sha256:{}", "0".repeat(64)),
+            target: target.clone(),
+            launch: crate::capsule::CapsuleLaunch {
+                executable: "bin/runtime".to_string(),
+                arguments: Vec::new(),
+                cwd: Some("work".to_string()),
+            },
+            process_supervision: crate::capsule::CapsuleProcessSupervision {
+                contract: "cooperative-observed-v1".to_string(),
+                prohibited_behaviors: [
+                    "daemonize",
+                    "double-fork",
+                    "setsid",
+                    "process-group-escape",
+                ]
+                .map(str::to_string)
+                .to_vec(),
+            },
+            entries: vec![
+                CapsuleEntry::Directory {
+                    path: "bin".to_string(),
+                },
+                CapsuleEntry::File {
+                    path: "bin/runtime".to_string(),
+                    sha256: format!("{:x}", sha2::Sha256::digest(payload)),
+                    executable: true,
+                },
+                CapsuleEntry::Directory {
+                    path: "work".to_string(),
+                },
+            ],
+            metadata: serde_json::Value::Null,
+        };
+        manifest.release_id =
+            crate::capsule::compute_release_id(&manifest).expect("release identity");
+        std::fs::write(
+            root.join("capsule.json"),
+            serde_json::to_vec_pretty(&manifest).expect("manifest json"),
+        )
+        .expect("manifest");
+        std::fs::set_permissions(
+            root.join("capsule.json"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .expect("manifest mode");
+    }
+
+    #[test]
+    fn legacy_process_classification_requires_exact_verified_executable_path() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        let seed = capsule_record(temp.path(), "seed");
+        let managed = ManagedExecutable {
+            release_id: "release-managed".to_string(),
+            executable: paths.root.join("artifacts/a/bin/runtime"),
+        };
+        let inventory = vec![managed.clone()];
+
+        assert_eq!(
+            classify_managed_process(
+                &managed.executable,
+                Some(&managed.executable),
+                &inventory,
+                &paths.root,
+                &seed,
+                &[],
+            ),
+            ManagedProcessClassification::Verified(managed),
+        );
+        assert_eq!(
+            classify_managed_process(
+                &paths.root.join("artifacts/a/bin/unverified-helper"),
+                None,
+                &inventory,
+                &paths.root,
+                &seed,
+                &[],
+            ),
+            ManagedProcessClassification::Ambiguous,
+        );
+        assert_eq!(
+            classify_managed_process(
+                Path::new("/usr/bin/unrelated"),
+                Some(Path::new("/usr/bin/unrelated")),
+                &inventory,
+                &paths.root,
+                &seed,
+                &[],
+            ),
+            ManagedProcessClassification::Unrelated,
+        );
+    }
+
+    #[test]
+    fn candidate_selection_preserves_degraded_ledger_when_retiring_unidentified_launch() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let target = CapsuleTarget {
+            os: "darwin".to_string(),
+            arch: "arm64".to_string(),
+        };
+        let historical_identity = ProcessIdentity {
+            pid: 42,
+            start_identity: 9001,
+        };
+        let historical_process = ProcessRecord {
+            identity: historical_identity,
+            parent_pid: 1,
+            pgid: 42,
+            executable: None,
+        };
+        let mut state = ControlState::initialize(TrustedSeed {
+            capsule: capsule(temp.path(), "seed"),
+            trust_anchor: temp.path().join("seed-anchor"),
+            metadata: serde_json::Value::Null,
+        });
+        state.active_launch = Some(ActiveLaunchRecord {
+            selected: state.selected.clone(),
+            launch_instance_id: "unidentified-launch".to_string(),
+            spawn_attempt_id: "unidentified-spawn".to_string(),
+            phase: ActiveLaunchPhase::SpawnPlanned,
+            payload_registration: None,
+            known_descendants: Vec::new(),
+        });
+        state.supervision = SupervisionObservation::Degraded {
+            generation: None,
+            reason: "historical residual".to_string(),
+            observed_processes: vec![historical_process],
+            warnings: vec![SupervisionWarning {
+                code: "historical_residual".to_string(),
+                message: "historical residual".to_string(),
+                identity: Some(historical_identity),
+                executable: None,
+                release_id: None,
+                first_observed_at: "first".to_string(),
+                last_attempted_at: "last".to_string(),
+                attempt_count: 1,
+            }],
+            observed_at: "observed".to_string(),
+        };
+        crate::control::write_json_atomic(&paths.control.control, &state).expect("write control");
+        let activation_id = "availability-first";
+        write_incoming_capsule(
+            &paths.root.join("incoming").join(activation_id),
+            &target,
+            b"#!/bin/sh\nexit 0\n",
+        );
+
+        let selected = select_candidate(
+            &paths,
+            SelectCandidateRequest {
+                schema_version: REQUEST_SCHEMA_VERSION,
+                activation_id: activation_id.to_string(),
+                target,
+                reason: "test".to_string(),
+            },
+        )
+        .expect("select candidate");
+
+        assert!(selected.control.active_launch.is_none());
+        assert!(selected.control.pending_selection.is_none());
+        assert_eq!(
+            selected.control.selected.capsule().release_id,
+            selected.release_id
+        );
+        assert!(matches!(
+            selected.control.supervision,
+            SupervisionObservation::Degraded {
+                ref reason,
+                ref observed_processes,
+                ref warnings,
+                ..
+            } if reason.contains("historical residual")
+                && reason.contains("active launch without durable payload identity")
+                && observed_processes
+                    .iter()
+                    .any(|process| process.identity == historical_identity)
+                && warnings
+                    .iter()
+                    .any(|warning| warning.code == "historical_residual")
+                && warnings
+                    .iter()
+                    .any(|warning| warning.code == "missing_generation_identity")
+        ));
+    }
+
+    #[test]
+    fn degraded_merge_deduplicates_reason_increments_attempt_and_avoids_cross_generation_claim() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let payload = ProcessIdentity {
+            pid: 42,
+            start_identity: 9001,
+        };
+        let mut state = active_state(temp.path(), payload);
+        let first_generation =
+            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
+                .expect("generation");
+        let mut second_generation = first_generation.clone();
+        second_generation.launch_instance_id = "launch-2".to_string();
+        let first_warning = SupervisionWarning {
+            code: "cleanup_residual".to_string(),
+            message: "cleanup failed".to_string(),
+            identity: Some(payload),
+            executable: None,
+            release_id: None,
+            first_observed_at: "first".to_string(),
+            last_attempted_at: "attempt-1".to_string(),
+            attempt_count: 1,
+        };
+        state.supervision = SupervisionObservation::Degraded {
+            generation: Some(first_generation),
+            reason: "historical; cleanup failed".to_string(),
+            observed_processes: Vec::new(),
+            warnings: vec![first_warning],
+            observed_at: "observed-first".to_string(),
+        };
+        let repeated_warning = SupervisionWarning {
+            code: "cleanup_residual".to_string(),
+            message: "cleanup failed".to_string(),
+            identity: Some(payload),
+            executable: None,
+            release_id: None,
+            first_observed_at: "ignored-new-first".to_string(),
+            last_attempted_at: "attempt-2".to_string(),
+            attempt_count: 1,
+        };
+
+        merge_degraded_supervision(
+            &mut state,
+            Some(second_generation),
+            "cleanup failed",
+            &[],
+            &[repeated_warning],
+        );
+
+        assert!(matches!(
+            state.supervision,
+            SupervisionObservation::Degraded {
+                generation: None,
+                ref reason,
+                ref warnings,
+                ref observed_at,
+                ..
+            } if reason == "historical; cleanup failed"
+                && observed_at == "observed-first"
+                && warnings.len() == 1
+                && warnings[0].attempt_count == 2
+                && warnings[0].first_observed_at == "first"
+                && warnings[0].last_attempted_at == "attempt-2"
+        ));
+    }
+
+    #[test]
+    fn degraded_reason_merge_deduplicates_repeated_compound_reason() {
+        let reason =
+            "cleanup failed; the residual is retained as non-gating degraded supervision evidence";
+
+        assert_eq!(merge_degraded_reason(Some(reason), reason), reason);
     }
 
     fn active_state(root: &Path, payload: ProcessIdentity) -> ControlState {
@@ -1911,8 +2667,8 @@ mod tests {
         let reconciled = reconcile_active_launch(&paths, state).expect("reconcile stale launch");
         assert!(reconciled.active_launch.is_none());
         assert!(matches!(
-            reconciled.supervision_gate,
-            SupervisionGate::CooperativeObservedEmpty { .. }
+            reconciled.supervision,
+            SupervisionObservation::CooperativeObservedEmpty { .. }
         ));
     }
 
@@ -1951,13 +2707,13 @@ mod tests {
                 .is_none()
         );
         assert!(matches!(
-            reconciled.supervision_gate,
-            SupervisionGate::CooperativeObservedEmpty { .. }
+            reconciled.supervision,
+            SupervisionObservation::CooperativeObservedEmpty { .. }
         ));
     }
 
     #[test]
-    fn all_direct_cleanup_failures_are_durable_blocked() {
+    fn direct_cleanup_failures_are_durable_degraded_and_non_gating() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -1976,31 +2732,16 @@ mod tests {
             "test cleanup",
             ProcessCleanupError::Blocked("untracked member".to_string()),
         )
-        .expect("classify blocked cleanup");
-        assert!(error.to_string().contains("durable Blocked state"));
-        let blocked = ControlState::load(&paths.control)
-            .expect("load after blocked cleanup")
+        .expect("classify degraded cleanup");
+        assert!(error.to_string().contains("non-gating degraded"));
+        let degraded = ControlState::load(&paths.control)
+            .expect("load after degraded cleanup")
             .expect("state");
-        assert!(blocked.active_launch.is_some());
+        assert!(degraded.active_launch.is_none());
         assert!(matches!(
-            blocked.supervision_gate,
-            SupervisionGate::Blocked { .. }
+            degraded.supervision,
+            SupervisionObservation::Degraded { .. }
         ));
-        let selection_error = select_candidate(
-            &paths,
-            SelectCandidateRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "must-not-import".to_string(),
-                target: CapsuleTarget {
-                    os: "darwin".to_string(),
-                    arch: "arm64".to_string(),
-                },
-                reason: "blocked test".to_string(),
-            },
-        )
-        .expect_err("blocked gate must reject selection before import");
-        assert!(matches!(selection_error, LauncherError::Blocked(_)));
-        assert!(!paths.root.join("incoming").join("must-not-import").exists());
 
         let state = active_state(temp.path(), payload);
         crate::control::write_json_atomic(&paths.control.control, &state)
@@ -2017,15 +2758,149 @@ mod tests {
         let timed_out = ControlState::load(&paths.control)
             .expect("load after timeout")
             .expect("state");
-        assert!(timed_out.active_launch.is_some());
+        assert!(timed_out.active_launch.is_none());
         assert!(
-            matches!(timed_out.supervision_gate, SupervisionGate::Blocked { .. }),
-            "timeout must close the durable supervision gate"
+            matches!(
+                timed_out.supervision,
+                SupervisionObservation::Degraded { .. }
+            ),
+            "timeout must remain durable non-gating supervision evidence"
         );
     }
 
     #[test]
-    fn persisted_blocked_state_is_not_reconciled_or_cleared_on_restart() {
+    fn persisted_degraded_state_does_not_reject_restart_reconciliation() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let mut state = active_state(temp.path(), payload);
+        state.revision = 17;
+        let historical_process = crate::process::ProcessRecord {
+            identity: payload,
+            parent_pid: 1,
+            pgid: payload.pid,
+            executable: None,
+        };
+        state.supervision = SupervisionObservation::Degraded {
+            generation: None,
+            reason: "manual resolution required".to_string(),
+            observed_processes: vec![historical_process.clone()],
+            warnings: cleanup_warnings(
+                "manual resolution required",
+                std::slice::from_ref(&historical_process),
+                None,
+            ),
+            observed_at: rfc3339_now(),
+        };
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write degraded state");
+
+        let reconciled =
+            reconcile_active_launch(&paths, state).expect("degraded state must not gate restart");
+
+        assert!(reconciled.active_launch.is_none());
+        let persisted = ControlState::load(&paths.control)
+            .expect("load degraded state")
+            .expect("state");
+        assert!(matches!(
+            persisted.supervision,
+            SupervisionObservation::Degraded {
+                ref reason,
+                ref observed_processes,
+                ref warnings,
+                ..
+            } if reason == "manual resolution required"
+                && observed_processes.iter().any(|process| process.identity == payload)
+                && warnings.iter().any(|warning| warning.identity == Some(payload))
+        ));
+    }
+
+    #[test]
+    fn migrated_v4_blocked_evidence_survives_successful_active_cleanup() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let state = active_state(temp.path(), payload);
+        let generation =
+            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
+                .expect("generation");
+        let mut value = serde_json::to_value(&state).expect("serialize state");
+        value["schemaVersion"] = serde_json::Value::from(4);
+        value.as_object_mut().expect("object").remove("supervision");
+        value
+            .as_object_mut()
+            .expect("object")
+            .remove("legacyTakeoverPending");
+        value["supervisionGate"] = serde_json::json!({
+            "kind": "blocked",
+            "generation": generation,
+            "reason": "historical residual",
+            "observedProcesses": [{
+                "identity": payload,
+                "parentPid": 1,
+                "pgid": payload.pid
+            }]
+        });
+        crate::control::write_json_atomic(&paths.control.control, &value)
+            .expect("write v4 blocked state");
+        let migrated = ControlState::load(&paths.control)
+            .expect("load migrated state")
+            .expect("state");
+
+        let reconciled =
+            reconcile_active_launch(&paths, migrated).expect("cleanup migrated active generation");
+
+        assert!(reconciled.active_launch.is_none());
+        assert!(matches!(
+            reconciled.supervision,
+            SupervisionObservation::Degraded {
+                ref reason,
+                ref observed_processes,
+                ref warnings,
+                ..
+            } if reason == "historical residual"
+                && observed_processes.iter().any(|process| process.identity == payload)
+                && warnings.iter().any(|warning| warning.identity == Some(payload))
+        ));
+    }
+
+    #[test]
+    fn schema_three_takeover_without_attributable_processes_does_not_claim_generation_empty() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let mut state = ControlState::initialize(TrustedSeed {
+            capsule: capsule(temp.path(), "seed"),
+            trust_anchor: temp.path().join("seed-anchor"),
+            metadata: serde_json::Value::Null,
+        });
+        state.legacy_takeover_pending = true;
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write takeover state");
+
+        let completed =
+            persist_legacy_takeover(&paths, Vec::new(), Vec::new()).expect("complete takeover");
+
+        assert!(!completed.legacy_takeover_pending);
+        assert!(matches!(
+            completed.supervision,
+            SupervisionObservation::LegacyTakeoverComplete {
+                ref observed_identities,
+                ..
+            } if observed_identities.is_empty()
+        ));
+    }
+
+    #[test]
+    fn degraded_generation_cleanup_still_commits_an_armed_candidate() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -2037,27 +2912,187 @@ mod tests {
         let generation =
             RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
                 .expect("generation");
-        state.revision = 17;
-        state.supervision_gate = SupervisionGate::Blocked {
-            generation: Some(generation),
-            reason: "manual resolution required".to_string(),
+        let candidate = capsule(temp.path(), "candidate");
+        state.pending_selection = Some(PendingSelection {
+            activation_id: "candidate-activation".to_string(),
+            candidate: candidate.clone(),
+            source_generation: Some(generation),
+            handoff_ready: true,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write pending state");
+
+        let completed = complete_generation_degraded(
+            &paths,
+            state.active_launch.as_ref().expect("active"),
+            "cleanup timed out".to_string(),
+            Vec::new(),
+            cleanup_warnings("cleanup timed out", &[], None),
+        )
+        .expect("commit degraded cleanup");
+
+        assert!(completed.active_launch.is_none());
+        assert!(completed.pending_selection.is_none());
+        assert_eq!(completed.selected, SelectedRuntime::external(candidate));
+        assert!(matches!(
+            completed.supervision,
+            SupervisionObservation::Degraded { .. }
+        ));
+    }
+
+    #[test]
+    fn consecutive_degraded_cleanup_merges_warning_evidence() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let first = ProcessIdentity {
+            pid: 900_001,
+            start_identity: 1,
+        };
+        let second = ProcessIdentity {
+            pid: 900_002,
+            start_identity: 2,
+        };
+        let mut state = active_state(temp.path(), first);
+        state.supervision = SupervisionObservation::Degraded {
+            generation: None,
+            reason: "first residual".to_string(),
             observed_processes: vec![crate::process::ProcessRecord {
-                identity: payload,
+                identity: first,
                 parent_pid: 1,
-                pgid: payload.pid,
+                pgid: first.pid,
+                executable: None,
             }],
+            warnings: vec![SupervisionWarning {
+                code: "cleanup_residual".to_string(),
+                message: "first residual".to_string(),
+                identity: Some(first),
+                executable: None,
+                release_id: None,
+                first_observed_at: rfc3339_now(),
+                last_attempted_at: rfc3339_now(),
+                attempt_count: 1,
+            }],
+            observed_at: rfc3339_now(),
         };
         crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write blocked state");
+            .expect("write first degraded state");
+        let second_process = crate::process::ProcessRecord {
+            identity: second,
+            parent_pid: 1,
+            pgid: second.pid,
+            executable: None,
+        };
 
-        let error = reconcile_active_launch(&paths, state.clone())
-            .expect_err("blocked state must fail closed");
+        let completed = complete_generation_degraded(
+            &paths,
+            state.active_launch.as_ref().expect("active"),
+            "second residual".to_string(),
+            vec![second_process.clone()],
+            cleanup_warnings(
+                "second residual",
+                std::slice::from_ref(&second_process),
+                None,
+            ),
+        )
+        .expect("merge degraded cleanup");
 
-        assert!(matches!(error, LauncherError::Blocked(_)));
-        let persisted = ControlState::load(&paths.control)
-            .expect("load blocked state")
-            .expect("state");
-        assert_eq!(persisted, state);
+        assert!(matches!(
+            completed.supervision,
+            SupervisionObservation::Degraded {
+                ref observed_processes,
+                ref warnings,
+                ..
+            } if observed_processes.iter().any(|process| process.identity == first)
+                && observed_processes.iter().any(|process| process.identity == second)
+                && warnings.iter().any(|warning| warning.identity == Some(first))
+                && warnings.iter().any(|warning| warning.identity == Some(second))
+        ));
+    }
+
+    #[test]
+    fn degraded_cleanup_discards_an_unarmed_pending_candidate() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let mut state = active_state(temp.path(), payload);
+        let generation =
+            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
+                .expect("generation");
+        state.pending_selection = Some(PendingSelection {
+            activation_id: "candidate-activation".to_string(),
+            candidate: capsule(temp.path(), "candidate"),
+            source_generation: Some(generation),
+            handoff_ready: false,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write unarmed pending state");
+
+        let completed = complete_generation_degraded(
+            &paths,
+            state.active_launch.as_ref().expect("active"),
+            "cleanup timed out".to_string(),
+            Vec::new(),
+            cleanup_warnings("cleanup timed out", &[], None),
+        )
+        .expect("complete degraded cleanup");
+
+        assert!(completed.pending_selection.is_none());
+        assert_eq!(completed.selected, state.selected);
+    }
+
+    #[test]
+    fn degraded_cleanup_commits_an_armed_same_release_restart_without_rotation() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let payload = ProcessIdentity {
+            pid: 999_999,
+            start_identity: 1,
+        };
+        let current = capsule(temp.path(), "current");
+        let previous = capsule(temp.path(), "previous");
+        let mut state = active_state(temp.path(), payload);
+        state.external_current = Some(current.clone());
+        state.external_previous = Some(previous.clone());
+        state.selected = SelectedRuntime::external(current.clone());
+        let active = state.active_launch.as_mut().expect("active");
+        active.selected = state.selected.clone();
+        active
+            .payload_registration
+            .as_mut()
+            .expect("payload")
+            .release_id = current.release_id.clone();
+        let generation = RuntimeGeneration::from_active_launch(active).expect("generation");
+        state.pending_selection = Some(PendingSelection {
+            activation_id: "same-release".to_string(),
+            candidate: current.clone(),
+            source_generation: Some(generation),
+            handoff_ready: true,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write same-release state");
+
+        let completed = complete_generation_degraded(
+            &paths,
+            state.active_launch.as_ref().expect("active"),
+            "cleanup timed out".to_string(),
+            Vec::new(),
+            cleanup_warnings("cleanup timed out", &[], None),
+        )
+        .expect("commit same-release degraded cleanup");
+
+        assert!(completed.pending_selection.is_none());
+        assert_eq!(
+            completed.selected,
+            SelectedRuntime::external(current.clone())
+        );
+        assert_eq!(completed.external_current, Some(current));
+        assert_eq!(completed.external_previous, Some(previous));
     }
 
     #[test]
@@ -2098,8 +3133,8 @@ mod tests {
         );
         assert_eq!(completed.external_current, Some(candidate));
         assert!(matches!(
-            completed.supervision_gate,
-            SupervisionGate::CooperativeObservedEmpty {
+            completed.supervision,
+            SupervisionObservation::CooperativeObservedEmpty {
                 generation: Some(ref observed),
                 ..
             } if observed == &generation
@@ -2322,8 +3357,8 @@ mod tests {
             "persisted child identity must be reaped even after leader exit"
         );
         assert!(matches!(
-            reconciled.supervision_gate,
-            SupervisionGate::CooperativeObservedEmpty { .. }
+            reconciled.supervision,
+            SupervisionObservation::CooperativeObservedEmpty { .. }
         ));
     }
 

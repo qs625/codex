@@ -235,9 +235,9 @@ function runtimeSupervisionStatus() {
     return {};
   }
   try {
-    const gate = runtimeLauncher.status()?.control?.supervisionGate;
-    return gate && typeof gate === "object"
-      ? { runtimeSupervision: gate }
+    const supervision = runtimeLauncher.status()?.control?.supervision;
+    return supervision && typeof supervision === "object"
+      ? { runtimeSupervision: supervision }
       : {};
   } catch (error) {
     console.warn(

@@ -62,7 +62,7 @@ test("runtime launcher adapter selects a complete Capsule without status CAS", (
   assert.equal(armed.releaseId, `sha256:${"a".repeat(64)}`);
 });
 
-test("runtime launcher adapter returns typed supervision status", () => {
+test("runtime launcher adapter normalizes historical blocked supervision as degraded", () => {
   const launcher = createRuntimeLauncher({
     env: { RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/MorpheusLauncher" },
     spawnSync() {
@@ -86,10 +86,11 @@ test("runtime launcher adapter returns typed supervision status", () => {
     },
   });
 
-  assert.deepEqual(launcher.status().control.supervisionGate, {
-    kind: "blocked",
+  assert.deepEqual(launcher.status().control.supervision, {
+    kind: "degraded",
     reason: "residual process",
     observedProcesses: [],
+    warnings: [],
   });
 });
 

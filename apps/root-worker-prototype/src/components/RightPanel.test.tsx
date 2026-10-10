@@ -2540,27 +2540,31 @@ test("hides runtime restart progress while idle and surfaces failures", () => {
   assert.match(failedMarkup, /Build failed/);
 });
 
-test("renders durable Runtime supervision evidence", () => {
-  const blockedMarkup = renderRightPanel(makeThread([]), "skills", null, {
+test("renders durable non-gating Runtime supervision evidence", () => {
+  const degradedMarkup = renderRightPanel(makeThread([]), "skills", null, {
     runtimeRestartProgress: makeRuntimeRestartProgress({
-      status: "failed",
-      stage: "blocked",
-      stageLabel: "Supervision blocked",
-      message: "No selection or spawn may proceed.",
+      status: "degraded",
+      stage: "supervisionDegraded",
+      stageLabel: "Supervision degraded",
+      message: "Availability continued with cleanup warnings.",
       reason: "untracked process group member",
       activationId: null,
       releaseId: "release-old",
-      supervisionKind: "blocked",
+      supervisionKind: "degraded",
       generationId: "launch-old",
       observedProcessCount: 2,
+      warningCount: 1,
     }),
   });
 
-  assert.match(blockedMarkup, /Supervision blocked/);
-  assert.match(blockedMarkup, /untracked process group member/);
-  assert.match(blockedMarkup, /launch-old/);
-  assert.match(blockedMarkup, /Observed processes/);
-  assert.match(blockedMarkup, />2</);
+  assert.match(degradedMarkup, /Supervision degraded/);
+  assert.match(degradedMarkup, /Available with warnings/);
+  assert.match(degradedMarkup, /untracked process group member/);
+  assert.match(degradedMarkup, /launch-old/);
+  assert.match(degradedMarkup, /Observed processes/);
+  assert.match(degradedMarkup, /Warnings/);
+  assert.match(degradedMarkup, />2</);
+  assert.match(degradedMarkup, />1</);
 });
 
 test("renders schedule agenda with an overall disclosure header", () => {
