@@ -4,6 +4,7 @@ use crate::io_error;
 use crate::json_error;
 use crate::process::ProcessGroupRecord;
 use crate::process::ProcessIdentity;
+use crate::process::ProcessRecord;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -14,7 +15,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-pub const CONTROL_SCHEMA_VERSION: u32 = 3;
+pub const CONTROL_SCHEMA_VERSION: u32 = 4;
 
 #[derive(Clone, Debug)]
 pub struct ControlPaths {
@@ -114,6 +115,73 @@ pub struct ActiveLaunchRecord {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RuntimeGeneration {
+    pub release_id: String,
+    pub launch_instance_id: String,
+    pub payload: ProcessIdentity,
+    pub process_group: ProcessGroupRecord,
+}
+
+impl RuntimeGeneration {
+    pub fn from_active_launch(active: &ActiveLaunchRecord) -> Option<Self> {
+        let payload = active.payload_registration.as_ref()?;
+        Some(Self {
+            release_id: payload.release_id.clone(),
+            launch_instance_id: active.launch_instance_id.clone(),
+            payload: payload.payload,
+            process_group: payload.process_group,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PendingSelection {
+    pub activation_id: String,
+    pub candidate: CapsuleRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_generation: Option<RuntimeGeneration>,
+    #[serde(default)]
+    pub handoff_ready: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum SupervisionGate {
+    CooperativeObservedEmpty {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        generation: Option<RuntimeGeneration>,
+        #[serde(
+            default,
+            rename = "observedIdentities",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        observed_identities: Vec<ProcessIdentity>,
+    },
+    Blocked {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        generation: Option<RuntimeGeneration>,
+        reason: String,
+        #[serde(
+            default,
+            rename = "observedProcesses",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        observed_processes: Vec<ProcessRecord>,
+    },
+}
+
+impl Default for SupervisionGate {
+    fn default() -> Self {
+        Self::CooperativeObservedEmpty {
+            generation: None,
+            observed_identities: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FailureProjection {
     pub activation_id: String,
     pub release_id: String,
@@ -146,6 +214,10 @@ pub struct ControlState {
     pub selected: SelectedRuntime,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_launch: Option<ActiveLaunchRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_selection: Option<PendingSelection>,
+    #[serde(default)]
+    pub supervision_gate: SupervisionGate,
 }
 
 impl ControlState {
@@ -159,6 +231,8 @@ impl ControlState {
             external_current: None,
             external_previous: None,
             active_launch: None,
+            pending_selection: None,
+            supervision_gate: SupervisionGate::default(),
         }
     }
 
@@ -232,6 +306,55 @@ impl ControlState {
         }
         if let Some(active) = &self.active_launch {
             validate_active_launch(active)?;
+        }
+        if let Some(pending) = &self.pending_selection {
+            if pending.activation_id.trim().is_empty() {
+                return Err(LauncherError::Conflict(
+                    "pending selection requires an activation id".to_string(),
+                ));
+            }
+            validate_capsule("pending selection", &pending.candidate)?;
+            match (&pending.source_generation, &self.active_launch) {
+                (Some(source), Some(active))
+                    if RuntimeGeneration::from_active_launch(active).as_ref() == Some(source) => {}
+                (Some(_), _) => {
+                    return Err(LauncherError::Conflict(
+                        "pending selection source generation does not match the active launch"
+                            .to_string(),
+                    ));
+                }
+                (None, None) => {}
+                (None, Some(_)) => {
+                    return Err(LauncherError::Conflict(
+                        "a pending selection with an active launch requires source generation identity"
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+        if let SupervisionGate::Blocked {
+            generation, reason, ..
+        } = &self.supervision_gate
+        {
+            if reason.trim().is_empty() {
+                return Err(LauncherError::Conflict(
+                    "blocked supervision requires a reason".to_string(),
+                ));
+            }
+            if let Some(generation) = generation {
+                if self
+                    .active_launch
+                    .as_ref()
+                    .and_then(RuntimeGeneration::from_active_launch)
+                    .as_ref()
+                    != Some(generation)
+                {
+                    return Err(LauncherError::Conflict(
+                        "blocked supervision generation does not match the active launch"
+                            .to_string(),
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -449,6 +572,12 @@ fn migrate_control_shape(value: &mut serde_json::Value) {
         "schemaVersion".to_string(),
         serde_json::Value::from(CONTROL_SCHEMA_VERSION),
     );
+    root.entry("supervisionGate".to_string())
+        .or_insert_with(|| {
+            serde_json::json!({
+                "kind": "cooperative_observed_empty"
+            })
+        });
     root.remove("activation");
     if let Some(active) = root
         .get_mut("activeLaunch")
@@ -460,7 +589,11 @@ fn migrate_control_shape(value: &mut serde_json::Value) {
         let has_payload = active.get("payloadRegistration").is_some();
         active.insert(
             "phase".to_string(),
-            serde_json::Value::from(if has_payload { "running" } else { "spawn_planned" }),
+            serde_json::Value::from(if has_payload {
+                "running"
+            } else {
+                "spawn_planned"
+            }),
         );
         if let Some(payload) = active
             .get_mut("payloadRegistration")
@@ -514,6 +647,82 @@ mod tests {
                 .get("guardRegistrationDigest")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn complete_schema_three_state_migrates_with_active_generation_intact() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = ControlPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let seed_root = temp.path().join("seed");
+        let seed = CapsuleRef {
+            release_id: "release-seed".to_string(),
+            root: seed_root.clone(),
+            entrypoint: seed_root.join("bin/runtime"),
+            metadata: serde_json::Value::Null,
+        };
+        let payload = ProcessIdentity {
+            pid: 123,
+            start_identity: 456,
+        };
+        let descendant = ProcessIdentity {
+            pid: 124,
+            start_identity: 457,
+        };
+        let mut state = ControlState::initialize(TrustedSeed {
+            capsule: seed.clone(),
+            trust_anchor: temp.path().join("outer.app"),
+            metadata: serde_json::Value::Null,
+        });
+        state.active_launch = Some(ActiveLaunchRecord {
+            selected: state.selected.clone(),
+            launch_instance_id: "launch-1".to_string(),
+            spawn_attempt_id: "spawn-1".to_string(),
+            phase: ActiveLaunchPhase::Running,
+            payload_registration: Some(PayloadRegistration {
+                release_id: seed.release_id,
+                launch_instance_id: "launch-1".to_string(),
+                spawn_attempt_id: "spawn-1".to_string(),
+                payload,
+                process_group: ProcessGroupRecord {
+                    leader: payload,
+                    pgid: payload.pid,
+                },
+            }),
+            known_descendants: vec![descendant],
+        });
+        let mut value = serde_json::to_value(&state).expect("serialize state");
+        value["schemaVersion"] = serde_json::Value::from(3);
+        value
+            .as_object_mut()
+            .expect("object")
+            .remove("supervisionGate");
+        value
+            .as_object_mut()
+            .expect("object")
+            .remove("pendingSelection");
+        write_json_atomic(&paths.control, &value).expect("write schema 3 state");
+
+        let migrated = load_unlocked(&paths)
+            .expect("load migrated")
+            .expect("state");
+
+        assert_eq!(migrated.schema_version, CONTROL_SCHEMA_VERSION);
+        assert_eq!(
+            migrated
+                .active_launch
+                .as_ref()
+                .expect("active")
+                .known_descendants,
+            vec![descendant]
+        );
+        assert!(matches!(
+            migrated.supervision_gate,
+            SupervisionGate::CooperativeObservedEmpty {
+                generation: None,
+                ..
+            }
+        ));
     }
 }
 

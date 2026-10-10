@@ -69,6 +69,18 @@ test("complete candidate selection exits with the capsule switch code", async ()
           control: { selected: { kind: "external" } },
         };
       },
+      async armCandidate(request) {
+        events.push({ type: "arm", request });
+        return {
+          activationId: request.activationId,
+          releaseId: `sha256:${"a".repeat(64)}`,
+          control: {
+            pendingSelection: {
+              handoffReady: true,
+            },
+          },
+        };
+      },
     },
     async updateArtifacts() {
       return {
@@ -109,6 +121,7 @@ test("complete candidate selection exits with the capsule switch code", async ()
       "status",
       "shutdown",
       "handoff-ready",
+      "arm",
       "exit",
       "status",
     ],
@@ -137,7 +150,7 @@ test("complete candidate selection exits with the capsule switch code", async ()
     status: {
       lifecycle: {
         type: "installedArtifactUpdate",
-        phase: "selected",
+        phase: "candidateStaged",
         activationId: "candidate-1",
         releaseId: `sha256:${"a".repeat(64)}`,
         requestId: "request-1",
@@ -147,6 +160,10 @@ test("complete candidate selection exits with the capsule switch code", async ()
   });
   assert.equal(events[3].status.lifecycle.phase, "shuttingDownAppServer");
   assert.deepEqual(events[4], { type: "shutdown", reason: "update" });
+  assert.deepEqual(events[6], {
+    type: "arm",
+    request: { activationId: "candidate-1" },
+  });
 });
 
 test("candidate selection fails before handoff when app-server graceful shutdown fails", async () => {
@@ -233,6 +250,103 @@ test("candidate selection fails before handoff when app-server graceful shutdown
   assert.match(result.reason, /shutdown rejected/);
   assert.equal(handoffMarkers, 0);
   assert.equal(exits, 0);
+});
+
+test("arm failure after app-server stop exits so the launcher can restore the current Runtime", async () => {
+  const exits = [];
+  let handoffMarkers = 0;
+  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
+    appExit(code) {
+      exits.push(code);
+    },
+    async resolvePlan() {
+      return {};
+    },
+    runtimeLauncher: {
+      supported: true,
+      async selectCandidate(request) {
+        return {
+          activationId: request.activationId,
+          releaseId: "release-1",
+          control: {
+            pendingSelection: {
+              handoffReady: false,
+            },
+          },
+        };
+      },
+      async armCandidate() {
+        throw new Error("arm failed");
+      },
+    },
+    async updateArtifacts() {
+      return {
+        ok: true,
+        activationId: "candidate-1",
+        releaseId: "release-1",
+      };
+    },
+    async gracefulShutdownAppServer() {
+      return { ok: true };
+    },
+  });
+
+  const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
+    async markExpectedRestartHandoffReady() {
+      handoffMarkers += 1;
+    },
+  });
+
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /arm failed/);
+  assert.equal(handoffMarkers, 1);
+  assert.deepEqual(exits, [CAPSULE_SWITCH_EXIT_CODE]);
+});
+
+test("handoff marker failure after app-server stop exits without arming the candidate", async () => {
+  const exits = [];
+  let armCalls = 0;
+  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
+    appExit(code) {
+      exits.push(code);
+    },
+    async resolvePlan() {
+      return {};
+    },
+    runtimeLauncher: {
+      supported: true,
+      async selectCandidate(request) {
+        return {
+          activationId: request.activationId,
+          releaseId: "release-1",
+        };
+      },
+      async armCandidate() {
+        armCalls += 1;
+      },
+    },
+    async updateArtifacts() {
+      return {
+        ok: true,
+        activationId: "candidate-1",
+        releaseId: "release-1",
+      };
+    },
+    async gracefulShutdownAppServer() {
+      return { ok: true };
+    },
+  });
+
+  const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
+    async markExpectedRestartHandoffReady() {
+      throw new Error("marker failed");
+    },
+  });
+
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /marker failed/);
+  assert.equal(armCalls, 0);
+  assert.deepEqual(exits, [CAPSULE_SWITCH_EXIT_CODE]);
 });
 
 test("selection failure removes only the unselected incoming candidate", async () => {
@@ -369,9 +483,20 @@ test("selected candidate installs stable Computer Use helper from selected artif
             activationId: request.activationId,
             releaseId: `sha256:${"a".repeat(64)}`,
             control: {
-              selected: {
-                kind: "external",
-                capsule: { root: selectedRoot },
+              pendingSelection: {
+                candidate: { root: selectedRoot },
+              },
+            },
+          };
+        },
+        async armCandidate(request) {
+          return {
+            activationId: request.activationId,
+            releaseId: `sha256:${"a".repeat(64)}`,
+            control: {
+              pendingSelection: {
+                candidate: { root: selectedRoot },
+                handoffReady: true,
               },
             },
           };
@@ -438,7 +563,7 @@ test("disabled installed update does not mark expected restart handoff", async (
   assert.equal(handoffMarkers, 0);
 });
 
-test("client relaunch rejects every obsolete mode shape before relaunch", async () => {
+test("client relaunch maps legacy full to the complete restart and rejects other modes", async () => {
   let relaunches = 0;
   const handler = createClientRelaunchNotificationHandler({
     fullRelaunch: {
@@ -449,15 +574,22 @@ test("client relaunch rejects every obsolete mode shape before relaunch", async 
     },
   });
 
-  for (const mode of [undefined, null, "full", "hot"]) {
+  const full = await handler({
+    method: "client/relaunch/requested",
+    params: { requestId: "legacy-full", mode: "full" },
+  });
+  assert.equal(full.ok, true);
+  assert.equal(relaunches, 1);
+
+  for (const mode of [undefined, null, "hot", "other"]) {
     const result = await handler({
       method: "client/relaunch/requested",
       params: { requestId: `obsolete-${String(mode)}`, mode },
     });
     assert.equal(result.ok, false);
-    assert.match(result.reason, /do not support mode/);
+    assert.match(result.reason, /unsupported/i);
   }
-  assert.equal(relaunches, 0);
+  assert.equal(relaunches, 1);
 });
 
 test("client relaunch without mode uses the current relaunch path", async () => {

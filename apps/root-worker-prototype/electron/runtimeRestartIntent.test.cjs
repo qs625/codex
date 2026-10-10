@@ -254,18 +254,28 @@ test("concurrent restart requests coalesce into one Runtime Capsule restart", as
   });
 });
 
-test("restart requests with obsolete mode are rejected before persistence", async () => {
+test("legacy full restart maps to the current complete restart while other modes are rejected", async () => {
   await withStore(async (store) => {
-    for (const mode of [undefined, null, "full", "hot"]) {
+    const legacyFull = notification("legacy-full");
+    legacyFull.params.mode = "full";
+    const accepted = await store.accept(legacyFull);
+    assert.equal(accepted.kind, "execute");
+    assert.equal(accepted.record.requestId, "legacy-full");
+    assert.equal(Object.hasOwn(accepted.record, "mode"), false);
+
+    for (const mode of [undefined, null, "hot", "other"]) {
       const obsolete = notification(`obsolete-mode-${String(mode)}`);
       obsolete.params.mode = mode;
 
       const result = await store.accept(obsolete);
 
       assert.equal(result.kind, "invalid");
-      assert.match(result.reason, /do not support mode/);
+      assert.match(result.reason, /unsupported/i);
     }
-    assert.deepEqual(await store.recoverable(), []);
+    assert.deepEqual(
+      (await store.recoverable()).map((record) => record.requestId),
+      ["legacy-full"],
+    );
   });
 });
 
@@ -828,16 +838,19 @@ test("completed restart recovery consumes when the durable notice already exists
   );
 });
 
-test("persisted obsolete mode intents are ignored", async () => {
+test("persisted legacy full intents recover through the current complete restart path", async () => {
   await withStore(
     async (store) => {
-      assert.deepEqual(await store.recoverable(), []);
+      const recoverable = await store.recoverable();
+      assert.equal(recoverable.length, 1);
+      assert.equal(recoverable[0].requestId, "legacy-full");
+      assert.equal(Object.hasOwn(recoverable[0], "mode"), false);
     },
     {
       version: 1,
       records: [
         {
-          requestId: "obsolete-mode",
+          requestId: "legacy-full",
           requestedByThreadId: "thread-1",
           mode: "full",
           phase: "completed",

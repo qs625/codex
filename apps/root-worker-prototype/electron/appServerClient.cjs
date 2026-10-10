@@ -191,7 +191,7 @@ class AppServerClient extends EventEmitter {
       return { ok: true, skipped: true, reason: "app-server is not running" };
     }
     const timeoutMs = DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS;
-    return await withTimeout(
+    const response = await withTimeout(
       this.request("client/lifecycle/shutdown", { reason }).then((response) => ({
         ok: Boolean(response?.shutdown),
         response,
@@ -200,6 +200,20 @@ class AppServerClient extends EventEmitter {
       timeoutMs,
       `Timed out waiting ${timeoutMs} ms for app-server graceful shutdown`,
     );
+    if (!response.ok) {
+      return response;
+    }
+    const stopped = await this.stopChildProcess({
+      reason,
+      pendingMessage: `app-server completing graceful shutdown: ${reason}`,
+      timeoutMs: 5_000,
+      forceKill: true,
+      sendTerminate: false,
+    });
+    return {
+      ...response,
+      ...stopped,
+    };
   }
 
   async stopChildProcess({
@@ -207,6 +221,7 @@ class AppServerClient extends EventEmitter {
     pendingMessage,
     timeoutMs = 5_000,
     forceKill = true,
+    sendTerminate = true,
   } = {}) {
     const child = this.child;
     this.stopMobileConnectionRefresh();
@@ -262,7 +277,11 @@ class AppServerClient extends EventEmitter {
       );
       forceTimeout.unref?.();
       child.once("exit", () => finish({ ok: true, forced }));
-      if (typeof child.kill === "function" && child.kill() === false) {
+      if (
+        sendTerminate &&
+        typeof child.kill === "function" &&
+        child.kill() === false
+      ) {
         finish({ ok: false, reason: "Failed to stop app-server process" });
       }
     });

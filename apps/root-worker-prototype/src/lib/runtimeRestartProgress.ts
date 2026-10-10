@@ -16,6 +16,10 @@ export type RuntimeRestartProgress = {
   reason: string | null;
   activationId: string | null;
   releaseId: string | null;
+  supervisionKind?: "cooperative_observed_empty" | "blocked" | null;
+  generationId?: string | null;
+  observedIdentityCount?: number;
+  observedProcessCount?: number;
   updatedAtMs: number;
 };
 
@@ -24,6 +28,10 @@ export function runtimeRestartProgressFromStatus(
   previous: RuntimeRestartProgress | null = null,
   now = Date.now,
 ): RuntimeRestartProgress | null {
+  const supervision = status?.runtimeSupervision;
+  if (supervision?.kind === "blocked") {
+    return progressFromSupervision(supervision, previous, now);
+  }
   const runtimeRestart = status?.runtimeRestart;
   if (runtimeRestart) {
     return progressFromRuntimeRestart(runtimeRestart, previous, now);
@@ -34,7 +42,12 @@ export function runtimeRestartProgressFromStatus(
     lifecycle?.type !== "installedArtifactUpdate" &&
     lifecycle?.type !== "clientRelaunch"
   ) {
-    return previous;
+    return supervision?.kind === "cooperative_observed_empty" &&
+      supervision.generation &&
+      previous &&
+      (previous.status === "completed" || previous.status === "recovered")
+      ? progressFromSupervision(supervision, previous, now)
+      : previous;
   }
   const requestId = stringOrNull(lifecycle.requestId);
   if (!requestId || !previous || previous.requestId !== requestId) {
@@ -50,6 +63,44 @@ export function runtimeRestartProgressFromStatus(
     reason: stringOrNull(lifecycle.reason),
     activationId: stringOrNull(lifecycle.activationId) ?? previous?.activationId ?? null,
     releaseId: stringOrNull(lifecycle.releaseId) ?? previous?.releaseId ?? null,
+    updatedAtMs: now(),
+  };
+}
+
+function progressFromSupervision(
+  supervision: NonNullable<
+    NonNullable<NotificationEnvelope["status"]>["runtimeSupervision"]
+  >,
+  previous: RuntimeRestartProgress | null,
+  now: () => number,
+): RuntimeRestartProgress {
+  const blocked = supervision.kind === "blocked";
+  const generationId = stringOrNull(supervision.generation?.launchInstanceId);
+  const releaseId =
+    stringOrNull(supervision.generation?.releaseId) ??
+    previous?.releaseId ??
+    null;
+  const observedIdentityCount = supervision.observedIdentities?.length ?? 0;
+  const observedProcessCount = supervision.observedProcesses?.length ?? 0;
+  const reason = stringOrNull(supervision.reason);
+  return {
+    status: blocked ? "failed" : "completed",
+    requestId: previous?.requestId ?? null,
+    originThreadId: previous?.originThreadId ?? null,
+    stage: blocked ? "blocked" : "cooperativeObservedEmpty",
+    stageLabel: stageLabel(
+      blocked ? "blocked" : "cooperativeObservedEmpty",
+    ),
+    message: blocked
+      ? `Runtime supervision is blocked and no selection or spawn may proceed. ${observedProcessCount} observed process${observedProcessCount === 1 ? "" : "es"} remain in the durable evidence.`
+      : `The previous Runtime generation is cooperatively observed empty. ${observedIdentityCount} tracked process identit${observedIdentityCount === 1 ? "y" : "ies"} were observed exited.`,
+    reason,
+    activationId: previous?.activationId ?? null,
+    releaseId,
+    supervisionKind: supervision.kind,
+    generationId,
+    observedIdentityCount,
+    observedProcessCount,
     updatedAtMs: now(),
   };
 }
@@ -132,6 +183,12 @@ function stageLabel(stage: string) {
       return "Restart accepted";
     case "preparing":
       return "Preparing Runtime Capsule";
+    case "candidateStaged":
+      return "Candidate staged";
+    case "cooperativeObservedEmpty":
+      return "Old generation observed empty";
+    case "blocked":
+      return "Supervision blocked";
     case "selected":
       return "Candidate selected";
     case "shuttingDownAppServer":
@@ -158,12 +215,18 @@ function stageMessage(stage: string, reason: string | null | undefined) {
       return `Runtime restart is being executed.${suffix}`;
     case "preparing":
       return `Building or preparing the candidate Runtime Capsule.${suffix}`;
+    case "candidateStaged":
+      return `The candidate Runtime Capsule is staged pending old-generation shutdown.${suffix}`;
+    case "cooperativeObservedEmpty":
+      return `The previous Runtime generation is cooperatively observed empty.${suffix}`;
+    case "blocked":
+      return reason || "Runtime supervision is durably blocked.";
     case "selected":
       return `The candidate Runtime Capsule has been selected.${suffix}`;
     case "shuttingDownAppServer":
       return `Stopping the current app-server before switching capsules.${suffix}`;
     case "exiting":
-      return `The client is exiting so the launcher can start the selected capsule.${suffix}`;
+      return `The client is exiting so the launcher can verify the old generation is empty before selecting and starting the candidate.${suffix}`;
     case "completed":
       return `Runtime restart completed.${suffix}`;
     case "failed":

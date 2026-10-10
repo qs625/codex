@@ -50,7 +50,8 @@ impl ProcessGroupRecord {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProcessRecord {
     pub identity: ProcessIdentity,
     pub parent_pid: i32,

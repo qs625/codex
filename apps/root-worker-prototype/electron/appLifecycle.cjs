@@ -96,7 +96,11 @@ function createClientRelaunchNotificationHandler({
     const requestId = normalizeClientRelaunchRequestId(
       notification?.params?.requestId,
     );
-    if (Object.hasOwn(notification?.params ?? {}, "mode")) {
+    const hasLegacyMode = Object.hasOwn(notification?.params ?? {}, "mode");
+    const legacyMode = hasLegacyMode
+      ? normalizeString(notification?.params?.mode)
+      : null;
+    if (hasLegacyMode && legacyMode !== "full") {
       return Promise.resolve({
         ok: false,
         unsupported: true,
@@ -105,7 +109,10 @@ function createClientRelaunchNotificationHandler({
         reloaded: false,
         updated: false,
         ...requestIdFields(requestId),
-        reason: "Runtime restart requests do not support mode.",
+        reason:
+          legacyMode === "hot"
+            ? "Hot Runtime restart is unsupported; use the complete Runtime Capsule restart."
+            : "Unsupported Runtime restart mode.",
       });
     }
     if (inFlight) {
@@ -364,6 +371,8 @@ async function runInstalledArtifactUpdate({
   let update = null;
   let selected = null;
   let computerUseHelper = null;
+  let appServerStopped = false;
+  let exitRequested = false;
   try {
     update = await updateArtifacts(plan);
     if (!update?.ok || !update.activationId || !update.releaseId) {
@@ -408,7 +417,7 @@ async function runInstalledArtifactUpdate({
     broadcastStatus?.({
       lifecycle: {
         type: "installedArtifactUpdate",
-        phase: "selected",
+        phase: "candidateStaged",
         activationId: update.activationId,
         releaseId: update.releaseId,
         ...(computerUseHelper ? { computerUseHelper } : {}),
@@ -438,11 +447,29 @@ async function runInstalledArtifactUpdate({
           shutdown.reason ?? "app-server graceful shutdown did not complete",
         );
       }
+      appServerStopped = true;
     }
     if (typeof markExpectedRestartHandoffReady === "function") {
       await markExpectedRestartHandoffReady();
     }
+    if (typeof runtimeLauncher.armCandidate !== "function") {
+      throw new Error("Runtime Capsule launcher cannot arm a staged candidate");
+    }
+    const armed = await runtimeLauncher.armCandidate({
+      activationId: update.activationId,
+    });
+    if (
+      armed?.activationId !== update.activationId ||
+      armed?.releaseId !== update.releaseId ||
+      armed?.control?.pendingSelection?.handoffReady !== true
+    ) {
+      throw new Error(
+        "Runtime Capsule launcher did not durably arm the staged candidate",
+      );
+    }
+    selected = armed;
     appExit(CAPSULE_SWITCH_EXIT_CODE);
+    exitRequested = true;
     const relaunch = {
       ok: true,
       relaunching: true,
@@ -475,6 +502,24 @@ async function runInstalledArtifactUpdate({
       reason,
     };
   } catch (error) {
+    if (
+      appServerStopped &&
+      !exitRequested &&
+      typeof appExit === "function"
+    ) {
+      try {
+        exitRequested = true;
+        appExit(CAPSULE_SWITCH_EXIT_CODE);
+      } catch (exitError) {
+        logger?.error?.(
+          "[prototype] failed to return stopped app-server ownership to the Runtime Capsule launcher",
+          JSON.stringify({
+            reason:
+              exitError instanceof Error ? exitError.message : String(exitError),
+          }),
+        );
+      }
+    }
     if (update?.incomingRoot && !selected) {
       await cleanupUnselectedCandidate(
         cleanupPreparedArtifact,
@@ -485,7 +530,7 @@ async function runInstalledArtifactUpdate({
     return installedUpdateFailure(error, {
       broadcastStatus,
       logger,
-      phase: selected ? "selected" : "preparing",
+      phase: selected ? "candidateStaged" : "preparing",
       reason,
       requestId,
       update,
@@ -553,10 +598,19 @@ async function materializeSelectedComputerUseHelperApp({
 }
 
 function selectedRuntimeCapsuleRoot(selected, runtimeLauncher) {
+  const pendingCapsuleRoot = normalizeString(
+    selected?.control?.pendingSelection?.candidate?.root,
+  );
+  if (pendingCapsuleRoot) {
+    return pendingCapsuleRoot;
+  }
   const selectedCapsuleRoot = normalizeString(
     selected?.control?.selected?.capsule?.root,
   );
-  if (selectedCapsuleRoot) {
+  if (
+    selectedCapsuleRoot &&
+    selected?.control?.selected?.capsule?.releaseId === selected?.releaseId
+  ) {
     return selectedCapsuleRoot;
   }
   const digest = releaseDigest(selected?.releaseId);

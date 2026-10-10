@@ -2540,6 +2540,29 @@ test("hides runtime restart progress while idle and surfaces failures", () => {
   assert.match(failedMarkup, /Build failed/);
 });
 
+test("renders durable Runtime supervision evidence", () => {
+  const blockedMarkup = renderRightPanel(makeThread([]), "skills", null, {
+    runtimeRestartProgress: makeRuntimeRestartProgress({
+      status: "failed",
+      stage: "blocked",
+      stageLabel: "Supervision blocked",
+      message: "No selection or spawn may proceed.",
+      reason: "untracked process group member",
+      activationId: null,
+      releaseId: "release-old",
+      supervisionKind: "blocked",
+      generationId: "launch-old",
+      observedProcessCount: 2,
+    }),
+  });
+
+  assert.match(blockedMarkup, /Supervision blocked/);
+  assert.match(blockedMarkup, /untracked process group member/);
+  assert.match(blockedMarkup, /launch-old/);
+  assert.match(blockedMarkup, /Observed processes/);
+  assert.match(blockedMarkup, />2</);
+});
+
 test("renders schedule agenda with an overall disclosure header", () => {
   const markup = renderScheduleAgendaLayout(false);
 

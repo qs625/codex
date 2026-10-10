@@ -666,12 +666,19 @@ function normalizeNotification(notification) {
           : "Invalid runtime restart requestedByThreadId",
     };
   }
-  if (Object.hasOwn(notification?.params ?? {}, "mode")) {
+  const hasLegacyMode = Object.hasOwn(notification?.params ?? {}, "mode");
+  const legacyMode = hasLegacyMode
+    ? normalizeString(notification?.params?.mode)
+    : null;
+  if (hasLegacyMode && legacyMode !== "full") {
     return {
       kind: "invalid",
       requestId,
       requestedByThreadId,
-      reason: "Runtime restart requests do not support mode.",
+      reason:
+        legacyMode === "hot"
+          ? "Hot Runtime restart is unsupported; use the complete Runtime Capsule restart."
+          : "Unsupported Runtime restart mode.",
     };
   }
   return {
@@ -834,10 +841,12 @@ function normalizeStoredRecord(record) {
   ) {
     return [];
   }
-  if (Object.hasOwn(record, "mode")) {
+  if (Object.hasOwn(record, "mode") && normalizeString(record.mode) !== "full") {
     return [];
   }
-  return [{ ...record }];
+  const normalized = { ...record };
+  delete normalized.mode;
+  return [normalized];
 }
 
 function reportFailure(broadcastStatus, record, reason) {

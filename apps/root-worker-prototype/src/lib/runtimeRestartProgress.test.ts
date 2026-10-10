@@ -35,7 +35,7 @@ test("runtime restart progress overlays lifecycle capsule stages", () => {
       connected: true,
       lifecycle: {
         type: "installedArtifactUpdate",
-        phase: "selected",
+        phase: "candidateStaged",
         requestId: "restart-1",
         activationId: "activation-1",
         releaseId: "release-1",
@@ -57,7 +57,7 @@ test("runtime restart progress overlays lifecycle capsule stages", () => {
   );
 
   assert.equal(progress?.status, "active");
-  assert.equal(progress?.stageLabel, "Candidate selected");
+  assert.equal(progress?.stageLabel, "Candidate staged");
   assert.equal(progress?.originThreadId, "thread-1");
   assert.equal(progress?.activationId, "activation-1");
   assert.equal(progress?.releaseId, "release-1");
@@ -136,4 +136,138 @@ test("runtime restart progress ignores lifecycle without restart context", () =>
     ),
     previous,
   );
+});
+
+test("runtime restart progress projects durable blocked supervision evidence", () => {
+  const progress = runtimeRestartProgressFromStatus(
+    {
+      connected: false,
+      runtimeSupervision: {
+        kind: "blocked",
+        reason: "untracked process group member",
+        generation: {
+          releaseId: "release-old",
+          launchInstanceId: "launch-old",
+        },
+        observedProcesses: [
+          {
+            identity: { pid: 42, startIdentity: 9001 },
+            parentPid: 1,
+            pgid: 40,
+          },
+        ],
+      },
+    },
+    null,
+    () => 1000,
+  );
+
+  assert.equal(progress?.status, "failed");
+  assert.equal(progress?.stage, "blocked");
+  assert.equal(progress?.stageLabel, "Supervision blocked");
+  assert.equal(progress?.reason, "untracked process group member");
+  assert.equal(progress?.releaseId, "release-old");
+  assert.equal(progress?.generationId, "launch-old");
+  assert.equal(progress?.observedProcessCount, 1);
+  assert.match(progress?.message ?? "", /no selection or spawn may proceed/i);
+});
+
+test("runtime restart progress projects observed-empty proof after reconnect", () => {
+  const previous = runtimeRestartProgressFromBootstrap({
+    recoveredThreadIds: [],
+    failedThreadIds: [],
+    expectedRequestIds: ["restart-1"],
+    expectedThreadIds: ["thread-1"],
+    recoveryOccurrenceId: "runtime-restart:restart-1",
+    focusThreadId: null,
+  });
+
+  const progress = runtimeRestartProgressFromStatus(
+    {
+      connected: true,
+      runtimeSupervision: {
+        kind: "cooperative_observed_empty",
+        generation: {
+          releaseId: "release-old",
+          launchInstanceId: "launch-old",
+        },
+        observedIdentities: [
+          { pid: 42, startIdentity: 9001 },
+          { pid: 43, startIdentity: 9002 },
+        ],
+      },
+    },
+    previous,
+    () => 1001,
+  );
+
+  assert.equal(progress?.status, "completed");
+  assert.equal(progress?.stage, "cooperativeObservedEmpty");
+  assert.equal(progress?.stageLabel, "Old generation observed empty");
+  assert.equal(progress?.observedIdentityCount, 2);
+  assert.equal(progress?.generationId, "launch-old");
+});
+
+test("stale observed-empty evidence does not complete an active restart", () => {
+  const active = runtimeRestartProgressFromStatus({
+    connected: true,
+    runtimeRestart: {
+      requestId: "restart-2",
+      requestedByThreadId: "thread-2",
+      phase: "executing",
+    },
+  });
+  assert.equal(active?.status, "active");
+
+  const progress = runtimeRestartProgressFromStatus(
+    {
+      connected: false,
+      runtimeSupervision: {
+        kind: "cooperative_observed_empty",
+        generation: {
+          releaseId: "release-previous",
+          launchInstanceId: "launch-previous",
+        },
+        observedIdentities: [{ pid: 42, startIdentity: 9001 }],
+      },
+    },
+    active,
+    () => 1002,
+  );
+
+  assert.equal(progress, active);
+  assert.equal(progress?.status, "active");
+  assert.equal(progress?.stage, "executing");
+});
+
+test("stale observed-empty evidence does not hide a failed restart", () => {
+  const failed = runtimeRestartProgressFromBootstrap({
+    recoveredThreadIds: [],
+    failedThreadIds: ["thread-3"],
+    expectedRequestIds: ["restart-3"],
+    expectedThreadIds: ["thread-3"],
+    recoveryOccurrenceId: "runtime-restart:restart-3",
+    focusThreadId: "thread-3",
+  });
+  assert.equal(failed?.status, "failed");
+
+  const progress = runtimeRestartProgressFromStatus(
+    {
+      connected: false,
+      runtimeSupervision: {
+        kind: "cooperative_observed_empty",
+        generation: {
+          releaseId: "release-previous",
+          launchInstanceId: "launch-previous",
+        },
+        observedIdentities: [{ pid: 42, startIdentity: 9001 }],
+      },
+    },
+    failed,
+    () => 1003,
+  );
+
+  assert.equal(progress, failed);
+  assert.equal(progress?.status, "failed");
+  assert.equal(progress?.stage, "failed");
 });
