@@ -77,7 +77,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   review: Fixed reviewer `/self/owner_dev/reviewer` completed three effective rounds. Round one found the installed project JS MCP path omitted the selector and native adapters collapsed typed failures; round two requested fail-closed cross-field and normalized-empty parity; round three approved the completed JS/Swift observation, selector projection, native rematch, and typed non-dispatched failure propagation with no blocking findings. Reviewer noted only non-blocking direct-test gaps already covered at adjacent manager/Swift matching layers.
   validation: Owner passed `node --test apps/root-worker-prototype/electron/computerUseMacNative.test.cjs` (7/7), `node --test apps/root-worker-prototype/electron/computerUse.test.cjs`, `node --test scripts/morpheus-computer-use-mcp.test.mjs` (29/29), syntax checks for the four changed JS/CJS/MJS files, `git diff --check`, and `pnpm --filter @my-codex/root-worker-prototype build` (Vite production build; existing large-chunk warning only).
   next_action: PM should merge the owner commit into canonical main, build a complete Runtime Capsule, full restart, and run installed self-debug acceptance against a background Firefox exact window including description-only writable control success, same-name ambiguity/stale target fail-closed behavior, permission gates, and Chromium/Safari/press/click regression checks.
-  commit: pending owner commit
+  commit: owner `c6d5b6e9233825276e3c64089b9d0a4bb4513450`
   pending_capsule_delivery: required after canonical merge because this is a重大 installed runtime bugfix; PM owns full Runtime Capsule build, restart, and installed Firefox self-debug.
 
 - id: compact-summary-thread-read-projection
