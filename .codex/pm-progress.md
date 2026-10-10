@@ -79,7 +79,7 @@ Complete the active runtime fixes with installed-state proof: merge the recovere
   review: Fixed reviewer `/self/owner_dev_2/reviewer` completed six rework rounds plus post-validation compile/virtualization reviews; all blocking findings are closed and the final conclusion is `可继续验证`.
   validation: `thread-service live_thread_presentation` 3/3; `thread-history compact` 21/21 and `rollback` 4/4; app-server focused summary/subscription projection tests passed; frontend focused Conversation/conversation/virtualization suites 153/153; production frontend build passed; debug app-server build passed; targeted rustfmt and `git diff --check` passed. Broad app-server integration compilation is blocked by an unrelated existing `CollabAgentToolCall.content_parts` fixture error; broad app-server lib run is blocked by an unrelated existing stack overflow in `exec_command_begin_refreshes_provisional_command_started_item`. Four older thread-service rollback tests fail before exercising rollback because their fixture calls `Arc::get_mut` after installing `Weak<Session>`; the compact rollback test and new rollback reconstruction tests pass.
   next_action: PM merge the owner commit to canonical main, rerun canonical focused validation, build a complete Runtime Capsule, full restart, then use self-debug/frontend-debug/playwright-cli to verify switch/reload, compact visibility, command ordering/deduplication and bottom anchoring in the installed client.
-  commit: pending owner commit
+  commit: owner `cc58289b7`
   pending_capsule_delivery: required after canonical merge; installed release remains unchanged
 
 - id: followup-task-image-content-client-projection
