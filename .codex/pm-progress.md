@@ -143,7 +143,7 @@ Complete the active runtime fixes with installed-state proof: merge the recovere
   pending_capsule_delivery: canonical `34f756e83c030eed15deb761f3b5106902bf7cb7`; installed release remains `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`
 
 - id: runtime-capsule-orphaned-old-app-server-processes
-  status: owner_delivered_pending_pm_design_acceptance
+  status: merged_pending_desktop_bundle_delivery
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
@@ -158,9 +158,11 @@ Complete the active runtime fixes with installed-state proof: merge the recovere
   owner_delivery: Commit `799bea46acb8e8c67c7df2c5c0348c12db0b4388` adds control schema v4 with durable Runtime generation, pending candidate and supervision gate facts; persists payload identity/process group ownership; refuses selection/spawn after residual, ambiguity or timeout; records `Blocked` until resolved; commits a candidate only after the observed old generation is empty; preserves same-release complete restart, previous fallback/Seed semantics, legacy `full` compatibility and typed `hot` rejection. Electron stops and waits for its owned app-server after shutdown ACK, stages then arms the candidate, and exits 75 so the outer Launcher owns the final stop/observe/commit/spawn transition. Frontend status projects `Blocked` and `CooperativeObservedEmpty` evidence.
   review: Fixed reviewer `/self/owner_dev_3/reviewer` completed multiple rounds and explicitly approved the final state-machine implementation.
   validation: Owner reports runtime-launcher 59 tests; appLifecycle 13; appServerClient 57; runtimeLauncher 4; runtimeRestartIntent 25; runtimeRestartProgress 9; RightPanel 76; `node --check main.cjs`; production Vite build; debug app-server build; focused `rustfmt --check`; and `git diff --check` passed.
-  next_action: PM must verify that durable Blocked is written before every selection/fallback/commit/new-spawn path, observed-empty and candidate commit are atomic, and half-stopped ACK/arm/exit75 recovery is safe. If accepted, merge through Git and run canonical focused tests/build. Delivery requires rebuilding/installing the complete Desktop/App Bundle because an ordinary external Runtime Capsule cannot update the read-only outer Launcher binary; then perform one full restart and verify control schema/gate, Launcher, payload, app-server and ready identity. Do not treat manual cleanup of the current orphan PIDs as delivery.
-  commit: owner `799bea46acb8e8c67c7df2c5c0348c12db0b4388`
-  pending_capsule_delivery: none until canonical merge; complete Desktop/App Bundle delivery required
+  pm_design_acceptance: Accepted. Candidate selection is staged as a pending fact, then armed only after app-server shutdown ACK and owned-child exit. The outer Launcher owns old-generation cleanup; `complete_generation_stop` writes observed-empty evidence, clears the exact active generation and commits the matching armed candidate in one CAS. Cleanup residual/ambiguity/timeout persists `Blocked` without clearing ownership, and run/select/arm all reject it. Same-release restart avoids current/previous rotation; an unarmed half-stop candidate is discarded; legacy `hot` is rejected and `full` maps to the same complete path.
+  canonical_validation: Merge commit `35ce309`. Runtime-launcher 59/59 passed; combined Electron lifecycle/app-server/launcher/restart-intent suite 99/99 passed; runtimeRestartProgress + RightPanel focused suite passed; production frontend build passed; debug app-server build passed with only the existing linker/future-incompat warnings; `node --check main.cjs` and `git diff --check` passed.
+  next_action: After the live snapshot task is merged, rebuild/install the complete Desktop/App Bundle because an ordinary external Runtime Capsule cannot update the read-only outer Launcher binary. Then perform one full restart and verify schema v4 control/pending/gate facts, old-generation observed-empty or durable Blocked semantics, outer Launcher identity, selected release, payload/app-server parentage and ready identity. Do not treat manual cleanup of the current orphan PIDs as delivery.
+  commit: owner `799bea46acb8e8c67c7df2c5c0348c12db0b4388`; canonical merge `35ce309`
+  pending_capsule_delivery: canonical main `35ce309`; complete Desktop/App Bundle delivery required; installed outer Launcher remains from release `sha256:6751d07dcf2051e748667bcee37a89b2f74e6aecea13ad464056f0a298706dbf`
 
 - id: computer-use-background-actions-proxy-cursor-trail
   status: installed_effective
