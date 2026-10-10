@@ -97,6 +97,36 @@ test("Swift target-bound AX success payloads explicitly report dispatch", () => 
   }
 });
 
+test("Swift setText reuses the observed writable AX candidate selector", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  assert.match(helperSource, /func normalizedAccessibilityText\(/);
+  assert.match(helperSource, /func accessibilityCandidateSelector\(/);
+  assert.match(helperSource, /func accessibilityCandidateMatchesSelector\(/);
+  assert.match(helperSource, /func isValidAccessibilityCandidateSelector\(/);
+  const start = helperSource.indexOf('case "setText":');
+  const end = helperSource.indexOf('case "pressText":', start);
+  const setTextDispatchSource = helperSource.slice(start, end);
+  assert.match(setTextDispatchSource, /requireWritable: true/);
+  assert.match(
+    setTextDispatchSource,
+    /"selector": accessibilityCandidateSelector\(candidate, query: query\)/,
+  );
+  assert.match(
+    setTextDispatchSource,
+    /guard match\["matchStatus"\] as\? String == "unique"/,
+  );
+  const nativeSetTextStart = helperSource.indexOf("func setText(");
+  const nativeSetTextEnd = helperSource.indexOf("func pressText(", nativeSetTextStart);
+  assert.match(
+    helperSource.slice(nativeSetTextStart, nativeSetTextEnd),
+    /guard let selector = object\["selector"\] as\? \[String: Any\],[\s\S]*isValidAccessibilityCandidateSelector\(selector\)/,
+  );
+  assert.doesNotMatch(
+    setTextDispatchSource,
+    /org\.mozilla|Firefox|Google|输入网址/,
+  );
+});
+
 test("Swift unsupported AXConfirm reports dispatch-near target visibility", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const start = helperSource.indexOf("func confirmText(");
@@ -489,6 +519,7 @@ struct Probe {
     textMatchSession.observation = [
       "ok": true,
       "perception": [
+        "enabled": true,
         "accessibilityElements": [
           [
             "role": "AXStaticText",
@@ -512,6 +543,7 @@ struct Probe {
     textMatchSession.observation = [
       "ok": true,
       "perception": [
+        "enabled": true,
         "accessibilityElements": [
           ["role": "AXButton", "title": "Continue", "pressable": true],
           ["role": "AXButton", "title": "Continue", "pressable": true],
@@ -523,6 +555,153 @@ struct Probe {
       maxMatches: 2,
       session: textMatchSession,
       requirePressable: true
+    )
+    let normalizedText = normalizedAccessibilityMatchText("  Ｓｅａｒｃｈ\\u{200B}\\n Field  ")
+    let writableCandidate: [String: Any] = [
+      "role": "AXComboBox",
+      "description": "Use Google Search, or enter address",
+      "writable": true,
+      "bounds": ["x": 376.5, "y": 36.0, "width": 1077.5, "height": 32.0],
+      "center": ["x": 915.25, "y": 52.0],
+    ]
+    let writableSelector = accessibilityCandidateSelector(
+      writableCandidate,
+      query: "google search"
+    )
+    let validWritableSelector = isValidAccessibilityCandidateSelector(
+      writableSelector
+    )
+    let missingSelectorFieldsValid = isValidAccessibilityCandidateSelector([
+      "version": "ax-candidate-selector-v1",
+      "role": "AXComboBox",
+    ])
+    let unknownSelectorVersionValid = isValidAccessibilityCandidateSelector([
+      "version": "ax-candidate-selector-v2",
+      "role": "AXComboBox",
+      "description": "google search",
+      "bounds": ["x": 376.5, "y": 36.0, "width": 1077.5, "height": 32.0],
+    ])
+    let selectorMatches = accessibilityCandidateMatchesSelector(
+      writableCandidate,
+      selector: writableSelector
+    )
+    var changedUnmatchedFieldCandidate = writableCandidate
+    changedUnmatchedFieldCandidate["value"] = "A dynamic value"
+    let changedUnmatchedFieldSelectorMatches = accessibilityCandidateMatchesSelector(
+      changedUnmatchedFieldCandidate,
+      selector: writableSelector
+    )
+    let multiFieldCandidate: [String: Any] = [
+      "role": "AXTextField",
+      "title": "Search",
+      "value": "Address",
+      "description": "Dynamic status",
+      "writable": true,
+      "bounds": ["x": 20.0, "y": 90.0, "width": 240.0, "height": 30.0],
+      "center": ["x": 140.0, "y": 105.0],
+    ]
+    let singleFieldSelector = accessibilityCandidateSelector(
+      multiFieldCandidate,
+      query: "search"
+    )
+    var changedDynamicFieldCandidate = multiFieldCandidate
+    changedDynamicFieldCandidate["description"] = "Changed status"
+    let changedDynamicFieldSelectorMatches = accessibilityCandidateMatchesSelector(
+      changedDynamicFieldCandidate,
+      selector: singleFieldSelector
+    )
+    let crossFieldSelector = accessibilityCandidateSelector(
+      multiFieldCandidate,
+      query: "search address"
+    )
+    let crossFieldSelectorValid = isValidAccessibilityCandidateSelector(
+      crossFieldSelector
+    )
+    var movedWritableCandidate = writableCandidate
+    movedWritableCandidate["bounds"] = [
+      "x": 500.0,
+      "y": 36.0,
+      "width": 1077.5,
+      "height": 32.0,
+    ]
+    let movedSelectorMatches = accessibilityCandidateMatchesSelector(
+      movedWritableCandidate,
+      selector: writableSelector
+    )
+    let writableSession = McpComputerUseSession(id: "writable-match", args: [:])
+    writableSession.observation = [
+      "ok": true,
+      "perception": [
+        "enabled": true,
+        "accessibilityElements": [writableCandidate],
+        "limitations": [],
+      ],
+    ]
+    let uniqueWritableMatch = mcpFindText(
+      query: "google search",
+      maxMatches: 2,
+      session: writableSession,
+      requireWritable: true
+    )
+    writableSession.observation = [
+      "ok": true,
+      "perception": [
+        "enabled": true,
+        "accessibilityElements": [
+          writableCandidate,
+          [
+            "role": "AXTextField",
+            "title": "Google Search",
+            "writable": true,
+            "bounds": ["x": 10.0, "y": 10.0, "width": 200.0, "height": 30.0],
+            "center": ["x": 110.0, "y": 25.0],
+          ],
+        ],
+        "limitations": [],
+      ],
+    ]
+    let ambiguousWritableMatch = mcpFindText(
+      query: "google search",
+      maxMatches: 2,
+      session: writableSession,
+      requireWritable: true
+    )
+    writableSession.observation = [
+      "ok": true,
+      "perception": [
+        "enabled": true,
+        "accessibilityElements": [writableCandidate],
+        "limitations": [[
+          "code": "accessibility-elements-truncated",
+          "message": "candidate output was truncated",
+        ]],
+      ],
+    ]
+    let incompleteWritableMatch = mcpFindText(
+      query: "google search",
+      maxMatches: 2,
+      session: writableSession,
+      requireWritable: true
+    )
+    writableSession.observation = [
+      "ok": true,
+      "perception": [
+        "enabled": true,
+        "accessibilityElements": [multiFieldCandidate],
+        "limitations": [],
+      ],
+    ]
+    let crossFieldWritableMatch = mcpFindText(
+      query: "search address",
+      maxMatches: 2,
+      session: writableSession,
+      requireWritable: true
+    )
+    let normalizedEmptyWritableMatch = mcpFindText(
+      query: "\\u{200B}",
+      maxMatches: 2,
+      session: writableSession,
+      requireWritable: true
     )
     let session = McpComputerUseSession(id: "audit", args: [:])
     let before: [String: Any] = [
@@ -864,6 +1043,22 @@ struct Probe {
       "forcedFallback": forcedFallback,
       "uniquePressableMatch": uniquePressableMatch,
       "ambiguousPressableMatch": ambiguousPressableMatch,
+      "normalizedText": normalizedText as Any,
+      "writableSelector": writableSelector,
+      "validWritableSelector": validWritableSelector,
+      "missingSelectorFieldsValid": missingSelectorFieldsValid,
+      "unknownSelectorVersionValid": unknownSelectorVersionValid,
+      "selectorMatches": selectorMatches,
+      "changedUnmatchedFieldSelectorMatches": changedUnmatchedFieldSelectorMatches,
+      "singleFieldSelector": singleFieldSelector,
+      "changedDynamicFieldSelectorMatches": changedDynamicFieldSelectorMatches,
+      "crossFieldSelectorValid": crossFieldSelectorValid,
+      "movedSelectorMatches": movedSelectorMatches,
+      "uniqueWritableMatch": uniqueWritableMatch,
+      "ambiguousWritableMatch": ambiguousWritableMatch,
+      "incompleteWritableMatch": incompleteWritableMatch,
+      "crossFieldWritableMatch": crossFieldWritableMatch,
+      "normalizedEmptyWritableMatch": normalizedEmptyWritableMatch,
       "trace": session.trace,
       "waitPolicy": waitPolicy,
       "movePolicy": movePolicy,
@@ -1188,6 +1383,37 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.uniquePressableMatch.matches.length, 1);
   assert.equal(output.uniquePressableMatch.matches[0].pressable, true);
   assert.equal(output.ambiguousPressableMatch.matchStatus, "multiple");
+  assert.equal(output.normalizedText, "search field");
+  assert.equal(output.writableSelector.version, "ax-candidate-selector-v1");
+  assert.equal(output.writableSelector.role, "AXComboBox");
+  assert.equal(
+    output.writableSelector.description,
+    "use google search, or enter address",
+  );
+  assert.equal(output.validWritableSelector, true);
+  assert.equal(output.missingSelectorFieldsValid, false);
+  assert.equal(output.unknownSelectorVersionValid, false);
+  assert.equal(output.selectorMatches, true);
+  assert.equal(output.changedUnmatchedFieldSelectorMatches, true);
+  assert.equal(output.singleFieldSelector.title, "search");
+  assert.equal(output.singleFieldSelector.value, undefined);
+  assert.equal(output.singleFieldSelector.description, undefined);
+  assert.equal(output.changedDynamicFieldSelectorMatches, true);
+  assert.equal(output.crossFieldSelectorValid, false);
+  assert.equal(output.movedSelectorMatches, false);
+  assert.equal(output.uniqueWritableMatch.ok, true);
+  assert.equal(output.uniqueWritableMatch.matchStatus, "unique");
+  assert.equal(output.uniqueWritableMatch.matches[0].role, "AXComboBox");
+  assert.equal(output.ambiguousWritableMatch.ok, false);
+  assert.equal(output.ambiguousWritableMatch.matchStatus, "multiple");
+  assert.equal(output.ambiguousWritableMatch.matchCount, 2);
+  assert.equal(output.incompleteWritableMatch.ok, false);
+  assert.equal(output.incompleteWritableMatch.matchStatus, "incomplete");
+  assert.equal(output.incompleteWritableMatch.dispatched, undefined);
+  assert.equal(output.crossFieldWritableMatch.ok, false);
+  assert.equal(output.crossFieldWritableMatch.matchStatus, "none");
+  assert.equal(output.normalizedEmptyWritableMatch.ok, false);
+  assert.equal(output.normalizedEmptyWritableMatch.matchStatus, "none");
   assert.equal(output.trace[0].observationSequence, 1);
   assert.equal(output.trace[0].postObservationSequence, 2);
   assert.equal(

@@ -34,6 +34,9 @@ const DANGEROUS_TEXT_PATTERN =
   /\b(password|passcode|token|secret|delete|remove|send|submit|purchase|buy|transfer|bank|credit|sudo|rm\s+-rf)\b/i;
 const DANGEROUS_PRESS_TEXT_PATTERN =
   /\b(delete|remove|purchase|buy|transfer|bank|credit|sudo|rm\s+-rf)\b/i;
+const accessibilityGraphemeSegmenter = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
 
 function createComputerUseManager(options = {}) {
   return new ComputerUseManager(options);
@@ -385,6 +388,10 @@ class ComputerUseManager {
           dispatchAttempted: true,
           dispatched: null,
         });
+        const selector = accessibilityCandidateSelector(
+          match.candidates[0],
+          normalized.query,
+        );
         const actionResult = await this.nativeClient.act({
           type: "setText",
           targetApp: this.session.target?.app,
@@ -393,6 +400,7 @@ class ComputerUseManager {
             : {}),
           query: normalized.query,
           text: normalized.text,
+          selector,
         });
         applyTargetBoundActionResult(traceItem, actionResult);
         if (!this.ownsAction(actionGeneration)) {
@@ -2177,6 +2185,16 @@ function applyTargetBoundActionResult(traceItem, actionResult) {
   ) {
     applyActionEvidence(traceItem, { dispatched: true });
   }
+  if (
+    actionResult?.ok === false &&
+    !targetBoundActionUnsupportedReason(actionResult)
+  ) {
+    throw new Error(
+      actionResult.error ||
+        actionResult.reason ||
+        "Target-bound Computer Use action failed",
+    );
+  }
 }
 
 function applyActionEvidence(traceItem, actionResult) {
@@ -2538,9 +2556,9 @@ function normalizeAccessibilityElement(element) {
   const result = {
     role: boundedString(element.role, 64),
     subrole: boundedString(element.subrole, 64),
-    title: boundedString(element.title, 160),
-    value: boundedString(element.value, 160),
-    description: boundedString(element.description, 160),
+    title: boundedAccessibilityText(element.title),
+    value: boundedAccessibilityText(element.value),
+    description: boundedAccessibilityText(element.description),
     writable: element.writable === true,
     pressable: element.pressable === true,
     bounds,
@@ -2595,6 +2613,71 @@ function boundedString(value, maxLength) {
   return trimmed.length > maxLength ? `${trimmed.slice(0, maxLength - 1)}…` : trimmed;
 }
 
+function normalizeAccessibilityText(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const normalized = value
+    .normalize("NFKC")
+    .replace(/\s/gu, " ")
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .replace(/ +/gu, " ")
+    .trim();
+  return normalized || null;
+}
+
+function normalizeAccessibilityMatchText(value) {
+  return normalizeAccessibilityText(value)?.toLowerCase() ?? null;
+}
+
+function boundedAccessibilityText(value, maxLength = 160) {
+  const normalized = normalizeAccessibilityText(value);
+  if (!normalized) {
+    return null;
+  }
+  const characters = Array.from(
+    accessibilityGraphemeSegmenter.segment(normalized),
+    (entry) => entry.segment,
+  );
+  return characters.length > maxLength
+    ? `${characters.slice(0, maxLength - 1).join("")}…`
+    : normalized;
+}
+
+function accessibilityCandidateMatchingTextKeys(candidate, normalizedQuery) {
+  if (!normalizedQuery) {
+    return [];
+  }
+  return ["title", "value", "description"].filter((key) =>
+    normalizeAccessibilityMatchText(candidate?.[key])?.includes(
+      normalizedQuery,
+    ),
+  );
+}
+
+function accessibilityCandidateSelector(candidate, query) {
+  const selector = {
+    version: "ax-candidate-selector-v1",
+    role: typeof candidate?.role === "string" ? candidate.role : undefined,
+    subrole:
+      typeof candidate?.subrole === "string" ? candidate.subrole : undefined,
+    bounds: normalizeRect(candidate?.bounds) ?? undefined,
+  };
+  const normalizedQuery = normalizeAccessibilityMatchText(query);
+  for (const key of accessibilityCandidateMatchingTextKeys(
+    candidate,
+    normalizedQuery,
+  )) {
+    const normalizedValue = normalizeAccessibilityMatchText(candidate?.[key]);
+    if (normalizedValue) {
+      selector[key] = normalizedValue;
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(selector).filter(([, value]) => value !== undefined),
+  );
+}
+
 function normalizeLimitation(value) {
   if (!value || typeof value !== "object") {
     return null;
@@ -2637,15 +2720,24 @@ function findTextInObservation(action, observation) {
     };
   }
   const rawQuery = action.query ?? action.text;
-  const query = rawQuery.toLowerCase();
+  const query = normalizeAccessibilityMatchText(rawQuery) ?? "";
+  if (!query) {
+    return {
+      ok: false,
+      method: "accessibility-text-match",
+      matchStatus: "none",
+      query: rawQuery,
+      matchCount: 0,
+      candidates: [],
+      reason: "Text query did not contain any matchable accessibility text.",
+    };
+  }
   const elements = observation?.perception?.accessibilityElements ?? [];
   const allCandidates = elements
     .map((element, index) => {
-      const haystack = [element.title, element.value, element.description]
-        .filter((value) => typeof value === "string" && value.length > 0)
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(query)) {
+      if (
+        accessibilityCandidateMatchingTextKeys(element, query).length === 0
+      ) {
         return null;
       }
       return {
@@ -3035,12 +3127,15 @@ async function runNativeComputerUseExecutable(executablePath, command, payload) 
       maxBuffer: 1024 * 1024,
     }));
   } catch (error) {
-    const nativeError = parseNativeError(error.stdout);
-    throw new Error(nativeError || errorMessage(error));
+    const nativeResult = parseNativeResult(error.stdout);
+    if (isTypedNonDispatchedNativeResult(nativeResult)) {
+      return nativeResult;
+    }
+    throw new Error(nativeResult?.error || errorMessage(error));
   }
   const parsed = JSON.parse(String(stdout || "{}"));
   if (!parsed.ok) {
-    if (isNonDispatchedNativeLimitation(parsed)) {
+    if (isTypedNonDispatchedNativeResult(parsed)) {
       return parsed;
     }
     throw new Error(parsed.error || `${command} failed`);
@@ -3072,7 +3167,7 @@ async function runNativeComputerUseAppHost(
     await launchAppHost({ bundlePath, requestPath, responsePath });
     const parsed = await readNativeAppHostResponse(responsePath, command);
     if (!parsed.ok) {
-      if (isNonDispatchedNativeLimitation(parsed)) {
+      if (isTypedNonDispatchedNativeResult(parsed)) {
         return parsed;
       }
       throw new Error(parsed.error || `${command} failed`);
@@ -3197,7 +3292,7 @@ async function sendNativeServiceCommand(service, request, options = {}) {
       mismatch.code = code;
       throw mismatch;
     }
-    if (isNonDispatchedNativeLimitation(response)) {
+    if (isTypedNonDispatchedNativeResult(response)) {
       const result = { ...response };
       delete result.id;
       return result;
@@ -3210,14 +3305,8 @@ async function sendNativeServiceCommand(service, request, options = {}) {
   return result;
 }
 
-function isNonDispatchedNativeLimitation(result) {
-  return (
-    result?.ok === false &&
-    result?.dispatched === false &&
-    result?.limitation &&
-    typeof result.limitation === "object" &&
-    typeof result.limitation.code === "string"
-  );
+function isTypedNonDispatchedNativeResult(result) {
+  return result?.ok === false && result?.dispatched === false;
 }
 
 async function ensureNativeComputerUseService(service, options = {}) {
@@ -3430,23 +3519,27 @@ async function runSwiftComputerUse(scriptPath, command, payload) {
       maxBuffer: 1024 * 1024,
     }));
   } catch (error) {
-    const nativeError = parseNativeError(error.stdout);
-    throw new Error(nativeError || errorMessage(error));
+    const nativeResult = parseNativeResult(error.stdout);
+    if (isTypedNonDispatchedNativeResult(nativeResult)) {
+      return nativeResult;
+    }
+    throw new Error(nativeResult?.error || errorMessage(error));
   }
   const parsed = JSON.parse(String(stdout || "{}"));
   if (!parsed.ok) {
+    if (isTypedNonDispatchedNativeResult(parsed)) {
+      return parsed;
+    }
     throw new Error(parsed.error || `${command} failed`);
   }
   delete parsed.ok;
   return parsed;
 }
 
-function parseNativeError(stdout) {
+function parseNativeResult(stdout) {
   try {
     const parsed = JSON.parse(String(stdout || "{}"));
-    return typeof parsed.error === "string" && parsed.error.length > 0
-      ? parsed.error
-      : null;
+    return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;
   }
@@ -3563,6 +3656,7 @@ module.exports = {
   resolveMacNativeComputerUseBackend,
   resolveMacNativeComputerUseExecutablePath,
   resolveMacNativeComputerUseScriptPath,
+  runNativeComputerUseExecutable,
   runNativeComputerUseAppHost,
   runNativeComputerUseService,
   nativeComputerUseServiceSocketPath,

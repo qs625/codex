@@ -19,6 +19,32 @@ func error(_ message: String) -> Never {
   exit(1)
 }
 
+func targetBoundActionError(
+  _ message: String,
+  method: String,
+  query: String? = nil,
+  matchStatus: String? = nil,
+  candidates: [[String: Any]] = []
+) -> Never {
+  var result: [String: Any] = [
+    "ok": false,
+    "error": message,
+    "method": method,
+    "dispatched": false,
+  ]
+  if let query = query {
+    result["query"] = query
+  }
+  if let matchStatus = matchStatus {
+    result["matchStatus"] = matchStatus
+  }
+  if !candidates.isEmpty {
+    result["candidates"] = candidates
+  }
+  json(result)
+  exit(1)
+}
+
 var injectedPayload: [String: Any]? = nil
 
 extension Array where Element == String {
@@ -881,15 +907,38 @@ func axChildren(_ element: AXUIElement) -> [AXUIElement] {
   return value as? [AXUIElement] ?? []
 }
 
-func boundedText(_ value: String?, _ maxLength: Int = 160) -> String? {
+func normalizedAccessibilityText(_ value: String?) -> String? {
   guard let value = value else {
     return nil
   }
-  let trimmed = value
+  let compatibilityNormalized = value.precomposedStringWithCompatibilityMapping
+  let filtered = compatibilityNormalized.unicodeScalars.map { scalar -> String in
+    if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+      return " "
+    }
+    switch scalar.properties.generalCategory {
+    case .control, .format:
+      return ""
+    default:
+      return String(scalar)
+    }
+  }.joined()
+  let trimmed = filtered
     .components(separatedBy: .whitespacesAndNewlines)
     .filter { !$0.isEmpty }
     .joined(separator: " ")
   guard !trimmed.isEmpty else {
+    return nil
+  }
+  return trimmed
+}
+
+func normalizedAccessibilityMatchText(_ value: String?) -> String? {
+  return normalizedAccessibilityText(value)?.lowercased()
+}
+
+func boundedText(_ value: String?, _ maxLength: Int = 160) -> String? {
+  guard let trimmed = normalizedAccessibilityText(value) else {
     return nil
   }
   if trimmed.count <= maxLength {
@@ -943,6 +992,102 @@ func axElementCandidate(_ element: AXUIElement) -> [String: Any]? {
   return result
 }
 
+func accessibilityCandidateMatchingTextKeys(
+  _ candidate: [String: Any],
+  normalizedQuery: String
+) -> [String] {
+  guard !normalizedQuery.isEmpty else {
+    return []
+  }
+  return ["title", "value", "description"].filter {
+    guard let value = normalizedAccessibilityMatchText(candidate[$0] as? String) else {
+      return false
+    }
+    return value.contains(normalizedQuery)
+  }
+}
+
+func accessibilityCandidateSelector(
+  _ candidate: [String: Any],
+  query: String
+) -> [String: Any] {
+  var selector: [String: Any] = [
+    "version": "ax-candidate-selector-v1",
+  ]
+  selector["role"] = candidate["role"]
+  selector["subrole"] = candidate["subrole"]
+  let normalizedQuery = normalizedAccessibilityMatchText(query) ?? ""
+  for key in accessibilityCandidateMatchingTextKeys(
+    candidate,
+    normalizedQuery: normalizedQuery
+  ) {
+    if let normalizedValue = normalizedAccessibilityMatchText(candidate[key] as? String) {
+      selector[key] = normalizedValue
+    }
+  }
+  selector["bounds"] = candidate["bounds"]
+  return selector
+}
+
+func isValidAccessibilityCandidateSelector(_ selector: [String: Any]) -> Bool {
+  guard selector["version"] as? String == "ax-candidate-selector-v1",
+    let role = selector["role"] as? String,
+    !role.isEmpty,
+    let bounds = selector["bounds"] as? [String: Any],
+    number(bounds["x"]) != nil,
+    number(bounds["y"]) != nil,
+    let width = number(bounds["width"]),
+    width > 0,
+    let height = number(bounds["height"]),
+    height > 0
+  else {
+    return false
+  }
+  return ["title", "value", "description"].contains {
+    guard let value = selector[$0] as? String else {
+      return false
+    }
+    return normalizedAccessibilityMatchText(value) == value && !value.isEmpty
+  }
+}
+
+func accessibilityBoundsMatch(_ left: Any?, _ right: Any?) -> Bool {
+  guard
+    let left = left as? [String: Any],
+    let right = right as? [String: Any]
+  else {
+    return left == nil && right == nil
+  }
+  for key in ["x", "y", "width", "height"] {
+    guard let lhs = number(left[key]), let rhs = number(right[key]), abs(lhs - rhs) < 2 else {
+      return false
+    }
+  }
+  return true
+}
+
+func accessibilityCandidateMatchesSelector(
+  _ candidate: [String: Any],
+  selector: [String: Any]
+) -> Bool {
+  guard selector["version"] as? String == "ax-candidate-selector-v1" else {
+    return false
+  }
+  for key in ["role", "subrole"] {
+    if let expected = selector[key] as? String,
+       (candidate[key] as? String) != expected {
+      return false
+    }
+  }
+  for key in ["title", "value", "description"] {
+    if let expected = selector[key] as? String,
+       normalizedAccessibilityMatchText(candidate[key] as? String) != expected {
+      return false
+    }
+  }
+  return accessibilityBoundsMatch(candidate["bounds"], selector["bounds"])
+}
+
 func accessibilityElements(window: AXUIElement, limit: Int) -> (elements: [[String: Any]], limitations: [[String: String]]) {
   guard limit > 0 else {
     return ([], [[
@@ -983,28 +1128,30 @@ func accessibilityElements(window: AXUIElement, limit: Int) -> (elements: [[Stri
   return (result, limitations)
 }
 
-func textMatchHaystack(_ element: AXUIElement) -> String {
-  return [
-    axString(element, kAXTitleAttribute),
-    axString(element, kAXValueAttribute),
-    axString(element, kAXDescriptionAttribute),
-  ]
-    .compactMap { $0 }
-    .joined(separator: " ")
-    .lowercased()
-}
-
-func matchingWritableElements(window: AXUIElement, query: String, limit: Int) -> (matches: [(AXUIElement, [String: Any])], truncated: Bool) {
+func matchingAccessibilityElements(
+  window: AXUIElement,
+  query: String,
+  limit: Int,
+  requireWritable: Bool = false,
+  requirePressable: Bool = false,
+  selector: [String: Any]? = nil
+) -> (matches: [(AXUIElement, [String: Any])], truncated: Bool) {
   var matches: [(AXUIElement, [String: Any])] = []
   var queue: [(AXUIElement, Int)] = [(window, 0)]
   var visited = 0
-  let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  let normalizedQuery = normalizedAccessibilityMatchText(query) ?? ""
   while !queue.isEmpty && visited < 600 {
     let (element, depth) = queue.removeFirst()
     visited += 1
-    if textMatchHaystack(element).contains(normalizedQuery),
-       let candidate = axElementCandidate(element),
-       candidate["writable"] as? Bool == true {
+    if let candidate = axElementCandidate(element),
+       !normalizedQuery.isEmpty,
+       !accessibilityCandidateMatchingTextKeys(
+         candidate,
+         normalizedQuery: normalizedQuery
+       ).isEmpty,
+       (!requireWritable || candidate["writable"] as? Bool == true),
+       (!requirePressable || candidate["pressable"] as? Bool == true),
+       (selector == nil || accessibilityCandidateMatchesSelector(candidate, selector: selector!)) {
       if matches.count >= limit {
         return (matches, true)
       }
@@ -1020,30 +1167,32 @@ func matchingWritableElements(window: AXUIElement, query: String, limit: Int) ->
   return (matches, visited >= 600 && !queue.isEmpty)
 }
 
-func matchingPressableElements(window: AXUIElement, query: String, limit: Int) -> (matches: [(AXUIElement, [String: Any])], truncated: Bool) {
-  var matches: [(AXUIElement, [String: Any])] = []
-  var queue: [(AXUIElement, Int)] = [(window, 0)]
-  var visited = 0
-  let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-  while !queue.isEmpty && visited < 600 {
-    let (element, depth) = queue.removeFirst()
-    visited += 1
-    if textMatchHaystack(element).contains(normalizedQuery),
-       axPressable(element),
-       let candidate = axElementCandidate(element) {
-      if matches.count >= limit {
-        return (matches, true)
-      }
-      matches.append((element, candidate))
-    }
-    if depth >= 6 {
-      continue
-    }
-    for child in axChildren(element).prefix(80) {
-      queue.append((child, depth + 1))
-    }
-  }
-  return (matches, visited >= 600 && !queue.isEmpty)
+func matchingWritableElements(
+  window: AXUIElement,
+  query: String,
+  limit: Int,
+  selector: [String: Any]? = nil
+) -> (matches: [(AXUIElement, [String: Any])], truncated: Bool) {
+  return matchingAccessibilityElements(
+    window: window,
+    query: query,
+    limit: limit,
+    requireWritable: true,
+    selector: selector
+  )
+}
+
+func matchingPressableElements(
+  window: AXUIElement,
+  query: String,
+  limit: Int
+) -> (matches: [(AXUIElement, [String: Any])], truncated: Bool) {
+  return matchingAccessibilityElements(
+    window: window,
+    query: query,
+    limit: limit,
+    requirePressable: true
+  )
 }
 
 func appSummary(
@@ -1520,48 +1669,106 @@ func currentCursor() -> CGPoint {
 
 func setText(_ object: [String: Any]) {
   guard AXIsProcessTrusted() else {
-    error("Accessibility permission is required before setting AX text")
+    targetBoundActionError(
+      "Accessibility permission is required before setting AX text",
+      method: "accessibility-set-value"
+    )
   }
   guard let targetIdentifier = object["targetApp"] as? String else {
-    error("setText requires targetApp")
+    targetBoundActionError("setText requires targetApp", method: "accessibility-set-value")
   }
   guard let query = object["query"] as? String, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-    error("setText requires a non-empty query")
+    targetBoundActionError("setText requires a non-empty query", method: "accessibility-set-value")
   }
   guard let text = object["text"] as? String else {
-    error("setText requires text")
+    targetBoundActionError(
+      "setText requires text",
+      method: "accessibility-set-value",
+      query: query
+    )
   }
   guard let target = targetApplication(targetIdentifier) else {
-    error("Target app \(targetIdentifier) is not running")
+    targetBoundActionError(
+      "Target app \(targetIdentifier) is not running",
+      method: "accessibility-set-value",
+      query: query
+    )
   }
   let targetWindowId = number(object["targetWindowId"]).map(Int.init)
   guard let window = preferredWindow(
     pid: target.processIdentifier,
     explicitWindowId: targetWindowId
   )?.element else {
-    error(targetWindowId == nil
-      ? "Target window was not available through Accessibility"
-      : "Explicit target window id \(targetWindowId!) was not available through Accessibility; no fallback window was selected")
+    targetBoundActionError(
+      targetWindowId == nil
+        ? "Target window was not available through Accessibility"
+        : "Explicit target window id \(targetWindowId!) was not available through Accessibility; no fallback window was selected",
+      method: "accessibility-set-value",
+      query: query
+    )
   }
   let frontmost = resolvedFrontmostApplication()
   let targetVisibility = frontmost?.processIdentifier == target.processIdentifier ? "frontmost" : "background"
-  let matched = matchingWritableElements(window: window, query: query, limit: 2)
+  guard let selector = object["selector"] as? [String: Any],
+    isValidAccessibilityCandidateSelector(selector) else {
+    targetBoundActionError(
+      "setText requires a valid observed AX candidate selector",
+      method: "accessibility-set-value",
+      query: query,
+      matchStatus: "invalid-selector"
+    )
+  }
+  let matched = matchingWritableElements(
+    window: window,
+    query: query,
+    limit: 2,
+    selector: selector
+  )
   if matched.truncated {
-    error("Writable AX text match is ambiguous because traversal was truncated")
+    targetBoundActionError(
+      "Writable AX text match is ambiguous because traversal was truncated",
+      method: "accessibility-set-value",
+      query: query,
+      matchStatus: "incomplete",
+      candidates: matched.matches.map { $0.1 }
+    )
   }
   if matched.matches.isEmpty {
-    error("No unique writable AX text element matched query: \(query)")
+    targetBoundActionError(
+      "No writable AX text element matched the observed candidate selector for query: \(query)",
+      method: "accessibility-set-value",
+      query: query,
+      matchStatus: "none"
+    )
   }
   if matched.matches.count > 1 {
-    error("Multiple writable AX text elements matched query: \(query)")
+    targetBoundActionError(
+      "Multiple writable AX text elements matched query: \(query)",
+      method: "accessibility-set-value",
+      query: query,
+      matchStatus: "multiple",
+      candidates: matched.matches.map { $0.1 }
+    )
   }
   let (element, candidate) = matched.matches[0]
   guard axAttributeSettable(element, kAXValueAttribute) else {
-    error("Matched AX element is not writable")
+    targetBoundActionError(
+      "Matched AX element is not writable",
+      method: "accessibility-set-value",
+      query: query,
+      matchStatus: "none",
+      candidates: [candidate]
+    )
   }
   let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFTypeRef)
   guard result == .success else {
-    error("AX set value failed: \(result.rawValue)")
+    targetBoundActionError(
+      "AX set value failed: \(result.rawValue)",
+      method: "accessibility-set-value",
+      query: query,
+      matchStatus: "unique",
+      candidates: [candidate]
+    )
   }
   json([
     "ok": true,
@@ -2721,19 +2928,29 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
     return mergeDictionaries(match, native)
   case "setText":
     guard let targetApp = session.targetApp else {
-      return ["ok": false, "reason": "setText requires a target app"]
+      return ["ok": false, "reason": "setText requires a target app", "dispatched": false]
+    }
+    let query = try mcpRequiredString(action["query"], "query")
+    let match = mcpFindText(
+      query: query,
+      maxMatches: 2,
+      session: session,
+      requireWritable: true
+    )
+    guard match["matchStatus"] as? String == "unique",
+      let candidate = (match["matches"] as? [[String: Any]])?.first else {
+      return mergeDictionaries(match, ["ok": false, "dispatched": false])
     }
     var nativeAction: [String: Any] = [
       "targetApp": targetApp,
-      "query": try mcpRequiredString(action["query"], "query"),
+      "query": query,
       "text": action["text"] as? String ?? "",
+      "selector": accessibilityCandidateSelector(candidate, query: query),
     ]
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
     }
-    let match = mcpFindText(query: nativeAction["query"] as? String ?? "", maxMatches: 2, session: session)
-    if match["matchStatus"] as? String == "unique",
-      let point = mcpPoint(match["point"]) {
+    if let point = mcpPoint(match["point"]) {
       _ = mcpPublishOverlay(
         session,
         point: point,
@@ -2742,7 +2959,7 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
         method: "accessibility-set-value"
       )
     }
-    return runNativeHelperCommand("setText", nativeAction)
+    return mergeDictionaries(match, runNativeHelperCommand("setText", nativeAction))
   case "pressText":
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "pressText requires a target app"]
@@ -3101,39 +3318,93 @@ func mcpFindText(
   query: String,
   maxMatches: Int,
   session: McpComputerUseSession,
-  requirePressable: Bool = false
+  requirePressable: Bool = false,
+  requireWritable: Bool = false
 ) -> [String: Any] {
   if session.observation == nil {
     observeMcpSession(session, reason: "find-text")
   }
-  let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-  let elements = (((session.observation?["perception"] as? [String: Any])?["accessibilityElements"] as? [[String: Any]]) ?? [])
-  let matches = elements.filter { element in
-    let text = [
-      element["title"] as? String,
-      element["value"] as? String,
-      element["description"] as? String,
-    ].compactMap { $0 }.joined(separator: " ").lowercased()
+  let normalized = normalizedAccessibilityMatchText(query) ?? ""
+  let perception = session.observation?["perception"] as? [String: Any]
+  let blockingCodes = Set([
+    "accessibility-elements-truncated",
+    "accessibility-traversal-truncated",
+    "accessibility-permission-required",
+    "perception-disabled",
+    "target-unavailable",
+    "target-window-unavailable",
+    "explicit-target-window-unavailable",
+  ])
+  if perception?["enabled"] as? Bool != true {
+    return [
+      "ok": false,
+      "method": "accessibility-text-match",
+      "query": query,
+      "matchStatus": "incomplete",
+      "matchCount": 0,
+      "matches": [],
+      "candidates": [],
+      "point": NSNull(),
+      "reason": "Text targeting requires enabled target perception.",
+    ]
+  }
+  if let limitation = (perception?["limitations"] as? [[String: String]])?.first(where: {
+    blockingCodes.contains($0["code"] ?? "")
+  }) {
+    return [
+      "ok": false,
+      "method": "accessibility-text-match",
+      "query": query,
+      "matchStatus": "incomplete",
+      "matchCount": 0,
+      "matches": [],
+      "candidates": [],
+      "point": NSNull(),
+      "reason": limitation["message"] ?? "Accessibility candidate extraction was incomplete.",
+    ]
+  }
+  let elements = perception?["accessibilityElements"] as? [[String: Any]] ?? []
+  let allMatches = elements.filter { element in
     return !normalized.isEmpty &&
-      text.contains(normalized) &&
-      (!requirePressable || element["pressable"] as? Bool == true)
-  }.prefix(maxMatches).map { element -> [String: Any] in
+      !accessibilityCandidateMatchingTextKeys(
+        element,
+        normalizedQuery: normalized
+      ).isEmpty &&
+      (!requirePressable || element["pressable"] as? Bool == true) &&
+      (!requireWritable || element["writable"] as? Bool == true)
+  }
+  let matches = allMatches.prefix(maxMatches).map { element -> [String: Any] in
     var copy = element
     if copy["point"] == nil {
       copy["point"] = copy["center"]
     }
     return copy
   }
-  let status = matches.count == 1 ? "unique" : matches.isEmpty ? "none" : "multiple"
+  let status = allMatches.count == 1 ? "unique" : allMatches.isEmpty ? "none" : "multiple"
+  let reason: Any
+  if allMatches.isEmpty {
+    if requireWritable {
+      reason = "No writable accessibility element matched text: \(query)"
+    } else if requirePressable {
+      reason = "No pressable accessibility element matched text: \(query)"
+    } else {
+      reason = "No visible accessibility element matched text: \(query)"
+    }
+  } else if allMatches.count > 1 {
+    reason = "Multiple accessibility elements matched text: \(query)"
+  } else {
+    reason = NSNull()
+  }
   return [
-    "ok": true,
+    "ok": status == "unique" || (!requirePressable && !requireWritable),
     "method": "accessibility-text-match",
     "query": query,
     "matchStatus": status,
+    "matchCount": allMatches.count,
     "matches": Array(matches),
     "candidates": Array(matches),
     "point": matches.first?["point"] ?? NSNull(),
-    "reason": matches.isEmpty ? "No visible text matched query: \(query)" : NSNull(),
+    "reason": reason,
   ]
 }
 
