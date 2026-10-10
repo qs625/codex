@@ -4,9 +4,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const {
+  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+  COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
+  signRuntimeBundleWithComputerUseHelper,
+} = require("../electron/computerUseHelperSigning.cjs");
+const {
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
-  COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
   GENERATED_SOURCE_DIR_NAMES,
   clearExtendedAttributes,
   normalizeRuntimeCapsuleTree,
@@ -189,16 +193,18 @@ function prepareSeedCapsule(
   fsOps.renameSync(plan.payloadBundlePath, plan.seedPayloadPath);
   normalizeRuntimeCapsuleTree(plan.seedStagingDir, fsOps);
   clearExtendedAttributes(plan.seedStagingDir, { runCommand });
-  runCommand(
-    "codesign",
-    ["--force", "--deep", "--sign", "-", plan.seedPayloadPath],
-    { cwd: plan.sourceAppDir },
+  const computerUseHelperAppPath = path.join(
+    plan.seedPayloadPath,
+    "Contents",
+    "Resources",
+    COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   );
-  runCommand(
-    "codesign",
-    ["--verify", "--deep", "--strict", plan.seedPayloadPath],
-    { cwd: plan.sourceAppDir },
-  );
+  signRuntimeBundleWithComputerUseHelper({
+    helperAppPath: computerUseHelperAppPath,
+    outerAppPath: plan.seedPayloadPath,
+    cwd: plan.sourceAppDir,
+    runCommand,
+  });
   return createRuntimeCapsule(plan.seedStagingDir, {
     arch: "arm64",
     executable: PAYLOAD_EXECUTABLE_RELATIVE_PATH.split(path.sep).join("/"),
