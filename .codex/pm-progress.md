@@ -34,7 +34,7 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   pending_capsule_delivery: none
 
 - id: computer-use-background-actions-proxy-cursor-trail
-  status: bootstrap_fixed_capsule_verified_pending_new_restart
+  status: installed_effective
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -72,9 +72,11 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   bootstrap_followup_validation: Owner passed installed artifact/bootstrap 39/39, package app 7/7, package capsule 5/5, lifecycle/client 67/67, syntax/diff checks and no stale module references. Committed-state package release `sha256:f15c7c6e1175d824de03927550bea1100dbb94d4d781988ab9f6ee74cdae9d3a` has 293 matching entries; Seed/incoming nested and outer bundles are strict-valid with the expected seals and identifier.
   canonical_bootstrap_validation: Bootstrap follow-up merged and PM passed installed artifact/bootstrap 39/39, package scripts 12/12, lifecycle/client 67/67, stale-reference check and `git diff --check`.
   bootstrap_fixed_capsule: Canonical `d8c851874030124815bce14761c76715c62f04b8` produced activation `capsule-1791613500389-d48e2f53e428e3df`, release `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`, schema v2, cooperative-observed-v1 and 293 entries. Incoming nested helper has CodeResources, stable identifier and strict-valid seal; outer Runtime is strict-valid; release recomputation and all entry hashes match.
-  next_action: Issue one new full restart request for the bootstrap-fixed source (not a retry of `call_N1sE8J3erQosaYSbaRHd60Ee`), then perform self-debug plus installed Computer Use acceptance.
+  capsule_delivery: New full restart `call_8Skd0urSs8VGPfmVZ4FxHTq2` completed. Launcher control schema v3 has selected and active launch release `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`, payload pid `75527`, app-server pid `75537`, and running phase; renderer URL and process paths resolve to the same artifact.
+  installed_validation: Required self-debug/frontend-debug/playwright-cli acceptance connected to Electron CDP `9223`; renderer uses Electron 37.10.3, `/self` is visible, no error boundary, console 0 errors/0 warnings. Stable `/Applications/Root Worker Computer Use.app` passes strict/deep and exact identifier verification; helper permission status reports stable helper pid `75632`, Accessibility trusted, Screen Recording granted, and explicitly states Launcher is not the permission subject. With Firefox background and Feishu foreground, semantic `pressText("新建标签页")` and 41-character `setText` succeeded via target-bound background Accessibility while foreground remained Feishu. `confirmText` without AXConfirm returned typed `needs-foreground` with `dispatch:none`; global Return without explicit foreground and coordinate click were blocked with zero native dispatch. Default calls returned no screenshot image; explicit screenshot returned one native PNG image block with JSON `dataOmitted:true`/`imageContentIncluded:true` and no Base64. A success screenshot visibly showed the real system arrow separate from the cyan proxy cursor at the Firefox target; overlay response reported success/visible, target stayed background, and stop returned stopped/visible false.
+  next_action: No further Computer Use action unless installed regression appears. The globally exclusive full-stack code-health tranche may now start from this installed baseline.
   commit: owner `d0180561cd9df1b1e90032d45e1bc21d427248e2`; original canonical merge `a60e05463ce91ee7b609c922799b8c98570dc07a`; signing follow-up `928b13566dceeb37d46c897b2bbb2a9621517112`; follow-up canonical merge `57bdc6e7c`; final packager follow-up `d3cbe44a44f485d24d37548eec4043daa49a5b89`
-  pending_capsule_delivery: canonical main `d8c851874030124815bce14761c76715c62f04b8`; verified candidate `sha256:9211b8d6725abcc927ae4f525da2798d81060b40149a5b73c08b031400bf2d86`; installed release remains `sha256:0b5cd78c07eb5cdd8e5a5c0e114bfff1203a234a57e501393b86f354e7d821a6`
+  pending_capsule_delivery: none
 
 - id: client-agent-delete-backend-authoritative
   status: installed_effective
