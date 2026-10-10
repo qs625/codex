@@ -13,7 +13,7 @@ Complete the remaining runtime fixes with installed-state proof: make client age
 ## Active Work
 
 - id: full-stack-code-health-large-tranche-56
-  status: queued_exclusive_after_computer_use
+  status: dispatched_ranked_architecture_audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
@@ -29,7 +29,7 @@ Complete the remaining runtime fixes with installed-state proof: make client age
   expected_implementation: Owner_main performs dependency/ownership audit, writes a concrete refactor brief with current problem model and chosen seam, separates mechanical extraction from semantic ownership changes where practical, removes the superseded path in the same tranche, reuses the fixed reviewer throughout, and validates callers/consumers at both frontend and backend boundaries. Prefer deleting duplication and reducing public surface over adding another abstraction layer.
   validation_required: Baseline and post-change focused suites for every touched boundary; contract/schema/protocol fixtures where applicable; frontend build/tests and Rust debug builds for touched backend startup/runtime paths; provider parity and persisted/reload regressions; dependency or source-shape assertions for retired paths; `git diff --check`; PM design acceptance against the before/after architecture. Release/Capsule restart only if the selected tranche changes installed user-visible/runtime behavior.
   sequencing_reason: Refactor/code-health work is globally exclusive under the PM rules and cannot run alongside the active high-risk Computer Use native task. It starts immediately after that task is merged and installed, avoiding conflict in helper/protocol/frontend overlay surfaces and allowing the new installed baseline to be the audit source.
-  next_action: Keep queued while Computer Use is active. Once installed acceptance completes, instantiate/reuse `/self/owner_main`, perform the ranked architecture audit, select the first large coherent tranche, update this brief with exact files/boundaries/regression matrix, then implement and review.
+  next_action: `/self/owner_main` is active on canonical main. Rank at least three coherent frontend/backend/cross-layer candidates, select one with explicit before/after ownership and retired path, update this entry with exact files and regression matrix, then implement, reuse `/self/owner_main/reviewer`, validate and commit without Capsule restart.
   commit: none
   pending_capsule_delivery: none
 
