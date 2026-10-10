@@ -75,6 +75,27 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   commit: none
   pending_capsule_delivery: none
 
+- id: followup-task-image-content-client-projection
+  status: queued_waiting_for_compact_projection_owner
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: to be created from canonical main after `compact-summary-thread-read-projection` merges
+  task_type: typed_inter_agent_image_history_and_client_projection_bugfix
+  depends_on: completion and merge of `compact-summary-thread-read-projection`; current reproduction where structured `followup_task` content `{type:"image_ref", attachment_id}` reaches the client as an ID/preview token rather than a rendered image
+  files: expected inter-agent content/event contracts, `codex-rs/thread-service/src/agent/multi_agent.rs`, persisted `EventMsg -> ThreadItem` projection/read-replay path, app-server protocol TypeScript schema, and `apps/root-worker-prototype` conversation/tool rendering and focused tests as required by the first incorrect layer
+  user_direction: When `followup_task` sends structured image content, the client must directly display the image contained by the message; it must not show only the attachment ID.
+  product_contract: The sender selects an already-visible attachment through typed `image_ref`; the backend resolves and validates that reference without copying arbitrary bytes into text; the target agent receives the real image as model-visible input; sender and receiver timelines show an actual image attachment at the exact follow-up boundary. `attachment_id` remains audit/reference metadata and may appear in details, but is never the primary visible body. Live delivery, thread switching, reload, resume, and persisted read must show the same image once without duplication.
+  current_evidence: `followup_task` accepts typed `image_ref`, resolves it against visible attachments, and carries `image_url`, but `codex-rs/thread-service/src/agent/multi_agent.rs` also builds display preview text as `[image:{attachment_id}]`. The first incorrect projection layer still needs proof; do not assume the preview builder is the only loss point.
+  invariants: Preserve attachment visibility/ambiguity checks, exact target delivery, provider-visible image input, typed history, live/persisted ordering, reload equivalence, image privacy boundaries, native image content rather than Base64-in-JSON, mixed text/image ordering, and compact/replay semantics. Sender and receiver views must be truthful about the same delivered content.
+  prohibited_paths: No frontend regex/parser for `[image:id]` or raw image tags; no Base64 embedding in text/tool details; no fetching arbitrary attachment IDs client-side without backend authorization; no CSS hiding of the ID; no synthetic duplicate assistant/user message; no history rewrite; no fix limited to live state that disappears after reload.
+  expected_implementation: Reproduce a mixed text + image follow-up and compare sender live event, target pending/model input, persisted rollout, fresh `thread/read`, and client-normalized items. Identify the first boundary that replaces typed image content with preview text. Preserve structured inter-agent content/image metadata through the authoritative event and `ThreadItem` projection, then render it with the existing native conversation image component. Keep the ID in expandable audit detail if useful, not as the visible image substitute.
+  validation_required: Image-only and text+image `followup_task`; mixed part order; invalid/invisible/ambiguous ID fails closed; sender and target thread live display; switch away/back; full reload/resume; no duplicate image; model receives the same resolved image; no raw Base64 in JSON/text; compact before/after the event preserves one typed image; focused Rust protocol/thread/app-server tests, frontend projection/render tests, production frontend build, debug app-server build, and `git diff --check`; installed Electron self-debug after merge/restart must exercise a real image follow-up and visually/DOM-confirm the image renders instead of only its ID.
+  non_goals: Do not redesign the attachment picker or image storage; do not add arbitrary remote-image fetch; do not expand unsupported external-provider image delivery unless investigation shows the shared typed event path already carries it and only display is missing.
+  next_action: Finish and merge the currently active compact-summary projection task first because it owns the same persisted history/client display seam. Then fast-forward dev-2 to canonical main, create a dedicated branch, dispatch this full brief to `/self/owner_dev_2`, and reuse its fixed reviewer.
+  commit: none
+  pending_capsule_delivery: none
+
 - id: rustponsesapi-web-search-content-capability
   status: in_progress
   owner: /self/owner_dev_3
