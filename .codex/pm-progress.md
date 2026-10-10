@@ -37,7 +37,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   pending_capsule_delivery: none
 
 - id: computer-use-unified-target-interface
-  status: in_progress_owner_review_and_validation
+  status: owner_delivered_pending_pm_design_acceptance
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -52,12 +52,15 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   prohibited_paths: Do not preserve a hidden foreground override; do not activate the target as fallback; do not synthesize global key/type/hotkey/click merely because the target happens to be frontmost; do not branch behavior on current target visibility; do not rename `needs-foreground` while retaining the same semantic distinction; do not special-case Firefox; do not weaken target/recipient proof or tests.
   expected_implementation: Remove foreground/background execution selection from the model-visible schema and normal action plan. Route semantic press/click/set/confirm through target-bound Accessibility capabilities independent of visibility. Operations without a safe target-bound implementation must return a typed visibility-neutral capability error with `dispatch:none` in both foreground and background. Keep target visibility only in observation/audit output. Define deliberate compatibility behavior for legacy `executionMode` input—prefer typed rejection or strict ignored-with-deprecation only if it cannot re-enable activation—and remove dead activation/global-fallback branches.
   validation_required: The same action matrix with Firefox frontmost and background: `pressText`, `setText`, and supported `confirmText` produce the same method/result and never activate another app; unsupported confirm, key, hotkey, type, and coordinate input return the same typed capability result with zero dispatch in both states; no public schema exposes foreground/background mode; legacy mode input cannot activate; ambiguous/missing targets fail closed; audit may report visibility but policy/result does not branch on it; system pointer and user's foreground app remain unchanged for background targets; compact result bounds, permission ownership, screenshot, overlay, packaging/signature, focused Swift/Node tests, and debug app-server build pass.
-  next_action: Fast-forward the idle fixed dev checkout to the new PM baseline, dispatch the complete brief to `/self/owner_dev`, and require reuse of `/self/owner_dev/reviewer`.
-  commit: none
+  owner_delivery: Commit `c8155b960d95668a876726336624d386412565ff` removes activation/global-input dispatch from the normal action path, rejects legacy `executionMode` before observation/session/dispatch, routes supported semantic actions through target-bound AX, returns `target-bound-action-unsupported` with `dispatched:false` for unsupported input, and gates the non-focusable/click-through overlay on conservative exact-window frontmost visibility with generation ownership and stale-operation cleanup.
+  review: Fixed reviewer `/self/owner_dev/reviewer` completed multiple full/incremental rounds, closed all blocking findings, and approved focused validation. Reviewer notes one non-blocking future direct regression for observed unknown plus native frontmost; the implementation currently preserves unknown rather than promoting it.
+  validation: Owner reports overlay 51/51, Swift native 6/6, manager 121/121, MCP 27/27, eight related JS/CJS/MJS syntax checks, and `git diff --check` passed; worktree is clean. Owner did not run release/Capsule/restart as required.
+  next_action: PM inspects public schema, legacy rejection, target-bound dispatch, truthful `dispatched` evidence, visibility-neutral unsupported matrix, exact-window overlay gate and stale cleanup against the brief; if accepted, merge via Git, rerun canonical focused validation, and include in the next full Runtime Capsule plus installed frontmost/background self-debug matrix.
+  commit: owner `c8155b960d95668a876726336624d386412565ff`
   pending_capsule_delivery: none
 
 - id: compact-summary-thread-read-projection
-  status: merged_pending_canonical_validation_and_capsule_delivery
+  status: merged_pending_rust_canonical_validation_and_capsule_delivery
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -77,17 +80,17 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   validation: Owner reports thread-history turn-state 20/20, frontend targeted suite 417/417, limited-rollout and three app-server compact/read integrations, debug app-server build, production frontend build, schema checks and `git diff --check` passed. Full-crate baselines still contain one unrelated app-server-protocol model/reasoning expectation failure and ten unrelated thread-history collaboration/agent-metadata expectation failures.
   pm_design_acceptance: Accepted. The authoritative display item is typed and persisted; summary text is not projected as an ordinary assistant reply. The legacy path uses exact item identity plus an existing typed compaction boundary rather than frontend summary-text/raw-marker parsing. Live/persisted/model-context layers remain separate, and no compact ownership/provider-session semantics changed.
   next_action: Complete the Git merge commit, rerun proportionate canonical focused tests/build, then synchronize/rebranch dev-2 and dispatch the queued followup image projection fix. Include compact behavior in the combined Runtime Capsule and installed self-debug acceptance.
-  commit: owner `6d92494240f6452749bee6480b90696df39acd8b`
+  commit: owner `6d92494240f6452749bee6480b90696df39acd8b`; canonical merge `16e9512a5bf89f6a524109c0d3a4edab4815f2b6`
   pending_capsule_delivery: none
 
 - id: followup-task-image-content-client-projection
-  status: queued_waiting_for_compact_projection_owner
+  status: in_progress
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
-  branch: to be created from canonical main after `compact-summary-thread-read-projection` merges
+  branch: `fix/followup-task-image-content-projection`
   task_type: typed_inter_agent_image_history_and_client_projection_bugfix
-  depends_on: completion and merge of `compact-summary-thread-read-projection`; current reproduction where structured `followup_task` content `{type:"image_ref", attachment_id}` reaches the client as an ID/preview token rather than a rendered image
+  depends_on: compact projection canonical merge/owner baseline `16e9512a5bf89f6a524109c0d3a4edab4815f2b6`; current reproduction where structured `followup_task` content `{type:"image_ref", attachment_id}` reaches the client as an ID/preview token rather than a rendered image
   files: expected inter-agent content/event contracts, `codex-rs/thread-service/src/agent/multi_agent.rs`, persisted `EventMsg -> ThreadItem` projection/read-replay path, app-server protocol TypeScript schema, and `apps/root-worker-prototype` conversation/tool rendering and focused tests as required by the first incorrect layer
   user_direction: When `followup_task` sends structured image content, the client must directly display the image contained by the message; it must not show only the attachment ID.
   product_contract: The sender selects an already-visible attachment through typed `image_ref`; the backend resolves and validates that reference without copying arbitrary bytes into text; the target agent receives the real image as model-visible input; sender and receiver timelines show an actual image attachment at the exact follow-up boundary. `attachment_id` remains audit/reference metadata and may appear in details, but is never the primary visible body. Live delivery, thread switching, reload, resume, and persisted read must show the same image once without duplication.
@@ -97,7 +100,7 @@ Complete the active runtime fixes with installed-state proof: finish the Compute
   expected_implementation: Reproduce a mixed text + image follow-up and compare sender live event, target pending/model input, persisted rollout, fresh `thread/read`, and client-normalized items. Identify the first boundary that replaces typed image content with preview text. Preserve structured inter-agent content/image metadata through the authoritative event and `ThreadItem` projection, then render it with the existing native conversation image component. Keep the ID in expandable audit detail if useful, not as the visible image substitute.
   validation_required: Image-only and text+image `followup_task`; mixed part order; invalid/invisible/ambiguous ID fails closed; sender and target thread live display; switch away/back; full reload/resume; no duplicate image; model receives the same resolved image; no raw Base64 in JSON/text; compact before/after the event preserves one typed image; focused Rust protocol/thread/app-server tests, frontend projection/render tests, production frontend build, debug app-server build, and `git diff --check`; installed Electron self-debug after merge/restart must exercise a real image follow-up and visually/DOM-confirm the image renders instead of only its ID.
   non_goals: Do not redesign the attachment picker or image storage; do not add arbitrary remote-image fetch; do not expand unsupported external-provider image delivery unless investigation shows the shared typed event path already carries it and only display is missing.
-  next_action: Finish and merge the currently active compact-summary projection task first because it owns the same persisted history/client display seam. Then fast-forward dev-2 to canonical main, create a dedicated branch, dispatch this full brief to `/self/owner_dev_2`, and reuse its fixed reviewer.
+  next_action: Owner reproduces sender/receiver live and fresh-read behavior, identifies the first typed-content loss boundary, implements durable image projection without text parsing, reuses the fixed reviewer, and runs focused Rust/frontend tests plus debug app-server/frontend builds before delivery.
   commit: none
   pending_capsule_delivery: none
 
