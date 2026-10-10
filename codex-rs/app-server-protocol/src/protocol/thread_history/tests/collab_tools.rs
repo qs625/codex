@@ -44,6 +44,7 @@ use super::*;
                 receiver_paths: vec!["/root/scout".into()],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: [(
@@ -117,6 +118,7 @@ use super::*;
                 receiver_paths: vec!["/root/scout".into()],
                 timeout_ms: None,
                 prompt: Some("/root".into()),
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: [(
@@ -185,6 +187,7 @@ use super::*;
                 receiver_paths: Vec::new(),
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::new(),
@@ -241,6 +244,7 @@ use super::*;
                 receiver_paths: vec!["/root/scout".into()],
                 timeout_ms: None,
                 prompt: Some("inspect the repo".into()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5.4-mini".into()),
                 reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Medium),
                 agents_states: [(
@@ -318,6 +322,7 @@ use super::*;
                 receiver_paths: vec!["/root/scout".into()],
                 timeout_ms: None,
                 prompt: Some("inspect the repo".into()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5.4-mini".into()),
                 reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Medium),
                 agents_states: [(
@@ -362,6 +367,10 @@ use super::*;
                     receiver_thread_id: receiver,
                     receiver_agent_path: "/root/scout".into(),
                     prompt: "new task".into(),
+                    content_parts: vec![protocol::protocol::InterAgentContentPart::ImageRef {
+                        attachment_id: "image-1".into(),
+                        image_url: None,
+                    }],
                 },
             ),
             EventMsg::CollabAgentInteractionEnd(
@@ -375,6 +384,11 @@ use super::*;
                     receiver_agent_nickname: None,
                     receiver_agent_role: None,
                     prompt: "new task".into(),
+                    content_parts: vec![protocol::protocol::InterAgentContentPart::ImageRef {
+                        attachment_id: "image-1".into(),
+                        image_url: Some("data:image/png;base64,cG5n".into()),
+                    }],
+                    delivery_succeeded: true,
                     status: AgentStatus::Interrupted,
                 },
             ),
@@ -399,6 +413,10 @@ use super::*;
                 receiver_paths: vec!["/root/scout".into()],
                 timeout_ms: None,
                 prompt: Some("new task".into()),
+                content_parts: vec![crate::protocol::InterAgentDisplayContentPart::ImageRef {
+                    attachment_id: "image-1".into(),
+                    image_url: Some("data:image/png;base64,cG5n".into()),
+                }],
                 model: None,
                 reasoning_effort: None,
                 agents_states: [(
@@ -413,6 +431,76 @@ use super::*;
                 )]
                 .into_iter()
                 .collect(),
+            }
+        );
+    }
+
+    #[test]
+    fn reconstructs_failed_send_input_from_delivery_outcome() {
+        let sender = ThreadId::new();
+        let receiver = ThreadId::new();
+        let events = vec![
+            EventMsg::CollabAgentInteractionBegin(
+                protocol::protocol::CollabAgentInteractionBeginEvent {
+                    call_id: "send-failed".into(),
+                    started_at_ms: 0,
+                    sender_thread_id: sender,
+                    sender_agent_path: "/root".into(),
+                    receiver_thread_id: receiver,
+                    receiver_agent_path: "/root/scout".into(),
+                    prompt: "[image:image-1]".into(),
+                    content_parts: vec![protocol::protocol::InterAgentContentPart::ImageRef {
+                        attachment_id: "image-1".into(),
+                        image_url: None,
+                    }],
+                },
+            ),
+            EventMsg::CollabAgentInteractionEnd(
+                protocol::protocol::CollabAgentInteractionEndEvent {
+                    call_id: "send-failed".into(),
+                    completed_at_ms: 1,
+                    sender_thread_id: sender,
+                    sender_agent_path: "/root".into(),
+                    receiver_thread_id: receiver,
+                    receiver_agent_path: "/root/scout".into(),
+                    receiver_agent_nickname: None,
+                    receiver_agent_role: None,
+                    prompt: "[image:image-1]".into(),
+                    content_parts: vec![protocol::protocol::InterAgentContentPart::ImageRef {
+                        attachment_id: "image-1".into(),
+                        image_url: Some("data:image/png;base64,cG5n".into()),
+                    }],
+                    delivery_succeeded: false,
+                    status: AgentStatus::Running,
+                },
+            ),
+        ];
+        let items = events
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>();
+        let turns = build_turns_from_rollout_items(&items);
+        let ThreadItem::CollabAgentToolCall {
+            status,
+            content_parts,
+            agents_states,
+            ..
+        } = &turns[0].items[0]
+        else {
+            panic!("expected collab tool call");
+        };
+        assert_eq!(*status, CollabAgentToolCallStatus::Failed);
+        assert_eq!(
+            content_parts,
+            &vec![crate::protocol::InterAgentDisplayContentPart::ImageRef {
+                attachment_id: "image-1".into(),
+                image_url: Some("data:image/png;base64,cG5n".into()),
+            }]
+        );
+        assert_eq!(
+            agents_states[&receiver.to_string()].lifecycle_status,
+            ThreadLifecycleStatus::Active {
+                active_flags: Vec::new(),
             }
         );
     }
@@ -483,6 +571,7 @@ use super::*;
                 receiver_paths: vec!["/root/scout".into()],
                 timeout_ms: Some(30_000),
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: [(

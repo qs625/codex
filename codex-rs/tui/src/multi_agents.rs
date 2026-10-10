@@ -571,10 +571,7 @@ fn status_summary_spans(status: &CollabAgentState) -> Vec<Span<'static>> {
             result: ThreadLifecycleFinalStatus::Interrupted,
         } => vec![Span::from("Interrupted").yellow()],
         ThreadLifecycleStatus::Final {
-            result:
-                ThreadLifecycleFinalStatus::Completed {
-                    last_agent_message,
-                },
+            result: ThreadLifecycleFinalStatus::Completed { last_agent_message },
         } => {
             let mut spans = vec![Span::from("Completed").green()];
             if let Some(message) = last_agent_message.as_ref() {
@@ -670,6 +667,7 @@ mod tests {
                 receiver_paths: vec!["root/robie".to_string()],
                 timeout_ms: None,
                 prompt: Some("Compute 11! and reply with just the integer result.".to_string()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5".to_string()),
                 reasoning_effort: Some(ReasoningEffortConfig::High),
                 agents_states: HashMap::from([(
@@ -693,6 +691,7 @@ mod tests {
                 receiver_paths: vec!["root/robie".to_string()],
                 timeout_ms: None,
                 prompt: Some("Please continue and return the answer only.".to_string()),
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::from([(
@@ -716,6 +715,7 @@ mod tests {
                 receiver_paths: vec!["root/robie".to_string()],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::new(),
@@ -736,6 +736,7 @@ mod tests {
                 receiver_paths: vec!["root/robie".to_string(), "root/bob".to_string()],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::from([
@@ -765,6 +766,7 @@ mod tests {
                 receiver_paths: vec!["root/robie".to_string()],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::from([(
@@ -852,6 +854,7 @@ mod tests {
                 receiver_paths: vec!["root/robie".to_string()],
                 timeout_ms: None,
                 prompt: Some(String::new()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5".to_string()),
                 reasoning_effort: Some(ReasoningEffortConfig::High),
                 agents_states: HashMap::from([(
@@ -894,6 +897,7 @@ mod tests {
                 receiver_paths: vec!["root/robie".to_string()],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::from([(

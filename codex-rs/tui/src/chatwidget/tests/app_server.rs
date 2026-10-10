@@ -63,6 +63,7 @@ async fn collab_spawn_end_shows_requested_model_and_effort() {
                 receiver_paths: Vec::new(),
                 timeout_ms: None,
                 prompt: Some("Explore the repo".to_string()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5".to_string()),
                 reasoning_effort: Some(ReasoningEffortConfig::High),
                 agents_states: HashMap::new(),
@@ -85,6 +86,7 @@ async fn collab_spawn_end_shows_requested_model_and_effort() {
                 receiver_paths: vec!["root/robie".to_string()],
                 timeout_ms: None,
                 prompt: Some("Explore the repo".to_string()),
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::from([(
@@ -468,6 +470,7 @@ async fn live_app_server_collab_wait_items_render_history() {
                 receiver_paths: vec!["root/robie".to_string(), "root/ada".to_string()],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::new(),
@@ -494,6 +497,7 @@ async fn live_app_server_collab_wait_items_render_history() {
                 receiver_paths: vec!["root/robie".to_string(), "root/ada".to_string()],
                 timeout_ms: None,
                 prompt: None,
+                content_parts: Vec::new(),
                 model: None,
                 reasoning_effort: None,
                 agents_states: HashMap::from([
@@ -556,6 +560,7 @@ async fn live_app_server_collab_spawn_completed_renders_requested_model_and_effo
                 receiver_paths: Vec::new(),
                 timeout_ms: None,
                 prompt: Some("Explore the repo".to_string()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5".to_string()),
                 reasoning_effort: Some(ReasoningEffortConfig::High),
                 agents_states: HashMap::new(),
@@ -579,6 +584,7 @@ async fn live_app_server_collab_spawn_completed_renders_requested_model_and_effo
                 receiver_paths: vec!["root/robie".to_string()],
                 timeout_ms: None,
                 prompt: Some("Explore the repo".to_string()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5".to_string()),
                 reasoning_effort: Some(ReasoningEffortConfig::High),
                 agents_states: HashMap::from([(

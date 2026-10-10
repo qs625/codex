@@ -412,6 +412,7 @@ use super::*;
                 recipient_path: "/root".into(),
                 other_recipient_paths: Vec::new(),
                 content: "progress".into(),
+                content_parts: Vec::new(),
                 trigger_turn: false,
             }]
         );

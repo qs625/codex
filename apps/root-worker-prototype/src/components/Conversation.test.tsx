@@ -390,6 +390,55 @@ test("inter-agent tool rows render chat-native sender and target presentation", 
   assert.match(markup, /Tool[\s\S]*followup_task/);
 });
 
+test("inter-agent typed image content stays visible while audit details are collapsed", () => {
+  const markup = renderToStaticMarkup(
+    <ToolRow
+      entries={[
+        {
+          id: "send-image",
+          kind: "tool",
+          author: "root",
+          role: "system",
+          text: "Sent follow-up.",
+          timestamp: "09:42",
+          attachments: [],
+          toolName: "followup task",
+          toolStatus: "completed",
+          toolDetails: "content\nImage 1\nimage-1",
+          toolCategory: "multiAgent",
+          interAgent: {
+            kind: "followup",
+            direction: "outgoing",
+            senderPath: "/root",
+            targetPaths: ["/root/worker"],
+            primaryPath: "/root/worker",
+            title: "You -> @/root/worker",
+            body: null,
+            contentParts: [
+              { type: "text", text: "before" },
+              {
+                type: "image_ref",
+                attachmentId: "image-1",
+                imageUrl: "data:image/png;base64,cG5n",
+              },
+              { type: "text", text: "after" },
+            ],
+            status: "completed",
+            chips: [],
+          },
+        },
+      ]}
+      isOpen={false}
+    />,
+  );
+
+  assert.match(markup, /inter-agent-content/);
+  assert.match(markup, /before/);
+  assert.match(markup, /alt="Follow-up image"/);
+  assert.match(markup, /after/);
+  assert.doesNotMatch(markup, /content\nImage 1/);
+});
+
 test("grouped inter-agent rows keep each chat item selectable with audit details", () => {
   const entries: ConversationEntry[] = [
     {

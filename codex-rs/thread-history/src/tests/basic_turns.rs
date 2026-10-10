@@ -559,6 +559,7 @@ fn replays_client_recovery_from_limited_rollout() {
                 recipient_path: "/root".into(),
                 other_recipient_paths: Vec::new(),
                 content: "progress".into(),
+            content_parts: Vec::new(),
                 trigger_turn: false,
             }]
         );

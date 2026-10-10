@@ -53,6 +53,7 @@ async fn turn_event_counts_completed_tool_items() {
             receiver_paths: vec!["/root/worker/child".to_string()],
             timeout_ms: None,
             prompt: Some("help".to_string()),
+            content_parts: Vec::new(),
             model: Some("gpt-5".to_string()),
             reasoning_effort: None,
             agents_states: Default::default(),

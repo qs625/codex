@@ -286,7 +286,10 @@ fn external_followup_message_content(
                         "image_ref content requires a non-empty attachment_id".to_string(),
                     ));
                 }
-                preview_parts.push(format!("[image:{attachment_id}]"));
+                return Err(FunctionCallError::RespondToModel(
+                    "external agent followup input does not support image_ref content yet"
+                        .to_string(),
+                ));
             }
         }
     }
@@ -2803,6 +2806,7 @@ impl AgentControl {
                     prompt,
                     InterAgentOperation::FollowupTask,
                 )
+                .with_content_parts(args.content)
                 .with_thread_ids(sender.thread_id, receiver_thread_id)
                 .with_trigger_turn(true);
                 self.send_inter_agent_communication(receiver_thread_id, communication)

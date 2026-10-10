@@ -67,6 +67,58 @@ test("expands message estimates when attachments are present", () => {
   );
 });
 
+test("reserves bounded height for inter-agent image content", () => {
+  const plainCell: ConversationCell = {
+    id: "plain-tool",
+    kind: "tool",
+    entries: [
+      {
+        id: "plain-tool",
+        kind: "tool",
+        author: "Root",
+        role: "system",
+        text: "follow-up",
+        timestamp: "09:41",
+        attachments: [],
+        interAgent: {
+          kind: "followup",
+          direction: "outgoing",
+          targetPaths: ["/root/worker"],
+          primaryPath: "/root/worker",
+          title: "Follow-up",
+          contentParts: [{ type: "text", text: "inspect this" }],
+        },
+      },
+    ],
+  };
+  const imageCell: ConversationCell = {
+    ...plainCell,
+    id: "image-tool",
+    entries: [
+      {
+        ...plainCell.entries[0]!,
+        id: "image-tool",
+        interAgent: {
+          ...plainCell.entries[0]!.interAgent!,
+          contentParts: [
+            { type: "text", text: "inspect this" },
+            {
+              type: "image_ref",
+              attachmentId: "image-1",
+              imageUrl: "data:image/png;base64,cG5n",
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  assert.ok(
+    estimateConversationCellHeight(imageCell) >
+      estimateConversationCellHeight(plainCell),
+  );
+});
+
 test("estimates archived history rows separately from compact rows", () => {
   const archiveCell: ConversationCell = {
     id: "archive",

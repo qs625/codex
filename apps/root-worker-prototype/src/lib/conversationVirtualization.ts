@@ -14,6 +14,7 @@ const TEXT_CHARS_PER_LINE = 72;
 const TOOL_CHARS_PER_LINE = 84;
 const ATTACHMENT_BLOCK_HEIGHT = 176;
 const COMPACT_SUMMARY_DISCLOSURE_HEIGHT = 36;
+const INTER_AGENT_IMAGE_HEIGHT = 220;
 
 export type ConversationVirtualLayout = {
   heights: number[];
@@ -160,6 +161,12 @@ function estimateToolCellHeight(entries: ConversationEntry[]) {
     }
     if (entry.toolOutput) {
       height += 52;
+    }
+    for (const part of entry.interAgent?.contentParts ?? []) {
+      height +=
+        part.type === "text"
+          ? estimateWrappedTextHeight(part.text, TOOL_CHARS_PER_LINE, 1)
+          : INTER_AGENT_IMAGE_HEIGHT;
     }
   }
   if (entries.length > 1) {

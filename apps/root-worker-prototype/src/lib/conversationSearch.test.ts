@@ -126,6 +126,49 @@ test("searches collapsed tool output text", () => {
   );
 });
 
+test("searches inter-agent text without indexing image payloads", () => {
+  const cells = [
+    makeCell(
+      "tool-cell",
+      [
+        makeEntry("tool-1", "follow-up", {
+          kind: "tool",
+          interAgent: {
+            kind: "followup",
+            direction: "outgoing",
+            targetPaths: ["/root/worker"],
+            primaryPath: "/root/worker",
+            title: "Follow-up",
+            contentParts: [
+              { type: "text", text: "searchable instruction" },
+              {
+                type: "image_ref",
+                attachmentId: "image-1",
+                imageUrl: "data:image/png;base64,SECRET_PAYLOAD",
+              },
+            ],
+          },
+        }),
+      ],
+      "tool",
+    ),
+  ];
+
+  assert.deepEqual(
+    buildConversationSearchResults(cells, "searchable").map(
+      (result) => result.source,
+    ),
+    ["inter-agent-content-0"],
+  );
+  assert.deepEqual(
+    buildConversationSearchResults(cells, "image-1").map(
+      (result) => result.source,
+    ),
+    ["inter-agent-image-1"],
+  );
+  assert.deepEqual(buildConversationSearchResults(cells, "SECRET_PAYLOAD"), []);
+});
+
 test("keeps same text in different thread item entries as separate results", () => {
   const cells = [
     makeCell("cell-1", [makeEntry("entry-1", "repeat")]),

@@ -2,6 +2,7 @@ import type {
   ConversationArtifactSource,
   ConversationCell,
   ConversationEntry,
+  InterAgentDisplayContentPart,
   Thread,
   ThreadItem,
   ThreadLifecycleStatus,
@@ -1219,6 +1220,12 @@ function buildCollabAgentToolPresentation(
   const primaryState = stateByPath.get(primaryPath);
   const providerLabel = collabExternalProviderLabel(primaryState);
   const status = isToolStatusInProgress(item.status) ? "sending" : item.status;
+  const contentParts =
+    item.contentParts && item.contentParts.length > 0
+      ? item.contentParts
+      : undefined;
+  const legacyBody =
+    contentParts === undefined ? stringOrNull(item.prompt) : null;
 
   switch (item.tool) {
     case "spawnAgent":
@@ -1229,7 +1236,8 @@ function buildCollabAgentToolPresentation(
         targetPaths,
         primaryPath,
         title: `Created ${formatAgentMention(primaryPath)}`,
-        body: stringOrNull(item.prompt),
+        body: legacyBody,
+        ...(contentParts ? { contentParts } : {}),
         status,
         chips: [
           providerLabel,
@@ -1247,7 +1255,8 @@ function buildCollabAgentToolPresentation(
         targetPaths,
         primaryPath,
         title: `You -> ${formatAgentMention(primaryPath)}`,
-        body: stringOrNull(item.prompt),
+        body: legacyBody,
+        ...(contentParts ? { contentParts } : {}),
         status,
         chips: [
           providerLabel,
@@ -1566,7 +1575,11 @@ function formatCollabAgentToolDetails(
           formatCollabAgentTargetLabel(item.receiverPaths),
           formatCollabAgentTargets(item),
         ],
-        ["content", item.prompt?.trim()],
+        [
+          "content",
+          formatInterAgentContentPartsForAudit(item.contentParts) ??
+            item.prompt?.trim(),
+        ],
       );
       break;
     case "resumeAgent":
@@ -1728,6 +1741,11 @@ function buildCollabAgentMessagePresentation(
     stringOrFallback(path, "unknown"),
   );
   const content = stringOrNull(item.content);
+  const contentParts =
+    item.contentParts && item.contentParts.length > 0
+      ? item.contentParts
+      : undefined;
+  const legacyBody = contentParts === undefined ? content : null;
 
   if (item.operation === "childCompletion") {
     return {
@@ -1737,7 +1755,8 @@ function buildCollabAgentMessagePresentation(
       targetPaths: [recipientPath, ...otherRecipients],
       primaryPath: senderPath,
       title: `${formatAgentMention(senderPath)} completed`,
-      body: content,
+      body: legacyBody,
+      ...(contentParts ? { contentParts } : {}),
       status: "completed",
       chips: item.triggerTurn ? ["triggered turn"] : [],
     };
@@ -1754,7 +1773,8 @@ function buildCollabAgentMessagePresentation(
       operation === "spawnAgent"
         ? `${formatAgentMention(senderPath)} invited this agent`
         : `${formatAgentMention(senderPath)} -> You`,
-    body: content,
+    body: legacyBody,
+    ...(contentParts ? { contentParts } : {}),
     status: "received",
     chips: item.triggerTurn ? ["triggered turn"] : [],
   };
@@ -1780,7 +1800,10 @@ function formatCollabAgentMessageCategory(
 function formatCollabAgentMessageDetails(
   item: Extract<ThreadItem, { type: "collabAgentMessage" }>,
 ) {
-  const message = stringOrNull(item.content) ?? "…";
+  const message =
+    formatInterAgentContentPartsForAudit(item.contentParts) ??
+    stringOrNull(item.content) ??
+    "…";
   const sections = [
     `Operation\n${formatCollabAgentMessageOperation(item.operation)}`,
     `From\n${stringOrFallback(item.senderPath, "unknown")}`,
@@ -1798,6 +1821,24 @@ function formatCollabAgentMessageDetails(
   }
 
   return sections.join("\n\n");
+}
+
+function formatInterAgentContentPartsForAudit(
+  contentParts: InterAgentDisplayContentPart[] | undefined,
+) {
+  if (!contentParts || contentParts.length === 0) {
+    return null;
+  }
+  return contentParts
+    .map((part, index) =>
+      part.type === "text"
+        ? `Text ${index + 1}\n${previewInlineText(
+            part.text,
+            AGENT_STATUS_PREVIEW_MAX_CHARS,
+          )}`
+        : `Image ${index + 1}\n${part.attachmentId}`,
+    )
+    .join("\n\n");
 }
 
 function buildCollabAgentStatusUpdateEntry(

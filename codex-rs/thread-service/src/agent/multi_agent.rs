@@ -16,6 +16,9 @@ use codex_agent_runtime::SpawnAgentToolRequest;
 use codex_agent_runtime::SpawnAgentToolResult;
 use codex_agent_runtime::SpawnExternalAgentToolRequest;
 use codex_agent_runtime::render_input_preview;
+use codex_utils_image::base64_image_data_url_payload;
+use codex_utils_image::decode_base64_image_bytes;
+use codex_utils_image::dimensions_from_memory;
 use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::models::ContentItem;
@@ -144,6 +147,7 @@ pub(crate) async fn followup_task_tool(
         visible_image_attachments_from_history(session.clone_history().await.raw_items());
     let (prompt, content_parts) =
         followup_message_content(message, content_parts, &visible_attachments)?;
+    let begin_content_parts = sanitized_interaction_content_parts(&content_parts);
     let sender_thread_id = session.thread_id();
     let sender_agent_path = session.current_agent_path_for_turn(turn.as_ref());
     let receiver_thread_id = resolve_agent_target(&session, &turn, &target).await?;
@@ -167,6 +171,7 @@ pub(crate) async fn followup_task_tool(
                 receiver_thread_id,
                 receiver_agent_path: receiver_agent_path_string.clone(),
                 prompt: prompt.clone(),
+                content_parts: begin_content_parts,
             }
             .into(),
         )
@@ -178,12 +183,13 @@ pub(crate) async fn followup_task_tool(
         prompt.clone(),
         InterAgentOperation::FollowupTask,
     )
-    .with_content_parts(content_parts)
+    .with_content_parts(content_parts.clone())
     .with_thread_ids(sender_thread_id, receiver_thread_id);
     let result = session
         .send_inter_agent_communication(receiver_thread_id, communication.with_trigger_turn(true))
         .await
         .map_err(|err| collab_agent_error(receiver_thread_id, err));
+    let delivery_succeeded = result.is_ok();
     let status = session.agent_status(receiver_thread_id).await;
     session
         .send_event(
@@ -198,6 +204,8 @@ pub(crate) async fn followup_task_tool(
                 receiver_agent_nickname: receiver_agent.agent_nickname,
                 receiver_agent_role: receiver_agent.agent_role,
                 prompt,
+                content_parts,
+                delivery_succeeded,
                 status,
             }
             .into(),
@@ -568,7 +576,46 @@ fn resolve_visible_image_ref(
             "image_ref `{attachment_id}` is ambiguous in the parent thread"
         )));
     }
+    let payload = base64_image_data_url_payload(&image_url).ok_or_else(|| {
+        FunctionCallError::RespondToModel(format!(
+            "image_ref `{attachment_id}` does not resolve to a supported base64 image"
+        ))
+    })?;
+    if payload.is_empty() {
+        return Err(FunctionCallError::RespondToModel(format!(
+            "image_ref `{attachment_id}` resolves to an empty image payload"
+        )));
+    }
+    let bytes = decode_base64_image_bytes(payload.as_bytes()).map_err(|_| {
+        FunctionCallError::RespondToModel(format!(
+            "image_ref `{attachment_id}` resolves to invalid base64 image data"
+        ))
+    })?;
+    dimensions_from_memory(&bytes).map_err(|_| {
+        FunctionCallError::RespondToModel(format!(
+            "image_ref `{attachment_id}` does not resolve to a decodable image"
+        ))
+    })?;
     Ok(image_url)
+}
+
+fn sanitized_interaction_content_parts(
+    content_parts: &[InterAgentContentPart],
+) -> Vec<InterAgentContentPart> {
+    content_parts
+        .iter()
+        .map(|part| match part {
+            InterAgentContentPart::Text { text } => {
+                InterAgentContentPart::Text { text: text.clone() }
+            }
+            InterAgentContentPart::ImageRef { attachment_id, .. } => {
+                InterAgentContentPart::ImageRef {
+                    attachment_id: attachment_id.clone(),
+                    image_url: None,
+                }
+            }
+        })
+        .collect()
 }
 
 async fn handle_spawn_agent_request(
@@ -875,6 +922,8 @@ async fn spawn_external_agent_request(
 mod tests {
     use super::*;
 
+    const VALID_PNG_DATA_URL: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
     #[test]
     fn followup_message_content_uses_structured_preview_without_image_payload() {
         let (preview, content_parts) = followup_message_content(
@@ -890,7 +939,7 @@ mod tests {
             ],
             &[VisibleImageAttachment {
                 attachment_id: "image-1".to_string(),
-                image_url: "data:image/png;base64,abc".to_string(),
+                image_url: VALID_PNG_DATA_URL.to_string(),
             }],
         )
         .expect("structured followup should normalize");
@@ -905,7 +954,7 @@ mod tests {
                 },
                 InterAgentContentPart::ImageRef {
                     attachment_id: "image-1".to_string(),
-                    image_url: Some("data:image/png;base64,abc".to_string()),
+                    image_url: Some(VALID_PNG_DATA_URL.to_string()),
                 },
             ]
         );
@@ -1034,7 +1083,7 @@ mod tests {
                 },
                 VisibleImageAttachment {
                     attachment_id: "image-2".to_string(),
-                    image_url: "data:image/png;base64,two".to_string(),
+                    image_url: VALID_PNG_DATA_URL.to_string(),
                 },
             ],
         )
@@ -1045,8 +1094,58 @@ mod tests {
             content_parts,
             vec![InterAgentContentPart::ImageRef {
                 attachment_id: "image-2".to_string(),
-                image_url: Some("data:image/png;base64,two".to_string()),
+                image_url: Some(VALID_PNG_DATA_URL.to_string()),
             }]
+        );
+    }
+
+    #[test]
+    fn resolve_visible_image_ref_rejects_invalid_image_payloads() {
+        for image_url in [
+            "https://example.com/image.png",
+            "data:image/png;base64,",
+            "data:image/png;base64,%%%",
+            "data:image/png;base64,aGVsbG8=",
+        ] {
+            let err = resolve_visible_image_ref(
+                "image-1",
+                &[VisibleImageAttachment {
+                    attachment_id: "image-1".to_string(),
+                    image_url: image_url.to_string(),
+                }],
+            )
+            .expect_err("unsupported image payload should fail");
+            assert!(matches!(err, FunctionCallError::RespondToModel(_)));
+        }
+    }
+
+    #[test]
+    fn sanitized_interaction_parts_preserve_order_without_image_payload() {
+        assert_eq!(
+            sanitized_interaction_content_parts(&[
+                InterAgentContentPart::Text {
+                    text: "before".to_string(),
+                },
+                InterAgentContentPart::ImageRef {
+                    attachment_id: "image-1".to_string(),
+                    image_url: Some(VALID_PNG_DATA_URL.to_string()),
+                },
+                InterAgentContentPart::Text {
+                    text: "after".to_string(),
+                },
+            ]),
+            vec![
+                InterAgentContentPart::Text {
+                    text: "before".to_string(),
+                },
+                InterAgentContentPart::ImageRef {
+                    attachment_id: "image-1".to_string(),
+                    image_url: None,
+                },
+                InterAgentContentPart::Text {
+                    text: "after".to_string(),
+                },
+            ]
         );
     }
 

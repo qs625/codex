@@ -712,6 +712,7 @@ fn collab_spawn_begin_and_end_emit_item_events() {
                 receiver_paths: Vec::new(),
                 timeout_ms: None,
                 prompt: Some("draft a plan".to_string()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5".to_string()),
                 reasoning_effort: None,
                 agents_states: std::collections::HashMap::new(),
@@ -732,6 +733,7 @@ fn collab_spawn_begin_and_end_emit_item_events() {
                 receiver_paths: vec!["/root/parent/child".to_string()],
                 timeout_ms: None,
                 prompt: Some("draft a plan".to_string()),
+                content_parts: Vec::new(),
                 model: Some("gpt-5".to_string()),
                 reasoning_effort: None,
                 agents_states: std::collections::HashMap::from([(
