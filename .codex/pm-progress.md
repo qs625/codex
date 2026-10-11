@@ -37,6 +37,7 @@ After the restart-proof fix is reviewed, merged, delivered, and installed, resum
   design_review_finding: Owner commit `abc07383819f99ee316b1096d613d63837483958` correctly requires release/generation evidence but does not prove the expected activation was the Launcher commit. `pendingSelection.activationId` is cleared by `commit_pending_selection`, `ControlState` has no durable committed-selection receipt, and Electron accepts any later same-release active generation. This can misattribute an unrelated activation and makes the current activation-proof wording an overclaim.
   next_action: owner_dev_3 must add a durable typed Launcher committed-selection receipt and require exact activation/release/source-generation matching before `committed_active`; fixed reviewer must re-review the complete increment
   commit: owner baseline `abc07383819f99ee316b1096d613d63837483958`; not mergeable until rework
+  pending_sync_from_main: documentation-only PM commit `2d0d0d17d`; deferred because dev-3 is actively implementing on its existing task branch
   pending_capsule_delivery: none until merged
 
 - id: full-stack-code-health-large-tranche-56
