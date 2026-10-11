@@ -2505,7 +2505,12 @@ test("renders schedule agenda groups expanded by default", () => {
 
 test("renders runtime restart progress in thread analysis", () => {
   const markup = renderRightPanel(makeThread([]), "skills", null, {
-    runtimeRestartProgress: makeRuntimeRestartProgress(),
+    runtimeRestartProgress: makeRuntimeRestartProgress({
+      sourceReleaseId: "release-source",
+      sourceGenerationId: "launch-source",
+      commitRevision: 42,
+      committedAt: "2026-10-11T00:00:00Z",
+    }),
   });
 
   assert.match(markup, /Runtime Restart/);
@@ -2515,6 +2520,11 @@ test("renders runtime restart progress in thread analysis", () => {
   assert.match(markup, /thread-1/);
   assert.match(markup, /release-1/);
   assert.match(markup, /activation-1/);
+  assert.match(markup, /release-source/);
+  assert.match(markup, /launch-source/);
+  assert.match(markup, /Receipt revision/);
+  assert.match(markup, />42</);
+  assert.match(markup, /2026-10-11T00:00:00Z/);
 });
 
 test("hides runtime restart progress while idle and surfaces failures", () => {

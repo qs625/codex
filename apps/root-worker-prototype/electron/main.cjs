@@ -3415,6 +3415,7 @@ function getRuntimeRestartController() {
           },
         ),
       recover: recoverRuntimeRestartRecord,
+      inspectLauncherStatus: () => runtimeLauncher.status(),
       broadcastStatus: broadcastRuntimeStatus,
       logger: console,
     });

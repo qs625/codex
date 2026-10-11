@@ -5070,7 +5070,9 @@ body.macos-window-chrome
   background: rgba(254, 242, 242, 0.72);
 }
 
-.runtime-restart-card.degraded {
+.runtime-restart-card.degraded,
+.runtime-restart-card.fallback,
+.runtime-restart-card.unknown {
   border-color: rgba(217, 119, 6, 0.22);
   background: rgba(255, 251, 235, 0.78);
 }
@@ -5087,7 +5089,9 @@ body.macos-window-chrome
   color: #991b1b;
 }
 
-.runtime-restart-card.degraded .runtime-restart-reason {
+.runtime-restart-card.degraded .runtime-restart-reason,
+.runtime-restart-card.fallback .runtime-restart-reason,
+.runtime-restart-card.unknown .runtime-restart-reason {
   color: #92400e;
 }
 
@@ -5115,7 +5119,9 @@ body.macos-window-chrome
   color: #b91c1c;
 }
 
-.runtime-restart-pill.degraded {
+.runtime-restart-pill.degraded,
+.runtime-restart-pill.fallback,
+.runtime-restart-pill.unknown {
   border-color: rgba(217, 119, 6, 0.22);
   background: rgba(245, 158, 11, 0.1);
   color: #92400e;

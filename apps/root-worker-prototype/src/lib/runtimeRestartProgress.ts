@@ -1,10 +1,16 @@
-import type { BootstrapResponse, NotificationEnvelope } from "../types";
+import type {
+  BootstrapResponse,
+  NotificationEnvelope,
+  RuntimeRestartRecoveryProof,
+} from "../types";
 
 export type RuntimeRestartProgressStatus =
   | "active"
   | "completed"
   | "degraded"
   | "failed"
+  | "fallback"
+  | "unknown"
   | "recovered";
 
 export type RuntimeRestartProgress = {
@@ -17,6 +23,11 @@ export type RuntimeRestartProgress = {
   reason: string | null;
   activationId: string | null;
   releaseId: string | null;
+  proofKind?: RuntimeRestartRecoveryProof["kind"] | null;
+  committedAt?: string | null;
+  commitRevision?: number | null;
+  sourceReleaseId?: string | null;
+  sourceGenerationId?: string | null;
   supervisionKind?:
     | "legacy_takeover_complete"
     | "cooperative_observed_empty"
@@ -38,6 +49,9 @@ export function runtimeRestartProgressFromStatus(
   const runtimeRestart = status?.runtimeRestart;
   if (runtimeRestart) {
     return progressFromRuntimeRestart(runtimeRestart, previous, now);
+  }
+  if (previous?.proofKind) {
+    return previous;
   }
   if (supervision?.kind === "degraded") {
     if (previous?.status === "failed") {
@@ -73,7 +87,8 @@ export function runtimeRestartProgressFromStatus(
     stageLabel: stageLabel(lifecycle.phase),
     message: stageMessage(lifecycle.phase, lifecycle.reason),
     reason: stringOrNull(lifecycle.reason),
-    activationId: stringOrNull(lifecycle.activationId) ?? previous?.activationId ?? null,
+    activationId:
+      stringOrNull(lifecycle.activationId) ?? previous?.activationId ?? null,
     releaseId: stringOrNull(lifecycle.releaseId) ?? previous?.releaseId ?? null,
     updatedAtMs: now(),
   };
@@ -138,25 +153,123 @@ export function runtimeRestartProgressFromBootstrap(
   if (requestIds.length === 0) {
     return null;
   }
-  const failed = (expectedRestart?.failedThreadIds ?? []).length > 0;
-  const recovered = (expectedRestart?.recoveredThreadIds ?? []).length > 0;
-  const stage = failed ? "failed" : recovered ? "recovered" : "completed";
+  const proof =
+    selectBootstrapOutcome(expectedRestart?.recoveryOutcomes ?? []) ??
+    ((expectedRestart?.failedThreadIds?.length ?? 0) > 0
+      ? {
+          kind: "failed" as const,
+          reason: "Runtime restart recovery still needs attention.",
+        }
+      : null);
+  const projection = bootstrapProofProjection(proof);
+  const projectedRequestIds =
+    proof?.requestIds && proof.requestIds.length > 0
+      ? proof.requestIds
+      : requestIds;
   return {
-    status: failed ? "failed" : recovered ? "recovered" : "completed",
-    requestId: requestIds.join(", "),
-    originThreadId: expectedRestart?.expectedThreadIds?.[0] ?? null,
-    stage,
-    stageLabel: stageLabel(stage),
-    message: failed
-      ? "Runtime restart recovery still needs attention."
-      : recovered
-        ? "Runtime restart recovered after the new capsule started."
-        : "Runtime restart handoff was already recorded.",
-    reason: null,
-    activationId: null,
-    releaseId: null,
+    status: projection.status,
+    requestId: projectedRequestIds.join(", "),
+    originThreadId:
+      stringOrNull(proof?.requestedByThreadId) ??
+      expectedRestart?.expectedThreadIds?.[0] ??
+      null,
+    stage: projection.stage,
+    stageLabel: stageLabel(projection.stage),
+    message: projection.message,
+    reason: stringOrNull(proof?.reason),
+    activationId: stringOrNull(proof?.expectedActivationId),
+    releaseId: stringOrNull(proof?.expectedReleaseId),
+    proofKind: proof?.kind ?? null,
+    generationId: stringOrNull(proof?.launchInstanceId),
+    committedAt: stringOrNull(proof?.committedAt),
+    commitRevision: Number.isSafeInteger(proof?.commitRevision)
+      ? Number(proof?.commitRevision)
+      : null,
+    sourceReleaseId: stringOrNull(proof?.sourceReleaseId),
+    sourceGenerationId: stringOrNull(proof?.sourceLaunchInstanceId),
     updatedAtMs: now(),
   };
+}
+
+function selectBootstrapOutcome(
+  outcomes: RuntimeRestartRecoveryProof[],
+): RuntimeRestartRecoveryProof | null {
+  const rank: Record<RuntimeRestartRecoveryProof["kind"], number> = {
+    committed_active: 1,
+    in_progress: 2,
+    proof_unavailable: 3,
+    mismatch: 4,
+    fallback: 5,
+    failed: 6,
+  };
+  return (
+    outcomes.reduce<RuntimeRestartRecoveryProof | null>(
+      (selected, outcome) =>
+        !selected || rank[outcome.kind] > rank[selected.kind]
+          ? outcome
+          : selected,
+      null,
+    ) ?? null
+  );
+}
+
+function bootstrapProofProjection(proof: RuntimeRestartRecoveryProof | null): {
+  status: RuntimeRestartProgressStatus;
+  stage: string;
+  message: string;
+} {
+  switch (proof?.kind) {
+    case "committed_active":
+      return {
+        status: "recovered",
+        stage: "recovered",
+        message: `Launcher durable receipt revision ${proof.commitRevision ?? "unknown"} proves activation ${proof.expectedActivationId ?? "unknown"} committed release ${proof.expectedReleaseId ?? "unknown"} from source generation ${proof.sourceLaunchInstanceId ?? "unknown"}; active generation ${proof.launchInstanceId ?? "unknown"} is running.`,
+      };
+    case "fallback":
+      return {
+        status: "fallback",
+        stage: "fallback",
+        message: `The expected release ${proof.expectedReleaseId ?? "unknown"} did not become active; Launcher started ${proof.fallbackKind ?? "fallback"} release ${proof.fallbackReleaseId ?? "unknown"}.`,
+      };
+    case "in_progress":
+      return {
+        status: "active",
+        stage: proof.stage ?? "awaiting_candidate",
+        message:
+          proof.stage === "armed_pending_commit"
+            ? "The expected candidate is armed and waiting for Launcher commit."
+            : "The expected candidate has not yet been proven committed and active.",
+      };
+    case "mismatch":
+      return {
+        status: "unknown",
+        stage: "mismatch",
+        message:
+          proof.reason ??
+          "Launcher status does not match the expected Runtime Capsule identity.",
+      };
+    case "proof_unavailable":
+      return {
+        status: "unknown",
+        stage: "proof_unavailable",
+        message:
+          proof.reason ??
+          "Authoritative Launcher committed-selection receipt is unavailable.",
+      };
+    case "failed":
+      return {
+        status: "failed",
+        stage: "failed",
+        message: proof.reason ?? "Runtime restart failed.",
+      };
+    default:
+      return {
+        status: "unknown",
+        stage: "proof_unavailable",
+        message:
+          "A Runtime restart intent was recovered without an authoritative Launcher committed-selection receipt.",
+      };
+  }
 }
 
 function progressFromRuntimeRestart(
@@ -170,6 +283,8 @@ function progressFromRuntimeRestart(
   }
   const stage = stringOrNull(restart?.phase) ?? "received";
   const reason = stringOrNull(restart?.reason);
+  const proof = restart?.proof ?? null;
+  const sameRequest = previous?.requestId === requestId;
   return {
     status: statusForStage(stage),
     requestId,
@@ -178,8 +293,40 @@ function progressFromRuntimeRestart(
     stageLabel: stageLabel(stage),
     message: stageMessage(stage, reason),
     reason,
-    activationId: previous?.activationId ?? null,
-    releaseId: previous?.releaseId ?? null,
+    activationId:
+      stringOrNull(restart?.activationId) ??
+      stringOrNull(proof?.expectedActivationId) ??
+      (sameRequest ? previous?.activationId : null) ??
+      null,
+    releaseId:
+      stringOrNull(restart?.releaseId) ??
+      stringOrNull(proof?.expectedReleaseId) ??
+      (sameRequest ? previous?.releaseId : null) ??
+      null,
+    proofKind:
+      proof?.kind ?? (sameRequest ? previous?.proofKind : null) ?? null,
+    generationId:
+      stringOrNull(proof?.launchInstanceId) ??
+      (sameRequest ? previous?.generationId : null) ??
+      null,
+    committedAt:
+      stringOrNull(proof?.committedAt) ??
+      (sameRequest ? previous?.committedAt : null) ??
+      null,
+    commitRevision:
+      (Number.isSafeInteger(proof?.commitRevision)
+        ? Number(proof?.commitRevision)
+        : null) ??
+      (sameRequest ? previous?.commitRevision : null) ??
+      null,
+    sourceReleaseId:
+      stringOrNull(proof?.sourceReleaseId) ??
+      (sameRequest ? previous?.sourceReleaseId : null) ??
+      null,
+    sourceGenerationId:
+      stringOrNull(proof?.sourceLaunchInstanceId) ??
+      (sameRequest ? previous?.sourceGenerationId : null) ??
+      null,
     updatedAtMs: Number.isFinite(restart?.updatedAtMs)
       ? Number(restart?.updatedAtMs)
       : now(),
@@ -193,6 +340,11 @@ function statusForStage(stage: string): RuntimeRestartProgressStatus {
       return "completed";
     case "failed":
       return "failed";
+    case "fallback":
+      return "fallback";
+    case "proof_unavailable":
+    case "mismatch":
+      return "unknown";
     case "recovered":
       return "recovered";
     case "degraded":
@@ -226,6 +378,22 @@ function stageLabel(stage: string) {
       return "Switching capsule";
     case "completed":
       return "Completed";
+    case "awaiting_candidate":
+      return "Awaiting candidate proof";
+    case "pending_commit":
+      return "Candidate pending commit";
+    case "armed_pending_commit":
+      return "Candidate armed";
+    case "candidate_spawn_planned":
+      return "Candidate spawn planned";
+    case "awaiting_candidate_active":
+      return "Awaiting active generation";
+    case "fallback":
+      return "Fallback active";
+    case "proof_unavailable":
+      return "Proof unavailable";
+    case "mismatch":
+      return "Release mismatch";
     case "recovered":
       return "Recovered";
     case "failed":
@@ -251,7 +419,9 @@ function stageMessage(stage: string, reason: string | null | undefined) {
     case "legacyTakeoverComplete":
       return `Legacy Runtime takeover completed without asserting generation-empty proof.${suffix}`;
     case "supervisionDegraded":
-      return reason || "Runtime supervision continued with non-gating warnings.";
+      return (
+        reason || "Runtime supervision continued with non-gating warnings."
+      );
     case "selected":
       return `The candidate Runtime Capsule has been selected.${suffix}`;
     case "shuttingDownAppServer":
@@ -260,6 +430,14 @@ function stageMessage(stage: string, reason: string | null | undefined) {
       return `The client is exiting so the launcher can verify the old generation is empty before selecting and starting the candidate.${suffix}`;
     case "completed":
       return `Runtime restart completed.${suffix}`;
+    case "awaiting_candidate":
+      return `The restart handoff is durable; waiting for Launcher to commit and start the expected Runtime Capsule.${suffix}`;
+    case "fallback":
+      return `Launcher started a fallback Runtime Capsule instead of the expected candidate.${suffix}`;
+    case "proof_unavailable":
+      return `The Runtime host resumed, but authoritative Launcher committed-selection proof is unavailable.${suffix}`;
+    case "mismatch":
+      return `Launcher status does not match the expected Runtime Capsule identity.${suffix}`;
     case "failed":
       return reason || "Runtime restart failed.";
     case "recovered":

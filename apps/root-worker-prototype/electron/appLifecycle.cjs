@@ -27,7 +27,11 @@ function createAppRelaunchAdapter({
       if (requested) {
         return { ok: true, relaunching: true, alreadyRequested: true };
       }
-      if (!app || typeof app.relaunch !== "function" || typeof app.exit !== "function") {
+      if (
+        !app ||
+        typeof app.relaunch !== "function" ||
+        typeof app.exit !== "function"
+      ) {
         return {
           ok: false,
           relaunching: false,
@@ -184,17 +188,22 @@ async function observeClientRelaunchResult(
 ) {
   try {
     const result = await resultPromise;
+    const lifecyclePhase = result?.ok
+      ? result?.relaunching
+        ? "exiting"
+        : "completed"
+      : "failed";
     broadcastStatus?.({
       lifecycle: {
         type: "clientRelaunch",
-        phase: result?.ok ? "completed" : "failed",
+        phase: lifecyclePhase,
         ...requestIdFields(result?.requestId ?? requestId),
         reason: result?.reason ?? reason,
       },
       relaunch:
         result && typeof result === "object"
-          ? result.relaunch ?? result
-          : result ?? null,
+          ? (result.relaunch ?? result)
+          : (result ?? null),
     });
     return result;
   } catch (error) {
@@ -314,8 +323,7 @@ async function resolveAndRunInstalledArtifactUpdate({
       updated: false,
       ...requestIdFields(requestId),
       reason:
-        plan.reason ??
-        "Runtime Capsule candidate production is unavailable",
+        plan.reason ?? "Runtime Capsule candidate production is unavailable",
     };
   }
   return runInstalledArtifactUpdate({
@@ -426,7 +434,9 @@ async function runInstalledArtifactUpdate({
       },
     });
     if (typeof appExit !== "function") {
-      throw new Error("Application exit is unavailable after Runtime Capsule selection");
+      throw new Error(
+        "Application exit is unavailable after Runtime Capsule selection",
+      );
     }
     if (typeof gracefulShutdownAppServer === "function") {
       broadcastStatus?.({
@@ -449,9 +459,6 @@ async function runInstalledArtifactUpdate({
       }
       appServerStopped = true;
     }
-    if (typeof markExpectedRestartHandoffReady === "function") {
-      await markExpectedRestartHandoffReady();
-    }
     if (typeof runtimeLauncher.armCandidate !== "function") {
       throw new Error("Runtime Capsule launcher cannot arm a staged candidate");
     }
@@ -467,6 +474,14 @@ async function runInstalledArtifactUpdate({
         "Runtime Capsule launcher did not durably arm the staged candidate",
       );
     }
+    if (typeof markExpectedRestartHandoffReady === "function") {
+      await markExpectedRestartHandoffReady({
+        activationId: update.activationId,
+        releaseId: update.releaseId,
+        sourceGeneration:
+          armed?.control?.pendingSelection?.sourceGeneration ?? null,
+      });
+    }
     selected = armed;
     appExit(CAPSULE_SWITCH_EXIT_CODE);
     exitRequested = true;
@@ -479,7 +494,7 @@ async function runInstalledArtifactUpdate({
     broadcastStatus?.({
       lifecycle: {
         type: "installedArtifactUpdate",
-      phase: "exiting",
+        phase: "exiting",
         activationId: update.activationId,
         releaseId: update.releaseId,
         ...requestIdFields(requestId),
@@ -502,11 +517,7 @@ async function runInstalledArtifactUpdate({
       reason,
     };
   } catch (error) {
-    if (
-      appServerStopped &&
-      !exitRequested &&
-      typeof appExit === "function"
-    ) {
+    if (appServerStopped && !exitRequested && typeof appExit === "function") {
       try {
         exitRequested = true;
         appExit(CAPSULE_SWITCH_EXIT_CODE);
@@ -515,7 +526,9 @@ async function runInstalledArtifactUpdate({
           "[prototype] failed to return stopped app-server ownership to the Runtime Capsule launcher",
           JSON.stringify({
             reason:
-              exitError instanceof Error ? exitError.message : String(exitError),
+              exitError instanceof Error
+                ? exitError.message
+                : String(exitError),
           }),
         );
       }

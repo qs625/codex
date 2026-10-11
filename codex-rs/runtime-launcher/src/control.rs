@@ -5,6 +5,7 @@ use crate::json_error;
 use crate::process::ProcessGroupRecord;
 use crate::process::ProcessIdentity;
 use crate::process::ProcessRecord;
+use chrono::DateTime;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-pub const CONTROL_SCHEMA_VERSION: u32 = 5;
+pub const CONTROL_SCHEMA_VERSION: u32 = 6;
 
 #[derive(Clone, Debug)]
 pub struct ControlPaths {
@@ -147,6 +148,17 @@ pub struct PendingSelection {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommittedSelectionReceipt {
+    pub activation_id: String,
+    pub candidate: CapsuleRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_generation: Option<RuntimeGeneration>,
+    pub committed_at: String,
+    pub control_revision: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SupervisionWarning {
     pub code: String,
     pub message: String,
@@ -224,6 +236,8 @@ impl Default for SupervisionObservation {
 pub struct FailureProjection {
     pub activation_id: String,
     pub release_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_generation: Option<RuntimeGeneration>,
     pub occurred_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_release_id: Option<String>,
@@ -255,6 +269,10 @@ pub struct ControlState {
     pub active_launch: Option<ActiveLaunchRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_selection: Option<PendingSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committed_selection: Option<CommittedSelectionReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_failure: Option<FailureProjection>,
     #[serde(default)]
     pub supervision: SupervisionObservation,
     #[serde(default)]
@@ -273,6 +291,8 @@ impl ControlState {
             external_previous: None,
             active_launch: None,
             pending_selection: None,
+            committed_selection: None,
+            last_failure: None,
             supervision: SupervisionObservation::default(),
             legacy_takeover_pending: false,
         }
@@ -356,6 +376,9 @@ impl ControlState {
                 ));
             }
             validate_capsule("pending selection", &pending.candidate)?;
+            if let Some(source) = &pending.source_generation {
+                validate_runtime_generation("pending selection source generation", source)?;
+            }
             match (&pending.source_generation, &self.active_launch) {
                 (Some(source), Some(active))
                     if RuntimeGeneration::from_active_launch(active).as_ref() == Some(source) => {}
@@ -373,6 +396,25 @@ impl ControlState {
                     ));
                 }
             }
+        }
+        if let Some(receipt) = &self.committed_selection {
+            if receipt.activation_id.trim().is_empty()
+                || !is_valid_rfc3339_timestamp(&receipt.committed_at)
+                || receipt.control_revision == 0
+                || receipt.control_revision > self.revision
+            {
+                return Err(LauncherError::Conflict(
+                    "committed selection receipt has invalid activation, timestamp, or revision"
+                        .to_string(),
+                ));
+            }
+            validate_capsule("committed selection", &receipt.candidate)?;
+            if let Some(source) = &receipt.source_generation {
+                validate_runtime_generation("committed selection source generation", source)?;
+            }
+        }
+        if let Some(failure) = &self.last_failure {
+            validate_failure_projection(failure)?;
         }
         match &self.supervision {
             SupervisionObservation::Unobserved {
@@ -461,6 +503,63 @@ fn validate_active_launch(active: &ActiveLaunchRecord) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn validate_runtime_generation(label: &str, generation: &RuntimeGeneration) -> Result<()> {
+    if generation.release_id.trim().is_empty() || generation.launch_instance_id.trim().is_empty() {
+        return Err(LauncherError::Conflict(format!(
+            "{label} requires release and launch identities"
+        )));
+    }
+    if generation.process_group.leader != generation.payload
+        || generation.process_group.pgid != generation.payload.pid
+    {
+        return Err(LauncherError::Conflict(format!(
+            "{label} process group does not match its payload identity"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_failure_projection(failure: &FailureProjection) -> Result<()> {
+    if failure.activation_id.trim().is_empty()
+        || failure.release_id.trim().is_empty()
+        || failure.code.trim().is_empty()
+        || failure.message.trim().is_empty()
+        || !is_valid_rfc3339_timestamp(&failure.occurred_at)
+    {
+        return Err(LauncherError::Conflict(
+            "last failure has invalid activation, release, timestamp, code, or message".to_string(),
+        ));
+    }
+    if let Some(source) = &failure.source_generation {
+        validate_runtime_generation("last failure source generation", source)?;
+    }
+    if let Some(failed) = &failure.failed {
+        validate_capsule("last failure capsule", failed)?;
+        if failed.release_id != failure.release_id {
+            return Err(LauncherError::Conflict(
+                "last failure capsule does not match its release".to_string(),
+            ));
+        }
+    }
+    if let Some(fallback) = &failure.fallback {
+        validate_capsule("last failure fallback", fallback.capsule())?;
+        if failure.fallback_release_id.as_deref() != Some(&fallback.capsule().release_id) {
+            return Err(LauncherError::Conflict(
+                "last failure fallback does not match its release".to_string(),
+            ));
+        }
+    } else if failure.fallback_release_id.is_some() {
+        return Err(LauncherError::Conflict(
+            "last failure fallback release requires a fallback selection".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn is_valid_rfc3339_timestamp(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 64 && DateTime::parse_from_rfc3339(value).is_ok()
 }
 
 fn validate_capsule(label: &str, capsule: &CapsuleRef) -> Result<()> {
@@ -639,6 +738,8 @@ fn migrate_control_shape(value: &mut serde_json::Value) {
         "schemaVersion".to_string(),
         serde_json::Value::from(CONTROL_SCHEMA_VERSION),
     );
+    root.remove("committedSelection");
+    root.remove("lastFailure");
     let observed_at = timestamp_now();
     let previous_supervision = root
         .remove("supervision")
@@ -922,6 +1023,71 @@ mod tests {
             } if reason == "historical residual"
                 && warnings.iter().any(|warning| warning.identity == Some(identity))
         ));
+    }
+
+    #[test]
+    fn schema_five_migrates_without_fabricating_a_committed_selection_receipt() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = ControlPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let state = ControlState::initialize(TrustedSeed {
+            capsule: CapsuleRef {
+                release_id: "release-seed".to_string(),
+                root: temp.path().join("seed"),
+                entrypoint: temp.path().join("seed/bin/runtime"),
+                metadata: serde_json::Value::Null,
+            },
+            trust_anchor: temp.path().join("outer.app"),
+            metadata: serde_json::Value::Null,
+        });
+        let mut value = serde_json::to_value(state).expect("serialize");
+        value["schemaVersion"] = serde_json::Value::from(5);
+        value["committedSelection"] = serde_json::json!({
+            "activationId": "untrusted-legacy-field"
+        });
+        write_json_atomic(&paths.control, &value).expect("write schema 5");
+
+        let migrated = load_unlocked(&paths).expect("load").expect("state");
+
+        assert_eq!(migrated.schema_version, CONTROL_SCHEMA_VERSION);
+        assert!(migrated.committed_selection.is_none());
+    }
+
+    #[test]
+    fn committed_selection_receipt_requires_a_bounded_rfc3339_timestamp() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let mut state = ControlState::initialize(TrustedSeed {
+            capsule: CapsuleRef {
+                release_id: "release-seed".to_string(),
+                root: temp.path().join("seed"),
+                entrypoint: temp.path().join("seed/bin/runtime"),
+                metadata: serde_json::Value::Null,
+            },
+            trust_anchor: temp.path().join("outer.app"),
+            metadata: serde_json::Value::Null,
+        });
+        state.revision = 1;
+        state.committed_selection = Some(CommittedSelectionReceipt {
+            activation_id: "activation-1".to_string(),
+            candidate: CapsuleRef {
+                release_id: "release-candidate".to_string(),
+                root: temp.path().join("candidate"),
+                entrypoint: temp.path().join("candidate/bin/runtime"),
+                metadata: serde_json::Value::Null,
+            },
+            source_generation: None,
+            committed_at: "not-rfc3339".to_string(),
+            control_revision: 1,
+        });
+
+        assert!(matches!(state.validate(), Err(LauncherError::Conflict(_))));
+
+        state
+            .committed_selection
+            .as_mut()
+            .expect("receipt")
+            .committed_at = "2026-10-11T00:00:00.000Z".to_string();
+        assert!(state.validate().is_ok());
     }
 }
 

@@ -12,6 +12,7 @@ use crate::capsule::verify_record_for_spawn;
 use crate::control::ActiveLaunchPhase;
 use crate::control::ActiveLaunchRecord;
 use crate::control::CapsuleRef;
+use crate::control::CommittedSelectionReceipt;
 use crate::control::ControlPaths;
 use crate::control::ControlState;
 use crate::control::ExecutorEpoch;
@@ -185,7 +186,11 @@ pub fn select_candidate(
     let control = if selection_is_already_current(&current, &candidate)
         && current.active_launch.is_none()
         && current.pending_selection.is_none()
-    {
+        && current.committed_selection.as_ref().is_some_and(|receipt| {
+            receipt.activation_id == request.activation_id
+                && receipt.candidate == candidate
+                && receipt.source_generation.is_none()
+        }) {
         current
     } else {
         update_locked(&paths.control, |state| {
@@ -263,7 +268,18 @@ pub fn arm_candidate(
 pub fn status(paths: &LauncherPaths) -> Result<Status> {
     let control = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state is not initialized".to_string()))?;
-    let failure = crate::control::read_json_if_exists(&paths.failure_evidence)?;
+    let failure = if control.last_failure.is_some() {
+        control.last_failure.clone()
+    } else if control.committed_selection.is_none() {
+        crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)?.filter(
+            |failure| {
+                failure.release_id == control.selected.capsule().release_id
+                    || failure.fallback.as_ref() == Some(&control.selected)
+            },
+        )
+    } else {
+        None
+    };
     Ok(Status { control, failure })
 }
 
@@ -1261,8 +1277,19 @@ fn commit_pending_selection(
     if !selection_is_already_current(state, &pending.candidate) {
         state.external_previous = state.external_current.clone();
         state.external_current = Some(pending.candidate.clone());
-        state.selected = SelectedRuntime::external(pending.candidate);
+        state.selected = SelectedRuntime::external(pending.candidate.clone());
     }
+    state.committed_selection = Some(CommittedSelectionReceipt {
+        activation_id: pending.activation_id,
+        candidate: pending.candidate,
+        source_generation: pending.source_generation,
+        committed_at: rfc3339_now(),
+        control_revision: state
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| LauncherError::Conflict("control revision exhausted".to_string()))?,
+    });
+    state.last_failure = None;
     state.pending_selection = None;
     Ok(())
 }
@@ -1308,7 +1335,7 @@ fn complete_generation_degraded(
                 next.pending_selection = None;
                 return Ok(());
             }
-            commit_pending_selection_after_degraded(next)
+            commit_pending_selection(next, generation.as_ref())
         },
     )
 }
@@ -1397,23 +1424,6 @@ fn merge_degraded_reason(existing: Option<&str>, new_reason: &str) -> String {
         }
     }
     reasons.join("; ")
-}
-
-fn commit_pending_selection_after_degraded(state: &mut ControlState) -> Result<()> {
-    let Some(pending) = state.pending_selection.clone() else {
-        return Ok(());
-    };
-    if !pending.handoff_ready {
-        state.pending_selection = None;
-        return Ok(());
-    }
-    if !selection_is_already_current(state, &pending.candidate) {
-        state.external_previous = state.external_current.clone();
-        state.external_current = Some(pending.candidate.clone());
-        state.selected = SelectedRuntime::external(pending.candidate);
-    }
-    state.pending_selection = None;
-    Ok(())
 }
 
 fn observed_generation_processes(active: &ActiveLaunchRecord) -> Vec<ProcessRecord> {
@@ -1508,6 +1518,18 @@ fn restore_failed_external(
             ));
         }
     };
+    let committed_selection = state
+        .committed_selection
+        .as_ref()
+        .filter(|receipt| receipt.candidate.release_id == failed.release_id)
+        .cloned();
+    let base_evidence = runtime_failure_projection(
+        paths,
+        failed.clone(),
+        failure,
+        payload_pid,
+        committed_selection.as_ref(),
+    )?;
     let restored = match cas_update(
         &paths.control,
         state.revision,
@@ -1525,6 +1547,10 @@ fn restore_failed_external(
                 next.external_current = None;
                 next.selected = SelectedRuntime::seed(next.trusted_seed.capsule.clone());
             }
+            let mut evidence = base_evidence;
+            evidence.fallback_release_id = Some(next.selected.capsule().release_id.clone());
+            evidence.fallback = Some(next.selected.clone());
+            next.last_failure = Some(evidence);
             Ok(())
         },
     ) {
@@ -1543,13 +1569,9 @@ fn restore_failed_external(
         Err(error) => return Err(error),
     };
     gc_unreferenced_external_artifacts_at_safe_boundary(paths);
-    write_runtime_failure(
-        paths,
-        failed,
-        failure,
-        Some(restored.selected.clone()),
-        payload_pid,
-    )?;
+    if let Some(evidence) = &restored.last_failure {
+        let _ = crate::control::write_json_atomic(&paths.failure_evidence, evidence);
+    }
     Ok(ExternalFallback::Restored)
 }
 
@@ -1624,13 +1646,7 @@ fn handle_unexpected_payload_exit(
     if matches!(latest.selected, SelectedRuntime::External { .. }) {
         let _ = restore_failed_external(paths, &latest, failure, payload_pid)?;
     } else {
-        write_runtime_failure(
-            paths,
-            latest.selected.capsule().clone(),
-            failure,
-            None,
-            payload_pid,
-        )?;
+        write_runtime_failure(paths, &latest, failure, payload_pid)?;
     }
     Ok(())
 }
@@ -1674,16 +1690,74 @@ impl RuntimeFailure {
 
 fn write_runtime_failure(
     paths: &LauncherPaths,
-    failed: CapsuleRef,
+    expected: &ControlState,
     failure: RuntimeFailure,
-    fallback: Option<SelectedRuntime>,
     payload_pid: Option<i32>,
 ) -> Result<()> {
+    let failed = expected.selected.capsule().clone();
+    let committed_selection = expected
+        .committed_selection
+        .as_ref()
+        .filter(|receipt| receipt.candidate.release_id == failed.release_id);
+    let evidence =
+        runtime_failure_projection(paths, failed, failure, payload_pid, committed_selection)?;
+    let mut expected_revision = expected.revision;
+    for _ in 0..3 {
+        match cas_update(
+            &paths.control,
+            expected_revision,
+            expected.executor_epoch,
+            |next| {
+                next.last_failure = Some(evidence.clone());
+                Ok(())
+            },
+        ) {
+            Ok(committed) => {
+                if let Some(evidence) = &committed.last_failure {
+                    let _ = crate::control::write_json_atomic(&paths.failure_evidence, evidence);
+                }
+                return Ok(());
+            }
+            Err(LauncherError::Conflict(_)) => {
+                let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
+                    LauncherError::Conflict(
+                        "control state disappeared while recording Runtime failure".to_string(),
+                    )
+                })?;
+                if latest.executor_epoch != expected.executor_epoch
+                    || latest.selected != expected.selected
+                    || latest.active_launch != expected.active_launch
+                    || latest.committed_selection != expected.committed_selection
+                {
+                    return Ok(());
+                }
+                expected_revision = latest.revision;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(LauncherError::Conflict(
+        "control state kept changing while recording Runtime failure".to_string(),
+    ))
+}
+
+fn runtime_failure_projection(
+    paths: &LauncherPaths,
+    failed: CapsuleRef,
+    failure: RuntimeFailure,
+    payload_pid: Option<i32>,
+    committed_selection: Option<&CommittedSelectionReceipt>,
+) -> Result<FailureProjection> {
     let mut evidence =
-        crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)?
+        crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
+            .ok()
+            .flatten()
             .filter(|existing| {
                 existing.release_id == failed.release_id
                     && existing.code == "payload_reported_error"
+                    && !existing.message.trim().is_empty()
+                    && existing.occurred_at.len() <= 64
+                    && chrono::DateTime::parse_from_rfc3339(&existing.occurred_at).is_ok()
                     && payload_pid.is_some_and(|pid| {
                         existing
                             .details
@@ -1692,23 +1766,28 @@ fn write_runtime_failure(
                     })
             })
             .unwrap_or_else(|| FailureProjection {
-                activation_id: format!("runtime-{}", unix_time_ms()),
+                activation_id: committed_selection.map_or_else(
+                    || format!("runtime-{}", unix_time_ms()),
+                    |receipt| receipt.activation_id.clone(),
+                ),
                 release_id: failed.release_id.clone(),
+                source_generation: committed_selection
+                    .and_then(|receipt| receipt.source_generation.clone()),
                 occurred_at: rfc3339_now(),
                 fallback_release_id: None,
                 code: failure.code,
                 message: failure.message,
-                failed: Some(failed.clone()),
+                failed: Some(failed),
                 fallback: None,
                 evidence_path: Some(paths.failure_evidence.clone()),
                 details: failure.details,
             });
-    evidence.fallback_release_id = fallback
-        .as_ref()
-        .map(|selected| selected.capsule().release_id.clone());
-    evidence.fallback = fallback;
+    if let Some(receipt) = committed_selection {
+        evidence.activation_id.clone_from(&receipt.activation_id);
+        evidence.source_generation = receipt.source_generation.clone();
+    }
     evidence.evidence_path = Some(paths.failure_evidence.clone());
-    crate::control::write_json_atomic(&paths.failure_evidence, &evidence)
+    Ok(evidence)
 }
 
 fn rebind_seed(
@@ -1788,6 +1867,7 @@ fn write_runtime_diagnostic(
         &FailureProjection {
             activation_id: format!("runtime-{}", unix_time_ms()),
             release_id: release_id.to_string(),
+            source_generation: None,
             occurred_at: rfc3339_now(),
             fallback_release_id: None,
             code: format!("payload_exit_{code}"),
@@ -2043,6 +2123,14 @@ mod tests {
             selected.release_id
         );
         assert!(matches!(
+            selected.control.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == activation_id
+                    && receipt.candidate.release_id == selected.release_id
+                    && receipt.source_generation.is_none()
+                    && receipt.control_revision == selected.control.revision
+        ));
+        assert!(matches!(
             selected.control.supervision,
             SupervisionObservation::Degraded {
                 ref reason,
@@ -2061,6 +2149,75 @@ mod tests {
                     .iter()
                     .any(|warning| warning.code == "missing_generation_identity")
         ));
+    }
+
+    #[test]
+    fn same_release_selection_overwrites_the_receipt_for_a_new_activation_and_retries_idempotently()
+    {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let temp_root = temp.path().canonicalize().expect("canonical temp root");
+        let paths = LauncherPaths::new(temp_root.join("state"));
+        paths.ensure().expect("paths");
+        let target = CapsuleTarget {
+            os: "darwin".to_string(),
+            arch: "arm64".to_string(),
+        };
+        let state = ControlState::initialize(TrustedSeed {
+            capsule: capsule(&temp_root, "seed"),
+            trust_anchor: temp_root.join("seed-anchor"),
+            metadata: serde_json::Value::Null,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write initial control");
+        let payload = b"#!/bin/sh\nexit 0\n";
+
+        for activation_id in ["activation-a", "activation-b"] {
+            write_incoming_capsule(
+                &paths.root.join("incoming").join(activation_id),
+                &target,
+                payload,
+            );
+            select_candidate(
+                &paths,
+                SelectCandidateRequest {
+                    schema_version: REQUEST_SCHEMA_VERSION,
+                    activation_id: activation_id.to_string(),
+                    target: target.clone(),
+                    reason: "test".to_string(),
+                },
+            )
+            .expect("select same release");
+        }
+
+        let second = ControlState::load(&paths.control)
+            .expect("load second activation")
+            .expect("state");
+        let second_revision = second.revision;
+        assert!(matches!(
+            second.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "activation-b"
+                    && &receipt.candidate == second.selected.capsule()
+                    && receipt.source_generation.is_none()
+                    && receipt.control_revision == second_revision
+        ));
+
+        let retried = select_candidate(
+            &paths,
+            SelectCandidateRequest {
+                schema_version: REQUEST_SCHEMA_VERSION,
+                activation_id: "activation-b".to_string(),
+                target,
+                reason: "retry".to_string(),
+            },
+        )
+        .expect("retry same activation");
+
+        assert_eq!(retried.control.revision, second_revision);
+        assert_eq!(
+            retried.control.committed_selection,
+            second.committed_selection
+        );
     }
 
     #[test]
@@ -2325,8 +2482,29 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
-        let state = external_state(temp.path(), true);
+        let mut state = external_state(temp.path(), true);
         let failed = state.selected.capsule().clone();
+        let source_payload = ProcessIdentity {
+            pid: 41,
+            start_identity: 410,
+        };
+        let source_generation = RuntimeGeneration {
+            release_id: "release-source".to_string(),
+            launch_instance_id: "launch-source".to_string(),
+            payload: source_payload,
+            process_group: ProcessGroupRecord {
+                leader: source_payload,
+                pgid: source_payload.pid,
+            },
+        };
+        state.revision = 1;
+        state.committed_selection = Some(CommittedSelectionReceipt {
+            activation_id: "activation-failed".to_string(),
+            candidate: failed.clone(),
+            source_generation: Some(source_generation.clone()),
+            committed_at: "2026-10-11T00:00:00.000Z".to_string(),
+            control_revision: 1,
+        });
         crate::control::write_json_atomic(&paths.control.control, &state)
             .expect("write external state");
 
@@ -2359,10 +2537,17 @@ mod tests {
                 .expect("read fallback evidence")
                 .expect("fallback evidence");
         assert_eq!(evidence.release_id, failed.release_id);
+        assert_eq!(evidence.activation_id, "activation-failed");
+        assert_eq!(evidence.source_generation, Some(source_generation));
         assert_eq!(
             evidence.fallback_release_id.as_deref(),
             Some("release-previous")
         );
+        assert_eq!(restored.last_failure.as_ref(), Some(&evidence));
+
+        std::fs::remove_file(&paths.failure_evidence).expect("remove mirrored failure evidence");
+        let recovered_status = status(&paths).expect("status from atomic control evidence");
+        assert_eq!(recovered_status.failure, Some(evidence));
     }
 
     #[test]
@@ -2502,6 +2687,114 @@ mod tests {
     }
 
     #[test]
+    fn seed_failure_does_not_repopulate_last_failure_after_a_new_selection_commit() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let expected = ControlState::initialize(TrustedSeed {
+            capsule: capsule(temp.path(), "seed"),
+            trust_anchor: temp.path().join("seed-anchor"),
+            metadata: serde_json::Value::Null,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &expected)
+            .expect("write seed state");
+
+        let replacement = capsule(temp.path(), "replacement");
+        let mut selected_after_failure = expected.clone();
+        selected_after_failure.revision = 1;
+        selected_after_failure.external_current = Some(replacement.clone());
+        selected_after_failure.selected = SelectedRuntime::external(replacement);
+        crate::control::write_json_atomic(&paths.control.control, &selected_after_failure)
+            .expect("write newer selection");
+
+        write_runtime_failure(
+            &paths,
+            &expected,
+            RuntimeFailure::load("stale Seed failure".to_string()),
+            None,
+        )
+        .expect("ignore stale Seed failure");
+
+        let current = ControlState::load(&paths.control)
+            .expect("load current state")
+            .expect("state");
+        assert_eq!(current.selected, selected_after_failure.selected);
+        assert!(current.last_failure.is_none());
+        assert!(
+            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
+                .expect("read mirrored failure evidence")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn seed_failure_control_commit_survives_failure_evidence_mirror_io_error() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let state = ControlState::initialize(TrustedSeed {
+            capsule: capsule(temp.path(), "seed"),
+            trust_anchor: temp.path().join("seed-anchor"),
+            metadata: serde_json::Value::Null,
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state)
+            .expect("write seed state");
+        std::fs::create_dir(&paths.failure_evidence)
+            .expect("make mirror path unwritable as a file");
+
+        write_runtime_failure(
+            &paths,
+            &state,
+            RuntimeFailure::load("Seed failed".to_string()),
+            None,
+        )
+        .expect("control failure commit remains authoritative");
+
+        let committed = ControlState::load(&paths.control)
+            .expect("load control")
+            .expect("control");
+        assert!(committed.last_failure.is_some());
+        assert!(paths.failure_evidence.is_dir());
+    }
+
+    #[test]
+    fn schema_five_fallback_evidence_remains_visible_after_control_migration() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let mut state = external_state(temp.path(), true);
+        let failed = state.selected.capsule().clone();
+        let fallback = state.external_previous.take().expect("previous");
+        state.external_current = Some(fallback.clone());
+        state.selected = SelectedRuntime::external(fallback.clone());
+        let mut value = serde_json::to_value(&state).expect("serialize control");
+        value["schemaVersion"] = serde_json::Value::from(5);
+        crate::control::write_json_atomic(&paths.control.control, &value)
+            .expect("write schema five control");
+        let evidence = FailureProjection {
+            activation_id: "legacy-activation".to_string(),
+            release_id: failed.release_id.clone(),
+            source_generation: None,
+            occurred_at: "2026-10-11T00:00:00.000Z".to_string(),
+            fallback_release_id: Some(fallback.release_id.clone()),
+            code: "payload_exit_code".to_string(),
+            message: "legacy candidate failed".to_string(),
+            failed: Some(failed),
+            fallback: Some(state.selected.clone()),
+            evidence_path: Some(paths.failure_evidence.clone()),
+            details: BTreeMap::new(),
+        };
+        crate::control::write_json_atomic(&paths.failure_evidence, &evidence)
+            .expect("write legacy fallback evidence");
+
+        let recovered = status(&paths).expect("status");
+
+        assert_eq!(recovered.failure, Some(evidence));
+        assert!(recovered.control.committed_selection.is_none());
+        assert!(recovered.control.last_failure.is_none());
+    }
+
+    #[test]
     fn capsule_switch_exit_accepts_identical_selection() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
@@ -2575,6 +2868,7 @@ mod tests {
             &FailureProjection {
                 activation_id: "payload-123".to_string(),
                 release_id: "release-current".to_string(),
+                source_generation: None,
                 occurred_at: "2026-09-10T00:00:00.000Z".to_string(),
                 fallback_release_id: None,
                 code: "payload_reported_error".to_string(),
@@ -2916,7 +3210,7 @@ mod tests {
         state.pending_selection = Some(PendingSelection {
             activation_id: "candidate-activation".to_string(),
             candidate: candidate.clone(),
-            source_generation: Some(generation),
+            source_generation: Some(generation.clone()),
             handoff_ready: true,
         });
         crate::control::write_json_atomic(&paths.control.control, &state)
@@ -2934,6 +3228,13 @@ mod tests {
         assert!(completed.active_launch.is_none());
         assert!(completed.pending_selection.is_none());
         assert_eq!(completed.selected, SelectedRuntime::external(candidate));
+        assert!(matches!(
+            completed.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "candidate-activation"
+                    && receipt.source_generation.as_ref() == Some(&generation)
+                    && receipt.control_revision == completed.revision
+        ));
         assert!(matches!(
             completed.supervision,
             SupervisionObservation::Degraded { .. }
@@ -3043,6 +3344,7 @@ mod tests {
 
         assert!(completed.pending_selection.is_none());
         assert_eq!(completed.selected, state.selected);
+        assert!(completed.committed_selection.is_none());
     }
 
     #[test]
@@ -3071,7 +3373,7 @@ mod tests {
         state.pending_selection = Some(PendingSelection {
             activation_id: "same-release".to_string(),
             candidate: current.clone(),
-            source_generation: Some(generation),
+            source_generation: Some(generation.clone()),
             handoff_ready: true,
         });
         crate::control::write_json_atomic(&paths.control.control, &state)
@@ -3093,6 +3395,13 @@ mod tests {
         );
         assert_eq!(completed.external_current, Some(current));
         assert_eq!(completed.external_previous, Some(previous));
+        assert!(matches!(
+            completed.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "same-release"
+                    && receipt.source_generation.as_ref() == Some(&generation)
+                    && receipt.control_revision == completed.revision
+        ));
     }
 
     #[test]
@@ -3132,6 +3441,13 @@ mod tests {
             SelectedRuntime::external(candidate.clone())
         );
         assert_eq!(completed.external_current, Some(candidate));
+        assert!(matches!(
+            completed.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "candidate-activation"
+                    && receipt.source_generation.as_ref() == Some(&generation)
+                    && receipt.control_revision == completed.revision
+        ));
         assert!(matches!(
             completed.supervision,
             SupervisionObservation::CooperativeObservedEmpty {
@@ -3176,10 +3492,18 @@ mod tests {
         let generation =
             RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
                 .expect("generation");
+        state.revision = 1;
+        state.committed_selection = Some(CommittedSelectionReceipt {
+            activation_id: "older-same-release".to_string(),
+            candidate: current.clone(),
+            source_generation: Some(generation.clone()),
+            committed_at: "2026-10-11T00:00:00.000Z".to_string(),
+            control_revision: 1,
+        });
         state.pending_selection = Some(PendingSelection {
             activation_id: "same-release-restart".to_string(),
             candidate: current.clone(),
-            source_generation: Some(generation),
+            source_generation: Some(generation.clone()),
             handoff_ready: true,
         });
         crate::control::write_json_atomic(&paths.control.control, &state)
@@ -3200,6 +3524,13 @@ mod tests {
         );
         assert_eq!(completed.external_current, Some(current));
         assert_eq!(completed.external_previous, previous);
+        assert!(matches!(
+            completed.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "same-release-restart"
+                    && receipt.source_generation.as_ref() == Some(&generation)
+                    && receipt.control_revision == completed.revision
+        ));
     }
 
     #[test]
@@ -3234,6 +3565,7 @@ mod tests {
 
         assert!(completed.pending_selection.is_none());
         assert_eq!(completed.selected, original_selection);
+        assert!(completed.committed_selection.is_none());
     }
 
     #[test]
@@ -3274,6 +3606,7 @@ mod tests {
                 .as_ref()
                 .is_some_and(|pending| pending.handoff_ready)
         );
+        assert!(armed.control.committed_selection.is_none());
         let error = arm_candidate(
             &paths,
             ArmCandidateRequest {

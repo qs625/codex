@@ -16,6 +16,7 @@ pub use capsule::ImportRequest;
 pub use capsule::compute_release_id;
 pub use capsule::compute_release_preimage;
 pub use control::CapsuleRef;
+pub use control::CommittedSelectionReceipt;
 pub use control::ControlState;
 pub use control::FailureProjection;
 pub use control::SelectedRuntime;
