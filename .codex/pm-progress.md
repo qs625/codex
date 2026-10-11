@@ -27,7 +27,7 @@ After the restart-proof fix is reviewed, merged, delivered, and installed, resum
   depends_on: canonical `509eba49550063cabb2be1b9e26c660847ce54a8`; installed schema-v5 Launcher; request `call_fUxHOobLuUfwgUXRY4sj2v1U`; activation `c05c0eb1-571e-49b1-bf0d-4d3551469d1a`; candidate `sha256:b8302e5f7422266dbd6ebecec9eee5a9dca8a4bff9116e5d0feb38c20c93e5ad`
   files: `apps/root-worker-prototype/electron/runtimeRestartIntent.cjs`, bootstrap/recovery call sites, `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts`, typed restart status/progress contracts and focused tests; Launcher/control read plumbing only if authoritative proof requires it
   base_commit: `509eba49550063cabb2be1b9e26c660847ce54a8`
-  status: owner_delivered_pm_design_accepted_pending_merge
+  status: merged_pending_desktop_and_capsule_delivery
   problem_model: The request imported the expected candidate but automatic recovery relaunched old release `6751d07d...`; durable intent still reached `outcomePhase:"completed"` and UI stated “new capsule started.” Completion currently proves host recovery/intent consumption, not committed Launcher release identity.
   design_intent: A restart is completed/recovered only when the new host proves that the intended activation/release is committed and selected/current/active in authoritative Launcher state. UI wording may state only typed facts carried by that proof.
   invariants: One complete Runtime restart; no duplicate request for the same activation; Launcher remains selection authority; intent remains durable/crash-recoverable/idempotent; previous/Seed fallback and same-release semantics remain intact; orphan warnings remain non-gating; trust/signature/manifest failures remain strict.
@@ -38,11 +38,11 @@ After the restart-proof fix is reviewed, merged, delivered, and installed, resum
   owner_runtime_note: The original fixed owner thread was rebuilt once on the same dev-3 checkout after three provider websocket/hosted-tool interruptions; its preserved uncommitted rework was handed to the replacement fixed owner without reset or file copying.
   reviewer_rework_findings: The rebuilt fixed reviewer blocked the first receipt increment on two P1s and one P2: incomplete running payload-generation validation; a crash window between fallback control CAS and separate failure evidence persistence; and insufficient validation of receipt timestamp/candidate completeness. Owner is fixing these before re-review.
   pm_design_acceptance: Passed. Schema v6 stores a bounded committed-selection receipt and bounded last failure; normal observed-empty, degraded availability-first and same-release commits share the CAS-bound commit path; fallback attribution is durable in control state; v5 migration fabricates no receipt; Electron requires exact activation/release/full source generation plus valid receipt metadata and a complete distinct running payload generation.
-  next_action: merge owner commits to canonical main, then build and install the complete Desktop/Runtime release and run installed self-debug
+  next_action: build and recoverably install the complete Desktop bundle from canonical main, request one new full Runtime restart, then run installed self-debug and control-state verification
   validation: runtime-launcher 76 lib + 2 bin tests; Electron focused groups passed; frontend 94/94 and production build passed; debug app-server build passed; syntax/rustfmt/diff checks passed; fixed reviewer final P0/P1/P2 = 0
-  commit: owner baseline `abc07383819f99ee316b1096d613d63837483958`; activation receipt rework `194fb92661`
-  pending_sync_from_main: documentation-only PM commit `2d0d0d17d`; deferred because dev-3 is actively implementing on its existing task branch
-  pending_capsule_delivery: none until merged
+  commit: owner baseline `abc07383819f99ee316b1096d613d63837483958`; activation receipt rework `194fb92661`; canonical merge `e9af10da8`
+  pending_sync_from_main: canonical main `e9af10da8` plus PM delivery records; defer dev-3 sync until installed acceptance is complete
+  pending_capsule_delivery: canonical `e9af10da8`; currently installed release remains `sha256:b8302e5f7422266dbd6ebecec9eee5a9dca8a4bff9116e5d0feb38c20c93e5ad`
 
 - id: full-stack-code-health-large-tranche-56
   owner: /self/owner_main
