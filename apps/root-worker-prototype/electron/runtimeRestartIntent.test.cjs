@@ -45,27 +45,63 @@ function notification(requestId, threadId = "thread-1") {
   };
 }
 
+function generation(
+  releaseId = "release-old",
+  launchInstanceId = "launch-old",
+  pid = 4100,
+) {
+  const payload = { pid, startIdentity: pid * 10 };
+  return {
+    releaseId,
+    launchInstanceId,
+    payload,
+    processGroup: {
+      leader: payload,
+      pgid: pid,
+    },
+  };
+}
+
+const sourceGeneration = generation();
+function capsule(releaseId) {
+  return {
+    releaseId,
+    root: `/runtime/${releaseId}`,
+    entrypoint: `/runtime/${releaseId}/bin/runtime`,
+  };
+}
+
 const expectedCandidate = {
   activationId: "activation-1",
   releaseId: "release-new",
-  sourceGeneration: {
-    releaseId: "release-old",
-    launchInstanceId: "launch-old",
-  },
+  sourceGeneration,
+};
+const expectedRecord = {
+  expectedActivationId: "activation-1",
+  expectedReleaseId: "release-new",
+  sourceGeneration,
 };
 
 function committedLauncherStatus({
+  activationId = "activation-1",
   releaseId = "release-new",
   launchInstanceId = "launch-new",
+  committedReleaseId = releaseId,
+  committedSourceGeneration = sourceGeneration,
+  committedAt = "2026-10-11T00:00:00Z",
+  controlRevision = 42,
+  includeReceipt = true,
 } = {}) {
   const selected = {
     kind: "external",
-    capsule: { releaseId },
+    capsule: capsule(releaseId),
   };
+  const activeGeneration = generation(releaseId, launchInstanceId, 5100);
   return {
     control: {
+      revision: Math.max(controlRevision, 43),
       selected,
-      externalCurrent: { releaseId },
+      externalCurrent: capsule(releaseId),
       activeLaunch: {
         selected,
         launchInstanceId,
@@ -73,9 +109,22 @@ function committedLauncherStatus({
         phase: "running",
         payloadRegistration: {
           releaseId,
+          launchInstanceId,
+          spawnAttemptId: "spawn-new",
+          payload: activeGeneration.payload,
+          processGroup: activeGeneration.processGroup,
         },
       },
       pendingSelection: null,
+      committedSelection: includeReceipt
+        ? {
+            activationId,
+            candidate: capsule(committedReleaseId),
+            sourceGeneration: committedSourceGeneration,
+            committedAt,
+            controlRevision,
+          }
+        : null,
     },
     failure: null,
   };
@@ -1359,16 +1408,9 @@ test("requestId accepts the byte limit and rejects an oversized value", async ()
   });
 });
 
-test("authoritative Launcher proof requires committed selected current and active identity", () => {
+test("authoritative Launcher proof requires a matching committed activation receipt and active generation", () => {
   const proof = evaluateRuntimeRestartProof(
-    {
-      expectedActivationId: "activation-1",
-      expectedReleaseId: "release-new",
-      sourceGeneration: {
-        releaseId: "release-old",
-        launchInstanceId: "launch-old",
-      },
-    },
+    expectedRecord,
     committedLauncherStatus(),
   );
 
@@ -1376,18 +1418,159 @@ test("authoritative Launcher proof requires committed selected current and activ
   assert.equal(proof.expectedActivationId, "activation-1");
   assert.equal(proof.expectedReleaseId, "release-new");
   assert.equal(proof.launchInstanceId, "launch-new");
+  assert.equal(proof.commitRevision, 42);
+  assert.equal(proof.sourceLaunchInstanceId, "launch-old");
+});
+
+test("receipt activation release and source mismatches never complete a restart", () => {
+  const cases = [
+    committedLauncherStatus({ activationId: "activation-other" }),
+    committedLauncherStatus({ committedReleaseId: "release-other" }),
+    committedLauncherStatus({
+      committedSourceGeneration: generation(
+        "release-old",
+        "launch-unrelated",
+        4300,
+      ),
+    }),
+  ];
+
+  for (const status of cases) {
+    const proof = evaluateRuntimeRestartProof(expectedRecord, status);
+    assert.equal(proof.kind, "mismatch");
+  }
+});
+
+test("a receipt with an impossible future control revision never completes a restart", () => {
+  const status = committedLauncherStatus({ controlRevision: 44 });
+  status.control.revision = 43;
+
+  const proof = evaluateRuntimeRestartProof(expectedRecord, status);
+
+  assert.equal(proof.kind, "mismatch");
+  assert.equal(proof.commitRevision, 44);
+});
+
+test("malformed committed receipt fields never complete a restart", () => {
+  const malformedTimestamp = committedLauncherStatus({
+    committedAt: "not-rfc3339",
+  });
+  assert.equal(
+    evaluateRuntimeRestartProof(expectedRecord, malformedTimestamp).kind,
+    "mismatch",
+  );
+
+  const incompleteCandidate = committedLauncherStatus();
+  incompleteCandidate.control.committedSelection.candidate = {
+    releaseId: "release-new",
+  };
+  assert.equal(
+    evaluateRuntimeRestartProof(expectedRecord, incompleteCandidate).kind,
+    "mismatch",
+  );
+
+  const relativeCandidate = committedLauncherStatus();
+  relativeCandidate.control.committedSelection.candidate = {
+    releaseId: "release-new",
+    root: "relative/runtime",
+    entrypoint: "relative/runtime/bin/runtime",
+  };
+  assert.equal(
+    evaluateRuntimeRestartProof(expectedRecord, relativeCandidate).kind,
+    "mismatch",
+  );
+
+  const escapedEntrypoint = committedLauncherStatus();
+  escapedEntrypoint.control.committedSelection.candidate = {
+    releaseId: "release-new",
+    root: "/runtime/release-new",
+    entrypoint: "/runtime/other/bin/runtime",
+  };
+  assert.equal(
+    evaluateRuntimeRestartProof(expectedRecord, escapedEntrypoint).kind,
+    "mismatch",
+  );
+
+  const invalidCalendarDate = committedLauncherStatus({
+    committedAt: "2026-02-30T00:00:00Z",
+  });
+  assert.equal(
+    evaluateRuntimeRestartProof(expectedRecord, invalidCalendarDate).kind,
+    "mismatch",
+  );
+});
+
+test("active payload registration must prove a complete distinct generation", () => {
+  const missingRegistration = committedLauncherStatus();
+  missingRegistration.control.activeLaunch.payloadRegistration = null;
+  assert.notEqual(
+    evaluateRuntimeRestartProof(expectedRecord, missingRegistration).kind,
+    "committed_active",
+  );
+
+  const mismatchedRegistration = committedLauncherStatus();
+  mismatchedRegistration.control.activeLaunch.payloadRegistration.launchInstanceId =
+    "launch-mismatch";
+  assert.notEqual(
+    evaluateRuntimeRestartProof(expectedRecord, mismatchedRegistration).kind,
+    "committed_active",
+  );
+
+  const reusedSourcePayload = committedLauncherStatus();
+  reusedSourcePayload.control.activeLaunch.payloadRegistration.payload =
+    sourceGeneration.payload;
+  reusedSourcePayload.control.activeLaunch.payloadRegistration.processGroup =
+    sourceGeneration.processGroup;
+  assert.notEqual(
+    evaluateRuntimeRestartProof(expectedRecord, reusedSourcePayload).kind,
+    "committed_active",
+  );
+});
+
+test("a later same-release activation receipt cannot complete an older request", () => {
+  const proof = evaluateRuntimeRestartProof(
+    expectedRecord,
+    committedLauncherStatus({
+      activationId: "activation-later",
+      launchInstanceId: "launch-later",
+    }),
+  );
+
+  assert.equal(proof.kind, "mismatch");
+  assert.equal(proof.committedActivationId, "activation-later");
+});
+
+test("legacy control without a committed selection receipt is proof unavailable", () => {
+  const proof = evaluateRuntimeRestartProof(
+    expectedRecord,
+    committedLauncherStatus({ includeReceipt: false }),
+  );
+
+  assert.equal(proof.kind, "proof_unavailable");
+  assert.equal(proof.retryable, false);
+});
+
+test("matching receipt remains in progress between commit and running payload registration", () => {
+  const committed = committedLauncherStatus();
+  committed.control.activeLaunch = null;
+  const afterCommit = evaluateRuntimeRestartProof(expectedRecord, committed);
+  assert.equal(afterCommit.kind, "in_progress");
+  assert.equal(afterCommit.stage, "awaiting_candidate_active");
+
+  committed.control.activeLaunch = {
+    selected: committed.control.selected,
+    launchInstanceId: "launch-new",
+    spawnAttemptId: "spawn-new",
+    phase: "spawn_planned",
+  };
+  const spawnPlanned = evaluateRuntimeRestartProof(expectedRecord, committed);
+  assert.equal(spawnPlanned.kind, "in_progress");
+  assert.equal(spawnPlanned.stage, "candidate_spawn_planned");
 });
 
 test("old release relaunch is a mismatch rather than completed proof", () => {
   const proof = evaluateRuntimeRestartProof(
-    {
-      expectedActivationId: "activation-1",
-      expectedReleaseId: "release-new",
-      sourceGeneration: {
-        releaseId: "release-old",
-        launchInstanceId: "launch-old",
-      },
-    },
+    expectedRecord,
     committedLauncherStatus({
       releaseId: "release-old",
       launchInstanceId: "launch-old-restarted",
@@ -1404,23 +1587,22 @@ test("matching Launcher failure evidence projects previous and Seed fallback", (
       fallbackKind === "external" ? "release-previous" : "release-seed";
     const selected = {
       kind: fallbackKind,
-      capsule: { releaseId: fallbackReleaseId },
+      capsule: capsule(fallbackReleaseId),
     };
+    const fallbackGeneration = generation(
+      fallbackReleaseId,
+      `launch-${fallbackKind}`,
+      fallbackKind === "external" ? 5200 : 5300,
+    );
     const proof = evaluateRuntimeRestartProof(
-      {
-        expectedActivationId: "activation-1",
-        expectedReleaseId: "release-new",
-        sourceGeneration: {
-          releaseId: "release-old",
-          launchInstanceId: "launch-old",
-        },
-      },
+      expectedRecord,
       {
         control: {
+          revision: 43,
           selected,
           externalCurrent:
             fallbackKind === "external"
-              ? { releaseId: fallbackReleaseId }
+              ? capsule(fallbackReleaseId)
               : null,
           pendingSelection: null,
           activeLaunch: {
@@ -1428,11 +1610,26 @@ test("matching Launcher failure evidence projects previous and Seed fallback", (
             launchInstanceId: `launch-${fallbackKind}`,
             spawnAttemptId: `spawn-${fallbackKind}`,
             phase: "running",
-            payloadRegistration: { releaseId: fallbackReleaseId },
+            payloadRegistration: {
+              releaseId: fallbackReleaseId,
+              launchInstanceId: `launch-${fallbackKind}`,
+              spawnAttemptId: `spawn-${fallbackKind}`,
+              payload: fallbackGeneration.payload,
+              processGroup: fallbackGeneration.processGroup,
+            },
+          },
+          committedSelection: {
+            activationId: "activation-1",
+            candidate: capsule("release-new"),
+            sourceGeneration,
+            committedAt: "2026-10-11T00:00:00Z",
+            controlRevision: 42,
           },
         },
         failure: {
+          activationId: "activation-1",
           releaseId: "release-new",
+          sourceGeneration,
           code: "payload_exited",
           message: "candidate failed",
           fallback: selected,
@@ -1446,17 +1643,68 @@ test("matching Launcher failure evidence projects previous and Seed fallback", (
   }
 });
 
+test("fallback proof requires failure evidence for the same activation and source generation", () => {
+  const selected = {
+    kind: "external",
+    capsule: capsule("release-previous"),
+  };
+  const fallbackGeneration = generation(
+    "release-previous",
+    "launch-previous",
+    5200,
+  );
+  const status = {
+    control: {
+      revision: 43,
+      selected,
+      externalCurrent: capsule("release-previous"),
+      pendingSelection: null,
+      activeLaunch: {
+        selected,
+        launchInstanceId: "launch-previous",
+        spawnAttemptId: "spawn-previous",
+        phase: "running",
+        payloadRegistration: {
+          releaseId: "release-previous",
+          launchInstanceId: "launch-previous",
+          spawnAttemptId: "spawn-previous",
+          payload: fallbackGeneration.payload,
+          processGroup: fallbackGeneration.processGroup,
+        },
+      },
+      committedSelection: {
+        activationId: "activation-1",
+        candidate: capsule("release-new"),
+        sourceGeneration,
+        committedAt: "2026-10-11T00:00:00Z",
+        controlRevision: 42,
+      },
+    },
+    failure: {
+      activationId: "activation-other",
+      releaseId: "release-new",
+      sourceGeneration,
+      code: "payload_exited",
+      message: "candidate failed",
+      fallback: selected,
+    },
+  };
+
+  assert.equal(evaluateRuntimeRestartProof(expectedRecord, status).kind, "mismatch");
+
+  status.failure.activationId = "activation-1";
+  status.failure.sourceGeneration = generation(
+    "release-old",
+    "launch-unrelated",
+    4300,
+  );
+  assert.equal(evaluateRuntimeRestartProof(expectedRecord, status).kind, "mismatch");
+});
+
 test("pending or armed candidate remains in progress", () => {
   for (const handoffReady of [false, true]) {
     const proof = evaluateRuntimeRestartProof(
-      {
-        expectedActivationId: "activation-1",
-        expectedReleaseId: "release-new",
-        sourceGeneration: {
-          releaseId: "release-old",
-          launchInstanceId: "launch-old",
-        },
-      },
+      expectedRecord,
       {
         control: {
           selected: {
@@ -1468,8 +1716,10 @@ test("pending or armed candidate remains in progress", () => {
           pendingSelection: {
             activationId: "activation-1",
             candidate: { releaseId: "release-new" },
+            sourceGeneration,
             handoffReady,
           },
+          committedSelection: null,
         },
         failure: null,
       },
@@ -1484,31 +1734,37 @@ test("pending or armed candidate remains in progress", () => {
 });
 
 test("same-release restart requires a new active generation", () => {
+  const sameReleaseSource = generation(
+    "release-current",
+    "launch-old",
+    4200,
+  );
   const record = {
     expectedActivationId: "activation-same",
     expectedReleaseId: "release-current",
-    sourceGeneration: {
-      releaseId: "release-current",
-      launchInstanceId: "launch-old",
-    },
+    sourceGeneration: sameReleaseSource,
   };
 
   assert.equal(
     evaluateRuntimeRestartProof(
       record,
       committedLauncherStatus({
+        activationId: "activation-same",
         releaseId: "release-current",
         launchInstanceId: "launch-old",
+        committedSourceGeneration: sameReleaseSource,
       }),
     ).kind,
-    "in_progress",
+    "mismatch",
   );
   assert.equal(
     evaluateRuntimeRestartProof(
       record,
       committedLauncherStatus({
+        activationId: "activation-same",
         releaseId: "release-current",
         launchInstanceId: "launch-new",
+        committedSourceGeneration: sameReleaseSource,
       }),
     ).kind,
     "committed_active",
@@ -1530,6 +1786,24 @@ test("missing source generation cannot prove same-release restart completed", ()
   assert.equal(proof.kind, "proof_unavailable");
   assert.equal(proof.retryable, false);
   assert.match(proof.reason, /source generation identity/i);
+});
+
+test("partial source generation cannot prove restart completion", () => {
+  const proof = evaluateRuntimeRestartProof(
+    {
+      expectedActivationId: "activation-1",
+      expectedReleaseId: "release-new",
+      sourceGeneration: {
+        releaseId: "release-old",
+        launchInstanceId: "launch-old",
+      },
+    },
+    committedLauncherStatus(),
+  );
+
+  assert.equal(proof.kind, "proof_unavailable");
+  assert.equal(proof.retryable, false);
+  assert.match(proof.reason, /complete source generation identity/i);
 });
 
 test("missing source generation is terminal before Launcher status inspection", async () => {
@@ -1604,8 +1878,10 @@ test("crash between Host resume and Launcher commit remains retryable and idempo
           pendingSelection: {
             activationId: "activation-1",
             candidate: { releaseId: "release-new" },
+            sourceGeneration,
             handoffReady: true,
           },
+          committedSelection: null,
         },
         failure: null,
       }),

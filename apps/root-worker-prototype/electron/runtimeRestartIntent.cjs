@@ -774,11 +774,8 @@ async function resolveRecoveryOutcome(record, inspectLauncherStatus) {
       },
     };
   }
-  const sourceLaunchInstanceId = normalizeString(
-    record?.sourceGeneration?.launchInstanceId,
-  );
-  const sourceReleaseId = normalizeString(record?.sourceGeneration?.releaseId);
-  if (!sourceLaunchInstanceId || !sourceReleaseId) {
+  const sourceGeneration = normalizeRuntimeGeneration(record?.sourceGeneration);
+  if (!sourceGeneration) {
     return {
       terminal: true,
       phase: "proof_unavailable",
@@ -845,11 +842,8 @@ function evaluateRuntimeRestartProof(record, status) {
         "Runtime restart intent is missing expected activation or release identity",
     };
   }
-  const sourceLaunchInstanceId = normalizeString(
-    record?.sourceGeneration?.launchInstanceId,
-  );
-  const sourceReleaseId = normalizeString(record?.sourceGeneration?.releaseId);
-  if (!sourceLaunchInstanceId || !sourceReleaseId) {
+  const sourceGeneration = normalizeRuntimeGeneration(record?.sourceGeneration);
+  if (!sourceGeneration) {
     return {
       kind: "proof_unavailable",
       retryable: false,
@@ -876,17 +870,38 @@ function evaluateRuntimeRestartProof(record, status) {
   const pending = control.pendingSelection;
   const pendingActivationId = normalizeString(pending?.activationId);
   const pendingReleaseId = capsuleReleaseId(pending?.candidate);
+  const pendingSourceGeneration = normalizeRuntimeGeneration(
+    pending?.sourceGeneration,
+  );
+  const controlRevision =
+    Number.isSafeInteger(control.revision) && control.revision >= 0
+      ? control.revision
+      : null;
+  const committed = committedSelectionIdentity(
+    control.committedSelection,
+    controlRevision,
+  );
   const committedExpected =
+    committed.valid &&
+    Boolean(committed.committedAt) &&
+    Boolean(committed.controlRevision) &&
+    committed.activationId === expectedActivationId &&
+    committed.releaseId === expectedReleaseId &&
+    runtimeGenerationsEqual(committed.sourceGeneration, sourceGeneration);
+  const pendingExpected =
+    pendingActivationId === expectedActivationId &&
+    pendingReleaseId === expectedReleaseId &&
+    runtimeGenerationsEqual(pendingSourceGeneration, sourceGeneration);
+  const candidateRunning =
     selected.kind === "external" &&
     selected.releaseId === expectedReleaseId &&
     externalCurrentReleaseId === expectedReleaseId &&
     active.phase === "running" &&
     active.kind === "external" &&
     active.releaseId === expectedReleaseId &&
-    active.payloadReleaseId === expectedReleaseId &&
-    active.launchInstanceId &&
-    active.launchInstanceId !== sourceLaunchInstanceId;
-  if (committedExpected) {
+    active.generation?.releaseId === expectedReleaseId &&
+    runtimeGenerationIsDistinct(active.generation, sourceGeneration);
+  if (committedExpected && candidateRunning) {
     return {
       kind: "committed_active",
       expectedActivationId,
@@ -895,13 +910,14 @@ function evaluateRuntimeRestartProof(record, status) {
       activeReleaseId: active.releaseId,
       launchInstanceId: active.launchInstanceId,
       spawnAttemptId: active.spawnAttemptId,
+      committedAt: committed.committedAt,
+      commitRevision: committed.controlRevision,
+      sourceReleaseId: sourceGeneration.releaseId,
+      sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
     };
   }
 
-  if (
-    pendingActivationId === expectedActivationId &&
-    pendingReleaseId === expectedReleaseId
-  ) {
+  if (pendingExpected) {
     return {
       kind: "in_progress",
       stage: pending?.handoffReady ? "armed_pending_commit" : "pending_commit",
@@ -915,17 +931,24 @@ function evaluateRuntimeRestartProof(record, status) {
   }
 
   const failure = status?.failure;
+  const failureActivationId = normalizeString(failure?.activationId);
   const failedReleaseId = normalizeString(failure?.releaseId);
+  const failureSourceGeneration = normalizeRuntimeGeneration(
+    failure?.sourceGeneration,
+  );
   const fallback = selectedIdentity(failure?.fallback);
   const fallbackMatchesControl =
+    committedExpected &&
+    failureActivationId === expectedActivationId &&
     failedReleaseId === expectedReleaseId &&
+    runtimeGenerationsEqual(failureSourceGeneration, sourceGeneration) &&
     fallback.kind === selected.kind &&
     fallback.releaseId === selected.releaseId &&
     active.phase === "running" &&
     active.kind === selected.kind &&
     active.releaseId === selected.releaseId &&
-    active.payloadReleaseId === selected.releaseId &&
-    Boolean(active.launchInstanceId);
+    active.generation?.releaseId === selected.releaseId &&
+    runtimeGenerationIsDistinct(active.generation, sourceGeneration);
   if (fallbackMatchesControl) {
     return {
       kind: "fallback",
@@ -935,6 +958,10 @@ function evaluateRuntimeRestartProof(record, status) {
       fallbackReleaseId: selected.releaseId,
       launchInstanceId: active.launchInstanceId,
       failureCode: normalizeString(failure?.code),
+      committedAt: committed.committedAt,
+      commitRevision: committed.controlRevision,
+      sourceReleaseId: sourceGeneration.releaseId,
+      sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
       reason:
         normalizeString(failure?.message) ??
         "The expected Runtime Capsule failed and Launcher committed a fallback",
@@ -942,12 +969,12 @@ function evaluateRuntimeRestartProof(record, status) {
   }
 
   if (
+    committedExpected &&
     selected.releaseId === expectedReleaseId &&
     externalCurrentReleaseId === expectedReleaseId &&
     (active.phase !== "running" ||
       active.releaseId !== expectedReleaseId ||
-      (sourceLaunchInstanceId &&
-        active.launchInstanceId === sourceLaunchInstanceId))
+      active.launchInstanceId !== sourceGeneration.launchInstanceId)
   ) {
     return {
       kind: "in_progress",
@@ -961,6 +988,26 @@ function evaluateRuntimeRestartProof(record, status) {
       actualSelectedReleaseId: selected.releaseId,
       activeReleaseId: active.releaseId,
       launchInstanceId: active.launchInstanceId,
+      committedAt: committed.committedAt,
+      commitRevision: committed.controlRevision,
+      sourceReleaseId: sourceGeneration.releaseId,
+      sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
+    };
+  }
+
+  if (!committed.activationId) {
+    return {
+      kind: "proof_unavailable",
+      retryable: false,
+      expectedActivationId,
+      expectedReleaseId,
+      actualSelectedKind: selected.kind,
+      actualSelectedReleaseId: selected.releaseId,
+      externalCurrentReleaseId,
+      activeReleaseId: active.releaseId,
+      launchInstanceId: active.launchInstanceId,
+      reason:
+        "Launcher control has no durable committed-selection receipt for this restart",
     };
   }
 
@@ -976,8 +1023,33 @@ function evaluateRuntimeRestartProof(record, status) {
     launchInstanceId: active.launchInstanceId,
     pendingActivationId,
     pendingReleaseId,
+    committedActivationId: committed.activationId,
+    committedReleaseId: committed.releaseId,
+    committedAt: committed.committedAt,
+    commitRevision: committed.controlRevision,
+    sourceReleaseId: sourceGeneration.releaseId,
+    sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
     reason:
-      "Launcher control does not prove the expected Runtime Capsule is committed and active",
+      "Launcher committed-selection receipt does not match the expected activation, release, and source generation",
+  };
+}
+
+function committedSelectionIdentity(receipt, currentControlRevision) {
+  const controlRevision =
+    Number.isSafeInteger(receipt?.controlRevision) &&
+    receipt.controlRevision > 0
+      ? receipt.controlRevision
+      : null;
+  return {
+    activationId: normalizeString(receipt?.activationId),
+    releaseId: normalizeCapsuleIdentity(receipt?.candidate)?.releaseId ?? null,
+    sourceGeneration: normalizeRuntimeGeneration(receipt?.sourceGeneration),
+    committedAt: normalizeRfc3339Timestamp(receipt?.committedAt),
+    controlRevision,
+    valid:
+      currentControlRevision !== null &&
+      controlRevision !== null &&
+      controlRevision <= currentControlRevision,
   };
 }
 
@@ -991,19 +1063,180 @@ function selectedIdentity(selected) {
 
 function activeLaunchIdentity(activeLaunch) {
   const selected = selectedIdentity(activeLaunch?.selected);
+  const launchInstanceId = normalizeString(activeLaunch?.launchInstanceId);
+  const spawnAttemptId = normalizeString(activeLaunch?.spawnAttemptId);
+  const registration = activeLaunch?.payloadRegistration;
+  const registrationLaunchInstanceId = normalizeString(
+    registration?.launchInstanceId,
+  );
+  const registrationSpawnAttemptId = normalizeString(
+    registration?.spawnAttemptId,
+  );
+  const generation = normalizeRuntimeGeneration({
+    releaseId: registration?.releaseId,
+    launchInstanceId: registrationLaunchInstanceId,
+    payload: registration?.payload,
+    processGroup: registration?.processGroup,
+  });
   return {
     ...selected,
     phase: normalizeString(activeLaunch?.phase),
-    launchInstanceId: normalizeString(activeLaunch?.launchInstanceId),
-    spawnAttemptId: normalizeString(activeLaunch?.spawnAttemptId),
-    payloadReleaseId: normalizeString(
-      activeLaunch?.payloadRegistration?.releaseId,
-    ),
+    launchInstanceId,
+    spawnAttemptId,
+    generation:
+      generation &&
+      launchInstanceId === registrationLaunchInstanceId &&
+      spawnAttemptId === registrationSpawnAttemptId &&
+      selected.releaseId === generation.releaseId
+        ? generation
+        : null,
   };
 }
 
 function capsuleReleaseId(capsule) {
   return normalizeString(capsule?.releaseId);
+}
+
+function normalizeCapsuleIdentity(capsule) {
+  const releaseId = capsuleReleaseId(capsule);
+  const root = normalizeString(capsule?.root);
+  const entrypoint = normalizeString(capsule?.entrypoint);
+  if (
+    !releaseId ||
+    !root ||
+    !entrypoint ||
+    !path.isAbsolute(root) ||
+    !path.isAbsolute(entrypoint)
+  ) {
+    return null;
+  }
+  const relativeEntrypoint = path.relative(root, entrypoint);
+  if (
+    relativeEntrypoint.startsWith(`..${path.sep}`) ||
+    relativeEntrypoint === ".." ||
+    path.isAbsolute(relativeEntrypoint)
+  ) {
+    return null;
+  }
+  return { releaseId, root, entrypoint };
+}
+
+function normalizeRfc3339Timestamp(value) {
+  const normalized = normalizeString(value);
+  if (!normalized || normalized.length > 64) {
+    return null;
+  }
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/.exec(
+      normalized,
+    );
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const offsetHour = match[8] === "Z" ? 0 : Number(match[10]);
+  const offsetMinute = match[8] === "Z" ? 0 : Number(match[11]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    0,
+    31,
+    leapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ][month] ?? 0;
+  if (
+    year < 1 ||
+    day < 1 ||
+    day > daysInMonth ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    offsetHour > 23 ||
+    offsetMinute > 59 ||
+    Number.isNaN(Date.parse(normalized))
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+function normalizeRuntimeGeneration(generation) {
+  const releaseId = normalizeString(generation?.releaseId);
+  const launchInstanceId = normalizeString(generation?.launchInstanceId);
+  const payload = normalizeProcessIdentity(generation?.payload);
+  const leader = normalizeProcessIdentity(generation?.processGroup?.leader);
+  const pgid = generation?.processGroup?.pgid;
+  if (
+    !releaseId ||
+    !launchInstanceId ||
+    !payload ||
+    !leader ||
+    !Number.isSafeInteger(pgid) ||
+    pgid <= 0 ||
+    leader.pid !== payload.pid ||
+    leader.startIdentity !== payload.startIdentity ||
+    pgid !== payload.pid
+  ) {
+    return null;
+  }
+  return {
+    releaseId,
+    launchInstanceId,
+    payload,
+    processGroup: { leader, pgid },
+  };
+}
+
+function normalizeProcessIdentity(identity) {
+  const pid = identity?.pid;
+  const startIdentity = identity?.startIdentity;
+  if (
+    !Number.isSafeInteger(pid) ||
+    pid <= 0 ||
+    !Number.isSafeInteger(startIdentity) ||
+    startIdentity < 0
+  ) {
+    return null;
+  }
+  return { pid, startIdentity };
+}
+
+function runtimeGenerationsEqual(left, right) {
+  return Boolean(
+    left &&
+      right &&
+      left.releaseId === right.releaseId &&
+      left.launchInstanceId === right.launchInstanceId &&
+      left.payload.pid === right.payload.pid &&
+      left.payload.startIdentity === right.payload.startIdentity &&
+      left.processGroup.leader.pid === right.processGroup.leader.pid &&
+      left.processGroup.leader.startIdentity ===
+        right.processGroup.leader.startIdentity &&
+      left.processGroup.pgid === right.processGroup.pgid,
+  );
+}
+
+function runtimeGenerationIsDistinct(candidate, source) {
+  return Boolean(
+    candidate &&
+      source &&
+      candidate.launchInstanceId !== source.launchInstanceId &&
+      (candidate.payload.pid !== source.payload.pid ||
+        candidate.payload.startIdentity !== source.payload.startIdentity),
+  );
 }
 
 function normalizeNotification(notification) {
@@ -1084,21 +1317,7 @@ function normalizeExpectedCandidate(expectation) {
 }
 
 function normalizeSourceGeneration(generation) {
-  const releaseId = normalizeString(generation?.releaseId);
-  const launchInstanceId = normalizeString(generation?.launchInstanceId);
-  if (!releaseId || !launchInstanceId) {
-    return null;
-  }
-  return {
-    releaseId,
-    launchInstanceId,
-    ...(generation?.payload && typeof generation.payload === "object"
-      ? { payload: generation.payload }
-      : {}),
-    ...(generation?.processGroup && typeof generation.processGroup === "object"
-      ? { processGroup: generation.processGroup }
-      : {}),
-  };
+  return normalizeRuntimeGeneration(generation);
 }
 
 function expectedCandidateFromExecutionResult(result) {
@@ -1279,7 +1498,7 @@ function normalizeStoredRecord(record) {
       kind: "proof_unavailable",
       retryable: false,
       reason:
-        "Legacy completed restart outcome had no authoritative Launcher release proof",
+        "Legacy completed restart outcome had no authoritative Launcher committed-selection receipt",
     };
     delete normalized.completedByHostInstanceId;
   }

@@ -19,12 +19,16 @@ test("restart recovery prompts are centralized and Chinese", () => {
       expectedActivationId: "activation-1",
       expectedReleaseId: "release-1",
       launchInstanceId: "launch-1",
+      sourceLaunchInstanceId: "launch-source",
+      commitRevision: 42,
     },
   });
   assert.match(completed, /\p{Script=Han}/u);
   assert.match(completed, /restart-1/);
   assert.match(completed, /release-1/);
   assert.match(completed, /launch-1/);
+  assert.match(completed, /launch-source/);
+  assert.match(completed, /revision 42/);
   assert.match(completed, /请勿为了同一个请求连续调用/);
   assert.match(completed, /新的代码修改/);
 });
@@ -53,7 +57,7 @@ test("restart recovery prompts distinguish fallback and unavailable proof", () =
 
   assert.match(fallback, /release-new/);
   assert.match(fallback, /release-seed/);
-  assert.match(unavailable, /不能证明新 Capsule 已启动/);
+  assert.match(unavailable, /不能证明对应 activation 已 commit/);
   assert.match(unavailable, /missing identity/);
 });
 

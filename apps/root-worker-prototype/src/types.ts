@@ -627,6 +627,12 @@ export type RuntimeRestartRecoveryProof = {
   activeReleaseId?: string | null;
   pendingActivationId?: string | null;
   pendingReleaseId?: string | null;
+  committedActivationId?: string | null;
+  committedReleaseId?: string | null;
+  committedAt?: string | null;
+  commitRevision?: number | null;
+  sourceReleaseId?: string | null;
+  sourceLaunchInstanceId?: string | null;
   fallbackKind?: "external" | "seed" | null;
   fallbackReleaseId?: string | null;
   launchInstanceId?: string | null;

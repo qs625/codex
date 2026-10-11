@@ -5,11 +5,11 @@ const RESTART_RECOVERY_PROMPTS = Object.freeze({
     "Morpheus 客户端已完成重启。请检查当前持久化上下文，判断是否需要继续执行、重新运行必要检查、说明中断影响，或停止当前工作。",
   expectedRestart: Object.freeze({
     completed: (requestId, proof, sourceThreadId) =>
-      `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}；Launcher 已证明 activation ${proof.expectedActivationId} 对应的 release ${proof.expectedReleaseId} 已 commit，并由 generation ${proof.launchInstanceId} 运行。原始 thread id：${sourceThreadId}。`,
+      `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}；Launcher durable committed-selection receipt（control revision ${proof.commitRevision ?? "未知"}）证明 activation ${proof.expectedActivationId} 从 source generation ${proof.sourceLaunchInstanceId ?? "未知"} commit 到 release ${proof.expectedReleaseId}，当前由新 generation ${proof.launchInstanceId} 运行。原始 thread id：${sourceThreadId}。`,
     fallback: (requestId, proof, sourceThreadId) =>
       `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}；预期 release ${proof.expectedReleaseId} 未成为 active generation，Launcher 已回退到 ${proof.fallbackKind ?? "unknown"} release ${proof.fallbackReleaseId ?? "未知"}。原始 thread id：${sourceThreadId}。`,
     proofUnavailable: (requestId, proof, sourceThreadId) =>
-      `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}，但不能证明新 Capsule 已启动：${proof?.reason ?? "缺少 Launcher release identity proof"}。原始 thread id：${sourceThreadId}。`,
+      `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}，但不能证明对应 activation 已 commit 且新 Capsule 已启动：${proof?.reason ?? "缺少 Launcher committed-selection receipt"}。原始 thread id：${sourceThreadId}。`,
     failed: (requestId, error, sourceThreadId) =>
       `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}；该请求在重启完成前失败：${error ?? "未知错误"}。原始 thread id：${sourceThreadId}。`,
     interrupted: (requestId, sourceThreadId) =>

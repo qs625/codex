@@ -24,6 +24,10 @@ export type RuntimeRestartProgress = {
   activationId: string | null;
   releaseId: string | null;
   proofKind?: RuntimeRestartRecoveryProof["kind"] | null;
+  committedAt?: string | null;
+  commitRevision?: number | null;
+  sourceReleaseId?: string | null;
+  sourceGenerationId?: string | null;
   supervisionKind?:
     | "legacy_takeover_complete"
     | "cooperative_observed_empty"
@@ -177,6 +181,12 @@ export function runtimeRestartProgressFromBootstrap(
     releaseId: stringOrNull(proof?.expectedReleaseId),
     proofKind: proof?.kind ?? null,
     generationId: stringOrNull(proof?.launchInstanceId),
+    committedAt: stringOrNull(proof?.committedAt),
+    commitRevision: Number.isSafeInteger(proof?.commitRevision)
+      ? Number(proof?.commitRevision)
+      : null,
+    sourceReleaseId: stringOrNull(proof?.sourceReleaseId),
+    sourceGenerationId: stringOrNull(proof?.sourceLaunchInstanceId),
     updatedAtMs: now(),
   };
 }
@@ -213,7 +223,7 @@ function bootstrapProofProjection(proof: RuntimeRestartRecoveryProof | null): {
       return {
         status: "recovered",
         stage: "recovered",
-        message: `Launcher proved activation ${proof.expectedActivationId ?? "unknown"} release ${proof.expectedReleaseId ?? "unknown"} is committed and active as generation ${proof.launchInstanceId ?? "unknown"}.`,
+        message: `Launcher durable receipt revision ${proof.commitRevision ?? "unknown"} proves activation ${proof.expectedActivationId ?? "unknown"} committed release ${proof.expectedReleaseId ?? "unknown"} from source generation ${proof.sourceLaunchInstanceId ?? "unknown"}; active generation ${proof.launchInstanceId ?? "unknown"} is running.`,
       };
     case "fallback":
       return {
@@ -244,7 +254,7 @@ function bootstrapProofProjection(proof: RuntimeRestartRecoveryProof | null): {
         stage: "proof_unavailable",
         message:
           proof.reason ??
-          "Authoritative Launcher release proof is unavailable.",
+          "Authoritative Launcher committed-selection receipt is unavailable.",
       };
     case "failed":
       return {
@@ -257,7 +267,7 @@ function bootstrapProofProjection(proof: RuntimeRestartRecoveryProof | null): {
         status: "unknown",
         stage: "proof_unavailable",
         message:
-          "A Runtime restart intent was recovered without authoritative Launcher release proof.",
+          "A Runtime restart intent was recovered without an authoritative Launcher committed-selection receipt.",
       };
   }
 }
@@ -298,6 +308,24 @@ function progressFromRuntimeRestart(
     generationId:
       stringOrNull(proof?.launchInstanceId) ??
       (sameRequest ? previous?.generationId : null) ??
+      null,
+    committedAt:
+      stringOrNull(proof?.committedAt) ??
+      (sameRequest ? previous?.committedAt : null) ??
+      null,
+    commitRevision:
+      (Number.isSafeInteger(proof?.commitRevision)
+        ? Number(proof?.commitRevision)
+        : null) ??
+      (sameRequest ? previous?.commitRevision : null) ??
+      null,
+    sourceReleaseId:
+      stringOrNull(proof?.sourceReleaseId) ??
+      (sameRequest ? previous?.sourceReleaseId : null) ??
+      null,
+    sourceGenerationId:
+      stringOrNull(proof?.sourceLaunchInstanceId) ??
+      (sameRequest ? previous?.sourceGenerationId : null) ??
       null,
     updatedAtMs: Number.isFinite(restart?.updatedAtMs)
       ? Number(restart?.updatedAtMs)
@@ -407,7 +435,7 @@ function stageMessage(stage: string, reason: string | null | undefined) {
     case "fallback":
       return `Launcher started a fallback Runtime Capsule instead of the expected candidate.${suffix}`;
     case "proof_unavailable":
-      return `The Runtime host resumed, but authoritative Launcher release proof is unavailable.${suffix}`;
+      return `The Runtime host resumed, but authoritative Launcher committed-selection proof is unavailable.${suffix}`;
     case "mismatch":
       return `Launcher status does not match the expected Runtime Capsule identity.${suffix}`;
     case "failed":

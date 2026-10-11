@@ -103,6 +103,12 @@ declare global {
             expectedReleaseId?: string | null;
             actualSelectedKind?: "external" | "seed" | null;
             actualSelectedReleaseId?: string | null;
+            committedActivationId?: string | null;
+            committedReleaseId?: string | null;
+            committedAt?: string | null;
+            commitRevision?: number | null;
+            sourceReleaseId?: string | null;
+            sourceLaunchInstanceId?: string | null;
             fallbackKind?: "external" | "seed" | null;
             fallbackReleaseId?: string | null;
             launchInstanceId?: string | null;
@@ -666,6 +672,12 @@ declare global {
                 reason?: string | null;
                 expectedActivationId?: string | null;
                 expectedReleaseId?: string | null;
+                committedActivationId?: string | null;
+                committedReleaseId?: string | null;
+                committedAt?: string | null;
+                commitRevision?: number | null;
+                sourceReleaseId?: string | null;
+                sourceLaunchInstanceId?: string | null;
                 fallbackKind?: "external" | "seed" | null;
                 fallbackReleaseId?: string | null;
                 launchInstanceId?: string | null;

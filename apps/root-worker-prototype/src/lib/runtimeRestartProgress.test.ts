@@ -77,6 +77,10 @@ test("runtime restart progress restores recent restart from bootstrap", () => {
           expectedActivationId: "activation-1",
           expectedReleaseId: "release-new",
           launchInstanceId: "launch-new",
+          sourceReleaseId: "release-old",
+          sourceLaunchInstanceId: "launch-old",
+          committedAt: "2026-10-11T00:00:00Z",
+          commitRevision: 42,
         },
       ],
       recoveryOccurrenceId: "runtime-restart:restart-1",
@@ -92,7 +96,10 @@ test("runtime restart progress restores recent restart from bootstrap", () => {
   assert.equal(progress?.activationId, "activation-1");
   assert.equal(progress?.releaseId, "release-new");
   assert.equal(progress?.generationId, "launch-new");
-  assert.match(progress?.message ?? "", /Launcher proved/);
+  assert.equal(progress?.sourceGenerationId, "launch-old");
+  assert.equal(progress?.commitRevision, 42);
+  assert.equal(progress?.committedAt, "2026-10-11T00:00:00Z");
+  assert.match(progress?.message ?? "", /durable receipt revision 42/);
   assert.equal(progress?.updatedAtMs, 789);
 });
 
@@ -301,6 +308,10 @@ test("a new restart request clears proof and identity from the previous request"
         expectedActivationId: "activation-a",
         expectedReleaseId: "release-a",
         launchInstanceId: "launch-a",
+        sourceReleaseId: "release-before-a",
+        sourceLaunchInstanceId: "launch-before-a",
+        committedAt: "2026-10-11T00:00:00Z",
+        commitRevision: 41,
       },
     ],
     recoveryOccurrenceId: "runtime-restart:restart-a",
@@ -337,6 +348,10 @@ test("a new restart request clears proof and identity from the previous request"
   assert.equal(received?.activationId, null);
   assert.equal(received?.releaseId, null);
   assert.equal(received?.generationId, null);
+  assert.equal(received?.sourceReleaseId, null);
+  assert.equal(received?.sourceGenerationId, null);
+  assert.equal(received?.committedAt, null);
+  assert.equal(received?.commitRevision, null);
   assert.equal(staged?.stage, "candidateStaged");
   assert.equal(staged?.activationId, "activation-b");
   assert.equal(staged?.releaseId, "release-b");
