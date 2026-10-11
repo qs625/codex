@@ -27,15 +27,16 @@ After the restart-proof fix is reviewed, merged, delivered, and installed, resum
   depends_on: canonical `509eba49550063cabb2be1b9e26c660847ce54a8`; installed schema-v5 Launcher; request `call_fUxHOobLuUfwgUXRY4sj2v1U`; activation `c05c0eb1-571e-49b1-bf0d-4d3551469d1a`; candidate `sha256:b8302e5f7422266dbd6ebecec9eee5a9dca8a4bff9116e5d0feb38c20c93e5ad`
   files: `apps/root-worker-prototype/electron/runtimeRestartIntent.cjs`, bootstrap/recovery call sites, `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts`, typed restart status/progress contracts and focused tests; Launcher/control read plumbing only if authoritative proof requires it
   base_commit: `509eba49550063cabb2be1b9e26c660847ce54a8`
-  status: in_progress
+  status: design_rework_required
   problem_model: The request imported the expected candidate but automatic recovery relaunched old release `6751d07d...`; durable intent still reached `outcomePhase:"completed"` and UI stated “new capsule started.” Completion currently proves host recovery/intent consumption, not committed Launcher release identity.
   design_intent: A restart is completed/recovered only when the new host proves that the intended activation/release is committed and selected/current/active in authoritative Launcher state. UI wording may state only typed facts carried by that proof.
   invariants: One complete Runtime restart; no duplicate request for the same activation; Launcher remains selection authority; intent remains durable/crash-recoverable/idempotent; previous/Seed fallback and same-release semantics remain intact; orphan warnings remain non-gating; trust/signature/manifest failures remain strict.
   prohibited_paths: No success inference from process restart, new host id, intent consumption, time, request id, source commit or UI bootstrap alone. No `control.json` mutation, Launcher bypass, mismatch swallowing, request/release special case, or wording-only fix.
   expected_implementation: Persist expected activation/release identity; split host-resumed from candidate-active if necessary; verify selected/externalCurrent/activeLaunch against authoritative Launcher status before completed/recovered; add typed pending, mismatch, fallback and proof-unavailable outcomes; migrate legacy intents conservatively.
   validation: Required matrix covers committed active candidate, old-release relaunch, previous/Seed fallback, armed-not-committed, unavailable proof, repeated bootstrap, same-release restart, identity mismatch, crash between host resume and commit, and legacy intents. Focused intent/progress/lifecycle tests, frontend build, syntax/diff checks, debug app-server build only if backend startup changes, and fixed reviewer approval are required.
-  next_action: owner implementation/review delivery; PM design inspection before merge
-  commit: none
+  design_review_finding: Owner commit `abc07383819f99ee316b1096d613d63837483958` correctly requires release/generation evidence but does not prove the expected activation was the Launcher commit. `pendingSelection.activationId` is cleared by `commit_pending_selection`, `ControlState` has no durable committed-selection receipt, and Electron accepts any later same-release active generation. This can misattribute an unrelated activation and makes the current activation-proof wording an overclaim.
+  next_action: owner_dev_3 must add a durable typed Launcher committed-selection receipt and require exact activation/release/source-generation matching before `committed_active`; fixed reviewer must re-review the complete increment
+  commit: owner baseline `abc07383819f99ee316b1096d613d63837483958`; not mergeable until rework
   pending_capsule_delivery: none until merged
 
 - id: full-stack-code-health-large-tranche-56
