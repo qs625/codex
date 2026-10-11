@@ -1,13 +1,15 @@
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
-const INTENT_VERSION = 2;
+const INTENT_VERSION = 3;
 const MAX_INTENT_RECORDS = 32;
 const MAX_REQUEST_ID_BYTES = 256;
 const RECOVERY_LEASE_MS = 60_000;
 const RECOVERABLE_PHASES = new Set([
   "received",
   "executing",
+  "awaiting_candidate",
+  "proof_unavailable",
   "failed",
   "completed",
 ]);
@@ -139,6 +141,57 @@ function createRuntimeRestartIntentStore(
       });
     },
 
+    recordExpectedCandidate(
+      requestId,
+      expectation,
+      handoffRecordedByHostInstanceId = null,
+    ) {
+      const normalizedExpectation = normalizeExpectedCandidate(expectation);
+      return transact((state) => {
+        const updated = [];
+        const timestamp = now();
+        const nextPhase = normalizedExpectation.sourceGeneration
+          ? "awaiting_candidate"
+          : "proof_unavailable";
+        for (const record of state.records) {
+          if (
+            record.requestId !== requestId &&
+            record.coalescedInto !== requestId
+          ) {
+            continue;
+          }
+          if (record.phase === "consumed") {
+            continue;
+          }
+          if (record.phase === "recovering") {
+            record.recoveryPhase = nextPhase;
+          } else {
+            record.phase = nextPhase;
+          }
+          record.expectedActivationId =
+            normalizedExpectation.expectedActivationId;
+          record.expectedReleaseId = normalizedExpectation.expectedReleaseId;
+          if (normalizedExpectation.sourceGeneration) {
+            record.sourceGeneration = normalizedExpectation.sourceGeneration;
+            delete record.error;
+          } else {
+            delete record.sourceGeneration;
+            record.error =
+              "Runtime restart handoff has no complete source generation identity";
+          }
+          if (handoffRecordedByHostInstanceId) {
+            record.handoffRecordedByHostInstanceId =
+              handoffRecordedByHostInstanceId;
+          }
+          delete record.outcomePhase;
+          delete record.outcomeProof;
+          record.updatedAtMs = timestamp;
+          updated.push({ ...record, phase: effectivePhase(record) });
+        }
+        return updated;
+      });
+    },
+
     claimRecoverable(
       claimId,
       currentHostInstanceId = null,
@@ -169,7 +222,7 @@ function createRuntimeRestartIntentStore(
       });
     },
 
-    consumeClaims(requestIds, claimId) {
+    consumeClaims(requestIds, claimId, outcome = null) {
       return transact((state) => {
         const requested = new Set(requestIds);
         const records = state.records.filter((record) =>
@@ -187,7 +240,13 @@ function createRuntimeRestartIntentStore(
         }
         const timestamp = now();
         return records.map((record) => {
-          record.outcomePhase = record.recoveryPhase;
+          record.outcomePhase =
+            normalizeString(outcome?.phase) ?? record.recoveryPhase;
+          if (outcome?.proof && typeof outcome.proof === "object") {
+            record.outcomeProof = outcome.proof;
+          } else {
+            delete record.outcomeProof;
+          }
           record.phase = "consumed";
           record.updatedAtMs = timestamp;
           clearRecoveryClaim(record);
@@ -253,6 +312,7 @@ function createRuntimeRestartController({
   store,
   execute,
   recover,
+  inspectLauncherStatus,
   broadcastStatus,
   hostInstanceId = randomUUID(),
   logger = console,
@@ -271,6 +331,7 @@ function createRuntimeRestartController({
     const result = await recoverPendingRuntimeRestarts({
       store,
       recover,
+      inspectLauncherStatus,
       logger,
       claimId: recoveryClaimId,
       hostInstanceId,
@@ -339,11 +400,7 @@ function createRuntimeRestartController({
           phase: "failed",
           error: reason,
         };
-        reportFailure(
-          broadcastStatus,
-          failedRecord,
-          reason,
-        );
+        reportFailure(broadcastStatus, failedRecord, reason);
         return { ok: false, persisted: false, reason };
       }
 
@@ -416,6 +473,7 @@ function createRuntimeRestartController({
         recoverPendingPromise = recoverPendingRuntimeRestarts({
           store,
           recover,
+          inspectLauncherStatus,
           logger,
           claimId: recoveryClaimId,
           hostInstanceId,
@@ -455,13 +513,14 @@ async function runAcceptedRestart({
   try {
     const executingRecords = await store.updateGroup(requestId, "executing");
     reportProgress(broadcastStatus, executingRecords[0]);
-    const markExpectedRestartHandoffReady = async () => {
-      const records = await store.updateGroup(
+    let expectedCandidateRecords = null;
+    const markExpectedRestartHandoffReady = async (expectation) => {
+      const records = await store.recordExpectedCandidate(
         requestId,
-        "completed",
-        null,
+        expectation,
         hostInstanceId,
       );
+      expectedCandidateRecords = records;
       reportProgress(broadcastStatus, records[0]);
       clearTerminalRecords(records);
       return records;
@@ -469,22 +528,34 @@ async function runAcceptedRestart({
     const result = await execute(notification, {
       markExpectedRestartHandoffReady,
     });
-    const phase = result?.ok ? "completed" : "failed";
-    const reason = result?.reason ?? (result?.ok ? null : "Runtime restart failed");
-    const records = await store.updateGroup(
-      requestId,
-      phase,
-      reason,
-      phase === "completed" ? hostInstanceId : null,
-    );
-    if (phase === "failed") {
-      reportFailure(broadcastStatus, records[0], reason);
-    } else {
-      reportProgress(broadcastStatus, records[0]);
-    }
-    if (phase === "completed") {
-      clearTerminalRecords(records);
+    if (result?.ok) {
+      if (!expectedCandidateRecords) {
+        const fallbackExpectation =
+          expectedCandidateFromExecutionResult(result);
+        if (fallbackExpectation) {
+          expectedCandidateRecords = await store.recordExpectedCandidate(
+            requestId,
+            fallbackExpectation,
+            hostInstanceId,
+          );
+        } else {
+          const reason =
+            "Runtime restart exited without durable expected activation and release identity";
+          expectedCandidateRecords = await store.updateGroup(
+            requestId,
+            "proof_unavailable",
+            reason,
+          );
+        }
+      }
+      reportProgress(broadcastStatus, expectedCandidateRecords[0]);
+      clearTerminalRecords(expectedCandidateRecords);
       return;
+    }
+    const reason = result?.reason ?? "Runtime restart failed";
+    const records = await store.updateGroup(requestId, "failed", reason);
+    if (records.length > 0) {
+      reportFailure(broadcastStatus, records[0], reason);
     }
     await recoverFailedRecordsAfterTerminal(records);
   } catch (error) {
@@ -510,6 +581,7 @@ async function runAcceptedRestart({
 async function recoverPendingRuntimeRestarts({
   store,
   recover,
+  inspectLauncherStatus,
   logger = console,
   claimId = randomUUID(),
   hostInstanceId = randomUUID(),
@@ -518,6 +590,7 @@ async function recoverPendingRuntimeRestarts({
 }) {
   const recoveredThreadIds = [];
   const failedThreadIds = [];
+  const recoveryOutcomes = [];
   const records = await store.claimRecoverable(
     claimId,
     hostInstanceId,
@@ -529,16 +602,24 @@ async function recoverPendingRuntimeRestarts({
     ...(await store.recoverable(requestedByThreadId, recoverablePhases)),
   ];
   for (const group of groupRecoveryRecords(records)) {
-    const recovered = await recoverClaimedGroup(
+    const recovery = await recoverClaimedGroup(
       store,
       group,
       claimId,
       recover,
+      inspectLauncherStatus,
       logger,
     );
-    (recovered ? recoveredThreadIds : failedThreadIds).push(
-      group[0].requestedByThreadId,
-    );
+    recoveryOutcomes.push({
+      ...recovery.outcome,
+      requestIds: group.map((candidate) => candidate.requestId).sort(),
+      requestedByThreadId: group[0].requestedByThreadId,
+    });
+    if (recovery.disposition === "recovered") {
+      recoveredThreadIds.push(group[0].requestedByThreadId);
+    } else if (recovery.disposition === "failed") {
+      failedThreadIds.push(group[0].requestedByThreadId);
+    }
   }
   return {
     recoveredThreadIds,
@@ -547,6 +628,7 @@ async function recoverPendingRuntimeRestarts({
     expectedThreadIds: [
       ...new Set(expectedRecords.map((record) => record.requestedByThreadId)),
     ],
+    recoveryOutcomes,
     recoveryOccurrenceId: restartRecoveryOccurrenceId(expectedRecords),
     focusThreadId: recoveredThreadIds[0] ?? null,
   };
@@ -556,7 +638,9 @@ function restartRecoveryRequestIds(records) {
   return [
     ...new Set(
       records
-        .map((record) => normalizeString(record.coalescedInto) ?? record.requestId)
+        .map(
+          (record) => normalizeString(record.coalescedInto) ?? record.requestId,
+        )
         .filter(Boolean),
     ),
   ].sort();
@@ -587,6 +671,7 @@ function emptyRecoveryResult() {
     failedThreadIds: [],
     expectedRequestIds: [],
     expectedThreadIds: [],
+    recoveryOutcomes: [],
     recoveryOccurrenceId: null,
     focusThreadId: null,
   };
@@ -610,16 +695,35 @@ function groupRecoveryRecords(records) {
   );
 }
 
-async function recoverClaimedGroup(store, records, claimId, recover, logger) {
+async function recoverClaimedGroup(
+  store,
+  records,
+  claimId,
+  recover,
+  inspectLauncherStatus,
+  logger,
+) {
   const record = records[0];
   const requestIds = records.map((candidate) => candidate.requestId);
+  const outcome = await resolveRecoveryOutcome(record, inspectLauncherStatus);
+  if (!outcome.terminal) {
+    await store.releaseClaims(requestIds, claimId);
+    return { disposition: "pending", outcome: outcome.proof };
+  }
   if (typeof recover !== "function" || !record?.requestedByThreadId) {
     await store.releaseClaims(requestIds, claimId);
-    return false;
+    return { disposition: "failed", outcome: outcome.proof };
   }
   try {
-    await recover(record);
-    const consumed = await store.consumeClaims(requestIds, claimId);
+    await recover({
+      ...record,
+      phase: outcome.phase,
+      outcomeProof: outcome.proof,
+    });
+    const consumed = await store.consumeClaims(requestIds, claimId, {
+      phase: outcome.phase,
+      proof: outcome.proof,
+    });
     if (!consumed) {
       logger.warn?.(
         "[prototype] runtime restart recovery claim was lost before consumption",
@@ -628,9 +732,9 @@ async function recoverClaimedGroup(store, records, claimId, recover, logger) {
           threadId: record.requestedByThreadId,
         }),
       );
-      return false;
+      return { disposition: "failed", outcome: outcome.proof };
     }
-    return true;
+    return { disposition: "recovered", outcome: outcome.proof };
   } catch (error) {
     await store.releaseClaims(requestIds, claimId).catch(() => {});
     logger.warn?.(
@@ -641,8 +745,265 @@ async function recoverClaimedGroup(store, records, claimId, recover, logger) {
         reason: errorMessage(error),
       }),
     );
-    return false;
+    return { disposition: "failed", outcome: outcome.proof };
   }
+}
+
+async function resolveRecoveryOutcome(record, inspectLauncherStatus) {
+  if (record?.phase === "failed") {
+    return {
+      terminal: true,
+      phase: "failed",
+      proof: {
+        kind: "failed",
+        reason: normalizeString(record.error) ?? "Runtime restart failed",
+      },
+    };
+  }
+  const expectedActivationId = normalizeString(record?.expectedActivationId);
+  const expectedReleaseId = normalizeString(record?.expectedReleaseId);
+  if (!expectedActivationId || !expectedReleaseId) {
+    return {
+      terminal: true,
+      phase: "proof_unavailable",
+      proof: {
+        kind: "proof_unavailable",
+        retryable: false,
+        reason:
+          "Legacy Runtime restart intent has no durable expected activation and release identity",
+      },
+    };
+  }
+  const sourceLaunchInstanceId = normalizeString(
+    record?.sourceGeneration?.launchInstanceId,
+  );
+  const sourceReleaseId = normalizeString(record?.sourceGeneration?.releaseId);
+  if (!sourceLaunchInstanceId || !sourceReleaseId) {
+    return {
+      terminal: true,
+      phase: "proof_unavailable",
+      proof: {
+        kind: "proof_unavailable",
+        retryable: false,
+        expectedActivationId,
+        expectedReleaseId,
+        reason:
+          "Runtime restart intent has no complete source generation identity",
+      },
+    };
+  }
+  if (typeof inspectLauncherStatus !== "function") {
+    return {
+      terminal: false,
+      phase: "proof_unavailable",
+      proof: {
+        kind: "proof_unavailable",
+        retryable: true,
+        expectedActivationId,
+        expectedReleaseId,
+        reason: "Runtime launcher status is unavailable",
+      },
+    };
+  }
+  try {
+    const status = await inspectLauncherStatus(record);
+    const proof = evaluateRuntimeRestartProof(record, status);
+    if (proof.kind === "committed_active") {
+      return { terminal: true, phase: "completed", proof };
+    }
+    if (proof.kind === "fallback") {
+      return { terminal: true, phase: "fallback", proof };
+    }
+    return {
+      terminal: proof.kind === "proof_unavailable" && proof.retryable === false,
+      phase: proof.kind,
+      proof,
+    };
+  } catch (error) {
+    return {
+      terminal: false,
+      phase: "proof_unavailable",
+      proof: {
+        kind: "proof_unavailable",
+        retryable: true,
+        expectedActivationId,
+        expectedReleaseId,
+        reason: `Runtime launcher status could not be read: ${errorMessage(error)}`,
+      },
+    };
+  }
+}
+
+function evaluateRuntimeRestartProof(record, status) {
+  const expectedActivationId = normalizeString(record?.expectedActivationId);
+  const expectedReleaseId = normalizeString(record?.expectedReleaseId);
+  if (!expectedActivationId || !expectedReleaseId) {
+    return {
+      kind: "proof_unavailable",
+      retryable: false,
+      reason:
+        "Runtime restart intent is missing expected activation or release identity",
+    };
+  }
+  const sourceLaunchInstanceId = normalizeString(
+    record?.sourceGeneration?.launchInstanceId,
+  );
+  const sourceReleaseId = normalizeString(record?.sourceGeneration?.releaseId);
+  if (!sourceLaunchInstanceId || !sourceReleaseId) {
+    return {
+      kind: "proof_unavailable",
+      retryable: false,
+      expectedActivationId,
+      expectedReleaseId,
+      reason:
+        "Runtime restart intent has no complete source generation identity",
+    };
+  }
+  const control = status?.control;
+  if (!control || typeof control !== "object") {
+    return {
+      kind: "proof_unavailable",
+      retryable: true,
+      expectedActivationId,
+      expectedReleaseId,
+      reason: "Runtime launcher status has no authoritative control state",
+    };
+  }
+
+  const selected = selectedIdentity(control.selected);
+  const externalCurrentReleaseId = capsuleReleaseId(control.externalCurrent);
+  const active = activeLaunchIdentity(control.activeLaunch);
+  const pending = control.pendingSelection;
+  const pendingActivationId = normalizeString(pending?.activationId);
+  const pendingReleaseId = capsuleReleaseId(pending?.candidate);
+  const committedExpected =
+    selected.kind === "external" &&
+    selected.releaseId === expectedReleaseId &&
+    externalCurrentReleaseId === expectedReleaseId &&
+    active.phase === "running" &&
+    active.kind === "external" &&
+    active.releaseId === expectedReleaseId &&
+    active.payloadReleaseId === expectedReleaseId &&
+    active.launchInstanceId &&
+    active.launchInstanceId !== sourceLaunchInstanceId;
+  if (committedExpected) {
+    return {
+      kind: "committed_active",
+      expectedActivationId,
+      expectedReleaseId,
+      selectedKind: "external",
+      activeReleaseId: active.releaseId,
+      launchInstanceId: active.launchInstanceId,
+      spawnAttemptId: active.spawnAttemptId,
+    };
+  }
+
+  if (
+    pendingActivationId === expectedActivationId &&
+    pendingReleaseId === expectedReleaseId
+  ) {
+    return {
+      kind: "in_progress",
+      stage: pending?.handoffReady ? "armed_pending_commit" : "pending_commit",
+      expectedActivationId,
+      expectedReleaseId,
+      actualSelectedKind: selected.kind,
+      actualSelectedReleaseId: selected.releaseId,
+      activeReleaseId: active.releaseId,
+      launchInstanceId: active.launchInstanceId,
+    };
+  }
+
+  const failure = status?.failure;
+  const failedReleaseId = normalizeString(failure?.releaseId);
+  const fallback = selectedIdentity(failure?.fallback);
+  const fallbackMatchesControl =
+    failedReleaseId === expectedReleaseId &&
+    fallback.kind === selected.kind &&
+    fallback.releaseId === selected.releaseId &&
+    active.phase === "running" &&
+    active.kind === selected.kind &&
+    active.releaseId === selected.releaseId &&
+    active.payloadReleaseId === selected.releaseId &&
+    Boolean(active.launchInstanceId);
+  if (fallbackMatchesControl) {
+    return {
+      kind: "fallback",
+      expectedActivationId,
+      expectedReleaseId,
+      fallbackKind: selected.kind,
+      fallbackReleaseId: selected.releaseId,
+      launchInstanceId: active.launchInstanceId,
+      failureCode: normalizeString(failure?.code),
+      reason:
+        normalizeString(failure?.message) ??
+        "The expected Runtime Capsule failed and Launcher committed a fallback",
+    };
+  }
+
+  if (
+    selected.releaseId === expectedReleaseId &&
+    externalCurrentReleaseId === expectedReleaseId &&
+    (active.phase !== "running" ||
+      active.releaseId !== expectedReleaseId ||
+      (sourceLaunchInstanceId &&
+        active.launchInstanceId === sourceLaunchInstanceId))
+  ) {
+    return {
+      kind: "in_progress",
+      stage:
+        active.phase === "spawn_planned"
+          ? "candidate_spawn_planned"
+          : "awaiting_candidate_active",
+      expectedActivationId,
+      expectedReleaseId,
+      actualSelectedKind: selected.kind,
+      actualSelectedReleaseId: selected.releaseId,
+      activeReleaseId: active.releaseId,
+      launchInstanceId: active.launchInstanceId,
+    };
+  }
+
+  return {
+    kind: "mismatch",
+    retryable: true,
+    expectedActivationId,
+    expectedReleaseId,
+    actualSelectedKind: selected.kind,
+    actualSelectedReleaseId: selected.releaseId,
+    externalCurrentReleaseId,
+    activeReleaseId: active.releaseId,
+    launchInstanceId: active.launchInstanceId,
+    pendingActivationId,
+    pendingReleaseId,
+    reason:
+      "Launcher control does not prove the expected Runtime Capsule is committed and active",
+  };
+}
+
+function selectedIdentity(selected) {
+  const kind = normalizeString(selected?.kind);
+  return {
+    kind: kind === "external" || kind === "seed" ? kind : null,
+    releaseId: capsuleReleaseId(selected?.capsule),
+  };
+}
+
+function activeLaunchIdentity(activeLaunch) {
+  const selected = selectedIdentity(activeLaunch?.selected);
+  return {
+    ...selected,
+    phase: normalizeString(activeLaunch?.phase),
+    launchInstanceId: normalizeString(activeLaunch?.launchInstanceId),
+    spawnAttemptId: normalizeString(activeLaunch?.spawnAttemptId),
+    payloadReleaseId: normalizeString(
+      activeLaunch?.payloadRegistration?.releaseId,
+    ),
+  };
+}
+
+function capsuleReleaseId(capsule) {
+  return normalizeString(capsule?.releaseId);
 }
 
 function normalizeNotification(notification) {
@@ -704,6 +1065,56 @@ function normalizeString(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function normalizeExpectedCandidate(expectation) {
+  const expectedActivationId = normalizeString(expectation?.activationId);
+  const expectedReleaseId = normalizeString(expectation?.releaseId);
+  if (!expectedActivationId || !expectedReleaseId) {
+    throw new Error(
+      "Runtime restart handoff requires expected activation and release identity",
+    );
+  }
+  const sourceGeneration = normalizeSourceGeneration(
+    expectation?.sourceGeneration,
+  );
+  return {
+    expectedActivationId,
+    expectedReleaseId,
+    ...(sourceGeneration ? { sourceGeneration } : {}),
+  };
+}
+
+function normalizeSourceGeneration(generation) {
+  const releaseId = normalizeString(generation?.releaseId);
+  const launchInstanceId = normalizeString(generation?.launchInstanceId);
+  if (!releaseId || !launchInstanceId) {
+    return null;
+  }
+  return {
+    releaseId,
+    launchInstanceId,
+    ...(generation?.payload && typeof generation.payload === "object"
+      ? { payload: generation.payload }
+      : {}),
+    ...(generation?.processGroup && typeof generation.processGroup === "object"
+      ? { processGroup: generation.processGroup }
+      : {}),
+  };
+}
+
+function expectedCandidateFromExecutionResult(result) {
+  const activationId = normalizeString(result?.activationId);
+  const releaseId = normalizeString(result?.releaseId);
+  if (!activationId || !releaseId) {
+    return null;
+  }
+  return {
+    activationId,
+    releaseId,
+    sourceGeneration:
+      result?.selected?.control?.pendingSelection?.sourceGeneration ?? null,
+  };
+}
+
 function claimRecord(
   record,
   claimId,
@@ -727,9 +1138,12 @@ function claimRecord(
     return null;
   }
   if (
-    recoveryPhase === "completed" &&
+    (recoveryPhase === "completed" ||
+      recoveryPhase === "awaiting_candidate" ||
+      recoveryPhase === "proof_unavailable") &&
     currentHostInstanceId &&
-    record.completedByHostInstanceId === currentHostInstanceId
+    (record.completedByHostInstanceId === currentHostInstanceId ||
+      record.handoffRecordedByHostInstanceId === currentHostInstanceId)
   ) {
     return null;
   }
@@ -748,7 +1162,8 @@ function clearRecoveryClaim(record) {
 }
 
 function effectivePhase(record) {
-  return record.phase === "recovering" && typeof record.recoveryPhase === "string"
+  return record.phase === "recovering" &&
+    typeof record.recoveryPhase === "string"
     ? record.recoveryPhase
     : record.phase;
 }
@@ -828,7 +1243,10 @@ function pruneRecords(state) {
   state.records = [
     ...primaryRecords,
     ...remaining.slice(
-      Math.max(0, remaining.length - (MAX_INTENT_RECORDS - primaryRecords.length)),
+      Math.max(
+        0,
+        remaining.length - (MAX_INTENT_RECORDS - primaryRecords.length),
+      ),
     ),
   ].slice(0, MAX_INTENT_RECORDS);
 }
@@ -841,11 +1259,30 @@ function normalizeStoredRecord(record) {
   ) {
     return [];
   }
-  if (Object.hasOwn(record, "mode") && normalizeString(record.mode) !== "full") {
+  if (
+    Object.hasOwn(record, "mode") &&
+    normalizeString(record.mode) !== "full"
+  ) {
     return [];
   }
   const normalized = { ...record };
   delete normalized.mode;
+  if (
+    normalized.phase === "consumed" &&
+    normalized.outcomePhase === "completed" &&
+    (!normalizeString(normalized.expectedActivationId) ||
+      !normalizeString(normalized.expectedReleaseId) ||
+      normalized.outcomeProof?.kind !== "committed_active")
+  ) {
+    normalized.outcomePhase = "proof_unavailable";
+    normalized.outcomeProof = {
+      kind: "proof_unavailable",
+      retryable: false,
+      reason:
+        "Legacy completed restart outcome had no authoritative Launcher release proof",
+    };
+    delete normalized.completedByHostInstanceId;
+  }
   return [normalized];
 }
 
@@ -879,13 +1316,18 @@ function restartProgressSnapshot(record, phase = null, reason = null) {
   if (!requestId) {
     return null;
   }
-  const resolvedPhase = phase ?? effectivePhase(record);
+  const resolvedPhase =
+    phase ??
+    (record?.phase === "consumed"
+      ? (normalizeString(record?.outcomePhase) ?? "proof_unavailable")
+      : effectivePhase(record));
   return {
     requestId,
     requestedByThreadId: normalizeString(record?.requestedByThreadId),
     phase: resolvedPhase,
     reason:
       normalizeString(reason) ??
+      normalizeString(record?.outcomeProof?.reason) ??
       normalizeString(record?.error) ??
       normalizeString(record?.reason),
     createdAtMs: Number.isFinite(record?.createdAtMs)
@@ -895,6 +1337,12 @@ function restartProgressSnapshot(record, phase = null, reason = null) {
       ? record.updatedAtMs
       : null,
     coalescedInto: normalizeString(record?.coalescedInto),
+    activationId: normalizeString(record?.expectedActivationId),
+    releaseId: normalizeString(record?.expectedReleaseId),
+    proof:
+      record?.outcomeProof && typeof record.outcomeProof === "object"
+        ? record.outcomeProof
+        : null,
   };
 }
 
@@ -905,6 +1353,7 @@ function errorMessage(error) {
 module.exports = {
   createRuntimeRestartController,
   createRuntimeRestartIntentStore,
+  evaluateRuntimeRestartProof,
   MAX_REQUEST_ID_BYTES,
   recoverPendingRuntimeRestarts,
   recoverRuntimeRestartAfterThreadTerminal,

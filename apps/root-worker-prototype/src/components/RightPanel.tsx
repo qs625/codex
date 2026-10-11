@@ -1396,6 +1396,7 @@ function RuntimeRestartProgressCard({
     progress.releaseId ? ["Release", progress.releaseId] : null,
     progress.activationId ? ["Activation", progress.activationId] : null,
     progress.generationId ? ["Generation", progress.generationId] : null,
+    progress.proofKind ? ["Proof", progress.proofKind] : null,
     progress.supervisionKind === "degraded"
       ? ["Observed processes", String(progress.observedProcessCount ?? 0)]
       : null,
@@ -1423,7 +1424,10 @@ function RuntimeRestartProgressCard({
       </div>
       <p className="runtime-restart-message">{progress.message}</p>
       {progress.reason &&
-      (progress.status === "failed" || progress.status === "degraded") ? (
+      (progress.status === "failed" ||
+        progress.status === "fallback" ||
+        progress.status === "unknown" ||
+        progress.status === "degraded") ? (
         <p className="runtime-restart-reason">{progress.reason}</p>
       ) : null}
       {meta.length > 0 ? (
@@ -1450,6 +1454,10 @@ function formatRuntimeRestartStatus(status: RuntimeRestartProgress["status"]) {
       return "Available with warnings";
     case "failed":
       return "Failed";
+    case "fallback":
+      return "Fallback active";
+    case "unknown":
+      return "Proof unavailable";
     case "recovered":
       return "Recovered";
   }

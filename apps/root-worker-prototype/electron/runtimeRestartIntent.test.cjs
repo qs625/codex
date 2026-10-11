@@ -7,6 +7,7 @@ const path = require("node:path");
 const {
   createRuntimeRestartController,
   createRuntimeRestartIntentStore,
+  evaluateRuntimeRestartProof,
   MAX_REQUEST_ID_BYTES,
   recoverRuntimeRestartAfterThreadTerminal,
 } = require("./runtimeRestartIntent.cjs");
@@ -26,10 +27,7 @@ async function withStore(run, initialState = null) {
     if (initialState) {
       await fs.writeFile(filePath, JSON.stringify(initialState), "utf8");
     }
-    const store = createRuntimeRestartIntentStore(
-      filePath,
-      { fs },
-    );
+    const store = createRuntimeRestartIntentStore(filePath, { fs });
     await run(store);
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
@@ -47,6 +45,42 @@ function notification(requestId, threadId = "thread-1") {
   };
 }
 
+const expectedCandidate = {
+  activationId: "activation-1",
+  releaseId: "release-new",
+  sourceGeneration: {
+    releaseId: "release-old",
+    launchInstanceId: "launch-old",
+  },
+};
+
+function committedLauncherStatus({
+  releaseId = "release-new",
+  launchInstanceId = "launch-new",
+} = {}) {
+  const selected = {
+    kind: "external",
+    capsule: { releaseId },
+  };
+  return {
+    control: {
+      selected,
+      externalCurrent: { releaseId },
+      activeLaunch: {
+        selected,
+        launchInstanceId,
+        spawnAttemptId: "spawn-new",
+        phase: "running",
+        payloadRegistration: {
+          releaseId,
+        },
+      },
+      pendingSelection: null,
+    },
+    failure: null,
+  };
+}
+
 test("controller persists received intent before executing restart", async () => {
   await withStore(async (store) => {
     let releaseExecution;
@@ -60,10 +94,12 @@ test("controller persists received intent before executing restart", async () =>
     let executingRecord;
     const controller = createRuntimeRestartController({
       store,
-      execute: async () => {
+      execute: async (_notification, handoff) => {
         [executingRecord] = await store.recoverable();
         markExecutionStarted();
-        return execution;
+        const result = await execution;
+        await handoff.markExpectedRestartHandoffReady(expectedCandidate);
+        return { ...result, ...expectedCandidate };
       },
       recover: async () => {
         throw new Error("completed restart must recover after Host restart");
@@ -81,7 +117,7 @@ test("controller persists received intent before executing restart", async () =>
 
     releaseExecution({ ok: true });
     await controller.waitForIdle();
-    assert.equal((await store.recoverable())[0].phase, "completed");
+    assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
   });
 });
 
@@ -98,9 +134,11 @@ test("controller broadcasts runtime restart progress snapshots", async () => {
     });
     const controller = createRuntimeRestartController({
       store,
-      execute: async () => {
+      execute: async (_notification, handoff) => {
         markExecutionStarted();
-        return execution;
+        const result = await execution;
+        await handoff.markExpectedRestartHandoffReady(expectedCandidate);
+        return { ...result, ...expectedCandidate };
       },
       recover: async () => {
         throw new Error("completed restart must recover after Host restart");
@@ -116,15 +154,15 @@ test("controller broadcasts runtime restart progress snapshots", async () => {
 
     assert.deepEqual(
       statuses.map((status) => status.runtimeRestart?.phase),
-      ["received", "executing", "completed"],
+      ["received", "executing", "awaiting_candidate", "awaiting_candidate"],
     );
     assert.deepEqual(
       statuses.map((status) => status.runtimeRestart?.requestId),
-      ["restart-1", "restart-1", "restart-1"],
+      ["restart-1", "restart-1", "restart-1", "restart-1"],
     );
     assert.deepEqual(
       statuses.map((status) => status.runtimeRestart?.requestedByThreadId),
-      ["thread-1", "thread-1", "thread-1"],
+      ["thread-1", "thread-1", "thread-1", "thread-1"],
     );
   });
 });
@@ -138,16 +176,18 @@ test("controller can persist completed handoff before expected Host exit", async
     const controller = createRuntimeRestartController({
       store,
       execute: async (_notification, handoff) => {
-        await handoff.markExpectedRestartHandoffReady();
-        const [completed] = await store.recoverable();
-        assert.equal(completed.requestId, "restart-1");
-        assert.equal(completed.phase, "completed");
-        assert.equal(completed.completedByHostInstanceId, "host-1");
+        await handoff.markExpectedRestartHandoffReady(expectedCandidate);
+        const [awaiting] = await store.recoverable();
+        assert.equal(awaiting.requestId, "restart-1");
+        assert.equal(awaiting.phase, "awaiting_candidate");
+        assert.equal(awaiting.handoffRecordedByHostInstanceId, "host-1");
         markHandoffPersisted();
         return new Promise(() => {});
       },
       recover: async () => {
-        throw new Error("current Host must not recover its own completed handoff");
+        throw new Error(
+          "current Host must not recover its own completed handoff",
+        );
       },
       hostInstanceId: "host-1",
       logger: { error: () => {}, warn: () => {} },
@@ -174,6 +214,7 @@ test("controller can persist completed handoff before expected Host exit", async
         throw new Error("recovery must not execute another restart");
       },
       recover: async (record) => recovered.push(record),
+      inspectLauncherStatus: () => committedLauncherStatus(),
       hostInstanceId: "host-2",
       logger: { error: () => {}, warn: () => {} },
     });
@@ -186,7 +227,8 @@ test("controller can persist completed handoff before expected Host exit", async
       "runtime-restart:restart-1",
     );
     assert.equal(recovered[0].phase, "completed");
-    assert.equal(recovered[0].completedByHostInstanceId, "host-1");
+    assert.equal(recovered[0].outcomeProof.kind, "committed_active");
+    assert.equal(recovered[0].handoffRecordedByHostInstanceId, "host-1");
     assert.deepEqual(await store.recoverable(), []);
   });
 });
@@ -200,9 +242,11 @@ test("concurrent restart requests coalesce into one Runtime Capsule restart", as
     let executions = 0;
     const controller = createRuntimeRestartController({
       store,
-      execute: async () => {
+      execute: async (_notification, handoff) => {
         executions += 1;
-        return execution;
+        const result = await execution;
+        await handoff.markExpectedRestartHandoffReady(expectedCandidate);
+        return { ...result, ...expectedCandidate };
       },
       recover: async () => {
         throw new Error("completed restart must recover after Host restart");
@@ -217,9 +261,8 @@ test("concurrent restart requests coalesce into one Runtime Capsule restart", as
     );
     assert.equal(executions, 1);
     assert.equal(
-      (await store.recoverable()).find(
-        (record) => record.requestId === "one",
-      ).phase,
+      (await store.recoverable()).find((record) => record.requestId === "one")
+        .phase,
       "executing",
     );
 
@@ -231,8 +274,8 @@ test("concurrent restart requests coalesce into one Runtime Capsule restart", as
         .map((record) => [record.requestId, record.phase])
         .sort(),
       [
-        ["one", "completed"],
-        ["two", "completed"],
+        ["one", "awaiting_candidate"],
+        ["two", "awaiting_candidate"],
       ],
     );
 
@@ -243,13 +286,13 @@ test("concurrent restart requests coalesce into one Runtime Capsule restart", as
         throw new Error("recovery must not execute a restart");
       },
       recover: async (record) => recovered.push(record),
+      inspectLauncherStatus: () => committedLauncherStatus(),
       logger: { error: () => {}, warn: () => {} },
     });
     await recoveryController.recoverPending();
-    assert.deepEqual(
-      recovered.map((record) => record.requestId).sort(),
-      ["one"],
-    );
+    assert.deepEqual(recovered.map((record) => record.requestId).sort(), [
+      "one",
+    ]);
     assert.deepEqual(await store.recoverable(), []);
   });
 });
@@ -292,9 +335,11 @@ test("completed restart is recoverable only from a new Host instance", async () 
     let currentHostRecoveries = 0;
     const currentHost = createRuntimeRestartController({
       store,
-      execute: async () => {
+      execute: async (_notification, handoff) => {
         markExecutionStarted();
-        return execution;
+        const result = await execution;
+        await handoff.markExpectedRestartHandoffReady(expectedCandidate);
+        return { ...result, ...expectedCandidate };
       },
       recover: async () => {
         currentHostRecoveries += 1;
@@ -340,6 +385,7 @@ test("completed restart is recoverable only from a new Host instance", async () 
         throw new Error("recovery must not execute another restart");
       },
       recover: async (record) => recovered.push(record),
+      inspectLauncherStatus: () => committedLauncherStatus(),
       hostInstanceId: "host-2",
       logger: { error: () => {}, warn: () => {} },
     });
@@ -351,7 +397,8 @@ test("completed restart is recoverable only from a new Host instance", async () 
       nextHostRecovery.recoveryOccurrenceId,
       "runtime-restart:restart-1",
     );
-    assert.equal(recovered[0].completedByHostInstanceId, "host-1");
+    assert.equal(recovered[0].handoffRecordedByHostInstanceId, "host-1");
+    assert.equal(recovered[0].outcomeProof.kind, "committed_active");
     assert.deepEqual(await store.recoverable(), []);
   });
 });
@@ -408,21 +455,27 @@ test("completed restart recovery consumes only after durable /self notice record
       assert.deepEqual(result.recoveredThreadIds, ["self-thread"]);
       assert.deepEqual(result.failedThreadIds, []);
       assert.deepEqual(await store.recoverable(), []);
-      assert.deepEqual(calls.map((call) => call.slice(0, 3)), [
-        ["read", "self-thread"],
-        ["subscribe", "self-thread"],
-        ["submit", "self-thread", "runtime-restart-recovery:restart-1"],
-        ["read", "self-thread"],
-      ]);
+      assert.deepEqual(
+        calls.map((call) => call.slice(0, 3)),
+        [
+          ["read", "self-thread"],
+          ["subscribe", "self-thread"],
+          ["submit", "self-thread", "runtime-restart-recovery:restart-1"],
+          ["read", "self-thread"],
+        ],
+      );
       assert.match(
         selfThread.turns[0].items[0].content[0].text,
         /Morpheus 已恢复预期的 Runtime Capsule 重启请求 restart-1/,
       );
 
-      const duplicate = await store.accept(notification("restart-1", "self-thread"));
+      const duplicate = await store.accept(
+        notification("restart-1", "self-thread"),
+      );
       assert.equal(duplicate.kind, "duplicate");
       assert.equal(duplicate.record.phase, "consumed");
-      assert.equal(duplicate.record.outcomePhase, "completed");
+      assert.equal(duplicate.record.outcomePhase, "proof_unavailable");
+      assert.equal(duplicate.record.outcomeProof.kind, "proof_unavailable");
     },
     {
       version: 2,
@@ -476,7 +529,9 @@ test("completed restart recovery releases claim when submitted notice is not dur
       assert.equal(record.requestId, "restart-1");
       assert.equal(record.phase, "completed");
 
-      const duplicate = await store.accept(notification("restart-1", "self-thread"));
+      const duplicate = await store.accept(
+        notification("restart-1", "self-thread"),
+      );
       assert.notEqual(duplicate.record.phase, "consumed");
     },
     {
@@ -606,7 +661,9 @@ test("completed restart recovery ignores existing typed client recovery until us
                               content: [
                                 {
                                   type: "text",
-                                  text: expectedRuntimeRestartRecoveryPrompt(record),
+                                  text: expectedRuntimeRestartRecoveryPrompt(
+                                    record,
+                                  ),
                                 },
                               ],
                             },
@@ -617,7 +674,8 @@ test("completed restart recovery ignores existing typed client recovery until us
                 ],
               },
             }),
-            subscribeThread: async (threadId) => calls.push(["subscribe", threadId]),
+            subscribeThread: async (threadId) =>
+              calls.push(["subscribe", threadId]),
             submitRecoveryMessage: async (thread, message) => {
               calls.push(["submit", thread.id, message.id]);
               submitted = true;
@@ -818,7 +876,9 @@ test("completed restart recovery consumes when the durable notice already exists
 
       assert.deepEqual(result.recoveredThreadIds, ["self-thread"]);
       assert.deepEqual(await store.recoverable(), []);
-      const duplicate = await store.accept(notification("restart-1", "self-thread"));
+      const duplicate = await store.accept(
+        notification("restart-1", "self-thread"),
+      );
       assert.equal(duplicate.record.phase, "consumed");
     },
     {
@@ -1032,10 +1092,10 @@ test("coalesced failed restarts recover every terminal originating thread", asyn
     releaseExecution({ ok: false, reason: "build failed" });
     await controller.waitForIdle();
 
-    assert.deepEqual(
-      recovered.map((record) => record.requestId).sort(),
-      ["restart-a", "restart-b"],
-    );
+    assert.deepEqual(recovered.map((record) => record.requestId).sort(), [
+      "restart-a",
+      "restart-b",
+    ]);
     assert.deepEqual(await store.recoverable(), []);
   });
 });
@@ -1271,10 +1331,9 @@ test("execution outcome update does not revive a consumed recovery intent", asyn
       logger: { error: () => {}, warn: () => {} },
     });
 
-    assert.deepEqual(
-      (await controller.recoverPending()).recoveredThreadIds,
-      ["thread-1"],
-    );
+    assert.deepEqual((await controller.recoverPending()).recoveredThreadIds, [
+      "thread-1",
+    ]);
     await store.updateGroup("restart-1", "completed");
 
     assert.deepEqual(await store.recoverable(), []);
@@ -1297,5 +1356,420 @@ test("requestId accepts the byte limit and rejects an oversized value", async ()
     );
     assert.equal(oversized.kind, "invalid");
     assert.match(oversized.reason, /UTF-8 bytes/);
+  });
+});
+
+test("authoritative Launcher proof requires committed selected current and active identity", () => {
+  const proof = evaluateRuntimeRestartProof(
+    {
+      expectedActivationId: "activation-1",
+      expectedReleaseId: "release-new",
+      sourceGeneration: {
+        releaseId: "release-old",
+        launchInstanceId: "launch-old",
+      },
+    },
+    committedLauncherStatus(),
+  );
+
+  assert.equal(proof.kind, "committed_active");
+  assert.equal(proof.expectedActivationId, "activation-1");
+  assert.equal(proof.expectedReleaseId, "release-new");
+  assert.equal(proof.launchInstanceId, "launch-new");
+});
+
+test("old release relaunch is a mismatch rather than completed proof", () => {
+  const proof = evaluateRuntimeRestartProof(
+    {
+      expectedActivationId: "activation-1",
+      expectedReleaseId: "release-new",
+      sourceGeneration: {
+        releaseId: "release-old",
+        launchInstanceId: "launch-old",
+      },
+    },
+    committedLauncherStatus({
+      releaseId: "release-old",
+      launchInstanceId: "launch-old-restarted",
+    }),
+  );
+
+  assert.equal(proof.kind, "mismatch");
+  assert.equal(proof.actualSelectedReleaseId, "release-old");
+});
+
+test("matching Launcher failure evidence projects previous and Seed fallback", () => {
+  for (const fallbackKind of ["external", "seed"]) {
+    const fallbackReleaseId =
+      fallbackKind === "external" ? "release-previous" : "release-seed";
+    const selected = {
+      kind: fallbackKind,
+      capsule: { releaseId: fallbackReleaseId },
+    };
+    const proof = evaluateRuntimeRestartProof(
+      {
+        expectedActivationId: "activation-1",
+        expectedReleaseId: "release-new",
+        sourceGeneration: {
+          releaseId: "release-old",
+          launchInstanceId: "launch-old",
+        },
+      },
+      {
+        control: {
+          selected,
+          externalCurrent:
+            fallbackKind === "external"
+              ? { releaseId: fallbackReleaseId }
+              : null,
+          pendingSelection: null,
+          activeLaunch: {
+            selected,
+            launchInstanceId: `launch-${fallbackKind}`,
+            spawnAttemptId: `spawn-${fallbackKind}`,
+            phase: "running",
+            payloadRegistration: { releaseId: fallbackReleaseId },
+          },
+        },
+        failure: {
+          releaseId: "release-new",
+          code: "payload_exited",
+          message: "candidate failed",
+          fallback: selected,
+        },
+      },
+    );
+
+    assert.equal(proof.kind, "fallback");
+    assert.equal(proof.fallbackKind, fallbackKind);
+    assert.equal(proof.fallbackReleaseId, fallbackReleaseId);
+  }
+});
+
+test("pending or armed candidate remains in progress", () => {
+  for (const handoffReady of [false, true]) {
+    const proof = evaluateRuntimeRestartProof(
+      {
+        expectedActivationId: "activation-1",
+        expectedReleaseId: "release-new",
+        sourceGeneration: {
+          releaseId: "release-old",
+          launchInstanceId: "launch-old",
+        },
+      },
+      {
+        control: {
+          selected: {
+            kind: "external",
+            capsule: { releaseId: "release-old" },
+          },
+          externalCurrent: { releaseId: "release-old" },
+          activeLaunch: null,
+          pendingSelection: {
+            activationId: "activation-1",
+            candidate: { releaseId: "release-new" },
+            handoffReady,
+          },
+        },
+        failure: null,
+      },
+    );
+
+    assert.equal(proof.kind, "in_progress");
+    assert.equal(
+      proof.stage,
+      handoffReady ? "armed_pending_commit" : "pending_commit",
+    );
+  }
+});
+
+test("same-release restart requires a new active generation", () => {
+  const record = {
+    expectedActivationId: "activation-same",
+    expectedReleaseId: "release-current",
+    sourceGeneration: {
+      releaseId: "release-current",
+      launchInstanceId: "launch-old",
+    },
+  };
+
+  assert.equal(
+    evaluateRuntimeRestartProof(
+      record,
+      committedLauncherStatus({
+        releaseId: "release-current",
+        launchInstanceId: "launch-old",
+      }),
+    ).kind,
+    "in_progress",
+  );
+  assert.equal(
+    evaluateRuntimeRestartProof(
+      record,
+      committedLauncherStatus({
+        releaseId: "release-current",
+        launchInstanceId: "launch-new",
+      }),
+    ).kind,
+    "committed_active",
+  );
+});
+
+test("missing source generation cannot prove same-release restart completed", () => {
+  const proof = evaluateRuntimeRestartProof(
+    {
+      expectedActivationId: "activation-same",
+      expectedReleaseId: "release-current",
+    },
+    committedLauncherStatus({
+      releaseId: "release-current",
+      launchInstanceId: "launch-current",
+    }),
+  );
+
+  assert.equal(proof.kind, "proof_unavailable");
+  assert.equal(proof.retryable, false);
+  assert.match(proof.reason, /source generation identity/i);
+});
+
+test("missing source generation is terminal before Launcher status inspection", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-1"));
+    await store.recordExpectedCandidate(
+      "restart-1",
+      {
+        activationId: "activation-1",
+        releaseId: "release-current",
+      },
+      "host-old",
+    );
+    let inspections = 0;
+    let notices = 0;
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute");
+      },
+      recover: async (record) => {
+        notices += 1;
+        assert.equal(record.phase, "proof_unavailable");
+        assert.equal(record.outcomeProof.retryable, false);
+      },
+      inspectLauncherStatus: () => {
+        inspections += 1;
+        throw new Error("status unavailable");
+      },
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const first = await controller.recoverPending();
+    const second = await controller.recoverPending();
+
+    assert.equal(inspections, 0);
+    assert.equal(notices, 1);
+    assert.equal(first.recoveryOutcomes[0].kind, "proof_unavailable");
+    assert.equal(first.recoveryOutcomes[0].retryable, false);
+    assert.deepEqual(second.expectedRequestIds, []);
+    assert.deepEqual(await store.recoverable(), []);
+    const duplicate = await store.accept(notification("restart-1"));
+    assert.equal(duplicate.record.outcomePhase, "proof_unavailable");
+  });
+});
+
+test("crash between Host resume and Launcher commit remains retryable and idempotent", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-1"));
+    await store.recordExpectedCandidate(
+      "restart-1",
+      expectedCandidate,
+      "host-old",
+    );
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recover: async () => {
+        throw new Error("in-progress recovery must not emit a terminal notice");
+      },
+      inspectLauncherStatus: () => ({
+        control: {
+          selected: {
+            kind: "external",
+            capsule: { releaseId: "release-old" },
+          },
+          externalCurrent: { releaseId: "release-old" },
+          activeLaunch: null,
+          pendingSelection: {
+            activationId: "activation-1",
+            candidate: { releaseId: "release-new" },
+            handoffReady: true,
+          },
+        },
+        failure: null,
+      }),
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const first = await controller.recoverPending();
+    const second = await controller.recoverPending();
+
+    assert.equal(first.recoveryOutcomes[0].kind, "in_progress");
+    assert.equal(second.recoveryOutcomes[0].kind, "in_progress");
+    assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
+  });
+});
+
+test("temporarily unavailable Launcher proof remains retryable", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-1"));
+    await store.recordExpectedCandidate(
+      "restart-1",
+      expectedCandidate,
+      "host-old",
+    );
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recover: async () => {
+        throw new Error("unknown proof must not emit a terminal notice");
+      },
+      inspectLauncherStatus: () => {
+        throw new Error("status unavailable");
+      },
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const recovery = await controller.recoverPending();
+
+    assert.equal(recovery.recoveryOutcomes[0].kind, "proof_unavailable");
+    assert.equal(recovery.recoveryOutcomes[0].retryable, true);
+    assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
+  });
+});
+
+test("legacy consumed completed outcome migrates to conservative proof unavailable audit", async () => {
+  await withStore(
+    async (store) => {
+      const duplicate = await store.accept(
+        notification("restart-legacy", "thread-legacy"),
+      );
+      assert.equal(duplicate.kind, "duplicate");
+      assert.equal(duplicate.record.phase, "consumed");
+      assert.equal(duplicate.record.outcomePhase, "proof_unavailable");
+      assert.equal(duplicate.record.outcomeProof.kind, "proof_unavailable");
+    },
+    {
+      version: 2,
+      records: [
+        {
+          requestId: "restart-legacy",
+          requestedByThreadId: "thread-legacy",
+          phase: "consumed",
+          outcomePhase: "completed",
+          createdAtMs: 1,
+          updatedAtMs: 2,
+        },
+      ],
+    },
+  );
+});
+
+test("duplicate consumed legacy outcome broadcasts proof unavailable instead of consumed completed", async () => {
+  await withStore(
+    async (store) => {
+      const statuses = [];
+      const controller = createRuntimeRestartController({
+        store,
+        execute: async () => {
+          throw new Error("duplicate must not execute");
+        },
+        recover: async () => {},
+        broadcastStatus: (status) => statuses.push(status),
+        logger: { error: () => {}, warn: () => {} },
+      });
+
+      const duplicate = await controller.handle(
+        notification("restart-legacy", "thread-legacy"),
+      );
+
+      assert.equal(duplicate.duplicate, true);
+      assert.equal(statuses[0].runtimeRestart.phase, "proof_unavailable");
+      assert.equal(statuses[0].runtimeRestart.proof.kind, "proof_unavailable");
+    },
+    {
+      version: 2,
+      records: [
+        {
+          requestId: "restart-legacy",
+          requestedByThreadId: "thread-legacy",
+          phase: "consumed",
+          outcomePhase: "completed",
+          createdAtMs: 1,
+          updatedAtMs: 2,
+        },
+      ],
+    },
+  );
+});
+
+test("bootstrap recovery outcomes retain request-group identity across mixed proofs", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-committed", "thread-committed"));
+    await store.recordExpectedCandidate(
+      "restart-committed",
+      expectedCandidate,
+      "host-old",
+    );
+    await store.accept(notification("restart-mismatch", "thread-mismatch"));
+    await store.recordExpectedCandidate(
+      "restart-mismatch",
+      {
+        ...expectedCandidate,
+        activationId: "activation-2",
+        releaseId: "release-other",
+      },
+      "host-old",
+    );
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute");
+      },
+      recover: async () => {},
+      inspectLauncherStatus: (record) =>
+        record.requestId === "restart-committed"
+          ? committedLauncherStatus()
+          : committedLauncherStatus({
+              releaseId: "release-old",
+              launchInstanceId: "launch-old-restarted",
+            }),
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const recovery = await controller.recoverPending();
+    const byRequest = new Map(
+      recovery.recoveryOutcomes.map((outcome) => [
+        outcome.requestIds[0],
+        outcome,
+      ]),
+    );
+
+    assert.equal(byRequest.get("restart-committed").kind, "committed_active");
+    assert.equal(
+      byRequest.get("restart-committed").requestedByThreadId,
+      "thread-committed",
+    );
+    assert.equal(byRequest.get("restart-mismatch").kind, "mismatch");
+    assert.equal(
+      byRequest.get("restart-mismatch").requestedByThreadId,
+      "thread-mismatch",
+    );
   });
 });

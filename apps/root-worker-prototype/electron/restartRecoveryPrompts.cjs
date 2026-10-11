@@ -4,8 +4,12 @@ const RESTART_RECOVERY_PROMPTS = Object.freeze({
   projectRootFanout:
     "Morpheus 客户端已完成重启。请检查当前持久化上下文，判断是否需要继续执行、重新运行必要检查、说明中断影响，或停止当前工作。",
   expectedRestart: Object.freeze({
-    completed: (requestId, sourceThreadId) =>
-      `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}；该请求已完成。原始 thread id：${sourceThreadId}。`,
+    completed: (requestId, proof, sourceThreadId) =>
+      `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}；Launcher 已证明 activation ${proof.expectedActivationId} 对应的 release ${proof.expectedReleaseId} 已 commit，并由 generation ${proof.launchInstanceId} 运行。原始 thread id：${sourceThreadId}。`,
+    fallback: (requestId, proof, sourceThreadId) =>
+      `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}；预期 release ${proof.expectedReleaseId} 未成为 active generation，Launcher 已回退到 ${proof.fallbackKind ?? "unknown"} release ${proof.fallbackReleaseId ?? "未知"}。原始 thread id：${sourceThreadId}。`,
+    proofUnavailable: (requestId, proof, sourceThreadId) =>
+      `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}，但不能证明新 Capsule 已启动：${proof?.reason ?? "缺少 Launcher release identity proof"}。原始 thread id：${sourceThreadId}。`,
     failed: (requestId, error, sourceThreadId) =>
       `Morpheus 已恢复预期的 Runtime Capsule 重启请求 ${requestId}；该请求在重启完成前失败：${error ?? "未知错误"}。原始 thread id：${sourceThreadId}。`,
     interrupted: (requestId, sourceThreadId) =>
@@ -18,12 +22,19 @@ const RESTART_RECOVERY_PROMPTS = Object.freeze({
 function expectedRuntimeRestartRecoveryPrompt(record) {
   const prompt = RESTART_RECOVERY_PROMPTS.expectedRestart;
   const sourceThreadId = record?.requestedByThreadId ?? "未知";
+  const proof = record?.outcomeProof ?? {};
   const outcome =
     record?.phase === "failed"
       ? prompt.failed(record.requestId, record.error, sourceThreadId)
-      : record?.phase === "completed"
-        ? prompt.completed(record.requestId, sourceThreadId)
-        : prompt.interrupted(record?.requestId, sourceThreadId);
+      : record?.phase === "fallback"
+        ? prompt.fallback(record.requestId, proof, sourceThreadId)
+        : record?.phase === "completed"
+          ? proof.kind === "committed_active"
+            ? prompt.completed(record.requestId, proof, sourceThreadId)
+            : prompt.proofUnavailable(record.requestId, proof, sourceThreadId)
+          : record?.phase === "proof_unavailable"
+            ? prompt.proofUnavailable(record.requestId, proof, sourceThreadId)
+            : prompt.interrupted(record?.requestId, sourceThreadId);
   return `${outcome} ${prompt.followUp}`;
 }
 
@@ -61,6 +72,7 @@ module.exports = {
   formatPayloadRuntimeRecoveryPrompt,
   RESTART_RECOVERY_PROMPTS,
   expectedRuntimeRestartRecoveryPrompt,
-  shouldNotifyRuntimeRestartErrorOnSelf: shouldNotifyRuntimeRestartRecoveryOnSelf,
+  shouldNotifyRuntimeRestartErrorOnSelf:
+    shouldNotifyRuntimeRestartRecoveryOnSelf,
   shouldNotifyRuntimeRestartRecoveryOnSelf,
 };

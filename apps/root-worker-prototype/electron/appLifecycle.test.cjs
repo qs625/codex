@@ -16,7 +16,11 @@ const COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER =
 
 function writeComputerUseHelperApp(appPath, marker = "helper") {
   const contentsDir = path.join(appPath, "Contents");
-  const executable = path.join(contentsDir, "MacOS", COMPUTER_USE_HELPER_APP_NAME);
+  const executable = path.join(
+    contentsDir,
+    "MacOS",
+    COMPUTER_USE_HELPER_APP_NAME,
+  );
   fs.mkdirSync(path.dirname(executable), { recursive: true });
   fs.writeFileSync(
     path.join(contentsDir, "Info.plist"),
@@ -103,8 +107,8 @@ test("complete candidate selection exits with the capsule switch code", async ()
     "update",
     "request-1",
     {
-      async markExpectedRestartHandoffReady() {
-        events.push({ type: "handoff-ready" });
+      async markExpectedRestartHandoffReady(expectation) {
+        events.push({ type: "handoff-ready", expectation });
       },
     },
   );
@@ -120,8 +124,8 @@ test("complete candidate selection exits with the capsule switch code", async ()
       "status",
       "status",
       "shutdown",
-      "handoff-ready",
       "arm",
+      "handoff-ready",
       "exit",
       "status",
     ],
@@ -160,9 +164,17 @@ test("complete candidate selection exits with the capsule switch code", async ()
   });
   assert.equal(events[3].status.lifecycle.phase, "shuttingDownAppServer");
   assert.deepEqual(events[4], { type: "shutdown", reason: "update" });
-  assert.deepEqual(events[6], {
+  assert.deepEqual(events[5], {
     type: "arm",
     request: { activationId: "candidate-1" },
+  });
+  assert.deepEqual(events[6], {
+    type: "handoff-ready",
+    expectation: {
+      activationId: "candidate-1",
+      releaseId: `sha256:${"a".repeat(64)}`,
+      sourceGeneration: null,
+    },
   });
 });
 
@@ -299,11 +311,11 @@ test("arm failure after app-server stop exits so the launcher can restore the cu
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /arm failed/);
-  assert.equal(handoffMarkers, 1);
+  assert.equal(handoffMarkers, 0);
   assert.deepEqual(exits, [CAPSULE_SWITCH_EXIT_CODE]);
 });
 
-test("handoff marker failure after app-server stop exits without arming the candidate", async () => {
+test("handoff marker failure after app-server stop exits after arming the candidate", async () => {
   const exits = [];
   let armCalls = 0;
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
@@ -321,8 +333,17 @@ test("handoff marker failure after app-server stop exits without arming the cand
           releaseId: "release-1",
         };
       },
-      async armCandidate() {
+      async armCandidate(request) {
         armCalls += 1;
+        return {
+          activationId: request.activationId,
+          releaseId: "release-1",
+          control: {
+            pendingSelection: {
+              handoffReady: true,
+            },
+          },
+        };
       },
     },
     async updateArtifacts() {
@@ -345,7 +366,7 @@ test("handoff marker failure after app-server stop exits without arming the cand
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /marker failed/);
-  assert.equal(armCalls, 0);
+  assert.equal(armCalls, 1);
   assert.deepEqual(exits, [CAPSULE_SWITCH_EXIT_CODE]);
 });
 
@@ -389,7 +410,9 @@ test("selection failure removes only the unselected incoming candidate", async (
 });
 
 test("selection failure does not replace the stable Computer Use helper", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "lifecycle-stable-helper-"));
+  const root = fs.mkdtempSync(
+    path.join(os.tmpdir(), "lifecycle-stable-helper-"),
+  );
   try {
     const cleaned = [];
     const stableHelperPath = path.join(
@@ -438,7 +461,9 @@ test("selection failure does not replace the stable Computer Use helper", async 
 });
 
 test("selected candidate installs stable Computer Use helper from selected artifact", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "lifecycle-stable-helper-"));
+  const root = fs.mkdtempSync(
+    path.join(os.tmpdir(), "lifecycle-stable-helper-"),
+  );
   try {
     const events = [];
     const commands = [];
@@ -447,7 +472,12 @@ test("selected candidate installs stable Computer Use helper from selected artif
       "Applications",
       "Root Worker Computer Use.app",
     );
-    const selectedRoot = path.join(root, "runtime-launcher", "artifacts", "digest");
+    const selectedRoot = path.join(
+      root,
+      "runtime-launcher",
+      "artifacts",
+      "digest",
+    );
     const payloadAppPath = path.join(
       selectedRoot,
       "payload",
@@ -534,7 +564,9 @@ test("selected candidate installs stable Computer Use helper from selected artif
           args[5].endsWith(".staged"),
       ),
     );
-    assert.deepEqual(events, [{ type: "exit", code: CAPSULE_SWITCH_EXIT_CODE }]);
+    assert.deepEqual(events, [
+      { type: "exit", code: CAPSULE_SWITCH_EXIT_CODE },
+    ]);
     assert.ok(
       readComputerUseHelperPayloadPath(stableHelperPath).includes(
         path.join(selectedRoot, "payload"),
