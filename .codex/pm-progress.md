@@ -74,13 +74,13 @@ Resume the paused exclusive code-health tranche. Remaining unrelated live checks
   depends_on: safe pause of `full-stack-code-health-large-tranche-56`; commit `b19333875b3e9b6df52ffe4e72a366a034711368` introduced the regression while adding typed follow-up image projection
   files: `apps/root-worker-prototype/src/components/Conversation.tsx`, `apps/root-worker-prototype/src/styles.css`, focused conversation presentation/virtualization/search tests; projection code only if required to preserve single-card presentation without losing typed content
   base_commit: `038f799e7ad69285bb586f804491bc5571d9b594`
-  status: dispatching
+  status: in_progress
   product_contract: Inter-agent follow-up, received message and child completion remain one coherent conversation card. Route, status, time and text content belong to that card; text must not be rendered as a separate sibling “Follow-up content” card. Typed image support remains, and ordered text/image parts render inside the same card rather than outside it. Existing collapse/audit behavior, direction styling and multi-entry grouping remain consistent.
   design_intent: Revert the unintended visual/layout expansion from `b19333875b3` without reverting typed history/protocol/image capability. Presentation should preserve the old compact single-card hierarchy while supporting ordered typed parts within the card.
   invariants: No runtime/history/provider contract rollback; native and external agent messages remain provider-neutral; text-only legacy and typed paths converge visually; reload/live rendering match; image failure placeholders remain bounded and accessible; search and virtualization still index/measure visible content correctly.
   prohibited_paths: No protocol rollback, dropping images, flattening typed parts to lossy plain text, duplicate text in summary and body, sibling content card, operation-specific hardcoding for only the screenshot case, or broad unrelated restyling.
   regression_matrix: outgoing follow-up text-only; incoming follow-up; child completion; typed text-only; image-only; text-image-text order; unavailable image; single and grouped entries; collapsed/open state; live notification and reload; conversation search; virtualization measurement.
-  next_action: fast-forward fixed dev checkout to base commit, implement the scoped presentation restoration, reuse fixed reviewer, run focused frontend tests/build, commit on dev, then PM merges and performs full Runtime Capsule delivery plus installed self-debug
+  next_action: owner_dev implements the scoped presentation restoration, reuses fixed reviewer, runs focused frontend tests/build and commits on dev; PM then merges and performs full Runtime Capsule delivery plus installed self-debug
   validation: provenance confirmed by git blame/show: `b19333875b3` added `inter-agent-card-stack`, moved typed parts to sibling `InterAgentOrderedContent`, and added the separate bordered `.inter-agent-content` surface
   commit: none
   pending_capsule_delivery: none
