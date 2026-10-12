@@ -1000,14 +1000,13 @@ function InterAgentToolRow({
       <div className={`event-icon tool-icon tool-icon-${toolCategory}`}>
         {icon}
       </div>
-      <div className="inter-agent-card-stack">
-        <details
-          className={`tool-card tool-card-${toolCategory} inter-agent-card inter-agent-card-${direction}`}
-          open={isOpen}
-          onToggle={(event) => {
-            onToggleOpen?.(event.currentTarget.open);
-          }}
-        >
+      <details
+        className={`tool-card tool-card-${toolCategory} inter-agent-card inter-agent-card-${direction}`}
+        open={isOpen}
+        onToggle={(event) => {
+          onToggleOpen?.(event.currentTarget.open);
+        }}
+      >
         <summary
           className="tool-card-summary inter-agent-summary"
           aria-label={
@@ -1017,7 +1016,10 @@ function InterAgentToolRow({
           }
         >
           {hasSingleEntry ? (
-            <InterAgentSummaryContent entry={firstEntry} />
+            <InterAgentSummaryContent
+              entry={firstEntry}
+              includeOrderedContent
+            />
           ) : (
             <div className="inter-agent-main">
               <strong>{entries.length} inter-agent updates</strong>
@@ -1071,6 +1073,10 @@ function InterAgentToolRow({
                       <time>{entry.timestamp}</time>
                     </div>
                   </button>
+                  <InterAgentOrderedContent
+                    entry={entry}
+                    className="inter-agent-list-content"
+                  />
                   {isSelected && hasToolBody(entry) ? (
                     <div className="tool-card-body tool-card-item-body inter-agent-audit">
                       <ToolEntryBody entry={entry} />
@@ -1081,11 +1087,7 @@ function InterAgentToolRow({
             })}
           </div>
         )}
-        </details>
-        {entries.map((entry) => (
-          <InterAgentOrderedContent key={entry.id} entry={entry} />
-        ))}
-      </div>
+      </details>
     </article>
   );
 }
@@ -1093,9 +1095,11 @@ function InterAgentToolRow({
 function InterAgentSummaryContent({
   entry,
   compact = false,
+  includeOrderedContent = false,
 }: {
   entry: ConversationEntry;
   compact?: boolean;
+  includeOrderedContent?: boolean;
 }) {
   const presentation = entry.interAgent;
   if (!presentation) {
@@ -1117,6 +1121,9 @@ function InterAgentSummaryContent({
       </div>
       <strong>{presentation.title}</strong>
       {body ? <span className="inter-agent-body">{body}</span> : null}
+      {includeOrderedContent ? (
+        <InterAgentOrderedContent entry={entry} />
+      ) : null}
       {presentation.chips && presentation.chips.length > 0 ? (
         <div className="inter-agent-chips">
           {presentation.chips.map((chip) => (
@@ -1130,7 +1137,13 @@ function InterAgentSummaryContent({
   );
 }
 
-function InterAgentOrderedContent({ entry }: { entry: ConversationEntry }) {
+function InterAgentOrderedContent({
+  entry,
+  className,
+}: {
+  entry: ConversationEntry;
+  className?: string;
+}) {
   const parts = entry.interAgent?.contentParts ?? [];
   if (parts.length === 0) {
     return null;
@@ -1139,7 +1152,10 @@ function InterAgentOrderedContent({ entry }: { entry: ConversationEntry }) {
     entry.interAgent?.status === "sending" ||
     entry.toolStatus === "inProgress";
   return (
-    <div className="inter-agent-content" aria-label="Follow-up content">
+    <div
+      className={`inter-agent-content${className ? ` ${className}` : ""}`}
+      aria-label="Follow-up content"
+    >
       {parts.map((part, index) =>
         part.type === "text" ? (
           <div
@@ -1181,7 +1197,14 @@ function InterAgentImagePart({
     );
   }
   return (
-    <figure className="inter-agent-image-card">
+    <figure
+      className="inter-agent-image-card"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
       <ZoomableImage
         src={supportedImageUrl}
         alt="Follow-up image"
