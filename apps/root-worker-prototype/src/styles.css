@@ -3637,17 +3637,6 @@ body.macos-window-chrome
   background: rgba(248, 250, 252, 0.9);
 }
 
-.inter-agent-card-stack {
-  display: grid;
-  flex: 1 1 auto;
-  gap: 8px;
-  min-width: 0;
-}
-
-.inter-agent-card-stack > .inter-agent-card {
-  width: 100%;
-}
-
 .inter-agent-card[open] {
   background: linear-gradient(
     180deg,
@@ -3801,16 +3790,18 @@ body.macos-window-chrome
   display: grid;
   gap: 10px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid rgba(20, 184, 166, 0.16);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.9);
+  max-width: 100%;
+}
+
+.inter-agent-list-content {
+  padding: 0 16px 12px;
 }
 
 .inter-agent-content-text {
   min-width: 0;
   color: #292524;
   font-size: 13px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
