@@ -52,35 +52,35 @@ Resume the paused exclusive code-health tranche. Remaining unrelated live checks
   depends_on: installed schema-v6 baseline at canonical `0f101a11d`
   files: `codex-rs/thread-service-api/src/lib.rs`, `codex-rs/thread-service/src/thread/manager.rs`, `codex-rs/app-server/src/live_thread_runtime.rs`, remaining app-server live-runtime consumers and focused fakes/tests
   base_commit: `d8900a113e180fb3d644f3892e2a30af35a693d9`
-  status: in_progress_restored_with_main_conflicts
+  status: completed_on_canonical_main
   selected_seam: Make the narrow provider-neutral `LiveThread*Runtime` contracts object-safe so app-server callers can depend on them directly and delete the nearly isomorphic `AppServerLiveThread*` mirror family.
   design_intent: Move return-type erasure to the provider-neutral owning boundary, migrate callers/fakes directly, delete the superseded mirror/delegation path in the same tranche, preserve behavior and provider parity, and avoid adding another abstraction layer.
   preserved_wip: stash `4bf7e7c5b10578ed88eb14e8f8029ccf04e50918` named `pm-paused-full-stack-code-health-large-tranche-56-2026-10-10`; tracked WIP only
-  current_wip: Stash applied without dropping its backup. Ten files applied cleanly; conflicts remain in `app-server/src/live_thread_runtime.rs`, `thread-service-api/src/lib.rs`, and `thread-service/src/thread/manager.rs` because canonical main advanced while the task was paused.
+  current_wip: none; canonical main worktree is clean. Recoverable historical stash remains preserved and must not be reapplied over the completed commit.
   invariants: Do not run beside product development, merge/restart or installed validation. Preserve typed history/display/model-context separation, runtime lifecycle ordering, provider parity, Capsule contracts and persisted compatibility.
   prohibited_paths: No broad registry/facade restoration, behavior changes hidden in the refactor, weakened tests, parallel legacy/new ownership left behind, or destructive resolution that discards newer canonical runtime semantics.
   regression_matrix: object-safety assertions for migrated traits; focused thread-service manager/runtime tests; focused app-server processor/fake-runtime suites; provider parity and persisted/reload coverage; listener/lifecycle ordering; source-shape assertion removing the superseded mirror traits; debug app-server build; diff check.
-  next_action: owner_main resolves the three product conflicts against latest canonical semantics, completes the coherent migration, reuses fixed reviewer, validates and commits on main
-  validation: paused WIP only passed `git diff --check`; no build/test/review yet
-  commit: none
+  next_action: none; retain stash `4bf7e7c5b10578ed88eb14e8f8029ccf04e50918` until routine cleanup confirms it is no longer needed
+  validation: fixed reviewer two rounds, final P0/P1/P2/P3 = 0; `cargo test -p thread-service-api` passed; two exact relevant thread-service tests passed with `RUST_MIN_STACK=33554432` after default-stack overflow; app-server source-shape, MCP refresh, MCP processor and feedback focused tests passed; debug app-server build passed; `git diff --check` passed. One lifecycle status assertion remains a separately recorded pre-existing/current semantic failure; full `cargo fmt --check` remains blocked by unrelated existing formatting drift.
+  commit: `038f799e7ad69285bb586f804491bc5571d9b594`
   pending_capsule_delivery: none
 
 - id: restore-inter-agent-single-card-presentation
-  owner: queued after exclusive tranche safe pause
-  reviewer: queued fixed owner reviewer
-  checkout: next clean fixed dev checkout
-  branch: queued
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/restore-inter-agent-single-card`
   task_type: high_priority_user_visible_ui_regression
   depends_on: safe pause of `full-stack-code-health-large-tranche-56`; commit `b19333875b3e9b6df52ffe4e72a366a034711368` introduced the regression while adding typed follow-up image projection
   files: `apps/root-worker-prototype/src/components/Conversation.tsx`, `apps/root-worker-prototype/src/styles.css`, focused conversation presentation/virtualization/search tests; projection code only if required to preserve single-card presentation without losing typed content
-  base_commit: canonical main after exclusive task pause
-  status: queued_authorized
+  base_commit: `038f799e7ad69285bb586f804491bc5571d9b594`
+  status: dispatching
   product_contract: Inter-agent follow-up, received message and child completion remain one coherent conversation card. Route, status, time and text content belong to that card; text must not be rendered as a separate sibling “Follow-up content” card. Typed image support remains, and ordered text/image parts render inside the same card rather than outside it. Existing collapse/audit behavior, direction styling and multi-entry grouping remain consistent.
   design_intent: Revert the unintended visual/layout expansion from `b19333875b3` without reverting typed history/protocol/image capability. Presentation should preserve the old compact single-card hierarchy while supporting ordered typed parts within the card.
   invariants: No runtime/history/provider contract rollback; native and external agent messages remain provider-neutral; text-only legacy and typed paths converge visually; reload/live rendering match; image failure placeholders remain bounded and accessible; search and virtualization still index/measure visible content correctly.
   prohibited_paths: No protocol rollback, dropping images, flattening typed parts to lossy plain text, duplicate text in summary and body, sibling content card, operation-specific hardcoding for only the screenshot case, or broad unrelated restyling.
   regression_matrix: outgoing follow-up text-only; incoming follow-up; child completion; typed text-only; image-only; text-image-text order; unavailable image; single and grouped entries; collapsed/open state; live notification and reload; conversation search; virtualization measurement.
-  next_action: pause tranche 56 safely, sync a clean fixed dev checkout to canonical baseline, assign fixed feature owner with this full brief, reuse its fixed reviewer, then merge and perform full Runtime Capsule delivery plus installed self-debug
+  next_action: fast-forward fixed dev checkout to base commit, implement the scoped presentation restoration, reuse fixed reviewer, run focused frontend tests/build, commit on dev, then PM merges and performs full Runtime Capsule delivery plus installed self-debug
   validation: provenance confirmed by git blame/show: `b19333875b3` added `inter-agent-card-stack`, moved typed parts to sibling `InterAgentOrderedContent`, and added the separate bordered `.inter-agent-content` surface
   commit: none
   pending_capsule_delivery: none
