@@ -1,18 +1,18 @@
 use super::*;
 use crate::error_code::method_not_found;
-use crate::live_thread_runtime::AppServerLiveThreadCommandRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadElicitationRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadGoalRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadHistoryRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadListenerRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadSkillWatchRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadTurnRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadUsageRuntime;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_WORKSPACE;
 #[cfg(test)]
 use std::path::PathBuf;
+use thread_service_api::LiveThreadCommandRuntime;
+use thread_service_api::LiveThreadElicitationRuntime;
+use thread_service_api::LiveThreadGoalRuntime;
+use thread_service_api::LiveThreadHistoryRuntime;
+use thread_service_api::LiveThreadInspectionRuntime;
+use thread_service_api::LiveThreadListenerRuntime;
+use thread_service_api::LiveThreadSkillWatchRuntime;
+use thread_service_api::LiveThreadTurnRuntime;
+use thread_service_api::LiveThreadUsageRuntime;
 
 mod listing;
 mod ops;
@@ -578,15 +578,15 @@ pub(crate) struct ThreadRequestProcessor {
     pub(super) external_root_thread_runtime: Arc<dyn thread_service_api::ExternalRootThreadRuntime>,
     pub(super) thread_provider_catalog: Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>,
     pub(super) environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
-    pub(super) live_thread_listener: Arc<dyn AppServerLiveThreadListenerRuntime>,
-    pub(super) live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
-    pub(super) live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
-    pub(super) live_thread_skill_watch: Arc<dyn AppServerLiveThreadSkillWatchRuntime>,
-    pub(super) live_thread_history: Arc<dyn AppServerLiveThreadHistoryRuntime>,
-    pub(super) live_thread_usage: Arc<dyn AppServerLiveThreadUsageRuntime>,
-    pub(super) live_thread_goal: Arc<dyn AppServerLiveThreadGoalRuntime>,
-    pub(super) live_thread_elicitation: Arc<dyn AppServerLiveThreadElicitationRuntime>,
-    pub(super) live_thread_turn: Arc<dyn AppServerLiveThreadTurnRuntime>,
+    pub(super) live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
+    pub(super) live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
+    pub(super) live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
+    pub(super) live_thread_skill_watch: Arc<dyn LiveThreadSkillWatchRuntime>,
+    pub(super) live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
+    pub(super) live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
+    pub(super) live_thread_goal: Arc<dyn LiveThreadGoalRuntime>,
+    pub(super) live_thread_elicitation: Arc<dyn LiveThreadElicitationRuntime>,
+    pub(super) live_thread_turn: Arc<dyn LiveThreadTurnRuntime>,
     pub(super) thread_metadata_runtime: Arc<dyn ThreadProcessorMetadataRuntime>,
     pub(super) thread_agent_directory_runtime:
         Arc<dyn thread_service_api::ThreadAgentDirectoryRuntime>,

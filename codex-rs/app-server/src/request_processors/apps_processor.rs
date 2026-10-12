@@ -1,5 +1,5 @@
 use super::*;
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
+use thread_service_api::LiveThreadInspectionRuntime;
 
 pub(crate) trait AppsRuntime: Send + Sync {
     fn plugin_runtime(&self) -> plugin_service_api::SharedPluginRuntime;
@@ -15,7 +15,7 @@ impl AppsRuntime for ThreadService {
 pub(crate) struct AppsRequestProcessor {
     auth_manager: Arc<AuthManager>,
     apps_runtime: Arc<dyn AppsRuntime>,
-    live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
+    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     outgoing: Arc<OutgoingMessageSender>,
     config_manager: ConfigManager,
     environment_manager: Arc<EnvironmentManager>,
@@ -32,9 +32,9 @@ impl AppsRequestProcessor {
         workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
     ) -> Self
     where
-        R: AppsRuntime + AppServerLiveThreadInspectionRuntime + 'static,
+        R: AppsRuntime + LiveThreadInspectionRuntime + 'static,
     {
-        let live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime> =
+        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> =
             apps_runtime.clone();
         let apps_runtime: Arc<dyn AppsRuntime> = apps_runtime;
         Self {

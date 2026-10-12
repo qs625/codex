@@ -1,9 +1,5 @@
 use crate::error_code::internal_error;
 use crate::error_code::invalid_request;
-use crate::live_thread_runtime::AppServerLiveThreadCommandRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadHistoryRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadUsageRuntime;
 use crate::outgoing_message::ClientRequestResult;
 use crate::outgoing_message::ThreadScopedOutgoingMessageSender;
 use crate::request_processors::context_usage_replay::RuntimeThreadUsageSource;
@@ -91,6 +87,10 @@ use codex_sandboxing_api::policy_transforms::intersect_permission_profiles;
 use codex_shell_utils::shlex_join;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
+use thread_service_api::LiveThreadCommandRuntime;
+use thread_service_api::LiveThreadHistoryRuntime;
+use thread_service_api::LiveThreadInspectionRuntime;
+use thread_service_api::LiveThreadUsageRuntime;
 #[cfg(test)]
 use protocol::items::parse_hook_prompt_message;
 use protocol::models::AdditionalPermissionProfile as CoreAdditionalPermissionProfile;
@@ -129,11 +129,11 @@ use tracing::error;
 pub(crate) async fn apply_bespoke_event_handling(
     event: Event,
     conversation_id: ThreadId,
-    live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
-    live_thread_history: Arc<dyn AppServerLiveThreadHistoryRuntime>,
+    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
+    live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
     thread_lifecycle_runtime: Arc<dyn ThreadLifecycleRuntime>,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
-    live_thread_usage: Arc<dyn AppServerLiveThreadUsageRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
+    live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
     outgoing: ThreadScopedOutgoingMessageSender,
     thread_state: Arc<tokio::sync::Mutex<ThreadState>>,
     thread_watch_manager: ThreadWatchManager,

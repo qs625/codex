@@ -2681,34 +2681,33 @@ impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadCommandRuntime for ThreadServiceState {
-    fn submit_live_thread_op(
-        &self,
+    fn submit_live_thread_op<'a>(
+        &'a self,
         thread_id: ThreadId,
         op: Op,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
-        self.send_op(thread_id, op)
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
+        Box::pin(self.send_op(thread_id, op))
     }
 
-    fn submit_live_thread_op_with_trace(
-        &self,
+    fn submit_live_thread_op_with_trace<'a>(
+        &'a self,
         thread_id: ThreadId,
         op: Op,
         trace: Option<W3cTraceContext>,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.submit_with_trace(op, trace).await
-        }
+        })
     }
 
-    fn set_live_thread_app_server_client_info(
-        &self,
+    fn set_live_thread_app_server_client_info<'a>(
+        &'a self,
         thread_id: ThreadId,
         info: thread_service_api::AppServerClientInfo,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread
                 .set_app_server_client_info(
@@ -2722,63 +2721,59 @@ impl thread_service_api::LiveThreadCommandRuntime for ThreadServiceState {
                         "failed to set app server client info for thread {thread_id}: {err}"
                     ))
                 })
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadTerminalRuntime for ThreadServiceState {
-    fn update_live_thread_preferred_terminal_size(
-        &self,
+    fn update_live_thread_preferred_terminal_size<'a>(
+        &'a self,
         thread_id: ThreadId,
         size: thread_service_api::PreferredTerminalSize,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.codex.session.set_preferred_terminal_size(size);
             Ok(())
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadConversationRuntime for ThreadServiceState {
-    fn append_live_thread_conversation_item(
-        &self,
+    fn append_live_thread_conversation_item<'a>(
+        &'a self,
         thread_id: ThreadId,
         item: ResponseItem,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.append_message(item).await
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadClientRecoveryRuntime for ThreadServiceState {
-    fn record_live_thread_client_recovery(
-        &self,
+    fn record_live_thread_client_recovery<'a>(
+        &'a self,
         thread_id: ThreadId,
         event: protocol::protocol::ClientRecoveryEvent,
-    ) -> impl std::future::Future<Output = CodexResult<bool>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<bool>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.record_client_recovery(event).await
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
-    fn live_thread_display_snapshot(
-        &self,
+    fn live_thread_display_snapshot<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<
-        Output = CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
-    > + Send
-    + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<
+        'a,
+        CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
+    > {
+        Box::pin(async move {
             if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
                 let active_subscription_snapshot = record
                     .display_items
@@ -2805,15 +2800,15 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
             }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.live_display_snapshot().await)
-        }
+        })
     }
 
-    fn live_thread_history(
-        &self,
+    fn live_thread_history<'a>(
+        &'a self,
         thread_id: ThreadId,
         include_archived: bool,
-    ) -> impl std::future::Future<Output = ThreadStoreResult<StoredThreadHistory>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ThreadStoreResult<StoredThreadHistory>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await.map_err(|err| match err {
                 CodexErr::ThreadNotFound(thread_id) => {
                     ThreadStoreError::ThreadNotFound { thread_id }
@@ -2823,16 +2818,16 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
                 },
             })?;
             thread.load_history(include_archived).await
-        }
+        })
     }
 
-    fn read_live_thread(
-        &self,
+    fn read_live_thread<'a>(
+        &'a self,
         thread_id: ThreadId,
         include_archived: bool,
         include_history: bool,
-    ) -> impl std::future::Future<Output = ThreadStoreResult<StoredThread>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ThreadStoreResult<StoredThread>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await.map_err(|err| match err {
                 CodexErr::ThreadNotFound(thread_id) => {
                     ThreadStoreError::ThreadNotFound { thread_id }
@@ -2842,30 +2837,33 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
                 },
             })?;
             thread.read_thread(include_archived, include_history).await
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadListenerRuntime for ThreadServiceState {
-    type ListenerHandle = CodexThread;
-
-    fn live_thread_listener_handle(
-        &self,
+    fn live_thread_listener_handle<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<Arc<Self::ListenerHandle>>> + Send + '_ {
-        self.get_thread(thread_id)
+    ) -> thread_service_api::ThreadServiceFuture<
+        'a,
+        CodexResult<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
+    > {
+        Box::pin(async move {
+            let thread = self.get_thread(thread_id).await?;
+            let listener: Arc<dyn thread_service_api::LiveThreadListenerHandle> = thread;
+            Ok(listener)
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
-    fn validate_live_thread_turn_context_overrides(
-        &self,
+    fn validate_live_thread_turn_context_overrides<'a>(
+        &'a self,
         thread_id: ThreadId,
         overrides: thread_service_api::CodexThreadTurnContextOverrides,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread
                 .validate_turn_context_overrides(overrides)
@@ -2873,18 +2871,18 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
                 .map_err(|err| {
                     CodexErr::InvalidRequest(format!("invalid turn context override: {err}"))
                 })
-        }
+        })
     }
 
-    fn apply_live_thread_persisted_resume_metadata(
-        &self,
+    fn apply_live_thread_persisted_resume_metadata<'a>(
+        &'a self,
         thread_id: ThreadId,
         resume_config: thread_service_api::LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread_service_api::LiveThreadHandle::apply_persisted_resume_metadata(
                 thread.as_ref(),
@@ -2899,14 +2897,15 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
                     "failed to apply persisted resume metadata: {err}"
                 ))
             })
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
-    fn list_live_thread_ids(&self) -> impl std::future::Future<Output = Vec<ThreadId>> + Send + '_ {
-        async move {
+    fn list_live_thread_ids<'a>(
+        &'a self,
+    ) -> thread_service_api::ThreadServiceFuture<'a, Vec<ThreadId>> {
+        Box::pin(async move {
             let mut thread_ids = self.list_thread_ids().await;
             let mut seen: HashSet<ThreadId> = thread_ids.iter().copied().collect();
             for thread_id in self.external_live_threads.read().await.keys().copied() {
@@ -2915,29 +2914,31 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
                 }
             }
             thread_ids
-        }
+        })
     }
 
-    fn is_live_thread_loaded(
-        &self,
+    fn is_live_thread_loaded<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = bool> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, bool> {
+        Box::pin(async move {
             self.get_thread(thread_id).await.is_ok()
                 || self
                     .external_live_threads
                     .read()
                     .await
                     .contains_key(&thread_id)
-        }
+        })
     }
 
-    fn live_thread_info(
-        &self,
+    fn live_thread_info<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<thread_service_api::LiveThreadInfo>> + Send + '_
-    {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<
+        'a,
+        CodexResult<thread_service_api::LiveThreadInfo>,
+    > {
+        Box::pin(async move {
             match self.get_thread(thread_id).await {
                 Ok(thread) => Ok(thread_service_api::LiveThreadInfo {
                     session_id: thread.session_configured().session_id,
@@ -2952,15 +2953,17 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
                     .ok_or(CodexErr::ThreadNotFound(thread_id)),
                 Err(err) => Err(err),
             }
-        }
+        })
     }
 
-    fn live_thread_snapshot(
-        &self,
+    fn live_thread_snapshot<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<thread_service_api::LiveThreadSnapshot>> + Send + '_
-    {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<
+        'a,
+        CodexResult<thread_service_api::LiveThreadSnapshot>,
+    > {
+        Box::pin(async move {
             if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
                 return Ok(record.snapshot.clone());
             }
@@ -2972,32 +2975,33 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
                 },
                 config_snapshot: thread.config_snapshot().await,
             })
-        }
+        })
     }
 
-    fn live_thread_config_snapshot(
-        &self,
+    fn live_thread_config_snapshot<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<thread_service_api::ThreadConfigSnapshot>>
-    + Send
-    + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<
+        'a,
+        CodexResult<thread_service_api::ThreadConfigSnapshot>,
+    > {
+        Box::pin(async move {
             if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
                 return Ok(record.snapshot.config_snapshot.clone());
             }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.config_snapshot().await)
-        }
+        })
     }
 
-    fn live_thread_config_refresh_snapshot(
-        &self,
+    fn live_thread_config_refresh_snapshot<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<
-        Output = CodexResult<thread_service_api::LiveThreadConfigRefreshSnapshot>,
-    > + Send
-    + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<
+        'a,
+        CodexResult<thread_service_api::LiveThreadConfigRefreshSnapshot>,
+    > {
+        Box::pin(async move {
             if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
                 return Ok(thread_service_api::LiveThreadConfigRefreshSnapshot {
                     cwd: record.snapshot.config_snapshot.cwd.clone(),
@@ -3025,41 +3029,42 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
                 cwd: config.cwd.clone(),
                 session_layers,
             })
-        }
+        })
     }
 
-    fn live_thread_feature_enabled(
-        &self,
+    fn live_thread_feature_enabled<'a>(
+        &'a self,
         thread_id: ThreadId,
         feature: Feature,
-    ) -> impl std::future::Future<Output = CodexResult<bool>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<bool>> {
+        Box::pin(async move {
             if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
                 return Ok(record.features.enabled(feature));
             }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.enabled(feature))
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
-    fn list_agent_subtree_thread_ids(
-        &self,
+    fn list_agent_subtree_thread_ids<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<Vec<ThreadId>>> + Send + '_ {
-        ThreadServiceState::list_agent_subtree_thread_ids(self, thread_id)
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>> {
+        Box::pin(ThreadServiceState::list_agent_subtree_thread_ids(
+            self, thread_id,
+        ))
     }
 
-    fn thread_guardian_trunk_rollout_path(
-        &self,
+    fn thread_guardian_trunk_rollout_path<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<Option<PathBuf>>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.guardian_trunk_rollout_path().await)
-        }
+        })
     }
 
     fn session_source(&self) -> SessionSource {
@@ -3067,13 +3072,12 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadSkillWatchRuntime for ThreadServiceState {
-    fn thread_skill_watch_paths(
-        &self,
+    fn thread_skill_watch_paths<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<Vec<SkillWatchPath>>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Vec<SkillWatchPath>>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             let environments = thread.environment_selections().await;
             let Some(environment_selection) = environments.first() else {
@@ -3114,112 +3118,109 @@ impl thread_service_api::LiveThreadSkillWatchRuntime for ThreadServiceState {
                 })
                 .collect();
             Ok(paths)
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadUsageRuntime for ThreadServiceState {
-    fn thread_token_usage_info(
-        &self,
+    fn thread_token_usage_info<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<Option<TokenUsageInfo>>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<TokenUsageInfo>>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.token_usage_info().await)
-        }
+        })
     }
 
-    fn thread_context_usage(
-        &self,
+    fn thread_context_usage<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<ThreadContextUsage>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<ThreadContextUsage>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.thread_context_usage().await)
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadGoalRuntime for ThreadServiceState {
-    fn prepare_thread_external_goal_mutation(
-        &self,
+    fn prepare_thread_external_goal_mutation<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.prepare_external_goal_mutation().await;
             Ok(())
-        }
+        })
     }
 
-    fn apply_thread_external_goal_set(
-        &self,
+    fn apply_thread_external_goal_set<'a>(
+        &'a self,
         thread_id: ThreadId,
         external_set: ExternalGoalSet,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.apply_external_goal_set(external_set).await;
             Ok(())
-        }
+        })
     }
 
-    fn apply_thread_external_goal_clear(
-        &self,
+    fn apply_thread_external_goal_clear<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.apply_external_goal_clear().await;
             Ok(())
-        }
+        })
     }
 
-    fn apply_thread_goal_resume_runtime_effects(
-        &self,
+    fn apply_thread_goal_resume_runtime_effects<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread_service_api::LiveThreadHandle::apply_goal_resume_runtime_effects(thread.as_ref())
                 .await
-        }
+        })
     }
 
-    fn continue_thread_active_goal_if_idle(
-        &self,
+    fn continue_thread_active_goal_if_idle<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread_service_api::LiveThreadHandle::continue_active_goal_if_idle(thread.as_ref())
                 .await
-        }
+        })
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadElicitationRuntime for ThreadServiceState {
-    fn increment_thread_out_of_band_elicitation_count(
-        &self,
+    fn increment_thread_out_of_band_elicitation_count<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<u64>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<u64>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.increment_out_of_band_elicitation_count().await
-        }
+        })
     }
 
-    fn decrement_thread_out_of_band_elicitation_count(
-        &self,
+    fn decrement_thread_out_of_band_elicitation_count<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<u64>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<u64>> {
+        Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.decrement_out_of_band_elicitation_count().await
-        }
+        })
     }
 }
 
@@ -3253,18 +3254,18 @@ macro_rules! delegate_thread_service_state_runtime {
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadCommandRuntime {
         fn submit_live_thread_op(thread_id: ThreadId, op: Op)
-            -> impl std::future::Future<Output = CodexResult<String>> + Send + '_;
+            -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>>;
 
         fn submit_live_thread_op_with_trace(
             thread_id: ThreadId,
             op: Op,
             trace: Option<W3cTraceContext>,
-        ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>>;
 
         fn set_live_thread_app_server_client_info(
             thread_id: ThreadId,
             info: thread_service_api::AppServerClientInfo,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
     }
 }
 
@@ -3273,7 +3274,7 @@ delegate_thread_service_state_runtime! {
         fn update_live_thread_preferred_terminal_size(
             thread_id: ThreadId,
             size: thread_service_api::PreferredTerminalSize,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
     }
 }
 
@@ -3282,7 +3283,7 @@ delegate_thread_service_state_runtime! {
         fn append_live_thread_conversation_item(
             thread_id: ThreadId,
             item: ResponseItem,
-        ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>>;
     }
 }
 
@@ -3291,36 +3292,37 @@ delegate_thread_service_state_runtime! {
         fn record_live_thread_client_recovery(
             thread_id: ThreadId,
             event: protocol::protocol::ClientRecoveryEvent,
-        ) -> impl std::future::Future<Output = CodexResult<bool>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<bool>>;
     }
 }
 
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadHistoryRuntime {
         fn live_thread_display_snapshot(thread_id: ThreadId)
-            -> impl std::future::Future<
-                Output = CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
-            > + Send + '_;
+            -> thread_service_api::ThreadServiceFuture<
+                '_,
+                CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
+            >;
 
         fn live_thread_history(thread_id: ThreadId, include_archived: bool)
-            -> impl std::future::Future<Output = ThreadStoreResult<StoredThreadHistory>> + Send + '_;
+            -> thread_service_api::ThreadServiceFuture<'_, ThreadStoreResult<StoredThreadHistory>>;
 
         fn read_live_thread(
             thread_id: ThreadId,
             include_archived: bool,
             include_history: bool,
-        ) -> impl std::future::Future<Output = ThreadStoreResult<StoredThread>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ThreadStoreResult<StoredThread>>;
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadListenerRuntime for ThreadService {
-    type ListenerHandle = CodexThread;
-
-    fn live_thread_listener_handle(
-        &self,
+    fn live_thread_listener_handle<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<Arc<Self::ListenerHandle>>> + Send + '_ {
+    ) -> thread_service_api::ThreadServiceFuture<
+        'a,
+        CodexResult<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
+    > {
         thread_service_api::LiveThreadListenerRuntime::live_thread_listener_handle(
             self.state.as_ref(),
             thread_id,
@@ -3333,7 +3335,7 @@ delegate_thread_service_state_runtime! {
         fn validate_live_thread_turn_context_overrides(
             thread_id: ThreadId,
             overrides: thread_service_api::CodexThreadTurnContextOverrides,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
 
         fn apply_live_thread_persisted_resume_metadata(
             thread_id: ThreadId,
@@ -3341,58 +3343,58 @@ delegate_thread_service_state_runtime! {
             cwd: AbsolutePathBuf,
             root_agent_path: Option<String>,
             root_agent_role: Option<String>,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
     }
 }
 
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadInspectionRuntime {
-        fn list_live_thread_ids() -> impl std::future::Future<Output = Vec<ThreadId>> + Send + '_;
+        fn list_live_thread_ids()
+            -> thread_service_api::ThreadServiceFuture<'_, Vec<ThreadId>>;
 
         fn is_live_thread_loaded(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = bool> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, bool>;
 
         fn live_thread_info(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<thread_service_api::LiveThreadInfo>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<thread_service_api::LiveThreadInfo>>;
 
         fn live_thread_snapshot(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<thread_service_api::LiveThreadSnapshot>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<thread_service_api::LiveThreadSnapshot>>;
 
         fn live_thread_config_snapshot(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<thread_service_api::ThreadConfigSnapshot>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<thread_service_api::ThreadConfigSnapshot>>;
 
         fn live_thread_config_refresh_snapshot(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<thread_service_api::LiveThreadConfigRefreshSnapshot>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<thread_service_api::LiveThreadConfigRefreshSnapshot>>;
 
         fn live_thread_feature_enabled(
             thread_id: ThreadId,
             feature: Feature,
-        ) -> impl std::future::Future<Output = CodexResult<bool>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<bool>>;
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl thread_service_api::LiveThreadFeedbackRuntime for ThreadService {
-    fn list_agent_subtree_thread_ids(
-        &self,
+    fn list_agent_subtree_thread_ids<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<Vec<ThreadId>>> + Send + '_ {
-        async move {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>> {
+        Box::pin(async move {
             self.agent_control()
                 .list_agent_subtree_thread_ids(thread_id)
                 .await
-        }
+        })
     }
 
-    fn thread_guardian_trunk_rollout_path(
-        &self,
+    fn thread_guardian_trunk_rollout_path<'a>(
+        &'a self,
         thread_id: ThreadId,
-    ) -> impl std::future::Future<Output = CodexResult<Option<PathBuf>>> + Send + '_ {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
         thread_service_api::LiveThreadFeedbackRuntime::thread_guardian_trunk_rollout_path(
             self.state.as_ref(),
             thread_id,
@@ -3408,7 +3410,7 @@ delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadSkillWatchRuntime {
         fn thread_skill_watch_paths(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<Vec<SkillWatchPath>>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<Vec<SkillWatchPath>>>;
     }
 }
 
@@ -3416,11 +3418,11 @@ delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadUsageRuntime {
         fn thread_token_usage_info(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<Option<TokenUsageInfo>>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<Option<TokenUsageInfo>>>;
 
         fn thread_context_usage(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<ThreadContextUsage>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<ThreadContextUsage>>;
     }
 }
 
@@ -3428,24 +3430,24 @@ delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadGoalRuntime {
         fn prepare_thread_external_goal_mutation(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
 
         fn apply_thread_external_goal_set(
             thread_id: ThreadId,
             external_set: ExternalGoalSet,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
 
         fn apply_thread_external_goal_clear(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
 
         fn apply_thread_goal_resume_runtime_effects(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
 
         fn continue_thread_active_goal_if_idle(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
     }
 }
 
@@ -3453,11 +3455,11 @@ delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadElicitationRuntime {
         fn increment_thread_out_of_band_elicitation_count(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<u64>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<u64>>;
 
         fn decrement_thread_out_of_band_elicitation_count(
             thread_id: ThreadId,
-        ) -> impl std::future::Future<Output = CodexResult<u64>> + Send + '_;
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<u64>>;
     }
 }
 

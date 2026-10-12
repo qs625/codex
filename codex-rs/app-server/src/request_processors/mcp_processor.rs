@@ -1,6 +1,5 @@
 use super::*;
 
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
 use codex_config_types::McpServerConfig;
 use futures::future::BoxFuture;
 use mcp_service_api::SharedMcpAuthHeaderProvider;
@@ -9,6 +8,7 @@ use protocol::mcp::CallToolResult;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::io;
+use thread_service_api::LiveThreadInspectionRuntime;
 
 const MCP_TOOL_THREAD_ID_META_KEY: &str = "threadId";
 
@@ -134,7 +134,7 @@ impl McpProcessorRuntime for ThreadService {
 pub(crate) struct McpRequestProcessor {
     auth_manager: Arc<AuthManager>,
     runtime: Arc<dyn McpProcessorRuntime>,
-    live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
+    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     outgoing: Arc<OutgoingMessageSender>,
     config_manager: ConfigManager,
     environment_manager: Arc<EnvironmentManager>,
@@ -143,12 +143,12 @@ pub(crate) struct McpRequestProcessor {
 impl McpRequestProcessor {
     pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
-        runtime: Arc<impl McpProcessorRuntime + AppServerLiveThreadInspectionRuntime + 'static>,
+        runtime: Arc<impl McpProcessorRuntime + LiveThreadInspectionRuntime + 'static>,
         outgoing: Arc<OutgoingMessageSender>,
         config_manager: ConfigManager,
         environment_manager: Arc<EnvironmentManager>,
     ) -> Self {
-        let live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime> = runtime.clone();
+        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> = runtime.clone();
         let runtime: Arc<dyn McpProcessorRuntime> = runtime;
         Self {
             auth_manager,
@@ -665,7 +665,7 @@ fn collect_mcp_status_server_names(
 }
 
 async fn ensure_thread_mcp_runtime_available(
-    live_thread_inspection: &(impl AppServerLiveThreadInspectionRuntime + ?Sized),
+    live_thread_inspection: &(impl LiveThreadInspectionRuntime + ?Sized),
     runtime: &(impl McpProcessorRuntime + ?Sized),
     thread_id: ThreadId,
 ) -> Result<(), JSONRPCErrorError> {
@@ -878,7 +878,7 @@ mod tests {
         }
     }
 
-    impl AppServerLiveThreadInspectionRuntime for FakeMcpRuntime {
+    impl LiveThreadInspectionRuntime for FakeMcpRuntime {
         fn list_live_thread_ids(&self) -> BoxFuture<'_, Vec<ThreadId>> {
             Box::pin(async { self.loaded_thread_ids.iter().copied().collect() })
         }

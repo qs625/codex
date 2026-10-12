@@ -1,15 +1,14 @@
 use super::*;
-use crate::live_thread_runtime::AppServerLiveThreadFeedbackRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
 use codex_feedback::FeedbackAttachment;
 use std::collections::BTreeMap;
-use thread_service_api::ThreadAgentDirectoryRuntime;
+use thread_service_api::LiveThreadFeedbackRuntime;
+use thread_service_api::LiveThreadInspectionRuntime;
 
 #[derive(Clone)]
 pub(crate) struct FeedbackRequestProcessor {
     auth_manager: Arc<AuthManager>,
-    thread_runtime: Arc<dyn AppServerLiveThreadFeedbackRuntime>,
-    live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
+    thread_runtime: Arc<dyn LiveThreadFeedbackRuntime>,
+    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     config: Arc<Config>,
     feedback: CodexFeedback,
     log_db: Option<LogDbLayer>,
@@ -26,14 +25,13 @@ impl FeedbackRequestProcessor {
         state_db: Option<StateDbHandle>,
     ) -> Self
     where
-        R: AppServerLiveThreadFeedbackRuntime
-            + AppServerLiveThreadInspectionRuntime
-            + ThreadAgentDirectoryRuntime
+        R: LiveThreadFeedbackRuntime
+            + LiveThreadInspectionRuntime
             + 'static,
     {
-        let live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime> =
+        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> =
             thread_runtime.clone();
-        let thread_runtime: Arc<dyn AppServerLiveThreadFeedbackRuntime> = thread_runtime;
+        let thread_runtime: Arc<dyn LiveThreadFeedbackRuntime> = thread_runtime;
         Self {
             auth_manager,
             thread_runtime,

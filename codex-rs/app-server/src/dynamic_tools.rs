@@ -8,15 +8,15 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 use tracing::error;
 
-use crate::live_thread_runtime::AppServerLiveThreadCommandRuntime;
 use crate::outgoing_message::ClientRequestResult;
 use crate::server_request_error::is_turn_transition_server_request_error;
+use thread_service_api::LiveThreadCommandRuntime;
 
 pub(crate) async fn on_call_response(
     conversation_id: ThreadId,
     call_id: String,
     receiver: oneshot::Receiver<ClientRequestResult>,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
 ) {
     let response = receiver.await;
     let (response, _error) = match response {

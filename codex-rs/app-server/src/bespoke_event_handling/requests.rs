@@ -14,7 +14,7 @@ pub(super) struct CommandExecutionCompletionItem {
 
 pub(super) async fn handle_apply_patch_approval_request(
     conversation_id: &ThreadId,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     outgoing: &ThreadScopedOutgoingMessageSender,
     thread_state: Arc<Mutex<ThreadState>>,
     thread_watch_manager: &ThreadWatchManager,
@@ -55,7 +55,7 @@ pub(super) async fn handle_apply_patch_approval_request(
 pub(super) async fn handle_exec_approval_request(
     conversation_id: ThreadId,
     event_turn_id: String,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     outgoing: ThreadScopedOutgoingMessageSender,
     thread_state: Arc<Mutex<ThreadState>>,
     thread_watch_manager: &ThreadWatchManager,
@@ -181,7 +181,7 @@ pub(super) async fn handle_exec_approval_request(
 pub(super) async fn handle_request_user_input(
     conversation_id: &ThreadId,
     event_turn_id: String,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     outgoing: &ThreadScopedOutgoingMessageSender,
     thread_state: Arc<Mutex<ThreadState>>,
     thread_watch_manager: &ThreadWatchManager,
@@ -236,7 +236,7 @@ pub(super) async fn handle_request_user_input(
 
 pub(super) async fn handle_elicitation_request(
     conversation_id: &ThreadId,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     outgoing: &ThreadScopedOutgoingMessageSender,
     thread_state: Arc<Mutex<ThreadState>>,
     thread_watch_manager: &ThreadWatchManager,
@@ -304,8 +304,8 @@ pub(super) async fn handle_elicitation_request(
 
 pub(super) async fn handle_request_permissions(
     conversation_id: &ThreadId,
-    live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
+    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     outgoing: ThreadScopedOutgoingMessageSender,
     thread_state: Arc<Mutex<ThreadState>>,
     thread_watch_manager: &ThreadWatchManager,
@@ -374,7 +374,7 @@ pub(super) async fn handle_request_permissions(
 
 pub(super) async fn handle_dynamic_tool_call_request(
     conversation_id: &ThreadId,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     outgoing: &ThreadScopedOutgoingMessageSender,
     request: protocol::dynamic_tools::DynamicToolCallRequest,
 ) {

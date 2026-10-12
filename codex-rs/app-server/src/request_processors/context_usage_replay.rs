@@ -16,8 +16,8 @@ use protocol::protocol::ThreadContextUsageLoadedSkills;
 use protocol::protocol::ThreadContextUsageToolBreakdown;
 use protocol::protocol::TokenUsageInfo;
 use thread_history::ThreadHistoryBuilder;
+use thread_service_api::LiveThreadUsageRuntime;
 
-use crate::live_thread_runtime::AppServerLiveThreadUsageRuntime;
 use crate::outgoing_message::ConnectionId;
 use crate::outgoing_message::OutgoingMessageSender;
 
@@ -28,13 +28,13 @@ pub(crate) trait ThreadUsageSource: Send + Sync {
 }
 
 pub(crate) struct RuntimeThreadUsageSource<'a> {
-    runtime: &'a dyn AppServerLiveThreadUsageRuntime,
+    runtime: &'a dyn LiveThreadUsageRuntime,
     thread_id: ThreadId,
 }
 
 impl<'a> RuntimeThreadUsageSource<'a> {
     pub(crate) fn new(
-        runtime: &'a dyn AppServerLiveThreadUsageRuntime,
+        runtime: &'a dyn LiveThreadUsageRuntime,
         thread_id: ThreadId,
     ) -> Self {
         Self { runtime, thread_id }

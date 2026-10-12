@@ -1281,7 +1281,7 @@ impl ThreadRequestProcessor {
             self.live_thread_turn
                 .apply_live_thread_persisted_resume_metadata(
                     thread_id,
-                    config,
+                    Arc::new(config),
                     stored_cwd,
                     persisted_metadata
                         .as_ref()

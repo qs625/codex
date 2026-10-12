@@ -1,13 +1,13 @@
 use super::*;
-use crate::live_thread_runtime::AppServerLiveThreadCommandRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadGoalRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadHistoryRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadListenerHandle;
-use crate::live_thread_runtime::AppServerLiveThreadListenerRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadSkillWatchRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadUsageRuntime;
 use protocol::SessionId;
+use thread_service_api::LiveThreadCommandRuntime;
+use thread_service_api::LiveThreadGoalRuntime;
+use thread_service_api::LiveThreadHistoryRuntime;
+use thread_service_api::LiveThreadInspectionRuntime;
+use thread_service_api::LiveThreadListenerHandle;
+use thread_service_api::LiveThreadListenerRuntime;
+use thread_service_api::LiveThreadSkillWatchRuntime;
+use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
 
 pub(super) const THREAD_UNLOADING_DELAY: Duration = Duration::from_secs(30 * 60);
@@ -23,14 +23,14 @@ fn thread_unloading_delay() -> Duration {
 
 #[derive(Clone)]
 pub(super) struct ListenerTaskContext {
-    pub(super) live_thread_listener: Arc<dyn AppServerLiveThreadListenerRuntime>,
-    pub(super) live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
-    pub(super) live_thread_history: Arc<dyn AppServerLiveThreadHistoryRuntime>,
+    pub(super) live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
+    pub(super) live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
+    pub(super) live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
     pub(super) thread_lifecycle_runtime: Arc<dyn ThreadLifecycleRuntime>,
-    pub(super) live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
-    pub(super) live_thread_usage: Arc<dyn AppServerLiveThreadUsageRuntime>,
-    pub(super) live_thread_goal: Arc<dyn AppServerLiveThreadGoalRuntime>,
-    pub(super) live_thread_skill_watch: Arc<dyn AppServerLiveThreadSkillWatchRuntime>,
+    pub(super) live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
+    pub(super) live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
+    pub(super) live_thread_goal: Arc<dyn LiveThreadGoalRuntime>,
+    pub(super) live_thread_skill_watch: Arc<dyn LiveThreadSkillWatchRuntime>,
     pub(super) thread_state_manager: ThreadStateManager,
     pub(super) outgoing: Arc<OutgoingMessageSender>,
     pub(super) pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
@@ -243,7 +243,7 @@ pub(super) fn log_listener_attach_result(
 pub(super) async fn ensure_listener_task_running(
     listener_task_context: ListenerTaskContext,
     conversation_id: ThreadId,
-    conversation: Arc<dyn AppServerLiveThreadListenerHandle>,
+    conversation: Arc<dyn LiveThreadListenerHandle>,
     thread_state: Arc<Mutex<ThreadState>>,
 ) -> Result<(), JSONRPCErrorError> {
     let (cancel_tx, mut cancel_rx) = oneshot::channel();
@@ -667,10 +667,10 @@ pub(super) async fn handle_thread_listener_command(
     thread_watch_manager: &ThreadWatchManager,
     outgoing: &Arc<OutgoingMessageSender>,
     pending_thread_unloads: &Arc<Mutex<HashSet<ThreadId>>>,
-    live_thread_inspection: &Arc<dyn AppServerLiveThreadInspectionRuntime>,
+    live_thread_inspection: &Arc<dyn LiveThreadInspectionRuntime>,
     thread_lifecycle_runtime: &Arc<dyn ThreadLifecycleRuntime>,
-    live_thread_usage: &Arc<dyn AppServerLiveThreadUsageRuntime>,
-    live_thread_goal: &Arc<dyn AppServerLiveThreadGoalRuntime>,
+    live_thread_usage: &Arc<dyn LiveThreadUsageRuntime>,
+    live_thread_goal: &Arc<dyn LiveThreadGoalRuntime>,
     listener_command: ThreadListenerCommand,
 ) {
     match listener_command {
@@ -743,10 +743,10 @@ pub(super) async fn handle_pending_thread_resume_request(
     thread_watch_manager: &ThreadWatchManager,
     outgoing: &Arc<OutgoingMessageSender>,
     pending_thread_unloads: &Arc<Mutex<HashSet<ThreadId>>>,
-    live_thread_inspection: &Arc<dyn AppServerLiveThreadInspectionRuntime>,
+    live_thread_inspection: &Arc<dyn LiveThreadInspectionRuntime>,
     thread_lifecycle_runtime: &Arc<dyn ThreadLifecycleRuntime>,
-    live_thread_usage: &Arc<dyn AppServerLiveThreadUsageRuntime>,
-    live_thread_goal: &Arc<dyn AppServerLiveThreadGoalRuntime>,
+    live_thread_usage: &Arc<dyn LiveThreadUsageRuntime>,
+    live_thread_goal: &Arc<dyn LiveThreadGoalRuntime>,
     pending: crate::thread_state::PendingThreadResumeRequest,
 ) {
     let active_turn = {

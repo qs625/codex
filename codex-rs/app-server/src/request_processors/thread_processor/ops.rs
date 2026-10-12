@@ -833,7 +833,7 @@ impl ThreadRequestProcessor {
         native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
         external_root_thread_runtime: Arc<dyn thread_service_api::ExternalRootThreadRuntime>,
         environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
-        live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
+        live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
         thread_store: Arc<dyn ThreadStore>,
         config_manager: ConfigManager,
         request_id: ConnectionRequestId,

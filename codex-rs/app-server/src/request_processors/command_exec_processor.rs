@@ -1,5 +1,5 @@
 use super::*;
-use crate::live_thread_runtime::AppServerLiveThreadTerminalRuntime;
+use thread_service_api::LiveThreadTerminalRuntime;
 
 #[derive(Clone)]
 pub(crate) struct CommandExecRequestProcessor {

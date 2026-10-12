@@ -1,14 +1,5 @@
 use super::*;
-use crate::live_thread_runtime::AppServerLiveThreadClientRecoveryRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadCommandRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadGoalRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadHistoryRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadListenerRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadSkillWatchRuntime;
 use crate::live_thread_runtime::AppServerLiveThreadSteerRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadTurnRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadUsageRuntime;
 use crate::memory_service_wiring::MemoryServiceHost;
 use crate::request_processors::thread_processor::apply_stored_agent_metadata_to_loaded_thread;
 use crate::request_processors::thread_processor::build_thread_from_snapshot;
@@ -29,6 +20,15 @@ use thread_service::NativeThreadEnvironmentRuntime;
 use thread_service_api::AppServerClientInfo;
 use thread_service_api::ExternalRootThreadInputRoute;
 use thread_service_api::ExternalRootThreadRuntime;
+use thread_service_api::LiveThreadClientRecoveryRuntime;
+use thread_service_api::LiveThreadCommandRuntime;
+use thread_service_api::LiveThreadGoalRuntime;
+use thread_service_api::LiveThreadHistoryRuntime;
+use thread_service_api::LiveThreadInspectionRuntime;
+use thread_service_api::LiveThreadListenerRuntime;
+use thread_service_api::LiveThreadSkillWatchRuntime;
+use thread_service_api::LiveThreadTurnRuntime;
+use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
 
 #[derive(Clone)]
@@ -38,17 +38,17 @@ pub(crate) struct TurnRequestProcessor {
     native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
     environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
     memory_startup_config_runtime: Arc<dyn NativeMemoryStartupConfigRuntime>,
-    live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
-    live_thread_history: Arc<dyn AppServerLiveThreadHistoryRuntime>,
+    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
+    live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
     thread_lifecycle_runtime: Arc<dyn ThreadLifecycleRuntime>,
-    live_thread_command: Arc<dyn AppServerLiveThreadCommandRuntime>,
-    live_thread_client_recovery: Arc<dyn AppServerLiveThreadClientRecoveryRuntime>,
+    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
+    live_thread_client_recovery: Arc<dyn LiveThreadClientRecoveryRuntime>,
     live_thread_steer: Arc<dyn AppServerLiveThreadSteerRuntime>,
-    live_thread_turn: Arc<dyn AppServerLiveThreadTurnRuntime>,
-    live_thread_skill_watch: Arc<dyn AppServerLiveThreadSkillWatchRuntime>,
-    live_thread_listener: Arc<dyn AppServerLiveThreadListenerRuntime>,
-    live_thread_usage: Arc<dyn AppServerLiveThreadUsageRuntime>,
-    live_thread_goal: Arc<dyn AppServerLiveThreadGoalRuntime>,
+    live_thread_turn: Arc<dyn LiveThreadTurnRuntime>,
+    live_thread_skill_watch: Arc<dyn LiveThreadSkillWatchRuntime>,
+    live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
+    live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
+    live_thread_goal: Arc<dyn LiveThreadGoalRuntime>,
     external_root_thread_runtime: Arc<dyn ExternalRootThreadRuntime>,
     memory_startup_host: Arc<dyn MemoryServiceHost>,
     model_service: SharedModelServiceApi,
@@ -1014,7 +1014,7 @@ impl TurnRequestProcessor {
             self.live_thread_turn
                 .apply_live_thread_persisted_resume_metadata(
                     thread_id,
-                    config,
+                    Arc::new(config),
                     stored_cwd,
                     persisted_metadata
                         .as_ref()

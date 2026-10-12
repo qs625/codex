@@ -1,15 +1,15 @@
 use super::*;
-use crate::live_thread_runtime::AppServerLiveThreadGoalRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
 use protocol::protocol::validate_thread_goal_objective;
 use state_api::protocol_goal_from_state;
 use state_api::state_goal_status_from_protocol;
 use state_api::validate_thread_goal_budget;
+use thread_service_api::LiveThreadGoalRuntime;
+use thread_service_api::LiveThreadInspectionRuntime;
 
 #[derive(Clone)]
 pub(crate) struct ThreadGoalRequestProcessor {
-    thread_runtime: Arc<dyn AppServerLiveThreadGoalRuntime>,
-    live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime>,
+    thread_runtime: Arc<dyn LiveThreadGoalRuntime>,
+    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     outgoing: Arc<OutgoingMessageSender>,
     config: Arc<Config>,
     thread_state_manager: ThreadStateManager,
@@ -25,11 +25,11 @@ impl ThreadGoalRequestProcessor {
         state_db: Option<StateDbHandle>,
     ) -> Self
     where
-        R: AppServerLiveThreadGoalRuntime + AppServerLiveThreadInspectionRuntime + 'static,
+        R: LiveThreadGoalRuntime + LiveThreadInspectionRuntime + 'static,
     {
-        let live_thread_inspection: Arc<dyn AppServerLiveThreadInspectionRuntime> =
+        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> =
             thread_runtime.clone();
-        let thread_runtime: Arc<dyn AppServerLiveThreadGoalRuntime> = thread_runtime;
+        let thread_runtime: Arc<dyn LiveThreadGoalRuntime> = thread_runtime;
         Self {
             thread_runtime,
             live_thread_inspection,

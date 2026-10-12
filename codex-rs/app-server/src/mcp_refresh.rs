@@ -1,6 +1,4 @@
 use crate::config_manager::ConfigManager;
-use crate::live_thread_runtime::AppServerLiveThreadCommandRuntime;
-use crate::live_thread_runtime::AppServerLiveThreadInspectionRuntime;
 use codex_config_types::McpServerConfig;
 use futures::future::BoxFuture;
 use protocol::ThreadId;
@@ -11,7 +9,9 @@ use std::collections::HashMap;
 use std::io;
 use thread_service::ThreadService;
 use thread_service::config::Config;
+use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadConfigRefreshSnapshot;
+use thread_service_api::LiveThreadInspectionRuntime;
 use tracing::warn;
 
 /// Runtime capability needed to plan and queue MCP refreshes for live threads.
@@ -49,8 +49,8 @@ pub(crate) async fn queue_strict_refresh<R>(
 ) -> io::Result<()>
 where
     R: McpRefreshRuntime
-        + AppServerLiveThreadInspectionRuntime
-        + AppServerLiveThreadCommandRuntime
+        + LiveThreadInspectionRuntime
+        + LiveThreadCommandRuntime
         + ?Sized,
 {
     config_manager
@@ -72,8 +72,8 @@ where
 pub(crate) async fn queue_best_effort_refresh<R>(runtime: &R, config_manager: &ConfigManager)
 where
     R: McpRefreshRuntime
-        + AppServerLiveThreadInspectionRuntime
-        + AppServerLiveThreadCommandRuntime
+        + LiveThreadInspectionRuntime
+        + LiveThreadCommandRuntime
         + ?Sized,
 {
     for thread_id in runtime.list_live_thread_ids().await {
@@ -114,7 +114,7 @@ where
 }
 
 async fn live_thread_config_refresh_snapshot(
-    runtime: &(impl AppServerLiveThreadInspectionRuntime + ?Sized),
+    runtime: &(impl LiveThreadInspectionRuntime + ?Sized),
     thread_id: ThreadId,
 ) -> io::Result<LiveThreadConfigRefreshSnapshot> {
     runtime
@@ -142,14 +142,14 @@ async fn build_refresh_config(
 }
 
 async fn queue_refresh_item(
-    runtime: &(impl AppServerLiveThreadCommandRuntime + ?Sized),
+    runtime: &(impl LiveThreadCommandRuntime + ?Sized),
     item: McpRefreshQueueItem,
 ) -> io::Result<()> {
     queue_refresh(runtime, item.thread_id, item.config).await
 }
 
 async fn queue_refresh(
-    runtime: &(impl AppServerLiveThreadCommandRuntime + ?Sized),
+    runtime: &(impl LiveThreadCommandRuntime + ?Sized),
     thread_id: ThreadId,
     config: McpServerRefreshConfig,
 ) -> io::Result<()> {
@@ -510,7 +510,7 @@ mod tests {
         }
     }
 
-    impl AppServerLiveThreadInspectionRuntime for FakeRefreshRuntime {
+    impl LiveThreadInspectionRuntime for FakeRefreshRuntime {
         fn list_live_thread_ids(&self) -> BoxFuture<'_, Vec<ThreadId>> {
             Box::pin(async { self.live_thread_ids.clone() })
         }
@@ -561,7 +561,7 @@ mod tests {
         }
     }
 
-    impl AppServerLiveThreadCommandRuntime for FakeRefreshRuntime {
+    impl LiveThreadCommandRuntime for FakeRefreshRuntime {
         fn submit_live_thread_op(
             &self,
             thread_id: ThreadId,
