@@ -26,6 +26,7 @@ use app_server_protocol::ClientRequest;
 use app_server_protocol::InitializeParams;
 use app_server_protocol::RequestId;
 use app_server_protocol::ServerNotification;
+use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadListParams;
 use app_server_protocol::ThreadListResponse;
 use app_server_protocol::ThreadStartParams;
@@ -35,11 +36,11 @@ use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::run_current_thread_test_with_stack;
 use codex_arg0::Arg0DispatchPaths;
+use codex_exec_server::EnvironmentManager;
+use codex_feedback::CodexFeedback;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;
-use codex_exec_server::EnvironmentManager;
-use codex_feedback::CodexFeedback;
 use pretty_assertions::assert_eq;
 use protocol::protocol::SessionSource;
 use tempfile::TempDir;
@@ -164,6 +165,11 @@ fn thread_start_with_non_local_thread_store_does_not_create_local_persistence() 
         assert_eq!(data.len(), 1);
         assert_eq!(data[0].id, thread.id);
         assert_eq!(data[0].path, None);
+        assert_eq!(
+            data[0].lifecycle_status,
+            ThreadLifecycleStatus::completed(Some("Done".to_string())),
+            "terminal transition should be visible to a new list without thread/read"
+        );
         let calls_after_list = thread_store.calls().await;
         assert_eq!(
             calls_after_list.load_history, calls_before_list.load_history,

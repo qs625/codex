@@ -53,6 +53,7 @@ use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::ThreadContextUsageUpdatedNotification;
 use app_server_protocol::ThreadGoalUpdatedNotification;
 use app_server_protocol::ThreadItem;
+use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadRealtimeClosedNotification;
 use app_server_protocol::ThreadRealtimeErrorNotification;
 use app_server_protocol::ThreadRealtimeItemAddedNotification;
@@ -63,7 +64,6 @@ use app_server_protocol::ThreadRealtimeTranscriptDeltaNotification;
 use app_server_protocol::ThreadRealtimeTranscriptDoneNotification;
 use app_server_protocol::ThreadRollbackResponse;
 use app_server_protocol::ThreadSkillsUpdatedNotification;
-use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadTokenUsage;
 use app_server_protocol::ThreadTokenUsageUpdatedNotification;
 use app_server_protocol::ToolRequestUserInputOption;
@@ -87,10 +87,6 @@ use codex_sandboxing_api::policy_transforms::intersect_permission_profiles;
 use codex_shell_utils::shlex_join;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
-use thread_service_api::LiveThreadCommandRuntime;
-use thread_service_api::LiveThreadHistoryRuntime;
-use thread_service_api::LiveThreadInspectionRuntime;
-use thread_service_api::LiveThreadUsageRuntime;
 #[cfg(test)]
 use protocol::items::parse_hook_prompt_message;
 use protocol::models::AdditionalPermissionProfile as CoreAdditionalPermissionProfile;
@@ -119,6 +115,10 @@ use std::time::UNIX_EPOCH;
 use thread_history::build_item_from_guardian_event;
 use thread_service::review_format::format_review_findings_block;
 use thread_service::review_prompts;
+use thread_service_api::LiveThreadCommandRuntime;
+use thread_service_api::LiveThreadHistoryRuntime;
+use thread_service_api::LiveThreadInspectionRuntime;
+use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_service_api::ThreadRuntimeStatus;
 use tokio::sync::Mutex;
@@ -145,673 +145,711 @@ pub(crate) async fn apply_bespoke_event_handling(
         msg,
     } = event;
     match msg {
-        EventMsg::TurnStarted(payload) => {
-            // While not technically necessary as it was already done on TurnComplete, be extra cautios and abort any pending server requests.
-            outgoing.abort_pending_server_requests().await;
-            thread_watch_manager
-                .note_turn_started(&conversation_id.to_string())
-                .await;
-            let turn = {
-                let state = thread_state.lock().await;
-                let mut turn = state.active_turn_snapshot().unwrap_or_else(|| Turn {
-                    id: payload.turn_id.clone(),
-                    items: Vec::new(),
-                    items_view: TurnItemsView::NotLoaded,
-                    error: None,
-                    status: TurnStatus::InProgress,
-                    started_at: payload.started_at,
-                    completed_at: None,
-                    duration_ms: None,
-                });
-                turn.items.clear();
-                turn.items_view = TurnItemsView::NotLoaded;
-                turn
-            };
-            let notification = TurnStartedNotification {
-                thread_id: conversation_id.to_string(),
-                turn,
-            };
-            outgoing
-                .send_server_notification(ServerNotification::TurnStarted(notification))
-                .await;
-        }
-        EventMsg::TurnComplete(turn_complete_event) => {
-            // All per-thread requests are bound to a turn, so abort them.
-            outgoing.abort_pending_server_requests().await;
-            respond_to_pending_interrupts(&thread_state, &outgoing).await;
-            let turn_failed = thread_state.lock().await.turn_summary.last_error.is_some();
-            thread_watch_manager
-                .note_turn_completed(&conversation_id.to_string(), turn_failed)
-                .await;
-            let runtime_status = match thread_lifecycle_runtime
-                .live_thread_runtime_status(conversation_id)
-                .await
-            {
-                Ok(status) => status,
-                Err(err) => {
-                    tracing::warn!(
-                        thread_id = %conversation_id,
-                        "failed to read live thread runtime status after turn complete: {err}"
-                    );
-                    ThreadRuntimeStatus::Complete
-                }
-            };
-            let (active, wait_child, wait_command, wait_event_subscription) =
-                post_turn_runtime_status_flags(runtime_status);
-            thread_watch_manager
-                .note_post_turn_runtime_status(
-                    &conversation_id.to_string(),
-                    active,
-                    wait_child,
-                    wait_command,
-                    wait_event_subscription,
+            EventMsg::TurnStarted(payload) => {
+                // While not technically necessary as it was already done on TurnComplete, be extra cautios and abort any pending server requests.
+                outgoing.abort_pending_server_requests().await;
+                thread_watch_manager
+                    .note_turn_started(&conversation_id.to_string())
+                    .await;
+                let turn = {
+                    let state = thread_state.lock().await;
+                    let mut turn = state.active_turn_snapshot().unwrap_or_else(|| Turn {
+                        id: payload.turn_id.clone(),
+                        items: Vec::new(),
+                        items_view: TurnItemsView::NotLoaded,
+                        error: None,
+                        status: TurnStatus::InProgress,
+                        started_at: payload.started_at,
+                        completed_at: None,
+                        duration_ms: None,
+                    });
+                    turn.items.clear();
+                    turn.items_view = TurnItemsView::NotLoaded;
+                    turn
+                };
+                let notification = TurnStartedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::TurnStarted(notification))
+                    .await;
+            }
+            EventMsg::TurnComplete(turn_complete_event) => {
+                // All per-thread requests are bound to a turn, so abort them.
+                outgoing.abort_pending_server_requests().await;
+                respond_to_pending_interrupts(&thread_state, &outgoing).await;
+                let turn_error = thread_state.lock().await.turn_summary.last_error.clone();
+                let runtime_status = match thread_lifecycle_runtime
+                    .live_thread_runtime_status(conversation_id)
+                    .await
+                {
+                    Ok(status) => status,
+                    Err(err) => {
+                        tracing::warn!(
+                            thread_id = %conversation_id,
+                            "failed to read live thread runtime status after turn complete: {err}"
+                        );
+                        ThreadRuntimeStatus::Complete
+                    }
+                };
+                let (wait_child, wait_command, wait_event_subscription) =
+                    post_turn_runtime_status_flags(runtime_status);
+                thread_watch_manager
+                    .note_turn_completed(
+                        &conversation_id.to_string(),
+                        turn_complete_event.last_agent_message.clone(),
+                        turn_error.map(|error| error.message),
+                        wait_child,
+                        wait_command,
+                        wait_event_subscription,
+                    )
+                    .await;
+                handle_turn_complete(
+                    conversation_id,
+                    event_turn_id,
+                    turn_complete_event,
+                    &outgoing,
+                    &thread_state,
                 )
                 .await;
-            handle_turn_complete(
-                conversation_id,
-                event_turn_id,
-                turn_complete_event,
-                &outgoing,
-                &thread_state,
-            )
-            .await;
-        }
-        EventMsg::McpStartupUpdate(update) => {
-            let (status, error) = match update.status {
-                protocol::protocol::McpStartupStatus::Starting => {
-                    (McpServerStartupState::Starting, None)
-                }
-                protocol::protocol::McpStartupStatus::Ready => (McpServerStartupState::Ready, None),
-                protocol::protocol::McpStartupStatus::Failed { error } => {
-                    (McpServerStartupState::Failed, Some(error))
-                }
-                protocol::protocol::McpStartupStatus::Cancelled => {
-                    (McpServerStartupState::Cancelled, None)
-                }
-            };
-            let notification = McpServerStatusUpdatedNotification {
-                name: update.server,
-                status,
-                error,
-            };
-            outgoing
-                .send_server_notification(ServerNotification::McpServerStatusUpdated(notification))
-                .await;
-        }
-        EventMsg::Warning(warning_event) => {
-            let notification = WarningNotification {
-                thread_id: Some(conversation_id.to_string()),
-                message: warning_event.message,
-            };
-            outgoing
-                .send_server_notification(ServerNotification::Warning(notification))
-                .await;
-        }
-        EventMsg::GuardianWarning(warning_event) => {
-            let notification = GuardianWarningNotification {
-                thread_id: conversation_id.to_string(),
-                message: warning_event.message,
-            };
-            outgoing
-                .send_server_notification(ServerNotification::GuardianWarning(notification))
-                .await;
-        }
-        EventMsg::GuardianAssessment(assessment) => {
-            let pending_command_execution = match build_item_from_guardian_event(
-                &assessment,
-                CommandExecutionStatus::InProgress,
-            ) {
-                Some(ThreadItem::CommandExecution {
-                    id,
-                    command,
-                    cwd,
-                    command_actions,
-                    ..
-                }) => Some((
-                    id,
-                    CommandExecutionCompletionItem {
+            }
+            EventMsg::McpStartupUpdate(update) => {
+                let (status, error) = match update.status {
+                    protocol::protocol::McpStartupStatus::Starting => {
+                        (McpServerStartupState::Starting, None)
+                    }
+                    protocol::protocol::McpStartupStatus::Ready => {
+                        (McpServerStartupState::Ready, None)
+                    }
+                    protocol::protocol::McpStartupStatus::Failed { error } => {
+                        (McpServerStartupState::Failed, Some(error))
+                    }
+                    protocol::protocol::McpStartupStatus::Cancelled => {
+                        (McpServerStartupState::Cancelled, None)
+                    }
+                };
+                let notification = McpServerStatusUpdatedNotification {
+                    name: update.server,
+                    status,
+                    error,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::McpServerStatusUpdated(
+                        notification,
+                    ))
+                    .await;
+            }
+            EventMsg::Warning(warning_event) => {
+                let notification = WarningNotification {
+                    thread_id: Some(conversation_id.to_string()),
+                    message: warning_event.message,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::Warning(notification))
+                    .await;
+            }
+            EventMsg::GuardianWarning(warning_event) => {
+                let notification = GuardianWarningNotification {
+                    thread_id: conversation_id.to_string(),
+                    message: warning_event.message,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::GuardianWarning(notification))
+                    .await;
+            }
+            EventMsg::GuardianAssessment(assessment) => {
+                let pending_command_execution = match build_item_from_guardian_event(
+                    &assessment,
+                    CommandExecutionStatus::InProgress,
+                ) {
+                    Some(ThreadItem::CommandExecution {
+                        id,
                         command,
                         cwd,
                         command_actions,
-                    },
-                )),
-                Some(_) | None => None,
-            };
-            let assessment_turn_id = if assessment.turn_id.is_empty() {
-                event_turn_id.clone()
-            } else {
-                assessment.turn_id.clone()
-            };
-            if assessment.status == protocol::protocol::GuardianAssessmentStatus::InProgress
-                && let Some((target_item_id, completion_item)) = pending_command_execution.as_ref()
-            {
-                start_command_execution_item(
-                    &conversation_id,
-                    assessment_turn_id.clone(),
-                    target_item_id.clone(),
-                    completion_item.command.clone(),
-                    completion_item.cwd.clone(),
-                    completion_item.command_actions.clone(),
-                    CommandExecutionSource::Agent,
-                    &outgoing,
-                    &thread_state,
-                )
-                .await;
-            }
-            let notification = guardian_auto_approval_review_notification(
-                &conversation_id,
-                &event_turn_id,
-                &assessment,
-            );
-            outgoing.send_server_notification(notification).await;
-            let completion_status = match assessment.status {
-                protocol::protocol::GuardianAssessmentStatus::Denied
-                | protocol::protocol::GuardianAssessmentStatus::Aborted => {
-                    Some(CommandExecutionStatus::Declined)
+                        ..
+                    }) => Some((
+                        id,
+                        CommandExecutionCompletionItem {
+                            command,
+                            cwd,
+                            command_actions,
+                        },
+                    )),
+                    Some(_) | None => None,
+                };
+                let assessment_turn_id = if assessment.turn_id.is_empty() {
+                    event_turn_id.clone()
+                } else {
+                    assessment.turn_id.clone()
+                };
+                if assessment.status == protocol::protocol::GuardianAssessmentStatus::InProgress
+                    && let Some((target_item_id, completion_item)) =
+                        pending_command_execution.as_ref()
+                {
+                    start_command_execution_item(
+                        &conversation_id,
+                        assessment_turn_id.clone(),
+                        target_item_id.clone(),
+                        completion_item.command.clone(),
+                        completion_item.cwd.clone(),
+                        completion_item.command_actions.clone(),
+                        CommandExecutionSource::Agent,
+                        &outgoing,
+                        &thread_state,
+                    )
+                    .await;
                 }
-                protocol::protocol::GuardianAssessmentStatus::TimedOut => {
-                    Some(CommandExecutionStatus::Failed)
-                }
-                protocol::protocol::GuardianAssessmentStatus::InProgress
-                | protocol::protocol::GuardianAssessmentStatus::Approved => None,
-            };
-            if let Some(completion_status) = completion_status
-                && let Some((target_item_id, completion_item)) = pending_command_execution
-            {
-                complete_command_execution_item(
+                let notification = guardian_auto_approval_review_notification(
                     &conversation_id,
-                    assessment_turn_id,
-                    target_item_id,
-                    completion_item.command,
-                    completion_item.cwd,
-                    /*process_id*/ None,
-                    CommandExecutionSource::Agent,
-                    completion_item.command_actions,
-                    completion_status,
-                    &outgoing,
-                    &thread_state,
-                )
-                .await;
-            }
-        }
-        EventMsg::ModelReroute(event) => {
-            let notification = ModelReroutedNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event_turn_id.clone(),
-                from_model: event.from_model,
-                to_model: event.to_model,
-                reason: event.reason.into(),
-            };
-            outgoing
-                .send_server_notification(ServerNotification::ModelRerouted(notification))
-                .await;
-        }
-        EventMsg::ModelVerification(event) => {
-            let notification = ModelVerificationNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event_turn_id.clone(),
-                verifications: event.verifications.into_iter().map(Into::into).collect(),
-            };
-            outgoing
-                .send_server_notification(ServerNotification::ModelVerification(notification))
-                .await;
-        }
-        EventMsg::RealtimeConversationStarted(event) => {
-            handle_realtime_conversation_started(&conversation_id, &outgoing, event).await;
-        }
-        EventMsg::RealtimeConversationSdp(event) => {
-            handle_realtime_conversation_sdp(&conversation_id, &outgoing, event).await;
-        }
-        EventMsg::RealtimeConversationRealtime(event) => {
-            handle_realtime_conversation_event(&conversation_id, &outgoing, event).await;
-        }
-        EventMsg::RealtimeConversationClosed(event) => {
-            handle_realtime_conversation_closed(&conversation_id, &outgoing, event).await;
-        }
-        EventMsg::ApplyPatchApprovalRequest(event) => {
-            handle_apply_patch_approval_request(
-                &conversation_id,
-                live_thread_command,
-                &outgoing,
-                thread_state.clone(),
-                &thread_watch_manager,
-                event,
-            )
-            .await;
-        }
-        EventMsg::ExecApprovalRequest(ev) => {
-            handle_exec_approval_request(
-                conversation_id,
-                event_turn_id,
-                live_thread_command,
-                outgoing,
-                thread_state.clone(),
-                &thread_watch_manager,
-                ev,
-            )
-            .await;
-        }
-        EventMsg::RequestUserInput(request) => {
-            handle_request_user_input(
-                &conversation_id,
-                event_turn_id,
-                live_thread_command,
-                &outgoing,
-                thread_state,
-                &thread_watch_manager,
-                request,
-            )
-            .await;
-        }
-        EventMsg::ElicitationRequest(request) => {
-            handle_elicitation_request(
-                &conversation_id,
-                live_thread_command,
-                &outgoing,
-                thread_state,
-                &thread_watch_manager,
-                request,
-            )
-            .await;
-        }
-        EventMsg::RequestPermissions(request) => {
-            handle_request_permissions(
-                &conversation_id,
-                live_thread_inspection,
-                live_thread_command,
-                outgoing,
-                thread_state,
-                &thread_watch_manager,
-                request,
-            )
-            .await;
-        }
-        EventMsg::DynamicToolCallRequest(request) => {
-            handle_dynamic_tool_call_request(
-                &conversation_id,
-                live_thread_command,
-                &outgoing,
-                request,
-            )
-            .await;
-        }
-        EventMsg::McpToolCallBegin(_) | EventMsg::McpToolCallEnd(_) => {
-            // Deprecated MCP tool-call events are still fanned out for legacy clients.
-            // App-server receives the canonical TurnItem::McpToolCall lifecycle instead.
-        }
-        msg @ (EventMsg::DynamicToolCallResponse(_)
-        | EventMsg::CollabAgentSpawnBegin(_)
-        | EventMsg::CollabAgentSpawnEnd(_)
-        | EventMsg::CollabAgentInteractionBegin(_)
-        | EventMsg::CollabAgentInteractionEnd(_)
-        | EventMsg::CollabListAgentsBegin(_)
-        | EventMsg::CollabListAgentsEnd(_)
-        | EventMsg::CollabCloseBegin(_)
-        | EventMsg::CollabResumeBegin(_)
-        | EventMsg::CollabResumeEnd(_)
-        | EventMsg::AgentMessageContentDelta(_)
-        | EventMsg::PlanDelta(_)
-        | EventMsg::ReasoningContentDelta(_)
-        | EventMsg::ReasoningRawContentDelta(_)
-        | EventMsg::AgentReasoningSectionBreak(_)) => {
-            if let Some(notification) =
-                item_event_to_server_notification(msg, &conversation_id.to_string(), &event_turn_id)
-            {
+                    &event_turn_id,
+                    &assessment,
+                );
                 outgoing.send_server_notification(notification).await;
+                let completion_status = match assessment.status {
+                    protocol::protocol::GuardianAssessmentStatus::Denied
+                    | protocol::protocol::GuardianAssessmentStatus::Aborted => {
+                        Some(CommandExecutionStatus::Declined)
+                    }
+                    protocol::protocol::GuardianAssessmentStatus::TimedOut => {
+                        Some(CommandExecutionStatus::Failed)
+                    }
+                    protocol::protocol::GuardianAssessmentStatus::InProgress
+                    | protocol::protocol::GuardianAssessmentStatus::Approved => None,
+                };
+                if let Some(completion_status) = completion_status
+                    && let Some((target_item_id, completion_item)) = pending_command_execution
+                {
+                    complete_command_execution_item(
+                        &conversation_id,
+                        assessment_turn_id,
+                        target_item_id,
+                        completion_item.command,
+                        completion_item.cwd,
+                        /*process_id*/ None,
+                        CommandExecutionSource::Agent,
+                        completion_item.command_actions,
+                        completion_status,
+                        &outgoing,
+                        &thread_state,
+                    )
+                    .await;
+                }
             }
-        }
-        EventMsg::CollabWaitingBegin(begin_event) => {
-            if let Some(notification) = item_event_to_server_notification(
-                EventMsg::CollabWaitingBegin(begin_event),
-                &conversation_id.to_string(),
-                &event_turn_id,
-            ) {
-                outgoing.send_server_notification(notification).await;
-            }
-        }
-        EventMsg::CollabWaitingEnd(end_event) => {
-            if let Some(notification) = item_event_to_server_notification(
-                EventMsg::CollabWaitingEnd(end_event),
-                &conversation_id.to_string(),
-                &event_turn_id,
-            ) {
-                outgoing.send_server_notification(notification).await;
-            }
-        }
-        EventMsg::CollabCloseEnd(end_event) => {
-            if !live_thread_inspection
-                .is_live_thread_loaded(end_event.receiver_thread_id)
-                .await
-            {
-                thread_watch_manager
-                    .remove_thread(&end_event.receiver_thread_id.to_string())
+            EventMsg::ModelReroute(event) => {
+                let notification = ModelReroutedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event_turn_id.clone(),
+                    from_model: event.from_model,
+                    to_model: event.to_model,
+                    reason: event.reason.into(),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ModelRerouted(notification))
                     .await;
             }
-            if let Some(notification) = item_event_to_server_notification(
-                EventMsg::CollabCloseEnd(end_event),
-                &conversation_id.to_string(),
-                &event_turn_id,
-            ) {
-                outgoing.send_server_notification(notification).await;
+            EventMsg::ModelVerification(event) => {
+                let notification = ModelVerificationNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event_turn_id.clone(),
+                    verifications: event.verifications.into_iter().map(Into::into).collect(),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ModelVerification(notification))
+                    .await;
             }
-        }
-        EventMsg::ContextCompacted(..) => {
-            // Core still fans out this deprecated event for legacy clients;
-            // Clients receive the canonical ContextCompaction item instead.
-        }
-        EventMsg::DeprecationNotice(event) => {
-            let notification = DeprecationNoticeNotification {
-                summary: event.summary,
-                details: event.details,
-            };
-            outgoing
-                .send_server_notification(ServerNotification::DeprecationNotice(notification))
-                .await;
-        }
-        EventMsg::TokenCount(token_count_event) => {
-            handle_token_count_event(conversation_id, event_turn_id, token_count_event, &outgoing)
-                .await;
-        }
-        EventMsg::Error(ev) => {
-            thread_watch_manager
-                .note_system_error(&conversation_id.to_string())
-                .await;
-
-            let message = ev.message.clone();
-            let codex_error_info = ev.codex_error_info.clone();
-            // If this error belongs to an in-flight `thread/rollback` request, fail that request
-            // (and clear pending state) so subsequent rollbacks are unblocked.
-            //
-            // Don't send a notification for this error.
-            if matches!(
-                codex_error_info,
-                Some(CoreCodexErrorInfo::ThreadRollbackFailed)
-            ) {
-                return handle_thread_rollback_failed(
-                    conversation_id,
-                    message,
-                    &thread_state,
+            EventMsg::RealtimeConversationStarted(event) => {
+                handle_realtime_conversation_started(&conversation_id, &outgoing, event).await;
+            }
+            EventMsg::RealtimeConversationSdp(event) => {
+                handle_realtime_conversation_sdp(&conversation_id, &outgoing, event).await;
+            }
+            EventMsg::RealtimeConversationRealtime(event) => {
+                handle_realtime_conversation_event(&conversation_id, &outgoing, event).await;
+            }
+            EventMsg::RealtimeConversationClosed(event) => {
+                handle_realtime_conversation_closed(&conversation_id, &outgoing, event).await;
+            }
+            EventMsg::ApplyPatchApprovalRequest(event) => {
+                handle_apply_patch_approval_request(
+                    &conversation_id,
+                    live_thread_command,
                     &outgoing,
+                    thread_state.clone(),
+                    &thread_watch_manager,
+                    event,
                 )
                 .await;
-            };
-
-            if !ev.affects_turn_status() {
-                return;
             }
-
-            let turn_error = TurnError {
-                message: ev.message,
-                codex_error_info: ev.codex_error_info.map(V2CodexErrorInfo::from),
-                additional_details: None,
-            };
-            handle_error(conversation_id, turn_error.clone(), &thread_state).await;
-            outgoing
-                .send_server_notification(ServerNotification::Error(ErrorNotification {
-                    error: turn_error.clone(),
-                    will_retry: false,
-                    thread_id: conversation_id.to_string(),
-                    turn_id: event_turn_id.clone(),
-                }))
+            EventMsg::ExecApprovalRequest(ev) => {
+                handle_exec_approval_request(
+                    conversation_id,
+                    event_turn_id,
+                    live_thread_command,
+                    outgoing,
+                    thread_state.clone(),
+                    &thread_watch_manager,
+                    ev,
+                )
                 .await;
-        }
-        EventMsg::StreamError(ev) => {
-            // We don't need to update the turn summary store for stream errors as they are intermediate error states for retries,
-            // but we notify the client.
-            let turn_error = TurnError {
-                message: ev.message,
-                codex_error_info: ev.codex_error_info.map(V2CodexErrorInfo::from),
-                additional_details: ev.additional_details,
-            };
-            outgoing
-                .send_server_notification(ServerNotification::Error(ErrorNotification {
-                    error: turn_error,
-                    will_retry: true,
-                    thread_id: conversation_id.to_string(),
-                    turn_id: event_turn_id.clone(),
-                }))
-                .await;
-        }
-        EventMsg::ViewImageToolCall(_) => {}
-        EventMsg::EnteredReviewMode(review_request) => {
-            let review = review_request
-                .user_facing_hint
-                .unwrap_or_else(|| review_prompts::user_facing_hint(&review_request.target));
-            let item = ThreadItem::EnteredReviewMode {
-                id: event_turn_id.clone(),
-                review,
-            };
-            let started = ItemStartedNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event_turn_id.clone(),
-                started_at_ms: now_unix_timestamp_ms(),
-                item: item.clone(),
-            };
-            outgoing
-                .send_server_notification(ServerNotification::ItemStarted(started))
-                .await;
-            let completed = ItemCompletedNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event_turn_id.clone(),
-                completed_at_ms: now_unix_timestamp_ms(),
-                item,
-            };
-            outgoing
-                .send_server_notification(ServerNotification::ItemCompleted(completed))
-                .await;
-        }
-        msg @ (EventMsg::ItemStarted(_)
-        | EventMsg::CommandWaitStarted(_)
-        | EventMsg::CommandWaitCompleted(_)
-        | EventMsg::CommandWriteStdinCompleted(_)
-        | EventMsg::CommandExecutionNotificationCompleted(_)
-        | EventMsg::BuiltinToolCallStarted(_)
-        | EventMsg::BuiltinToolCallCompleted(_)
-        | EventMsg::ExternalToolCallStarted(_)
-        | EventMsg::ExternalToolCallCompleted(_)
-        | EventMsg::WorkflowRunProgressCompleted(_)
-        | EventMsg::EventCommandEventCompleted(_)
-        | EventMsg::EventDrivenToolCompleted(_)
-        | EventMsg::InterAgentCommunicationCompleted(_)
-        | EventMsg::ThreadGoalUpdateCompleted(_)
-        | EventMsg::ClientRecovery(_)
-        | EventMsg::PatchApplyUpdated(_)
-        | EventMsg::TerminalInteraction(_)) => {
-            if let Some(notification) =
-                item_event_to_server_notification(msg, &conversation_id.to_string(), &event_turn_id)
-            {
-                outgoing.send_server_notification(notification).await;
             }
-        }
-        EventMsg::ItemCompleted(event) => {
-            if let Some(notification) = item_event_to_server_notification(
-                EventMsg::ItemCompleted(event),
-                &conversation_id.to_string(),
-                &event_turn_id,
-            ) {
-                outgoing.send_server_notification(notification).await;
+            EventMsg::RequestUserInput(request) => {
+                handle_request_user_input(
+                    &conversation_id,
+                    event_turn_id,
+                    live_thread_command,
+                    &outgoing,
+                    thread_state,
+                    &thread_watch_manager,
+                    request,
+                )
+                .await;
             }
-        }
-        EventMsg::HookStarted(event) => {
-            let notification = HookStartedNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event.turn_id,
-                run: event.run.into(),
-            };
-            outgoing
-                .send_server_notification(ServerNotification::HookStarted(notification))
+            EventMsg::ElicitationRequest(request) => {
+                handle_elicitation_request(
+                    &conversation_id,
+                    live_thread_command,
+                    &outgoing,
+                    thread_state,
+                    &thread_watch_manager,
+                    request,
+                )
                 .await;
-        }
-        EventMsg::HookCompleted(event) => {
-            let notification = HookCompletedNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event.turn_id,
-                run: event.run.into(),
-            };
-            outgoing
-                .send_server_notification(ServerNotification::HookCompleted(notification))
-                .await;
-        }
-        EventMsg::ExitedReviewMode(review_event) => {
-            let review = match review_event.review_output {
-                Some(output) => render_review_output_text(&output),
-                None => REVIEW_FALLBACK_MESSAGE.to_string(),
-            };
-            let item = ThreadItem::ExitedReviewMode {
-                id: event_turn_id.clone(),
-                review,
-            };
-            let started = ItemStartedNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event_turn_id.clone(),
-                started_at_ms: now_unix_timestamp_ms(),
-                item: item.clone(),
-            };
-            outgoing
-                .send_server_notification(ServerNotification::ItemStarted(started))
-                .await;
-            let completed = ItemCompletedNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event_turn_id.clone(),
-                completed_at_ms: now_unix_timestamp_ms(),
-                item,
-            };
-            outgoing
-                .send_server_notification(ServerNotification::ItemCompleted(completed))
-                .await;
-        }
-        EventMsg::ResponseItemCompleted(event) => {
-            if let Some(notification) = item_event_to_server_notification(
-                EventMsg::ResponseItemCompleted(event),
-                &conversation_id.to_string(),
-                &event_turn_id,
-            ) {
-                outgoing.send_server_notification(notification).await;
             }
-        }
-        EventMsg::ResponseItemStarted(_) | EventMsg::RawResponseItem(_) => {}
-        EventMsg::PatchApplyBegin(_) | EventMsg::PatchApplyEnd(_) => {
-            // Core still fans out these deprecated events for legacy clients;
-            // Clients receive canonical item lifecycle notifications instead.
-        }
-        EventMsg::ExecCommandBegin(exec_command_begin_event) => {
-            if matches!(
-                exec_command_begin_event.source,
-                protocol::protocol::ExecCommandSource::UnifiedExecInteraction
-            ) {
-                // TerminalInteraction is the typed app-server surface for unified exec
-                // stdin/poll events. Suppress the legacy CommandExecution
-                // item so clients do not render the same wait twice.
-                return;
+            EventMsg::RequestPermissions(request) => {
+                handle_request_permissions(
+                    &conversation_id,
+                    live_thread_inspection,
+                    live_thread_command,
+                    outgoing,
+                    thread_state,
+                    &thread_watch_manager,
+                    request,
+                )
+                .await;
             }
-            let item_id = exec_command_begin_event.call_id.clone();
-            let should_emit_started = {
-                let mut state = thread_state.lock().await;
-                let was_provisional = state
-                    .turn_summary
-                    .provisional_command_execution_started
-                    .remove(&item_id);
-                let first_start = state
-                    .turn_summary
-                    .command_execution_started
-                    .insert(item_id.clone());
-                first_start || was_provisional
-            };
-            if should_emit_started {
+            EventMsg::DynamicToolCallRequest(request) => {
+                handle_dynamic_tool_call_request(
+                    &conversation_id,
+                    live_thread_command,
+                    &outgoing,
+                    request,
+                )
+                .await;
+            }
+            EventMsg::McpToolCallBegin(_) | EventMsg::McpToolCallEnd(_) => {
+                // Deprecated MCP tool-call events are still fanned out for legacy clients.
+                // App-server receives the canonical TurnItem::McpToolCall lifecycle instead.
+            }
+            msg @ (EventMsg::DynamicToolCallResponse(_)
+            | EventMsg::CollabAgentSpawnBegin(_)
+            | EventMsg::CollabAgentSpawnEnd(_)
+            | EventMsg::CollabAgentInteractionBegin(_)
+            | EventMsg::CollabAgentInteractionEnd(_)
+            | EventMsg::CollabListAgentsBegin(_)
+            | EventMsg::CollabListAgentsEnd(_)
+            | EventMsg::CollabCloseBegin(_)
+            | EventMsg::CollabResumeBegin(_)
+            | EventMsg::CollabResumeEnd(_)
+            | EventMsg::AgentMessageContentDelta(_)
+            | EventMsg::PlanDelta(_)
+            | EventMsg::ReasoningContentDelta(_)
+            | EventMsg::ReasoningRawContentDelta(_)
+            | EventMsg::AgentReasoningSectionBreak(_)) => {
                 if let Some(notification) = item_event_to_server_notification(
-                    EventMsg::ExecCommandBegin(exec_command_begin_event),
+                    msg,
                     &conversation_id.to_string(),
                     &event_turn_id,
                 ) {
                     outgoing.send_server_notification(notification).await;
                 }
             }
-        }
-        EventMsg::ExecCommandOutputDelta(exec_command_output_delta_event) => {
-            if let Some(notification) = item_event_to_server_notification(
-                EventMsg::ExecCommandOutputDelta(exec_command_output_delta_event),
-                &conversation_id.to_string(),
-                &event_turn_id,
-            ) {
-                outgoing.send_server_notification(notification).await;
+            EventMsg::CollabWaitingBegin(begin_event) => {
+                if let Some(notification) = item_event_to_server_notification(
+                    EventMsg::CollabWaitingBegin(begin_event),
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
             }
-        }
-        EventMsg::ExecCommandEnd(exec_command_end_event) => {
-            let call_id = exec_command_end_event.call_id.clone();
-            {
-                let mut state = thread_state.lock().await;
-                state
-                    .turn_summary
-                    .command_execution_started
-                    .remove(&call_id);
-                state
-                    .turn_summary
-                    .provisional_command_execution_started
-                    .remove(&call_id);
-            }
-            if matches!(
-                exec_command_end_event.source,
-                protocol::protocol::ExecCommandSource::UnifiedExecInteraction
-            ) {
-                // The paired begin event is suppressed above; keep the
-                // completion out of the typed protocol as well so no orphan legacy item is
-                // emitted for unified exec interactions.
-                return;
-            }
-            if let Some(notification) = item_event_to_server_notification(
-                EventMsg::ExecCommandEnd(exec_command_end_event),
-                &conversation_id.to_string(),
-                &event_turn_id,
-            ) {
-                outgoing.send_server_notification(notification).await;
-            }
-        }
-        // If this is a TurnAborted, reply to any pending interrupt requests.
-        EventMsg::TurnAborted(turn_aborted_event) => {
-            // All per-thread requests are bound to a turn, so abort them.
-            outgoing.abort_pending_server_requests().await;
-            respond_to_pending_interrupts(&thread_state, &outgoing).await;
-
-            thread_watch_manager
-                .note_turn_interrupted(&conversation_id.to_string())
+            EventMsg::CollabWaitingEnd(end_event) => {
+                if let Some(notification) = item_event_to_server_notification(
+                    EventMsg::CollabWaitingEnd(end_event),
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
+                refresh_live_runtime_status(
+                    conversation_id,
+                    thread_lifecycle_runtime.as_ref(),
+                    &thread_watch_manager,
+                )
                 .await;
-            handle_turn_interrupted(
-                conversation_id,
-                event_turn_id,
-                turn_aborted_event,
-                &outgoing,
-                &thread_state,
-            )
-            .await;
-        }
-        EventMsg::ThreadRolledBack(_rollback_event) => {
-            let pending = {
-                let mut state = thread_state.lock().await;
-                state.pending_rollbacks.take()
-            };
-
-            if let Some(request_id) = pending {
-                let _thread_list_state_permit = match thread_list_state_permit.acquire().await {
-                    Ok(permit) => permit,
-                    Err(err) => {
-                        outgoing
-                            .send_error(
-                                request_id,
-                                internal_error(format!(
-                                    "failed to acquire thread list state permit: {err}"
-                                )),
-                            )
-                            .await;
-                        return;
-                    }
-                };
-                let live_thread_snapshot = match live_thread_inspection
-                    .live_thread_snapshot(conversation_id)
+            }
+            EventMsg::CollabCloseEnd(end_event) => {
+                if !live_thread_inspection
+                    .is_live_thread_loaded(end_event.receiver_thread_id)
                     .await
                 {
-                    Ok(snapshot) => snapshot,
-                    Err(err) => {
-                        outgoing
+                    thread_watch_manager
+                        .remove_thread(&end_event.receiver_thread_id.to_string())
+                        .await;
+                }
+                if let Some(notification) = item_event_to_server_notification(
+                    EventMsg::CollabCloseEnd(end_event),
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
+            }
+            EventMsg::ContextCompacted(..) => {
+                // Core still fans out this deprecated event for legacy clients;
+                // Clients receive the canonical ContextCompaction item instead.
+            }
+            EventMsg::DeprecationNotice(event) => {
+                let notification = DeprecationNoticeNotification {
+                    summary: event.summary,
+                    details: event.details,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::DeprecationNotice(notification))
+                    .await;
+            }
+            EventMsg::TokenCount(token_count_event) => {
+                handle_token_count_event(
+                    conversation_id,
+                    event_turn_id,
+                    token_count_event,
+                    &outgoing,
+                )
+                .await;
+            }
+            EventMsg::Error(ev) => {
+                let message = ev.message.clone();
+                let codex_error_info = ev.codex_error_info.clone();
+                // If this error belongs to an in-flight `thread/rollback` request, fail that request
+                // (and clear pending state) so subsequent rollbacks are unblocked.
+                //
+                // Don't send a notification for this error.
+                if matches!(
+                    codex_error_info,
+                    Some(CoreCodexErrorInfo::ThreadRollbackFailed)
+                ) {
+                    return handle_thread_rollback_failed(
+                        conversation_id,
+                        message,
+                        &thread_state,
+                        &outgoing,
+                    )
+                    .await;
+                };
+
+                if !ev.affects_turn_status() {
+                    return;
+                }
+
+                thread_watch_manager
+                    .note_system_error(&conversation_id.to_string(), Some(ev.message.clone()))
+                    .await;
+
+                let turn_error = TurnError {
+                    message: ev.message,
+                    codex_error_info: ev.codex_error_info.map(V2CodexErrorInfo::from),
+                    additional_details: None,
+                };
+                handle_error(conversation_id, turn_error.clone(), &thread_state).await;
+                outgoing
+                    .send_server_notification(ServerNotification::Error(ErrorNotification {
+                        error: turn_error.clone(),
+                        will_retry: false,
+                        thread_id: conversation_id.to_string(),
+                        turn_id: event_turn_id.clone(),
+                    }))
+                    .await;
+            }
+            EventMsg::StreamError(ev) => {
+                // We don't need to update the turn summary store for stream errors as they are intermediate error states for retries,
+                // but we notify the client.
+                let turn_error = TurnError {
+                    message: ev.message,
+                    codex_error_info: ev.codex_error_info.map(V2CodexErrorInfo::from),
+                    additional_details: ev.additional_details,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::Error(ErrorNotification {
+                        error: turn_error,
+                        will_retry: true,
+                        thread_id: conversation_id.to_string(),
+                        turn_id: event_turn_id.clone(),
+                    }))
+                    .await;
+            }
+            EventMsg::ViewImageToolCall(_) => {}
+            EventMsg::EnteredReviewMode(review_request) => {
+                let review = review_request
+                    .user_facing_hint
+                    .unwrap_or_else(|| review_prompts::user_facing_hint(&review_request.target));
+                let item = ThreadItem::EnteredReviewMode {
+                    id: event_turn_id.clone(),
+                    review,
+                };
+                let started = ItemStartedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event_turn_id.clone(),
+                    started_at_ms: now_unix_timestamp_ms(),
+                    item: item.clone(),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ItemStarted(started))
+                    .await;
+                let completed = ItemCompletedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event_turn_id.clone(),
+                    completed_at_ms: now_unix_timestamp_ms(),
+                    item,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ItemCompleted(completed))
+                    .await;
+            }
+            msg @ (EventMsg::ItemStarted(_)
+            | EventMsg::CommandWaitStarted(_)
+            | EventMsg::CommandWriteStdinCompleted(_)
+            | EventMsg::CommandExecutionNotificationCompleted(_)
+            | EventMsg::BuiltinToolCallStarted(_)
+            | EventMsg::BuiltinToolCallCompleted(_)
+            | EventMsg::ExternalToolCallStarted(_)
+            | EventMsg::ExternalToolCallCompleted(_)
+            | EventMsg::WorkflowRunProgressCompleted(_)
+            | EventMsg::EventCommandEventCompleted(_)
+            | EventMsg::EventDrivenToolCompleted(_)
+            | EventMsg::InterAgentCommunicationCompleted(_)
+            | EventMsg::ThreadGoalUpdateCompleted(_)
+            | EventMsg::ClientRecovery(_)
+            | EventMsg::PatchApplyUpdated(_)
+            | EventMsg::TerminalInteraction(_)) => {
+                if let Some(notification) = item_event_to_server_notification(
+                    msg,
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
+            }
+            EventMsg::CommandWaitCompleted(event) => {
+                if let Some(notification) = item_event_to_server_notification(
+                    EventMsg::CommandWaitCompleted(event),
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
+                refresh_live_runtime_status(
+                    conversation_id,
+                    thread_lifecycle_runtime.as_ref(),
+                    &thread_watch_manager,
+                )
+                .await;
+            }
+            EventMsg::ItemCompleted(event) => {
+                if let Some(notification) = item_event_to_server_notification(
+                    EventMsg::ItemCompleted(event),
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
+            }
+            EventMsg::HookStarted(event) => {
+                let notification = HookStartedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event.turn_id,
+                    run: event.run.into(),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::HookStarted(notification))
+                    .await;
+            }
+            EventMsg::HookCompleted(event) => {
+                let notification = HookCompletedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event.turn_id,
+                    run: event.run.into(),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::HookCompleted(notification))
+                    .await;
+            }
+            EventMsg::ExitedReviewMode(review_event) => {
+                let review = match review_event.review_output {
+                    Some(output) => render_review_output_text(&output),
+                    None => REVIEW_FALLBACK_MESSAGE.to_string(),
+                };
+                let item = ThreadItem::ExitedReviewMode {
+                    id: event_turn_id.clone(),
+                    review,
+                };
+                let started = ItemStartedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event_turn_id.clone(),
+                    started_at_ms: now_unix_timestamp_ms(),
+                    item: item.clone(),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ItemStarted(started))
+                    .await;
+                let completed = ItemCompletedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event_turn_id.clone(),
+                    completed_at_ms: now_unix_timestamp_ms(),
+                    item,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ItemCompleted(completed))
+                    .await;
+            }
+            EventMsg::ResponseItemCompleted(event) => {
+                if let Some(notification) = item_event_to_server_notification(
+                    EventMsg::ResponseItemCompleted(event),
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
+            }
+            EventMsg::ResponseItemStarted(_) | EventMsg::RawResponseItem(_) => {}
+            EventMsg::PatchApplyBegin(_) | EventMsg::PatchApplyEnd(_) => {
+                // Core still fans out these deprecated events for legacy clients;
+                // Clients receive canonical item lifecycle notifications instead.
+            }
+            EventMsg::ExecCommandBegin(exec_command_begin_event) => {
+                if matches!(
+                    exec_command_begin_event.source,
+                    protocol::protocol::ExecCommandSource::UnifiedExecInteraction
+                ) {
+                    // TerminalInteraction is the typed app-server surface for unified exec
+                    // stdin/poll events. Suppress the legacy CommandExecution
+                    // item so clients do not render the same wait twice.
+                    return;
+                }
+                let item_id = exec_command_begin_event.call_id.clone();
+                let should_emit_started = {
+                    let mut state = thread_state.lock().await;
+                    let was_provisional = state
+                        .turn_summary
+                        .provisional_command_execution_started
+                        .remove(&item_id);
+                    let first_start = state
+                        .turn_summary
+                        .command_execution_started
+                        .insert(item_id.clone());
+                    first_start || was_provisional
+                };
+                if should_emit_started {
+                    if let Some(notification) = item_event_to_server_notification(
+                        EventMsg::ExecCommandBegin(exec_command_begin_event),
+                        &conversation_id.to_string(),
+                        &event_turn_id,
+                    ) {
+                        outgoing.send_server_notification(notification).await;
+                    }
+                }
+            }
+            EventMsg::ExecCommandOutputDelta(exec_command_output_delta_event) => {
+                if let Some(notification) = item_event_to_server_notification(
+                    EventMsg::ExecCommandOutputDelta(exec_command_output_delta_event),
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
+            }
+            EventMsg::ExecCommandEnd(exec_command_end_event) => {
+                let call_id = exec_command_end_event.call_id.clone();
+                {
+                    let mut state = thread_state.lock().await;
+                    state
+                        .turn_summary
+                        .command_execution_started
+                        .remove(&call_id);
+                    state
+                        .turn_summary
+                        .provisional_command_execution_started
+                        .remove(&call_id);
+                }
+                if matches!(
+                    exec_command_end_event.source,
+                    protocol::protocol::ExecCommandSource::UnifiedExecInteraction
+                ) {
+                    // The paired begin event is suppressed above; keep the
+                    // completion out of the typed protocol as well so no orphan legacy item is
+                    // emitted for unified exec interactions.
+                    return;
+                }
+                if let Some(notification) = item_event_to_server_notification(
+                    EventMsg::ExecCommandEnd(exec_command_end_event),
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                ) {
+                    outgoing.send_server_notification(notification).await;
+                }
+                refresh_live_runtime_status(
+                    conversation_id,
+                    thread_lifecycle_runtime.as_ref(),
+                    &thread_watch_manager,
+                )
+                .await;
+            }
+            // If this is a TurnAborted, reply to any pending interrupt requests.
+            EventMsg::TurnAborted(turn_aborted_event) => {
+                // All per-thread requests are bound to a turn, so abort them.
+                outgoing.abort_pending_server_requests().await;
+                respond_to_pending_interrupts(&thread_state, &outgoing).await;
+
+                thread_watch_manager
+                    .note_turn_interrupted(&conversation_id.to_string())
+                    .await;
+                handle_turn_interrupted(
+                    conversation_id,
+                    event_turn_id,
+                    turn_aborted_event,
+                    &outgoing,
+                    &thread_state,
+                )
+                .await;
+            }
+            EventMsg::ThreadRolledBack(_rollback_event) => {
+                let pending = {
+                    let mut state = thread_state.lock().await;
+                    state.pending_rollbacks.take()
+                };
+
+                if let Some(request_id) = pending {
+                    let _thread_list_state_permit = match thread_list_state_permit.acquire().await {
+                        Ok(permit) => permit,
+                        Err(err) => {
+                            outgoing
+                                .send_error(
+                                    request_id,
+                                    internal_error(format!(
+                                        "failed to acquire thread list state permit: {err}"
+                                    )),
+                                )
+                                .await;
+                            return;
+                        }
+                    };
+                    let live_thread_snapshot = match live_thread_inspection
+                        .live_thread_snapshot(conversation_id)
+                        .await
+                    {
+                        Ok(snapshot) => snapshot,
+                        Err(err) => {
+                            outgoing
                             .send_error(
                                 request_id.clone(),
                                 internal_error(format!(
@@ -819,20 +857,21 @@ pub(crate) async fn apply_bespoke_event_handling(
                                 )),
                             )
                             .await;
-                        return;
-                    }
-                };
-                let fallback_cwd = live_thread_snapshot.config_snapshot.cwd;
-                let stored_thread = match live_thread_history
-                    .read_live_thread(
-                        conversation_id,
-                        /*include_archived*/ true, /*include_history*/ true,
-                    )
-                    .await
-                {
-                    Ok(stored_thread) => stored_thread,
-                    Err(err) => {
-                        outgoing
+                            return;
+                        }
+                    };
+                    let fallback_cwd = live_thread_snapshot.config_snapshot.cwd;
+                    let stored_thread = match live_thread_history
+                        .read_live_thread(
+                            conversation_id,
+                            /*include_archived*/ true,
+                            /*include_history*/ true,
+                        )
+                        .await
+                    {
+                        Ok(stored_thread) => stored_thread,
+                        Err(err) => {
+                            outgoing
                             .send_error(
                                 request_id.clone(),
                                 internal_error(format!(
@@ -840,109 +879,106 @@ pub(crate) async fn apply_bespoke_event_handling(
                                 )),
                             )
                             .await;
-                        return;
-                    }
-                };
-                let loaded_status = thread_watch_manager
-                    .loaded_status_for_thread(&conversation_id.to_string())
-                    .await;
-                let response = match thread_rollback_response_from_stored_thread(
-                    stored_thread,
-                    live_thread_snapshot.info.session_id.to_string(),
-                    fallback_model_provider.as_str(),
-                    &fallback_cwd,
-                    loaded_status,
-                ) {
-                    Ok(response) => response,
-                    Err(err) => {
-                        outgoing
-                            .send_error(request_id.clone(), internal_error(err))
-                            .await;
-                        return;
-                    }
-                };
+                            return;
+                        }
+                    };
+                    let loaded_status = thread_watch_manager
+                        .loaded_status_for_thread(&conversation_id.to_string())
+                        .await;
+                    let response = match thread_rollback_response_from_stored_thread(
+                        stored_thread,
+                        live_thread_snapshot.info.session_id.to_string(),
+                        fallback_model_provider.as_str(),
+                        &fallback_cwd,
+                        loaded_status,
+                    ) {
+                        Ok(response) => response,
+                        Err(err) => {
+                            outgoing
+                                .send_error(request_id.clone(), internal_error(err))
+                                .await;
+                            return;
+                        }
+                    };
 
-                outgoing.send_response(request_id, response).await;
+                    outgoing.send_response(request_id, response).await;
+                }
             }
-        }
-        EventMsg::ThreadGoalUpdated(thread_goal_event) => {
-            let notification = ThreadGoalUpdatedNotification {
-                thread_id: thread_goal_event.thread_id.to_string(),
-                turn_id: thread_goal_event.turn_id,
-                goal: thread_goal_event.goal.clone().into(),
-            };
-            outgoing
-                .send_global_server_notification(ServerNotification::ThreadGoalUpdated(
-                    notification,
-                ))
+            EventMsg::ThreadGoalUpdated(thread_goal_event) => {
+                let notification = ThreadGoalUpdatedNotification {
+                    thread_id: thread_goal_event.thread_id.to_string(),
+                    turn_id: thread_goal_event.turn_id,
+                    goal: thread_goal_event.goal.clone().into(),
+                };
+                outgoing
+                    .send_global_server_notification(ServerNotification::ThreadGoalUpdated(
+                        notification,
+                    ))
+                    .await;
+            }
+            EventMsg::ThreadSkillsUpdated(thread_skills_event) => {
+                let notification = ThreadSkillsUpdatedNotification {
+                    thread_id: conversation_id.to_string(),
+                    skills: thread_skills_event
+                        .skills
+                        .into_iter()
+                        .map(Into::into)
+                        .collect(),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ThreadSkillsUpdated(notification))
+                    .await;
+            }
+            EventMsg::ThreadContextUsageUpdated(thread_context_usage_event) => {
+                let usage_source =
+                    RuntimeThreadUsageSource::new(live_thread_usage.as_ref(), conversation_id);
+                let Some(token_usage) = usage_source
+                    .token_usage_info()
+                    .await
+                    .map(ThreadTokenUsage::from)
+                else {
+                    return;
+                };
+                let notification = ThreadContextUsageUpdatedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: event_turn_id.clone(),
+                    token_usage,
+                    context_usage: thread_context_usage_event.usage.into(),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ThreadContextUsageUpdated(
+                        notification,
+                    ))
+                    .await;
+            }
+            EventMsg::TurnDiff(turn_diff_event) => {
+                handle_turn_diff(conversation_id, &event_turn_id, turn_diff_event, &outgoing).await;
+            }
+            EventMsg::PlanUpdate(plan_update_event) => {
+                handle_turn_plan_update(
+                    conversation_id,
+                    &event_turn_id,
+                    plan_update_event,
+                    &outgoing,
+                )
                 .await;
-        }
-        EventMsg::ThreadSkillsUpdated(thread_skills_event) => {
-            let notification = ThreadSkillsUpdatedNotification {
-                thread_id: conversation_id.to_string(),
-                skills: thread_skills_event
-                    .skills
-                    .into_iter()
-                    .map(Into::into)
-                    .collect(),
-            };
-            outgoing
-                .send_server_notification(ServerNotification::ThreadSkillsUpdated(notification))
-                .await;
-        }
-        EventMsg::ThreadContextUsageUpdated(thread_context_usage_event) => {
-            let usage_source =
-                RuntimeThreadUsageSource::new(live_thread_usage.as_ref(), conversation_id);
-            let Some(token_usage) = usage_source
-                .token_usage_info()
-                .await
-                .map(ThreadTokenUsage::from)
-            else {
-                return;
-            };
-            let notification = ThreadContextUsageUpdatedNotification {
-                thread_id: conversation_id.to_string(),
-                turn_id: event_turn_id.clone(),
-                token_usage,
-                context_usage: thread_context_usage_event.usage.into(),
-            };
-            outgoing
-                .send_server_notification(ServerNotification::ThreadContextUsageUpdated(
-                    notification,
-                ))
-                .await;
-        }
-        EventMsg::TurnDiff(turn_diff_event) => {
-            handle_turn_diff(conversation_id, &event_turn_id, turn_diff_event, &outgoing).await;
-        }
-        EventMsg::PlanUpdate(plan_update_event) => {
-            handle_turn_plan_update(
-                conversation_id,
-                &event_turn_id,
-                plan_update_event,
-                &outgoing,
-            )
-            .await;
-        }
-        EventMsg::ShutdownComplete => {
-            thread_watch_manager
-                .note_thread_shutdown(&conversation_id.to_string())
-                .await;
-        }
+            }
+            EventMsg::ShutdownComplete => {
+                thread_watch_manager
+                    .note_thread_shutdown(&conversation_id.to_string())
+                    .await;
+            }
 
         _ => {}
     }
 }
 
-fn post_turn_runtime_status_flags(
-    runtime_status: ThreadRuntimeStatus,
-) -> (bool, bool, bool, bool) {
+fn post_turn_runtime_status_flags(runtime_status: ThreadRuntimeStatus) -> (bool, bool, bool) {
     // A TurnComplete event is authoritative that the model turn ended. The
     // live runtime can still report Active briefly while the completion event
     // is being handled; do not let that stale in-turn snapshot overwrite the
     // completed thread_status. Post-turn waiting states remain meaningful.
     (
-        false,
         matches!(runtime_status, ThreadRuntimeStatus::IdleWaitChild),
         matches!(runtime_status, ThreadRuntimeStatus::IdleWaitCommand),
         matches!(
@@ -950,6 +986,38 @@ fn post_turn_runtime_status_flags(
             ThreadRuntimeStatus::IdleWaitEventSubscription
         ),
     )
+}
+
+async fn refresh_live_runtime_status(
+    thread_id: ThreadId,
+    thread_lifecycle_runtime: &dyn ThreadLifecycleRuntime,
+    thread_watch_manager: &ThreadWatchManager,
+) {
+    let runtime_status = match thread_lifecycle_runtime
+        .live_thread_runtime_status(thread_id)
+        .await
+    {
+        Ok(status) => status,
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "failed to refresh live thread runtime status after current-work transition: {err}"
+            );
+            return;
+        }
+    };
+    thread_watch_manager
+        .note_live_runtime_status(
+            &thread_id.to_string(),
+            matches!(runtime_status, ThreadRuntimeStatus::Active),
+            matches!(runtime_status, ThreadRuntimeStatus::IdleWaitChild),
+            matches!(runtime_status, ThreadRuntimeStatus::IdleWaitCommand),
+            matches!(
+                runtime_status,
+                ThreadRuntimeStatus::IdleWaitEventSubscription
+            ),
+        )
+        .await;
 }
 
 mod helpers;

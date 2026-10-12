@@ -906,6 +906,8 @@ export type SidebarStatusClass =
   | "doing"
   | "blocked"
   | "done"
+  | "waiting-approval"
+  | "waiting-input"
   | "waiting-subagent"
   | "waiting-eventtool"
   | "waiting-subscription";

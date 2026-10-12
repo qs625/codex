@@ -1407,6 +1407,16 @@ body.macos-window-chrome
   background: #16a34a;
 }
 
+.tree-inline-status.waiting-approval {
+  color: #ca8a04;
+  background: #ca8a04;
+}
+
+.tree-inline-status.waiting-input {
+  color: #2563eb;
+  background: #2563eb;
+}
+
 .tree-inline-status.waiting-subagent {
   color: #2563eb;
   background: #2563eb;
@@ -1443,6 +1453,16 @@ body.macos-window-chrome
 
 .status-dot.doing {
   background: #16a34a;
+}
+
+.status-dot.waiting-approval {
+  color: #ca8a04;
+  background: #ca8a04;
+}
+
+.status-dot.waiting-input {
+  color: #2563eb;
+  background: #2563eb;
 }
 
 .status-dot.waiting-subagent {

@@ -1842,7 +1842,7 @@ test("updateThreadSkills replaces stale skills with explicit empty list", () => 
   assert.deepEqual(updated.skills, []);
 });
 
-test("mergeThreadSnapshot does not downgrade completed lifecycle from stale metadata", () => {
+test("mergeThreadSnapshot accepts authoritative waiting lifecycle", () => {
   const existing = {
     ...makeThread(),
     lifecycleStatus: { type: "final", result: { type: "completed" } },
@@ -1855,8 +1855,8 @@ test("mergeThreadSnapshot does not downgrade completed lifecycle from stale meta
   const merged = mergeThreadSnapshot(existing, staleWaiting);
 
   assert.deepEqual(merged.lifecycleStatus, {
-    type: "final",
-    result: { type: "completed" },
+    type: "waiting",
+    reason: "command",
   });
 });
 
@@ -1887,7 +1887,7 @@ test("mergeThreadSnapshot reopens completed lifecycle from fresh active snapshot
   assert.deepEqual(merged.gitInfo, { branch: "new-branch" });
 });
 
-test("mergeThreadSnapshot does not reopen completed lifecycle from older stale active metadata", () => {
+test("mergeThreadSnapshot accepts authoritative active lifecycle regardless of metadata timestamp", () => {
   const existing = {
     ...makeThread(),
     preview: "current completed task",
@@ -1906,12 +1906,12 @@ test("mergeThreadSnapshot does not reopen completed lifecycle from older stale a
   const merged = mergeThreadSnapshot(existing, staleActive);
 
   assert.deepEqual(merged.lifecycleStatus, {
-    type: "final",
-    result: { type: "completed" },
+    type: "active",
+    activeFlags: [],
   });
 });
 
-test("upsertThreadMetadataPreservingTurns does not downgrade completed lifecycle", () => {
+test("upsertThreadMetadataPreservingTurns accepts authoritative waiting lifecycle", () => {
   const existing = {
     ...makeThread(),
     lifecycleStatus: { type: "final", result: { type: "completed" } },
@@ -1924,8 +1924,8 @@ test("upsertThreadMetadataPreservingTurns does not downgrade completed lifecycle
   const threads = upsertThreadMetadataPreservingTurns([existing], staleWaiting);
 
   assert.deepEqual(threads[0]?.lifecycleStatus, {
-    type: "final",
-    result: { type: "completed" },
+    type: "waiting",
+    reason: "command",
   });
 });
 
@@ -2034,7 +2034,7 @@ test("preserveTerminalLifecycleStatus ignores stale waiting status notifications
   );
 });
 
-test("authoritative active status notification does not reopen completed lifecycle", () => {
+test("authoritative active status notification reopens completed lifecycle", () => {
   const completed = {
     type: "final" as const,
     result: { type: "completed" as const },
@@ -2048,7 +2048,7 @@ test("authoritative active status notification does not reopen completed lifecyc
     mergeThreadLifecycleStatus(completed, liveActive, {
       authoritative: true,
     }),
-    completed,
+    liveActive,
   );
 });
 
@@ -2102,6 +2102,69 @@ test("status notification updates a non-selected local thread without synthesizi
   );
 });
 
+test("authoritative completed notification clears stale system error from non-selected row and project counts", () => {
+  const root = makeSidebarThread({ id: "project-root", cwd: "/work/project" });
+  const staleChild = makeSubagentThread(
+    "reviewer",
+    "project-root",
+    "/root/reviewer",
+    {
+      lifecycleStatus: {
+        type: "systemError" as const,
+        message: "stale failure",
+      },
+    },
+  );
+  const updatedChild = updateThreadLifecycleStatusFromNotification(staleChild, {
+    type: "final",
+    result: { type: "completed" },
+  });
+  const sidebar = buildProjectAgentSidebar([root, updatedChild]);
+  const project = sidebar.projects[0];
+  const child = project?.tree.children[0];
+
+  assert.deepEqual(child?.thread?.lifecycleStatus, {
+    type: "final",
+    result: { type: "completed" },
+  });
+  assert.equal(treeThreadLifecycleStatusLabelForNode(child!), "Done");
+  assert.equal(project?.activeCount, 0);
+  assert.equal(project?.failedCount, 0);
+});
+
+test("project aggregates count only current activity, waits, and authoritative failures", () => {
+  const root = makeSidebarThread({
+    id: "project-root",
+    cwd: "/work/project",
+    lifecycleStatus: { type: "final", result: { type: "completed" } },
+  });
+  const statuses: Thread["lifecycleStatus"][] = [
+    { type: "notLoaded" },
+    { type: "final", result: { type: "completed" } },
+    { type: "final", result: { type: "interrupted" } },
+    { type: "final", result: { type: "shutdown" } },
+    { type: "initializing" },
+    { type: "active", activeFlags: [] },
+    { type: "waiting", reason: "command" },
+    { type: "final", result: { type: "errored", message: "failed" } },
+    { type: "systemError", message: "runtime failed" },
+  ];
+  const children = statuses.map((lifecycleStatus, index) =>
+    makeSubagentThread(
+      `worker-${index}`,
+      "project-root",
+      `/root/worker-${index}`,
+      { lifecycleStatus },
+    ),
+  );
+
+  const project = buildProjectAgentSidebar([root, ...children]).projects[0];
+
+  assert.equal(project?.activeCount, 2);
+  assert.equal(project?.waitingCount, 1);
+  assert.equal(project?.failedCount, 2);
+});
+
 test("explicit live activity can reopen completed lifecycle", () => {
   const completedThread = {
     ...makeThread(),
@@ -2117,7 +2180,7 @@ test("explicit live activity can reopen completed lifecycle", () => {
   );
 });
 
-test("authoritative weak status notifications do not clear strong terminal lifecycle", () => {
+test("authoritative lifecycle updates replace stale strong terminal lifecycle", () => {
   const shutdown = {
     type: "final" as const,
     result: { type: "shutdown" as const },
@@ -2133,7 +2196,7 @@ test("authoritative weak status notifications do not clear strong terminal lifec
       { type: "notLoaded" as const },
       { authoritative: true },
     ),
-    shutdown,
+    { type: "notLoaded" },
   );
   assert.deepEqual(
     mergeThreadLifecycleStatus(
@@ -2141,7 +2204,7 @@ test("authoritative weak status notifications do not clear strong terminal lifec
       { type: "waiting" as const, reason: "eventSubscription" as const },
       { authoritative: true },
     ),
-    errored,
+    { type: "waiting", reason: "eventSubscription" },
   );
   assert.deepEqual(
     mergeThreadLifecycleStatus(
@@ -2149,7 +2212,7 @@ test("authoritative weak status notifications do not clear strong terminal lifec
       { type: "final" as const, result: { type: "completed" as const } },
       { authoritative: true },
     ),
-    shutdown,
+    { type: "final", result: { type: "completed" } },
   );
 });
 
@@ -2191,7 +2254,7 @@ test("agent tree does not show waiting after completed status is preserved", () 
   assert.notEqual(statusClass, "waiting-subscription");
 });
 
-test("mergeThreadSnapshot does not downgrade non-completed final lifecycle", () => {
+test("mergeThreadSnapshot lets authoritative waiting reopen interrupted lifecycle", () => {
   const existing = {
     ...makeThread(),
     lifecycleStatus: { type: "final", result: { type: "interrupted" } },
@@ -2204,12 +2267,12 @@ test("mergeThreadSnapshot does not downgrade non-completed final lifecycle", () 
   const merged = mergeThreadSnapshot(existing, staleWaiting);
 
   assert.deepEqual(merged.lifecycleStatus, {
-    type: "final",
-    result: { type: "interrupted" },
+    type: "waiting",
+    reason: "command",
   });
 });
 
-test("mergeThreadSnapshot does not reopen strong terminal lifecycle from newer active snapshot", () => {
+test("mergeThreadSnapshot lets authoritative active reopen errored lifecycle", () => {
   const existing = {
     ...makeThread(),
     updatedAt: 10,
@@ -2227,8 +2290,8 @@ test("mergeThreadSnapshot does not reopen strong terminal lifecycle from newer a
   const merged = mergeThreadSnapshot(existing, activeSnapshot);
 
   assert.deepEqual(merged.lifecycleStatus, {
-    type: "final",
-    result: { type: "errored", message: "failed" },
+    type: "active",
+    activeFlags: ["running"],
   });
 });
 
@@ -8922,8 +8985,8 @@ test("terminal child status does not hide restored conversation history or keep 
       "/root/worker/tester • shutdown • completed",
     ],
   );
-  assert.equal(getThreadPresenceLabel(updated), "Complete");
-  assert.equal(threadDisplayStatusClass(updated), "todo");
+  assert.equal(getThreadPresenceLabel(updated), "Done");
+  assert.equal(threadDisplayStatusClass(updated), "done");
 });
 
 test("initialized live child completion preserves existing assistant messages", () => {
@@ -9644,6 +9707,50 @@ test("treeThreadLifecycleStatusLabelForNode distinguishes failed and system erro
   );
 });
 
+test("tree lifecycle projection separates runtime activity from durable outcome", () => {
+  const cases: Array<
+    [Thread["lifecycleStatus"], ReturnType<typeof treeThreadLifecycleStatusClass>, string]
+  > = [
+    [{ type: "notLoaded" }, "done", "Done"],
+    [{ type: "initializing" }, "doing", "Active"],
+    [{ type: "active", activeFlags: [] }, "doing", "Active"],
+    [
+      { type: "active", activeFlags: ["waitingOnApproval"] },
+      "waiting-approval",
+      "Waiting on approval",
+    ],
+    [
+      { type: "active", activeFlags: ["waitingOnUserInput"] },
+      "waiting-input",
+      "Waiting on input",
+    ],
+    [
+      { type: "waiting", reason: "child" },
+      "waiting-subagent",
+      "Waiting on subagent",
+    ],
+    [{ type: "final", result: { type: "completed" } }, "done", "Done"],
+    [{ type: "final", result: { type: "interrupted" } }, "done", "Done"],
+    [{ type: "final", result: { type: "shutdown" } }, "done", "Done"],
+    [
+      { type: "final", result: { type: "errored", message: "failed" } },
+      "blocked",
+      "Failed",
+    ],
+    [
+      { type: "systemError", message: "runtime failed" },
+      "blocked",
+      "System error",
+    ],
+  ];
+
+  for (const [lifecycleStatus, expectedClass, expectedLabel] of cases) {
+    const node = makeTreeNode({ ...makeThread(), lifecycleStatus });
+    assert.equal(treeThreadLifecycleStatusClass(node), expectedClass);
+    assert.equal(treeThreadLifecycleStatusLabelForNode(node), expectedLabel);
+  }
+});
+
 test("treeThreadLifecycleStatusClass ignores item-derived subagent waits", () => {
   const thread = {
     ...makeThread(),
@@ -10103,7 +10210,28 @@ test("getPresenceLabel surfaces canonical thread lifecycle status", () => {
       type: "final",
       result: { type: "completed" },
     }),
-    "Complete",
+    "Done",
+  );
+  assert.equal(getPresenceLabel({ type: "notLoaded" }), "Done");
+  assert.equal(getPresenceLabel({ type: "initializing" }), "Active");
+  assert.equal(
+    getPresenceLabel({
+      type: "final",
+      result: { type: "errored", message: "failed" },
+    }),
+    "Failed",
+  );
+  assert.equal(
+    getPresenceLabel({ type: "final", result: { type: "interrupted" } }),
+    "Done",
+  );
+  assert.equal(
+    getPresenceLabel({ type: "final", result: { type: "shutdown" } }),
+    "Done",
+  );
+  assert.equal(
+    getPresenceLabel({ type: "systemError", message: "runtime failed" }),
+    "System Error",
   );
 });
 

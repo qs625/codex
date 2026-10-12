@@ -74,6 +74,7 @@ use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AgentMessageEvent;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::CompactedItem;
+use protocol::protocol::ErrorEvent;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ExternalProviderSessionIdentity;
 use protocol::protocol::ExternalReconnectDescriptor;
@@ -97,6 +98,7 @@ use protocol::protocol::ThreadContextUsageToolBucket;
 use protocol::protocol::ThreadContextUsageUpdatedEvent;
 use protocol::protocol::ThreadMemoryMode;
 use protocol::protocol::TurnCompleteEvent;
+use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
 use protocol::subscriptions::PersistedSubscription;
 use protocol::subscriptions::ScheduleSpec;
@@ -312,7 +314,34 @@ async fn create_fake_rollout_with_persisted_thread_status(
     Ok(thread_id)
 }
 
+fn append_rollout_items(
+    codex_home: &Path,
+    filename_ts: &str,
+    thread_id: &str,
+    timestamp: &str,
+    items: impl IntoIterator<Item = RolloutItem>,
+) -> Result<()> {
+    let thread_id = protocol::ThreadId::from_string(thread_id)?;
+    let file_path = rollout_path(codex_home, filename_ts, &thread_id.to_string());
+    let mut file = std::fs::OpenOptions::new().append(true).open(file_path)?;
+    for item in items {
+        let line = serde_json::to_string(&RolloutLine {
+            timestamp: timestamp.to_string(),
+            item,
+        })?;
+        writeln!(file, "{line}")?;
+    }
+    Ok(())
+}
+
 async fn list_threads(mcp: &mut McpProcess) -> Result<Vec<app_server_protocol::Thread>> {
+    list_threads_with_state_db_only(mcp, false).await
+}
+
+async fn list_threads_with_state_db_only(
+    mcp: &mut McpProcess,
+    use_state_db_only: bool,
+) -> Result<Vec<app_server_protocol::Thread>> {
     let list_id = mcp
         .send_thread_list_request(ThreadListParams {
             cursor: None,
@@ -323,7 +352,7 @@ async fn list_threads(mcp: &mut McpProcess) -> Result<Vec<app_server_protocol::T
             source_kinds: None,
             archived: None,
             cwd: None,
-            use_state_db_only: false,
+            use_state_db_only,
             search_term: None,
         })
         .await?;
@@ -679,16 +708,26 @@ async fn thread_read_returns_summary_without_turns() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_read_preserves_cold_persisted_active_status() -> Result<()> {
+async fn thread_read_clears_cold_persisted_active_status_without_terminal_history() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
+    let parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000320")?;
     let thread_id = create_fake_rollout_with_persisted_thread_status(
         codex_home.path(),
         "2025-01-05T12-05-00",
         "2025-01-05T12:05:00Z",
         "running persisted thread",
-        ProtocolSessionSource::Cli,
+        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id,
+            depth: 1,
+            agent_path: Some(
+                protocol::AgentPath::from_string("/root/retired-owner".to_string())
+                    .map_err(anyhow::Error::msg)?,
+            ),
+            agent_nickname: Some("retired-owner".to_string()),
+            agent_role: Some("removed-agent-type".to_string()),
+        }),
         ThreadLifecycleStatus::Active {
             active_flags: vec![ThreadLifecycleActiveFlag::Running],
         },
@@ -699,19 +738,272 @@ async fn thread_read_preserves_cold_persisted_active_status() -> Result<()> {
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
     let summary = read_thread(&mut mcp, &thread_id, /*include_turns*/ false).await?;
-    assert_eq!(
-        summary.lifecycle_status,
-        ThreadLifecycleStatus::Active {
-            active_flags: vec![ThreadLifecycleActiveFlag::Running],
-        }
-    );
+    assert_eq!(summary.lifecycle_status, ThreadLifecycleStatus::NotLoaded);
 
     let with_turns = read_thread(&mut mcp, &thread_id, /*include_turns*/ true).await?;
     assert_eq!(
         with_turns.lifecycle_status,
+        ThreadLifecycleStatus::NotLoaded
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn cold_thread_read_repairs_completed_history_without_list_history_scan() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    let stale_active_id = create_fake_rollout_with_persisted_thread_status(
+        codex_home.path(),
+        "2025-01-05T12-06-00",
+        "2025-01-05T12:06:00Z",
+        "stale active completed thread",
+        ProtocolSessionSource::Cli,
         ThreadLifecycleStatus::Active {
             active_flags: vec![ThreadLifecycleActiveFlag::Running],
+        },
+    )
+    .await?;
+    let stale_system_error_id = create_fake_rollout_with_persisted_thread_status(
+        codex_home.path(),
+        "2025-01-05T12-07-00",
+        "2025-01-05T12:07:00Z",
+        "stale system error completed thread",
+        ProtocolSessionSource::Cli,
+        ThreadLifecycleStatus::system_error(Some("stale failure".to_string())),
+    )
+    .await?;
+    let stale_terminal_error_id = create_fake_rollout_with_persisted_thread_status(
+        codex_home.path(),
+        "2025-01-05T12-07-30",
+        "2025-01-05T12:07:30Z",
+        "stale terminal error completed thread",
+        ProtocolSessionSource::Cli,
+        ThreadLifecycleStatus::errored(Some("old failure".to_string())),
+    )
+    .await?;
+    for (filename_ts, thread_id, turn_id) in [
+        (
+            "2025-01-05T12-06-00",
+            stale_active_id.as_str(),
+            "turn-active-completed",
+        ),
+        (
+            "2025-01-05T12-07-00",
+            stale_system_error_id.as_str(),
+            "turn-system-error-completed",
+        ),
+        (
+            "2025-01-05T12-07-30",
+            stale_terminal_error_id.as_str(),
+            "turn-terminal-error-completed",
+        ),
+    ] {
+        append_rollout_items(
+            codex_home.path(),
+            filename_ts,
+            thread_id,
+            "2025-01-05T12:08:00Z",
+            [
+                RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                    turn_id: turn_id.to_string(),
+                    started_at: Some(1),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                })),
+                RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+                    turn_id: turn_id.to_string(),
+                    last_agent_message: Some("done".to_string()),
+                    completed_at: Some(2),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                })),
+            ],
+        )?;
+    }
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let completed = ThreadLifecycleStatus::completed(Some("done".to_string()));
+
+    let listed_before_read = list_threads_with_state_db_only(&mut mcp, true).await?;
+    let listed_status = |thread_id: &str| {
+        listed_before_read
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .expect("thread/list should include cold thread")
+            .lifecycle_status
+            .clone()
+    };
+    assert_eq!(
+        listed_status(&stale_active_id),
+        ThreadLifecycleStatus::NotLoaded,
+        "cold stale activity can be cleared from residency facts without reading history"
+    );
+    assert_eq!(
+        listed_status(&stale_system_error_id),
+        ThreadLifecycleStatus::system_error(Some("stale failure".to_string())),
+        "metadata-only list must not replace a terminal row from rollout history"
+    );
+    assert_eq!(
+        listed_status(&stale_terminal_error_id),
+        ThreadLifecycleStatus::errored(Some("old failure".to_string())),
+        "metadata-only list must preserve the stored terminal outcome"
+    );
+
+    for thread_id in [
+        &stale_active_id,
+        &stale_system_error_id,
+        &stale_terminal_error_id,
+    ] {
+        let read = read_thread(&mut mcp, thread_id, /*include_turns*/ true).await?;
+        assert_eq!(
+            read.lifecycle_status, completed,
+            "explicit cold thread/read should repair exactly one legacy row"
+        );
+    }
+
+    for _ in 0..2 {
+        let listed_after_read = list_threads_with_state_db_only(&mut mcp, true).await?;
+        for thread_id in [
+            &stale_active_id,
+            &stale_system_error_id,
+            &stale_terminal_error_id,
+        ] {
+            let relisted = listed_after_read
+                .iter()
+                .find(|thread| &thread.id == thread_id)
+                .expect("thread/list should retain reconciled lifecycle");
+            assert_eq!(
+                relisted.lifecycle_status, completed,
+                "subsequent metadata-only lists should use the repaired state DB fact"
+            );
         }
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn cold_failed_history_preserves_genuine_system_error() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    let thread_id = create_fake_rollout_with_persisted_thread_status(
+        codex_home.path(),
+        "2025-01-05T12-08-00",
+        "2025-01-05T12:08:00Z",
+        "genuine system error thread",
+        ProtocolSessionSource::Cli,
+        ThreadLifecycleStatus::system_error(Some("runtime failed".to_string())),
+    )
+    .await?;
+    append_rollout_items(
+        codex_home.path(),
+        "2025-01-05T12-08-00",
+        &thread_id,
+        "2025-01-05T12:09:00Z",
+        [
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "turn-failed".to_string(),
+                started_at: Some(1),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            RolloutItem::EventMsg(EventMsg::Error(ErrorEvent {
+                message: "runtime failed".to_string(),
+                codex_error_info: None,
+            })),
+            RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+                turn_id: "turn-failed".to_string(),
+                last_agent_message: Some("partial".to_string()),
+                completed_at: Some(2),
+                duration_ms: None,
+                time_to_first_token_ms: None,
+            })),
+        ],
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let read = read_thread(&mut mcp, &thread_id, /*include_turns*/ true).await?;
+    assert_eq!(
+        read.lifecycle_status,
+        ThreadLifecycleStatus::system_error(Some("runtime failed".to_string()))
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn cold_failed_history_replaces_stale_completed_metadata() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    let thread_id = create_fake_rollout_with_persisted_thread_status(
+        codex_home.path(),
+        "2025-01-05T12-09-00",
+        "2025-01-05T12:09:00Z",
+        "stale completed failed thread",
+        ProtocolSessionSource::Cli,
+        ThreadLifecycleStatus::completed(Some("old completion".to_string())),
+    )
+    .await?;
+    append_rollout_items(
+        codex_home.path(),
+        "2025-01-05T12-09-00",
+        &thread_id,
+        "2025-01-05T12:10:00Z",
+        [
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "turn-failed-after-completion".to_string(),
+                started_at: Some(1),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            RolloutItem::EventMsg(EventMsg::Error(ErrorEvent {
+                message: "latest failure".to_string(),
+                codex_error_info: None,
+            })),
+            RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+                turn_id: "turn-failed-after-completion".to_string(),
+                last_agent_message: Some("partial".to_string()),
+                completed_at: Some(2),
+                duration_ms: None,
+                time_to_first_token_ms: None,
+            })),
+        ],
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let listed_before_read = list_threads_with_state_db_only(&mut mcp, true)
+        .await?
+        .into_iter()
+        .find(|thread| thread.id == thread_id)
+        .expect("thread/list should include failed thread");
+    assert_eq!(
+        listed_before_read.lifecycle_status,
+        ThreadLifecycleStatus::completed(Some("old completion".to_string()))
+    );
+
+    let read = read_thread(&mut mcp, &thread_id, /*include_turns*/ true).await?;
+    assert_eq!(
+        read.lifecycle_status,
+        ThreadLifecycleStatus::errored(Some("latest failure".to_string()))
+    );
+
+    let listed_after_read = list_threads_with_state_db_only(&mut mcp, true)
+        .await?
+        .into_iter()
+        .find(|thread| thread.id == thread_id)
+        .expect("thread/list should include repaired failed thread");
+    assert_eq!(
+        listed_after_read.lifecycle_status,
+        ThreadLifecycleStatus::errored(Some("latest failure".to_string()))
     );
 
     Ok(())

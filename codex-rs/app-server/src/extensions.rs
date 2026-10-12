@@ -19,16 +19,23 @@ use thread_store_api::ThreadMetadataPatch;
 use crate::thread_status::ThreadWatchManager;
 
 struct ThreadSubscriptionActivityObserver {
+    file_subscription_host: Weak<dyn FileSubscriptionThreadHost>,
     thread_watch_manager: ThreadWatchManager,
 }
 
 impl codex_file_subscription::SubscriptionActivityObserver for ThreadSubscriptionActivityObserver {
-    fn active_subscription_count_changed(&self, thread_id: ThreadId, active_count: usize) {
+    fn active_subscription_count_changed(&self, thread_id: ThreadId, _active_count: usize) {
+        let file_subscription_host = self.file_subscription_host.clone();
         let thread_watch_manager = self.thread_watch_manager.clone();
-        let thread_id = thread_id.to_string();
         tokio::spawn(async move {
+            let Some(file_subscription_host) = file_subscription_host.upgrade() else {
+                return;
+            };
+            let thread_id_string = thread_id.to_string();
             thread_watch_manager
-                .note_active_event_subscriptions(&thread_id, active_count)
+                .refresh_active_event_subscriptions(&thread_id_string, move || {
+                    file_subscription_host.active_subscription_count(thread_id)
+                })
                 .await;
         });
     }
@@ -40,6 +47,8 @@ impl codex_file_subscription::SubscriptionActivityObserver for ThreadSubscriptio
 /// parent final-status notification behavior. The extension runtime should
 /// depend on this narrow host instead of the full thread manager.
 pub(crate) trait FileSubscriptionThreadHost: Send + Sync {
+    fn active_subscription_count(&self, thread_id: ThreadId) -> usize;
+
     fn update_active_subscription_count<'a>(
         &'a self,
         thread_id: ThreadId,
@@ -65,6 +74,10 @@ pub(crate) trait FileSubscriptionThreadHost: Send + Sync {
 }
 
 impl FileSubscriptionThreadHost for ThreadService {
+    fn active_subscription_count(&self, thread_id: ThreadId) -> usize {
+        self.active_event_subscriptions().active_count(thread_id)
+    }
+
     fn update_active_subscription_count<'a>(
         &'a self,
         thread_id: ThreadId,
@@ -218,6 +231,7 @@ pub(crate) fn thread_extensions(
     thread_watch_manager: ThreadWatchManager,
 ) -> Arc<ExtensionRegistry<Config>> {
     let mut builder = ExtensionRegistryBuilder::<Config>::new();
+    let observer_file_subscription_host = file_subscription_host.clone();
     codex_file_subscription::install(
         &mut builder,
         file_watcher,
@@ -225,6 +239,7 @@ pub(crate) fn thread_extensions(
             file_subscription_host,
         )),
         Some(Arc::new(ThreadSubscriptionActivityObserver {
+            file_subscription_host: observer_file_subscription_host,
             thread_watch_manager,
         })),
     );
