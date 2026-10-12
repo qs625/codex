@@ -24,6 +24,16 @@ fn provider_capabilities_cover(
     available: ProviderCapabilities,
     planned: ProviderCapabilities,
 ) -> bool {
+    let hosted_web_search_covers = matches!(
+        (available.hosted_web_search, planned.hosted_web_search),
+        (
+            HostedWebSearchCapability::Available,
+            HostedWebSearchCapability::Available | HostedWebSearchCapability::Unavailable
+        ) | (
+            HostedWebSearchCapability::Unavailable,
+            HostedWebSearchCapability::Unavailable
+        )
+    );
     let web_search_covers = matches!(
         (available.web_search_content, planned.web_search_content),
         (
@@ -41,6 +51,7 @@ fn provider_capabilities_cover(
     );
     (!planned.namespace_tools || available.namespace_tools)
         && (!planned.image_generation || available.image_generation)
+        && hosted_web_search_covers
         && web_search_covers
 }
 
@@ -977,6 +988,14 @@ mod probe_lease_tests {
             ..ProviderCapabilities::default()
         };
 
+        assert!(!provider_capabilities_cover(refreshed, planned));
+        assert!(provider_capabilities_cover(planned, refreshed));
+
+        let planned = ProviderCapabilities::default();
+        let refreshed = ProviderCapabilities {
+            hosted_web_search: HostedWebSearchCapability::Unavailable,
+            ..ProviderCapabilities::default()
+        };
         assert!(!provider_capabilities_cover(refreshed, planned));
         assert!(provider_capabilities_cover(planned, refreshed));
     }

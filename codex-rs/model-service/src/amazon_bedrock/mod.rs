@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::manager::StaticModelsManager;
 use model_service_api::AMAZON_BEDROCK_GPT_5_4_MODEL_ID;
+use model_service_api::HostedWebSearchCapability;
 use model_service_api::ModelProvider;
 use model_service_api::ModelProviderAwsAuthInfo;
 use model_service_api::ModelProviderFuture;
@@ -61,6 +62,7 @@ impl ModelProvider for AmazonBedrockModelProvider {
         ProviderCapabilities {
             namespace_tools: false,
             image_generation: false,
+            hosted_web_search: HostedWebSearchCapability::Unavailable,
             web_search_content: WebSearchContentCapability::Disabled,
         }
     }
@@ -162,6 +164,7 @@ mod tests {
             ProviderCapabilities {
                 namespace_tools: false,
                 image_generation: false,
+                hosted_web_search: HostedWebSearchCapability::Unavailable,
                 web_search_content: WebSearchContentCapability::Disabled,
             }
         );

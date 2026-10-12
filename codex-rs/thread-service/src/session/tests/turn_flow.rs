@@ -1,8 +1,10 @@
 use codex_analytics_api::CompactionPhase;
 use codex_analytics_api::CompactionReason;
+use protocol::config_types::WebSearchMode;
 use protocol::error::CodexErr;
 use protocol::items::TurnItem;
 use protocol::openai_models::ModelInfo;
+use protocol::protocol::CodexErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::Event;
 use protocol::user_input::UserInput;
@@ -2864,6 +2866,173 @@ async fn sampling_request_preserves_context_window_error_from_stream_event() {
         .await;
 
     assert!(matches!(result, Err(CodexErr::ContextWindowExceeded)));
+}
+
+#[tokio::test]
+async fn explicit_unsupported_hosted_web_search_fails_before_any_model_request() {
+    for mode in [WebSearchMode::Live, WebSearchMode::Cached] {
+        let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
+            CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            Vec::new(),
+            |config| {
+                config
+                    .web_search_mode
+                    .set(mode)
+                    .expect("test config should allow the requested web search mode");
+                config.web_search_mode_explicitly_configured = true;
+            },
+        )
+        .await;
+        let request_count = Arc::new(AtomicUsize::new(0));
+        let client = ScriptedTurnClient {
+            responses: VecDeque::new(),
+            request_count: Arc::clone(&request_count),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: None,
+        };
+
+        crate::session::turn::run_turn(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+            Arc::clone(&turn_context.extension_data),
+            vec![UserInput::Text {
+                text: "search the web".to_string(),
+                text_elements: Vec::new(),
+            }],
+            /*allow_empty_input_without_pending*/ false,
+            Some(Box::new(client)),
+            CancellationToken::new(),
+        )
+        .await;
+
+        let error = recv_error_event(&rx).await;
+        assert!(error.message.contains("hosted web_search"));
+        assert!(
+            error.message.contains(&mode.to_string()),
+            "the local error should identify the rejected mode"
+        );
+        assert_eq!(error.codex_error_info, Some(CodexErrorInfo::BadRequest));
+        assert_eq!(
+            request_count.load(AtomicOrdering::SeqCst),
+            0,
+            "unsupported hosted tool requests must fail before transport"
+        );
+    }
+}
+
+#[tokio::test]
+async fn startup_prewarm_rejects_explicit_unsupported_hosted_web_search_before_transport() {
+    for mode in [WebSearchMode::Live, WebSearchMode::Cached] {
+        let (session, _turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
+            CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            Vec::new(),
+            |config| {
+                config
+                    .web_search_mode
+                    .set(mode)
+                    .expect("test config should allow the requested web search mode");
+                config.web_search_mode_explicitly_configured = true;
+            },
+        )
+        .await;
+
+        let result = crate::session_startup_prewarm::schedule_startup_prewarm_inner(
+            session,
+            "base instructions".to_string(),
+        )
+        .await;
+
+        assert!(
+            matches!(
+                result,
+                Err(CodexErr::UnsupportedOperation(message))
+                    if message.contains("hosted web_search")
+                        && message.contains(&mode.to_string())
+            ),
+            "startup prewarm must stop at the shared local capability gate"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn final_wire_tools_follow_hosted_web_search_provider_capability() -> anyhow::Result<()> {
+    let rustponses_server = start_mock_server().await;
+    let rustponses_response = mount_sse_once(
+        &rustponses_server,
+        sse(vec![
+            ev_response_created("resp-rustponses-tools"),
+            ev_assistant_message("msg-rustponses-tools", "ok"),
+            ev_completed("resp-rustponses-tools"),
+        ]),
+    )
+    .await;
+    let rustponses_test = test_codex()
+        .with_auth(CodexAuth::create_dummy_chatgpt_auth_for_testing())
+        .with_config(|config| {
+            config.model_provider.supports_websockets = false;
+            config
+                .web_search_mode
+                .set(WebSearchMode::Live)
+                .expect("test config should allow live web search");
+        })
+        .build(&rustponses_server)
+        .await?;
+
+    rustponses_test.submit_turn("continue").await?;
+
+    let rustponses_tools = rustponses_response.single_request().body_json()["tools"]
+        .as_array()
+        .cloned()
+        .expect("request tools should be an array");
+    assert!(
+        rustponses_tools
+            .iter()
+            .all(|tool| tool["type"] != "web_search"),
+        "rustponsesapi request must not contain hosted web_search"
+    );
+    assert!(
+        rustponses_tools
+            .iter()
+            .any(|tool| tool["type"] == "function" || tool["type"] == "custom"),
+        "ordinary model tools must remain available"
+    );
+
+    let api_server = start_mock_server().await;
+    let api_response = mount_sse_once(
+        &api_server,
+        sse(vec![
+            ev_response_created("resp-api-tools"),
+            ev_assistant_message("msg-api-tools", "ok"),
+            ev_completed("resp-api-tools"),
+        ]),
+    )
+    .await;
+    let api_test = test_codex()
+        .with_auth(CodexAuth::from_api_key("test-api-key"))
+        .with_config(|config| {
+            config.model_provider.supports_websockets = false;
+            config
+                .web_search_mode
+                .set(WebSearchMode::Live)
+                .expect("test config should allow live web search");
+        })
+        .build(&api_server)
+        .await?;
+
+    api_test.submit_turn("continue").await?;
+
+    let api_tools = api_response.single_request().body_json()["tools"]
+        .as_array()
+        .cloned()
+        .expect("request tools should be an array");
+    assert!(
+        api_tools.iter().any(|tool| tool["type"] == "web_search"),
+        "supported API provider request must retain hosted web_search"
+    );
+
+    Ok(())
 }
 
 #[tokio::test]

@@ -48,6 +48,7 @@ use model_service_api::ChatCompletionsRuntimeRequest;
 use model_service_api::CompactInputRuntimeRequest;
 use model_service_api::CompactionInput as ApiCompactionInput;
 use model_service_api::Compression;
+use model_service_api::HostedWebSearchCapability;
 use model_service_api::MemorySummarizeInput as ApiMemorySummarizeInput;
 use model_service_api::MemorySummarizeOutput as ApiMemorySummarizeOutput;
 use model_service_api::MemorySummarizeRuntimeRequest;

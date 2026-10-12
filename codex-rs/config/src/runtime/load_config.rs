@@ -538,6 +538,12 @@ impl Config {
             );
             approvals_reviewer = constrained_approvals_reviewer.value();
         }
+        let web_search_mode_explicitly_configured = config_profile.web_search.is_some()
+            || cfg.web_search.is_some()
+            || override_tools_web_search_request == Some(true)
+            || constrained_web_search_mode
+                .can_set(&WebSearchMode::Disabled)
+                .is_err();
         let web_search_mode = resolve_web_search_mode(&cfg, &config_profile, &features)
             .unwrap_or(WebSearchMode::Cached);
         let web_search_config = resolve_web_search_config(&cfg, &config_profile);
@@ -1196,6 +1202,7 @@ impl Config {
             forced_chatgpt_workspace_id,
             forced_login_method,
             web_search_mode: constrained_web_search_mode.value,
+            web_search_mode_explicitly_configured,
             web_search_config,
             use_experimental_unified_exec_tool,
             background_terminal_max_timeout,

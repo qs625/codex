@@ -52,6 +52,7 @@ pub(super) async fn spawn_review_thread(
             parent_turn_context.auth_runtime.as_deref(),
         ),
         web_search_mode: Some(review_web_search_mode),
+        web_search_mode_explicitly_configured: false,
         session_source: parent_turn_context.session_source.clone(),
         permission_profile: &parent_turn_context.permission_profile,
         windows_sandbox_level: parent_turn_context.windows_sandbox_level,

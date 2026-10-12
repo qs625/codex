@@ -6,6 +6,7 @@ use crate::manager::OpenAiModelsManager;
 use crate::manager::StaticModelsManager;
 use codex_auth_types::AuthMode;
 use codex_login::AuthManager;
+use model_service_api::HostedWebSearchCapability;
 use model_service_api::ModelProvider;
 use model_service_api::ModelProviderFactory;
 use model_service_api::ModelProviderFuture;
@@ -136,8 +137,11 @@ impl ModelProvider for ConfiguredModelProvider {
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
-        if self.provider_id.as_deref() == Some(OPENAI_PROVIDER_ID) {
+        let provider_bearer_configured = self.info.api_key().ok().flatten().is_some()
+            || self.info.experimental_bearer_token.is_some();
+        if self.provider_id.as_deref() == Some(OPENAI_PROVIDER_ID) && !provider_bearer_configured {
             ProviderCapabilities {
+                hosted_web_search: HostedWebSearchCapability::Unavailable,
                 web_search_content: WebSearchContentCapability::Text,
                 ..ProviderCapabilities::default()
             }
@@ -153,24 +157,38 @@ impl ModelProvider for ConfiguredModelProvider {
         if self.provider_id.as_deref() != Some(OPENAI_PROVIDER_ID) {
             return ProviderCapabilities::default();
         }
-        let web_search_content = match setup.auth.as_ref() {
-            Some(auth) if auth.uses_codex_backend() => {
-                // The built-in OpenAI route is served by rustponsesapi, which
-                // currently accepts hosted text search but rejects image search.
-                WebSearchContentCapability::Text
-            }
-            Some(_) => WebSearchContentCapability::TextAndImage,
-            None => match setup.auth_source {
-                ModelProviderRequestAuthSource::ProviderConfigured => {
-                    WebSearchContentCapability::TextAndImage
+        let (hosted_web_search, web_search_content) = match setup.auth_source {
+            ModelProviderRequestAuthSource::ProviderConfigured => (
+                HostedWebSearchCapability::Available,
+                WebSearchContentCapability::TextAndImage,
+            ),
+            ModelProviderRequestAuthSource::Snapshot => match setup.auth.as_ref() {
+                Some(auth) if auth.uses_codex_backend() => {
+                    // The built-in OpenAI route is served by rustponsesapi,
+                    // which does not support the authorization and metering
+                    // contract for the hosted web_search tool. It still
+                    // accepts text-only web search content on non-hosted paths.
+                    (
+                        HostedWebSearchCapability::Unavailable,
+                        WebSearchContentCapability::Text,
+                    )
                 }
-                ModelProviderRequestAuthSource::Snapshot
-                | ModelProviderRequestAuthSource::Unauthenticated => {
-                    WebSearchContentCapability::Text
-                }
+                Some(_) => (
+                    HostedWebSearchCapability::Available,
+                    WebSearchContentCapability::TextAndImage,
+                ),
+                None => (
+                    HostedWebSearchCapability::Unavailable,
+                    WebSearchContentCapability::Text,
+                ),
             },
+            ModelProviderRequestAuthSource::Unauthenticated => (
+                HostedWebSearchCapability::Unavailable,
+                WebSearchContentCapability::Text,
+            ),
         };
         ProviderCapabilities {
+            hosted_web_search,
             web_search_content,
             ..ProviderCapabilities::default()
         }
@@ -421,8 +439,17 @@ mod tests {
             )),
         );
 
+        let setup = provider
+            .request_setup()
+            .await
+            .expect("provider request setup should resolve");
+        let capabilities = provider.capabilities_for_request_setup(&setup);
         assert_eq!(
-            prepared_web_search_capability(&provider).await,
+            capabilities.hosted_web_search,
+            HostedWebSearchCapability::Unavailable
+        );
+        assert_eq!(
+            capabilities.web_search_content,
             WebSearchContentCapability::Text
         );
     }
@@ -437,8 +464,17 @@ mod tests {
             ))),
         );
 
+        let setup = provider
+            .request_setup()
+            .await
+            .expect("provider request setup should resolve");
+        let capabilities = provider.capabilities_for_request_setup(&setup);
         assert_eq!(
-            prepared_web_search_capability(&provider).await,
+            capabilities.hosted_web_search,
+            HostedWebSearchCapability::Available
+        );
+        assert_eq!(
+            capabilities.web_search_content,
             WebSearchContentCapability::TextAndImage
         );
     }
@@ -451,8 +487,17 @@ mod tests {
             /*auth_manager*/ None,
         );
 
+        let setup = provider
+            .request_setup()
+            .await
+            .expect("provider request setup should resolve");
+        let capabilities = provider.capabilities_for_request_setup(&setup);
         assert_eq!(
-            prepared_web_search_capability(&provider).await,
+            capabilities.hosted_web_search,
+            HostedWebSearchCapability::Unavailable
+        );
+        assert_eq!(
+            capabilities.web_search_content,
             WebSearchContentCapability::Text
         );
     }
@@ -478,7 +523,51 @@ mod tests {
         assert_eq!(
             provider
                 .capabilities_for_request_setup(&setup)
+                .hosted_web_search,
+            HostedWebSearchCapability::Available
+        );
+        assert_eq!(
+            provider
+                .capabilities_for_request_setup(&setup)
                 .web_search_content,
+            WebSearchContentCapability::TextAndImage
+        );
+    }
+
+    #[tokio::test]
+    async fn built_in_openai_provider_bearer_overrides_chatgpt_snapshot_for_web_search() {
+        let mut provider_info = ModelProviderInfo::create_openai_provider(/*base_url*/ None);
+        provider_info.experimental_bearer_token = Some("provider-token".to_string());
+        let provider = create_model_provider_for_id(
+            OPENAI_PROVIDER_ID,
+            provider_info,
+            Some(AuthManager::from_auth_for_testing(
+                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            )),
+        );
+
+        let setup = provider
+            .request_setup()
+            .await
+            .expect("provider bearer setup should resolve");
+        assert_eq!(
+            setup.auth_source,
+            ModelProviderRequestAuthSource::ProviderConfigured
+        );
+        assert!(
+            setup
+                .auth
+                .as_ref()
+                .is_some_and(|auth| auth.uses_codex_backend()),
+            "the request setup should retain the independent ChatGPT snapshot"
+        );
+        let capabilities = provider.capabilities_for_request_setup(&setup);
+        assert_eq!(
+            capabilities.hosted_web_search,
+            HostedWebSearchCapability::Available
+        );
+        assert_eq!(
+            capabilities.web_search_content,
             WebSearchContentCapability::TextAndImage
         );
     }

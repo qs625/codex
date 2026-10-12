@@ -4432,6 +4432,33 @@ fn web_search_mode_disabled_overrides_legacy_request() {
     );
 }
 
+#[tokio::test]
+async fn config_tracks_explicit_web_search_mode_separately_from_default() -> std::io::Result<()> {
+    let default_home = tempdir()?;
+    let default_config = Config::load_from_base_config_with_overrides(
+        ConfigToml::default(),
+        ConfigOverrides::default(),
+        default_home.abs(),
+    )
+    .await?;
+    assert!(!default_config.web_search_mode_explicitly_configured);
+
+    let explicit_home = tempdir()?;
+    let explicit_config = Config::load_from_base_config_with_overrides(
+        ConfigToml {
+            web_search: Some(WebSearchMode::Live),
+            ..Default::default()
+        },
+        ConfigOverrides::default(),
+        explicit_home.abs(),
+    )
+    .await?;
+    assert!(explicit_config.web_search_mode_explicitly_configured);
+    assert_eq!(explicit_config.web_search_mode.value(), WebSearchMode::Live);
+
+    Ok(())
+}
+
 #[test]
 fn web_search_mode_for_turn_uses_preference_for_read_only() {
     let web_search_mode = Constrained::allow_any(WebSearchMode::Cached);
@@ -8268,6 +8295,7 @@ async fn test_precedence_fixture_with_o3_profile() -> std::io::Result<()> {
             forced_chatgpt_workspace_id: None,
             forced_login_method: None,
             web_search_mode: Constrained::allow_any(WebSearchMode::Cached),
+            web_search_mode_explicitly_configured: false,
             web_search_config: None,
             use_experimental_unified_exec_tool: !cfg!(windows),
             background_terminal_max_timeout: DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS,
@@ -8722,6 +8750,7 @@ async fn test_precedence_fixture_with_gpt3_profile() -> std::io::Result<()> {
         forced_chatgpt_workspace_id: None,
         forced_login_method: None,
         web_search_mode: Constrained::allow_any(WebSearchMode::Cached),
+        web_search_mode_explicitly_configured: false,
         web_search_config: None,
         use_experimental_unified_exec_tool: !cfg!(windows),
         background_terminal_max_timeout: DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS,
@@ -8890,6 +8919,7 @@ async fn test_precedence_fixture_with_zdr_profile() -> std::io::Result<()> {
         forced_chatgpt_workspace_id: None,
         forced_login_method: None,
         web_search_mode: Constrained::allow_any(WebSearchMode::Cached),
+        web_search_mode_explicitly_configured: false,
         web_search_config: None,
         use_experimental_unified_exec_tool: !cfg!(windows),
         background_terminal_max_timeout: DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS,
@@ -9043,6 +9073,7 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         forced_chatgpt_workspace_id: None,
         forced_login_method: None,
         web_search_mode: Constrained::allow_any(WebSearchMode::Cached),
+        web_search_mode_explicitly_configured: false,
         web_search_config: None,
         use_experimental_unified_exec_tool: !cfg!(windows),
         background_terminal_max_timeout: DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS,

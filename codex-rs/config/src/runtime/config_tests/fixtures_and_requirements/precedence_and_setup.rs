@@ -116,6 +116,7 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         forced_chatgpt_workspace_id: None,
         forced_login_method: None,
         web_search_mode: Constrained::allow_any(WebSearchMode::Cached),
+        web_search_mode_explicitly_configured: false,
         web_search_config: None,
         use_experimental_unified_exec_tool: !cfg!(windows),
         background_terminal_max_timeout: DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS,

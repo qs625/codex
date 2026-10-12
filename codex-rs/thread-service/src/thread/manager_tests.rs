@@ -897,6 +897,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
     config.cwd = config.codex_home.abs();
+    config
+        .web_search_mode
+        .set(protocol::config_types::WebSearchMode::Live)
+        .expect("test config should allow live web search");
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
@@ -971,6 +975,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
         resumed_turn.environments.turn_environments[0].cwd,
         selected_cwd
     );
+    assert_eq!(
+        resumed_turn.tools_config.web_search_mode, None,
+        "resumed rustponsesapi thread must not restore hosted web_search"
+    );
 
     let forked = manager
         .fork_thread(
@@ -998,6 +1006,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
     assert_ne!(
         forked_turn.environments.turn_environments[0].cwd,
         selected_cwd
+    );
+    assert_eq!(
+        forked_turn.tools_config.web_search_mode, None,
+        "forked rustponsesapi thread must not restore hosted web_search"
     );
 }
 

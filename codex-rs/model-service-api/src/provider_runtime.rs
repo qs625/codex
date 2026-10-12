@@ -5,15 +5,15 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::BearerAuthProvider;
-use crate::ModelServiceError;
 use crate::ModelProviderInfo;
+use crate::ModelServiceError;
+use crate::Provider;
+use crate::SharedAuthProvider;
 use crate::SharedModelProviderAuthManager;
 use crate::SharedModelsManager;
 use crate::auth_provider_from_auth_snapshot;
 use crate::model_provider_info_to_api_provider;
 use crate::unauthenticated_auth_provider;
-use crate::Provider;
-use crate::SharedAuthProvider;
 use codex_auth_types::RequestAuthSnapshot;
 use protocol::account::ProviderAccount;
 use protocol::error::Result as CodexResult;
@@ -32,6 +32,7 @@ pub type ModelProviderFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a
 pub struct ProviderCapabilities {
     pub namespace_tools: bool,
     pub image_generation: bool,
+    pub hosted_web_search: HostedWebSearchCapability,
     pub web_search_content: WebSearchContentCapability,
 }
 
@@ -40,8 +41,27 @@ impl Default for ProviderCapabilities {
         Self {
             namespace_tools: true,
             image_generation: true,
+            hosted_web_search: HostedWebSearchCapability::Available,
             web_search_content: WebSearchContentCapability::TextAndImage,
         }
+    }
+}
+
+/// Provider-owned availability for the hosted Responses API web-search tool.
+///
+/// This is separate from [`WebSearchContentCapability`]: a transport can
+/// understand text-only search content while still lacking the authorization
+/// and metering required to execute the hosted tool.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HostedWebSearchCapability {
+    Unavailable,
+    #[default]
+    Available,
+}
+
+impl HostedWebSearchCapability {
+    pub fn is_available(self) -> bool {
+        matches!(self, Self::Available)
     }
 }
 
@@ -102,7 +122,10 @@ pub enum ModelProviderRequestAuthSource {
 impl fmt::Debug for ModelProviderRequestSetup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ModelProviderRequestSetup")
-            .field("auth", &self.auth.as_ref().map(RequestAuthSnapshot::auth_mode))
+            .field(
+                "auth",
+                &self.auth.as_ref().map(RequestAuthSnapshot::auth_mode),
+            )
             .field("auth_source", &self.auth_source)
             .field("api_provider", &"<redacted>")
             .field("api_auth", &"<redacted>")

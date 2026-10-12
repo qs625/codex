@@ -723,7 +723,10 @@ impl TurnContext {
             image_generation_tool_auth_allowed: image_generation_tool_auth_allowed(
                 self.auth_runtime.as_deref(),
             ),
-            web_search_mode: self.tools_config.web_search_mode,
+            web_search_mode: Some(self.config.web_search_mode.value()),
+            web_search_mode_explicitly_configured: self
+                .config
+                .web_search_mode_explicitly_configured,
             session_source: self.session_source.clone(),
             permission_profile: &self.permission_profile,
             windows_sandbox_level: self.windows_sandbox_level,
@@ -1078,6 +1081,8 @@ impl Session {
             provider_capabilities,
             image_generation_tool_auth_allowed,
             web_search_mode: Some(per_turn_config.web_search_mode.value()),
+            web_search_mode_explicitly_configured: per_turn_config
+                .web_search_mode_explicitly_configured,
             session_source: session_source.clone(),
             permission_profile: &session_configuration.permission_profile(),
             windows_sandbox_level: session_configuration.windows_sandbox_level,

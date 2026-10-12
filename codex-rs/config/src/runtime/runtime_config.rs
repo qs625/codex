@@ -452,6 +452,10 @@ pub struct Config {
     /// Explicit or feature-derived web search mode.
     pub web_search_mode: Constrained<WebSearchMode>,
 
+    /// Whether the effective web-search mode came from an explicit user or
+    /// profile setting rather than the default feature-derived preference.
+    pub web_search_mode_explicitly_configured: bool,
+
     /// Additional parameters for the web search tool when it is enabled.
     pub web_search_config: Option<WebSearchConfig>,
 

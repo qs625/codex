@@ -2,6 +2,7 @@ use crate::can_request_original_image_detail;
 use codex_features::Feature;
 use codex_features::Features;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use model_service_api::HostedWebSearchCapability;
 use model_service_api::ProviderCapabilities;
 use protocol::config_types::ModeKind;
 use protocol::config_types::TUI_VISIBLE_COLLABORATION_MODES;
@@ -106,6 +107,7 @@ pub struct ToolsConfig {
     pub web_search_mode: Option<WebSearchMode>,
     pub web_search_config: Option<WebSearchConfig>,
     pub web_search_tool_type: WebSearchToolType,
+    pub unsupported_hosted_web_search_mode: Option<WebSearchMode>,
     pub image_gen_tool: bool,
     pub search_tool: bool,
     pub namespace_tools: bool,
@@ -138,6 +140,7 @@ pub struct ToolsConfigParams<'a> {
     pub provider_capabilities: ProviderCapabilities,
     pub image_generation_tool_auth_allowed: bool,
     pub web_search_mode: Option<WebSearchMode>,
+    pub web_search_mode_explicitly_configured: bool,
     pub session_source: SessionSource,
     pub permission_profile: &'a PermissionProfile,
     pub windows_sandbox_level: WindowsSandboxLevel,
@@ -173,6 +176,7 @@ impl ToolsConfig {
             provider_capabilities,
             image_generation_tool_auth_allowed,
             web_search_mode,
+            web_search_mode_explicitly_configured,
             session_source,
             ..
         } = params;
@@ -237,6 +241,20 @@ impl ToolsConfig {
         let web_search_tool_type = provider_capabilities
             .web_search_content
             .negotiate(model_info.web_search_tool_type);
+        let hosted_web_search_available = matches!(
+            provider_capabilities.hosted_web_search,
+            HostedWebSearchCapability::Available
+        );
+        let effective_web_search_mode = if hosted_web_search_available {
+            web_search_tool_type.and(*web_search_mode)
+        } else {
+            None
+        };
+        let unsupported_hosted_web_search_mode = (!hosted_web_search_available
+            && *web_search_mode_explicitly_configured)
+            .then_some(*web_search_mode)
+            .flatten()
+            .filter(|mode| *mode != WebSearchMode::Disabled);
 
         Self {
             available_models: available_models.to_vec(),
@@ -246,9 +264,10 @@ impl ToolsConfig {
             environment_mode: ToolEnvironmentMode::Single,
             allow_login_shell: true,
             apply_patch_tool_type,
-            web_search_mode: web_search_tool_type.and(*web_search_mode),
+            web_search_mode: effective_web_search_mode,
             web_search_config: None,
             web_search_tool_type: web_search_tool_type.unwrap_or(WebSearchToolType::Text),
+            unsupported_hosted_web_search_mode,
             image_gen_tool: include_image_gen_tool,
             search_tool: include_search_tool,
             namespace_tools: provider_capabilities.namespace_tools,

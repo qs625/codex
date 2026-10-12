@@ -81,6 +81,7 @@ pub use provider_info::merge_configured_model_providers;
 pub use provider_info::validate_model_providers;
 pub use provider_info::validate_oss_provider;
 pub use provider_runtime::DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL;
+pub use provider_runtime::HostedWebSearchCapability;
 pub use provider_runtime::ModelProvider;
 pub use provider_runtime::ModelProviderFactory;
 pub use provider_runtime::ModelProviderFuture;
