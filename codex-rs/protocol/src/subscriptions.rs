@@ -82,8 +82,69 @@ pub enum PersistedSubscription {
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
+    use serde_json::json;
 
     use super::PersistedSubscription;
+    use super::ScheduleSpec;
+    use super::ScheduleWeekday;
+
+    #[test]
+    fn schedule_spec_tagged_json_contract_round_trips_unchanged() {
+        let cases = [
+            (
+                ScheduleSpec::OnceAfter { delay_ms: 1_000 },
+                json!({"kind": "once_after", "delay_ms": 1000}),
+            ),
+            (
+                ScheduleSpec::OnceAt {
+                    run_at: "2099-01-01T00:00:00Z".to_string(),
+                },
+                json!({"kind": "once_at", "run_at": "2099-01-01T00:00:00Z"}),
+            ),
+            (
+                ScheduleSpec::EveryInterval {
+                    interval_ms: 60_000,
+                },
+                json!({"kind": "every_interval", "interval_ms": 60000}),
+            ),
+            (
+                ScheduleSpec::EveryDayAt {
+                    time: "09:30".to_string(),
+                    timezone: "Asia/Shanghai".to_string(),
+                },
+                json!({
+                    "kind": "every_day_at",
+                    "time": "09:30",
+                    "timezone": "Asia/Shanghai"
+                }),
+            ),
+            (
+                ScheduleSpec::EveryWeekAt {
+                    weekdays: vec![ScheduleWeekday::Tue, ScheduleWeekday::Thu],
+                    time: "09:30".to_string(),
+                    timezone: "Asia/Shanghai".to_string(),
+                },
+                json!({
+                    "kind": "every_week_at",
+                    "weekdays": ["tue", "thu"],
+                    "time": "09:30",
+                    "timezone": "Asia/Shanghai"
+                }),
+            ),
+        ];
+
+        for (schedule, expected_json) in cases {
+            assert_eq!(
+                serde_json::to_value(&schedule).expect("schedule should serialize"),
+                expected_json
+            );
+            assert_eq!(
+                serde_json::from_value::<ScheduleSpec>(expected_json)
+                    .expect("schedule should deserialize"),
+                schedule
+            );
+        }
+    }
 
     #[test]
     fn deserializes_legacy_persisted_subscription_variants() {
