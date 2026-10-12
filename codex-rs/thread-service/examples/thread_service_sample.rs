@@ -327,6 +327,7 @@ fn new_config(model: Option<String>, arg0_paths: Arg0DispatchPaths) -> anyhow::R
         forced_chatgpt_workspace_id: None,
         forced_login_method: None,
         web_search_mode: Constrained::allow_any(WebSearchMode::Disabled),
+        web_search_mode_explicitly_configured: false,
         web_search_config: None,
         use_experimental_unified_exec_tool: false,
         background_terminal_max_timeout: 300_000,

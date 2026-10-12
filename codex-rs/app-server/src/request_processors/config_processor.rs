@@ -239,13 +239,23 @@ impl ConfigRequestProcessor {
         let provider = create_model_provider_for_id(
             &config.model_provider_id,
             config.model_provider,
-            /*auth_manager*/ None,
+            Some(Arc::clone(&self.auth_manager)),
         );
-        let capabilities = provider.capabilities();
+        let capabilities = match provider.request_setup().await {
+            Ok(setup) => provider.capabilities_for_request_setup(&setup),
+            Err(err) => {
+                tracing::debug!(
+                    error = %err,
+                    "provider request setup could not be resolved for capability read"
+                );
+                provider.capabilities()
+            }
+        };
         Ok(ModelProviderCapabilitiesReadResponse {
             namespace_tools: capabilities.namespace_tools,
             image_generation: capabilities.image_generation,
-            web_search: capabilities.web_search_content.is_enabled(),
+            web_search: capabilities.hosted_web_search.is_available()
+                && capabilities.web_search_content.is_enabled(),
         })
     }
 

@@ -51,10 +51,20 @@ async fn request_permissions_is_auto_denied_when_granular_policy_blocks_tool_req
 }
 
 #[tokio::test]
-async fn codex_backend_turn_configs_clamp_image_web_search_to_text() {
+async fn codex_backend_turn_configs_omit_hosted_web_search_and_keep_text_content_capability() {
+    let dynamic_tool_name = "project_lookup";
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::create_dummy_chatgpt_auth_for_testing(),
-        Vec::new(),
+        vec![DynamicToolSpec {
+            namespace: None,
+            name: dynamic_tool_name.to_string(),
+            description: "Look up project data.".to_string(),
+            input_schema: serde_json::json!({
+                "type": "object",
+                "properties": {}
+            }),
+            defer_loading: false,
+        }],
         |config| {
             let mut model_catalog = model_service::bundled_models_response()
                 .expect("bundled model catalog should parse");
@@ -79,7 +89,15 @@ async fn codex_backend_turn_configs_clamp_image_web_search_to_text() {
     assert_eq!(
         turn_context.tools_config.web_search_tool_type,
         protocol::openai_models::WebSearchToolType::Text,
-        "initial/resumed turn construction must clamp rustponsesapi to text search"
+        "rustponsesapi must retain its text-only non-hosted search content capability"
+    );
+    assert_eq!(
+        turn_context.tools_config.web_search_mode, None,
+        "initial turn construction must omit unsupported hosted web_search"
+    );
+    assert_eq!(
+        turn_context.tools_config.unsupported_hosted_web_search_mode, None,
+        "feature-derived defaults must be filtered without blocking the turn"
     );
 
     let switched_context = turn_context
@@ -91,7 +109,54 @@ async fn codex_backend_turn_configs_clamp_image_web_search_to_text() {
     assert_eq!(
         switched_context.tools_config.web_search_tool_type,
         protocol::openai_models::WebSearchToolType::Text,
-        "per-turn model switching must preserve the same provider negotiation"
+        "per-turn model switching must preserve content negotiation"
+    );
+    assert_eq!(
+        switched_context.tools_config.web_search_mode, None,
+        "per-turn rebuild must not re-inject unsupported hosted web_search"
+    );
+    assert!(
+        switched_context
+            .dynamic_tools
+            .iter()
+            .any(|tool| tool.name == dynamic_tool_name),
+        "model rebuilds must preserve dynamic tools independently of hosted web_search filtering"
+    );
+
+    let resumed_context = session
+        .new_turn_with_sub_id(
+            "resumed-web-search-capability".to_string(),
+            SessionSettingsUpdate::default(),
+        )
+        .await
+        .expect("resume-style turn rebuild should succeed");
+    assert_eq!(
+        resumed_context.tools_config.web_search_mode, None,
+        "resume-style rebuild must not re-inject unsupported hosted web_search"
+    );
+}
+
+#[tokio::test]
+async fn api_key_backend_keeps_supported_hosted_web_search() {
+    let (_session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
+        CodexAuth::from_api_key("test-api-key"),
+        Vec::new(),
+        |config| {
+            config
+                .web_search_mode
+                .set(WebSearchMode::Live)
+                .expect("test config should allow live web search");
+        },
+    )
+    .await;
+
+    assert_eq!(
+        turn_context.tools_config.web_search_mode,
+        Some(WebSearchMode::Live)
+    );
+    assert_eq!(
+        turn_context.tools_config.unsupported_hosted_web_search_mode,
+        None
     );
 }
 

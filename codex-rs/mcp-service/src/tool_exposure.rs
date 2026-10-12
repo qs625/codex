@@ -210,6 +210,7 @@ mod tests {
             provider_capabilities: model_service_api::ProviderCapabilities::default(),
             image_generation_tool_auth_allowed: true,
             web_search_mode: Some(WebSearchMode::Cached),
+            web_search_mode_explicitly_configured: false,
             session_source: SessionSource::Cli,
             permission_profile: &PermissionProfile::Disabled,
             windows_sandbox_level: WindowsSandboxLevel::Disabled,

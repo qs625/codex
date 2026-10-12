@@ -14,6 +14,7 @@ use crate::client_common::build_prompt;
 use crate::session::INITIAL_SUBMIT_ID;
 use crate::session::session::Session;
 use crate::session::turn::built_tools;
+use crate::session::turn::unsupported_hosted_web_search_error;
 use metrics_api::STARTUP_PREWARM_AGE_AT_FIRST_TURN_METRIC;
 use metrics_api::STARTUP_PREWARM_DURATION_METRIC;
 use model_service_api::OwnedModelTurnClientApi;
@@ -218,7 +219,7 @@ impl Session {
     }
 }
 
-async fn schedule_startup_prewarm_inner(
+pub(crate) async fn schedule_startup_prewarm_inner(
     session: Arc<Session>,
     base_instructions: String,
 ) -> CodexResult<OwnedModelTurnClientApi> {
@@ -231,6 +232,9 @@ async fn schedule_startup_prewarm_inner(
         prewarm_started_at.elapsed(),
         /*status*/ None,
     );
+    if let Some(err) = unsupported_hosted_web_search_error(startup_turn_context.as_ref()) {
+        return Err(err);
+    }
     let startup_cancellation_token = CancellationToken::new();
     let built_tools_started_at = Instant::now();
     let session_capability: Arc<dyn thread_service_api::ThreadContextCapability> =

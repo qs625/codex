@@ -221,6 +221,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     if input.is_empty() && !allow_empty_input_without_pending && !sess.has_pending_input().await {
         return None;
     }
+    if let Some(err) = unsupported_hosted_web_search_error(turn_context.as_ref()) {
+        sess.send_event(&turn_context, EventMsg::Error(err.to_error_event(None)))
+            .await;
+        return None;
+    }
 
     let model_info = turn_context.model_info.clone();
     let auto_compact_limit = model_info.auto_compact_token_limit().unwrap_or(i64::MAX);
@@ -1602,6 +1607,9 @@ pub(crate) async fn run_sampling_request(
         skills_outcome,
         cancellation_token,
     } = request;
+    if let Some(err) = unsupported_hosted_web_search_error(turn_context.as_ref()) {
+        return Err(err);
+    }
     let session_capability: Arc<dyn thread_service_api::ThreadContextCapability> =
         Arc::clone(&sess) as Arc<dyn thread_service_api::ThreadContextCapability>;
     let tool_inputs = match tool_inputs_override {
@@ -1733,6 +1741,17 @@ pub(crate) async fn run_sampling_request(
             return Err(err);
         }
     }
+}
+
+pub(crate) fn unsupported_hosted_web_search_error(turn_context: &TurnContext) -> Option<CodexErr> {
+    turn_context
+        .tools_config
+        .unsupported_hosted_web_search_mode
+        .map(|mode| {
+            CodexErr::UnsupportedOperation(format!(
+                "hosted web_search mode `{mode}` is unavailable for the active model provider"
+            ))
+        })
 }
 
 #[expect(
