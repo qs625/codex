@@ -10,11 +10,30 @@
 
 ## Current Goal
 
-The activation-bound truthful restart-recovery fix is installed effective in Desktop/Runtime release `sha256:0624bd6767b54ae4300a5b0eb307221175affd8bed3f9b94454311a6722cf66f` from canonical `038bebe0b945b0ca757b729fb2c022da7b88e9c3`.
-
-Resume the paused exclusive code-health tranche. Remaining unrelated live checks still require external state: permission-gated Firefox success and a parent-visible image attachment.
+Adjust the thread tree card hierarchy so each row shows path and agent role on the first line, lifecycle status on the second line, with a consistent indentation increment across tree levels.
 
 ## Active Work
+
+- id: thread-tree-role-status-layout
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/thread-tree-role-status-layout`
+  task_type: low_risk_user_visible_ui_adjustment
+  depends_on: canonical `607ed336e6d8b6a9e11e6fc46b5813e65d67a320`; existing thread tree typed lifecycle and agent-role facts
+  files: `apps/root-worker-prototype/src/components/AgentTree.tsx`, thread tree styles and focused component/lib tests as required
+  base_commit: `607ed336e6d8b6a9e11e6fc46b5813e65d67a320`
+  status: merged_pending_capsule_delivery
+  product_contract: The first line of every thread tree card presents the path/label and agent role together; the second line presents only the lifecycle status name. Tree expand/collapse, selection, count, status dot, deletion and context-menu behavior remain unchanged. Every parent-child transition uses the same visual indentation increment, including levels 1->2 and 2->3.
+  design_anchor: Reuse the current installed thread tree card shown in the user screenshot; this is a small hierarchy/spacing correction, so no new image generation is needed.
+  design_intent: Improve scanability by grouping stable identity facts on line one and reserving line two for dynamic status, while making hierarchy depth visually regular.
+  invariants: Preserve typed role and lifecycle sources; preserve accessible status label, truncation, count alignment, selected/hover states, and narrow sidebar behavior.
+  prohibited_paths: No hardcoded role/status strings, no per-depth one-off margin patches, no change to runtime/thread data semantics, no unrelated sidebar redesign, and no removal of the status dot.
+  regression_matrix: root and nested agents with/without children; depths 0-3; long path and role truncation; active/waiting/failed/completed status labels; selected/hover/collapsed states; descendant count; deleting placeholder.
+  next_action: Batch into a later suitable Runtime Capsule delivery, then use installed self-debug to verify the live thread tree
+  validation: Owner passed AgentTree 5/5, Panels 28/28, thread 273/273, production frontend build and `git diff --check`; fixed reviewer completed iterative review plus PM-requested role-adjacency re-review with no blocking finding. PM repeated AgentTree 5/5, Panels 28/28, thread 273/273, production frontend build and `git diff --check` on canonical main. PM design acceptance confirmed adjacent path/role, a dedicated typed status row, fixed 18px depth increments, bounded truncation and non-shrinking descendant counts.
+  commit: owner `4848673d725c0b6fff2f7fa7a97af12d5258e9b2`; adjacency rework `330785481b392823b1342bc7241cd0046980b05e`; canonical merge `5d6e3d48a`
+  pending_capsule_delivery: canonical `5d6e3d48a`; current installed release remains `sha256:94d77652716a73c7d9449b2a9b43373bf6eaba25118a582bea22442dc8e50c6a`
 
 - id: runtime-restart-recovery-release-proof
   owner: /self/owner_dev_3
