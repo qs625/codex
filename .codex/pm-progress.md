@@ -84,7 +84,7 @@ Resume the paused exclusive code-health tranche. Remaining unrelated live checks
   review: Fixed reviewer `/self/owner_dev/reviewer` completed three main static rounds plus two validation-failure incremental rounds. Review found and closed summary default activation, grouped audit fixture placement, browser-test cleanup/default-discovery, and unusable Electron test-runner assumptions. Final review approved the production hierarchy and explicit real-Chromium regression with no blocking findings.
   validation: Owner passed the Conversation component suite; explicit real Chrome headless regression 1/1 proving image click opens the lightbox without changing `details.open` or toggle count; conversation projection 82/82; conversation search 9/9; virtualization 10/10; thread live/reload normalization 272/272; root-worker production Vite build; and `git diff --check`. Existing Node module-register deprecation, baseline-browser-mapping age notice, and Vite large-chunk warning remain unrelated.
   next_action: PM should merge the owner commits into canonical main, run canonical focused frontend validation, build and activate a complete Runtime Capsule, full restart, then use self-debug/frontend-debug/playwright-cli to verify outgoing/incoming/completion single-card presentation, grouped/audit behavior, image ordering/placeholder/zoom, reload consistency, search and virtualization in the installed client.
-  commit: pending owner commit
+  commit: owner `2698aa78feed7175ff303c5b098e7d40d28e8121`
   pending_capsule_delivery: required after canonical merge because this is a high-priority installed user-visible UI regression; PM owns complete Runtime Capsule build, restart and installed self-debug.
 
 ## Installed Runtime Slice
