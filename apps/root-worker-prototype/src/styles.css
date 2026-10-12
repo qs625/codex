@@ -3668,7 +3668,8 @@ body.macos-window-chrome
   background: rgba(248, 250, 252, 0.9);
 }
 
-.inter-agent-card[open] {
+.inter-agent-card[open],
+.inter-agent-card[data-open="true"] {
   background: linear-gradient(
     180deg,
     rgba(240, 253, 250, 0.95),
@@ -3686,6 +3687,14 @@ body.macos-window-chrome
   padding: 14px 16px;
   list-style: none;
   cursor: pointer;
+}
+
+.inter-agent-disclosure {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
 }
 
 .tool-card-summary::-webkit-details-marker {
@@ -3751,6 +3760,13 @@ body.macos-window-chrome
 
 .inter-agent-main.compact .inter-agent-body {
   -webkit-line-clamp: 2;
+}
+
+.inter-agent-card[open] .inter-agent-main .inter-agent-body,
+.inter-agent-card[data-open="true"] .inter-agent-main .inter-agent-body {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
 }
 
 .inter-agent-route,
@@ -3824,7 +3840,29 @@ body.macos-window-chrome
   max-width: 100%;
 }
 
+.inter-agent-card:not([open]):not([data-open="true"]) .inter-agent-content,
+.inter-agent-card[data-open="false"] .inter-agent-content {
+  max-height: 112px;
+  overflow: hidden;
+}
+
+.inter-agent-card[open] .inter-agent-content,
+.inter-agent-card[data-open="true"] .inter-agent-content {
+  max-height: none;
+  overflow: visible;
+}
+
+.inter-agent-card[data-open="false"] .inter-agent-list {
+  display: flex;
+  max-height: 112px;
+  overflow: hidden;
+}
+
 .inter-agent-list-content {
+  padding: 0 16px 12px;
+}
+
+.inter-agent-single-content {
   padding: 0 16px 12px;
 }
 

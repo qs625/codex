@@ -434,13 +434,13 @@ test("inter-agent typed ordered content stays inside one card while audit detail
 
   assert.match(markup, /inter-agent-content/);
   assert.doesNotMatch(markup, /inter-agent-card-stack/);
-  const cardStart = markup.indexOf("<details");
+  const cardStart = markup.indexOf("inter-agent-card");
   const contentStart = markup.indexOf("inter-agent-content");
-  const summaryEnd = markup.indexOf("</summary>");
-  const cardEnd = markup.indexOf("</details>");
+  const disclosureEnd = markup.indexOf("</button>");
+  const cardEnd = markup.indexOf("</article>");
   assert.ok(cardStart >= 0);
   assert.ok(contentStart > cardStart);
-  assert.ok(summaryEnd > contentStart);
+  assert.ok(contentStart > disclosureEnd);
   assert.ok(cardEnd > contentStart);
   const beforeIndex = markup.indexOf("before");
   const imageIndex = markup.indexOf('alt="Follow-up image"');
@@ -448,7 +448,84 @@ test("inter-agent typed ordered content stays inside one card while audit detail
   assert.ok(beforeIndex > contentStart);
   assert.ok(imageIndex > beforeIndex);
   assert.ok(afterIndex > imageIndex);
+  assert.match(markup, /alt="Follow-up image"[^>]*tabindex="-1"/);
   assert.doesNotMatch(markup, /content\nImage 1/);
+});
+
+test("inter-agent preview interactions leave the tab order until expanded", () => {
+  const entry: ConversationEntry = {
+    id: "preview-focus",
+    kind: "tool",
+    author: "root",
+    role: "system",
+    text: "Sent follow-up.",
+    timestamp: "09:42",
+    attachments: [],
+    toolName: "followup task",
+    toolStatus: "completed",
+    toolCategory: "multiAgent",
+    interAgent: {
+      kind: "followup",
+      direction: "outgoing",
+      senderPath: "/root",
+      targetPaths: ["/root/worker"],
+      primaryPath: "/root/worker",
+      title: "You -> @/root/worker",
+      body: null,
+      contentParts: [
+        { type: "text", text: "[reference](https://example.com)" },
+        {
+          type: "image_ref",
+          attachmentId: "image-1",
+          imageUrl: "data:image/png;base64,cG5n",
+        },
+      ],
+      status: "completed",
+      chips: [],
+    },
+  };
+  const collapsedMarkup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen={false} />,
+  );
+  const expandedMarkup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen />,
+  );
+
+  assert.match(collapsedMarkup, /href="https:\/\/example.com" tabindex="-1"/);
+  assert.match(
+    collapsedMarkup,
+    /alt="Follow-up image"[^>]*tabindex="-1"/,
+  );
+  assert.match(expandedMarkup, /href="https:\/\/example.com" tabindex="0"/);
+  assert.match(expandedMarkup, /alt="Follow-up image"[^>]*tabindex="0"/);
+});
+
+test("inter-agent cards bound closed previews and release full content when open", () => {
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(
+    styles,
+    /\.inter-agent-card:not\(\[open\]\):not\(\[data-open="true"\]\) \.inter-agent-content,[\s\S]*\.inter-agent-card\[data-open="false"\] \.inter-agent-content \{[\s\S]*max-height: 112px;[\s\S]*overflow: hidden;/,
+  );
+  assert.match(
+    styles,
+    /\.inter-agent-card\[open\] \.inter-agent-content,[\s\S]*\.inter-agent-card\[data-open="true"\] \.inter-agent-content \{[\s\S]*max-height: none;[\s\S]*overflow: visible;/,
+  );
+  assert.match(
+    styles,
+    /\.inter-agent-card\[open\] \.inter-agent-main \.inter-agent-body,[\s\S]*\.inter-agent-card\[data-open="true"\] \.inter-agent-main \.inter-agent-body \{[\s\S]*display: block;[\s\S]*-webkit-line-clamp: unset;/,
+  );
+  assert.match(
+    styles,
+    /\.inter-agent-card\[data-open="false"\] \.inter-agent-list \{[\s\S]*display: flex;[\s\S]*max-height: 112px;[\s\S]*overflow: hidden;/,
+  );
+  assert.doesNotMatch(
+    styles,
+    /\.inter-agent-content \{[^}]*\n\s*height:\s*112px;/,
+  );
 });
 
 test("legacy and typed text-only inter-agent events converge on one card", () => {
@@ -570,8 +647,8 @@ test("incoming and child completion typed content remain inside their event card
       <ToolRow entries={[entry]} isOpen={false} />,
     );
     const contentStart = markup.indexOf("inter-agent-content");
-    assert.ok(contentStart > markup.indexOf("<details"));
-    assert.ok(markup.indexOf("</details>") > contentStart);
+    assert.ok(contentStart > markup.indexOf("</button>"));
+    assert.ok(markup.indexOf("</article>") > contentStart);
     assert.doesNotMatch(markup, /inter-agent-card-stack/);
   }
 });
@@ -642,18 +719,42 @@ test("grouped inter-agent typed content stays within the group card", () => {
   assert.match(markup, /grouped text/);
   assert.match(markup, /Image unavailable/);
   assert.match(markup, /image audit/);
-  const firstButtonEnd = markup.indexOf("</button>");
+  const firstButton = markup.indexOf(
+    'class="tool-card-item-head inter-agent-list-item ',
+  );
+  const firstButtonEnd = markup.indexOf("</button>", firstButton);
   const groupedText = markup.indexOf("grouped text");
-  const secondButtonEnd = markup.indexOf("</button>", firstButtonEnd + 1);
+  const secondButton = markup.indexOf(
+    'class="tool-card-item-head inter-agent-list-item ',
+    firstButton + 1,
+  );
+  const secondButtonEnd = markup.indexOf("</button>", secondButton);
   const unavailableImage = markup.indexOf("Image unavailable");
   const audit = markup.indexOf("image audit");
-  const detailsEnd = markup.indexOf("</details>");
+  const articleEnd = markup.indexOf("</article>");
+  assert.ok(firstButton >= 0);
   assert.ok(firstButtonEnd >= 0);
   assert.ok(groupedText > firstButtonEnd);
+  assert.ok(secondButton > groupedText);
   assert.ok(secondButtonEnd > groupedText);
   assert.ok(unavailableImage > secondButtonEnd);
   assert.ok(audit > unavailableImage);
-  assert.ok(detailsEnd > audit);
+  assert.ok(articleEnd > audit);
+
+  const collapsedMarkup = renderToStaticMarkup(
+    <ToolRow
+      entries={entries}
+      isOpen={false}
+      selectedEntryId="group-image"
+    />,
+  );
+  assert.match(collapsedMarkup, /grouped text/);
+  assert.match(collapsedMarkup, /Image unavailable/);
+  assert.match(
+    collapsedMarkup,
+    /class="tool-card-item-head inter-agent-list-item "[^>]*tabindex="-1"/,
+  );
+  assert.doesNotMatch(collapsedMarkup, /image audit/);
 });
 
 test("grouped inter-agent rows keep each chat item selectable with audit details", () => {

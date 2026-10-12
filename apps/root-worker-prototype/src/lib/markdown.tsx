@@ -2,9 +2,11 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 export function MarkdownContent({
+  linkTabIndex,
   onOpenLocalFile,
   text,
 }: {
+  linkTabIndex?: number;
   onOpenLocalFile?: (target: string) => void;
   text: string;
 }) {
@@ -21,6 +23,7 @@ export function MarkdownContent({
               <a
                 {...props}
                 href={fallbackHref}
+                tabIndex={linkTabIndex}
                 onClick={(event) => {
                   event.preventDefault();
                   if (target) {
