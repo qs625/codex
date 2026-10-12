@@ -289,11 +289,11 @@ test("thread tree depth and truncation use one stable layout formula", () => {
   );
   assert.match(
     css,
-    /\.tree-node-identity strong \{[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap;/,
+    /\.tree-node-identity strong \{[\s\S]*flex: 0 1 auto;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap;/,
   );
   assert.match(
     css,
-    /\.tree-node-role \{[\s\S]*flex: 0 1 42%;[\s\S]*text-overflow: ellipsis;/,
+    /\.tree-node-role \{[\s\S]*flex: 0 1 auto;[\s\S]*max-width: 42%;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;/,
   );
   assert.match(css, /\.tree-count \{[\s\S]*flex: 0 0 auto;/);
 });

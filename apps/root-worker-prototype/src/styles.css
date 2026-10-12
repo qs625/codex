@@ -1306,7 +1306,7 @@ body.macos-window-chrome
 }
 
 .tree-node-identity strong {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   color: #18181b;
   font-size: 13px;
@@ -1317,7 +1317,8 @@ body.macos-window-chrome
 }
 
 .tree-node-role {
-  flex: 0 1 42%;
+  flex: 0 1 auto;
+  max-width: 42%;
   min-width: 0;
   color: #78716c;
   font-size: 11px;
