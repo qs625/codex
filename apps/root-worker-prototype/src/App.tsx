@@ -91,7 +91,11 @@ import {
   applyRunConfigOverride,
   applyRunConfigSelectionToThread,
 } from "./lib/sendMessagePayload";
-import { submitThreadMessage } from "./lib/sendMessageFlow";
+import {
+  beginThreadMessageSubmission,
+  createThreadMessageSubmissionGate,
+  submitThreadMessage,
+} from "./lib/sendMessageFlow";
 import type { ComposerSlashCommandId } from "./lib/slashMenu";
 import { isThreadNotFoundError, toErrorMessage } from "./lib/shared";
 import { maybeNotifyProjectThreadCompleted } from "./lib/systemNotification";
@@ -591,6 +595,9 @@ function App() {
   const workspaceAddMenuRef = useRef<HTMLDivElement | null>(null);
   const voiceFinalTranscriptWaitersRef = useRef(
     new Map<string, Set<() => void>>(),
+  );
+  const threadMessageSubmissionGateRef = useRef(
+    createThreadMessageSubmissionGate(),
   );
   const touchedProjectCollapseIdsRef = useRef<Set<string>>(new Set());
   const projectOrderIdsRef = useRef<string[]>([]);
@@ -1613,7 +1620,7 @@ function App() {
   function updateSelectedComposerDraft(
     update: (draft: ComposerDraft) => ComposerDraft,
   ) {
-    setComposerDraftsByThreadId((current) =>
+    replaceComposerDrafts((current) =>
       updateComposerDraft(current, selectedThreadId, update),
     );
   }
@@ -1622,19 +1629,42 @@ function App() {
     threadId: string,
     update: (draft: ComposerDraft) => ComposerDraft,
   ) {
-    setComposerDraftsByThreadId((current) =>
+    replaceComposerDrafts((current) =>
       updateComposerDraft(current, threadId, update),
     );
   }
 
   function clearComposerDraftForThread(threadId: string | null) {
-    setComposerDraftsByThreadId((current) =>
-      clearComposerDraft(current, threadId),
+    replaceComposerDrafts((current) => clearComposerDraft(current, threadId));
+  }
+
+  function replaceComposerDrafts(
+    update: (current: ComposerDraftsByThreadId) => ComposerDraftsByThreadId,
+  ) {
+    const next = update(composerDraftsRef.current);
+    composerDraftsRef.current = next;
+    setComposerDraftsByThreadId(next);
+  }
+
+  function consumeSubmittedComposerDraft(
+    threadId: string,
+    submittedDraft: ComposerDraft,
+  ) {
+    if (composerDraftsRef.current[threadId] !== submittedDraft) {
+      return;
+    }
+    for (const image of submittedDraft.images) {
+      revokeComposerImage(image);
+    }
+    replaceComposerDrafts((current) =>
+      current[threadId] === submittedDraft
+        ? clearComposerDraft(current, threadId)
+        : current,
     );
   }
 
   function clearComposerDraftsForThreads(threadIds: Iterable<string>) {
-    setComposerDraftsByThreadId((current) => {
+    replaceComposerDrafts((current) => {
       let next = current;
       for (const threadId of threadIds) {
         const draft = next[threadId];
@@ -2183,7 +2213,7 @@ function App() {
 
   async function sendMessage() {
     const threadId = selectedThreadId;
-    const draftToSend = getComposerDraft(composerDraftsByThreadId, threadId);
+    const draftToSend = getComposerDraft(composerDraftsRef.current, threadId);
     if (
       !threadId ||
       (!draftToSend.text.trim() &&
@@ -2201,6 +2231,11 @@ function App() {
       await runCurrentThreadGoalCommand(goalCommand);
       return;
     }
+    const submissionGate = threadMessageSubmissionGateRef.current;
+    const attempt = beginThreadMessageSubmission(submissionGate, draftToSend);
+    if (!attempt) {
+      return;
+    }
     setIsSending(true);
     setError(null);
     const runConfigOverride =
@@ -2211,9 +2246,10 @@ function App() {
     );
     try {
       await submitThreadMessage({
-        draft: draftToSend,
+        attempt,
         thread: threadForSend,
         threadId,
+        submissionGate,
         sendMessage: async (payload) =>
           (await window.codexDesktop.sendMessage(payload)) as {
             turn?: Turn | null;
@@ -2223,8 +2259,7 @@ function App() {
             updateThreadTurnSnapshot(thread, turn),
           );
         },
-        clearDraft: clearComposerDraftForThread,
-        revokeImage: revokeComposerImage,
+        consumeDraft: consumeSubmittedComposerDraft,
       });
     } catch (sendError) {
       setError(toErrorMessage(sendError));

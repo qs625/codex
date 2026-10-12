@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { submitThreadMessage, type SendMessagePayload } from "./sendMessageFlow";
+import {
+  beginThreadMessageSubmission,
+  createThreadMessageSubmissionGate,
+  submitThreadMessage,
+  type SendMessagePayload,
+} from "./sendMessageFlow";
 import type { ComposerDraft } from "./composerDraft";
 import type { Thread, Turn } from "../types";
 
@@ -70,11 +75,16 @@ test("submitThreadMessage sends to the selected thread without subscribing", asy
   const revokedImages: string[] = [];
   const clearedDrafts: string[] = [];
   const turn = makeTurn();
+  const submissionGate = createThreadMessageSubmissionGate();
+  const draft = makeDraft();
+  const attempt = beginThreadMessageSubmission(submissionGate, draft);
+  assert.ok(attempt);
 
   const result = await submitThreadMessage({
-    draft: makeDraft(),
+    attempt,
     thread: makeThread(),
     threadId: "cp-http-api-root",
+    submissionGate,
     sendMessage: async (payload) => {
       calls.push(`send:${payload.threadId}`);
       sentPayloads.push(payload);
@@ -84,11 +94,11 @@ test("submitThreadMessage sends to the selected thread without subscribing", asy
       calls.push(`apply:${threadId}:${responseTurn.id}`);
       appliedTurns.push({ threadId, turn: responseTurn });
     },
-    revokeImage: (image) => {
-      calls.push(`revoke:${image.id}`);
-      revokedImages.push(image.id);
-    },
-    clearDraft: (threadId) => {
+    consumeDraft: (threadId, submittedDraft) => {
+      for (const image of submittedDraft.images) {
+        calls.push(`revoke:${image.id}`);
+        revokedImages.push(image.id);
+      }
       calls.push(`clear:${threadId}`);
       clearedDrafts.push(threadId);
     },
@@ -110,22 +120,184 @@ test("submitThreadMessage sends to the selected thread without subscribing", asy
 
 test("submitThreadMessage leaves draft and images intact when send fails", async () => {
   const calls: string[] = [];
+  const submissionGate = createThreadMessageSubmissionGate();
+  const draft = makeDraft();
+  const attempt = beginThreadMessageSubmission(submissionGate, draft);
+  assert.ok(attempt);
 
   await assert.rejects(
     submitThreadMessage({
-      draft: makeDraft(),
+      attempt,
       thread: makeThread(),
       threadId: "cp-http-api-root",
+      submissionGate,
       sendMessage: async () => {
         calls.push("send");
         throw new Error("send failed");
       },
       applyTurn: () => calls.push("apply"),
-      revokeImage: () => calls.push("revoke"),
-      clearDraft: () => calls.push("clear"),
+      consumeDraft: () => calls.push("consume"),
     }),
     /send failed/,
   );
 
   assert.deepEqual(calls, ["send"]);
+});
+
+test("submitThreadMessage owns one pending attempt across repeated submit triggers", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  const draft = makeDraft();
+  const calls: string[] = [];
+  let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
+  const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
+    resolveSend = resolve;
+  });
+  const attempt = beginThreadMessageSubmission(gate, draft);
+  assert.ok(attempt);
+  const args = {
+    attempt,
+    thread: makeThread(),
+    threadId: "cp-http-api-root",
+    submissionGate: gate,
+    sendMessage: async () => {
+      calls.push("send");
+      return pendingSend;
+    },
+    applyTurn: () => calls.push("apply"),
+    consumeDraft: () => calls.push("consume"),
+  };
+
+  const keyboardAttempt = submitThreadMessage(args);
+  const buttonAttempt = beginThreadMessageSubmission(gate, draft);
+
+  await Promise.resolve();
+  assert.deepEqual(calls, ["send"]);
+  assert.equal(buttonAttempt, null);
+
+  resolveSend?.({});
+  assert.equal(await keyboardAttempt, true);
+  assert.deepEqual(calls, ["send", "consume"]);
+
+  assert.equal(beginThreadMessageSubmission(gate, draft), null);
+  assert.deepEqual(calls, ["send", "consume"]);
+});
+
+test("submitThreadMessage releases a rejected attempt for retry", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  const draft = makeDraft();
+  let sendCount = 0;
+  const sendMessage = async () => {
+    sendCount += 1;
+    if (sendCount === 1) {
+      throw new Error("send failed");
+    }
+    return {};
+  };
+  const submit = () => {
+    const attempt = beginThreadMessageSubmission(gate, draft);
+    assert.ok(attempt);
+    return submitThreadMessage({
+      attempt,
+      thread: makeThread(),
+      threadId: "cp-http-api-root",
+      submissionGate: gate,
+      sendMessage,
+      applyTurn: () => {},
+      consumeDraft: () => {},
+    });
+  };
+
+  await assert.rejects(submit(), /send failed/);
+  assert.equal(await submit(), true);
+  assert.equal(sendCount, 2);
+});
+
+test("submitThreadMessage keeps a newer draft created while the request is pending", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  const submittedDraft = makeDraft();
+  const newerDraft = makeDraft();
+  let currentDraft = submittedDraft;
+  let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
+  const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
+    resolveSend = resolve;
+  });
+  const attempt = beginThreadMessageSubmission(gate, submittedDraft);
+  assert.ok(attempt);
+  const submission = submitThreadMessage({
+    attempt,
+    thread: makeThread(),
+    threadId: "cp-http-api-root",
+    submissionGate: gate,
+    sendMessage: () => pendingSend,
+    applyTurn: () => {},
+    consumeDraft: (_threadId, draft) => {
+      if (currentDraft === draft) {
+        currentDraft = {
+          text: "",
+          skills: [],
+          images: [],
+        };
+      }
+    },
+  });
+
+  currentDraft = newerDraft;
+  resolveSend?.({});
+
+  assert.equal(await submission, true);
+  assert.equal(currentDraft, newerDraft);
+  const nextAttempt = beginThreadMessageSubmission(gate, newerDraft);
+  assert.ok(nextAttempt);
+});
+
+test("submitThreadMessage keeps accepted ownership when local cleanup fails", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  const draft = makeDraft();
+  const attempt = beginThreadMessageSubmission(gate, draft);
+  assert.ok(attempt);
+
+  await assert.rejects(
+    submitThreadMessage({
+      attempt,
+      thread: makeThread(),
+      threadId: "cp-http-api-root",
+      submissionGate: gate,
+      sendMessage: async () => ({}),
+      applyTurn: () => {},
+      consumeDraft: () => {
+        throw new Error("cleanup failed");
+      },
+    }),
+    /cleanup failed/,
+  );
+
+  assert.equal(beginThreadMessageSubmission(gate, draft), null);
+});
+
+test("submitThreadMessage allows intentional same-text drafts as new attempts", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  const sentPayloads: SendMessagePayload[] = [];
+  const submit = (draft: ComposerDraft) => {
+    const attempt = beginThreadMessageSubmission(gate, draft);
+    assert.ok(attempt);
+    return submitThreadMessage({
+      attempt,
+      thread: makeThread(),
+      threadId: "cp-http-api-root",
+      submissionGate: gate,
+      sendMessage: async (payload) => {
+        sentPayloads.push(payload);
+        return {};
+      },
+      applyTurn: () => {},
+      consumeDraft: () => {},
+    });
+  };
+
+  assert.equal(await submit(makeDraft()), true);
+  assert.equal(await submit(makeDraft()), true);
+  assert.deepEqual(
+    sentPayloads.map((payload) => payload.text),
+    ["continue", "continue"],
+  );
 });
