@@ -312,24 +312,36 @@ impl ThreadRequestProcessor {
         use_state_db_only: bool,
     ) -> Vec<Thread> {
         let fallback_provider = self.config.model_provider_id.clone();
-        let threads = futures::stream::iter(stored_threads.into_iter().map(|stored_thread| {
+        let threads = futures::stream::iter(stored_threads.into_iter().map(|mut stored_thread| {
             let fallback_provider = fallback_provider.clone();
             async move {
                 let thread_id = stored_thread.thread_id;
                 let stored_lifecycle_status = stored_thread.thread_status.clone();
+                if use_state_db_only {
+                    // Enforce the metadata-only contract even for a store
+                    // implementation that unexpectedly attaches history to a
+                    // list row.
+                    stored_thread.history = None;
+                }
                 let (mut thread, history) = thread_from_stored_thread(
                     stored_thread,
                     fallback_provider.as_str(),
                     &self.config.cwd,
                 );
-                if history.is_none()
+                // thread/list lifecycle comes from state DB metadata plus a live
+                // runtime overlay. Persisted rollout history is not a lifecycle
+                // authority for list: repairing from it here makes metadata-only
+                // listing scale with every rollout. thread/read owns the narrow
+                // compatibility repair for legacy stale terminal metadata.
+                thread.lifecycle_status = stored_lifecycle_status
+                    .clone()
+                    .unwrap_or(ThreadLifecycleStatus::NotLoaded);
+                if !use_state_db_only
+                    && history.is_none()
                     && let Ok(history_items) =
                         read_thread_history_items(self.thread_store.as_ref(), thread_id).await
                 {
-                    apply_persisted_thread_lifecycle_status(&mut thread, &history_items);
-                    if !use_state_db_only {
-                        apply_thread_stats_from_rollout_items(&mut thread, &history_items);
-                    }
+                    apply_thread_stats_from_rollout_items(&mut thread, &history_items);
                 }
                 (thread_id, thread, stored_lifecycle_status)
             }

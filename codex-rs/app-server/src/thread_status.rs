@@ -7,14 +7,15 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::Thread;
 use app_server_protocol::ThreadLifecycleActiveFlag;
 use app_server_protocol::ThreadLifecycleFinalStatus;
-use app_server_protocol::ThreadLifecycleWaitReason;
 use app_server_protocol::ThreadLifecycleStatus;
+use app_server_protocol::ThreadLifecycleWaitReason;
 use app_server_protocol::ThreadStatusChangedNotification;
 use protocol::ThreadId;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::Weak;
 use tokio::sync::Mutex;
 #[cfg(test)]
 use tokio::sync::mpsc;
@@ -28,6 +29,7 @@ type PersistThreadStatusFn =
 #[derive(Clone)]
 pub(crate) struct ThreadWatchManager {
     state: Arc<Mutex<ThreadWatchState>>,
+    transition_locks: Arc<Mutex<HashMap<String, Weak<Mutex<()>>>>>,
     outgoing: Option<Arc<OutgoingMessageSender>>,
     persist_status: Option<PersistThreadStatusFn>,
     running_turn_count_tx: watch::Sender<usize>,
@@ -85,6 +87,7 @@ impl ThreadWatchManager {
         let (running_turn_count_tx, _running_turn_count_rx) = watch::channel(0);
         Self {
             state: Arc::new(Mutex::new(ThreadWatchState::default())),
+            transition_locks: Arc::new(Mutex::new(HashMap::new())),
             outgoing: None,
             persist_status: None,
             running_turn_count_tx,
@@ -101,17 +104,19 @@ impl ThreadWatchManager {
         state_db: Option<rollout::StateDbHandle>,
     ) -> Self {
         let persist_status = state_db.map(|state_db| {
-            Arc::new(move |thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
-                let state_db = state_db.clone();
-                Box::pin(async move {
-                    if let Err(err) = state_db
-                        .set_thread_status(thread_id, Some(&lifecycle_status))
-                        .await
-                    {
-                        warn!("failed to persist thread status for thread {thread_id}: {err}");
-                    }
-                }) as PersistThreadStatusFuture
-            }) as PersistThreadStatusFn
+            Arc::new(
+                move |thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
+                    let state_db = state_db.clone();
+                    Box::pin(async move {
+                        if let Err(err) = state_db
+                            .set_thread_status(thread_id, Some(&lifecycle_status))
+                            .await
+                        {
+                            warn!("failed to persist thread status for thread {thread_id}: {err}");
+                        }
+                    }) as PersistThreadStatusFuture
+                },
+            ) as PersistThreadStatusFn
         });
         Self::new_with_outgoing_and_persist_status(outgoing, persist_status)
     }
@@ -123,6 +128,7 @@ impl ThreadWatchManager {
         let (running_turn_count_tx, _running_turn_count_rx) = watch::channel(0);
         Self {
             state: Arc::new(Mutex::new(ThreadWatchState::default())),
+            transition_locks: Arc::new(Mutex::new(HashMap::new())),
             outgoing: Some(outgoing),
             persist_status,
             running_turn_count_tx,
@@ -130,14 +136,16 @@ impl ThreadWatchManager {
     }
 
     pub(crate) async fn upsert_thread(&self, thread: Thread) {
-        self.mutate_and_publish(move |state| {
+        let thread_id = thread.id.clone();
+        self.mutate_and_publish(thread_id, move |state| {
             state.upsert_thread(thread.id, /*emit_notification*/ true)
         })
         .await;
     }
 
     pub(crate) async fn upsert_thread_silently(&self, thread: Thread) {
-        self.mutate_and_publish(move |state| {
+        let thread_id = thread.id.clone();
+        self.mutate_and_publish(thread_id, move |state| {
             state.upsert_thread(thread.id, /*emit_notification*/ false)
         })
         .await;
@@ -148,7 +156,8 @@ impl ThreadWatchManager {
         thread: Thread,
         lifecycle_status: Option<ThreadLifecycleStatus>,
     ) {
-        self.mutate_and_publish(move |state| {
+        let thread_id = thread.id.clone();
+        self.mutate_and_publish(thread_id, move |state| {
             state.upsert_thread_with_lifecycle_status(
                 thread.id,
                 lifecycle_status,
@@ -160,8 +169,10 @@ impl ThreadWatchManager {
 
     pub(crate) async fn remove_thread(&self, thread_id: &str) {
         let thread_id = thread_id.to_string();
-        self.mutate_and_publish(move |state| state.remove_thread(&thread_id))
-            .await;
+        self.mutate_and_publish(thread_id.clone(), move |state| {
+            state.remove_thread(&thread_id)
+        })
+        .await;
     }
 
     pub(crate) async fn loaded_status_for_thread(&self, thread_id: &str) -> ThreadLifecycleStatus {
@@ -190,17 +201,38 @@ impl ThreadWatchManager {
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
             runtime.post_turn_wait_event_subscription = false;
-            runtime.has_system_error = false;
+            runtime.has_system_error = None;
             runtime.final_status = None;
         })
         .await;
     }
 
-    pub(crate) async fn note_turn_completed(&self, thread_id: &str, _failed: bool) {
-        self.clear_active_state(thread_id).await;
+    pub(crate) async fn note_turn_completed(
+        &self,
+        thread_id: &str,
+        last_agent_message: Option<String>,
+        error_message: Option<String>,
+        wait_child: bool,
+        wait_command: bool,
+        wait_event_subscription: bool,
+    ) {
+        self.update_runtime_for_thread(thread_id, move |runtime| {
+            runtime.running = false;
+            runtime.pending_permission_requests = 0;
+            runtime.pending_user_input_requests = 0;
+            runtime.post_turn_wait_child = wait_child;
+            runtime.post_turn_wait_command = wait_command;
+            runtime.post_turn_wait_event_subscription = wait_event_subscription;
+            runtime.final_status = if let Some(error_message) = error_message {
+                Some(ThreadLifecycleStatus::errored(Some(error_message)))
+            } else {
+                Some(ThreadLifecycleStatus::completed(last_agent_message))
+            };
+        })
+        .await;
     }
 
-    pub(crate) async fn note_post_turn_runtime_status(
+    pub(crate) async fn note_live_runtime_status(
         &self,
         thread_id: &str,
         active: bool,
@@ -222,6 +254,10 @@ impl ThreadWatchManager {
             runtime.running = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
+            runtime.pending_event_subscription_count = 0;
+            runtime.post_turn_wait_child = false;
+            runtime.post_turn_wait_command = false;
+            runtime.post_turn_wait_event_subscription = false;
             runtime.final_status = Some(ThreadLifecycleStatus::Final {
                 result: ThreadLifecycleFinalStatus::Interrupted,
             });
@@ -238,12 +274,15 @@ impl ThreadWatchManager {
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
             runtime.post_turn_wait_event_subscription = false;
-            runtime.is_loaded = false;
+            runtime.has_system_error = None;
+            runtime.final_status = Some(ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Shutdown,
+            });
         })
         .await;
     }
 
-    pub(crate) async fn note_system_error(&self, thread_id: &str) {
+    pub(crate) async fn note_system_error(&self, thread_id: &str, message: Option<String>) {
         self.update_runtime_for_thread(thread_id, |runtime| {
             runtime.running = false;
             runtime.pending_permission_requests = 0;
@@ -252,33 +291,61 @@ impl ThreadWatchManager {
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
             runtime.post_turn_wait_event_subscription = false;
-            runtime.has_system_error = true;
+            runtime.has_system_error = Some(message);
         })
         .await;
     }
 
+    #[cfg(test)]
     pub(crate) async fn note_active_event_subscriptions(
         &self,
         thread_id: &str,
         active_count: usize,
     ) {
-        self.update_runtime_for_thread(thread_id, move |runtime| {
-            runtime.is_loaded = true;
-            runtime.pending_event_subscription_count = active_count.try_into().unwrap_or(u32::MAX);
-            if active_count == 0 {
-                runtime.post_turn_wait_event_subscription = false;
-            }
+        self.refresh_active_event_subscriptions(thread_id, move || active_count)
+            .await;
+    }
+
+    pub(crate) async fn refresh_active_event_subscriptions<F>(
+        &self,
+        thread_id: &str,
+        active_count: F,
+    ) where
+        F: FnOnce() -> usize + Send,
+    {
+        let thread_id = thread_id.to_string();
+        self.mutate_and_publish(thread_id.clone(), move |state| {
+            let active_count = active_count();
+            state.update_runtime(&thread_id, move |runtime| {
+                runtime.is_loaded = true;
+                runtime.pending_event_subscription_count =
+                    active_count.try_into().unwrap_or(u32::MAX);
+                if active_count == 0 {
+                    runtime.post_turn_wait_event_subscription = false;
+                }
+            })
         })
         .await;
     }
 
-    async fn clear_active_state(&self, thread_id: &str) {
-        self.update_runtime_for_thread(thread_id, move |runtime| {
-            runtime.running = false;
-            runtime.pending_permission_requests = 0;
-            runtime.pending_user_input_requests = 0;
-        })
-        .await;
+    async fn transition_lock(&self, thread_id: String) -> Arc<Mutex<()>> {
+        const MAX_RETAINED_TRANSITION_LOCK_KEYS: usize = 1024;
+
+        let mut transition_locks = self.transition_locks.lock().await;
+        if transition_locks.len() >= MAX_RETAINED_TRANSITION_LOCK_KEYS {
+            transition_locks.retain(|_, transition_lock| transition_lock.strong_count() > 0);
+        }
+        if let Some(transition_lock) = transition_locks.get(&thread_id).and_then(Weak::upgrade) {
+            return transition_lock;
+        }
+        let transition_lock = Arc::new(Mutex::new(()));
+        transition_locks.insert(thread_id, Arc::downgrade(&transition_lock));
+        transition_lock
+    }
+
+    #[cfg(test)]
+    async fn retained_transition_lock_key_count(&self) -> usize {
+        self.transition_locks.lock().await.len()
     }
 
     pub(crate) async fn note_permission_requested(
@@ -311,10 +378,12 @@ impl ThreadWatchManager {
         ThreadWatchActiveGuard::new(self.clone(), thread_id.to_string(), guard_type)
     }
 
-    async fn mutate_and_publish<F>(&self, mutate: F)
+    async fn mutate_and_publish<F>(&self, thread_id: String, mutate: F)
     where
         F: FnOnce(&mut ThreadWatchState) -> Option<ThreadStatusChangedNotification>,
     {
+        let transition_lock = self.transition_lock(thread_id).await;
+        let _transition_guard = transition_lock.lock().await;
         let (notification, running_turn_count) = {
             let mut state = self.state.lock().await;
             let notification = mutate(&mut state);
@@ -382,8 +451,10 @@ impl ThreadWatchManager {
         F: FnOnce(&mut RuntimeFacts),
     {
         let thread_id = thread_id.to_string();
-        self.mutate_and_publish(move |state| state.update_runtime(&thread_id, update))
-            .await;
+        self.mutate_and_publish(thread_id.clone(), move |state| {
+            state.update_runtime(&thread_id, update)
+        })
+        .await;
     }
 
     fn pending_counter(
@@ -573,7 +644,7 @@ struct RuntimeFacts {
     post_turn_wait_command: bool,
     post_turn_wait_child: bool,
     post_turn_wait_event_subscription: bool,
-    has_system_error: bool,
+    has_system_error: Option<Option<String>>,
     final_status: Option<ThreadLifecycleStatus>,
 }
 
@@ -588,20 +659,18 @@ impl RuntimeFacts {
             ThreadLifecycleStatus::Active { active_flags } => {
                 self.is_loaded = true;
                 self.running = active_flags.contains(&ThreadLifecycleActiveFlag::Running);
-                self.pending_permission_requests = if active_flags
-                    .contains(&ThreadLifecycleActiveFlag::WaitingOnApproval)
-                {
-                    1
-                } else {
-                    0
-                };
-                self.pending_user_input_requests = if active_flags
-                    .contains(&ThreadLifecycleActiveFlag::WaitingOnUserInput)
-                {
-                    1
-                } else {
-                    0
-                };
+                self.pending_permission_requests =
+                    if active_flags.contains(&ThreadLifecycleActiveFlag::WaitingOnApproval) {
+                        1
+                    } else {
+                        0
+                    };
+                self.pending_user_input_requests =
+                    if active_flags.contains(&ThreadLifecycleActiveFlag::WaitingOnUserInput) {
+                        1
+                    } else {
+                        0
+                    };
             }
             ThreadLifecycleStatus::Waiting { reason } => {
                 self.is_loaded = true;
@@ -617,9 +686,9 @@ impl RuntimeFacts {
                 self.is_loaded = true;
                 self.final_status = Some(lifecycle_status.clone());
             }
-            ThreadLifecycleStatus::SystemError { .. } => {
+            ThreadLifecycleStatus::SystemError { message } => {
                 self.is_loaded = true;
-                self.has_system_error = true;
+                self.has_system_error = Some(message.clone());
             }
         }
     }
@@ -645,12 +714,8 @@ fn loaded_thread_status(runtime: &RuntimeFacts) -> ThreadLifecycleStatus {
         return ThreadLifecycleStatus::Active { active_flags };
     }
 
-    if runtime.has_system_error {
-        return ThreadLifecycleStatus::system_error(None);
-    }
-
-    if let Some(status) = runtime.final_status.as_ref() {
-        return status.clone();
+    if let Some(message) = runtime.has_system_error.as_ref() {
+        return ThreadLifecycleStatus::system_error(message.clone());
     }
 
     if runtime.post_turn_wait_child {
@@ -667,6 +732,10 @@ fn loaded_thread_status(runtime: &RuntimeFacts) -> ThreadLifecycleStatus {
         return ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::EventSubscription,
         };
+    }
+
+    if let Some(status) = runtime.final_status.as_ref() {
+        return status.clone();
     }
 
     ThreadLifecycleStatus::Final {
@@ -879,13 +948,20 @@ mod tests {
         .await;
 
         manager
-            .note_turn_completed(INTERACTIVE_THREAD_ID, false)
+            .note_turn_completed(
+                INTERACTIVE_THREAD_ID,
+                Some("done".to_string()),
+                None,
+                /*wait_child*/ false,
+                /*wait_command*/ false,
+                /*wait_event_subscription*/ false,
+            )
             .await;
         assert_eq!(
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::completed(None),
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
         );
     }
 
@@ -904,12 +980,10 @@ mod tests {
             .note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 2)
             .await;
         manager
-            .note_turn_completed(INTERACTIVE_THREAD_ID, false)
-            .await;
-        manager
-            .note_post_turn_runtime_status(
+            .note_turn_completed(
                 INTERACTIVE_THREAD_ID,
-                /*active*/ false,
+                Some("done".to_string()),
+                None,
                 /*wait_child*/ false,
                 /*wait_command*/ false,
                 /*wait_event_subscription*/ true,
@@ -920,7 +994,9 @@ mod tests {
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::EventSubscription },
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::EventSubscription
+            },
         );
 
         manager
@@ -930,7 +1006,7 @@ mod tests {
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::completed(None),
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
         );
     }
 
@@ -948,9 +1024,10 @@ mod tests {
             .note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 1)
             .await;
         manager
-            .note_post_turn_runtime_status(
+            .note_turn_completed(
                 INTERACTIVE_THREAD_ID,
-                /*active*/ false,
+                None,
+                None,
                 /*wait_child*/ false,
                 /*wait_command*/ true,
                 /*wait_event_subscription*/ true,
@@ -961,12 +1038,14 @@ mod tests {
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::Command },
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::Command
+            },
         );
     }
 
     #[tokio::test]
-    async fn post_turn_active_runtime_status_keeps_thread_active() {
+    async fn turn_completion_discards_stale_active_runtime_status() {
         let manager = ThreadWatchManager::new();
         manager
             .upsert_thread(test_thread(
@@ -977,12 +1056,10 @@ mod tests {
 
         manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
         manager
-            .note_turn_completed(INTERACTIVE_THREAD_ID, false)
-            .await;
-        manager
-            .note_post_turn_runtime_status(
+            .note_turn_completed(
                 INTERACTIVE_THREAD_ID,
-                /*active*/ true,
+                Some("done".to_string()),
+                None,
                 /*wait_child*/ false,
                 /*wait_command*/ false,
                 /*wait_event_subscription*/ false,
@@ -993,9 +1070,7 @@ mod tests {
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::Active {
-                active_flags: vec![ThreadLifecycleActiveFlag::Running],
-            },
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
         );
 
         manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
@@ -1011,8 +1086,10 @@ mod tests {
 
     #[test]
     fn resolves_in_progress_turn_to_active_status() {
-        let status =
-            resolve_thread_status(ThreadLifecycleStatus::completed(None), /*has_in_progress_turn*/ true);
+        let status = resolve_thread_status(
+            ThreadLifecycleStatus::completed(None),
+            /*has_in_progress_turn*/ true,
+        );
         assert_eq!(
             status,
             ThreadLifecycleStatus::Active {
@@ -1020,8 +1097,10 @@ mod tests {
             }
         );
 
-        let status =
-            resolve_thread_status(ThreadLifecycleStatus::NotLoaded, /*has_in_progress_turn*/ true);
+        let status = resolve_thread_status(
+            ThreadLifecycleStatus::NotLoaded,
+            /*has_in_progress_turn*/ true,
+        );
         assert_eq!(
             status,
             ThreadLifecycleStatus::Active {
@@ -1033,7 +1112,10 @@ mod tests {
     #[test]
     fn keeps_status_when_no_in_progress_turn() {
         assert_eq!(
-            resolve_thread_status(ThreadLifecycleStatus::completed(None), /*has_in_progress_turn*/ false),
+            resolve_thread_status(
+                ThreadLifecycleStatus::completed(None),
+                /*has_in_progress_turn*/ false
+            ),
             ThreadLifecycleStatus::completed(None)
         );
         assert_eq!(
@@ -1056,13 +1138,15 @@ mod tests {
             .await;
 
         manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
-        manager.note_system_error(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_system_error(INTERACTIVE_THREAD_ID, Some("runtime failed".to_string()))
+            .await;
 
         assert_eq!(
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::system_error(None),
+            ThreadLifecycleStatus::system_error(Some("runtime failed".to_string())),
         );
 
         manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
@@ -1093,20 +1177,24 @@ mod tests {
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::EventSubscription },
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::EventSubscription
+            },
         );
 
-        manager.note_system_error(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_system_error(INTERACTIVE_THREAD_ID, Some("runtime failed".to_string()))
+            .await;
         assert_eq!(
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::system_error(None),
+            ThreadLifecycleStatus::system_error(Some("runtime failed".to_string())),
         );
     }
 
     #[tokio::test]
-    async fn shutdown_marks_thread_not_loaded() {
+    async fn shutdown_persists_terminal_shutdown_status() {
         let manager = ThreadWatchManager::new();
         manager
             .upsert_thread(test_thread(
@@ -1122,7 +1210,9 @@ mod tests {
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::NotLoaded,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Shutdown,
+            },
         );
     }
 
@@ -1147,7 +1237,14 @@ mod tests {
         assert_eq!(manager.running_turn_count().await, 1);
 
         manager
-            .note_turn_completed(INTERACTIVE_THREAD_ID, false)
+            .note_turn_completed(
+                INTERACTIVE_THREAD_ID,
+                None,
+                None,
+                /*wait_child*/ false,
+                /*wait_command*/ false,
+                /*wait_event_subscription*/ false,
+            )
             .await;
         assert_eq!(manager.running_turn_count().await, 0);
     }
@@ -1195,11 +1292,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn status_change_persists_meaningful_statuses_and_filters_not_loaded() {
-        let (outgoing_tx, _outgoing_rx) = mpsc::channel(8);
-        let (persisted_tx, mut persisted_rx) = mpsc::channel(8);
-        let persist_status: PersistThreadStatusFn =
-            Arc::new(move |thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
+    async fn transition_writeback_persists_activity_waits_outcomes_and_shutdown() {
+        let (outgoing_tx, _outgoing_rx) = mpsc::channel(32);
+        let (persisted_tx, mut persisted_rx) = mpsc::channel(32);
+        let persist_status: PersistThreadStatusFn = Arc::new(
+            move |thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
                 let persisted_tx = persisted_tx.clone();
                 Box::pin(async move {
                     persisted_tx
@@ -1207,7 +1304,8 @@ mod tests {
                         .await
                         .expect("persisted status receiver should stay open");
                 })
-            });
+            },
+        );
         let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
             Arc::new(OutgoingMessageSender::new(
                 outgoing_tx,
@@ -1269,6 +1367,100 @@ mod tests {
             ),
         );
 
+        manager
+            .note_turn_completed(
+                INTERACTIVE_THREAD_ID,
+                Some("done".to_string()),
+                None,
+                /*wait_child*/ false,
+                /*wait_command*/ false,
+                /*wait_event_subscription*/ false,
+            )
+            .await;
+        assert_eq!(
+            recv_persisted_status(&mut persisted_rx).await,
+            (
+                ThreadId::from_string(INTERACTIVE_THREAD_ID)
+                    .expect("interactive thread id should parse"),
+                ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ),
+        );
+
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        assert_eq!(
+            recv_persisted_status(&mut persisted_rx).await,
+            (
+                ThreadId::from_string(INTERACTIVE_THREAD_ID)
+                    .expect("interactive thread id should parse"),
+                ThreadLifecycleStatus::Active {
+                    active_flags: vec![ThreadLifecycleActiveFlag::Running],
+                },
+            ),
+        );
+
+        manager
+            .note_turn_completed(
+                INTERACTIVE_THREAD_ID,
+                Some("done after command".to_string()),
+                None,
+                /*wait_child*/ false,
+                /*wait_command*/ true,
+                /*wait_event_subscription*/ false,
+            )
+            .await;
+        assert_eq!(
+            recv_persisted_status(&mut persisted_rx).await,
+            (
+                ThreadId::from_string(INTERACTIVE_THREAD_ID)
+                    .expect("interactive thread id should parse"),
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::Command,
+                },
+            ),
+        );
+
+        manager
+            .note_live_runtime_status(
+                INTERACTIVE_THREAD_ID,
+                /*active*/ false,
+                /*wait_child*/ false,
+                /*wait_command*/ false,
+                /*wait_event_subscription*/ false,
+            )
+            .await;
+        assert_eq!(
+            recv_persisted_status(&mut persisted_rx).await,
+            (
+                ThreadId::from_string(INTERACTIVE_THREAD_ID)
+                    .expect("interactive thread id should parse"),
+                ThreadLifecycleStatus::completed(Some("done after command".to_string())),
+            ),
+        );
+
+        manager
+            .note_system_error(INTERACTIVE_THREAD_ID, Some("runtime failed".to_string()))
+            .await;
+        assert_eq!(
+            recv_persisted_status(&mut persisted_rx).await,
+            (
+                ThreadId::from_string(INTERACTIVE_THREAD_ID)
+                    .expect("interactive thread id should parse"),
+                ThreadLifecycleStatus::system_error(Some("runtime failed".to_string())),
+            ),
+        );
+
+        manager.note_thread_shutdown(INTERACTIVE_THREAD_ID).await;
+        assert_eq!(
+            recv_persisted_status(&mut persisted_rx).await,
+            (
+                ThreadId::from_string(INTERACTIVE_THREAD_ID)
+                    .expect("interactive thread id should parse"),
+                ThreadLifecycleStatus::Final {
+                    result: ThreadLifecycleFinalStatus::Shutdown,
+                },
+            ),
+        );
+
         manager.remove_thread(INTERACTIVE_THREAD_ID).await;
         assert!(
             timeout(Duration::from_millis(100), persisted_rx.recv())
@@ -1282,8 +1474,8 @@ mod tests {
     async fn completed_transition_after_active_persists_canonical_completed_status() {
         let (outgoing_tx, _outgoing_rx) = mpsc::channel(8);
         let (persisted_tx, mut persisted_rx) = mpsc::channel(8);
-        let persist_status: PersistThreadStatusFn =
-            Arc::new(move |thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
+        let persist_status: PersistThreadStatusFn = Arc::new(
+            move |thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
                 let persisted_tx = persisted_tx.clone();
                 Box::pin(async move {
                     persisted_tx
@@ -1291,7 +1483,8 @@ mod tests {
                         .await
                         .expect("persisted status receiver should stay open");
                 })
-            });
+            },
+        );
         let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
             Arc::new(OutgoingMessageSender::new(
                 outgoing_tx,
@@ -1299,11 +1492,11 @@ mod tests {
             )),
             Some(persist_status),
         );
-        let thread_id =
-            ThreadId::from_string(INTERACTIVE_THREAD_ID).expect("interactive thread id should parse");
+        let thread_id = ThreadId::from_string(INTERACTIVE_THREAD_ID)
+            .expect("interactive thread id should parse");
 
         manager
-            .mutate_and_publish(|state| {
+            .mutate_and_publish(INTERACTIVE_THREAD_ID.to_string(), |state| {
                 state.upsert_thread_with_lifecycle_status(
                     INTERACTIVE_THREAD_ID.to_string(),
                     Some(ThreadLifecycleStatus::Active {
@@ -1324,7 +1517,7 @@ mod tests {
         );
 
         manager
-            .mutate_and_publish(|state| {
+            .mutate_and_publish(INTERACTIVE_THREAD_ID.to_string(), |state| {
                 state.upsert_thread_with_lifecycle_status(
                     INTERACTIVE_THREAD_ID.to_string(),
                     Some(ThreadLifecycleStatus::completed(Some("done".to_string()))),
@@ -1344,6 +1537,302 @@ mod tests {
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
             ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_transitions_publish_in_same_thread_order() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
+        use tokio::sync::Notify;
+
+        let (outgoing_tx, mut outgoing_rx) = mpsc::channel(8);
+        let persisted = Arc::new(Mutex::new(Vec::new()));
+        let persist_call_count = Arc::new(AtomicUsize::new(0));
+        let first_persist_started = Arc::new(Notify::new());
+        let release_first_persist = Arc::new(Notify::new());
+        let persist_status: PersistThreadStatusFn = Arc::new({
+            let persisted = persisted.clone();
+            let persist_call_count = persist_call_count.clone();
+            let first_persist_started = first_persist_started.clone();
+            let release_first_persist = release_first_persist.clone();
+            move |_thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
+                let persisted = persisted.clone();
+                let persist_call_count = persist_call_count.clone();
+                let first_persist_started = first_persist_started.clone();
+                let release_first_persist = release_first_persist.clone();
+                Box::pin(async move {
+                    if persist_call_count.fetch_add(1, Ordering::SeqCst) == 0 {
+                        first_persist_started.notify_one();
+                        release_first_persist.notified().await;
+                    }
+                    persisted.lock().await.push(lifecycle_status);
+                })
+            }
+        });
+        let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
+            Arc::new(OutgoingMessageSender::new(
+                outgoing_tx,
+                codex_analytics::AnalyticsEventsClient::disabled(),
+            )),
+            Some(persist_status),
+        );
+        manager
+            .upsert_thread_silently(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+
+        let waiting_transition = {
+            let manager = manager.clone();
+            tokio::spawn(async move {
+                manager
+                    .note_turn_completed(
+                        INTERACTIVE_THREAD_ID,
+                        Some("done".to_string()),
+                        None,
+                        /*wait_child*/ false,
+                        /*wait_command*/ true,
+                        /*wait_event_subscription*/ false,
+                    )
+                    .await;
+            })
+        };
+        first_persist_started.notified().await;
+
+        let completed_transition = {
+            let manager = manager.clone();
+            tokio::spawn(async move {
+                manager
+                    .note_live_runtime_status(
+                        INTERACTIVE_THREAD_ID,
+                        /*active*/ false,
+                        /*wait_child*/ false,
+                        /*wait_command*/ false,
+                        /*wait_event_subscription*/ false,
+                    )
+                    .await;
+            })
+        };
+        tokio::task::yield_now().await;
+        assert!(
+            !completed_transition.is_finished(),
+            "newer same-thread transition must wait for the earlier publish chain"
+        );
+        assert!(
+            persisted.lock().await.is_empty(),
+            "the delayed first persistence should still be pending"
+        );
+
+        release_first_persist.notify_one();
+        waiting_transition
+            .await
+            .expect("waiting transition should finish");
+        completed_transition
+            .await
+            .expect("completed transition should finish");
+
+        assert_eq!(
+            *persisted.lock().await,
+            vec![
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::Command,
+                },
+                ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ]
+        );
+        assert_eq!(
+            recv_status_changed_notification(&mut outgoing_rx)
+                .await
+                .lifecycle_status,
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::Command,
+            }
+        );
+        assert_eq!(
+            recv_status_changed_notification(&mut outgoing_rx)
+                .await
+                .lifecycle_status,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+    }
+
+    #[tokio::test]
+    async fn subscription_callbacks_read_latest_count_after_entering_transition_order() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
+
+        let (outgoing_tx, mut outgoing_rx) = mpsc::channel(8);
+        let (persisted_tx, mut persisted_rx) = mpsc::channel(8);
+        let persist_status: PersistThreadStatusFn = Arc::new(
+            move |thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
+                let persisted_tx = persisted_tx.clone();
+                Box::pin(async move {
+                    persisted_tx
+                        .send((thread_id, lifecycle_status))
+                        .await
+                        .expect("persisted status receiver should stay open");
+                })
+            },
+        );
+        let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
+            Arc::new(OutgoingMessageSender::new(
+                outgoing_tx,
+                codex_analytics::AnalyticsEventsClient::disabled(),
+            )),
+            Some(persist_status),
+        );
+        manager
+            .upsert_thread_silently(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        manager
+            .note_turn_completed(
+                INTERACTIVE_THREAD_ID,
+                Some("done".to_string()),
+                None,
+                /*wait_child*/ false,
+                /*wait_command*/ false,
+                /*wait_event_subscription*/ true,
+            )
+            .await;
+        let _ = recv_persisted_status(&mut persisted_rx).await;
+        let _ = recv_status_changed_notification(&mut outgoing_rx).await;
+
+        let latest_active_count = Arc::new(AtomicUsize::new(0));
+        for _ in 0..2 {
+            let latest_active_count = latest_active_count.clone();
+            manager
+                .refresh_active_event_subscriptions(INTERACTIVE_THREAD_ID, move || {
+                    latest_active_count.load(Ordering::SeqCst)
+                })
+                .await;
+        }
+
+        assert_eq!(
+            recv_persisted_status(&mut persisted_rx).await.1,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+        assert_eq!(
+            recv_status_changed_notification(&mut outgoing_rx)
+                .await
+                .lifecycle_status,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+        assert!(
+            timeout(Duration::from_millis(100), persisted_rx.recv())
+                .await
+                .is_err(),
+            "a stale callback must reread the latest zero count and stay a no-op"
+        );
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+    }
+
+    #[tokio::test]
+    async fn blocked_persist_does_not_serialize_unrelated_threads() {
+        use tokio::sync::Notify;
+
+        let (outgoing_tx, _outgoing_rx) = mpsc::channel(8);
+        let (persisted_tx, mut persisted_rx) = mpsc::channel(8);
+        let blocked_persist_started = Arc::new(Notify::new());
+        let release_blocked_persist = Arc::new(Notify::new());
+        let blocked_thread_id =
+            ThreadId::from_string(INTERACTIVE_THREAD_ID).expect("thread id should parse");
+        let persist_status: PersistThreadStatusFn = Arc::new({
+            let blocked_persist_started = blocked_persist_started.clone();
+            let release_blocked_persist = release_blocked_persist.clone();
+            move |thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
+                let persisted_tx = persisted_tx.clone();
+                let blocked_persist_started = blocked_persist_started.clone();
+                let release_blocked_persist = release_blocked_persist.clone();
+                let blocked_thread_id = blocked_thread_id.clone();
+                Box::pin(async move {
+                    if thread_id == blocked_thread_id {
+                        blocked_persist_started.notify_one();
+                        release_blocked_persist.notified().await;
+                    }
+                    persisted_tx
+                        .send((thread_id, lifecycle_status))
+                        .await
+                        .expect("persisted status receiver should stay open");
+                })
+            }
+        });
+        let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
+            Arc::new(OutgoingMessageSender::new(
+                outgoing_tx,
+                codex_analytics::AnalyticsEventsClient::disabled(),
+            )),
+            Some(persist_status),
+        );
+        manager
+            .upsert_thread_silently(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        manager
+            .upsert_thread_silently(test_thread(
+                NON_INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+
+        let blocked_transition = {
+            let manager = manager.clone();
+            tokio::spawn(async move {
+                manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+            })
+        };
+        blocked_persist_started.notified().await;
+
+        timeout(
+            Duration::from_secs(1),
+            manager.note_turn_started(NON_INTERACTIVE_THREAD_ID),
+        )
+        .await
+        .expect("an unrelated thread transition should not wait for the blocked persist");
+        assert_eq!(
+            recv_persisted_status(&mut persisted_rx).await,
+            (
+                ThreadId::from_string(NON_INTERACTIVE_THREAD_ID).expect("thread id should parse"),
+                ThreadLifecycleStatus::Active {
+                    active_flags: vec![ThreadLifecycleActiveFlag::Running],
+                },
+            )
+        );
+
+        release_blocked_persist.notify_one();
+        blocked_transition
+            .await
+            .expect("blocked transition should finish after release");
+    }
+
+    #[tokio::test]
+    async fn transition_lock_registry_prunes_inactive_keys() {
+        let manager = ThreadWatchManager::new();
+
+        for index in 0..=1024 {
+            drop(manager.transition_lock(format!("thread-{index}")).await);
+        }
+
+        assert!(
+            manager.retained_transition_lock_key_count().await <= 2,
+            "inactive weak lock entries should be pruned at the bounded threshold"
         );
     }
 
@@ -1376,7 +1865,9 @@ mod tests {
             recv_status_changed_notification(&mut outgoing_rx).await,
             ThreadStatusChangedNotification {
                 thread_id: INTERACTIVE_THREAD_ID.to_string(),
-                lifecycle_status: ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::EventSubscription },
+                lifecycle_status: ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::EventSubscription
+                },
             },
         );
 
@@ -1478,7 +1969,10 @@ mod tests {
                 .is_err(),
             "unrelated thread watcher should not receive an update"
         );
-        assert_eq!(*non_interactive_rx.borrow(), ThreadLifecycleStatus::completed(None));
+        assert_eq!(
+            *non_interactive_rx.borrow(),
+            ThreadLifecycleStatus::completed(None)
+        );
     }
 
     async fn wait_for_status(

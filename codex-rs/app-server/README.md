@@ -322,7 +322,7 @@ Like `thread/resume`, experimental clients can pass `excludeTurns: true` to `thr
 - `sourceKinds` — restrict results to specific sources; omit or pass `[]` for interactive sessions only (`cli`, `vscode`).
 - `archived` — when `true`, list archived threads only. When `false` or `null`, list non-archived threads (default).
 - `cwd` — restrict results to threads whose session cwd exactly matches this path, or one of these paths when an array is provided. Relative paths are resolved against the app-server process cwd before matching.
-- `useStateDbOnly` — when `true`, keep list statistics on the state-DB fast path, while still reading the latest typed turn outcome from persisted history so stale lifecycle metadata cannot report cold threads as active or failed. Omit or pass `false` to also rebuild rollout-derived statistics.
+- `useStateDbOnly` — when `true`, return lifecycle and other metadata from the state DB, overlaid only with loaded live-runtime facts, without reading per-thread rollout history. Omit or pass `false` to allow the thread store's normal rollout metadata/statistics repair path.
 - `searchTerm` — restrict results to threads whose extracted title contains this substring (case-sensitive).
 - Responses include `nextCursor` to continue in the same direction and `backwardsCursor` to pass as `cursor` when reversing `sortDirection`.
 - Responses include `agentNickname` and `agentRole` for AgentControl-spawned thread sub-agents when available.

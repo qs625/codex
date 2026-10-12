@@ -259,27 +259,117 @@
         }
     }
 
-
     #[test]
     fn post_turn_runtime_status_flags_discard_stale_active_after_turn_complete() {
         assert_eq!(
             post_turn_runtime_status_flags(ThreadRuntimeStatus::Active),
-            (false, false, false, false)
+            (false, false, false)
         );
         assert_eq!(
             post_turn_runtime_status_flags(ThreadRuntimeStatus::IdleWaitChild),
-            (false, true, false, false)
+            (true, false, false)
         );
         assert_eq!(
             post_turn_runtime_status_flags(ThreadRuntimeStatus::IdleWaitCommand),
-            (false, false, true, false)
+            (false, true, false)
         );
         assert_eq!(
             post_turn_runtime_status_flags(ThreadRuntimeStatus::IdleWaitEventSubscription),
-            (false, false, false, true)
+            (false, false, true)
         );
     }
 
+    #[tokio::test]
+    async fn non_turn_fatal_errors_do_not_change_or_publish_lifecycle_status() -> Result<()> {
+        let codex_home = TempDir::new()?;
+        let config = load_default_config_for_test(&codex_home).await;
+        let thread_service = Arc::new(
+            thread_service::test_support::thread_service_with_models_provider_and_home(
+                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                config.model_provider.clone(),
+                config.codex_home.to_path_buf(),
+                Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+            ),
+        );
+        let thread_service::NewThread {
+            thread_id: conversation_id,
+            thread: _,
+            ..
+        } = thread_service.start_thread(config).await?;
+        let thread_state = new_thread_state();
+        let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
+        let outgoing = Arc::new(OutgoingMessageSender::new(
+            tx,
+            codex_analytics::AnalyticsEventsClient::disabled(),
+        ));
+        let thread_watch_manager = ThreadWatchManager::new_with_outgoing(outgoing.clone());
+        let outgoing =
+            ThreadScopedOutgoingMessageSender::new(outgoing, vec![ConnectionId(1)], conversation_id);
+
+        thread_watch_manager
+            .note_turn_started(&conversation_id.to_string())
+            .await;
+        match recv_broadcast_message(&mut rx).await? {
+            OutgoingMessage::AppServerNotification(ServerNotification::ThreadStatusChanged(
+                notification,
+            )) => {
+                assert_eq!(
+                    notification.lifecycle_status,
+                    ThreadLifecycleStatus::Active {
+                        active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running,],
+                    }
+                );
+            }
+            other => bail!("expected initial thread/status/changed notification, got {other:?}"),
+        }
+
+        for (message, codex_error_info) in [
+            ("rollback failed", CoreCodexErrorInfo::ThreadRollbackFailed),
+            (
+                "cannot steer review",
+                CoreCodexErrorInfo::ActiveTurnNotSteerable {
+                    turn_kind: protocol::protocol::NonSteerableTurnKind::Review,
+                },
+            ),
+        ] {
+            apply_bespoke_event_handling(
+                Event {
+                    id: "turn-1".to_string(),
+                    msg: EventMsg::Error(protocol::protocol::ErrorEvent {
+                        message: message.to_string(),
+                        codex_error_info: Some(codex_error_info),
+                    }),
+                },
+                conversation_id,
+                thread_service.clone(),
+                thread_service.clone(),
+                thread_service.clone(),
+                thread_service.clone(),
+                thread_service.clone(),
+                outgoing.clone(),
+                thread_state.clone(),
+                thread_watch_manager.clone(),
+                Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+                "test-provider".to_string(),
+            )
+            .await;
+
+            assert_eq!(
+                thread_watch_manager
+                    .loaded_status_for_thread(&conversation_id.to_string())
+                    .await,
+                ThreadLifecycleStatus::Active {
+                    active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running,],
+                }
+            );
+            assert!(
+                rx.try_recv().is_err(),
+                "{message} should not publish a lifecycle or error notification"
+            );
+        }
+
+        Ok(())
+    }
 
 mod guardian;
 mod permissions;

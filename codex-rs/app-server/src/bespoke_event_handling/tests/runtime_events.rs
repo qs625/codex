@@ -116,7 +116,7 @@ use super::*;
     }
 
     #[tokio::test]
-    async fn command_wait_completed_emits_command_wait_thread_item() -> Result<()> {
+    async fn command_wait_completed_emits_item_and_restores_final_lifecycle() -> Result<()> {
         let codex_home = TempDir::new()?;
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
@@ -133,9 +133,40 @@ use super::*;
             ..
         } = thread_service.start_thread(config).await?;
         let thread_state = new_thread_state();
-        let thread_watch_manager = ThreadWatchManager::new();
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
-        let outgoing = test_outgoing(tx);
+        let outgoing = Arc::new(OutgoingMessageSender::new(
+            tx,
+            codex_analytics::AnalyticsEventsClient::disabled(),
+        ));
+        let thread_watch_manager = ThreadWatchManager::new_with_outgoing(outgoing.clone());
+        let outgoing = ThreadScopedOutgoingMessageSender::new(
+            outgoing,
+            vec![ConnectionId(1)],
+            conversation_id,
+        );
+        thread_watch_manager
+            .note_turn_completed(
+                &conversation_id.to_string(),
+                Some("done".to_string()),
+                None,
+                /*wait_child*/ false,
+                /*wait_command*/ true,
+                /*wait_event_subscription*/ false,
+            )
+            .await;
+        match recv_broadcast_message(&mut rx).await? {
+            OutgoingMessage::AppServerNotification(ServerNotification::ThreadStatusChanged(
+                notification,
+            )) => {
+                assert_eq!(
+                    notification.lifecycle_status,
+                    ThreadLifecycleStatus::Waiting {
+                        reason: app_server_protocol::ThreadLifecycleWaitReason::Command,
+                    }
+                );
+            }
+            other => bail!("expected waiting lifecycle notification, got {other:?}"),
+        }
 
         apply_bespoke_event_handling(
             Event {
@@ -162,7 +193,7 @@ use super::*;
             thread_service,
             outgoing,
             thread_state,
-            thread_watch_manager,
+            thread_watch_manager.clone(),
             Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
             "test-provider".to_string(),
         )
@@ -190,6 +221,23 @@ use super::*;
             }
             other => bail!("unexpected message: {other:?}"),
         }
+        match recv_broadcast_message(&mut rx).await? {
+            OutgoingMessage::AppServerNotification(ServerNotification::ThreadStatusChanged(
+                notification,
+            )) => {
+                assert_eq!(
+                    notification.lifecycle_status,
+                    ThreadLifecycleStatus::completed(Some("done".to_string()))
+                );
+            }
+            other => bail!("expected completed lifecycle notification, got {other:?}"),
+        }
+        assert_eq!(
+            thread_watch_manager
+                .loaded_status_for_thread(&conversation_id.to_string())
+                .await,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
         Ok(())
     }
 

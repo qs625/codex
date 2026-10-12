@@ -750,8 +750,7 @@ async fn thread_read_clears_cold_persisted_active_status_without_terminal_histor
 }
 
 #[tokio::test]
-async fn cold_list_and_read_project_completed_history_over_stale_lifecycle_metadata() -> Result<()>
-{
+async fn cold_thread_read_repairs_completed_history_without_list_history_scan() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -829,32 +828,59 @@ async fn cold_list_and_read_project_completed_history_over_stale_lifecycle_metad
     let completed = ThreadLifecycleStatus::completed(Some("done".to_string()));
 
     let listed_before_read = list_threads_with_state_db_only(&mut mcp, true).await?;
+    let listed_status = |thread_id: &str| {
+        listed_before_read
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .expect("thread/list should include cold thread")
+            .lifecycle_status
+            .clone()
+    };
+    assert_eq!(
+        listed_status(&stale_active_id),
+        ThreadLifecycleStatus::NotLoaded,
+        "cold stale activity can be cleared from residency facts without reading history"
+    );
+    assert_eq!(
+        listed_status(&stale_system_error_id),
+        ThreadLifecycleStatus::system_error(Some("stale failure".to_string())),
+        "metadata-only list must not replace a terminal row from rollout history"
+    );
+    assert_eq!(
+        listed_status(&stale_terminal_error_id),
+        ThreadLifecycleStatus::errored(Some("old failure".to_string())),
+        "metadata-only list must preserve the stored terminal outcome"
+    );
+
     for thread_id in [
         &stale_active_id,
         &stale_system_error_id,
         &stale_terminal_error_id,
     ] {
-        let listed = listed_before_read
-            .iter()
-            .find(|thread| &thread.id == thread_id)
-            .expect("thread/list should include cold thread");
-        assert_eq!(listed.lifecycle_status, completed);
+        let read = read_thread(&mut mcp, thread_id, /*include_turns*/ true).await?;
+        assert_eq!(
+            read.lifecycle_status, completed,
+            "explicit cold thread/read should repair exactly one legacy row"
+        );
     }
 
-    let read = read_thread(
-        &mut mcp,
-        &stale_system_error_id,
-        /*include_turns*/ true,
-    )
-    .await?;
-    assert_eq!(read.lifecycle_status, completed);
-
-    let listed_after_read = list_threads(&mut mcp).await?;
-    let relisted = listed_after_read
-        .iter()
-        .find(|thread| thread.id == stale_system_error_id)
-        .expect("thread/list should retain reconciled lifecycle");
-    assert_eq!(relisted.lifecycle_status, completed);
+    for _ in 0..2 {
+        let listed_after_read = list_threads_with_state_db_only(&mut mcp, true).await?;
+        for thread_id in [
+            &stale_active_id,
+            &stale_system_error_id,
+            &stale_terminal_error_id,
+        ] {
+            let relisted = listed_after_read
+                .iter()
+                .find(|thread| &thread.id == thread_id)
+                .expect("thread/list should retain reconciled lifecycle");
+            assert_eq!(
+                relisted.lifecycle_status, completed,
+                "subsequent metadata-only lists should use the repaired state DB fact"
+            );
+        }
+    }
 
     Ok(())
 }
@@ -902,13 +928,9 @@ async fn cold_failed_history_preserves_genuine_system_error() -> Result<()> {
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
-    let listed = list_threads(&mut mcp)
-        .await?
-        .into_iter()
-        .find(|thread| thread.id == thread_id)
-        .expect("thread/list should include failed thread");
+    let read = read_thread(&mut mcp, &thread_id, /*include_turns*/ true).await?;
     assert_eq!(
-        listed.lifecycle_status,
+        read.lifecycle_status,
         ThreadLifecycleStatus::system_error(Some("runtime failed".to_string()))
     );
 
@@ -958,13 +980,29 @@ async fn cold_failed_history_replaces_stale_completed_metadata() -> Result<()> {
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
-    let listed = list_threads_with_state_db_only(&mut mcp, true)
+    let listed_before_read = list_threads_with_state_db_only(&mut mcp, true)
         .await?
         .into_iter()
         .find(|thread| thread.id == thread_id)
         .expect("thread/list should include failed thread");
     assert_eq!(
-        listed.lifecycle_status,
+        listed_before_read.lifecycle_status,
+        ThreadLifecycleStatus::completed(Some("old completion".to_string()))
+    );
+
+    let read = read_thread(&mut mcp, &thread_id, /*include_turns*/ true).await?;
+    assert_eq!(
+        read.lifecycle_status,
+        ThreadLifecycleStatus::errored(Some("latest failure".to_string()))
+    );
+
+    let listed_after_read = list_threads_with_state_db_only(&mut mcp, true)
+        .await?
+        .into_iter()
+        .find(|thread| thread.id == thread_id)
+        .expect("thread/list should include repaired failed thread");
+    assert_eq!(
+        listed_after_read.lifecycle_status,
         ThreadLifecycleStatus::errored(Some("latest failure".to_string()))
     );
 
