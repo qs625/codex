@@ -143,6 +143,16 @@ test("AgentTreeNode lifecycle text and status dot share the typed status label",
   const cases: Array<[ThreadLifecycleStatus, string, string]> = [
     [{ type: "active", activeFlags: ["running"] }, "doing", "Active"],
     [
+      { type: "active", activeFlags: ["waitingOnApproval"] },
+      "waiting-approval",
+      "Waiting on approval",
+    ],
+    [
+      { type: "active", activeFlags: ["waitingOnUserInput"] },
+      "waiting-input",
+      "Waiting on input",
+    ],
+    [
       { type: "waiting", reason: "child" },
       "waiting-subagent",
       "Waiting on subagent",
@@ -158,13 +168,16 @@ test("AgentTreeNode lifecycle text and status dot share the typed status label",
       "Waiting on subscription",
     ],
     [{ type: "systemError", message: "failed" }, "blocked", "System error"],
+    [{ type: "initializing" }, "doing", "Active"],
     [
       { type: "final", result: { type: "errored", message: "failed" } },
       "blocked",
       "Failed",
     ],
     [{ type: "final", result: { type: "completed" } }, "done", "Done"],
-    [{ type: "notLoaded" }, "todo", "Inactive"],
+    [{ type: "final", result: { type: "interrupted" } }, "done", "Done"],
+    [{ type: "final", result: { type: "shutdown" } }, "done", "Done"],
+    [{ type: "notLoaded" }, "done", "Done"],
   ];
 
   for (const [lifecycleStatus, statusClass, statusLabel] of cases) {

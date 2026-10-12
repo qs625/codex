@@ -1,10 +1,13 @@
 use super::*;
 use app_server_protocol::GitInfo as ApiGitInfo;
 use app_server_protocol::ThreadLifecycleActiveFlag;
+#[cfg(test)]
 use app_server_protocol::ThreadLifecycleFinalStatus;
 use app_server_protocol::ThreadLifecycleWaitReason;
+use app_server_protocol::ThreadStatusChangedNotification;
 use codex_git_info::collect_git_info;
 use codex_git_info::get_git_repo_root;
+use futures::StreamExt;
 use thread_service_api::AgentDirectoryEntry;
 use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::ThreadRuntimeStatus;
@@ -308,32 +311,40 @@ impl ThreadRequestProcessor {
         stored_threads: Vec<StoredThread>,
         use_state_db_only: bool,
     ) -> Vec<Thread> {
-        let mut threads = Vec::with_capacity(stored_threads.len());
         let fallback_provider = self.config.model_provider_id.clone();
-
-        for stored_thread in stored_threads {
-            let thread_id = stored_thread.thread_id;
-            let (mut thread, history) = thread_from_stored_thread(
-                stored_thread,
-                fallback_provider.as_str(),
-                &self.config.cwd,
-            );
-            if !use_state_db_only
-                && history.is_none()
-                && let Ok(history_items) =
-                    read_thread_history_items(self.thread_store.as_ref(), thread_id).await
-            {
-                apply_persisted_thread_lifecycle_status(&mut thread, &history_items);
-                apply_thread_stats_from_rollout_items(&mut thread, &history_items);
+        let threads = futures::stream::iter(stored_threads.into_iter().map(|stored_thread| {
+            let fallback_provider = fallback_provider.clone();
+            async move {
+                let thread_id = stored_thread.thread_id;
+                let stored_lifecycle_status = stored_thread.thread_status.clone();
+                let (mut thread, history) = thread_from_stored_thread(
+                    stored_thread,
+                    fallback_provider.as_str(),
+                    &self.config.cwd,
+                );
+                if history.is_none()
+                    && let Ok(history_items) =
+                        read_thread_history_items(self.thread_store.as_ref(), thread_id).await
+                {
+                    apply_persisted_thread_lifecycle_status(&mut thread, &history_items);
+                    if !use_state_db_only {
+                        apply_thread_stats_from_rollout_items(&mut thread, &history_items);
+                    }
+                }
+                (thread_id, thread, stored_lifecycle_status)
             }
-            threads.push((thread_id, thread));
-        }
+        }))
+        .buffered(8)
+        .collect::<Vec<_>>()
+        .await;
 
         let mut projected_threads = Vec::with_capacity(threads.len());
         let agent_directory_entries = self
-            .agent_directory_entries_by_thread_id(threads.first().map(|(thread_id, _)| *thread_id))
+            .agent_directory_entries_by_thread_id(
+                threads.first().map(|(thread_id, _, _)| *thread_id),
+            )
             .await;
-        for (thread_id, mut thread) in threads {
+        for (thread_id, mut thread, stored_lifecycle_status) in threads {
             let LiveThreadLifecycleOverlay {
                 status,
                 has_live_in_progress_turn,
@@ -346,6 +357,12 @@ impl ThreadRequestProcessor {
                 status,
                 has_live_in_progress_turn,
             );
+            self.reconcile_persisted_lifecycle_status(
+                thread_id,
+                stored_lifecycle_status,
+                &thread.lifecycle_status,
+            )
+            .await;
             self.apply_live_thread_metadata_overlay(
                 &mut thread,
                 has_live_metadata_evidence,
@@ -557,6 +574,10 @@ impl ThreadRequestProcessor {
             .live_thread_runtime_status(thread_id)
             .await
             .ok();
+        let watch_status = self
+            .thread_watch_manager
+            .loaded_status_for_thread(&thread_id.to_string())
+            .await;
         let has_live_in_progress_turn = matches!(
             runtime_status,
             Some(thread_service_api::ThreadRuntimeStatus::Active)
@@ -566,6 +587,7 @@ impl ThreadRequestProcessor {
             .is_some();
         live_thread_lifecycle_overlay_from_facts(
             stored_status,
+            watch_status,
             live_agent_status.as_ref(),
             runtime_status,
             has_live_in_progress_turn,
@@ -603,6 +625,7 @@ impl ThreadRequestProcessor {
             .await
         {
             Ok(stored_thread) => {
+                let stored_lifecycle_status = stored_thread.thread_status.clone();
                 let (mut thread, history) =
                     thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
                 let subscriptions = self
@@ -621,6 +644,17 @@ impl ThreadRequestProcessor {
                 if include_turns && let Some(history) = history {
                     populate_thread_turns_for_persisted_read(&mut thread, &history.items);
                 }
+                set_thread_status_and_interrupt_stale_turns(
+                    &mut thread,
+                    ThreadLifecycleStatus::NotLoaded,
+                    false,
+                );
+                self.reconcile_persisted_lifecycle_status(
+                    thread_id,
+                    stored_lifecycle_status,
+                    &thread.lifecycle_status,
+                )
+                .await;
                 Ok(Some(thread))
             }
             Err(ThreadStoreError::InvalidRequest { message })
@@ -700,6 +734,41 @@ impl ThreadRequestProcessor {
             thread.turns.clear();
         }
         Ok(Some(thread))
+    }
+
+    async fn reconcile_persisted_lifecycle_status(
+        &self,
+        thread_id: ThreadId,
+        stored_status: Option<ThreadLifecycleStatus>,
+        authoritative_status: &ThreadLifecycleStatus,
+    ) {
+        let stored_status = stored_status.unwrap_or(ThreadLifecycleStatus::NotLoaded);
+        if stored_status == *authoritative_status {
+            return;
+        }
+
+        if let Some(state_db) = self.state_db.as_ref() {
+            let persisted_status =
+                crate::thread_status::persistable_thread_lifecycle_status(authoritative_status);
+            if let Err(err) = state_db
+                .set_thread_status(thread_id, persisted_status)
+                .await
+            {
+                tracing::warn!(
+                    thread_id = %thread_id,
+                    "failed to reconcile authoritative thread lifecycle status: {err}"
+                );
+            }
+        }
+
+        self.outgoing
+            .send_server_notification(ServerNotification::ThreadStatusChanged(
+                ThreadStatusChangedNotification {
+                    thread_id: thread_id.to_string(),
+                    lifecycle_status: authoritative_status.clone(),
+                },
+            ))
+            .await;
     }
 
     pub(super) async fn thread_turns_list_response_inner(
@@ -924,18 +993,19 @@ fn is_unknown_agent_type_resume_error(err: &JSONRPCErrorError) -> bool {
 
 fn live_thread_lifecycle_overlay_from_facts(
     stored_status: ThreadLifecycleStatus,
+    watch_status: ThreadLifecycleStatus,
     live_agent_status: Option<&AgentStatus>,
     runtime_status: Option<thread_service_api::ThreadRuntimeStatus>,
     has_active_turn: bool,
 ) -> LiveThreadLifecycleOverlay {
-    if is_strong_terminal_thread_status(&stored_status) {
-        return LiveThreadLifecycleOverlay::new(stored_status, false, false);
-    }
     match runtime_status {
+        Some(thread_service_api::ThreadRuntimeStatus::Active)
+            if matches!(live_agent_status, Some(AgentStatus::PendingInit)) =>
+        {
+            LiveThreadLifecycleOverlay::new(ThreadLifecycleStatus::Initializing, false, true)
+        }
         Some(thread_service_api::ThreadRuntimeStatus::Active) => LiveThreadLifecycleOverlay::new(
-            ThreadLifecycleStatus::Active {
-                active_flags: vec![ThreadLifecycleActiveFlag::Running],
-            },
+            active_lifecycle_status_from_watch(&watch_status),
             true,
             true,
         ),
@@ -967,28 +1037,85 @@ fn live_thread_lifecycle_overlay_from_facts(
             )
         }
         Some(thread_service_api::ThreadRuntimeStatus::Complete) => LiveThreadLifecycleOverlay::new(
-            live_agent_status
-                .filter(|status| is_terminal_or_not_found_agent_status(status))
-                .map(super::ops::thread_lifecycle_status_from_agent_status)
-                .unwrap_or(stored_status),
+            settled_loaded_lifecycle_status(
+                prefer_durable_outcome_status(stored_status, watch_status),
+                live_agent_status,
+                false,
+            ),
             false,
             false,
         ),
         None if has_active_turn => LiveThreadLifecycleOverlay::new(
-            ThreadLifecycleStatus::Active {
-                active_flags: vec![ThreadLifecycleActiveFlag::Running],
-            },
+            active_lifecycle_status_from_watch(&watch_status),
             true,
             true,
         ),
+        None if matches!(
+            watch_status,
+            ThreadLifecycleStatus::Initializing
+                | ThreadLifecycleStatus::Active { .. }
+                | ThreadLifecycleStatus::Waiting { .. }
+        ) =>
+        {
+            LiveThreadLifecycleOverlay::new(watch_status, false, true)
+        }
         None => LiveThreadLifecycleOverlay::new(
-            live_agent_status
-                .filter(|status| !matches!(status, AgentStatus::Running))
-                .map(super::ops::thread_lifecycle_status_from_agent_status)
-                .unwrap_or(stored_status),
+            settled_loaded_lifecycle_status(
+                prefer_durable_outcome_status(stored_status, watch_status),
+                live_agent_status,
+                true,
+            ),
             false,
             false,
         ),
+    }
+}
+
+fn active_lifecycle_status_from_watch(
+    watch_status: &ThreadLifecycleStatus,
+) -> ThreadLifecycleStatus {
+    match watch_status {
+        ThreadLifecycleStatus::Active { active_flags } if !active_flags.is_empty() => {
+            ThreadLifecycleStatus::Active {
+                active_flags: active_flags.clone(),
+            }
+        }
+        _ => ThreadLifecycleStatus::Active {
+            active_flags: vec![ThreadLifecycleActiveFlag::Running],
+        },
+    }
+}
+
+fn prefer_durable_outcome_status(
+    stored_status: ThreadLifecycleStatus,
+    watch_status: ThreadLifecycleStatus,
+) -> ThreadLifecycleStatus {
+    match watch_status {
+        status @ (ThreadLifecycleStatus::Final { .. }
+        | ThreadLifecycleStatus::SystemError { .. }) => status,
+        _ => match stored_status {
+            status @ (ThreadLifecycleStatus::Final { .. }
+            | ThreadLifecycleStatus::SystemError { .. }) => status,
+            _ => ThreadLifecycleStatus::NotLoaded,
+        },
+    }
+}
+
+fn settled_loaded_lifecycle_status(
+    stored_status: ThreadLifecycleStatus,
+    live_agent_status: Option<&AgentStatus>,
+    allow_initializing: bool,
+) -> ThreadLifecycleStatus {
+    if allow_initializing && matches!(live_agent_status, Some(AgentStatus::PendingInit)) {
+        return ThreadLifecycleStatus::Initializing;
+    }
+    if let Some(status) = live_agent_status.filter(|status| is_terminal_agent_status(status)) {
+        return super::ops::thread_lifecycle_status_from_agent_status(status);
+    }
+    match stored_status {
+        status @ (ThreadLifecycleStatus::Final { .. }
+        | ThreadLifecycleStatus::SystemError { .. }) => status,
+        _ => ThreadLifecycleStatus::completed(None),
     }
 }
 
@@ -1021,25 +1148,13 @@ async fn live_thread_git_info(cwd: &AbsolutePathBuf) -> Option<ApiGitInfo> {
     })
 }
 
-fn is_terminal_or_not_found_agent_status(status: &AgentStatus) -> bool {
+fn is_terminal_agent_status(status: &AgentStatus) -> bool {
     matches!(
         status,
         AgentStatus::Completed(_)
             | AgentStatus::Errored(_)
             | AgentStatus::Interrupted
             | AgentStatus::Shutdown
-            | AgentStatus::NotFound
-    )
-}
-
-fn is_strong_terminal_thread_status(status: &ThreadLifecycleStatus) -> bool {
-    matches!(
-        status,
-        ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::Errored { .. }
-                | ThreadLifecycleFinalStatus::Interrupted
-                | ThreadLifecycleFinalStatus::Shutdown,
-        }
     )
 }
 
@@ -1059,6 +1174,7 @@ mod tests {
     fn complete_runtime_ignores_stale_running_agent_status() {
         let overlay = live_thread_lifecycle_overlay_from_facts(
             ThreadLifecycleStatus::completed(None),
+            ThreadLifecycleStatus::NotLoaded,
             Some(&AgentStatus::Running),
             Some(ThreadRuntimeStatus::Complete),
             false,
@@ -1073,6 +1189,7 @@ mod tests {
     fn missing_runtime_ignores_running_agent_status_without_active_turn() {
         let overlay = live_thread_lifecycle_overlay_from_facts(
             ThreadLifecycleStatus::completed(None),
+            ThreadLifecycleStatus::NotLoaded,
             Some(&AgentStatus::Running),
             None,
             false,
@@ -1087,6 +1204,7 @@ mod tests {
     fn active_runtime_reopens_completed_lifecycle() {
         let overlay = live_thread_lifecycle_overlay_from_facts(
             ThreadLifecycleStatus::completed(None),
+            ThreadLifecycleStatus::NotLoaded,
             Some(&AgentStatus::Running),
             Some(ThreadRuntimeStatus::Active),
             false,
@@ -1106,6 +1224,7 @@ mod tests {
     fn waiting_runtime_reopens_completed_lifecycle() {
         let overlay = live_thread_lifecycle_overlay_from_facts(
             ThreadLifecycleStatus::completed(None),
+            ThreadLifecycleStatus::NotLoaded,
             Some(&AgentStatus::Running),
             Some(ThreadRuntimeStatus::IdleWaitChild),
             false,
@@ -1122,38 +1241,187 @@ mod tests {
     }
 
     #[test]
-    fn complete_runtime_preserves_stored_waiting_without_metadata_evidence() {
-        let overlay = live_thread_lifecycle_overlay_from_facts(
+    fn loaded_runtime_activity_and_outcome_matrix_is_authoritative() {
+        let stale_statuses = [
+            ThreadLifecycleStatus::NotLoaded,
+            ThreadLifecycleStatus::Initializing,
+            ThreadLifecycleStatus::Active {
+                active_flags: Vec::new(),
+            },
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
             ThreadLifecycleStatus::Waiting {
                 reason: ThreadLifecycleWaitReason::EventSubscription,
             },
-            Some(&AgentStatus::Running),
-            Some(ThreadRuntimeStatus::Complete),
+            ThreadLifecycleStatus::completed(Some("old completion".to_string())),
+            ThreadLifecycleStatus::errored(Some("old failure".to_string())),
+            ThreadLifecycleStatus::system_error(Some("old system error".to_string())),
+        ];
+        for stored in stale_statuses {
+            let active = live_thread_lifecycle_overlay_from_facts(
+                stored.clone(),
+                ThreadLifecycleStatus::NotLoaded,
+                Some(&AgentStatus::Running),
+                Some(ThreadRuntimeStatus::Active),
+                false,
+            );
+            assert_eq!(
+                active.status,
+                ThreadLifecycleStatus::Active {
+                    active_flags: vec![ThreadLifecycleActiveFlag::Running],
+                },
+                "live active runtime must reopen {stored:?}"
+            );
+
+            let waiting = live_thread_lifecycle_overlay_from_facts(
+                stored,
+                ThreadLifecycleStatus::NotLoaded,
+                Some(&AgentStatus::Running),
+                Some(ThreadRuntimeStatus::IdleWaitChild),
+                false,
+            );
+            assert_eq!(
+                waiting.status,
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::Child,
+                }
+            );
+        }
+
+        for stale in [
+            ThreadLifecycleStatus::NotLoaded,
+            ThreadLifecycleStatus::Initializing,
+            ThreadLifecycleStatus::Active {
+                active_flags: Vec::new(),
+            },
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::Command,
+            },
+        ] {
+            let settled = live_thread_lifecycle_overlay_from_facts(
+                stale.clone(),
+                ThreadLifecycleStatus::NotLoaded,
+                Some(&AgentStatus::Running),
+                Some(ThreadRuntimeStatus::Complete),
+                false,
+            );
+            assert_eq!(
+                settled.status,
+                ThreadLifecycleStatus::completed(None),
+                "complete runtime must clear stale activity metadata: {stale:?}"
+            );
+        }
+
+        for (agent_status, expected) in [
+            (
+                AgentStatus::Completed(Some("done".to_string())),
+                ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ),
+            (
+                AgentStatus::Errored("failed".to_string()),
+                ThreadLifecycleStatus::errored(Some("failed".to_string())),
+            ),
+            (
+                AgentStatus::Interrupted,
+                ThreadLifecycleStatus::Final {
+                    result: ThreadLifecycleFinalStatus::Interrupted,
+                },
+            ),
+            (
+                AgentStatus::Shutdown,
+                ThreadLifecycleStatus::Final {
+                    result: ThreadLifecycleFinalStatus::Shutdown,
+                },
+            ),
+        ] {
+            let settled = live_thread_lifecycle_overlay_from_facts(
+                ThreadLifecycleStatus::Active {
+                    active_flags: Vec::new(),
+                },
+                ThreadLifecycleStatus::NotLoaded,
+                Some(&agent_status),
+                Some(ThreadRuntimeStatus::Complete),
+                false,
+            );
+            assert_eq!(settled.status, expected);
+        }
+
+        let initializing = live_thread_lifecycle_overlay_from_facts(
+            ThreadLifecycleStatus::NotLoaded,
+            ThreadLifecycleStatus::NotLoaded,
+            Some(&AgentStatus::PendingInit),
+            None,
             false,
         );
+        assert_eq!(initializing.status, ThreadLifecycleStatus::Initializing);
 
-        assert_eq!(
-            overlay.status,
-            ThreadLifecycleStatus::Waiting {
-                reason: ThreadLifecycleWaitReason::EventSubscription,
-            }
-        );
-        assert!(!overlay.has_live_in_progress_turn);
-        assert!(!overlay.has_live_metadata_evidence);
-    }
-
-    #[test]
-    fn strong_terminal_stored_status_is_not_reopened() {
-        let stored = ThreadLifecycleStatus::errored(Some("failed".to_string()));
-        let overlay = live_thread_lifecycle_overlay_from_facts(
-            stored.clone(),
-            Some(&AgentStatus::Running),
+        let initializing_with_active_runtime = live_thread_lifecycle_overlay_from_facts(
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+            Some(&AgentStatus::PendingInit),
             Some(ThreadRuntimeStatus::Active),
             false,
         );
+        assert_eq!(
+            initializing_with_active_runtime.status,
+            ThreadLifecycleStatus::Initializing
+        );
+        assert!(!initializing_with_active_runtime.has_live_in_progress_turn);
 
-        assert_eq!(overlay.status, stored);
-        assert!(!overlay.has_live_in_progress_turn);
-        assert!(!overlay.has_live_metadata_evidence);
+        for active_flags in [
+            vec![ThreadLifecycleActiveFlag::WaitingOnApproval],
+            vec![ThreadLifecycleActiveFlag::WaitingOnUserInput],
+            vec![
+                ThreadLifecycleActiveFlag::Running,
+                ThreadLifecycleActiveFlag::WaitingOnApproval,
+            ],
+        ] {
+            let active = live_thread_lifecycle_overlay_from_facts(
+                ThreadLifecycleStatus::completed(None),
+                ThreadLifecycleStatus::Active {
+                    active_flags: active_flags.clone(),
+                },
+                Some(&AgentStatus::Running),
+                Some(ThreadRuntimeStatus::Active),
+                true,
+            );
+            assert_eq!(
+                active.status,
+                ThreadLifecycleStatus::Active { active_flags }
+            );
+        }
+
+        let not_found = live_thread_lifecycle_overlay_from_facts(
+            ThreadLifecycleStatus::Active {
+                active_flags: Vec::new(),
+            },
+            ThreadLifecycleStatus::NotLoaded,
+            Some(&AgentStatus::NotFound),
+            Some(ThreadRuntimeStatus::Complete),
+            false,
+        );
+        assert_eq!(not_found.status, ThreadLifecycleStatus::completed(None));
+
+        let completed_runtime_preserves_durable_failure = live_thread_lifecycle_overlay_from_facts(
+            ThreadLifecycleStatus::errored(Some("failed".to_string())),
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+            Some(&AgentStatus::NotFound),
+            Some(ThreadRuntimeStatus::Complete),
+            false,
+        );
+        assert_eq!(
+            completed_runtime_preserves_durable_failure.status,
+            ThreadLifecycleStatus::errored(Some("failed".to_string()))
+        );
     }
 }

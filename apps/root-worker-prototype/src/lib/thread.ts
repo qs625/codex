@@ -717,8 +717,8 @@ export function getPresenceLabel(lifecycleStatus: ThreadLifecycleStatus) {
   switch (lifecycleStatus.type) {
     case "systemError":
       return "System Error";
-    case "notLoaded":
-      return "Not Loaded";
+    case "initializing":
+      return "Active";
     case "waiting":
       if (lifecycleStatus.reason === "command") {
         return "Waiting on Event Tool";
@@ -729,17 +729,17 @@ export function getPresenceLabel(lifecycleStatus: ThreadLifecycleStatus) {
       if (lifecycleStatus.reason === "eventSubscription") {
         return "Waiting on Subscription";
       }
-      return "Complete";
+      return "Done";
     case "final":
-      return "Complete";
+      return lifecycleStatus.result.type === "errored" ? "Failed" : "Done";
     default:
-      return "Idle";
+      return "Done";
   }
 }
 
 export function getThreadPresenceLabel(thread: Thread | null) {
   if (!thread) {
-    return "Idle";
+    return "Done";
   }
   return getPresenceLabel(thread.lifecycleStatus);
 }
@@ -1696,7 +1696,10 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
     pruneThreadSnapshotToLatestCompact({
       ...existing,
       ...normalizedNext,
-      lifecycleStatus: preserveFinalLifecycleStatus(existing, normalizedNext),
+      lifecycleStatus: authoritativeLifecycleStatusFromSnapshot(
+        existing,
+        normalizedNext,
+      ),
       threadUsage,
       tokenUsage,
       contextUsage,
@@ -1768,73 +1771,23 @@ function validCompactionCount(value: number) {
   return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
 
-function preserveFinalLifecycleStatus(existing: Thread, next: Thread) {
-  const allowCompletedReopen = shouldAllowCompletedLifecycleReopen(
-    existing,
-    next,
-  );
+function authoritativeLifecycleStatusFromSnapshot(
+  existing: Thread,
+  next: Thread,
+) {
   return mergeThreadLifecycleStatus(
     existing.lifecycleStatus,
     next.lifecycleStatus,
-    allowCompletedReopen
-      ? { authoritative: true, allowCompletedReopen: true }
-      : {},
+    { authoritative: true },
   );
-}
-
-function shouldAllowCompletedLifecycleReopen(existing: Thread, next: Thread) {
-  if (!isCompletedFinalLifecycleStatus(existing.lifecycleStatus)) {
-    return false;
-  }
-  if (
-    next.lifecycleStatus.type !== "active" &&
-    next.lifecycleStatus.type !== "waiting"
-  ) {
-    return false;
-  }
-  return isThreadSnapshotNewer(existing, next);
-}
-
-function isThreadSnapshotNewer(existing: Thread, next: Thread) {
-  const existingUpdatedAt = finiteTimestamp(existing.updatedAt);
-  const nextUpdatedAt = finiteTimestamp(next.updatedAt);
-  return (
-    existingUpdatedAt !== null &&
-    nextUpdatedAt !== null &&
-    nextUpdatedAt > existingUpdatedAt
-  );
-}
-
-function finiteTimestamp(value: number | null | undefined) {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 export function mergeThreadLifecycleStatus(
   existing: ThreadLifecycleStatus,
   next: ThreadLifecycleStatus,
-  options: { authoritative?: boolean; allowCompletedReopen?: boolean } = {},
+  options: { authoritative?: boolean } = {},
 ) {
   if (options.authoritative) {
-    if (
-      isStrongTerminalLifecycleStatus(existing) &&
-      !isStrongTerminalLifecycleStatus(next)
-    ) {
-      return existing;
-    }
-    if (
-      !options.allowCompletedReopen &&
-      isCompletedFinalLifecycleStatus(existing) &&
-      next.type === "active"
-    ) {
-      return existing;
-    }
-    if (
-      existing.type === "final" &&
-      next.type !== "final" &&
-      next.type === "notLoaded"
-    ) {
-      return existing;
-    }
     return next;
   }
   return preserveTerminalLifecycleStatus(existing, next);
@@ -1849,7 +1802,7 @@ export function updateThreadLifecycleStatusFromNotification(
     lifecycleStatus: mergeThreadLifecycleStatus(
       thread.lifecycleStatus,
       lifecycleStatus,
-      { authoritative: true, allowCompletedReopen: true },
+      { authoritative: true },
     ),
   };
 }
@@ -1860,13 +1813,9 @@ export function markThreadCommandExecutionRunning(thread: Thread): Thread {
     lifecycleStatus: mergeThreadLifecycleStatus(
       thread.lifecycleStatus,
       { type: "active", activeFlags: ["running"] },
-      { authoritative: true, allowCompletedReopen: true },
+      { authoritative: true },
     ),
   };
-}
-
-function isStrongTerminalLifecycleStatus(status: ThreadLifecycleStatus) {
-  return status.type === "final" && status.result.type !== "completed";
 }
 
 export function preserveTerminalLifecycleStatus(
@@ -2198,7 +2147,7 @@ export function upsertThreadMetadataPreservingTurns(
     thread.id === next.id
       ? {
           ...normalizedNext,
-          lifecycleStatus: preserveFinalLifecycleStatus(
+          lifecycleStatus: authoritativeLifecycleStatusFromSnapshot(
             existing,
             normalizedNext,
           ),
@@ -3108,7 +3057,15 @@ function preferMoreCompleteText(existing: string, next: string) {
 
 export function threadStatusClass(lifecycleStatus: ThreadLifecycleStatus) {
   switch (lifecycleStatus.type) {
+    case "initializing":
+      return "doing";
     case "active":
+      if (lifecycleStatus.activeFlags.includes("waitingOnApproval")) {
+        return "waiting-approval";
+      }
+      if (lifecycleStatus.activeFlags.includes("waitingOnUserInput")) {
+        return "waiting-input";
+      }
       return "doing";
     case "waiting":
       if (lifecycleStatus.reason === "command") {
@@ -3123,8 +3080,10 @@ export function threadStatusClass(lifecycleStatus: ThreadLifecycleStatus) {
       return "todo";
     case "systemError":
       return "blocked";
+    case "final":
+      return lifecycleStatus.result.type === "errored" ? "blocked" : "done";
     default:
-      return "todo";
+      return "done";
   }
 }
 
@@ -3133,6 +3092,8 @@ export type TreeThreadLifecycleStatusClass =
   | "doing"
   | "blocked"
   | "done"
+  | "waiting-approval"
+  | "waiting-input"
   | "waiting-subagent"
   | "waiting-eventtool"
   | "waiting-subscription";
@@ -3155,21 +3116,23 @@ export function treeThreadLifecycleStatusLabel(
       return "Waiting on event tool";
     case "waiting-subscription":
       return "Waiting on subscription";
+    case "waiting-approval":
+      return "Waiting on approval";
+    case "waiting-input":
+      return "Waiting on input";
     case "blocked":
       return "System error";
     case "done":
       return "Done";
     case "todo":
-      return "Inactive";
+      return "Done";
   }
 }
 
 export function treeThreadLifecycleStatusLabelForNode(node: TreeNode) {
-  if (
-    node.thread?.lifecycleStatus.type === "final" &&
-    node.thread.lifecycleStatus.result.type === "errored"
-  ) {
-    return "Failed";
+  const lifecycleStatus = node.thread?.lifecycleStatus;
+  if (lifecycleStatus?.type === "final") {
+    return lifecycleStatus.result.type === "errored" ? "Failed" : "Done";
   }
   return treeThreadLifecycleStatusLabel(treeThreadLifecycleStatusClass(node));
 }
@@ -3181,13 +3144,10 @@ function selfTreeThreadLifecycleStatusClass(
     return "blocked";
   }
   if (thread.lifecycleStatus.type === "final") {
-    if (thread.lifecycleStatus.result.type === "completed") {
-      return "done";
-    }
     if (thread.lifecycleStatus.result.type === "errored") {
       return "blocked";
     }
-    return "todo";
+    return "done";
   }
   if (thread.lifecycleStatus.type === "waiting") {
     if (thread.lifecycleStatus.reason === "command") {
@@ -3202,9 +3162,18 @@ function selfTreeThreadLifecycleStatusClass(
     return "todo";
   }
   if (thread.lifecycleStatus.type === "active") {
+    if (thread.lifecycleStatus.activeFlags.includes("waitingOnApproval")) {
+      return "waiting-approval";
+    }
+    if (thread.lifecycleStatus.activeFlags.includes("waitingOnUserInput")) {
+      return "waiting-input";
+    }
     return "doing";
   }
-  return "todo";
+  if (thread.lifecycleStatus.type === "initializing") {
+    return "doing";
+  }
+  return "done";
 }
 
 export function countDescendants(node: TreeNode): number {
@@ -3384,6 +3353,12 @@ function aggregateSidebarStatus(
   }
   if (statusClasses.includes("doing")) {
     return "doing";
+  }
+  if (statusClasses.includes("waiting-approval")) {
+    return "waiting-approval";
+  }
+  if (statusClasses.includes("waiting-input")) {
+    return "waiting-input";
   }
   if (statusClasses.includes("waiting-subagent")) {
     return "waiting-subagent";

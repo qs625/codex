@@ -212,10 +212,6 @@ pub(super) fn apply_persisted_thread_lifecycle_status(thread: &mut Thread, items
                 super::ops::thread_lifecycle_status_from_agent_status(&status);
         }
         Some(_) => {}
-        None if is_external_root_lifecycle_projection_thread(thread) => {
-            thread.lifecycle_status =
-                super::ops::thread_lifecycle_status_from_agent_status(&AgentStatus::Interrupted);
-        }
         None => {}
     }
 }
@@ -223,7 +219,7 @@ pub(super) fn apply_persisted_thread_lifecycle_status(thread: &mut Thread, items
 fn persisted_terminal_agent_status_from_rollout_items(
     items: &[RolloutItem],
 ) -> Option<AgentStatus> {
-    items.iter().rev().find_map(|item| match item {
+    let latest_event_status = items.iter().rev().find_map(|item| match item {
         RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnComplete(event))
             if event.last_agent_message.is_none() =>
         {
@@ -232,7 +228,35 @@ fn persisted_terminal_agent_status_from_rollout_items(
         RolloutItem::EventMsg(event) => codex_agent_runtime::agent_status_from_event(event)
             .filter(is_persisted_terminal_agent_status),
         _ => None,
-    })
+    });
+    if matches!(latest_event_status, Some(AgentStatus::Shutdown)) {
+        return latest_event_status;
+    }
+
+    let Some(last_turn) = thread_history::build_turns_from_rollout_items(items)
+        .into_iter()
+        .next_back()
+    else {
+        return latest_event_status;
+    };
+    match last_turn.status {
+        TurnStatus::Completed => items.iter().rev().find_map(|item| match item {
+            RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnComplete(event))
+                if event.turn_id == last_turn.id && event.last_agent_message.is_some() =>
+            {
+                Some(AgentStatus::Completed(event.last_agent_message.clone()))
+            }
+            _ => None,
+        }),
+        TurnStatus::Failed => Some(AgentStatus::Errored(
+            last_turn
+                .error
+                .map(|error| error.message)
+                .unwrap_or_else(|| "thread turn failed".to_string()),
+        )),
+        TurnStatus::Interrupted => Some(AgentStatus::Interrupted),
+        TurnStatus::InProgress => None,
+    }
 }
 
 fn is_persisted_terminal_agent_status(status: &AgentStatus) -> bool {
@@ -249,23 +273,31 @@ pub(super) fn should_project_persisted_terminal_lifecycle_status(
     thread: &Thread,
     status: &AgentStatus,
 ) -> bool {
-    is_external_root_lifecycle_projection_thread(thread) || matches!(status, AgentStatus::Shutdown)
+    // Persisted history is the cold-thread authority for the latest turn
+    // outcome. The state DB lifecycle value is only a cache and may describe an
+    // earlier turn, including an earlier terminal result.
+    if matches!(
+        thread.lifecycle_status,
+        ThreadLifecycleStatus::SystemError { .. }
+    ) && matches!(status, AgentStatus::Errored(_))
+    {
+        // A system error is more precise than the generic failed-turn outcome.
+        // Preserve it only while the latest persisted turn is also failed; a
+        // later completed/interrupted/shutdown outcome replaces it.
+        return false;
+    }
+    true
 }
 
 pub(in crate::request_processors) fn should_preserve_persisted_lifecycle_status_for_not_loaded_overlay(
     thread: &Thread,
 ) -> bool {
     match &thread.lifecycle_status {
-        // A NotLoaded live overlay means the watch manager has no loaded
-        // runtime entry. It should not erase a lifecycle fact that came from
-        // the state DB while building a thread/read view. Persisted active
-        // states can be stale after an unobserved process loss, but projecting
-        // the stored fact in read responses is still more truthful than
-        // claiming the thread has no lifecycle fact; this does not affect
-        // thread/loaded/list or create a live runtime entry.
-        ThreadLifecycleStatus::Active { .. }
-        | ThreadLifecycleStatus::Waiting { .. }
-        | ThreadLifecycleStatus::SystemError { .. } => true,
+        // A NotLoaded live overlay means there is no loaded runtime that can
+        // authoritatively sustain Active or Waiting. Preserve only durable
+        // terminal/error facts; cold Active/Waiting metadata must collapse to
+        // NotLoaded unless persisted history projected a terminal outcome.
+        ThreadLifecycleStatus::SystemError { .. } => true,
         ThreadLifecycleStatus::Final {
             result:
                 app_server_protocol::ThreadLifecycleFinalStatus::Shutdown
@@ -277,18 +309,14 @@ pub(in crate::request_processors) fn should_preserve_persisted_lifecycle_status_
     }
 }
 
-pub(super) fn is_external_root_lifecycle_projection_thread(thread: &Thread) -> bool {
-    is_external_cli_thread_provider_id(&thread.model_provider)
-        && thread.thread_source == Some(app_server_protocol::ThreadSource::User)
-        && !protocol::protocol::SessionSource::from(thread.source.clone()).is_non_root_agent()
-}
-
 #[cfg(test)]
 mod persisted_lifecycle_status_tests {
     use super::*;
     use app_server_protocol::ThreadLifecycleFinalStatus;
     use protocol::protocol::ExternalTerminalStatus;
     use protocol::protocol::ExternalTerminalStatusEvent;
+    use protocol::protocol::TurnAbortReason;
+    use protocol::protocol::TurnAbortedEvent;
     use protocol::protocol::TurnCompleteEvent;
 
     fn external_root_thread() -> Thread {
@@ -326,21 +354,16 @@ mod persisted_lifecycle_status_tests {
     }
 
     #[test]
-    fn external_root_without_terminal_fact_projects_interrupted() {
+    fn external_root_without_terminal_fact_does_not_invent_outcome() {
         let mut thread = external_root_thread();
 
         apply_persisted_thread_lifecycle_status(&mut thread, &[]);
 
-        assert_eq!(
-            thread.lifecycle_status,
-            ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Interrupted,
-            }
-        );
+        assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::NotLoaded);
     }
 
     #[test]
-    fn external_root_with_agent_metadata_projects_interrupted() {
+    fn external_root_with_agent_metadata_does_not_invent_outcome() {
         let mut thread = external_root_thread();
         thread.agent_path = Some("/foo_project".to_string());
         thread.agent_role = Some("codex_cli".to_string());
@@ -349,12 +372,7 @@ mod persisted_lifecycle_status_tests {
 
         apply_persisted_thread_lifecycle_status(&mut thread, &[]);
 
-        assert_eq!(
-            thread.lifecycle_status,
-            ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Interrupted,
-            }
-        );
+        assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::NotLoaded);
     }
 
     #[test]
@@ -459,18 +477,16 @@ mod persisted_lifecycle_status_tests {
 
         apply_persisted_thread_lifecycle_status(&mut thread, &items);
 
-        assert_eq!(
-            thread.lifecycle_status,
-            ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Interrupted,
-            }
-        );
+        assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::NotLoaded);
     }
 
     #[test]
-    fn non_external_root_terminal_facts_only_project_shutdown() {
+    fn native_terminal_completion_replaces_stale_non_terminal_status() {
         let mut completed_thread = external_root_thread();
         completed_thread.model_provider = "mock_provider".to_string();
+        completed_thread.lifecycle_status = ThreadLifecycleStatus::Active {
+            active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
+        };
         let completed_items = vec![RolloutItem::EventMsg(
             protocol::protocol::EventMsg::TurnComplete(TurnCompleteEvent {
                 turn_id: "turn-1".to_string(),
@@ -485,19 +501,169 @@ mod persisted_lifecycle_status_tests {
 
         assert_eq!(
             completed_thread.lifecycle_status,
-            ThreadLifecycleStatus::NotLoaded
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
         );
     }
 
     #[test]
-    fn not_loaded_overlay_preserves_persisted_native_lifecycle_facts() {
+    fn native_failed_turn_preserves_genuine_system_error() {
+        let mut thread = external_root_thread();
+        thread.model_provider = "mock_provider".to_string();
+        thread.lifecycle_status =
+            ThreadLifecycleStatus::system_error(Some("runtime failed".to_string()));
+        let items = vec![
+            RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: "turn-1".to_string(),
+                    started_at: Some(1),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            )),
+            RolloutItem::EventMsg(protocol::protocol::EventMsg::Error(
+                protocol::protocol::ErrorEvent {
+                    message: "runtime failed".to_string(),
+                    codex_error_info: None,
+                },
+            )),
+            RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnComplete(
+                TurnCompleteEvent {
+                    turn_id: "turn-1".to_string(),
+                    last_agent_message: Some("partial".to_string()),
+                    completed_at: Some(2),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                },
+            )),
+        ];
+
+        apply_persisted_thread_lifecycle_status(&mut thread, &items);
+
+        assert_eq!(
+            thread.lifecycle_status,
+            ThreadLifecycleStatus::system_error(Some("runtime failed".to_string()))
+        );
+    }
+
+    #[test]
+    fn cold_latest_turn_outcome_replaces_stale_cached_terminal_status() {
+        let mut completed_thread = external_root_thread();
+        completed_thread.model_provider = "mock_provider".to_string();
+        completed_thread.lifecycle_status =
+            ThreadLifecycleStatus::errored(Some("old failure".to_string()));
+        apply_persisted_thread_lifecycle_status(
+            &mut completed_thread,
+            &[RolloutItem::EventMsg(
+                protocol::protocol::EventMsg::TurnComplete(TurnCompleteEvent {
+                    turn_id: "turn-completed".to_string(),
+                    last_agent_message: Some("done".to_string()),
+                    completed_at: Some(2),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                }),
+            )],
+        );
+        assert_eq!(
+            completed_thread.lifecycle_status,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+
+        let mut failed_thread = external_root_thread();
+        failed_thread.model_provider = "mock_provider".to_string();
+        failed_thread.lifecycle_status =
+            ThreadLifecycleStatus::completed(Some("old completion".to_string()));
+        apply_persisted_thread_lifecycle_status(
+            &mut failed_thread,
+            &[
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnStarted(
+                    protocol::protocol::TurnStartedEvent {
+                        turn_id: "turn-failed".to_string(),
+                        started_at: Some(1),
+                        model_context_window: None,
+                        collaboration_mode_kind: Default::default(),
+                    },
+                )),
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::Error(
+                    protocol::protocol::ErrorEvent {
+                        message: "latest failure".to_string(),
+                        codex_error_info: None,
+                    },
+                )),
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnComplete(
+                    TurnCompleteEvent {
+                        turn_id: "turn-failed".to_string(),
+                        last_agent_message: Some("partial".to_string()),
+                        completed_at: Some(2),
+                        duration_ms: None,
+                        time_to_first_token_ms: None,
+                    },
+                )),
+            ],
+        );
+        assert_eq!(
+            failed_thread.lifecycle_status,
+            ThreadLifecycleStatus::errored(Some("latest failure".to_string()))
+        );
+
+        let mut interrupted_thread = external_root_thread();
+        interrupted_thread.model_provider = "mock_provider".to_string();
+        interrupted_thread.lifecycle_status =
+            ThreadLifecycleStatus::completed(Some("old completion".to_string()));
+        apply_persisted_thread_lifecycle_status(
+            &mut interrupted_thread,
+            &[
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnStarted(
+                    protocol::protocol::TurnStartedEvent {
+                        turn_id: "turn-interrupted".to_string(),
+                        started_at: Some(1),
+                        model_context_window: None,
+                        collaboration_mode_kind: Default::default(),
+                    },
+                )),
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(
+                    TurnAbortedEvent {
+                        turn_id: Some("turn-interrupted".to_string()),
+                        reason: TurnAbortReason::Interrupted,
+                        completed_at: Some(2),
+                        duration_ms: None,
+                    },
+                )),
+            ],
+        );
+        assert_eq!(
+            interrupted_thread.lifecycle_status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Interrupted,
+            }
+        );
+
+        let mut shutdown_thread = external_root_thread();
+        shutdown_thread.model_provider = "mock_provider".to_string();
+        shutdown_thread.lifecycle_status =
+            ThreadLifecycleStatus::completed(Some("old completion".to_string()));
+        apply_persisted_thread_lifecycle_status(
+            &mut shutdown_thread,
+            &[RolloutItem::EventMsg(
+                protocol::protocol::EventMsg::ExternalTerminalStatus(ExternalTerminalStatusEvent {
+                    thread_id: ThreadId::new(),
+                    turn_id: "turn-shutdown".to_string(),
+                    status: ExternalTerminalStatus::Shutdown,
+                    message: None,
+                    terminal_at_ms: 2,
+                }),
+            )],
+        );
+        assert_eq!(
+            shutdown_thread.lifecycle_status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Shutdown,
+            }
+        );
+    }
+
+    #[test]
+    fn not_loaded_overlay_only_preserves_terminal_or_error_facts() {
         let preserved_statuses = [
-            ThreadLifecycleStatus::Active {
-                active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
-            },
-            ThreadLifecycleStatus::Waiting {
-                reason: app_server_protocol::ThreadLifecycleWaitReason::Command,
-            },
             ThreadLifecycleStatus::completed(Some("done".to_string())),
             ThreadLifecycleStatus::errored(Some("failed".to_string())),
             ThreadLifecycleStatus::Final {
@@ -517,6 +683,26 @@ mod persisted_lifecycle_status_tests {
             assert!(
                 should_preserve_persisted_lifecycle_status_for_not_loaded_overlay(&thread),
                 "status should be preserved: {:?}",
+                thread.lifecycle_status
+            );
+        }
+
+        let stale_loaded_statuses = [
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
+            },
+            ThreadLifecycleStatus::Waiting {
+                reason: app_server_protocol::ThreadLifecycleWaitReason::Command,
+            },
+        ];
+        for status in stale_loaded_statuses {
+            let mut thread = external_root_thread();
+            thread.model_provider = "mock_provider".to_string();
+            thread.lifecycle_status = status;
+
+            assert!(
+                !should_preserve_persisted_lifecycle_status_for_not_loaded_overlay(&thread),
+                "cold loaded-only status should not be preserved: {:?}",
                 thread.lifecycle_status
             );
         }
