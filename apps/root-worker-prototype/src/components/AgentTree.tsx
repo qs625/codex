@@ -4,7 +4,7 @@ import {
   countDescendants,
   isRootThread,
   treeThreadLifecycleStatusClass,
-  treeThreadLifecycleStatusLabel,
+  treeThreadLifecycleStatusLabelForNode,
 } from "../lib/thread";
 import type { TreeMenuState, TreeNode } from "../types";
 import { ChevronDownIcon, RobotIcon } from "./icons";
@@ -31,14 +31,27 @@ export function AgentTreeNode({
   const count = countDescendants(node);
   const isCollapsed = collapsedSet.has(node.threadId);
   const hasChildren = node.children.length > 0;
-  const isRoot = node.thread ? isRootThread(node.thread) : depth === 0;
+  const isThreadRoot = node.thread ? isRootThread(node.thread) : depth === 0;
+  const isVisualRoot = depth === 0;
   const isDeleting = deletingThreadIds.has(node.threadId);
   const statusClass = treeThreadLifecycleStatusClass(node);
-  const statusLabel = treeThreadLifecycleStatusLabel(statusClass);
+  const statusLabel = node.isPlaceholder
+    ? node.path
+    : treeThreadLifecycleStatusLabelForNode(node);
+  const roleLabel = node.thread ? node.path : null;
+  const accessibleLabel = [
+    node.label,
+    roleLabel,
+    statusLabel,
+    count > 0 ? `${count} ${count === 1 ? "descendant" : "descendants"}` : null,
+    isDeleting ? "Deleting" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const openContextMenu = (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    if (isRoot || node.isPlaceholder || !node.thread) {
+    if (isThreadRoot || node.isPlaceholder || !node.thread) {
       onOpenMenu(null);
       return;
     }
@@ -51,7 +64,7 @@ export function AgentTreeNode({
 
   return (
     <div
-      className={`tree-node ${isRoot ? "tree-node-root" : ""}`}
+      className={`tree-node ${isVisualRoot ? "tree-node-root" : ""}`}
       style={{ "--depth": depth } as CSSProperties}
       onContextMenu={openContextMenu}
     >
@@ -59,6 +72,7 @@ export function AgentTreeNode({
         type="button"
         className={`tree-node-button ${node.threadId === selectedThreadId ? "selected" : ""} ${isDeleting ? "deleting" : ""}`}
         data-thread-id={node.threadId}
+        aria-label={accessibleLabel}
         disabled={isDeleting}
         onContextMenu={openContextMenu}
         onClick={() => {
@@ -93,8 +107,15 @@ export function AgentTreeNode({
           </span>
         </span>
         <span className="tree-node-copy">
-          <strong>{node.label}</strong>
-          <span>{isDeleting ? "Deleting…" : node.path}</span>
+          <span className="tree-node-identity">
+            <strong title={node.label}>{node.label}</strong>
+            {roleLabel ? (
+              <span className="tree-node-role" title={roleLabel}>
+                {roleLabel}
+              </span>
+            ) : null}
+          </span>
+          <span className="tree-node-status">{statusLabel}</span>
         </span>
         {count > 0 ? <span className="tree-count">{count}</span> : null}
       </button>

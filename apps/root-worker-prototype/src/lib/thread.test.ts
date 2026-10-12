@@ -47,6 +47,7 @@ import {
   threadStatusClass,
   treeThreadLifecycleStatusClass,
   treeThreadLifecycleStatusLabel,
+  treeThreadLifecycleStatusLabelForNode,
   updateThreadItem,
   updateThreadLifecycleStatusFromNotification,
   updateThreadSkills,
@@ -888,6 +889,8 @@ test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the s
     id: "older-root",
     name: "Older chat",
     cwd: "/work/project",
+    agentRole: "research-owner",
+    preview: "Complete",
     updatedAt: 2,
   });
   const activeRoot = makeSidebarThread({
@@ -906,6 +909,10 @@ test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the s
     ["older-root"],
   );
   assert.equal(sidebar.projects[0]?.tree.children[0]?.label, "Older chat");
+  assert.equal(
+    sidebar.projects[0]?.tree.children[0]?.path,
+    "research-owner",
+  );
   assert.deepEqual(sidebar.projects[0]?.duplicateRootThreadIds, ["older-root"]);
   assert.equal(sidebar.projects[0]?.descendantCount, 1);
 });
@@ -1359,8 +1366,8 @@ test("buildProjectAgentSidebar keeps active owner child status aligned with proj
   assert.equal(treeThreadLifecycleStatusClass(ownerNode), "doing");
   assert.equal(treeThreadLifecycleStatusLabel("doing"), "Active");
   assert.ok(reviewerNode);
-  assert.equal(treeThreadLifecycleStatusClass(reviewerNode), "todo");
-  assert.equal(treeThreadLifecycleStatusLabel("todo"), "Inactive");
+  assert.equal(treeThreadLifecycleStatusClass(reviewerNode), "done");
+  assert.equal(treeThreadLifecycleStatusLabel("done"), "Done");
 });
 
 test("buildProjectAgentSidebar keeps project status scoped to cp_http_api root", () => {
@@ -1405,10 +1412,10 @@ test("buildProjectAgentSidebar keeps project status scoped to cp_http_api root",
   );
 
   assert.equal(cpProject?.tree.threadId, "cp-http-api-root");
-  assert.equal(cpProject?.statusClass, "todo");
+  assert.equal(cpProject?.statusClass, "done");
   assert.equal(cpProject?.activeCount, 1);
   assert.equal(otherProject?.tree.threadId, "other-root");
-  assert.equal(otherProject?.statusClass, "todo");
+  assert.equal(otherProject?.statusClass, "done");
   assert.equal(otherProject?.activeCount, 0);
 });
 
@@ -2180,7 +2187,7 @@ test("agent tree does not show waiting after completed status is preserved", () 
   });
   assert.ok(child);
   const statusClass = treeThreadLifecycleStatusClass(child);
-  assert.equal(treeThreadLifecycleStatusLabel(statusClass), "Inactive");
+  assert.equal(treeThreadLifecycleStatusLabel(statusClass), "Done");
   assert.notEqual(statusClass, "waiting-subscription");
 });
 
@@ -9370,6 +9377,29 @@ test("treeThreadLifecycleStatusClass shows subagent waiting separately", () => {
   );
 });
 
+test("treeThreadLifecycleStatusLabelForNode distinguishes failed and system error states", () => {
+  const failedThread = {
+    ...makeThread(),
+    lifecycleStatus: {
+      type: "final" as const,
+      result: { type: "errored" as const, message: "failed" },
+    },
+  };
+  const systemErrorThread = {
+    ...makeThread(),
+    lifecycleStatus: { type: "systemError" as const, message: "crashed" },
+  };
+
+  assert.equal(
+    treeThreadLifecycleStatusLabelForNode(makeTreeNode(failedThread)),
+    "Failed",
+  );
+  assert.equal(
+    treeThreadLifecycleStatusLabelForNode(makeTreeNode(systemErrorThread)),
+    "System error",
+  );
+});
+
 test("treeThreadLifecycleStatusClass ignores item-derived subagent waits", () => {
   const thread = {
     ...makeThread(),
@@ -9437,7 +9467,7 @@ test("treeThreadLifecycleStatusClass prioritizes backend event tool flags over s
   );
 });
 
-test("treeThreadLifecycleStatusClass ignores process exit restore failures when backend status is idle", () => {
+test("treeThreadLifecycleStatusClass keeps completed status despite process exit restore failures", () => {
   const thread = {
     ...makeThread(),
     lifecycleStatus: {
@@ -9474,10 +9504,10 @@ test("treeThreadLifecycleStatusClass ignores process exit restore failures when 
     ],
   };
 
-  assert.equal(treeThreadLifecycleStatusClass(makeTreeNode(thread)), "todo");
+  assert.equal(treeThreadLifecycleStatusClass(makeTreeNode(thread)), "done");
 });
 
-test("treeThreadLifecycleStatusClass ignores event tool subscriptions after unsubscribe when backend status is idle", () => {
+test("treeThreadLifecycleStatusClass keeps completed status after event tool unsubscribe", () => {
   const thread = {
     ...makeThread(),
     lifecycleStatus: {
@@ -9515,7 +9545,7 @@ test("treeThreadLifecycleStatusClass ignores event tool subscriptions after unsu
     ],
   };
 
-  assert.equal(treeThreadLifecycleStatusClass(makeTreeNode(thread)), "todo");
+  assert.equal(treeThreadLifecycleStatusClass(makeTreeNode(thread)), "done");
 });
 
 test("treeThreadLifecycleStatusClass uses backend parent wait-child status directly", () => {
@@ -9551,7 +9581,7 @@ test("treeThreadLifecycleStatusClass does not infer parent status from active de
     treeThreadLifecycleStatusClass(
       makeTreeNode(parent, [makeTreeNode(activeChild)]),
     ),
-    "todo",
+    "done",
   );
 });
 
@@ -9624,7 +9654,7 @@ test("treeThreadLifecycleStatusClass does not infer parent status from descendan
 
   assert.equal(
     treeThreadLifecycleStatusClass(makeTreeNode(parent, [makeTreeNode(child)])),
-    "todo",
+    "done",
   );
 });
 
@@ -9641,11 +9671,11 @@ test("treeThreadLifecycleStatusClass does not infer parent status from descendan
 
   assert.equal(
     treeThreadLifecycleStatusClass(makeTreeNode(parent, [makeTreeNode(child)])),
-    "todo",
+    "done",
   );
 });
 
-test("treeThreadLifecycleStatusClass leaves inactive trees unchanged", () => {
+test("treeThreadLifecycleStatusClass leaves completed trees unchanged", () => {
   const parent = {
     ...makeThread(),
     id: "parent",
@@ -9657,7 +9687,7 @@ test("treeThreadLifecycleStatusClass leaves inactive trees unchanged", () => {
 
   assert.equal(
     treeThreadLifecycleStatusClass(makeTreeNode(parent, [makeTreeNode(child)])),
-    "todo",
+    "done",
   );
 });
 

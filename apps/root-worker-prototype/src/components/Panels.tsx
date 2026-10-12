@@ -46,6 +46,7 @@ import {
   getInterruptibleTurn,
   treeThreadLifecycleStatusClass,
   treeThreadLifecycleStatusLabel,
+  treeThreadLifecycleStatusLabelForNode,
   trimPath,
 } from "../lib/thread";
 import {
@@ -1090,6 +1091,15 @@ export function ProjectSection({
     project.waitingCount > 0 ? `${project.waitingCount} waiting` : null,
     project.descendantCount > 0 ? `${project.descendantCount} agents` : null,
   ].filter(Boolean);
+  const statusLabel = treeThreadLifecycleStatusLabelForNode(project.tree);
+  const accessibleLabel = [
+    project.label,
+    project.subtitle,
+    statusLabel,
+    ...counts,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <section className="project-section">
@@ -1117,6 +1127,7 @@ export function ProjectSection({
           type="button"
           className={buttonClassName}
           data-thread-id={project.tree.threadId}
+          aria-label={accessibleLabel}
           aria-expanded={!isCollapsed}
           onClick={() => onSelectProject(project.id, project.tree.threadId)}
         >
@@ -1136,14 +1147,21 @@ export function ProjectSection({
               </span>
               <span
                 className={`tree-inline-status ${project.statusClass}`}
-                title={project.statusClass}
-                aria-label={project.statusClass}
+                title={statusLabel}
+                aria-label={statusLabel}
               />
             </span>
           </span>
           <span className="tree-node-copy project-tree-copy">
-            <strong>{project.label}</strong>
-            <span>{project.subtitle}</span>
+            <span className="tree-node-identity">
+              <strong title={project.label}>{project.label}</strong>
+              {project.subtitle ? (
+                <span className="tree-node-role" title={project.subtitle}>
+                  {project.subtitle}
+                </span>
+              ) : null}
+            </span>
+            <span className="tree-node-status">{statusLabel}</span>
           </span>
           {counts.length > 0 ? (
             <span className="tree-count project-tree-count">

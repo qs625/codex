@@ -344,6 +344,42 @@ test("SidebarPanel renders projects with nested subagents and no extra root row"
   assert.doesNotMatch(markup, /New Root/);
 });
 
+test("ProjectSection uses the same identity and lifecycle hierarchy as agent rows", () => {
+  const rootThread = {
+    ...makeThread("root-alpha", "/work/alpha", "Alpha chat"),
+    agentRole: "project-pm",
+    lifecycleStatus: {
+      type: "waiting" as const,
+      reason: "child" as const,
+    },
+  };
+  const root = {
+    ...makeNode(rootThread),
+    path: "project-pm",
+  };
+  const project = makeProject("project:/work/alpha", "alpha", root, {
+    subtitle: "project-pm",
+    statusClass: "waiting-subagent",
+    descendantCount: 12,
+  });
+
+  const markup = renderSidebar(makeSidebar([project]));
+
+  assert.match(
+    markup,
+    /class="tree-node-copy project-tree-copy"[\s\S]*class="tree-node-identity"[\s\S]*<strong[^>]*>alpha<\/strong>[\s\S]*class="tree-node-role"[^>]*>project-pm<\/span>[\s\S]*class="tree-node-status">Waiting on subagent<\/span>/,
+  );
+  assert.match(
+    markup,
+    /tree-inline-status waiting-subagent[^>]*aria-label="Waiting on subagent"/,
+  );
+  assert.match(
+    markup,
+    /aria-label="alpha, project-pm, Waiting on subagent, 12 agents"/,
+  );
+  assert.match(markup, /class="tree-count project-tree-count">12 agents<\/span>/);
+});
+
 test("ConversationPanel keeps thread metadata in the composer without placeholder buttons", () => {
   const markup = renderConversationPanel();
 
@@ -979,7 +1015,7 @@ test("TreeContextMenu routes project root deletion to the project archive callba
   assert.deepEqual(archivedAgentThreadIds, []);
 });
 
-test("SidebarPanel keeps deleting agents visible with explicit progress", () => {
+test("SidebarPanel keeps deleting agents disabled with explicit accessible progress", () => {
   const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
     makeNode(makeThread("owner-alpha", "/work/alpha", "owner_dev")),
   ]);
@@ -988,9 +1024,12 @@ test("SidebarPanel keeps deleting agents visible with explicit progress", () => 
     { deletingThreadIds: ["owner-alpha"] },
   );
 
-  assert.match(markup, /Deleting…/);
   assert.match(markup, /tree-node-button[^"]*deleting/);
   assert.match(markup, /data-thread-id="owner-alpha"[^>]*disabled/);
+  assert.match(
+    markup,
+    /aria-label="owner_dev, Complete, Done, Deleting"/,
+  );
 });
 
 test("SidebarPanel keeps chat as a flat list outside tree collapse", () => {
