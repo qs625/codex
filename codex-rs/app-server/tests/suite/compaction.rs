@@ -8,9 +8,11 @@
 #![expect(clippy::expect_used)]
 
 use anyhow::Result;
+use app_server_protocol::AgentMessageDeltaNotification;
 use app_server_protocol::ItemCompletedNotification;
 use app_server_protocol::ItemStartedNotification;
 use app_server_protocol::JSONRPCError;
+use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
@@ -258,7 +260,34 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
 
     let server = responses::start_mock_server().await;
     let sse = responses::sse(vec![
+        serde_json::json!({
+            "type": "response.output_item.added",
+            "item": {
+                "type": "message",
+                "role": "assistant",
+                "id": "commentary",
+                "phase": "commentary",
+                "content": [{"type": "output_text", "text": ""}]
+            }
+        }),
+        responses::ev_output_text_delta("IGNORED_COMMENTARY"),
+        serde_json::json!({
+            "type": "response.output_item.done",
+            "item": {
+                "type": "message",
+                "role": "assistant",
+                "id": "commentary",
+                "phase": "commentary",
+                "content": [{"type": "output_text", "text": "IGNORED_COMMENTARY"}]
+            }
+        }),
+        responses::ev_message_item_added("m1", ""),
+        responses::ev_output_text_delta("MANUAL_COMPACT_"),
+        responses::ev_output_text_delta("SUMMARY"),
         responses::ev_assistant_message("m1", "MANUAL_COMPACT_SUMMARY"),
+        responses::ev_message_item_added("extra", ""),
+        responses::ev_output_text_delta("IGNORED_EXTRA"),
+        responses::ev_assistant_message("extra", "IGNORED_EXTRA"),
         responses::ev_completed_with_tokens("r1", /*total_tokens*/ 200),
     ]);
     responses::mount_sse_sequence(&server, vec![sse]).await;
@@ -291,10 +320,123 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
     let _compact: ThreadCompactStartResponse =
         to_response::<ThreadCompactStartResponse>(compact_resp)?;
 
-    let started = wait_for_context_compaction_started(&mut mcp).await?;
-    let completed = wait_for_context_compaction_completed(&mut mcp).await?;
+    let mut started = None;
+    let mut completed = None;
+    let mut expected_summary_id = None;
+    let mut summary_lifecycle = Vec::new();
+    loop {
+        let message = timeout(DEFAULT_READ_TIMEOUT, mcp.read_next_message()).await??;
+        let JSONRPCMessage::Notification(notification) = message else {
+            continue;
+        };
+        match notification.method.as_str() {
+            "item/started" => {
+                let item: ItemStartedNotification = serde_json::from_value(
+                    notification.params.clone().expect("item/started params"),
+                )?;
+                match &item.item {
+                    ThreadItem::ContextCompaction { id, summary: None } => {
+                        anyhow::ensure!(started.is_none(), "compact marker started more than once");
+                        expected_summary_id = Some(format!("{id}:summary"));
+                        summary_lifecycle.push("marker_started".to_string());
+                        started = Some(item.clone());
+                    }
+                    ThreadItem::AgentMessage { id, text, .. } => {
+                        anyhow::ensure!(
+                            expected_summary_id.as_deref() == Some(id.as_str()),
+                            "unexpected agent message started during compact: {id}"
+                        );
+                        assert_eq!(text, "");
+                        summary_lifecycle.push("summary_started".to_string());
+                    }
+                    _ => {}
+                }
+            }
+            "item/agentMessage/delta" => {
+                let delta: AgentMessageDeltaNotification = serde_json::from_value(
+                    notification
+                        .params
+                        .clone()
+                        .expect("item/agentMessage/delta params"),
+                )?;
+                anyhow::ensure!(
+                    expected_summary_id.as_deref() == Some(delta.item_id.as_str()),
+                    "unexpected agent message delta during compact: {}",
+                    delta.item_id
+                );
+                summary_lifecycle.push(format!("delta:{}", delta.delta));
+            }
+            "item/completed" => {
+                let item: ItemCompletedNotification = serde_json::from_value(
+                    notification.params.clone().expect("item/completed params"),
+                )?;
+                match &item.item {
+                    ThreadItem::AgentMessage { id, text, .. } => {
+                        anyhow::ensure!(
+                            expected_summary_id.as_deref() == Some(id.as_str()),
+                            "unexpected agent message completed during compact: {id}"
+                        );
+                        assert_eq!(text, "MANUAL_COMPACT_SUMMARY");
+                        summary_lifecycle.push("summary_completed".to_string());
+                    }
+                    ThreadItem::ContextCompaction { .. } => {
+                        summary_lifecycle.push("marker_completed".to_string());
+                        completed = Some(item.clone());
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        summary_lifecycle,
+        [
+            "marker_started",
+            "summary_started",
+            "delta:MANUAL_COMPACT_",
+            "delta:SUMMARY",
+            "summary_completed",
+            "marker_completed",
+        ]
+    );
+    let started = started.expect("compact marker should start");
+    let completed = completed.expect("compact marker should complete");
+    let expected_summary_id = expected_summary_id.expect("compact summary id should be known");
 
-    assert_context_compaction_lifecycle(started, completed, &thread_id, "MANUAL_COMPACT_SUMMARY")?;
+    assert_context_compaction_lifecycle(
+        started,
+        completed.clone(),
+        &thread_id,
+        "MANUAL_COMPACT_SUMMARY",
+    )?;
+    wait_for_turn_completed(&mut mcp, &completed.turn_id).await?;
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+    let summaries = thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            ThreadItem::AgentMessage { id, text, .. } if id == &expected_summary_id => {
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(summaries, ["MANUAL_COMPACT_SUMMARY"]);
     Ok(())
 }
 

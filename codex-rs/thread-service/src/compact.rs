@@ -253,11 +253,12 @@ async fn run_compact_task_inner_impl(
     let manual_compact = matches!(trigger, CompactionTrigger::Manual);
 
     let compaction_item = ContextCompactionItem::new();
+    let summary_display_id = format!("{}:summary", compaction_item.id);
     let initial_input_for_turn = compact_prompt_control_item(turn_context.compact_prompt());
+    let started_compaction_item = TurnItem::ContextCompaction(compaction_item.clone());
+    sess.emit_turn_item_started(&turn_context, &started_compaction_item)
+        .await;
     if !staged_recovery {
-        let started_compaction_item = TurnItem::ContextCompaction(compaction_item.clone());
-        sess.emit_turn_item_started(&turn_context, &started_compaction_item)
-            .await;
         sess.record_conversation_items(
             &turn_context,
             std::slice::from_ref(&initial_input_for_turn),
@@ -290,6 +291,7 @@ async fn run_compact_task_inner_impl(
     });
     let skills_outcome = Some(turn_context.turn_skills.outcome.as_ref());
     let mut isolated_compacted_message = None;
+    let mut sampled_compacted_message = None;
     loop {
         let mut turn_input = sess
             .clone_history()
@@ -306,6 +308,7 @@ async fn run_compact_task_inner_impl(
                 client_session,
                 turn_metadata_header.as_deref(),
                 turn_input,
+                &summary_display_id,
             )
             .await
             {
@@ -315,6 +318,7 @@ async fn run_compact_task_inner_impl(
                         needs_follow_up: false,
                         last_agent_message: None,
                         finish_turn: false,
+                        canonical_assistant_message: None,
                     })
                 }
                 Err(err) => Err(err),
@@ -332,12 +336,18 @@ async fn run_compact_task_inner_impl(
                 explicitly_enabled_connectors: &explicitly_enabled_connectors,
                 skills_outcome,
                 cancellation_token: tokio_util::sync::CancellationToken::new(),
+                assistant_message_display_id: sampled_compacted_message
+                    .is_none()
+                    .then(|| summary_display_id.clone()),
             })
             .await
         };
 
         match attempt_result {
             Ok(result) => {
+                if sampled_compacted_message.is_none() {
+                    sampled_compacted_message = result.canonical_assistant_message;
+                }
                 if result.needs_follow_up {
                     continue;
                 }
@@ -437,10 +447,12 @@ async fn run_compact_task_inner_impl(
 
     let history_snapshot = sess.clone_history().await;
     let history_items = history_snapshot.raw_items();
-    let compacted_message = isolated_compacted_message.unwrap_or_else(|| {
-        compact_turn_final_output(history_items, turn_context.compact_prompt())
-            .unwrap_or_else(|| DEFAULT_COMPACTED_MESSAGE.to_string())
-    });
+    let compacted_message = isolated_compacted_message
+        .or(sampled_compacted_message)
+        .unwrap_or_else(|| {
+            compact_turn_final_output(history_items, turn_context.compact_prompt())
+                .unwrap_or_else(|| DEFAULT_COMPACTED_MESSAGE.to_string())
+        });
 
     if let PostCompactHookOutcome::Stopped =
         run_post_compact_hooks(sess.as_ref(), turn_context.as_ref(), trigger).await
@@ -642,6 +654,7 @@ pub(crate) async fn run_isolated_compact_sampling(
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
     turn_metadata_header: Option<&str>,
     input: Vec<ResponseItem>,
+    summary_display_id: &str,
 ) -> CodexResult<String> {
     let base_instructions = sess.get_base_instructions().await;
     let prompt = build_prompt(PromptBuildParams {
@@ -686,6 +699,10 @@ pub(crate) async fn run_isolated_compact_sampling(
         .map_err(|err| err.into_codex_err())?;
 
     let mut assistant_output = String::new();
+    let mut summary_started = false;
+    let mut summary_completed = false;
+    let mut canonical_assistant_message_selected = false;
+    let mut active_item_is_canonical_summary = false;
     let mut received_business_output = false;
     while let Some(event) = stream.next().await {
         let event = event.map_err(|err| err.into_codex_err()).map_err(|err| {
@@ -705,14 +722,90 @@ pub(crate) async fn run_isolated_compact_sampling(
                 | model_service_api::ModelResponseEvent::ReasoningSummaryPartAdded { .. }
         );
         match event {
-            model_service_api::ModelResponseEvent::ItemDone { item }
-            | model_service_api::ModelResponseEvent::ItemAdded { item } => {
-                if let Some(text) = raw_assistant_output_text_from_item(&item) {
+            model_service_api::ModelResponseEvent::ItemAdded { item } => {
+                active_item_is_canonical_summary =
+                    response_item_is_projectable_compact_summary(&item)
+                        && !canonical_assistant_message_selected;
+                if active_item_is_canonical_summary {
+                    canonical_assistant_message_selected = true;
+                }
+                if active_item_is_canonical_summary
+                    && let Some(text) = raw_assistant_output_text_from_item(&item)
+                {
                     assistant_output = text;
+                    if !summary_started {
+                        emit_compact_summary_started(
+                            sess,
+                            turn_context,
+                            summary_display_id,
+                            assistant_output.clone(),
+                        )
+                        .await;
+                        summary_started = true;
+                    }
+                }
+            }
+            model_service_api::ModelResponseEvent::ItemDone { item } => {
+                let item_is_canonical_summary = active_item_is_canonical_summary
+                    || (response_item_is_projectable_compact_summary(&item)
+                        && !canonical_assistant_message_selected);
+                active_item_is_canonical_summary = false;
+                if item_is_canonical_summary {
+                    canonical_assistant_message_selected = true;
+                }
+                if item_is_canonical_summary
+                    && let Some(text) = raw_assistant_output_text_from_item(&item)
+                {
+                    assistant_output = text;
+                    if !summary_started {
+                        emit_compact_summary_started(
+                            sess,
+                            turn_context,
+                            summary_display_id,
+                            String::new(),
+                        )
+                        .await;
+                        summary_started = true;
+                    }
+                    if !summary_completed {
+                        emit_compact_summary_completed(
+                            sess,
+                            turn_context,
+                            summary_display_id,
+                            assistant_output.clone(),
+                        )
+                        .await;
+                        summary_completed = true;
+                    }
                 }
             }
             model_service_api::ModelResponseEvent::OutputTextDelta { delta } => {
+                if !active_item_is_canonical_summary {
+                    continue;
+                }
+                if !summary_started {
+                    emit_compact_summary_started(
+                        sess,
+                        turn_context,
+                        summary_display_id,
+                        String::new(),
+                    )
+                    .await;
+                    summary_started = true;
+                }
                 assistant_output.push_str(&delta);
+                sess.send_event(
+                    turn_context,
+                    EventMsg::AgentMessageContentDelta(
+                        protocol::protocol::AgentMessageContentDeltaEvent {
+                            thread_id: sess.conversation_id.to_string(),
+                            turn_id: turn_context.sub_id.clone(),
+                            item_id: summary_display_id.to_string(),
+                            delta,
+                        },
+                    ),
+                )
+                .await;
             }
             model_service_api::ModelResponseEvent::Completed {
                 response_id,
@@ -724,11 +817,30 @@ pub(crate) async fn run_isolated_compact_sampling(
                 if sess.enabled(Feature::ResponsesWebsocketResponseProcessed) {
                     client_session.send_response_processed(&response_id).await;
                 }
-                return Ok(if assistant_output.is_empty() {
+                let compacted_message = if assistant_output.is_empty() {
                     DEFAULT_COMPACTED_MESSAGE.to_string()
                 } else {
                     assistant_output
-                });
+                };
+                if !summary_started {
+                    emit_compact_summary_started(
+                        sess,
+                        turn_context,
+                        summary_display_id,
+                        String::new(),
+                    )
+                    .await;
+                }
+                if !summary_completed {
+                    emit_compact_summary_completed(
+                        sess,
+                        turn_context,
+                        summary_display_id,
+                        compacted_message.clone(),
+                    )
+                    .await;
+                }
+                return Ok(compacted_message);
             }
             model_service_api::ModelResponseEvent::Created
             | model_service_api::ModelResponseEvent::ServerModel { .. }
@@ -750,6 +862,44 @@ pub(crate) async fn run_isolated_compact_sampling(
         ),
         received_business_output,
     ))
+}
+
+fn response_item_is_projectable_compact_summary(item: &ResponseItem) -> bool {
+    matches!(
+        item,
+        ResponseItem::Message { role, phase, .. }
+            if role == "assistant"
+                && !matches!(phase, Some(protocol::models::MessagePhase::Commentary))
+    )
+}
+
+fn compact_summary_turn_item(id: &str, text: String) -> TurnItem {
+    TurnItem::AgentMessage(protocol::items::AgentMessageItem {
+        id: id.to_string(),
+        content: vec![protocol::items::AgentMessageContent::Text { text }],
+        phase: None,
+        memory_citation: None,
+    })
+}
+
+async fn emit_compact_summary_started(
+    sess: &Session,
+    turn_context: &TurnContext,
+    id: &str,
+    text: String,
+) {
+    sess.emit_turn_item_started(turn_context, &compact_summary_turn_item(id, text))
+        .await;
+}
+
+async fn emit_compact_summary_completed(
+    sess: &Session,
+    turn_context: &TurnContext,
+    id: &str,
+    text: String,
+) {
+    sess.emit_turn_item_completed(turn_context, compact_summary_turn_item(id, text))
+        .await;
 }
 
 pub(crate) async fn send_compact_context_window_error(sess: &Session, turn_context: &TurnContext) {

@@ -220,6 +220,17 @@ pub(crate) struct HandleOutputCtx {
     pub tool_inputs: Arc<crate::session::turn::TurnToolInputs>,
     pub turn_diff_tracker: SharedTurnDiffTracker,
     pub cancellation_token: CancellationToken,
+    pub assistant_message_display_id: Option<String>,
+    pub suppress_assistant_message_display: bool,
+}
+
+pub(crate) fn project_assistant_message_display_id(
+    turn_item: &mut TurnItem,
+    display_id: Option<&str>,
+) {
+    if let (TurnItem::AgentMessage(message), Some(display_id)) = (turn_item, display_id) {
+        message.id = display_id.to_string();
+    }
 }
 
 async fn apply_turn_item_contributors(
@@ -322,17 +333,16 @@ pub(crate) async fn handle_output_item_done(
                 .await;
 
             output.tool_is_terminal_control =
-                ctx.sess
-                    .services
-                    .tool_service
-                    .tool_is_terminal_control(tool_service_api::ToolParallelRequest {
+                ctx.sess.services.tool_service.tool_is_terminal_control(
+                    tool_service_api::ToolParallelRequest {
                         tool: crate::session::turn::tool_service_request(
                             &ctx.sess,
                             &ctx.turn_context,
                             &ctx.tool_inputs,
                         ),
                         call: &call,
-                    });
+                    },
+                );
             let cancellation_token = ctx.cancellation_token.child_token();
             let tool_future: InFlightFuture<'static> =
                 Box::pin(crate::session::turn::handle_tool_call(
@@ -362,7 +372,18 @@ pub(crate) async fn handle_output_item_done(
                 .as_ref()
                 .map(|finalized| finalized.facts.clone());
             if let Some(finalized_turn_items) = finalized_turn_items {
-                for (index, turn_item) in finalized_turn_items.turn_items.into_iter().enumerate() {
+                for (index, mut turn_item) in
+                    finalized_turn_items.turn_items.into_iter().enumerate()
+                {
+                    if ctx.suppress_assistant_message_display
+                        && matches!(turn_item, TurnItem::AgentMessage(_))
+                    {
+                        continue;
+                    }
+                    project_assistant_message_display_id(
+                        &mut turn_item,
+                        ctx.assistant_message_display_id.as_deref(),
+                    );
                     let should_emit_started = if index > 0 {
                         true
                     } else {
