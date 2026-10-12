@@ -187,10 +187,11 @@ export function buildConversationState(
     buildItemEntries: buildConversationItemEntries,
   });
   flatItems.push(...activeTail.flatItems);
-  const orderedFlatItems =
+  const mergedFlatItems =
     activeTail.flatItems.length === 0
       ? flatItems
       : mergeActiveTailIntoHistory(flatItems, activeTail.flatItems);
+  const orderedFlatItems = keepCompactionFlatItemPairsAdjacent(mergedFlatItems);
   const entries = orderedFlatItems.flatMap((item) => item.entries);
 
   return {
@@ -204,6 +205,55 @@ export function buildConversationState(
       options,
     ),
   };
+}
+
+function keepCompactionFlatItemPairsAdjacent(
+  items: ConversationFlatItemState[],
+): ConversationFlatItemState[] {
+  const compactionIds = new Set(
+    items.flatMap((item) =>
+      item.item.type === "contextCompaction" ? [item.id] : [],
+    ),
+  );
+  const summaryItemsByCompactionId = new Map<
+    string,
+    ConversationFlatItemState
+  >(
+    items.flatMap((item) => {
+      if (item.item.type !== "agentMessage") {
+        return [];
+      }
+      const suffix = ":summary";
+      if (!item.id.endsWith(suffix)) {
+        return [];
+      }
+      const compactionId = item.id.slice(0, -suffix.length);
+      return compactionIds.has(compactionId) ? [[compactionId, item] as const] : [];
+    }),
+  );
+  const ordered: ConversationFlatItemState[] = [];
+
+  for (const item of items) {
+    if (item.item.type === "contextCompaction") {
+      ordered.push(item);
+      const summaryItem = summaryItemsByCompactionId.get(item.id);
+      if (summaryItem) {
+        ordered.push(summaryItem);
+      }
+      continue;
+    }
+    const suffix = ":summary";
+    if (
+      item.item.type === "agentMessage" &&
+      item.id.endsWith(suffix) &&
+      compactionIds.has(item.id.slice(0, -suffix.length))
+    ) {
+      continue;
+    }
+    ordered.push(item);
+  }
+
+  return ordered;
 }
 
 function liveCommandDisplayItem(
@@ -850,7 +900,7 @@ function buildContextCompactionEntry(
     text: "Context compacted",
     timestamp,
     attachments: [],
-    compactSummary: item.summary?.trim() || null,
+    compactSummary: null,
   };
 }
 

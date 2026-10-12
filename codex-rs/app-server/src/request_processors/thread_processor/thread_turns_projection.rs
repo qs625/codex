@@ -20,6 +20,14 @@ fn project_turn_items_view(turn: &mut Turn, items_view: TurnItemsView) {
 }
 
 fn project_turn_summary_items_view(turn: &mut Turn) {
+    let compaction_summary_ids = turn
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::ContextCompaction { id, .. } => Some(format!("{id}:summary")),
+            _ => None,
+        })
+        .collect::<std::collections::HashSet<_>>();
     let first_user_message_id = turn
         .items
         .iter()
@@ -45,10 +53,11 @@ fn project_turn_summary_items_view(turn: &mut Turn) {
             .as_deref()
             .is_some_and(|id| id == item.id()),
         ThreadItem::AgentMessage { .. } => {
-            final_agent_message_id
-                .as_deref()
-                .is_some_and(|id| id == item.id())
-                && first_user_message_id.as_deref() != Some(item.id())
+            compaction_summary_ids.contains(item.id())
+                || (final_agent_message_id
+                    .as_deref()
+                    .is_some_and(|id| id == item.id())
+                    && first_user_message_id.as_deref() != Some(item.id()))
         }
         ThreadItem::InjectedContext { .. } => {
             include_injected_context
@@ -112,10 +121,10 @@ mod tests {
         }
     }
 
-    fn context_compaction(id: &str, summary: &str) -> ThreadItem {
+    fn context_compaction(id: &str) -> ThreadItem {
         ThreadItem::ContextCompaction {
             id: id.to_string(),
-            summary: Some(summary.to_string()),
+            summary: None,
         }
     }
 
@@ -181,6 +190,26 @@ mod tests {
     }
 
     #[test]
+    fn summary_keeps_compaction_marker_and_its_typed_summary_message() {
+        let mut turns = vec![turn(vec![
+            context_compaction("compact-1"),
+            agent_message("compact-1:summary", "compact summary"),
+            agent_message("agent-2", "later answer"),
+        ])];
+
+        project_thread_turn_items_view(&mut turns, TurnItemsView::Summary);
+
+        assert_eq!(
+            turns[0]
+                .items
+                .iter()
+                .map(ThreadItem::id)
+                .collect::<Vec<_>>(),
+            vec!["compact-1", "compact-1:summary", "agent-2"]
+        );
+    }
+
+    #[test]
     fn summary_falls_back_to_injected_context_without_messages() {
         let mut turns = vec![turn(vec![
             command_item("exec-1"),
@@ -200,17 +229,20 @@ mod tests {
     }
 
     #[test]
-    fn summary_keeps_context_compaction_summary() {
-        let mut turns = vec![turn(vec![context_compaction(
-            "compact-1",
-            "full compact summary",
-        )])];
+    fn summary_keeps_context_compaction_pair() {
+        let mut turns = vec![turn(vec![
+            context_compaction("compact-1"),
+            agent_message("compact-1:summary", "full compact summary"),
+        ])];
 
         project_thread_turn_items_view(&mut turns, TurnItemsView::Summary);
 
         assert_eq!(
             turns[0].items,
-            vec![context_compaction("compact-1", "full compact summary")]
+            vec![
+                context_compaction("compact-1"),
+                agent_message("compact-1:summary", "full compact summary"),
+            ]
         );
     }
 

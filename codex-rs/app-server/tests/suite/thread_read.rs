@@ -793,16 +793,34 @@ async fn thread_read_cold_replay_preserves_compact_identity_and_typed_summary() 
         })
         .collect::<Vec<_>>();
 
+    assert_eq!(compact_items, vec![("live-compact-id", None)]);
+    let display_item_ids = thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter().map(ThreadItem::id))
+        .collect::<Vec<_>>();
+    let marker_index = display_item_ids
+        .iter()
+        .position(|id| *id == "live-compact-id")
+        .expect("cold replay compact marker");
     assert_eq!(
-        compact_items,
-        vec![("live-compact-id", Some("durable compact summary"))]
+        display_item_ids.get(marker_index + 1).copied(),
+        Some("live-compact-id:summary"),
+        "cold replay should keep the typed summary immediately after its marker"
     );
-    assert!(
-        !thread
+    assert_eq!(
+        thread
             .turns
             .iter()
             .flat_map(|turn| turn.items.iter())
-            .any(|item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "durable compact summary"))
+            .filter(|item| matches!(
+                item,
+                ThreadItem::AgentMessage { id, text, .. }
+                    if id == "live-compact-id:summary"
+                        && text == "durable compact summary"
+            ))
+            .count(),
+        1
     );
 
     Ok(())
@@ -3214,14 +3232,38 @@ instruction_files = [
         .collect::<Vec<_>>();
     assert_eq!(
         compact_items,
-        vec![(completed_compact_id.as_str(), Some("LOCAL_SUMMARY"))],
+        vec![(completed_compact_id.as_str(), None)],
         "thread/read should preserve the completed typed compact item exactly once"
     );
-    assert!(
-        !thread.turns.iter().flat_map(|turn| turn.items.iter()).any(
-            |item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "LOCAL_SUMMARY")
-        ),
-        "thread/read must not project the compact summary as an ordinary assistant message"
+    let display_item_ids = thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter().map(ThreadItem::id))
+        .collect::<Vec<_>>();
+    let marker_index = display_item_ids
+        .iter()
+        .position(|id| *id == completed_compact_id.as_str())
+        .expect("live compact marker");
+    let expected_summary_id = format!("{completed_compact_id}:summary");
+    assert_eq!(
+        display_item_ids.get(marker_index + 1).copied(),
+        Some(expected_summary_id.as_str()),
+        "live thread/read should keep the typed summary immediately after its marker"
+    );
+    assert_eq!(
+        thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter(|item| matches!(
+                item,
+                ThreadItem::AgentMessage { id, text, .. }
+                    if id == &format!("{completed_compact_id}:summary")
+                        && text == "LOCAL_SUMMARY"
+            ))
+            .count(),
+        1,
+        "thread/read should project exactly one canonical compact summary message"
     );
 
     assert!(

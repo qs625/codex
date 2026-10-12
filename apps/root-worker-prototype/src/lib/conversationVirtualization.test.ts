@@ -160,7 +160,7 @@ test("estimates archived history rows separately from compact rows", () => {
   assert.ok(estimateConversationCellHeight(compactCell) > 0);
 });
 
-test("compact row height includes inline summary but ignores collapsed archived bodies", () => {
+test("compact row height ignores legacy embedded summary and collapsed archived bodies", () => {
   const collapsedCompactCell: ConversationCell = {
     id: "compact-collapsed",
     kind: "compact",
@@ -194,10 +194,10 @@ test("compact row height includes inline summary but ignores collapsed archived 
     estimateConversationCellHeight(expandedCompactCell),
     estimateConversationCellHeight(collapsedCompactCell),
   );
-  assert.ok(estimateConversationCellHeight(collapsedCompactCell) > 156);
+  assert.equal(estimateConversationCellHeight(collapsedCompactCell), 156);
 });
 
-test("compact row height expands for large inline summaries", () => {
+test("compact row height stays stable for legacy embedded summaries", () => {
   const shortCompactCell: ConversationCell = {
     id: "compact-short",
     kind: "compact",
@@ -229,8 +229,8 @@ test("compact row height expands for large inline summaries", () => {
   const shortHeight = estimateConversationCellHeight(shortCompactCell);
   const longHeight = estimateConversationCellHeight(longCompactCell);
 
-  assert.ok(shortHeight > 156);
-  assert.ok(longHeight > shortHeight);
+  assert.equal(shortHeight, 156);
+  assert.equal(longHeight, shortHeight);
 });
 
 test("context section entries are estimated as separate rows", () => {
@@ -346,7 +346,12 @@ test("virtual layout preserves the backend-projected compact sequence", () => {
       timestamp: "09:42",
       attachments: [],
       turnId: "turn-compact",
-      compactSummary: "compact summary",
+      compactSummary: null,
+    },
+    {
+      ...makeMessageCell("compact-1:summary", "compact summary").entries[0]!,
+      role: "agent",
+      turnId: "turn-compact",
     },
     {
       ...makeMessageCell("post-compact", "visible after compact").entries[0]!,
@@ -358,8 +363,8 @@ test("virtual layout preserves the backend-projected compact sequence", () => {
 
   assert.deepEqual(
     cells.map((cell) => cell.id),
-    ["compact-1", "post-compact"],
+    ["compact-1", "compact-1:summary", "post-compact"],
   );
   assert.equal(layout.offsets[0], 0);
-  assert.equal(layout.offsets.length, 2);
+  assert.equal(layout.offsets.length, 3);
 });

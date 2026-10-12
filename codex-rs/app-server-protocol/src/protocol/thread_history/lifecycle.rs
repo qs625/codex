@@ -241,18 +241,24 @@ impl ThreadHistoryBuilder {
                 .rposition(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
             {
                 let compact_id = turn.items[compaction_index].id().to_string();
-                turn.items[compaction_index] = ThreadItem::ContextCompaction {
-                    id: compact_id,
+                upsert_compaction_display_pair(
+                    &mut turn.items,
+                    compaction_index,
+                    compact_id,
                     summary,
-                };
+                );
                 return;
             }
         }
 
         let id = self.next_item_id();
         let turn = self.ensure_turn();
-        turn.items
-            .push(ThreadItem::ContextCompaction { id, summary });
+        let compaction_index = turn.items.len();
+        turn.items.push(ThreadItem::ContextCompaction {
+            id: id.clone(),
+            summary: None,
+        });
+        upsert_compaction_display_pair(&mut turn.items, compaction_index, id, summary);
     }
 
     pub(super) fn handle_context_compaction_completed(&mut self, payload: &ItemCompletedEvent) {
@@ -267,22 +273,33 @@ impl ThreadHistoryBuilder {
             );
             return;
         }
-        let item = ThreadItem::ContextCompaction {
-            id: compaction.id.clone(),
-            summary: compaction.summary.clone(),
-        };
-
         if self
             .current_turn
             .as_ref()
             .is_some_and(|turn| turn.id == payload.turn_id)
         {
             if let Some(turn) = self.current_turn.as_mut()
-                && replace_latest_context_compaction(&mut turn.items, item.clone())
+                && replace_latest_context_compaction(
+                    &mut turn.items,
+                    compaction.id.clone(),
+                    compaction.summary.clone(),
+                )
             {
                 return;
             }
-            self.upsert_item_in_turn_id_or_create_strict(&payload.turn_id, item);
+            self.upsert_item_in_turn_id_or_create_strict(
+                &payload.turn_id,
+                ThreadItem::ContextCompaction {
+                    id: compaction.id.clone(),
+                    summary: None,
+                },
+            );
+            if let Some(summary) = compaction.summary.clone() {
+                self.upsert_item_in_turn_id_or_create_strict(
+                    &payload.turn_id,
+                    compaction_summary_item(&compaction.id, summary),
+                );
+            }
             return;
         }
 
@@ -291,8 +308,16 @@ impl ThreadHistoryBuilder {
             .iter_mut()
             .find(|turn| turn.id == payload.turn_id)
         {
-            if !replace_latest_context_compaction(&mut turn.items, item.clone()) {
-                super::upsert_turn_item(&mut turn.items, item);
+            if !replace_latest_context_compaction(
+                &mut turn.items,
+                compaction.id.clone(),
+                compaction.summary.clone(),
+            ) {
+                append_compaction_display_pair(
+                    &mut turn.items,
+                    compaction.id.clone(),
+                    compaction.summary.clone(),
+                );
             }
             return;
         }
@@ -305,7 +330,11 @@ impl ThreadHistoryBuilder {
         {
             turn.id = payload.turn_id.clone();
             turn.turn_id_bound = true;
-            let replaced = replace_latest_context_compaction(&mut turn.items, item);
+            let replaced = replace_latest_context_compaction(
+                &mut turn.items,
+                compaction.id.clone(),
+                compaction.summary.clone(),
+            );
             debug_assert!(
                 replaced,
                 "compaction-only placeholder must contain a marker"
@@ -329,7 +358,19 @@ impl ThreadHistoryBuilder {
             return;
         }
 
-        self.upsert_item_in_turn_id_or_create_strict(&payload.turn_id, item);
+        self.upsert_item_in_turn_id_or_create_strict(
+            &payload.turn_id,
+            ThreadItem::ContextCompaction {
+                id: compaction.id.clone(),
+                summary: None,
+            },
+        );
+        if let Some(summary) = compaction.summary.clone() {
+            self.upsert_item_in_turn_id_or_create_strict(
+                &payload.turn_id,
+                compaction_summary_item(&compaction.id, summary),
+            );
+        }
     }
 
     pub(super) fn handle_thread_rollback(&mut self, payload: &ThreadRolledBackEvent) {
@@ -354,13 +395,109 @@ fn compact_summary(compacted: &CompactedItem) -> Option<String> {
     Some(summary.to_string())
 }
 
-fn replace_latest_context_compaction(items: &mut [ThreadItem], replacement: ThreadItem) -> bool {
+fn replace_latest_context_compaction(
+    items: &mut Vec<ThreadItem>,
+    compaction_id: String,
+    summary: Option<String>,
+) -> bool {
     let Some(index) = items
         .iter()
         .rposition(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
     else {
         return false;
     };
-    items[index] = replacement;
+    upsert_compaction_display_pair(items, index, compaction_id, summary);
     true
+}
+
+fn append_compaction_display_pair(
+    items: &mut Vec<ThreadItem>,
+    compaction_id: String,
+    summary: Option<String>,
+) {
+    let compaction_index = items.len();
+    items.push(ThreadItem::ContextCompaction {
+        id: compaction_id.clone(),
+        summary: None,
+    });
+    upsert_compaction_display_pair(items, compaction_index, compaction_id, summary);
+}
+
+fn compaction_summary_item(compaction_id: &str, summary: String) -> ThreadItem {
+    ThreadItem::AgentMessage {
+        id: format!("{compaction_id}:summary"),
+        text: summary,
+        phase: None,
+        memory_citation: None,
+    }
+}
+
+fn upsert_compaction_display_pair(
+    items: &mut Vec<ThreadItem>,
+    compaction_index: usize,
+    compaction_id: String,
+    summary: Option<String>,
+) {
+    let previous_id = items[compaction_index].id().to_string();
+    let previous_summary_id = format!("{previous_id}:summary");
+    let summary_id = format!("{compaction_id}:summary");
+    let previous_summary = match &items[compaction_index] {
+        ThreadItem::ContextCompaction { summary, .. } => summary.clone(),
+        _ => None,
+    }
+    .or_else(|| {
+        items.iter().find_map(|item| match item {
+            ThreadItem::AgentMessage { id, text, .. }
+                if id == &previous_summary_id || id == &summary_id =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+    });
+
+    items[compaction_index] = ThreadItem::ContextCompaction {
+        id: compaction_id.clone(),
+        summary: None,
+    };
+    items.retain(|item| {
+        !matches!(
+            item,
+            ThreadItem::AgentMessage { id, .. }
+                if id == &previous_summary_id || id == &summary_id
+        )
+    });
+
+    let Some(summary) = prefer_compaction_summary(summary, previous_summary) else {
+        return;
+    };
+    let marker_index = items
+        .iter()
+        .rposition(|item| {
+            matches!(
+                item,
+                ThreadItem::ContextCompaction { id, .. } if id == &compaction_id
+            )
+        })
+        .expect("compaction marker remains after summary normalization");
+    items.insert(
+        marker_index + 1,
+        compaction_summary_item(&compaction_id, summary),
+    );
+}
+
+fn prefer_compaction_summary(incoming: Option<String>, existing: Option<String>) -> Option<String> {
+    let incoming = incoming.filter(|summary| !summary.trim().is_empty());
+    let existing = existing.filter(|summary| !summary.trim().is_empty());
+    match (existing, incoming) {
+        (None, incoming) => incoming,
+        (existing, None) => existing,
+        (Some(existing), Some(incoming)) => {
+            if existing != incoming && existing.starts_with(&incoming) {
+                Some(existing)
+            } else {
+                Some(incoming)
+            }
+        }
+    }
 }

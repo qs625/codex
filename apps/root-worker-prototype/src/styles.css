@@ -4188,14 +4188,6 @@ body.macos-window-chrome
   border-bottom: 0;
 }
 
-.compact-summary-body {
-  min-width: 0;
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
-  overflow-wrap: anywhere;
-}
-
 .archive-summary {
   cursor: pointer;
 }
