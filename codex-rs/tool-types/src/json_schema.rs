@@ -148,7 +148,7 @@ impl From<JsonSchema> for AdditionalProperties {
 /// Parse the tool `input_schema` or return an error for invalid schema.
 pub fn parse_tool_input_schema(input_schema: &JsonValue) -> Result<JsonSchema, serde_json::Error> {
     let mut input_schema = input_schema.clone();
-    sanitize_json_schema(&mut input_schema);
+    sanitize_json_schema(&mut input_schema)?;
     let schema: JsonSchema = serde_json::from_value(input_schema)?;
     if matches!(
         schema.schema_type,
@@ -163,10 +163,12 @@ pub fn parse_tool_input_schema(input_schema: &JsonValue) -> Result<JsonSchema, s
 /// schema representation. This function:
 /// - Ensures every typed schema object has a `"type"` when required.
 /// - Preserves explicit `anyOf`.
+/// - Normalizes `oneOf` to `anyOf` only when a required single-string
+///   discriminator proves that the branches are mutually exclusive.
 /// - Collapses `const` into single-value `enum`.
 /// - Fills required child fields for object/array schema types, including
 ///   nullable unions, with permissive defaults when absent.
-fn sanitize_json_schema(value: &mut JsonValue) {
+fn sanitize_json_schema(value: &mut JsonValue) -> Result<(), serde_json::Error> {
     match value {
         JsonValue::Bool(_) => {
             // JSON Schema boolean form: true/false. Coerce to an accept-all string.
@@ -174,40 +176,51 @@ fn sanitize_json_schema(value: &mut JsonValue) {
         }
         JsonValue::Array(values) => {
             for value in values {
-                sanitize_json_schema(value);
+                sanitize_json_schema(value)?;
             }
         }
         JsonValue::Object(map) => {
+            if map.contains_key("anyOf") && map.contains_key("oneOf") {
+                return Err(invalid_schema_error(
+                    "tool input schema must not contain both anyOf and oneOf at the same node",
+                ));
+            }
+
             if let Some(properties) = map.get_mut("properties")
                 && let Some(properties_map) = properties.as_object_mut()
             {
                 for value in properties_map.values_mut() {
-                    sanitize_json_schema(value);
+                    sanitize_json_schema(value)?;
                 }
             }
             if let Some(items) = map.get_mut("items") {
-                sanitize_json_schema(items);
+                sanitize_json_schema(items)?;
             }
             if let Some(additional_properties) = map.get_mut("additionalProperties")
                 && !matches!(additional_properties, JsonValue::Bool(_))
             {
-                sanitize_json_schema(additional_properties);
+                sanitize_json_schema(additional_properties)?;
             }
             if let Some(value) = map.get_mut("prefixItems") {
-                sanitize_json_schema(value);
+                sanitize_json_schema(value)?;
             }
             if let Some(value) = map.get_mut("anyOf") {
-                sanitize_json_schema(value);
+                sanitize_json_schema(value)?;
+            }
+            if let Some(value) = map.get_mut("oneOf") {
+                sanitize_json_schema(value)?;
             }
 
             if let Some(const_value) = map.remove("const") {
                 map.insert("enum".to_string(), JsonValue::Array(vec![const_value]));
             }
 
+            normalize_disjoint_one_of(map)?;
+
             let mut schema_types = normalized_schema_types(map);
 
             if schema_types.is_empty() && map.contains_key("anyOf") {
-                return;
+                return Ok(());
             }
 
             if schema_types.is_empty() {
@@ -237,6 +250,80 @@ fn sanitize_json_schema(value: &mut JsonValue) {
         }
         _ => {}
     }
+
+    Ok(())
+}
+
+fn normalize_disjoint_one_of(
+    map: &mut serde_json::Map<String, JsonValue>,
+) -> Result<(), serde_json::Error> {
+    let Some(one_of) = map.remove("oneOf") else {
+        return Ok(());
+    };
+    let Some(variants) = one_of.as_array() else {
+        return Err(invalid_schema_error(
+            "tool input schema oneOf must be an array",
+        ));
+    };
+    if !has_disjoint_single_string_discriminator(variants) {
+        return Err(invalid_schema_error(
+            "tool input schema oneOf is unsupported unless every branch has a required, distinct single-string discriminator",
+        ));
+    }
+    map.insert("anyOf".to_string(), one_of);
+    Ok(())
+}
+
+fn has_disjoint_single_string_discriminator(variants: &[JsonValue]) -> bool {
+    let Some(first_properties) = variants
+        .first()
+        .and_then(JsonValue::as_object)
+        .and_then(|variant| variant.get("properties"))
+        .and_then(JsonValue::as_object)
+    else {
+        return false;
+    };
+
+    first_properties.keys().any(|property_name| {
+        let mut discriminator_values = Vec::with_capacity(variants.len());
+        for variant in variants {
+            let Some(variant) = variant.as_object() else {
+                return false;
+            };
+            let is_required = variant
+                .get("required")
+                .and_then(JsonValue::as_array)
+                .is_some_and(|required| {
+                    required
+                        .iter()
+                        .any(|field| field.as_str() == Some(property_name.as_str()))
+                });
+            if !is_required {
+                return false;
+            }
+            let Some(value) = variant
+                .get("properties")
+                .and_then(JsonValue::as_object)
+                .and_then(|properties| properties.get(property_name))
+                .and_then(singleton_string_enum_value)
+            else {
+                return false;
+            };
+            if discriminator_values.contains(&value) {
+                return false;
+            }
+            discriminator_values.push(value);
+        }
+        !discriminator_values.is_empty()
+    })
+}
+
+fn singleton_string_enum_value(schema: &JsonValue) -> Option<&str> {
+    let values = schema.get("enum")?.as_array()?;
+    if values.len() != 1 {
+        return None;
+    }
+    values[0].as_str()
 }
 
 fn ensure_default_children_for_schema_types(
@@ -329,8 +416,150 @@ fn schema_type_name(schema_type: JsonSchemaPrimitiveType) -> &'static str {
 }
 
 fn singleton_null_schema_error() -> serde_json::Error {
+    invalid_schema_error("tool input schema must not be a singleton null type")
+}
+
+fn invalid_schema_error(message: &'static str) -> serde_json::Error {
     serde_json::Error::io(std::io::Error::new(
         std::io::ErrorKind::InvalidInput,
-        "tool input schema must not be a singleton null type",
+        message,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use serde_json::json;
+
+    use super::parse_tool_input_schema;
+
+    #[test]
+    fn normalizes_one_of_object_variants_to_provider_supported_any_of() {
+        let schema = parse_tool_input_schema(&json!({
+            "type": "object",
+            "properties": {
+                "schedule": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "kind": { "const": "once_after" },
+                                "delay_ms": { "type": "integer" }
+                            },
+                            "required": ["kind", "delay_ms"],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "kind": { "const": "every_interval" },
+                                "interval_ms": { "type": "integer" }
+                            },
+                            "required": ["kind", "interval_ms"],
+                            "additionalProperties": false
+                        }
+                    ]
+                }
+            },
+            "required": ["schedule"],
+            "additionalProperties": false
+        }))
+        .expect("oneOf schema should parse");
+
+        assert_eq!(
+            serde_json::to_value(schema).expect("schema should serialize"),
+            json!({
+                "type": "object",
+                "properties": {
+                    "schedule": {
+                        "anyOf": [
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "delay_ms": { "type": "integer" },
+                                    "kind": {
+                                        "type": "string",
+                                        "enum": ["once_after"]
+                                    }
+                                },
+                                "required": ["kind", "delay_ms"],
+                                "additionalProperties": false
+                            },
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "interval_ms": { "type": "integer" },
+                                    "kind": {
+                                        "type": "string",
+                                        "enum": ["every_interval"]
+                                    }
+                                },
+                                "required": ["kind", "interval_ms"],
+                                "additionalProperties": false
+                            }
+                        ]
+                    }
+                },
+                "required": ["schedule"],
+                "additionalProperties": false
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_one_of_without_a_disjoint_discriminator() {
+        let error = parse_tool_input_schema(&json!({
+            "oneOf": [
+                {"type": "string"},
+                {"type": "string", "enum": ["fixed"]}
+            ]
+        }))
+        .expect_err("ambiguous oneOf should be rejected");
+
+        assert!(
+            error
+                .to_string()
+                .contains("required, distinct single-string discriminator")
+        );
+    }
+
+    #[test]
+    fn rejects_numeric_one_of_discriminators() {
+        let error = parse_tool_input_schema(&json!({
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {"kind": {"const": 1}},
+                    "required": ["kind"]
+                },
+                {
+                    "type": "object",
+                    "properties": {"kind": {"const": 1.0}},
+                    "required": ["kind"]
+                }
+            ]
+        }))
+        .expect_err("numeric discriminator equality must not be approximated");
+
+        assert!(
+            error
+                .to_string()
+                .contains("required, distinct single-string discriminator")
+        );
+    }
+
+    #[test]
+    fn rejects_schema_node_with_any_of_and_one_of() {
+        let error = parse_tool_input_schema(&json!({
+            "anyOf": [{"type": "string"}],
+            "oneOf": [{"type": "number"}]
+        }))
+        .expect_err("colliding union keywords should be rejected");
+
+        assert!(
+            error
+                .to_string()
+                .contains("must not contain both anyOf and oneOf")
+        );
+    }
 }
