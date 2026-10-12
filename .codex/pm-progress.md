@@ -10,11 +10,9 @@
 
 ## Current Goal
 
-Finish the truthful restart-recovery proof fix discovered during installed delivery of canonical `509eba49550063cabb2be1b9e26c660847ce54a8`.
+The activation-bound truthful restart-recovery fix is installed effective in Desktop/Runtime release `sha256:0624bd6767b54ae4300a5b0eb307221175affd8bed3f9b94454311a6722cf66f` from canonical `038bebe0b945b0ca757b729fb2c022da7b88e9c3`.
 
-The combined Desktop/Runtime release `sha256:b8302e5f7422266dbd6ebecec9eee5a9dca8a4bff9116e5d0feb38c20c93e5ad` is installed effective for schema-v5 availability-first orphan supervision, authoritative live snapshot/Compact, typed follow-up image projection, Firefox `setText` correction, and `rustponsesapi` text-only web search. Remaining live checks requiring external state are permission-gated Firefox success and a parent-visible image attachment.
-
-After the restart-proof fix is reviewed, merged, delivered, and installed, resume the paused exclusive code-health tranche.
+Resume the paused exclusive code-health tranche. Remaining unrelated live checks still require external state: permission-gated Firefox success and a parent-visible image attachment.
 
 ## Active Work
 
@@ -27,7 +25,7 @@ After the restart-proof fix is reviewed, merged, delivered, and installed, resum
   depends_on: canonical `509eba49550063cabb2be1b9e26c660847ce54a8`; installed schema-v5 Launcher; request `call_fUxHOobLuUfwgUXRY4sj2v1U`; activation `c05c0eb1-571e-49b1-bf0d-4d3551469d1a`; candidate `sha256:b8302e5f7422266dbd6ebecec9eee5a9dca8a4bff9116e5d0feb38c20c93e5ad`
   files: `apps/root-worker-prototype/electron/runtimeRestartIntent.cjs`, bootstrap/recovery call sites, `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts`, typed restart status/progress contracts and focused tests; Launcher/control read plumbing only if authoritative proof requires it
   base_commit: `509eba49550063cabb2be1b9e26c660847ce54a8`
-  status: merged_pending_desktop_and_capsule_delivery
+  status: installed_effective
   problem_model: The request imported the expected candidate but automatic recovery relaunched old release `6751d07d...`; durable intent still reached `outcomePhase:"completed"` and UI stated “new capsule started.” Completion currently proves host recovery/intent consumption, not committed Launcher release identity.
   design_intent: A restart is completed/recovered only when the new host proves that the intended activation/release is committed and selected/current/active in authoritative Launcher state. UI wording may state only typed facts carried by that proof.
   invariants: One complete Runtime restart; no duplicate request for the same activation; Launcher remains selection authority; intent remains durable/crash-recoverable/idempotent; previous/Seed fallback and same-release semantics remain intact; orphan warnings remain non-gating; trust/signature/manifest failures remain strict.
@@ -38,11 +36,12 @@ After the restart-proof fix is reviewed, merged, delivered, and installed, resum
   owner_runtime_note: The original fixed owner thread was rebuilt once on the same dev-3 checkout after three provider websocket/hosted-tool interruptions; its preserved uncommitted rework was handed to the replacement fixed owner without reset or file copying.
   reviewer_rework_findings: The rebuilt fixed reviewer blocked the first receipt increment on two P1s and one P2: incomplete running payload-generation validation; a crash window between fallback control CAS and separate failure evidence persistence; and insufficient validation of receipt timestamp/candidate completeness. Owner is fixing these before re-review.
   pm_design_acceptance: Passed. Schema v6 stores a bounded committed-selection receipt and bounded last failure; normal observed-empty, degraded availability-first and same-release commits share the CAS-bound commit path; fallback attribution is durable in control state; v5 migration fabricates no receipt; Electron requires exact activation/release/full source generation plus valid receipt metadata and a complete distinct running payload generation.
-  next_action: build and recoverably install the complete Desktop bundle from canonical main, request one new full Runtime restart, then run installed self-debug and control-state verification
-  validation: runtime-launcher 76 lib + 2 bin tests; Electron focused groups passed; frontend 94/94 and production build passed; debug app-server build passed; syntax/rustfmt/diff checks passed; fixed reviewer final P0/P1/P2 = 0
+  next_action: none; retain the recoverable previous App bundle backup until routine cleanup
+  validation: runtime-launcher 76 lib + 2 bin tests; Electron focused groups passed; frontend 94/94 and production build passed; debug app-server build passed; syntax/rustfmt/diff checks passed; fixed reviewer final P0/P1/P2 = 0. Complete mac package passed with arm64 Launcher/payload/app-server and deep/strict signing. Installed schema v6 migration passed. Legacy request `call_DSwreWhsCLy9tq4jbFHUzFqc` conservatively projected proof unavailable while Launcher authority showed the candidate committed/active. Fresh installed acceptance request `call_ebxnGGt4EMgFd2UE5IeYr1ni` produced receipt revision 201997 for activation `538853cd-779c-4e0d-aa92-755772cfa016`, exact source generation `23943-1791771329363`, and new active generation `23943-1791771463127`. Self-debug showed the matching success text, installed artifact URL, Electron 37.10.3, ready state complete, zero console errors/warnings and zero error boundaries.
   commit: owner baseline `abc07383819f99ee316b1096d613d63837483958`; activation receipt rework `194fb92661`; canonical merge `e9af10da8`
-  pending_sync_from_main: canonical main `e9af10da8` plus PM delivery records; defer dev-3 sync until installed acceptance is complete
-  pending_capsule_delivery: canonical `e9af10da8`; currently installed release remains `sha256:b8302e5f7422266dbd6ebecec9eee5a9dca8a4bff9116e5d0feb38c20c93e5ad`
+  installed_delivery: canonical/source `038bebe0b945b0ca757b729fb2c022da7b88e9c3`; Launcher SHA-256 `176dc3eeae7cccf0b3fc64edea433dbaa1cf983a9ad0c6aee69022f7d4ffbbab`; Seed `sha256:e51ebd5b1c8f2781a6834fbc19e6e31ab4eda416d2c2052a0b5bbd340d8afc03`; active external `sha256:0624bd6767b54ae4300a5b0eb307221175affd8bed3f9b94454311a6722cf66f`; previous App backup `/Users/bytedance/.Trash/root-worker-update-BoTzpE/Root Worker Prototype.app`
+  pending_sync_from_main: clear after fast-forwarding the fixed dev checkouts to the delivery record commit
+  pending_capsule_delivery: none
 
 - id: full-stack-code-health-large-tranche-56
   owner: /self/owner_main
@@ -53,7 +52,7 @@ After the restart-proof fix is reviewed, merged, delivered, and installed, resum
   depends_on: completion and installed acceptance of current product/runtime work
   files: provider-neutral live-runtime boundary and remaining app-server consumers
   base_commit: `d8900a113e180fb3d644f3892e2a30af35a693d9`
-  status: paused_for_higher_priority_product_runtime_work
+  status: ready_to_resume_after_checkout_sync
   design_intent: Complete one coherent high-leverage frontend/backend ownership tranche, retire the superseded broad path, preserve provider neutrality and installed behavior, and avoid scattered micro-edits.
   preserved_wip: stash `4bf7e7c5b10578ed88eb14e8f8029ccf04e50918` named `pm-paused-full-stack-code-health-large-tranche-56-2026-10-10`; tracked WIP only
   current_wip: 14 tracked files, approximately `+422/-847`; `app-server/src/live_thread_runtime.rs` reduced from about 542 to 90 lines; remaining callers are MCP refresh and request/turn processors plus fake runtimes and resume-config conversion
@@ -73,12 +72,12 @@ After the restart-proof fix is reviewed, merged, delivered, and installed, resum
   depends_on: merged Computer Use, live snapshot/Compact, typed image, rustponsesapi capability, and schema-v5 Launcher changes
   files: installed `/Applications/Root Worker Prototype.app`, Seed Capsule, external artifact, Launcher control, installed Electron renderer
   base_commit: `509eba49550063cabb2be1b9e26c660847ce54a8`
-  status: installed_effective_with_truthfulness_followup
+  status: superseded_by_schema_v6_delivery
   desktop_evidence: Launcher SHA-256 `fad3e87f4c7386f7808bcaae47bffc4d9161503e09221351bb23add54cb386ce`; Seed `sha256:b2598a8caf79bf3908ddc6d204aebc1a0fb71843ebea855d432afaba7dc482b2`; strict/deep signing passed; payload and app-server are arm64.
   restart_evidence: The single request `call_fUxHOobLuUfwgUXRY4sj2v1U` imported activation `c05c0eb1-571e-49b1-bf0d-4d3551469d1a` / candidate `sha256:b8302e5f7422266dbd6ebecec9eee5a9dca8a4bff9116e5d0feb38c20c93e5ad` but falsely completed while the old release remained active. PM continued the same activation with official Launcher `select-candidate`/`arm-candidate` and exact source-generation handoff; no second restart request was issued.
   control_evidence: schema v5; selected/externalCurrent/activeLaunch all `b8302e5f...`; externalPrevious `6751d07d...`; pending selection null; active phase running; supervision `cooperative_observed_empty`; Launcher/payload/app-server paths and parentage point to the installed/new artifact. Historical PID 90266 remains but did not gate availability.
   renderer_evidence: Playwright attached to the installed `b8302e5f...` renderer at the actual CDP endpoint. URL is inside the installed artifact, UA includes Electron 37.10.3, console is 0 errors/0 warnings, and `.app-error-boundary` count is 0.
-  next_action: deliver `runtime-restart-recovery-release-proof`; no rebuild for the already-installed slice
+  next_action: none; retained as prior-slice history
   validation: passed as described below
   commit: canonical `509eba49550063cabb2be1b9e26c660847ce54a8`
   pending_capsule_delivery: none
