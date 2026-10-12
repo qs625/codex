@@ -23,17 +23,18 @@ Adjust the thread tree card hierarchy so each row shows path and agent role on t
   depends_on: canonical `607ed336e6d8b6a9e11e6fc46b5813e65d67a320`; existing thread tree typed lifecycle and agent-role facts
   files: `apps/root-worker-prototype/src/components/AgentTree.tsx`, thread tree styles and focused component/lib tests as required
   base_commit: `607ed336e6d8b6a9e11e6fc46b5813e65d67a320`
-  status: merged_pending_capsule_delivery
+  status: capsule_delivery_in_progress
   product_contract: The first line of every thread tree card presents the path/label and agent role together; the second line presents only the lifecycle status name. Tree expand/collapse, selection, count, status dot, deletion and context-menu behavior remain unchanged. Every parent-child transition uses the same visual indentation increment, including levels 1->2 and 2->3.
   design_anchor: Reuse the current installed thread tree card shown in the user screenshot; this is a small hierarchy/spacing correction, so no new image generation is needed.
   design_intent: Improve scanability by grouping stable identity facts on line one and reserving line two for dynamic status, while making hierarchy depth visually regular.
   invariants: Preserve typed role and lifecycle sources; preserve accessible status label, truncation, count alignment, selected/hover states, and narrow sidebar behavior.
   prohibited_paths: No hardcoded role/status strings, no per-depth one-off margin patches, no change to runtime/thread data semantics, no unrelated sidebar redesign, and no removal of the status dot.
   regression_matrix: root and nested agents with/without children; depths 0-3; long path and role truncation; active/waiting/failed/completed status labels; selected/hover/collapsed states; descendant count; deleting placeholder.
-  next_action: Batch into a later suitable Runtime Capsule delivery, then use installed self-debug to verify the live thread tree
+  installed_diagnosis: Installed release `sha256:94d77652716a73c7d9449b2a9b43373bf6eaba25118a582bea22442dc8e50c6a` showed `/self/owner_dev` as green `Active` even though both `listThreads` and authoritative `thread/read` returned `lifecycleStatus: final/completed`. The canonical change already makes final lifecycle status authoritative for the tree and displays `Done`; immediate delivery is now required.
+  next_action: Build a complete Runtime Capsule from canonical `6caa9d280d5ae0faa07b43bcfc3463c2f89b5a2c`, request one complete restart, prove committed/active release identity, then self-debug the installed tree
   validation: Owner passed AgentTree 5/5, Panels 28/28, thread 273/273, production frontend build and `git diff --check`; fixed reviewer completed iterative review plus PM-requested role-adjacency re-review with no blocking finding. PM repeated AgentTree 5/5, Panels 28/28, thread 273/273, production frontend build and `git diff --check` on canonical main. PM design acceptance confirmed adjacent path/role, a dedicated typed status row, fixed 18px depth increments, bounded truncation and non-shrinking descendant counts.
   commit: owner `4848673d725c0b6fff2f7fa7a97af12d5258e9b2`; adjacency rework `330785481b392823b1342bc7241cd0046980b05e`; canonical merge `5d6e3d48a`
-  pending_capsule_delivery: canonical `5d6e3d48a`; current installed release remains `sha256:94d77652716a73c7d9449b2a9b43373bf6eaba25118a582bea22442dc8e50c6a`
+  pending_capsule_delivery: canonical `6caa9d280d5ae0faa07b43bcfc3463c2f89b5a2c`; current installed release remains `sha256:94d77652716a73c7d9449b2a9b43373bf6eaba25118a582bea22442dc8e50c6a`
 
 - id: runtime-restart-recovery-release-proof
   owner: /self/owner_dev_3
