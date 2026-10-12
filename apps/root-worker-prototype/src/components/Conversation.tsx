@@ -493,11 +493,13 @@ export function ZoomableImage({
   alt,
   className,
   onError,
+  tabIndex = 0,
 }: {
   src: string;
   alt: string;
   className?: string;
   onError?: React.ReactEventHandler<HTMLImageElement>;
+  tabIndex?: number;
 }) {
   const [zoomed, setZoomed] = useState(false);
 
@@ -510,7 +512,7 @@ export function ZoomableImage({
         onError={onError}
         onClick={() => setZoomed(true)}
         role="button"
-        tabIndex={0}
+        tabIndex={tabIndex}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
@@ -989,38 +991,29 @@ function InterAgentToolRow({
   const hasSingleEntry = entries.length === 1;
   const firstPresentation = firstEntry.interAgent;
   const direction = firstPresentation?.direction ?? "event";
+  const cardClassName = `tool-card tool-card-${toolCategory} inter-agent-card inter-agent-card-${direction}`;
+  const rowClassName = `tool-row tool-row-${toolCategory} inter-agent-row inter-agent-row-${direction}`;
+  const entryIds = entries.map((entry) => entry.id).join(" ");
 
-  return (
-    <article
-      className={`tool-row tool-row-${toolCategory} inter-agent-row inter-agent-row-${direction}`}
-      data-conversation-row="tool"
-      data-tool-category={toolCategory}
-      data-conversation-entry-ids={entries.map((entry) => entry.id).join(" ")}
-    >
-      <div className={`event-icon tool-icon tool-icon-${toolCategory}`}>
-        {icon}
-      </div>
-      <details
-        className={`tool-card tool-card-${toolCategory} inter-agent-card inter-agent-card-${direction}`}
-        open={isOpen}
-        onToggle={(event) => {
-          onToggleOpen?.(event.currentTarget.open);
-        }}
+  if (!hasSingleEntry) {
+    return (
+      <article
+        className={rowClassName}
+        data-conversation-row="tool"
+        data-tool-category={toolCategory}
+        data-conversation-entry-ids={entryIds}
       >
-        <summary
-          className="tool-card-summary inter-agent-summary"
-          aria-label={
-            hasSingleEntry
-              ? firstPresentation?.title
-              : `${entries.length} inter-agent updates`
-          }
-        >
-          {hasSingleEntry ? (
-            <InterAgentSummaryContent
-              entry={firstEntry}
-              includeOrderedContent
-            />
-          ) : (
+        <div className={`event-icon tool-icon tool-icon-${toolCategory}`}>
+          {icon}
+        </div>
+        <div className={cardClassName} data-open={isOpen}>
+          <button
+            type="button"
+            className="tool-card-summary inter-agent-summary inter-agent-disclosure"
+            aria-expanded={isOpen}
+            aria-label={`${entries.length} inter-agent updates`}
+            onClick={() => onToggleOpen?.(!isOpen)}
+          >
             <div className="inter-agent-main">
               <strong>{entries.length} inter-agent updates</strong>
               <span>
@@ -1030,26 +1023,28 @@ function InterAgentToolRow({
                 and {entries.length - 1} more
               </span>
             </div>
-          )}
-          <div className="tool-card-meta inter-agent-meta">
-            <span className={`tool-status-badge ${summaryStatusClass}`}>
-              {hasSingleEntry
-                ? (firstPresentation?.status ??
-                  firstEntry.toolStatus ??
-                  "unknown")
-                : `${doneCount}/${entries.length} done`}
-            </span>
-            <time>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</time>
-          </div>
-        </summary>
-        {hasSingleEntry ? (
-          isOpen && hasToolBody(firstEntry) ? (
-            <div className="tool-card-body tool-card-item-body inter-agent-audit">
-              <ToolEntryBody entry={firstEntry} />
+            <div className="tool-card-meta inter-agent-meta">
+              <span className={`tool-status-badge ${summaryStatusClass}`}>
+                {doneCount}/{entries.length} done
+              </span>
+              <time>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</time>
             </div>
-          ) : null
-        ) : (
-          <div className="tool-card-list inter-agent-list">
+          </button>
+          <div
+            className="tool-card-list inter-agent-list"
+            onClick={(event) => {
+              const target = event.target;
+              if (
+                !isOpen &&
+                (!(target instanceof Element) ||
+                  !target.closest(
+                    "a, button, details, summary, input, select, textarea, [role='button']",
+                  ))
+              ) {
+                onToggleOpen?.(true);
+              }
+            }}
+          >
             {entries.map((entry) => {
               const isSelected = selectedEntryId === entry.id;
               return (
@@ -1057,9 +1052,14 @@ function InterAgentToolRow({
                   <button
                     type="button"
                     className={`tool-card-item-head inter-agent-list-item ${isSelected ? "selected" : ""}`}
-                    onClick={() =>
-                      onSelectEntry?.(isSelected ? null : entry.id)
-                    }
+                    tabIndex={isOpen ? 0 : -1}
+                    onClick={() => {
+                      if (!isOpen) {
+                        onToggleOpen?.(true);
+                        return;
+                      }
+                      onSelectEntry?.(isSelected ? null : entry.id);
+                    }}
                   >
                     <InterAgentSummaryContent entry={entry} compact />
                     <div className="tool-card-meta inter-agent-meta">
@@ -1076,8 +1076,9 @@ function InterAgentToolRow({
                   <InterAgentOrderedContent
                     entry={entry}
                     className="inter-agent-list-content"
+                    isExpanded={isOpen}
                   />
-                  {isSelected && hasToolBody(entry) ? (
+                  {isOpen && isSelected && hasToolBody(entry) ? (
                     <div className="tool-card-body tool-card-item-body inter-agent-audit">
                       <ToolEntryBody entry={entry} />
                     </div>
@@ -1086,8 +1087,65 @@ function InterAgentToolRow({
               );
             })}
           </div>
-        )}
-      </details>
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <article
+      className={rowClassName}
+      data-conversation-row="tool"
+      data-tool-category={toolCategory}
+      data-conversation-entry-ids={entryIds}
+    >
+      <div className={`event-icon tool-icon tool-icon-${toolCategory}`}>
+        {icon}
+      </div>
+      <div className={cardClassName} data-open={isOpen}>
+        <button
+          type="button"
+          className="tool-card-summary inter-agent-summary inter-agent-disclosure"
+          aria-expanded={isOpen}
+          aria-label={firstPresentation?.title}
+          onClick={() => onToggleOpen?.(!isOpen)}
+        >
+          <InterAgentSummaryContent entry={firstEntry} />
+          <div className="tool-card-meta inter-agent-meta">
+            <span className={`tool-status-badge ${summaryStatusClass}`}>
+              {firstPresentation?.status ??
+                firstEntry.toolStatus ??
+                "unknown"}
+            </span>
+            <time>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</time>
+          </div>
+        </button>
+        <div
+          onClick={(event) => {
+            const target = event.target;
+            if (
+              !isOpen &&
+              (!(target instanceof Element) ||
+                !target.closest(
+                  "a, button, details, summary, input, select, textarea, [role='button']",
+                ))
+            ) {
+              onToggleOpen?.(true);
+            }
+          }}
+        >
+          <InterAgentOrderedContent
+            entry={firstEntry}
+            className="inter-agent-single-content"
+            isExpanded={isOpen}
+          />
+        </div>
+        {isOpen && hasToolBody(firstEntry) ? (
+          <div className="tool-card-body tool-card-item-body inter-agent-audit">
+            <ToolEntryBody entry={firstEntry} />
+          </div>
+        ) : null}
+      </div>
     </article>
   );
 }
@@ -1095,11 +1153,9 @@ function InterAgentToolRow({
 function InterAgentSummaryContent({
   entry,
   compact = false,
-  includeOrderedContent = false,
 }: {
   entry: ConversationEntry;
   compact?: boolean;
-  includeOrderedContent?: boolean;
 }) {
   const presentation = entry.interAgent;
   if (!presentation) {
@@ -1121,9 +1177,6 @@ function InterAgentSummaryContent({
       </div>
       <strong>{presentation.title}</strong>
       {body ? <span className="inter-agent-body">{body}</span> : null}
-      {includeOrderedContent ? (
-        <InterAgentOrderedContent entry={entry} />
-      ) : null}
       {presentation.chips && presentation.chips.length > 0 ? (
         <div className="inter-agent-chips">
           {presentation.chips.map((chip) => (
@@ -1140,9 +1193,11 @@ function InterAgentSummaryContent({
 function InterAgentOrderedContent({
   entry,
   className,
+  isExpanded,
 }: {
   entry: ConversationEntry;
   className?: string;
+  isExpanded: boolean;
 }) {
   const parts = entry.interAgent?.contentParts ?? [];
   if (parts.length === 0) {
@@ -1162,13 +1217,17 @@ function InterAgentOrderedContent({
             key={`${entry.id}:text:${index}`}
             className="inter-agent-content-text"
           >
-            <MarkdownContent text={part.text} />
+            <MarkdownContent
+              text={part.text}
+              linkTabIndex={isExpanded ? 0 : -1}
+            />
           </div>
         ) : (
           <InterAgentImagePart
             key={`${entry.id}:image:${index}`}
             imageUrl={part.imageUrl}
             isSending={isSending}
+            tabIndex={isExpanded ? 0 : -1}
           />
         ),
       )}
@@ -1179,9 +1238,11 @@ function InterAgentOrderedContent({
 function InterAgentImagePart({
   imageUrl,
   isSending,
+  tabIndex,
 }: {
   imageUrl: string | null;
   isSending: boolean;
+  tabIndex: number;
 }) {
   const [unavailable, setUnavailable] = useState(false);
   const supportedImageUrl =
@@ -1210,6 +1271,7 @@ function InterAgentImagePart({
         alt="Follow-up image"
         className="inter-agent-image"
         onError={() => setUnavailable(true)}
+        tabIndex={tabIndex}
       />
     </figure>
   );
