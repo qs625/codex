@@ -1,0 +1,299 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { buildProjectAgentSidebar } from "../lib/thread";
+import type { Thread, ThreadLifecycleStatus, TreeNode } from "../types";
+
+(globalThis as typeof globalThis & { React: typeof React }).React = React;
+const { AgentTreeNode } = await import("./AgentTree");
+
+function makeThread(
+  id: string,
+  lifecycleStatus: ThreadLifecycleStatus,
+  agentRole = "feature-owner",
+): Thread {
+  return {
+    id,
+    sessionId: `session-${id}`,
+    forkedFromId: null,
+    preview: "",
+    ephemeral: false,
+    modelProvider: "openai",
+    model: "gpt-5",
+    reasoningEffort: null,
+    createdAt: 1,
+    updatedAt: 1,
+    lifecycleStatus,
+    path: null,
+    cwd: "/work/project",
+    cliVersion: "test",
+    source: {
+      subAgent: {
+        thread_spawn: {
+          parent_thread_id: "parent",
+          agent_path: `/root/${id}`,
+        },
+      },
+    },
+    threadSource: "subagent",
+    agentNickname: null,
+    agentRole,
+    gitInfo: null,
+    name: id,
+    skills: [],
+    turns: [],
+  };
+}
+
+function makeNode(
+  id: string,
+  lifecycleStatus: ThreadLifecycleStatus,
+  children: TreeNode[] = [],
+  options?: { label?: string; role?: string },
+): TreeNode {
+  const role = options?.role ?? "feature-owner";
+  const thread = makeThread(id, lifecycleStatus, role);
+  return {
+    key: id,
+    label: options?.label ?? `/${id}`,
+    path: role,
+    thread,
+    threadId: id,
+    isPlaceholder: false,
+    children,
+  };
+}
+
+function renderNode(
+  node: TreeNode,
+  options?: {
+    collapsed?: string[];
+    deleting?: string[];
+    depth?: number;
+    selectedThreadId?: string | null;
+  },
+) {
+  return renderToStaticMarkup(
+    <AgentTreeNode
+      collapsedSet={new Set(options?.collapsed ?? [])}
+      deletingThreadIds={new Set(options?.deleting ?? [])}
+      node={node}
+      depth={options?.depth ?? 0}
+      onSelect={() => {}}
+      onToggle={() => {}}
+      onOpenMenu={() => {}}
+      selectedThreadId={options?.selectedThreadId ?? null}
+    />,
+  );
+}
+
+test("AgentTreeNode separates identity and lifecycle status while reserving count space", () => {
+  const child = makeNode(
+    "child-with-a-long-node-name",
+    { type: "active", activeFlags: ["running"] },
+    [
+      makeNode(
+        "grandchild",
+        {
+          type: "waiting",
+          reason: "eventSubscription",
+        },
+        [
+          makeNode("great-grandchild", {
+            type: "final",
+            result: { type: "completed" },
+          }),
+        ],
+      ),
+    ],
+    {
+      label: "/root/owner_with_a_long_node_name_that_must_truncate",
+      role: "feature-owner-with-a-long-role-name",
+    },
+  );
+
+  const markup = renderNode(child, {
+    depth: 1,
+    selectedThreadId: child.threadId,
+  });
+
+  assert.match(markup, /class="tree-node " style="--depth:1"/);
+  assert.match(markup, /class="tree-node " style="--depth:2"/);
+  assert.match(markup, /class="tree-node " style="--depth:3"/);
+  assert.match(markup, /class="tree-node-button selected /);
+  assert.match(
+    markup,
+    /class="tree-node-identity"[\s\S]*<strong[^>]*>\/root\/owner_with_a_long_node_name_that_must_truncate<\/strong>[\s\S]*class="tree-node-role"[^>]*>feature-owner-with-a-long-role-name<\/span>/,
+  );
+  assert.match(
+    markup,
+    /class="tree-node-status">Active<\/span>[\s\S]*class="tree-count">2<\/span>/,
+  );
+  assert.match(
+    markup,
+    /aria-label="\/root\/owner_with_a_long_node_name_that_must_truncate, feature-owner-with-a-long-role-name, Active, 2 descendants"/,
+  );
+  assert.match(markup, /tree-inline-status doing[^>]*aria-label="Active"/);
+});
+
+test("AgentTreeNode lifecycle text and status dot share the typed status label", () => {
+  const cases: Array<[ThreadLifecycleStatus, string, string]> = [
+    [{ type: "active", activeFlags: ["running"] }, "doing", "Active"],
+    [
+      { type: "waiting", reason: "child" },
+      "waiting-subagent",
+      "Waiting on subagent",
+    ],
+    [
+      { type: "waiting", reason: "command" },
+      "waiting-eventtool",
+      "Waiting on event tool",
+    ],
+    [
+      { type: "waiting", reason: "eventSubscription" },
+      "waiting-subscription",
+      "Waiting on subscription",
+    ],
+    [{ type: "systemError", message: "failed" }, "blocked", "System error"],
+    [
+      { type: "final", result: { type: "errored", message: "failed" } },
+      "blocked",
+      "Failed",
+    ],
+    [{ type: "final", result: { type: "completed" } }, "done", "Done"],
+    [{ type: "notLoaded" }, "todo", "Inactive"],
+  ];
+
+  for (const [lifecycleStatus, statusClass, statusLabel] of cases) {
+    const markup = renderNode(makeNode(statusClass, lifecycleStatus));
+    assert.match(
+      markup,
+      new RegExp(
+        `tree-inline-status ${statusClass}[^>]*aria-label="${statusLabel}"`,
+      ),
+    );
+    assert.match(
+      markup,
+      new RegExp(`class="tree-node-status">${statusLabel}</span>`),
+    );
+  }
+});
+
+test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation", () => {
+  const collapsible = makeNode(
+    "owner",
+    { type: "waiting", reason: "child" },
+    [makeNode("reviewer", { type: "final", result: { type: "completed" } })],
+  );
+  const collapsed = renderNode(collapsible, {
+    collapsed: ["owner"],
+    deleting: ["owner"],
+  });
+
+  assert.match(collapsed, /tree-toggle collapsed/);
+  assert.match(collapsed, /tree-node-button [^"]*deleting/);
+  assert.match(
+    collapsed,
+    /aria-label="\/owner, feature-owner, Waiting on subagent, 1 descendant, Deleting"/,
+  );
+  assert.match(collapsed, /class="tree-node-status">Waiting on subagent<\/span>/);
+  assert.doesNotMatch(collapsed, /\/reviewer/);
+
+  const placeholder: TreeNode = {
+    key: "pending",
+    label: "pending",
+    path: "Starting worker…",
+    thread: null,
+    threadId: "pending",
+    isPlaceholder: true,
+    children: [],
+  };
+  const placeholderMarkup = renderNode(placeholder);
+
+  assert.match(placeholderMarkup, /aria-label="pending, Starting worker…"/);
+  assert.match(
+    placeholderMarkup,
+    /class="tree-node-status">Starting worker…<\/span>/,
+  );
+  assert.doesNotMatch(placeholderMarkup, /class="tree-node-role"/);
+});
+
+test("duplicate project roots keep depth-one layout and agent role identity", () => {
+  const canonicalRoot = {
+    ...makeThread(
+      "canonical-root",
+      { type: "active", activeFlags: ["running"] },
+      "project-pm",
+    ),
+    source: "cli" as const,
+    threadSource: null,
+    name: "Canonical project",
+    updatedAt: 20,
+  };
+  const duplicateRoot = {
+    ...makeThread(
+      "duplicate-root",
+      { type: "final", result: { type: "completed" } },
+      "research-owner",
+    ),
+    source: "cli" as const,
+    threadSource: null,
+    name: "Long duplicate root label",
+    preview: "Complete",
+    updatedAt: 10,
+  };
+  const project = buildProjectAgentSidebar([
+    canonicalRoot,
+    duplicateRoot,
+  ]).projects[0];
+  const duplicateNode = project?.tree.children.find(
+    (child) => child.threadId === duplicateRoot.id,
+  );
+
+  assert.ok(duplicateNode);
+  assert.equal(duplicateNode.path, "research-owner");
+  const markup = renderNode(duplicateNode, { depth: 1 });
+
+  assert.match(markup, /class="tree-node " style="--depth:1"/);
+  assert.doesNotMatch(markup, /class="tree-node tree-node-root"/);
+  assert.match(
+    markup,
+    /class="tree-node-identity"[\s\S]*Long duplicate root label[\s\S]*class="tree-node-role"[^>]*>research-owner<\/span>/,
+  );
+  assert.match(markup, /class="tree-node-status">Done<\/span>/);
+  assert.match(markup, /tree-inline-status done[^>]*aria-label="Done"/);
+  assert.match(
+    markup,
+    /aria-label="Long duplicate root label, research-owner, Done"/,
+  );
+});
+
+test("thread tree depth and truncation use one stable layout formula", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+
+  assert.match(css, /\.tree-node \{[\s\S]*--tree-depth-step: 18px;/);
+  assert.match(
+    css,
+    /\.tree-node \{[\s\S]*--tree-depth-offset: calc\(var\(--depth\) \* var\(--tree-depth-step\)\);/,
+  );
+  assert.match(
+    css,
+    /\.tree-node:not\(\.tree-node-root\) > \.tree-node-button \{[\s\S]*width: calc\(100% - var\(--tree-depth-offset\)\);[\s\S]*margin-left: var\(--tree-depth-offset\);/,
+  );
+  assert.doesNotMatch(
+    css,
+    /\.tree-node \{[^}]*padding-left: calc\(var\(--depth\)/,
+  );
+  assert.match(
+    css,
+    /\.tree-node-identity strong \{[\s\S]*flex: 0 1 auto;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap;/,
+  );
+  assert.match(
+    css,
+    /\.tree-node-role \{[\s\S]*flex: 0 1 auto;[\s\S]*max-width: 42%;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;/,
+  );
+  assert.match(css, /\.tree-count \{[\s\S]*flex: 0 0 auto;/);
+});

@@ -174,7 +174,7 @@ function buildSidebarProjectNode(
   const projectLabel = group.projectPath ?? projectLabelFromCwd(group.cwd);
   const duplicateRootThreads = sortedCandidates.slice(1);
   const duplicateRootTrees = duplicateRootThreads.map((thread) =>
-    buildSidebarRootTree(threads, thread, withProjectConversationLabel),
+    buildSidebarRootTree(threads, thread, withProjectDuplicateRootLabel),
   );
   const projectTree = buildSidebarRootTree(threads, rootThread, (node) =>
     withProjectRootLabel(node, projectLabel),
@@ -3164,11 +3164,30 @@ export function treeThreadLifecycleStatusLabel(
   }
 }
 
+export function treeThreadLifecycleStatusLabelForNode(node: TreeNode) {
+  if (
+    node.thread?.lifecycleStatus.type === "final" &&
+    node.thread.lifecycleStatus.result.type === "errored"
+  ) {
+    return "Failed";
+  }
+  return treeThreadLifecycleStatusLabel(treeThreadLifecycleStatusClass(node));
+}
+
 function selfTreeThreadLifecycleStatusClass(
   thread: Thread,
 ): TreeThreadLifecycleStatusClass {
   if (thread.lifecycleStatus.type === "systemError") {
     return "blocked";
+  }
+  if (thread.lifecycleStatus.type === "final") {
+    if (thread.lifecycleStatus.result.type === "completed") {
+      return "done";
+    }
+    if (thread.lifecycleStatus.result.type === "errored") {
+      return "blocked";
+    }
+    return "todo";
   }
   if (thread.lifecycleStatus.type === "waiting") {
     if (thread.lifecycleStatus.reason === "command") {
@@ -3308,11 +3327,11 @@ function withProjectRootLabel(node: TreeNode, projectLabel: string): TreeNode {
   };
 }
 
-function withProjectConversationLabel(node: TreeNode): TreeNode {
+function withProjectDuplicateRootLabel(node: TreeNode): TreeNode {
   return {
     ...node,
     label: node.thread ? getThreadLabel(node.thread) : node.label,
-    path: node.thread?.preview || getThreadPresenceLabel(node.thread),
+    path: node.thread ? getAgentRoleLabel(node.thread) : node.path,
   };
 }
 

@@ -1141,7 +1141,8 @@ body.macos-window-chrome
 
 .tree-node {
   position: relative;
-  padding-left: calc(var(--depth) * 18px);
+  --tree-depth-step: 18px;
+  --tree-depth-offset: calc(var(--depth) * var(--tree-depth-step));
 }
 
 .tree-node-root {
@@ -1245,12 +1246,18 @@ body.macos-window-chrome
   align-items: flex-start;
   gap: 8px;
   width: 100%;
+  box-sizing: border-box;
   padding: 7px 8px;
   border: 0;
   border-radius: 10px;
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+
+.tree-node:not(.tree-node-root) > .tree-node-button {
+  width: calc(100% - var(--tree-depth-offset));
+  margin-left: var(--tree-depth-offset);
 }
 
 .tree-node-button.selected {
@@ -1291,14 +1298,37 @@ body.macos-window-chrome
   min-width: 0;
 }
 
-.tree-node-copy strong {
-  display: block;
+.tree-node-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tree-node-identity strong {
+  flex: 0 1 auto;
+  min-width: 0;
   color: #18181b;
   font-size: 13px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.tree-node-copy span {
+.tree-node-role {
+  flex: 0 1 auto;
+  max-width: 42%;
+  min-width: 0;
+  color: #78716c;
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-node-status {
   display: block;
   margin-top: 0;
   color: #78716c;
@@ -1313,6 +1343,7 @@ body.macos-window-chrome
 }
 
 .tree-count {
+  flex: 0 0 auto;
   min-width: 20px;
   padding: 1px 6px;
   border-radius: 999px;
