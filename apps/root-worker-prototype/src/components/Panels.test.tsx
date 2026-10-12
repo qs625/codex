@@ -377,7 +377,39 @@ test("ProjectSection uses the same identity and lifecycle hierarchy as agent row
     markup,
     /aria-label="alpha, project-pm, Waiting on subagent, 12 agents"/,
   );
-  assert.match(markup, /class="tree-count project-tree-count">12 agents<\/span>/);
+  assert.match(
+    markup,
+    /class="tree-count project-tree-count">12 agents<\/span>/,
+  );
+});
+
+test("active project aggregate does not recolor a completed child", () => {
+  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
+    makeNode(
+      makeSubagentThread(
+        "completed-child",
+        "/work/alpha",
+        "completed_child",
+        "root-alpha",
+      ),
+    ),
+  ]);
+  const project = makeProject("project:/work/alpha", "alpha", root, {
+    statusClass: "doing",
+    activeCount: 1,
+    descendantCount: 1,
+  });
+
+  const markup = renderSidebar(makeSidebar([project]));
+
+  assert.match(
+    markup,
+    /project-tree-button[\s\S]*tree-inline-status doing[^>]*aria-label="Done"/,
+  );
+  assert.match(
+    markup,
+    /completed_child[\s\S]*tree-inline-status done[^>]*aria-label="Done"/,
+  );
 });
 
 test("ConversationPanel keeps thread metadata in the composer without placeholder buttons", () => {
@@ -1026,10 +1058,7 @@ test("SidebarPanel keeps deleting agents disabled with explicit accessible progr
 
   assert.match(markup, /tree-node-button[^"]*deleting/);
   assert.match(markup, /data-thread-id="owner-alpha"[^>]*disabled/);
-  assert.match(
-    markup,
-    /aria-label="owner_dev, Complete, Done, Deleting"/,
-  );
+  assert.match(markup, /aria-label="owner_dev, Complete, Done, Deleting"/);
 });
 
 test("SidebarPanel keeps chat as a flat list outside tree collapse", () => {

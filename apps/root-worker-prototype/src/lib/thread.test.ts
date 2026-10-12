@@ -15,6 +15,7 @@ import {
   applyPendingThreadUpdates,
   buildProjectAgentSidebar,
   buildCurrentThreadTodoItems,
+  collectExpandableThreadIds,
   formatUpdatedLabel,
   findProjectByRootIdentity,
   getAgentRoleLabel,
@@ -41,7 +42,7 @@ import {
   pickInitialProjectThread,
   preserveTerminalLifecycleStatus,
   queuePendingThreadUpdate,
-  revealThreadInSidebarState,
+  threadSidebarSelectionReveal,
   rootAgentPathFromTaskName,
   threadDisplayStatusClass,
   threadStatusClass,
@@ -819,25 +820,22 @@ test("getThreadAncestorIds returns ancestors for selected Chat subagents", () =>
   );
 });
 
-test("revealThreadInSidebarState keeps project root expanded state untouched", () => {
+test("threadSidebarSelectionReveal leaves project roots under project collapse ownership", () => {
   const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
   const child = makeSubagentThread("child", "root", "/root/child");
   const sidebar = buildProjectAgentSidebar([root, child]);
 
-  const state = revealThreadInSidebarState({
-    collapsedProjectIds: ["project:/work/alpha"],
-    collapsedThreadIds: ["root", "custom"],
+  const state = threadSidebarSelectionReveal({
     projectSidebar: sidebar,
     threadId: "root",
     threads: [root, child],
   });
 
-  assert.deepEqual(state.collapsedProjectIds, ["project:/work/alpha"]);
-  assert.deepEqual(state.collapsedThreadIds, ["root", "custom"]);
-  assert.equal(state.expandedProjectId, null);
+  assert.deepEqual(state.threadIds, []);
+  assert.equal(state.projectId, null);
 });
 
-test("revealThreadInSidebarState keeps visible child expanded state untouched", () => {
+test("threadSidebarSelectionReveal does not expand the target or descendants", () => {
   const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
   const child = makeSubagentThread("child", "root", "/root/child");
   const grandchild = makeSubagentThread(
@@ -847,20 +845,17 @@ test("revealThreadInSidebarState keeps visible child expanded state untouched", 
   );
   const sidebar = buildProjectAgentSidebar([root, child, grandchild]);
 
-  const state = revealThreadInSidebarState({
-    collapsedProjectIds: ["project:/work/beta"],
-    collapsedThreadIds: ["sibling"],
+  const state = threadSidebarSelectionReveal({
     projectSidebar: sidebar,
     threadId: "child",
     threads: [root, child, grandchild],
   });
 
-  assert.deepEqual(state.collapsedProjectIds, ["project:/work/beta"]);
-  assert.deepEqual(state.collapsedThreadIds, ["sibling"]);
-  assert.equal(state.expandedProjectId, null);
+  assert.deepEqual(state.threadIds, []);
+  assert.equal(state.projectId, "project:/work/alpha");
 });
 
-test("revealThreadInSidebarState expands only ancestors hiding a child", () => {
+test("threadSidebarSelectionReveal returns only the ancestor chain needed for a child", () => {
   const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
   const child = makeSubagentThread("child", "root", "/root/child");
   const grandchild = makeSubagentThread(
@@ -871,17 +866,32 @@ test("revealThreadInSidebarState expands only ancestors hiding a child", () => {
   const sibling = makeSubagentThread("sibling", "root", "/root/sibling");
   const sidebar = buildProjectAgentSidebar([root, child, grandchild, sibling]);
 
-  const state = revealThreadInSidebarState({
-    collapsedProjectIds: ["project:/work/alpha", "project:/work/beta"],
-    collapsedThreadIds: ["root", "child", "sibling"],
+  const state = threadSidebarSelectionReveal({
     projectSidebar: sidebar,
     threadId: "grandchild",
     threads: [root, child, grandchild, sibling],
   });
 
-  assert.deepEqual(state.collapsedProjectIds, ["project:/work/beta"]);
-  assert.deepEqual(state.collapsedThreadIds, ["root", "sibling"]);
-  assert.equal(state.expandedProjectId, "project:/work/alpha");
+  assert.deepEqual(state.threadIds, ["child"]);
+  assert.equal(state.projectId, "project:/work/alpha");
+});
+
+test("collectExpandableThreadIds includes parents only and ignores input order", () => {
+  const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
+  const child = makeSubagentThread("child", "root", "/root/child");
+  const grandchild = makeSubagentThread(
+    "grandchild",
+    "child",
+    "/root/child/grandchild",
+  );
+  const sibling = makeSubagentThread("sibling", "root", "/root/sibling");
+
+  assert.deepEqual(
+    collectExpandableThreadIds(
+      buildProjectAgentSidebar([grandchild, sibling, root, child]),
+    ),
+    ["child"],
+  );
 });
 
 test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the same project", () => {
@@ -909,10 +919,7 @@ test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the s
     ["older-root"],
   );
   assert.equal(sidebar.projects[0]?.tree.children[0]?.label, "Older chat");
-  assert.equal(
-    sidebar.projects[0]?.tree.children[0]?.path,
-    "research-owner",
-  );
+  assert.equal(sidebar.projects[0]?.tree.children[0]?.path, "research-owner");
   assert.deepEqual(sidebar.projects[0]?.duplicateRootThreadIds, ["older-root"]);
   assert.equal(sidebar.projects[0]?.descendantCount, 1);
 });
@@ -3891,16 +3898,8 @@ test("mergeThreadSnapshot deduplicates the same compact id into the latest turn"
   });
 
   assert.deepEqual(
-    merged.turns.map((turn) => [
-      turn.id,
-      turn.items.map((item) => item.id),
-    ]),
-    [
-      [
-        "live-compact",
-        ["compact-1", "compact-1:summary", "live-after"],
-      ],
-    ],
+    merged.turns.map((turn) => [turn.id, turn.items.map((item) => item.id)]),
+    [["live-compact", ["compact-1", "compact-1:summary", "live-after"]]],
   );
 });
 
@@ -4779,10 +4778,7 @@ test("compact projection follows marker order when the marker arrives late", () 
       ["ctx-1:section:1", "tool"],
     ],
   );
-  assert.equal(
-    conversation.cells[1]?.entries[0]?.text,
-    "compact summary",
-  );
+  assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
   assert.equal(
     conversation.cells
       .flatMap((cell) => cell.entries)
@@ -4833,10 +4829,7 @@ test("compact projection drops same-turn output ordered before a late marker", (
       ["ctx-1:section:1", "tool"],
     ],
   );
-  assert.equal(
-    conversation.cells[1]?.entries[0]?.text,
-    "compact summary",
-  );
+  assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
 });
 
 test("active compact turn appends a later ordinary item notification", () => {
@@ -5815,10 +5808,7 @@ test("late compact turn snapshot preserves existing live follow-up cells", () =>
       ["user-live", "message"],
     ],
   );
-  assert.equal(
-    conversation.cells[1]?.entries[0]?.text,
-    "compact summary",
-  );
+  assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
   assert.equal(
     conversation.cells
       .flatMap((cell) => cell.entries)
@@ -9709,7 +9699,11 @@ test("treeThreadLifecycleStatusLabelForNode distinguishes failed and system erro
 
 test("tree lifecycle projection separates runtime activity from durable outcome", () => {
   const cases: Array<
-    [Thread["lifecycleStatus"], ReturnType<typeof treeThreadLifecycleStatusClass>, string]
+    [
+      Thread["lifecycleStatus"],
+      ReturnType<typeof treeThreadLifecycleStatusClass>,
+      string,
+    ]
   > = [
     [{ type: "notLoaded" }, "done", "Done"],
     [{ type: "initializing" }, "doing", "Active"],

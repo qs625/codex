@@ -2048,8 +2048,10 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   assertMatches(appSource, [
     /hasWorkspaceObjectDragData\(event\.dataTransfer\)/,
     /const PANEL_RESIZER_WIDTH = 4/,
-    /revealThreadInSidebarState\(\{/,
-    /touchedProjectCollapseIdsRef\.current\.add\(next\.expandedProjectId\)/,
+    /threadSidebarSelectionReveal\(\{/,
+    /reconcileThreadTreeSelectionReveal\(\{/,
+    /suppressThreadTreeSelectionReveal\(current, threadId\)/,
+    /setThreadTreeExpansionPreference\(/,
     /const conversationCells = useMemo\(\(\) => \{[\s\S]*buildConversationState\([\s\S]*selectedThread[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread\]\);/,
   ]);
   assertMatches(rightPanelSource, [
