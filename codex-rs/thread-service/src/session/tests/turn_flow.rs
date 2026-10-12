@@ -1704,8 +1704,7 @@ async fn provider_context_window_trims_suffix_tail_until_compact_succeeds() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn staged_compact_reuses_owning_client_without_agent_message_pollution() -> anyhow::Result<()>
-{
+async fn staged_compact_reuses_owning_client_and_streams_canonical_summary() -> anyhow::Result<()> {
     let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
@@ -1741,12 +1740,74 @@ async fn staged_compact_reuses_owning_client_without_agent_message_pollution() -
                 responses: VecDeque::from([
                     ScriptedTurnResponse::ContextWindowExceeded,
                     ScriptedTurnResponse::Events(vec![
+                        model_service_api::ModelResponseEvent::ItemAdded {
+                            item: ResponseItem::Message {
+                                id: Some("msg-commentary".to_string()),
+                                role: "assistant".to_string(),
+                                content: vec![ContentItem::OutputText {
+                                    text: String::new(),
+                                }],
+                                phase: Some(protocol::models::MessagePhase::Commentary),
+                            },
+                        },
+                        model_service_api::ModelResponseEvent::OutputTextDelta {
+                            delta: "ignored commentary".to_string(),
+                        },
+                        model_service_api::ModelResponseEvent::ItemDone {
+                            item: ResponseItem::Message {
+                                id: Some("msg-commentary".to_string()),
+                                role: "assistant".to_string(),
+                                content: vec![ContentItem::OutputText {
+                                    text: "ignored commentary".to_string(),
+                                }],
+                                phase: Some(protocol::models::MessagePhase::Commentary),
+                            },
+                        },
+                        model_service_api::ModelResponseEvent::ItemAdded {
+                            item: ResponseItem::Message {
+                                id: Some("msg-compact".to_string()),
+                                role: "assistant".to_string(),
+                                content: vec![ContentItem::OutputText {
+                                    text: String::new(),
+                                }],
+                                phase: None,
+                            },
+                        },
+                        model_service_api::ModelResponseEvent::OutputTextDelta {
+                            delta: "real compact ".to_string(),
+                        },
+                        model_service_api::ModelResponseEvent::OutputTextDelta {
+                            delta: "summary".to_string(),
+                        },
                         model_service_api::ModelResponseEvent::ItemDone {
                             item: ResponseItem::Message {
                                 id: Some("msg-compact".to_string()),
                                 role: "assistant".to_string(),
                                 content: vec![ContentItem::OutputText {
                                     text: "real compact summary".to_string(),
+                                }],
+                                phase: None,
+                            },
+                        },
+                        model_service_api::ModelResponseEvent::ItemAdded {
+                            item: ResponseItem::Message {
+                                id: Some("msg-extra".to_string()),
+                                role: "assistant".to_string(),
+                                content: vec![ContentItem::OutputText {
+                                    text: String::new(),
+                                }],
+                                phase: None,
+                            },
+                        },
+                        model_service_api::ModelResponseEvent::OutputTextDelta {
+                            delta: "ignored extra summary".to_string(),
+                        },
+                        model_service_api::ModelResponseEvent::ItemDone {
+                            item: ResponseItem::Message {
+                                id: Some("msg-extra".to_string()),
+                                role: "assistant".to_string(),
+                                content: vec![ContentItem::OutputText {
+                                    text: "ignored extra summary".to_string(),
                                 }],
                                 phase: None,
                             },
@@ -1777,72 +1838,73 @@ async fn staged_compact_reuses_owning_client_without_agent_message_pollution() -
         0,
         "sampling, staged compact, and continuation must keep the owning websocket session"
     );
-    fn inspect_staged_compact_turn_item(
-        turn_item: TurnItem,
-        saw_agent_message_pollution: &mut bool,
-        saw_compaction_summary: &mut bool,
-    ) {
-        match turn_item {
-            TurnItem::AgentMessage(message) => {
-                *saw_agent_message_pollution |= message.content.iter().any(|content| {
-                    matches!(
-                        content,
-                        protocol::items::AgentMessageContent::Text { text }
-                            if text == "real compact summary"
-                    )
-                });
-            }
-            TurnItem::ContextCompaction(compaction) => {
-                *saw_compaction_summary |= compaction
-                    .summary
-                    .as_deref()
-                    .is_some_and(|summary| summary.contains("real compact summary"));
-            }
-            _ => {}
-        }
-    }
-
-    let mut saw_agent_message_pollution = false;
-    let mut saw_compaction_summary = false;
-    while !saw_compaction_summary {
+    let mut compaction_id = None;
+    let mut summary_id = None;
+    let mut summary_delta = String::new();
+    let mut lifecycle = Vec::new();
+    loop {
         let event = timeout(StdDuration::from_secs(5), rx.recv())
             .await
             .expect("timeout waiting for staged compact summary event")
             .expect("event");
-        let turn_item = match event.msg {
-            EventMsg::ItemStarted(item) => Some(item.item),
-            EventMsg::ItemCompleted(item) => Some(item.item),
-            _ => None,
-        };
-        if let Some(turn_item) = turn_item {
-            inspect_staged_compact_turn_item(
-                turn_item,
-                &mut saw_agent_message_pollution,
-                &mut saw_compaction_summary,
-            );
+        match event.msg {
+            EventMsg::ItemStarted(item) => match item.item {
+                TurnItem::ContextCompaction(compaction) => {
+                    let id = compaction.id;
+                    summary_id = Some(format!("{id}:summary"));
+                    compaction_id = Some(id);
+                    lifecycle.push("marker_started");
+                }
+                TurnItem::AgentMessage(message)
+                    if summary_id.as_deref() == Some(message.id.as_str()) =>
+                {
+                    lifecycle.push("summary_started");
+                }
+                _ => {}
+            },
+            EventMsg::AgentMessageContentDelta(delta)
+                if summary_id.as_deref() == Some(delta.item_id.as_str()) =>
+            {
+                summary_delta.push_str(&delta.delta);
+                lifecycle.push("summary_delta");
+            }
+            EventMsg::ItemCompleted(item) => match item.item {
+                TurnItem::AgentMessage(message)
+                    if summary_id.as_deref() == Some(message.id.as_str()) =>
+                {
+                    let text = message
+                        .content
+                        .iter()
+                        .map(|content| match content {
+                            protocol::items::AgentMessageContent::Text { text } => text.as_str(),
+                        })
+                        .collect::<String>();
+                    assert_eq!(text, "real compact summary");
+                    lifecycle.push("summary_completed");
+                }
+                TurnItem::ContextCompaction(compaction)
+                    if compaction_id.as_deref() == Some(compaction.id.as_str()) =>
+                {
+                    assert_eq!(compaction.summary.as_deref(), Some("real compact summary"));
+                    lifecycle.push("marker_completed");
+                    break;
+                }
+                _ => {}
+            },
+            _ => {}
         }
     }
-    while let Ok(event) = rx.try_recv() {
-        let turn_item = match event.msg {
-            EventMsg::ItemStarted(item) => Some(item.item),
-            EventMsg::ItemCompleted(item) => Some(item.item),
-            _ => None,
-        };
-        if let Some(turn_item) = turn_item {
-            inspect_staged_compact_turn_item(
-                turn_item,
-                &mut saw_agent_message_pollution,
-                &mut saw_compaction_summary,
-            );
-        }
-    }
-    assert!(
-        !saw_agent_message_pollution,
-        "staged compact summary should not be emitted as a regular agent message"
-    );
-    assert!(
-        saw_compaction_summary,
-        "staged compact summary should appear in the compaction summary"
+    assert_eq!(summary_delta, "real compact summary");
+    assert_eq!(
+        lifecycle,
+        [
+            "marker_started",
+            "summary_started",
+            "summary_delta",
+            "summary_delta",
+            "summary_completed",
+            "marker_completed",
+        ]
     );
 
     let history = session.clone_history().await;
@@ -1883,6 +1945,7 @@ async fn isolated_staged_compact_acknowledges_processed_response_when_enabled() 
         &mut client,
         None,
         vec![test_user_message("prefix before compact")],
+        "compact-test:summary",
     )
     .await
     .expect("isolated compact should succeed");
@@ -1918,6 +1981,7 @@ async fn isolated_compact_sampling_sends_artifact_publishing_guidance_as_base_in
         &mut client,
         None,
         vec![test_user_message("prefix before compact")],
+        "compact-test:summary",
     )
     .await
     .expect("isolated compact should succeed");
@@ -2640,6 +2704,7 @@ async fn sampling_request_preserves_context_window_error_from_stream_start() {
             explicitly_enabled_connectors: &std::collections::HashSet::new(),
             skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
         })
         .await;
 
@@ -2680,6 +2745,7 @@ async fn sampling_request_exhausts_one_ws_budget_then_uses_http_phase_once() {
             explicitly_enabled_connectors: &std::collections::HashSet::new(),
             skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
         })
         .await;
 
@@ -2729,6 +2795,7 @@ async fn sampling_request_http_failure_does_not_restart_ws_budget() {
             explicitly_enabled_connectors: &std::collections::HashSet::new(),
             skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
         })
         .await;
 
@@ -2825,6 +2892,7 @@ async fn hidden_http_fallback_failure_does_not_receive_ws_retry_budget() {
             explicitly_enabled_connectors: &std::collections::HashSet::new(),
             skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
         })
         .await;
 
@@ -2862,6 +2930,7 @@ async fn sampling_request_preserves_context_window_error_from_stream_event() {
             explicitly_enabled_connectors: &std::collections::HashSet::new(),
             skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
         })
         .await;
 
@@ -3071,6 +3140,7 @@ async fn sampling_request_does_not_replay_after_partial_business_output() {
             explicitly_enabled_connectors: &std::collections::HashSet::new(),
             skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
         })
         .await;
 
@@ -3104,6 +3174,7 @@ async fn isolated_compact_does_not_replay_after_partial_business_output() {
         &mut client,
         None,
         Vec::new(),
+        "compact-test:summary",
     )
     .await;
 

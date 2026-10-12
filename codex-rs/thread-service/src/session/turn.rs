@@ -47,6 +47,7 @@ use crate::stream_events_utils::finalize_non_tool_response_items;
 use crate::stream_events_utils::handle_non_tool_response_item;
 use crate::stream_events_utils::handle_output_item_done;
 use crate::stream_events_utils::mark_thread_memory_mode_polluted_if_external_context;
+use crate::stream_events_utils::project_assistant_message_display_id;
 use crate::stream_events_utils::record_completed_response_item_with_finalized_facts;
 use crate::turn_plugin_injection::build_plugin_injections;
 use crate::turn_timing::record_turn_ttft_metric;
@@ -679,6 +680,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             explicitly_enabled_connectors: &explicitly_enabled_connectors,
             skills_outcome,
             cancellation_token: cancellation_token.child_token(),
+            assistant_message_display_id: None,
         })
         .await
         {
@@ -687,6 +689,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     needs_follow_up: model_needs_follow_up,
                     last_agent_message: sampling_request_last_agent_message,
                     finish_turn,
+                    canonical_assistant_message: _,
                 } = sampling_request_output;
                 if finish_turn {
                     sess.mark_current_turn_terminal_handoff().await;
@@ -1606,6 +1609,7 @@ pub(crate) async fn run_sampling_request(
         explicitly_enabled_connectors,
         skills_outcome,
         cancellation_token,
+        assistant_message_display_id,
     } = request;
     if let Some(err) = unsupported_hosted_web_search_error(turn_context.as_ref()) {
         return Err(err);
@@ -1666,6 +1670,7 @@ pub(crate) async fn run_sampling_request(
             turn_diff_tracker: Arc::clone(&turn_diff_tracker),
             prompt: &prompt,
             cancellation_token: cancellation_token.child_token(),
+            assistant_message_display_id: assistant_message_display_id.clone(),
         })
         .await
         {
@@ -2079,6 +2084,7 @@ pub(crate) struct SamplingRequestResult {
     pub(crate) needs_follow_up: bool,
     pub(crate) last_agent_message: Option<String>,
     pub(crate) finish_turn: bool,
+    pub(crate) canonical_assistant_message: Option<String>,
 }
 
 pub(crate) struct SamplingRequest<'a> {
@@ -2093,6 +2099,7 @@ pub(crate) struct SamplingRequest<'a> {
     pub(crate) explicitly_enabled_connectors: &'a HashSet<String>,
     pub(crate) skills_outcome: Option<&'a SkillLoadOutcome>,
     pub(crate) cancellation_token: CancellationToken,
+    pub(crate) assistant_message_display_id: Option<String>,
 }
 
 struct TrySamplingRequest<'a> {
@@ -2105,6 +2112,7 @@ struct TrySamplingRequest<'a> {
     turn_diff_tracker: SharedTurnDiffTracker,
     prompt: &'a Prompt,
     cancellation_token: CancellationToken,
+    assistant_message_display_id: Option<String>,
 }
 
 async fn emit_plan_mode_stream_actions(
@@ -2219,12 +2227,16 @@ async fn handle_assistant_item_done_in_plan_mode(
     state: &mut PlanModeStreamState,
     previously_active_item: Option<&TurnItem>,
     last_agent_message: &mut Option<String>,
+    assistant_message_display_id: Option<&str>,
+    suppress_assistant_message_display: bool,
 ) -> bool {
     if let ResponseItem::Message { role, .. } = item
         && role == "assistant"
     {
-        let actions = state.complete_plan_from_message(item);
-        emit_plan_mode_stream_actions(sess, turn_context, actions).await;
+        if !suppress_assistant_message_display {
+            let actions = state.complete_plan_from_message(item);
+            emit_plan_mode_stream_actions(sess, turn_context, actions).await;
+        }
 
         let mut finalized_facts = None;
         if let Some(finalized_turn_items) = finalize_non_tool_response_items(
@@ -2237,7 +2249,13 @@ async fn handle_assistant_item_done_in_plan_mode(
         .await
         {
             finalized_facts = Some(finalized_turn_items.facts.clone());
-            for (index, turn_item) in finalized_turn_items.turn_items.into_iter().enumerate() {
+            for (index, mut turn_item) in finalized_turn_items.turn_items.into_iter().enumerate() {
+                if suppress_assistant_message_display
+                    && matches!(turn_item, TurnItem::AgentMessage(_))
+                {
+                    continue;
+                }
+                project_assistant_message_display_id(&mut turn_item, assistant_message_display_id);
                 let previous = if index == 0
                     && let Some(active) = previously_active_item
                     && active.id() == turn_item.id()
@@ -2268,6 +2286,14 @@ async fn handle_assistant_item_done_in_plan_mode(
         return true;
     }
     false
+}
+
+fn response_item_is_projectable_assistant_message(item: &ResponseItem) -> bool {
+    matches!(
+        item,
+        ResponseItem::Message { role, phase, .. }
+            if role == "assistant" && !matches!(phase, Some(MessagePhase::Commentary))
+    )
 }
 
 #[cfg(test)]
@@ -2348,6 +2374,7 @@ async fn try_run_sampling_request(
         turn_diff_tracker,
         prompt,
         cancellation_token,
+        assistant_message_display_id,
     } = request;
     feedback_tags!(
         model = turn_context.model_info.slug.clone(),
@@ -2397,6 +2424,7 @@ async fn try_run_sampling_request(
     let mut needs_follow_up = false;
     let mut model_context_rewritten = false;
     let mut last_agent_message: Option<String> = None;
+    let mut canonical_assistant_message: Option<String> = None;
     let mut active_item: Option<TurnItem> = None;
     let mut active_tool_argument_diff_consumer: Option<(
         String,
@@ -2411,6 +2439,8 @@ async fn try_run_sampling_request(
     let defer_streamed_turn_items_for_contributors =
         !sess.services.extensions.turn_item_contributors().is_empty();
     let mut active_item_is_streaming_to_client = false;
+    let mut active_item_uses_assistant_message_projection = false;
+    let mut canonical_assistant_message_selected = false;
     let receiving_span = trace_span!("receiving_stream");
     let mut completed_response_id: Option<String> = None;
     let mut received_business_output = false;
@@ -2473,12 +2503,38 @@ async fn try_run_sampling_request(
                     sess.send_event(&turn_context, event).await;
                 }
                 let previously_active_item = active_item.take();
+                let had_previously_active_item = previously_active_item.is_some();
+                let previously_active_item_used_projection =
+                    active_item_uses_assistant_message_projection;
+                active_item_uses_assistant_message_projection = false;
                 let previously_streamed_item = if active_item_is_streaming_to_client {
                     previously_active_item
                 } else {
                     None
                 };
                 active_item_is_streaming_to_client = false;
+                let is_projectable_assistant_message =
+                    response_item_is_projectable_assistant_message(&item);
+                let item_uses_assistant_message_projection = if assistant_message_display_id
+                    .is_some()
+                    && is_projectable_assistant_message
+                    && !had_previously_active_item
+                    && !canonical_assistant_message_selected
+                {
+                    canonical_assistant_message_selected = true;
+                    true
+                } else {
+                    previously_active_item_used_projection
+                };
+                let suppress_assistant_message_display = assistant_message_display_id.is_some()
+                    && matches!(
+                        &item,
+                        ResponseItem::Message { role, .. } if role == "assistant"
+                    )
+                    && !item_uses_assistant_message_projection;
+                let projected_display_id = item_uses_assistant_message_projection
+                    .then(|| assistant_message_display_id.clone())
+                    .flatten();
                 if let Some(previous) = previously_streamed_item.as_ref()
                     && matches!(previous, TurnItem::AgentMessage(_))
                 {
@@ -2501,9 +2557,14 @@ async fn try_run_sampling_request(
                         state,
                         previously_streamed_item.as_ref(),
                         &mut last_agent_message,
+                        projected_display_id.as_deref(),
+                        suppress_assistant_message_display,
                     )
                     .await
                 {
+                    if item_uses_assistant_message_projection {
+                        canonical_assistant_message = last_agent_message.clone();
+                    }
                     continue;
                 }
 
@@ -2514,6 +2575,8 @@ async fn try_run_sampling_request(
                     tool_inputs: Arc::clone(&tool_inputs),
                     turn_diff_tracker: Arc::clone(&turn_diff_tracker),
                     cancellation_token: cancellation_token.child_token(),
+                    assistant_message_display_id: projected_display_id,
+                    suppress_assistant_message_display,
                 };
 
                 let preempt_for_mailbox_mail = match &item {
@@ -2567,6 +2630,7 @@ async fn try_run_sampling_request(
                                     needs_follow_up: false,
                                     last_agent_message,
                                     finish_turn: true,
+                                    canonical_assistant_message,
                                 });
                             }
                             result => completed_tool_results.push(result),
@@ -2576,6 +2640,9 @@ async fn try_run_sampling_request(
                     }
                 }
                 if let Some(agent_message) = output_result.last_agent_message {
+                    if item_uses_assistant_message_projection {
+                        canonical_assistant_message = Some(agent_message.clone());
+                    }
                     last_agent_message = Some(agent_message);
                 }
                 needs_follow_up |= output_result.needs_follow_up;
@@ -2586,6 +2653,7 @@ async fn try_run_sampling_request(
                         needs_follow_up: true,
                         last_agent_message,
                         finish_turn: false,
+                        canonical_assistant_message,
                     });
                 }
             }
@@ -2613,7 +2681,24 @@ async fn try_run_sampling_request(
                 .await
                 {
                     let mut turn_item = turn_item;
-                    let stream_item_to_client = !defer_streamed_turn_items_for_contributors;
+                    let is_agent_message = matches!(turn_item, TurnItem::AgentMessage(_));
+                    let use_assistant_message_projection = assistant_message_display_id.is_some()
+                        && is_agent_message
+                        && response_item_is_projectable_assistant_message(&item)
+                        && !canonical_assistant_message_selected;
+                    if use_assistant_message_projection {
+                        canonical_assistant_message_selected = true;
+                        project_assistant_message_display_id(
+                            &mut turn_item,
+                            assistant_message_display_id.as_deref(),
+                        );
+                    }
+                    let stream_item_to_client =
+                        if assistant_message_display_id.is_some() && is_agent_message {
+                            use_assistant_message_projection
+                        } else {
+                            !defer_streamed_turn_items_for_contributors
+                        };
                     let mut seeded_parsed: Option<ParsedAssistantTextDelta> = None;
                     let mut seeded_item_id: Option<String> = None;
                     if stream_item_to_client
@@ -2662,6 +2747,8 @@ async fn try_run_sampling_request(
                     }
                     active_item = Some(turn_item);
                     active_item_is_streaming_to_client = stream_item_to_client;
+                    active_item_uses_assistant_message_projection =
+                        use_assistant_message_projection;
                 }
             }
             ResponseEvent::ServerModel(server_model) => {
@@ -2726,6 +2813,7 @@ async fn try_run_sampling_request(
                     needs_follow_up,
                     last_agent_message,
                     finish_turn: false,
+                    canonical_assistant_message,
                 });
             }
             ResponseEvent::OutputTextDelta(delta) => {
