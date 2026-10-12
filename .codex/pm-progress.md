@@ -23,7 +23,7 @@ Adjust the thread tree card hierarchy so each row shows path and agent role on t
   depends_on: canonical `607ed336e6d8b6a9e11e6fc46b5813e65d67a320`; existing thread tree typed lifecycle and agent-role facts
   files: `apps/root-worker-prototype/src/components/AgentTree.tsx`, thread tree styles and focused component/lib tests as required
   base_commit: `607ed336e6d8b6a9e11e6fc46b5813e65d67a320`
-  status: capsule_delivery_in_progress
+  status: installed_effective
   product_contract: The first line of every thread tree card presents the path/label and agent role together; the second line presents only the lifecycle status name. Tree expand/collapse, selection, count, status dot, deletion and context-menu behavior remain unchanged. Every parent-child transition uses the same visual indentation increment, including levels 1->2 and 2->3.
   design_anchor: Reuse the current installed thread tree card shown in the user screenshot; this is a small hierarchy/spacing correction, so no new image generation is needed.
   design_intent: Improve scanability by grouping stable identity facts on line one and reserving line two for dynamic status, while making hierarchy depth visually regular.
@@ -31,10 +31,12 @@ Adjust the thread tree card hierarchy so each row shows path and agent role on t
   prohibited_paths: No hardcoded role/status strings, no per-depth one-off margin patches, no change to runtime/thread data semantics, no unrelated sidebar redesign, and no removal of the status dot.
   regression_matrix: root and nested agents with/without children; depths 0-3; long path and role truncation; active/waiting/failed/completed status labels; selected/hover/collapsed states; descendant count; deleting placeholder.
   installed_diagnosis: Installed release `sha256:94d77652716a73c7d9449b2a9b43373bf6eaba25118a582bea22442dc8e50c6a` showed `/self/owner_dev` as green `Active` even though both `listThreads` and authoritative `thread/read` returned `lifecycleStatus: final/completed`. The canonical change already makes final lifecycle status authoritative for the tree and displays `Done`; immediate delivery is now required.
-  next_action: Build a complete Runtime Capsule from canonical `6caa9d280d5ae0faa07b43bcfc3463c2f89b5a2c`, request one complete restart, prove committed/active release identity, then self-debug the installed tree
+  next_action: none
   validation: Owner passed AgentTree 5/5, Panels 28/28, thread 273/273, production frontend build and `git diff --check`; fixed reviewer completed iterative review plus PM-requested role-adjacency re-review with no blocking finding. PM repeated AgentTree 5/5, Panels 28/28, thread 273/273, production frontend build and `git diff --check` on canonical main. PM design acceptance confirmed adjacent path/role, a dedicated typed status row, fixed 18px depth increments, bounded truncation and non-shrinking descendant counts.
   commit: owner `4848673d725c0b6fff2f7fa7a97af12d5258e9b2`; adjacency rework `330785481b392823b1342bc7241cd0046980b05e`; canonical merge `5d6e3d48a`
-  pending_capsule_delivery: canonical `6caa9d280d5ae0faa07b43bcfc3463c2f89b5a2c`; current installed release remains `sha256:94d77652716a73c7d9449b2a9b43373bf6eaba25118a582bea22442dc8e50c6a`
+  installed_delivery: Capsule source commit `b5d72927737c9c8b52fecf2e6f555058e4ed6547`; release `sha256:71b8a4774db4387ede41a9214e4e7596aa9b157a7bde8fb06703283126d6e1a6`; request `call_zzhUWoRpenmshAupMtgjtyon`; committed activation `310de40e-cf42-49cb-993f-45be857f9546`; committed receipt revision `203040`; source generation `23943-1791774703895`; active generation `23943-1791780461518`; previous release `sha256:94d77652716a73c7d9449b2a9b43373bf6eaba25118a582bea22442dc8e50c6a`.
+  installed_validation: Launcher selected/externalCurrent/activeLaunch all point to release `71b8a477...`, active phase is running, last failure is absent, Runtime app strict/deep codesign passed, Electron and app-server payloads are arm64. Installed renderer URL comes from the new artifact, Electron 37.10.3, ready state complete, zero console errors/warnings and zero error boundaries. `/self/owner_dev` renders `Done` with `tree-inline-status done`, matching authoritative `final/completed`; its path/role share the first visual line, status occupies the second line, and measured depth 1/2 row offsets advance by exactly 18px. Generated `dist-seed-capsule` was moved to recoverable Trash path `/Users/bytedance/.Trash/morpheus-dist-seed-capsule-b5d729277`.
+  pending_capsule_delivery: none
 
 - id: runtime-restart-recovery-release-proof
   owner: /self/owner_dev_3
