@@ -487,9 +487,17 @@ fn upsert_compaction_display_pair(
 }
 
 fn prefer_compaction_summary(incoming: Option<String>, existing: Option<String>) -> Option<String> {
-    [incoming, existing]
-        .into_iter()
-        .flatten()
-        .filter(|summary| !summary.trim().is_empty())
-        .max_by_key(String::len)
+    let incoming = incoming.filter(|summary| !summary.trim().is_empty());
+    let existing = existing.filter(|summary| !summary.trim().is_empty());
+    match (existing, incoming) {
+        (None, incoming) => incoming,
+        (existing, None) => existing,
+        (Some(existing), Some(incoming)) => {
+            if existing != incoming && existing.starts_with(&incoming) {
+                Some(existing)
+            } else {
+                Some(incoming)
+            }
+        }
+    }
 }

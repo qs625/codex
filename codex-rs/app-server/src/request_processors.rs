@@ -801,10 +801,14 @@ fn prefer_compaction_summary_text<'a>(
     marker_summary: &'a str,
     typed_summary: &'a str,
 ) -> (&'a str, bool) {
-    if typed_summary.trim().len() >= marker_summary.trim().len() {
+    if marker_summary.trim().is_empty() {
         (typed_summary, true)
-    } else {
+    } else if marker_summary == typed_summary {
+        (typed_summary, true)
+    } else if typed_summary.trim().is_empty() || marker_summary.starts_with(typed_summary) {
         (marker_summary, false)
+    } else {
+        (typed_summary, true)
     }
 }
 
@@ -1035,6 +1039,46 @@ mod build_api_turns_from_rollout_items_tests {
             turns[0].items,
             compaction_pair("compact-1", " streamed summary ")
         );
+    }
+
+    #[test]
+    fn pruning_prefers_typed_summary_by_authority_and_prefix_relationship() {
+        for (marker_summary, typed_summary, expected_summary) in [
+            (
+                "long but wrong wording",
+                "corrected summary",
+                "corrected summary",
+            ),
+            ("complete summary", "complete", "complete summary"),
+            (
+                "partial summary",
+                "partial summary extended",
+                "partial summary extended",
+            ),
+            (
+                " streamed summary ",
+                " streamed summary ",
+                " streamed summary ",
+            ),
+        ] {
+            let mut turns = vec![completed_turn(
+                "compact-turn",
+                vec![
+                    ThreadItem::ContextCompaction {
+                        id: "compact-1".into(),
+                        summary: Some(marker_summary.into()),
+                    },
+                    agent_message("compact-1:summary", typed_summary),
+                ],
+            )];
+
+            prune_turns_to_latest_compaction_boundary(&mut turns);
+
+            assert_eq!(
+                turns[0].items,
+                compaction_pair("compact-1", expected_summary)
+            );
+        }
     }
 
     #[test]
@@ -1387,6 +1431,45 @@ mod build_api_turns_from_rollout_items_tests {
             ]
             .concat()
         );
+    }
+
+    #[test]
+    fn duplicate_compaction_pairs_accept_later_corrections_and_extensions() {
+        for (existing, incoming, expected) in [
+            (
+                "long but wrong wording",
+                "corrected summary",
+                "corrected summary",
+            ),
+            (
+                "partial summary",
+                "partial summary extended",
+                "partial summary extended",
+            ),
+        ] {
+            let mut turns = vec![
+                completed_turn(
+                    "persisted-compact-turn",
+                    vec![
+                        context_compaction("compact-1"),
+                        agent_message("compact-1:summary", existing),
+                    ],
+                ),
+                completed_turn(
+                    "live-compact-turn",
+                    vec![
+                        context_compaction("compact-1"),
+                        agent_message("compact-1:summary", incoming),
+                    ],
+                ),
+            ];
+
+            prune_turns_to_latest_compaction_boundary(&mut turns);
+
+            assert_eq!(turns.len(), 1);
+            assert_eq!(turns[0].id, "live-compact-turn");
+            assert_eq!(turns[0].items, compaction_pair("compact-1", expected));
+        }
     }
 
     #[test]

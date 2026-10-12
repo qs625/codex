@@ -3895,6 +3895,69 @@ test("mergeThreadSnapshot keeps the complete summary when the latest duplicate i
   });
 });
 
+test("mergeThreadSnapshot lets the latest summary correct or extend prior text", () => {
+  for (const [existingText, incomingText, expectedText] of [
+    ["long but wrong wording", "corrected summary", "corrected summary"],
+    ["partial summary", "partial summary extended", "partial summary extended"],
+  ]) {
+    const merged = mergeThreadSnapshot(null, {
+      ...makeThread(),
+      turns: [
+        makeTurn("persisted-compact", [
+          makeCompactItem("compact-1"),
+          makeAgentMessage("compact-1:summary", existingText),
+        ]),
+        makeTurn("live-compact", [
+          makeCompactItem("compact-1"),
+          makeAgentMessage("compact-1:summary", incomingText),
+        ]),
+      ],
+    });
+
+    assert.deepEqual(
+      merged.turns.flatMap((turn) =>
+        turn.items.map((item) => [
+          item.id,
+          item.type === "agentMessage" ? item.text : null,
+        ]),
+      ),
+      [
+        ["compact-1", null],
+        ["compact-1:summary", expectedText],
+      ],
+    );
+  }
+});
+
+test("normalizeThreadSnapshot resolves legacy and typed summaries by authority and prefix", () => {
+  for (const [markerText, typedText, expectedText] of [
+    ["long but wrong wording", "corrected summary", "corrected summary"],
+    ["complete summary", "complete", "complete summary"],
+    ["partial summary", "partial summary extended", "partial summary extended"],
+  ]) {
+    const normalized = normalizeThreadSnapshot({
+      ...makeThread(),
+      turns: [
+        makeTurn("compact-turn", [
+          makeCompactItem("compact-1", markerText),
+          makeAgentMessage("compact-1:summary", typedText),
+        ]),
+      ],
+    });
+
+    assert.deepEqual(
+      normalized.turns[0]?.items.map((item) => [
+        item.id,
+        item.type === "agentMessage" ? item.text : null,
+      ]),
+      [
+        ["compact-1", null],
+        ["compact-1:summary", expectedText],
+      ],
+    );
+  }
+});
+
 test("same-turn compactions preserve ordered atomic pairs and the latest suffix", () => {
   const normalized = normalizeThreadSnapshot({
     ...makeThread(),

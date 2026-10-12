@@ -1102,6 +1102,65 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
 }
 
 #[test]
+fn thread_history_compact_summary_uses_authority_and_prefix_rules() {
+    let thread_id = protocol::ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+        .expect("valid thread id");
+    for (existing, incoming, expected) in [
+        (
+            "long but wrong wording",
+            "corrected summary",
+            "corrected summary",
+        ),
+        ("complete summary", "complete", "complete summary"),
+        (
+            "partial summary",
+            "partial summary extended",
+            "partial summary extended",
+        ),
+    ] {
+        let items = vec![
+            protocol::protocol::RolloutItem::Compacted(protocol::protocol::CompactedItem {
+                message: existing.into(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(
+                protocol::protocol::ItemCompletedEvent {
+                    thread_id,
+                    turn_id: "turn-compact".into(),
+                    item: protocol::items::TurnItem::ContextCompaction(
+                        protocol::items::ContextCompactionItem {
+                            id: "live-compact-id".into(),
+                            summary: Some(incoming.into()),
+                            replacement_history: Vec::new(),
+                        },
+                    ),
+                    completed_at_ms: 1,
+                },
+            )),
+        ];
+
+        let turns = crate::protocol::thread_history::build_turns_from_rollout_items(&items);
+
+        assert_eq!(
+            turns[0].items,
+            vec![
+                ThreadItem::ContextCompaction {
+                    id: "live-compact-id".into(),
+                    summary: None,
+                },
+                ThreadItem::AgentMessage {
+                    id: "live-compact-id:summary".into(),
+                    text: expected.into(),
+                    phase: None,
+                    memory_citation: None,
+                },
+            ]
+        );
+    }
+}
+
+#[test]
 fn thread_history_does_not_duplicate_existing_schedule_monitor_from_subscription_snapshot() {
     let items = vec![
         protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnStarted(

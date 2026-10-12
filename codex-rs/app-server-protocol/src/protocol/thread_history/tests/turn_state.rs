@@ -596,6 +596,47 @@ fn persisted_completed_compaction_rebinds_generated_marker_to_live_identity() {
 }
 
 #[test]
+fn completed_compaction_summary_uses_authority_and_prefix_rules() {
+    let thread_id =
+        ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread id");
+    for (existing, incoming, expected) in [
+        (
+            "long but wrong wording",
+            "corrected summary",
+            "corrected summary",
+        ),
+        ("complete summary", "complete", "complete summary"),
+        (
+            "partial summary",
+            "partial summary extended",
+            "partial summary extended",
+        ),
+    ] {
+        let items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: existing.into(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id,
+                turn_id: "turn-compact".into(),
+                item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+                    id: "live-compact-id".into(),
+                    summary: Some(incoming.into()),
+                    replacement_history: Vec::new(),
+                }),
+                completed_at_ms: 1,
+            })),
+        ];
+
+        let turns = build_turns_from_rollout_items(&items);
+
+        assert_eq!(turns[0].items, compaction_pair("live-compact-id", expected));
+    }
+}
+
+#[test]
 fn persisted_completed_compaction_before_checkpoint_stays_single_typed_item() {
     let completed = RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
         thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
