@@ -432,6 +432,15 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
 });
 
+test("ConversationPanel does not submit or select suggestions during IME composition", () => {
+  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
+
+  assert.match(
+    source,
+    /onKeyDown=\{\(event\) => \{\s+if \(event\.nativeEvent\.isComposing\) \{\s+return;/,
+  );
+});
+
 test("SidebarPanel exposes the settings action", () => {
   const sidebar = makeSidebar();
 

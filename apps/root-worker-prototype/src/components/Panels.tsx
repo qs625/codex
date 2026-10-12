@@ -1773,6 +1773,9 @@ export function ConversationPanel({
             onChange={(event) => onDraftChange(event.target.value)}
             onPaste={onHandleComposerPaste}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) {
+                return;
+              }
               if (slashMenuVisible) {
                 if (event.key === "ArrowDown") {
                   if (slashSuggestions.length === 0) {
