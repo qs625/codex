@@ -196,11 +196,9 @@ test("AgentTreeNode lifecycle text and status dot share the typed status label",
 });
 
 test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation", () => {
-  const collapsible = makeNode(
-    "owner",
-    { type: "waiting", reason: "child" },
-    [makeNode("reviewer", { type: "final", result: { type: "completed" } })],
-  );
+  const collapsible = makeNode("owner", { type: "waiting", reason: "child" }, [
+    makeNode("reviewer", { type: "final", result: { type: "completed" } }),
+  ]);
   const collapsed = renderNode(collapsible, {
     collapsed: ["owner"],
     deleting: ["owner"],
@@ -212,7 +210,10 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
     collapsed,
     /aria-label="\/owner, feature-owner, Waiting on subagent, 1 descendant, Deleting"/,
   );
-  assert.match(collapsed, /class="tree-node-status">Waiting on subagent<\/span>/);
+  assert.match(
+    collapsed,
+    /class="tree-node-status">Waiting on subagent<\/span>/,
+  );
   assert.doesNotMatch(collapsed, /\/reviewer/);
 
   const placeholder: TreeNode = {
@@ -232,6 +233,29 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
     /class="tree-node-status">Starting worker…<\/span>/,
   );
   assert.doesNotMatch(placeholderMarkup, /class="tree-node-role"/);
+});
+
+test("AgentTreeNode expands one level without recursively opening descendants", () => {
+  const grandchild = makeNode("grandchild", {
+    type: "final",
+    result: { type: "completed" },
+  });
+  const child = makeNode(
+    "child",
+    { type: "final", result: { type: "completed" } },
+    [grandchild],
+  );
+  const parent = makeNode(
+    "parent",
+    { type: "final", result: { type: "completed" } },
+    [child],
+  );
+
+  const markup = renderNode(parent, { collapsed: ["child"] });
+
+  assert.match(markup, /\/child/);
+  assert.match(markup, /tree-toggle collapsed/);
+  assert.doesNotMatch(markup, /\/grandchild/);
 });
 
 test("duplicate project roots keep depth-one layout and agent role identity", () => {
@@ -258,10 +282,8 @@ test("duplicate project roots keep depth-one layout and agent role identity", ()
     preview: "Complete",
     updatedAt: 10,
   };
-  const project = buildProjectAgentSidebar([
-    canonicalRoot,
-    duplicateRoot,
-  ]).projects[0];
+  const project = buildProjectAgentSidebar([canonicalRoot, duplicateRoot])
+    .projects[0];
   const duplicateNode = project?.tree.children.find(
     (child) => child.threadId === duplicateRoot.id,
   );
@@ -309,4 +331,23 @@ test("thread tree depth and truncation use one stable layout formula", () => {
     /\.tree-node-role \{[\s\S]*flex: 0 1 auto;[\s\S]*max-width: 42%;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;/,
   );
   assert.match(css, /\.tree-count \{[\s\S]*flex: 0 0 auto;/);
+});
+
+test("Done indicators use the shared light neutral token in every row state", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+
+  assert.match(css, /--tree-status-neutral-indicator: #a8a29e;/);
+  assert.match(
+    css,
+    /\.tree-inline-status\.done \{\s*background: var\(--tree-status-neutral-indicator\);\s*\}/,
+  );
+  assert.match(
+    css,
+    /\.status-dot\.done \{\s*background: var\(--tree-status-neutral-indicator\);\s*\}/,
+  );
+  assert.doesNotMatch(css, /\.tree-inline-status\.done\s*\{[^}]*#4b5563/);
+  assert.doesNotMatch(
+    css,
+    /\.(?:selected|contains-selected)[^{,]*\.tree-inline-status|:(?:hover|focus|focus-within)[^{,]*\.tree-inline-status/,
+  );
 });

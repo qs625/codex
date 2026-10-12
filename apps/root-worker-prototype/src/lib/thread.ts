@@ -612,15 +612,19 @@ export function getThreadAncestorIds(threads: Thread[], threadId: string) {
   return ancestorIds;
 }
 
-export function revealThreadInSidebarState({
-  collapsedProjectIds,
-  collapsedThreadIds,
+export function collectExpandableThreadIds(
+  projectSidebar: ProjectAgentSidebar,
+): string[] {
+  return projectSidebar.projects.flatMap((project) =>
+    project.tree.children.flatMap(collectExpandableTreeNodeIds),
+  );
+}
+
+export function threadSidebarSelectionReveal({
   projectSidebar,
   threadId,
   threads,
 }: {
-  collapsedProjectIds: readonly string[];
-  collapsedThreadIds: readonly string[];
   projectSidebar: ProjectAgentSidebar;
   threadId: string;
   threads: Thread[];
@@ -630,26 +634,14 @@ export function revealThreadInSidebarState({
     treeContainsThread(candidate.tree, threadId),
   );
   const targetIsProjectRoot = project?.tree.threadId === threadId;
-  const ancestorIdSet = new Set(
-    project
-      ? ancestorIds.filter((ancestorId) => ancestorId !== project.tree.threadId)
-      : ancestorIds,
-  );
 
   return {
-    collapsedThreadIds: targetIsProjectRoot
-      ? [...collapsedThreadIds]
-      : collapsedThreadIds.filter((value) => !ancestorIdSet.has(value)),
-    collapsedProjectIds:
-      project && !targetIsProjectRoot
-        ? collapsedProjectIds.filter((value) => value !== project.id)
-        : [...collapsedProjectIds],
-    expandedProjectId:
-      project &&
-      !targetIsProjectRoot &&
-      collapsedProjectIds.includes(project.id)
-        ? project.id
-        : null,
+    threadIds: targetIsProjectRoot
+      ? []
+      : ancestorIds.filter(
+          (ancestorId) => ancestorId !== project?.tree.threadId,
+        ),
+    projectId: project && !targetIsProjectRoot ? project.id : null,
   };
 }
 
@@ -658,6 +650,13 @@ function treeContainsThread(node: TreeNode, threadId: string): boolean {
     node.threadId === threadId ||
     node.children.some((child) => treeContainsThread(child, threadId))
   );
+}
+
+function collectExpandableTreeNodeIds(node: TreeNode): string[] {
+  return [
+    ...(node.children.length > 0 ? [node.threadId] : []),
+    ...node.children.flatMap(collectExpandableTreeNodeIds),
+  ];
 }
 
 export function getAgentRoleLabel(thread: Thread) {
@@ -885,8 +884,7 @@ export function updateThreadItem(
   const nextItem = normalizeThreadItemSnapshot(
     applyItemTimestamps(item, timestamps),
   );
-  const targetTurnId =
-    compactionTurnIdForItem(thread, nextItem) ?? turnId;
+  const targetTurnId = compactionTurnIdForItem(thread, nextItem) ?? turnId;
   const nextItemIsInitContext = initContextItemKey(nextItem) !== null;
   let shouldUpdateActiveCommandItems = false;
   const finalize = (updated: Thread) => {
@@ -2196,8 +2194,7 @@ function normalizeCompactionDisplayItems(items: ThreadItem[]) {
     }
     const previous = items[index - 1];
     return (
-      previous?.type === "contextCompaction" &&
-      previous.id === compactionId
+      previous?.type === "contextCompaction" && previous.id === compactionId
     );
   });
   if (alreadyCanonical) {
@@ -2219,8 +2216,7 @@ function normalizeCompactionDisplayItems(items: ThreadItem[]) {
         summaryItem && preferredSummaryText === typedSummaryText
           ? typedSummaryText
           : markerSummaryText.trim();
-      const marker =
-        item.summary == null ? item : { ...item, summary: null };
+      const marker = item.summary == null ? item : { ...item, summary: null };
       changed ||= marker !== item;
       normalized.push(marker);
       if (summaryText.trim()) {

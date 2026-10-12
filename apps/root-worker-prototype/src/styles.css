@@ -1,4 +1,5 @@
 :root {
+  --tree-status-neutral-indicator: #a8a29e;
   color: #171717;
   background:
     radial-gradient(
@@ -1396,11 +1397,11 @@ body.macos-window-chrome
   height: 7px;
   flex: 0 0 auto;
   border-radius: 999px;
-  background: #a8a29e;
+  background: var(--tree-status-neutral-indicator);
 }
 
 .tree-inline-status.todo {
-  background: #a8a29e;
+  background: var(--tree-status-neutral-indicator);
 }
 
 .tree-inline-status.doing {
@@ -1437,18 +1438,18 @@ body.macos-window-chrome
 }
 
 .tree-inline-status.done {
-  background: #4b5563;
+  background: var(--tree-status-neutral-indicator);
 }
 
 .status-dot {
   width: 10px;
   height: 10px;
   border-radius: 999px;
-  background: #a8a29e;
+  background: var(--tree-status-neutral-indicator);
 }
 
 .status-dot.todo {
-  background: #a8a29e;
+  background: var(--tree-status-neutral-indicator);
 }
 
 .status-dot.doing {
@@ -1485,7 +1486,7 @@ body.macos-window-chrome
 }
 
 .status-dot.done {
-  background: #4b5563;
+  background: var(--tree-status-neutral-indicator);
 }
 
 .sidebar-footer {

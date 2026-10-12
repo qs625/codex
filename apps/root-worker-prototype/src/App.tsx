@@ -113,6 +113,7 @@ import {
   applyPendingThreadUpdates,
   buildCurrentThreadTodoItems,
   buildProjectAgentSidebar,
+  collectExpandableThreadIds,
   findProjectByRootIdentity,
   getAgentRoleLabel,
   getThreadItemNotificationSyntheticTurnStatus,
@@ -139,8 +140,8 @@ import {
   pickInitialThread,
   preserveTerminalLifecycleStatus,
   queuePendingThreadUpdate,
-  revealThreadInSidebarState,
   rootAgentPathFromTaskName,
+  threadSidebarSelectionReveal,
   threadDisplayStatusClass,
   updateThreadItem,
   updateThreadLifecycleStatusFromNotification,
@@ -152,6 +153,20 @@ import {
   upsertThreadMetadataPreservingTurns,
   type ThreadUpdate,
 } from "./lib/thread";
+import {
+  collapsedThreadIdsFromPreferences,
+  emptyThreadTreeSelectionRevealState,
+  expandedThreadIdsFromPreferences,
+  readThreadTreeExpansionPreferences,
+  reconcileThreadTreeExpansionPreferences,
+  reconcileThreadTreeSelectionReveal,
+  removeThreadTreeExpansionPreferences,
+  removeThreadTreeSelectionRevealIds,
+  setThreadTreeExpansionPreference,
+  storeThreadTreeExpansionPreferences,
+  suppressProjectTreeSelectionReveal,
+  suppressThreadTreeSelectionReveal,
+} from "./lib/threadTreeExpansionPreferences";
 import {
   appendVoiceTranscriptDelta,
   buildVoiceDraft,
@@ -439,7 +454,11 @@ function App() {
     useState<string | null>(null);
   const [newProjectName, setNewProjectName] = useState("Project chat");
   const [error, setError] = useState<string | null>(null);
-  const [collapsedPaths, setCollapsedPaths] = useState<string[]>([]);
+  const [threadTreeExpansionPreferences, setThreadTreeExpansionPreferences] =
+    useState(readThreadTreeExpansionPreferences);
+  const [threadTreeSelectionReveal, setThreadTreeSelectionReveal] = useState(
+    emptyThreadTreeSelectionRevealState,
+  );
   const [collapsedProjectIds, setCollapsedProjectIds] = useState<string[]>([]);
   const [treeMenu, setTreeMenu] = useState<TreeMenuState | null>(null);
   const [rightPanelView, setRightPanelView] = useState<RightPanelView>(
@@ -1303,11 +1322,31 @@ function App() {
     () => buildCurrentThreadTodoItems(sessionThreads, selectedThreadId, "all"),
     [selectedThreadId, sessionThreads],
   );
-  const collapsedSet = useMemo(() => new Set(collapsedPaths), [collapsedPaths]);
-  const collapsedProjectSet = useMemo(
-    () => new Set(collapsedProjectIds),
-    [collapsedProjectIds],
+  const expandableThreadIds = useMemo(
+    () => collectExpandableThreadIds(projectSidebar),
+    [projectSidebar],
   );
+  const collapsedSet = useMemo(() => {
+    return collapsedThreadIdsFromPreferences(
+      expandableThreadIds,
+      threadTreeExpansionPreferences,
+      new Set(threadTreeSelectionReveal.revealedThreadIds),
+    );
+  }, [
+    expandableThreadIds,
+    threadTreeSelectionReveal.revealedThreadIds,
+    threadTreeExpansionPreferences,
+  ]);
+  const collapsedProjectSet = useMemo(() => {
+    const revealedProjectIds = new Set(
+      threadTreeSelectionReveal.revealedProjectIds,
+    );
+    return new Set(
+      collapsedProjectIds.filter(
+        (projectId) => !revealedProjectIds.has(projectId),
+      ),
+    );
+  }, [collapsedProjectIds, threadTreeSelectionReveal.revealedProjectIds]);
 
   useEffect(() => {
     setCollapsedProjectIds((current) =>
@@ -1319,6 +1358,35 @@ function App() {
     );
   }, [projectIds]);
 
+  useEffect(() => {
+    const explicitlyExpandedThreadIds = expandedThreadIdsFromPreferences(
+      threadTreeExpansionPreferences,
+    );
+    const reveal = selectedThreadId
+      ? threadSidebarSelectionReveal({
+          projectSidebar,
+          threadId: selectedThreadId,
+          threads,
+        })
+      : { threadIds: [], projectId: null };
+    setThreadTreeSelectionReveal((current) =>
+      reconcileThreadTreeSelectionReveal({
+        state: current,
+        selectedThreadId,
+        threadIds: reveal.threadIds,
+        projectId: reveal.projectId,
+        explicitlyExpandedThreadIds,
+        collapsedProjectIds: new Set(collapsedProjectIds),
+      }),
+    );
+  }, [
+    collapsedProjectIds,
+    projectSidebar,
+    selectedThreadId,
+    threadTreeExpansionPreferences,
+    threads,
+  ]);
+
   async function loadBootstrap() {
     try {
       const payload =
@@ -1328,6 +1396,14 @@ function App() {
         runtimeRestartProgressFromBootstrap(payload.expectedRestart),
       );
       const normalizedThreads = payload.threads.map(normalizeThreadSnapshot);
+      setThreadTreeExpansionPreferences((current) => {
+        const next = reconcileThreadTreeExpansionPreferences(
+          current,
+          new Set(normalizedThreads.map((thread) => thread.id)),
+        );
+        storeThreadTreeExpansionPreferences(next);
+        return next;
+      });
       touchedProjectCollapseIdsRef.current.clear();
       setCollapsedProjectIds(
         buildProjectAgentSidebar(normalizedThreads).projects.map(
@@ -1575,6 +1651,14 @@ function App() {
 
   function removeThreadLocally(threadIds: Iterable<string>) {
     const threadIdSet = new Set(threadIds);
+    setThreadTreeExpansionPreferences((current) => {
+      const next = removeThreadTreeExpansionPreferences(current, threadIdSet);
+      storeThreadTreeExpansionPreferences(next);
+      return next;
+    });
+    setThreadTreeSelectionReveal((current) =>
+      removeThreadTreeSelectionRevealIds(current, threadIdSet),
+    );
     setDeletingThreadIds((current) => {
       const next = new Set(current);
       for (const threadId of threadIdSet) {
@@ -2660,20 +2744,36 @@ function App() {
   }
 
   function toggleTreeNode(threadId: string) {
-    setCollapsedPaths((current) =>
-      current.includes(threadId)
-        ? current.filter((value) => value !== threadId)
-        : [...current, threadId],
+    const shouldExpand = collapsedSet.has(threadId);
+    setThreadTreeSelectionReveal((current) =>
+      suppressThreadTreeSelectionReveal(current, threadId),
     );
+    setThreadTreeExpansionPreferences((current) => {
+      const next = setThreadTreeExpansionPreference(
+        current,
+        threadId,
+        shouldExpand,
+      );
+      storeThreadTreeExpansionPreferences(next);
+      return next;
+    });
   }
 
   function toggleProject(projectId: string) {
     touchedProjectCollapseIdsRef.current.add(projectId);
-    setCollapsedProjectIds((current) =>
-      current.includes(projectId)
-        ? current.filter((value) => value !== projectId)
-        : [...current, projectId],
+    setThreadTreeSelectionReveal((current) =>
+      suppressProjectTreeSelectionReveal(current, projectId),
     );
+    const shouldCollapse = !collapsedProjectSet.has(projectId);
+    setCollapsedProjectIds((current) => {
+      const currentlyCollapsed = current.includes(projectId);
+      if (shouldCollapse === currentlyCollapsed) {
+        return current;
+      }
+      return shouldCollapse
+        ? [...current, projectId]
+        : current.filter((value) => value !== projectId);
+    });
   }
 
   function expandProjectSection(projectId: string) {
@@ -2683,23 +2783,7 @@ function App() {
     );
   }
 
-  function revealThreadInSidebar(threadId: string) {
-    const next = revealThreadInSidebarState({
-      collapsedProjectIds,
-      collapsedThreadIds: collapsedPaths,
-      projectSidebar,
-      threadId,
-      threads,
-    });
-    if (next.expandedProjectId) {
-      touchedProjectCollapseIdsRef.current.add(next.expandedProjectId);
-    }
-    setCollapsedPaths(next.collapsedThreadIds);
-    setCollapsedProjectIds(next.collapsedProjectIds);
-  }
-
   function selectThread(threadId: string) {
-    revealThreadInSidebar(threadId);
     openConversationWorkspaceTab(threadId);
     setSelectedThreadId(threadId);
   }
