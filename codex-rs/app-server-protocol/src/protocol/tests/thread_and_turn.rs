@@ -1080,7 +1080,13 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
         vec![
             ThreadItem::ContextCompaction {
                 id: "item-1".into(),
-                summary: Some("summary".into()),
+                summary: None,
+            },
+            ThreadItem::AgentMessage {
+                id: "item-1:summary".into(),
+                text: "summary".into(),
+                phase: None,
+                memory_citation: None,
             },
             ThreadItem::InjectedContext {
                 id: init_context_id.into(),

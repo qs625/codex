@@ -1783,7 +1783,6 @@ export const CompactRow = memo(function CompactRow({
   const [isArchivedHistoryOpen, setIsArchivedHistoryOpen] = useState(
     archivedHistoryInitiallyOpen,
   );
-  const compactSummary = entry.compactSummary?.trim() ?? "";
 
   return (
     <section
@@ -1803,14 +1802,6 @@ export const CompactRow = memo(function CompactRow({
             <time>{entry.timestamp}</time>
           </div>
         </div>
-        {compactSummary ? (
-          <div className="compact-summary-body">
-            <MarkdownContent
-              text={compactSummary}
-              {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
-            />
-          </div>
-        ) : null}
         {hasArchivedHistory ? (
           <details
             className="compact-history-details"

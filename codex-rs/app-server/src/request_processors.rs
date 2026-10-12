@@ -609,6 +609,10 @@ pub(crate) fn apply_thread_stats_from_rollout_items(thread: &mut Thread, items: 
 }
 
 pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
+    for turn in turns.iter_mut() {
+        turn.items = normalize_compaction_display_items(&turn.items);
+    }
+    dedupe_compaction_display_pairs(turns);
     let latest_compaction = turns
         .iter()
         .enumerate()
@@ -624,12 +628,212 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
         return;
     };
 
-    turns.drain(..turn_index);
-    if let Some(first_turn) = turns.first_mut() {
-        first_turn.items.drain(..item_index);
+    for (index, turn) in turns.iter_mut().enumerate() {
+        if index > turn_index {
+            continue;
+        }
+        let prefix_end = if index == turn_index {
+            item_index
+        } else {
+            turn.items.len()
+        };
+        let mut retained_prefix = retain_compaction_display_pairs(&turn.items[..prefix_end]);
+        if index == turn_index {
+            retained_prefix.extend_from_slice(&turn.items[item_index..]);
+        }
+        turn.items = retained_prefix;
     }
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
+}
+
+fn dedupe_compaction_display_pairs(turns: &mut [Turn]) {
+    let mut latest_marker_positions = HashMap::new();
+    let mut summary_items = HashMap::new();
+    for (turn_index, turn) in turns.iter().enumerate() {
+        for (item_index, item) in turn.items.iter().enumerate() {
+            match item {
+                ThreadItem::ContextCompaction { id, .. } => {
+                    latest_marker_positions.insert(id.clone(), (turn_index, item_index));
+                }
+                ThreadItem::AgentMessage { id, .. } => {
+                    if let Some(compaction_id) = id.strip_suffix(":summary") {
+                        summary_items
+                            .entry(compaction_id.to_string())
+                            .and_modify(|existing| {
+                                *existing = merge_compaction_summary_items(existing, item);
+                            })
+                            .or_insert_with(|| item.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let compaction_ids = latest_marker_positions
+        .keys()
+        .cloned()
+        .collect::<HashSet<_>>();
+
+    for (turn_index, turn) in turns.iter_mut().enumerate() {
+        let mut items = Vec::new();
+        for (item_index, item) in turn.items.iter().enumerate() {
+            match item {
+                ThreadItem::ContextCompaction { id, .. } => {
+                    if latest_marker_positions.get(id) != Some(&(turn_index, item_index)) {
+                        continue;
+                    }
+                    items.push(item.clone());
+                    if let Some(summary_item) = summary_items.get(id) {
+                        items.push(summary_item.clone());
+                    }
+                }
+                ThreadItem::AgentMessage { id, .. }
+                    if id
+                        .strip_suffix(":summary")
+                        .is_some_and(|compaction_id| compaction_ids.contains(compaction_id)) => {}
+                _ => items.push(item.clone()),
+            }
+        }
+        turn.items = items;
+    }
+}
+
+fn merge_compaction_summary_items(existing: &ThreadItem, next: &ThreadItem) -> ThreadItem {
+    match (existing, next) {
+        (
+            ThreadItem::AgentMessage {
+                text: existing_text,
+                phase: existing_phase,
+                memory_citation: existing_memory_citation,
+                ..
+            },
+            ThreadItem::AgentMessage {
+                id,
+                text: next_text,
+                phase: next_phase,
+                memory_citation: next_memory_citation,
+            },
+        ) => ThreadItem::AgentMessage {
+            id: id.clone(),
+            text: prefer_more_complete_summary_text(existing_text, next_text).to_string(),
+            phase: next_phase.clone().or_else(|| existing_phase.clone()),
+            memory_citation: next_memory_citation
+                .clone()
+                .or_else(|| existing_memory_citation.clone()),
+        },
+        _ => next.clone(),
+    }
+}
+
+fn normalize_compaction_display_items(items: &[ThreadItem]) -> Vec<ThreadItem> {
+    let compaction_ids = items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::ContextCompaction { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
+    let summary_items = items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::AgentMessage { id, .. } => id
+                .strip_suffix(":summary")
+                .filter(|compaction_id| compaction_ids.contains(compaction_id))
+                .map(|compaction_id| (compaction_id, item)),
+            _ => None,
+        })
+        .collect::<HashMap<_, _>>();
+    let mut normalized = Vec::new();
+
+    for item in items {
+        match item {
+            ThreadItem::ContextCompaction { id, summary } => {
+                normalized.push(ThreadItem::ContextCompaction {
+                    id: id.clone(),
+                    summary: None,
+                });
+                let typed_summary = summary_items.get(id.as_str());
+                let typed_summary_text = typed_summary.and_then(|item| match item {
+                    ThreadItem::AgentMessage { text, .. } => Some(text.as_str()),
+                    _ => None,
+                });
+                let (summary_text, preserve_whitespace) = prefer_compaction_summary_text(
+                    summary.as_deref().unwrap_or_default(),
+                    typed_summary_text.unwrap_or_default(),
+                );
+                let summary_text = if preserve_whitespace {
+                    summary_text
+                } else {
+                    summary_text.trim()
+                };
+                if !summary_text.trim().is_empty() {
+                    let (phase, memory_citation) = typed_summary
+                        .and_then(|item| match item {
+                            ThreadItem::AgentMessage {
+                                phase,
+                                memory_citation,
+                                ..
+                            } => Some((phase.clone(), memory_citation.clone())),
+                            _ => None,
+                        })
+                        .unwrap_or((None, None));
+                    normalized.push(ThreadItem::AgentMessage {
+                        id: format!("{id}:summary"),
+                        text: summary_text.to_string(),
+                        phase,
+                        memory_citation,
+                    });
+                }
+            }
+            ThreadItem::AgentMessage { id, .. }
+                if id
+                    .strip_suffix(":summary")
+                    .is_some_and(|compaction_id| compaction_ids.contains(compaction_id)) => {}
+            _ => normalized.push(item.clone()),
+        }
+    }
+
+    normalized
+}
+
+fn prefer_compaction_summary_text<'a>(
+    marker_summary: &'a str,
+    typed_summary: &'a str,
+) -> (&'a str, bool) {
+    if typed_summary.trim().len() >= marker_summary.trim().len() {
+        (typed_summary, true)
+    } else {
+        (marker_summary, false)
+    }
+}
+
+fn prefer_more_complete_summary_text<'a>(existing: &'a str, next: &'a str) -> &'a str {
+    if existing == next || existing.starts_with(next) {
+        existing
+    } else {
+        next
+    }
+}
+
+fn retain_compaction_display_pairs(items: &[ThreadItem]) -> Vec<ThreadItem> {
+    let mut retained = Vec::new();
+    let mut index = 0;
+    while index < items.len() {
+        let ThreadItem::ContextCompaction { id, .. } = &items[index] else {
+            index += 1;
+            continue;
+        };
+        retained.push(items[index].clone());
+        if let Some(ThreadItem::AgentMessage { id: summary_id, .. }) = items.get(index + 1) {
+            if summary_id == &format!("{id}:summary") {
+                retained.push(items[index + 1].clone());
+                index += 1;
+            }
+        }
+        index += 1;
+    }
+    retained
 }
 
 #[cfg(test)]
@@ -707,11 +911,11 @@ mod build_api_turns_from_rollout_items_tests {
         }
     }
 
-    fn context_compaction_with_summary(id: &str, summary: &str) -> ThreadItem {
-        ThreadItem::ContextCompaction {
-            id: id.into(),
-            summary: Some(summary.into()),
-        }
+    fn compaction_pair(id: &str, summary: &str) -> Vec<ThreadItem> {
+        vec![
+            context_compaction(id),
+            agent_message(&format!("{id}:summary"), summary),
+        ]
     }
 
     fn compacted_rollout_item() -> RolloutItem {
@@ -791,6 +995,49 @@ mod build_api_turns_from_rollout_items_tests {
     }
 
     #[test]
+    fn pruning_normalizes_legacy_compaction_summary_into_an_atomic_pair() {
+        let mut turns = vec![completed_turn(
+            "compact-turn",
+            vec![
+                ThreadItem::ContextCompaction {
+                    id: "compact-1".into(),
+                    summary: Some("legacy summary".into()),
+                },
+                agent_message("after-agent", "after"),
+            ],
+        )];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        assert_eq!(
+            turns[0].items,
+            [
+                compaction_pair("compact-1", "legacy summary"),
+                vec![agent_message("after-agent", "after")],
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn pruning_preserves_typed_compaction_summary_whitespace() {
+        let mut turns = vec![completed_turn(
+            "compact-turn",
+            vec![
+                context_compaction("compact-1"),
+                agent_message("compact-1:summary", " streamed summary "),
+            ],
+        )];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        assert_eq!(
+            turns[0].items,
+            compaction_pair("compact-1", " streamed summary ")
+        );
+    }
+
+    #[test]
     fn compact_summary_response_item_is_not_displayed_twice() {
         let turns = build_api_turns_from_rollout_items(&[
             RolloutItem::Compacted(protocol::protocol::CompactedItem {
@@ -816,10 +1063,7 @@ mod build_api_turns_from_rollout_items_tests {
         ]);
 
         assert_eq!(turns.len(), 1);
-        assert_eq!(
-            turns[0].items,
-            vec![context_compaction_with_summary("item-1", "summary")]
-        );
+        assert_eq!(turns[0].items, compaction_pair("item-1", "summary"));
     }
 
     #[test]
@@ -840,14 +1084,11 @@ mod build_api_turns_from_rollout_items_tests {
         )]);
 
         assert_eq!(turns.len(), 1);
-        assert_eq!(
-            turns[0].items,
-            vec![context_compaction_with_summary("item-1", "summary")]
-        );
+        assert_eq!(turns[0].items, compaction_pair("item-1", "summary"));
     }
 
     #[test]
-    fn compacted_item_projects_summary_on_typed_compaction_item() {
+    fn compacted_item_projects_summary_as_typed_agent_message() {
         let turns = build_api_turns_from_rollout_items(&[RolloutItem::Compacted(
             protocol::protocol::CompactedItem {
                 message: "## Current Goal\n\n- Compact summary".to_string(),
@@ -859,10 +1100,7 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
-            vec![context_compaction_with_summary(
-                "item-1",
-                "## Current Goal\n\n- Compact summary"
-            )]
+            compaction_pair("item-1", "## Current Goal\n\n- Compact summary")
         );
     }
 
@@ -932,13 +1170,10 @@ mod build_api_turns_from_rollout_items_tests {
         let turns = build_api_turns_from_rollout_items(&persisted);
 
         assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].items.len(), 2);
-        assert_eq!(
-            turns[0].items[0],
-            context_compaction_with_summary("item-1", "summary")
-        );
+        assert_eq!(turns[0].items.len(), 3);
+        assert_eq!(&turns[0].items[..2], compaction_pair("item-1", "summary"));
         assert!(matches!(
-            &turns[0].items[1],
+            &turns[0].items[2],
             ThreadItem::InjectedContext { title, sections, .. }
                 if title == "Init Context"
                     && sections.iter().map(|section| section.label.as_str()).collect::<Vec<_>>()
@@ -988,11 +1223,8 @@ mod build_api_turns_from_rollout_items_tests {
 
         let turns = build_api_turns_from_rollout_items(&persisted);
 
-        assert_eq!(turns[0].items.len(), 2);
-        assert_eq!(
-            turns[0].items[0],
-            context_compaction_with_summary("item-1", "summary")
-        );
+        assert_eq!(turns[0].items.len(), 3);
+        assert_eq!(&turns[0].items[..2], compaction_pair("item-1", "summary"));
         assert_eq!(
             turns[0]
                 .items
@@ -1015,13 +1247,10 @@ mod build_api_turns_from_rollout_items_tests {
         let turns = build_api_turns_from_rollout_items(&items);
 
         assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].items.len(), 2);
-        assert_eq!(
-            turns[0].items[0],
-            context_compaction_with_summary("item-1", "summary")
-        );
+        assert_eq!(turns[0].items.len(), 3);
+        assert_eq!(&turns[0].items[..2], compaction_pair("item-1", "summary"));
         assert!(matches!(
-            &turns[0].items[1],
+            &turns[0].items[2],
             ThreadItem::InjectedContext {
                 title,
                 preview,
@@ -1046,10 +1275,7 @@ mod build_api_turns_from_rollout_items_tests {
         let turns = build_api_turns_from_rollout_items(&items);
 
         assert_eq!(turns.len(), 2);
-        assert_eq!(
-            turns[0].items[0],
-            context_compaction_with_summary("item-1", "summary")
-        );
+        assert_eq!(turns[0].items, compaction_pair("item-1", "summary"));
         assert!(matches!(
             &turns[1].items[0],
             ThreadItem::InjectedContext { title, .. } if title == "Init Context"
@@ -1057,11 +1283,14 @@ mod build_api_turns_from_rollout_items_tests {
     }
 
     #[test]
-    fn prunes_display_turns_to_latest_of_multiple_compactions() {
+    fn preserves_each_compaction_pair_while_pruning_ordinary_history() {
         let mut turns = vec![
             completed_turn(
                 "first-compact-turn",
-                vec![context_compaction("compact-old")],
+                vec![
+                    context_compaction("compact-old"),
+                    agent_message("compact-old:summary", "old summary"),
+                ],
             ),
             completed_turn("middle-turn", vec![agent_message("middle-agent", "middle")]),
             completed_turn(
@@ -1078,14 +1307,85 @@ mod build_api_turns_from_rollout_items_tests {
                 .iter()
                 .map(|turn| turn.id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["latest-compact-turn", "after-turn"]
+            vec!["first-compact-turn", "latest-compact-turn", "after-turn"]
         );
         assert_eq!(
             turns
                 .iter()
                 .flat_map(|turn| turn.items.iter().map(ThreadItem::id))
                 .collect::<Vec<_>>(),
-            vec!["compact-new", "after-agent"]
+            vec![
+                "compact-old",
+                "compact-old:summary",
+                "compact-new",
+                "after-agent"
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_same_turn_compaction_pairs_without_crossing_summaries() {
+        let mut turns = vec![completed_turn(
+            "compact-turn",
+            vec![
+                context_compaction("compact-old"),
+                agent_message("between", "between"),
+                agent_message("compact-old:summary", "old summary"),
+                context_compaction("compact-new"),
+                agent_message("compact-new:summary", "new summary"),
+                agent_message("after", "after"),
+            ],
+        )];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        assert_eq!(
+            turns[0]
+                .items
+                .iter()
+                .map(ThreadItem::id)
+                .collect::<Vec<_>>(),
+            vec![
+                "compact-old",
+                "compact-old:summary",
+                "compact-new",
+                "compact-new:summary",
+                "after"
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicate_compaction_pairs_keep_complete_summary_on_latest_marker() {
+        let mut turns = vec![
+            completed_turn(
+                "persisted-compact-turn",
+                vec![
+                    context_compaction("compact-1"),
+                    agent_message("compact-1:summary", "complete persisted compact summary"),
+                ],
+            ),
+            completed_turn(
+                "live-compact-turn",
+                vec![
+                    context_compaction("compact-1"),
+                    agent_message("compact-1:summary", "complete persisted"),
+                    agent_message("live-after", "live suffix"),
+                ],
+            ),
+        ];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].id, "live-compact-turn");
+        assert_eq!(
+            turns[0].items,
+            [
+                compaction_pair("compact-1", "complete persisted compact summary"),
+                vec![agent_message("live-after", "live suffix")],
+            ]
+            .concat()
         );
     }
 

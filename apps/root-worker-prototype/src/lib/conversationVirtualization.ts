@@ -13,7 +13,6 @@ const TEXT_LINE_HEIGHT = 22;
 const TEXT_CHARS_PER_LINE = 72;
 const TOOL_CHARS_PER_LINE = 84;
 const ATTACHMENT_BLOCK_HEIGHT = 176;
-const COMPACT_SUMMARY_VERTICAL_PADDING = 12;
 const INTER_AGENT_IMAGE_HEIGHT = 220;
 
 export type ConversationVirtualLayout = {
@@ -40,7 +39,7 @@ export function estimateConversationCellHeight(cell: ConversationCell): number {
   }
 
   if (cell.kind === "compact") {
-    return estimateCompactCellHeight(cell.entries[0]);
+    return estimateCompactCellHeight();
   }
 
   return estimateMessageCellHeight(cell.entries);
@@ -175,16 +174,8 @@ function estimateToolCellHeight(entries: ConversationEntry[]) {
   return height;
 }
 
-function estimateCompactCellHeight(entry: ConversationEntry | undefined) {
-  const summary = entry?.compactSummary?.trim();
-  if (!summary) {
-    return DEFAULT_COMPACT_ROW_HEIGHT;
-  }
-  return (
-    DEFAULT_COMPACT_ROW_HEIGHT +
-    COMPACT_SUMMARY_VERTICAL_PADDING +
-    estimateWrappedTextHeight(summary, TEXT_CHARS_PER_LINE, 1)
-  );
+function estimateCompactCellHeight() {
+  return DEFAULT_COMPACT_ROW_HEIGHT;
 }
 
 function estimateNestedCellsHeight(cells: ConversationCell[]) {

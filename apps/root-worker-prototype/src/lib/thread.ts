@@ -882,20 +882,11 @@ export function updateThreadItem(
     syntheticTurnStatus?: "running" | "completed";
   },
 ) {
-  const nextItem = projectLegacyCompactionSummaryNotification(
-    thread,
-    normalizeThreadItemSnapshot(applyItemTimestamps(item, timestamps)),
+  const nextItem = normalizeThreadItemSnapshot(
+    applyItemTimestamps(item, timestamps),
   );
   const targetTurnId =
-    nextItem.type === "contextCompaction"
-      ? (thread.turns.find((turn) =>
-          turn.items.some(
-            (candidate) =>
-              candidate.type === "contextCompaction" &&
-              candidate.id === nextItem.id,
-          ),
-        )?.id ?? turnId)
-      : turnId;
+    compactionTurnIdForItem(thread, nextItem) ?? turnId;
   const nextItemIsInitContext = initContextItemKey(nextItem) !== null;
   let shouldUpdateActiveCommandItems = false;
   const finalize = (updated: Thread) => {
@@ -1182,32 +1173,11 @@ export function appendAgentDelta(
   itemId: string,
   delta: string,
 ) {
-  const legacyCompactionId = legacyCompactionIdFromSummaryItemId(itemId);
-  if (legacyCompactionId) {
-    let updated = false;
-    const turns = thread.turns.map((turn) => {
-      const items = turn.items.map((item) => {
-        if (
-          item.type !== "contextCompaction" ||
-          item.id !== legacyCompactionId
-        ) {
-          return item;
-        }
-        updated = true;
-        return {
-          ...item,
-          summary: `${item.summary ?? ""}${delta}`,
-        };
-      });
-      return updated ? { ...turn, items } : turn;
-    });
-    if (updated) {
-      return pruneThreadSnapshotToLatestCompact({ ...thread, turns });
-    }
-  }
+  const targetTurnId =
+    compactionTurnIdForSummaryItemId(thread, itemId) ?? turnId;
   if (
     threadHasCompactItem(thread) &&
-    !thread.turns.some((turn) => turn.id === turnId)
+    !thread.turns.some((turn) => turn.id === targetTurnId)
   ) {
     return thread;
   }
@@ -1217,9 +1187,9 @@ export function appendAgentDelta(
       text: item.text + delta,
     });
   };
-  const turns = thread.turns.some((turn) => turn.id === turnId)
+  const turns = thread.turns.some((turn) => turn.id === targetTurnId)
     ? thread.turns.map((turn) => {
-        if (turn.id !== turnId) {
+        if (turn.id !== targetTurnId) {
           return turn;
         }
         const hasItem = turn.items.some((item) => item.id === itemId);
@@ -1245,7 +1215,7 @@ export function appendAgentDelta(
     : [
         ...thread.turns,
         {
-          id: turnId,
+          id: targetTurnId,
           items: [
             markStreamingAgentMessage({
               type: "agentMessage",
@@ -1264,6 +1234,36 @@ export function appendAgentDelta(
         } satisfies Turn,
       ];
   return pruneThreadSnapshotToLatestCompact({ ...thread, turns });
+}
+
+function compactionTurnIdForItem(thread: Thread, item: ThreadItem) {
+  const compactionId =
+    item.type === "contextCompaction"
+      ? item.id
+      : item.type === "agentMessage"
+        ? legacyCompactionIdFromSummaryItemId(item.id)
+        : null;
+  return compactionId
+    ? thread.turns.find((turn) =>
+        turn.items.some(
+          (candidate) =>
+            candidate.type === "contextCompaction" &&
+            candidate.id === compactionId,
+        ),
+      )?.id
+    : undefined;
+}
+
+function compactionTurnIdForSummaryItemId(thread: Thread, itemId: string) {
+  const compactionId = legacyCompactionIdFromSummaryItemId(itemId);
+  return compactionId
+    ? thread.turns.find((turn) =>
+        turn.items.some(
+          (item) =>
+            item.type === "contextCompaction" && item.id === compactionId,
+        ),
+      )?.id
+    : undefined;
 }
 
 function isThreadActive(thread: Thread) {
@@ -2009,20 +2009,31 @@ export function pruneThreadSnapshotToLatestCompact(thread: Thread): Thread {
     : rawActiveCommandItems;
   let turns = thread.turns
     .filter((turn) => !isActiveSubscriptionsTurn(turn))
-    .filter((turn) => !isActiveCommandsTurn(turn));
+    .filter((turn) => !isActiveCommandsTurn(turn))
+    .map((turn) => {
+      const items = normalizeCompactionDisplayItems(turn.items);
+      return items === turn.items ? turn : { ...turn, items };
+    });
+  turns = dedupeCompactionDisplayPairsAcrossTurns(turns);
   const latestCompact = findLatestCompactItemPosition(turns);
   if (latestCompact) {
     turns = turns
-      .slice(latestCompact.turnIndex)
-      .map((turn, index) => {
-        const retainedTurn =
-          index === 0
-            ? { ...turn, items: turn.items.slice(latestCompact.itemIndex) }
-            : turn;
-        const items = foldLegacyCompactionSummaryItems(retainedTurn.items);
-        return items === retainedTurn.items
-          ? retainedTurn
-          : { ...retainedTurn, items };
+      .map((turn, turnIndex) => {
+        if (turnIndex > latestCompact.turnIndex) {
+          return turn;
+        }
+        const items =
+          turnIndex === latestCompact.turnIndex
+            ? [
+                ...retainCompactionDisplayPairs(
+                  turn.items.slice(0, latestCompact.itemIndex),
+                ),
+                ...turn.items.slice(latestCompact.itemIndex),
+              ]
+            : retainCompactionDisplayPairs(turn.items);
+        return threadItemsArrayEqual(items, turn.items)
+          ? turn
+          : { ...turn, items };
       })
       .filter((turn) => turn.items.length > 0 || turn.status === "running");
   }
@@ -2038,6 +2049,99 @@ export function pruneThreadSnapshotToLatestCompact(thread: Thread): Thread {
   }
 
   return { ...thread, turns, activeSubscriptionItems, activeCommandItems };
+}
+
+function dedupeCompactionDisplayPairsAcrossTurns(turns: Turn[]) {
+  const latestMarkerPositions = new Map<
+    string,
+    { turnIndex: number; itemIndex: number }
+  >();
+  const summaryItemsByCompactionId = new Map<
+    string,
+    Extract<ThreadItem, { type: "agentMessage" }>
+  >();
+  turns.forEach((turn, turnIndex) => {
+    turn.items.forEach((item, itemIndex) => {
+      if (item.type === "contextCompaction") {
+        latestMarkerPositions.set(item.id, { turnIndex, itemIndex });
+      } else if (item.type === "agentMessage") {
+        const compactionId = legacyCompactionIdFromSummaryItemId(item.id);
+        if (compactionId) {
+          const existingSummary = summaryItemsByCompactionId.get(compactionId);
+          summaryItemsByCompactionId.set(
+            compactionId,
+            existingSummary
+              ? (mergeThreadItem(existingSummary, item) as Extract<
+                  ThreadItem,
+                  { type: "agentMessage" }
+                >)
+              : item,
+          );
+        }
+      }
+    });
+  });
+
+  let changed = false;
+  const dedupedTurns = turns.map((turn, turnIndex) => {
+    const items: ThreadItem[] = [];
+    turn.items.forEach((item, itemIndex) => {
+      if (item.type === "contextCompaction") {
+        const latestPosition = latestMarkerPositions.get(item.id);
+        if (
+          latestPosition?.turnIndex !== turnIndex ||
+          latestPosition.itemIndex !== itemIndex
+        ) {
+          changed = true;
+          return;
+        }
+        items.push(item);
+        const summaryItem = summaryItemsByCompactionId.get(item.id);
+        if (summaryItem) {
+          items.push(summaryItem);
+        }
+        return;
+      }
+      if (item.type === "agentMessage") {
+        const compactionId = legacyCompactionIdFromSummaryItemId(item.id);
+        if (compactionId && latestMarkerPositions.has(compactionId)) {
+          changed ||= items.at(-1) !== item;
+          return;
+        }
+      }
+      items.push(item);
+    });
+    if (
+      items.length === turn.items.length &&
+      items.every((item, index) => item === turn.items[index])
+    ) {
+      return turn;
+    }
+    changed = true;
+    return { ...turn, items };
+  });
+
+  return changed ? dedupedTurns : turns;
+}
+
+function retainCompactionDisplayPairs(items: ThreadItem[]) {
+  const retained: ThreadItem[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    if (item?.type !== "contextCompaction") {
+      continue;
+    }
+    retained.push(item);
+    const summaryItem = items[index + 1];
+    if (
+      summaryItem?.type === "agentMessage" &&
+      summaryItem.id === `${item.id}:summary`
+    ) {
+      retained.push(summaryItem);
+      index += 1;
+    }
+  }
+  return retained;
 }
 
 function isActiveSubscriptionsTurn(turn: Turn) {
@@ -2101,7 +2205,7 @@ function normalizeTurnSnapshot(turn: Turn): Turn {
         : existing,
     );
   }, []);
-  const foldedItems = foldLegacyCompactionSummaryItems(items);
+  const foldedItems = normalizeCompactionDisplayItems(items);
   const reconciledItems =
     reconcileCommandExecutionExitNotificationsInItems(foldedItems);
 
@@ -2111,40 +2215,99 @@ function normalizeTurnSnapshot(turn: Turn): Turn {
     : { ...turn, items: reconciledItems };
 }
 
-function foldLegacyCompactionSummaryItems(items: ThreadItem[]) {
-  let changed = false;
-  const folded: ThreadItem[] = [];
-  const compactionIndexes = new Map<string, number>();
+function normalizeCompactionDisplayItems(items: ThreadItem[]) {
+  const compactionIds = new Set(
+    items.flatMap((item) =>
+      item.type === "contextCompaction" ? [item.id] : [],
+    ),
+  );
+  const summaryItemsByCompactionId = new Map<
+    string,
+    Extract<ThreadItem, { type: "agentMessage" }>
+  >();
+  for (const item of items) {
+    if (item.type !== "agentMessage") {
+      continue;
+    }
+    const compactionId = legacyCompactionIdFromSummaryItemId(item.id);
+    if (compactionId && compactionIds.has(compactionId)) {
+      summaryItemsByCompactionId.set(compactionId, item);
+    }
+  }
+  const alreadyCanonical = items.every((item, index) => {
+    if (item.type === "contextCompaction") {
+      return item.summary == null;
+    }
+    if (item.type !== "agentMessage") {
+      return true;
+    }
+    const compactionId = legacyCompactionIdFromSummaryItemId(item.id);
+    if (!compactionId || !compactionIds.has(compactionId)) {
+      return true;
+    }
+    const previous = items[index - 1];
+    return (
+      previous?.type === "contextCompaction" &&
+      previous.id === compactionId
+    );
+  });
+  if (alreadyCanonical) {
+    return items;
+  }
 
+  let changed = false;
+  const normalized: ThreadItem[] = [];
   for (const item of items) {
     if (item.type === "contextCompaction") {
-      compactionIndexes.set(item.id, folded.length);
-      folded.push(item);
+      const summaryItem = summaryItemsByCompactionId.get(item.id);
+      const markerSummaryText = item.summary ?? "";
+      const typedSummaryText = summaryItem?.text ?? "";
+      const preferredSummaryText = preferMoreCompleteText(
+        markerSummaryText,
+        typedSummaryText,
+      );
+      const summaryText =
+        summaryItem && preferredSummaryText === typedSummaryText
+          ? typedSummaryText
+          : markerSummaryText.trim();
+      const marker =
+        item.summary == null ? item : { ...item, summary: null };
+      changed ||= marker !== item;
+      normalized.push(marker);
+      if (summaryText.trim()) {
+        if (summaryItem && summaryItem.text === summaryText) {
+          normalized.push(summaryItem);
+        } else {
+          normalized.push({
+            type: "agentMessage",
+            id: `${item.id}:summary`,
+            text: summaryText,
+            phase: null,
+            memoryCitation: null,
+            ...mergeItemTimestamps(item, summaryItem ?? item),
+          });
+          changed = true;
+        }
+      }
       continue;
     }
 
     if (item.type === "agentMessage") {
       const compactionId = legacyCompactionIdFromSummaryItemId(item.id);
-      const compactionIndex = compactionId
-        ? compactionIndexes.get(compactionId)
-        : undefined;
-      const compaction =
-        compactionIndex === undefined ? undefined : folded[compactionIndex];
-      if (compaction?.type === "contextCompaction") {
-        folded[compactionIndex] = {
-          ...compaction,
-          ...mergeItemTimestamps(compaction, item),
-          summary: preferMoreCompleteText(compaction.summary ?? "", item.text),
-        };
+      if (compactionId && compactionIds.has(compactionId)) {
         changed = true;
         continue;
       }
     }
 
-    folded.push(item);
+    normalized.push(item);
   }
 
-  return changed ? folded : items;
+  return changed ||
+    normalized.length !== items.length ||
+    normalized.some((item, index) => item !== items[index])
+    ? normalized
+    : items;
 }
 
 function dropDuplicateInitContextItems(thread: Thread): Thread {
@@ -2437,35 +2600,6 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
 
 function normalizeThreadItemSnapshot(item: ThreadItem): ThreadItem {
   return item;
-}
-
-function projectLegacyCompactionSummaryNotification(
-  thread: Thread,
-  item: ThreadItem,
-): ThreadItem {
-  if (item.type !== "agentMessage") {
-    return item;
-  }
-  const compactionId = legacyCompactionIdFromSummaryItemId(item.id);
-  if (
-    !compactionId ||
-    !thread.turns.some((turn) =>
-      turn.items.some(
-        (candidate) =>
-          candidate.type === "contextCompaction" &&
-          candidate.id === compactionId,
-      ),
-    )
-  ) {
-    return item;
-  }
-  return {
-    type: "contextCompaction",
-    id: compactionId,
-    summary: item.text,
-    startedAtMs: item.startedAtMs,
-    completedAtMs: item.completedAtMs,
-  };
 }
 
 function legacyCompactionIdFromSummaryItemId(itemId: string) {

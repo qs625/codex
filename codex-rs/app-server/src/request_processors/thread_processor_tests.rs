@@ -1073,17 +1073,20 @@ mod thread_processor_behavior_tests {
         assert_eq!(thread.turns[0].status, TurnStatus::InProgress);
         assert_eq!(
             turn_item_ids(&thread.turns[0]),
-            vec!["item-1", "live-item-1"]
+            vec!["item-1", "item-1:summary", "live-item-1"]
         );
         assert!(matches!(
             &thread.turns[0].items[0],
-            ThreadItem::ContextCompaction {
-                id,
-                summary: Some(summary),
-            } if id == "item-1" && summary == "summary"
+            ThreadItem::ContextCompaction { id, summary: None }
+                if id == "item-1"
         ));
         assert!(matches!(
             &thread.turns[0].items[1],
+            ThreadItem::AgentMessage { id, text, .. }
+                if id == "item-1:summary" && text == "summary"
+        ));
+        assert!(matches!(
+            &thread.turns[0].items[2],
             ThreadItem::AgentMessage { id, text, .. }
                 if id == "live-item-1" && text == "live agent suffix"
         ));
@@ -1146,13 +1149,13 @@ mod thread_processor_behavior_tests {
         );
         prune_turns_to_latest_compaction_boundary(&mut thread.turns);
 
-        assert_eq!(turn_item_ids(&thread.turns[0]), vec!["item-3", "ctx-1"]);
+        assert_eq!(
+            turn_item_ids(&thread.turns[0]),
+            vec!["item-3", "item-3:summary", "ctx-1"]
+        );
         assert!(matches!(
-            &thread.turns[0].items[0],
-            ThreadItem::ContextCompaction {
-                summary: Some(summary),
-                ..
-            } if summary == "summary"
+            &thread.turns[0].items[1],
+            ThreadItem::AgentMessage { text, .. } if text == "summary"
         ));
     }
 
@@ -1185,7 +1188,7 @@ mod thread_processor_behavior_tests {
                 .iter()
                 .map(ThreadItem::id)
                 .collect::<Vec<_>>(),
-            vec!["item-2"]
+            vec!["item-3", "item-3:summary", "item-2"]
         );
         assert_eq!(thread.turns[0].status, TurnStatus::InProgress);
     }
@@ -1254,17 +1257,20 @@ mod thread_processor_behavior_tests {
                 .iter()
                 .map(ThreadItem::id)
                 .collect::<Vec<_>>(),
-            vec!["item-1", "live-item-1"]
+            vec!["item-1", "item-1:summary", "live-item-1"]
         );
         assert!(matches!(
             &turns[0].items[0],
-            ThreadItem::ContextCompaction {
-                id,
-                summary: Some(summary),
-            } if id == "item-1" && summary == "summary"
+            ThreadItem::ContextCompaction { id, summary: None }
+                if id == "item-1"
         ));
         assert!(matches!(
             &turns[0].items[1],
+            ThreadItem::AgentMessage { id, text, .. }
+                if id == "item-1:summary" && text == "summary"
+        ));
+        assert!(matches!(
+            &turns[0].items[2],
             ThreadItem::AgentMessage { id, text, .. }
                 if id == "live-item-1" && text == "live agent suffix"
         ));
@@ -1316,16 +1322,22 @@ mod thread_processor_behavior_tests {
     }
 
     fn assert_flat_compaction_display_items(items: &[ThreadItem]) {
-        assert_eq!(item_ids(items), vec!["item-3", "ctx-1", "item-4"]);
+        assert_eq!(
+            item_ids(items),
+            vec!["item-3", "item-3:summary", "ctx-1", "item-4"]
+        );
         assert!(matches!(
             &items[0],
-            ThreadItem::ContextCompaction {
-                id,
-                summary: Some(summary),
-            } if id == "item-3" && summary == "summary"
+            ThreadItem::ContextCompaction { id, summary: None }
+                if id == "item-3"
         ));
         assert!(matches!(
             &items[1],
+            ThreadItem::AgentMessage { id, text, .. }
+                if id == "item-3:summary" && text == "summary"
+        ));
+        assert!(matches!(
+            &items[2],
             ThreadItem::InjectedContext { sections, .. }
                 if sections
                     .iter()
@@ -1349,7 +1361,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(
             all_turn_item_ids(&thread.turns),
-            vec!["item-3", "item-4", "item-5"]
+            vec!["item-3", "item-3:summary", "item-4", "item-5"]
         );
         assert!(matches!(
             &thread.turns[0].items[0],
@@ -1404,14 +1416,14 @@ mod thread_processor_behavior_tests {
         assert_eq!(thread.turns.len(), 1);
         assert_eq!(
             turn_item_ids(&thread.turns[0]),
-            vec!["item-2", "item-3", "exec-after-compact"]
+            vec!["item-2", "item-2:summary", "item-3", "exec-after-compact"]
         );
         assert!(matches!(
-            &thread.turns[0].items[1],
+            &thread.turns[0].items[2],
             ThreadItem::AgentMessage { text, .. } if text == "visible after compact"
         ));
         assert!(matches!(
-            &thread.turns[0].items[2],
+            &thread.turns[0].items[3],
             ThreadItem::CommandExecution { id, .. } if id == "exec-after-compact"
         ));
     }
@@ -1456,7 +1468,10 @@ mod thread_processor_behavior_tests {
                 ("new-turn", TurnStatus::Completed),
             ]
         );
-        assert_eq!(turn_item_ids(&thread.turns[0]), vec!["item-3", "item-4"]);
+        assert_eq!(
+            turn_item_ids(&thread.turns[0]),
+            vec!["item-3", "item-3:summary", "item-4"]
+        );
         assert!(
             thread
                 .turns
@@ -1495,7 +1510,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(
             all_turn_item_ids(&thread.turns),
-            vec!["item-3", "item-4", "item-5"]
+            vec!["item-3", "item-3:summary", "item-4", "item-5"]
         );
     }
 
@@ -1529,7 +1544,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(
             all_turn_item_ids(&turns),
-            vec!["item-3", "item-4", "item-5"]
+            vec!["item-3", "item-3:summary", "item-4", "item-5"]
         );
     }
 

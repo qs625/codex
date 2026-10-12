@@ -47,6 +47,11 @@ function buildConversationCellsForSegment(
   options?: ConversationCellBuildOptions,
 ): ConversationCell[] {
   const cells: ConversationCell[] = [];
+  const compactSummaryEntryIds = new Set(
+    entries.flatMap((entry) =>
+      entry.kind === "compact" ? [`${entry.id}:summary`] : [],
+    ),
+  );
   let entryIndex = 0;
 
   while (entryIndex < entries.length) {
@@ -96,6 +101,7 @@ function buildConversationCellsForSegment(
           entries: nextCellEntries,
         },
         entries[entryIndex + nextCellEntries.length]!,
+        compactSummaryEntryIds,
       )
     ) {
       nextCellEntries.push(entries[entryIndex + nextCellEntries.length]!);
@@ -164,6 +170,7 @@ function conversationCellReuseKey(cell: ConversationCell) {
 function shouldMergeConversationEntry(
   cell: ConversationCell,
   nextEntry: ConversationEntry,
+  compactSummaryEntryIds: ReadonlySet<string>,
 ) {
   const previousEntry = cell.entries.at(-1);
   if (!previousEntry) {
@@ -203,6 +210,12 @@ function shouldMergeConversationEntry(
     previousEntry.role === "agent" &&
     nextEntry.role === "agent"
   ) {
+    if (
+      compactSummaryEntryIds.has(previousEntry.id) ||
+      compactSummaryEntryIds.has(nextEntry.id)
+    ) {
+      return false;
+    }
     if (
       previousEntry.turnId === undefined ||
       nextEntry.turnId === undefined ||

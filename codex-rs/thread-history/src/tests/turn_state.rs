@@ -1,5 +1,20 @@
 use super::*;
 
+fn compaction_pair(id: &str, summary: &str) -> Vec<ThreadItem> {
+    vec![
+        ThreadItem::ContextCompaction {
+            id: id.into(),
+            summary: None,
+        },
+        ThreadItem::AgentMessage {
+            id: format!("{id}:summary"),
+            text: summary.into(),
+            phase: None,
+            memory_citation: None,
+        },
+    ]
+}
+
 #[test]
 fn patch_apply_begin_updates_active_turn_snapshot_with_file_change() {
     let turn_id = "turn-1";
@@ -339,16 +354,13 @@ fn compact_head_projects_typed_summary_and_init_context() {
     let turns = build_turns_from_rollout_items(&items);
 
     assert_eq!(turns.len(), 1);
-    assert_eq!(turns[0].items.len(), 2);
+    assert_eq!(turns[0].items.len(), 3);
     assert_eq!(
-        turns[0].items[0],
-        ThreadItem::ContextCompaction {
-            id: "item-1".into(),
-            summary: Some("summary".into()),
-        }
+        turns[0].items.iter().take(2).cloned().collect::<Vec<_>>(),
+        compaction_pair("item-1", "summary")
     );
     assert!(matches!(
-        &turns[0].items[1],
+        &turns[0].items[2],
         ThreadItem::InjectedContext {
             title, sections, ..
         } if title == "Init Context"
@@ -392,12 +404,9 @@ fn compact_head_turn_context_before_context_compacted_keeps_summary_in_context_t
     assert_eq!(turns[0].id, "01a0d249-650b-73f3-89ab-7074cb750ed9");
     assert_eq!(
         turns[0].items,
-        vec![
-            ThreadItem::ContextCompaction {
-                id: "item-1".into(),
-                summary: Some("summary".into()),
-            },
-            ThreadItem::InjectedContext {
+        [
+            compaction_pair("item-1", "summary"),
+            vec![ThreadItem::InjectedContext {
                 id: "28a0f05b-3b5b-4f72-9da1-5f3dff71a395".into(),
                 title: "Init Context".into(),
                 preview: "Permissions • Apps • Skills".into(),
@@ -405,8 +414,9 @@ fn compact_head_turn_context_before_context_compacted_keeps_summary_in_context_t
                     label: "Permissions".into(),
                     text: "danger-full-access".into(),
                 }],
-            },
+            },],
         ]
+        .concat()
     );
 }
 
@@ -455,7 +465,7 @@ fn compact_head_deduplicates_repeated_flat_init_context_completion() {
     let turns = build_turns_from_rollout_items(&items);
 
     assert_eq!(turns.len(), 1);
-    assert_eq!(turns[0].items.len(), 2);
+    assert_eq!(turns[0].items.len(), 3);
     assert_eq!(
         turns[0]
             .items
@@ -497,11 +507,8 @@ fn init_context_after_compact_turn_context_stays_top_level() {
 
     assert_eq!(turns.len(), 2);
     assert_eq!(
-        turns[0].items[0],
-        ThreadItem::ContextCompaction {
-            id: "item-1".into(),
-            summary: Some("summary".into()),
-        }
+        turns[0].items.iter().take(2).cloned().collect::<Vec<_>>(),
+        compaction_pair("item-1", "summary")
     );
     assert!(matches!(
         &turns[1].items[0],
@@ -695,18 +702,16 @@ fn checkpoint_compaction_summary_boundary_preserves_flat_summary() {
     assert_eq!(turns.len(), 1);
     assert_eq!(
         turns[0].items,
-        vec![
-            ThreadItem::ContextCompaction {
-                id: "item-1".into(),
-                summary: Some("summary".into()),
-            },
-            ThreadItem::AgentMessage {
+        [
+            compaction_pair("item-1", "summary"),
+            vec![ThreadItem::AgentMessage {
                 id: "item-2".into(),
                 text: "compact summary".into(),
                 phase: None,
                 memory_citation: None,
-            },
+            },],
         ]
+        .concat()
     );
 }
 
@@ -747,10 +752,7 @@ fn compact_marker_remains_single_marker_when_context_compacted_repeats() {
             completed_at: None,
             duration_ms: None,
             items_view: TurnItemsView::Full,
-            items: vec![ThreadItem::ContextCompaction {
-                    id: "item-1".into(),
-                summary: Some("summary".into()),
-            }],
+            items: compaction_pair("item-1", "summary"),
         }]
     );
 }
@@ -787,10 +789,7 @@ fn persisted_completed_compaction_rebinds_generated_marker_to_live_identity() {
 
     assert_eq!(
         turns[0].items,
-        vec![ThreadItem::ContextCompaction {
-            id: "live-compact-id".into(),
-            summary: Some("summary".into()),
-        }]
+        compaction_pair("live-compact-id", "summary")
     );
 }
 
@@ -821,10 +820,7 @@ fn persisted_completed_compaction_before_checkpoint_stays_single_typed_item() {
 
     assert_eq!(
         turns[0].items,
-        vec![ThreadItem::ContextCompaction {
-            id: "live-compact-id".into(),
-            summary: Some("summary".into()),
-        }]
+        compaction_pair("live-compact-id", "summary")
     );
 }
 
@@ -871,19 +867,10 @@ fn late_old_compaction_completion_does_not_rebind_new_compaction_turn() {
     assert_eq!(turns[0].id, "turn-old-compact");
     assert_eq!(
         turns[0].items,
-        vec![ThreadItem::ContextCompaction {
-            id: "old-live-compact-id".into(),
-            summary: Some("old summary".into()),
-        }]
+        compaction_pair("old-live-compact-id", "old summary")
     );
     assert_eq!(turns[1].id, "turn-new-compact");
-    assert_eq!(
-        turns[1].items,
-        vec![ThreadItem::ContextCompaction {
-            id: "item-2".into(),
-            summary: Some("new summary".into()),
-        }]
-    );
+    assert_eq!(turns[1].items, compaction_pair("item-2", "new summary"));
 }
 
 #[test]
@@ -930,13 +917,7 @@ fn late_rolled_back_compaction_completion_does_not_rebind_context_bound_turn() {
 
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].id, "turn-new-compact");
-    assert_eq!(
-        turns[0].items,
-        vec![ThreadItem::ContextCompaction {
-            id: "item-1".into(),
-            summary: Some("new summary".into()),
-        }]
-    );
+    assert_eq!(turns[0].items, compaction_pair("item-1", "new summary"));
 }
 
 #[test]
@@ -1003,9 +984,6 @@ fn stale_compaction_completion_does_not_replace_typed_only_bound_compact_turn() 
     assert_eq!(turns[0].id, "turn-new-compact");
     assert_eq!(
         turns[0].items,
-        vec![ThreadItem::ContextCompaction {
-            id: "new-live-compact-id".into(),
-            summary: Some("new summary".into()),
-        }]
+        compaction_pair("new-live-compact-id", "new summary")
     );
 }
