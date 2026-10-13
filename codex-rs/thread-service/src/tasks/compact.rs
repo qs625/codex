@@ -112,6 +112,7 @@ impl SessionTask for CompactTask {
             Arc::clone(&ctx),
             &mut *client_session,
             input,
+            cancellation_token.child_token(),
             Arc::clone(&model_context_quarantines),
         )
         .await

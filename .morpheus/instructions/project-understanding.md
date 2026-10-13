@@ -185,6 +185,7 @@
 - active subscription / current schedule monitor 现在有独立 current-state 持久化：`threads.subscriptions` nullable JSON 是 restart/restore/read 的优先权威源；rollout `SessionMeta.subscriptions` 继续作为历史、审计和旧线程兼容 fallback。`Some([])` 表示最新快照已无 active subscription，必须覆盖旧 rollout active；`None` 表示无 current-state snapshot，才允许 fallback。compact 可以裁剪 display history，但不能让 active subscription current-state 消失。
 
 ## Runtime And Agent Lifecycle
+- response stream 断链恢复复用现有 durable completed-item、provisional retract、history rebuild 和 transport fallback：完成事实保留，未完成 preview 丢弃，随后从 durable history 重新请求。retryable 断链使用简单、可取消、无固定终止次数的退避；不另建持久化 recovery 状态机来追踪每个中间阶段。只有已发起且结果不明的外部副作用需要阻塞重放。
 - agent 是否可见、是否 active、是否 complete，不能只从某一个 bookkeeping 字段推断；需要区分本地 active 状态、completion 投递状态，以及 reload 后是否重新注册到 runtime 索引。
 - child notification 相关逻辑的长期目标是“child status/update 及时投递且可去重”而不是“靠 bookkeeping 假装 child 仍 active”；不要把 `ChildCompletion` 兼容名重新解释成必须等待 command/subagent 全部完成的严格完成态。
 - `list_agents` 这类查询面向的是 runtime 可见集合；如果需求是“重启后仍能列出已完成 agent”，通常要检查恢复后的 runtime 注册语义，而不是只改查询接口。

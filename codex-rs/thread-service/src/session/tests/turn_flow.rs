@@ -1713,6 +1713,74 @@ async fn provider_context_window_compacts_prefix_with_one_item_suffix_then_retri
 
 #[tokio::test]
 #[serial(auto_compact_test_hook)]
+async fn provider_context_window_compact_cancellation_does_not_emit_terminal_error() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let reference_context_item = session
+        .reference_context_item_for_turn(turn_context.as_ref())
+        .await;
+    session
+        .replace_history(
+            vec![
+                test_user_message("prefix before compact"),
+                test_user_message("tail before current"),
+            ],
+            Some(reference_context_item),
+        )
+        .await;
+
+    let regular_request_count = Arc::new(AtomicUsize::new(0));
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if matches!(reason, CompactionReason::ContextLimit)
+                && matches!(phase, CompactionPhase::MidTurn)
+            {
+                Some(Err(CodexErr::TurnAborted))
+            } else {
+                Some(Ok(false))
+            }
+        },
+    ));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::ContextWindowExceeded]),
+            request_count: Arc::clone(&regular_request_count),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    assert_eq!(regular_request_count.load(AtomicOrdering::SeqCst), 1);
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert!(visible_failures.errors.is_empty());
+    assert!(visible_failures.warnings.is_empty());
+    assert!(visible_failures.stream_errors.is_empty());
+}
+
+#[tokio::test]
+#[serial(auto_compact_test_hook)]
 async fn provider_context_window_trims_suffix_when_compact_attempt_overflows() {
     let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
     let reference_context_item = session
@@ -2569,7 +2637,7 @@ struct RequestLocalFallbackTurnClient {
     fallback_activations: Arc<AtomicUsize>,
     provider: Option<String>,
     http_fallback_active: bool,
-    http_should_fail: bool,
+    http_failures_remaining: Arc<AtomicUsize>,
     implicit_fallback_on_first_request: bool,
 }
 
@@ -2866,7 +2934,7 @@ impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
             self.http_fallback_active = true;
         }
         let http_fallback_active = self.http_fallback_active;
-        let http_should_fail = self.http_should_fail;
+        let http_failures_remaining = Arc::clone(&self.http_failures_remaining);
         let http_request_count = Arc::clone(&self.http_request_count);
         Box::pin(async move {
             if !http_fallback_active {
@@ -2875,7 +2943,14 @@ impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
                 ));
             }
             http_request_count.fetch_add(1, AtomicOrdering::SeqCst);
-            if http_should_fail {
+            if http_failures_remaining
+                .fetch_update(
+                    AtomicOrdering::SeqCst,
+                    AtomicOrdering::SeqCst,
+                    |remaining| if remaining > 0 { Some(remaining - 1) } else { None },
+                )
+                .is_ok()
+            {
                 return Err(model_service_api::ModelRequestError::new(
                     "http disconnected",
                 ));
@@ -2937,9 +3012,8 @@ async fn sampling_request_preserves_context_window_error_from_stream_start() {
 }
 
 #[tokio::test]
-async fn sampling_request_exhausts_one_ws_budget_then_uses_http_phase_once() {
+async fn sampling_request_retries_websocket_once_then_uses_http() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
-    let max_retries = turn_context.provider.info().stream_max_retries();
     let request_count = Arc::new(AtomicUsize::new(0));
     let http_request_count = Arc::new(AtomicUsize::new(0));
     let fallback_activations = Arc::new(AtomicUsize::new(0));
@@ -2950,7 +3024,7 @@ async fn sampling_request_exhausts_one_ws_budget_then_uses_http_phase_once() {
         provider: None,
         // Simulate a prior request that used HTTP; this request must reset to its own WS phase.
         http_fallback_active: true,
-        http_should_fail: false,
+        http_failures_remaining: Arc::new(AtomicUsize::new(0)),
         implicit_fallback_on_first_request: false,
     };
 
@@ -2975,10 +3049,7 @@ async fn sampling_request_exhausts_one_ws_budget_then_uses_http_phase_once() {
         .await;
 
     assert!(result.is_ok());
-    assert_eq!(
-        request_count.load(AtomicOrdering::SeqCst),
-        usize::try_from(max_retries).expect("retry count should fit usize") + 2
-    );
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 3);
     assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
     let visible_failures = drain_user_visible_failure_events(&rx);
@@ -2988,9 +3059,8 @@ async fn sampling_request_exhausts_one_ws_budget_then_uses_http_phase_once() {
 }
 
 #[tokio::test]
-async fn sampling_request_http_failure_does_not_restart_ws_budget() {
+async fn sampling_request_keeps_retrying_http_until_success() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
-    let max_retries = turn_context.provider.info().stream_max_retries();
     let request_count = Arc::new(AtomicUsize::new(0));
     let http_request_count = Arc::new(AtomicUsize::new(0));
     let fallback_activations = Arc::new(AtomicUsize::new(0));
@@ -3000,7 +3070,7 @@ async fn sampling_request_http_failure_does_not_restart_ws_budget() {
         fallback_activations: Arc::clone(&fallback_activations),
         provider: None,
         http_fallback_active: false,
-        http_should_fail: true,
+        http_failures_remaining: Arc::new(AtomicUsize::new(2)),
         implicit_fallback_on_first_request: false,
     };
 
@@ -3024,12 +3094,9 @@ async fn sampling_request_http_failure_does_not_restart_ws_budget() {
         })
         .await;
 
-    assert!(matches!(result, Err(CodexErr::Stream(_, _))));
-    assert_eq!(
-        request_count.load(AtomicOrdering::SeqCst),
-        usize::try_from(max_retries).expect("retry count should fit usize") + 2
-    );
-    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
+    assert!(result.is_ok());
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 5);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 3);
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
     let visible_failures = drain_user_visible_failure_events(&rx);
     assert!(visible_failures.errors.is_empty());
@@ -3038,9 +3105,8 @@ async fn sampling_request_http_failure_does_not_restart_ws_budget() {
 }
 
 #[tokio::test]
-async fn turn_emits_only_final_http_error_after_transport_recovery_is_exhausted() {
+async fn turn_does_not_emit_terminal_error_for_retryable_http_disconnects() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
-    let max_retries = turn_context.provider.info().stream_max_retries();
     let request_count = Arc::new(AtomicUsize::new(0));
     let http_request_count = Arc::new(AtomicUsize::new(0));
     let fallback_activations = Arc::new(AtomicUsize::new(0));
@@ -3060,7 +3126,7 @@ async fn turn_emits_only_final_http_error_after_transport_recovery_is_exhausted(
             fallback_activations: Arc::clone(&fallback_activations),
             provider: Some(turn_context.config.model_provider_id.clone()),
             http_fallback_active: false,
-            http_should_fail: true,
+            http_failures_remaining: Arc::new(AtomicUsize::new(2)),
             implicit_fallback_on_first_request: false,
         })),
         CancellationToken::new(),
@@ -3068,25 +3134,16 @@ async fn turn_emits_only_final_http_error_after_transport_recovery_is_exhausted(
     .await;
 
     let visible_failures = drain_user_visible_failure_events(&rx);
-    assert_eq!(visible_failures.errors.len(), 1);
-    assert!(
-        visible_failures.errors[0].contains("http disconnected"),
-        "unexpected final error: {:?}",
-        visible_failures.errors
-    );
-    assert!(!visible_failures.errors[0].contains("websocket disconnected"));
+    assert!(visible_failures.errors.is_empty());
     assert!(visible_failures.warnings.is_empty());
     assert!(visible_failures.stream_errors.is_empty());
-    assert_eq!(
-        request_count.load(AtomicOrdering::SeqCst),
-        usize::try_from(max_retries).expect("retry count should fit usize") + 2
-    );
-    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 5);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 3);
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn hidden_http_fallback_failure_does_not_receive_ws_retry_budget() {
+async fn hidden_http_fallback_failure_retries_http_until_success() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let request_count = Arc::new(AtomicUsize::new(0));
     let http_request_count = Arc::new(AtomicUsize::new(0));
@@ -3097,7 +3154,7 @@ async fn hidden_http_fallback_failure_does_not_receive_ws_retry_budget() {
         fallback_activations: Arc::clone(&fallback_activations),
         provider: None,
         http_fallback_active: false,
-        http_should_fail: true,
+        http_failures_remaining: Arc::new(AtomicUsize::new(1)),
         implicit_fallback_on_first_request: true,
     };
 
@@ -3121,10 +3178,77 @@ async fn hidden_http_fallback_failure_does_not_receive_ws_retry_budget() {
         })
         .await;
 
-    assert!(matches!(result, Err(CodexErr::Stream(_, _))));
-    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
-    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
+    assert!(result.is_ok());
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 2);
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 0);
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert!(visible_failures.errors.is_empty());
+    assert!(visible_failures.warnings.is_empty());
+    assert!(visible_failures.stream_errors.is_empty());
+}
+
+#[tokio::test]
+async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let http_request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+    let mut client = RequestLocalFallbackTurnClient {
+        request_count: Arc::clone(&request_count),
+        http_request_count: Arc::clone(&http_request_count),
+        fallback_activations: Arc::clone(&fallback_activations),
+        provider: None,
+        http_fallback_active: false,
+        http_failures_remaining: Arc::new(AtomicUsize::new(usize::MAX)),
+        implicit_fallback_on_first_request: false,
+    };
+    let cancellation_token = CancellationToken::new();
+    let cancellation_for_request = cancellation_token.clone();
+    let cancellation_for_observer = cancellation_token.clone();
+    let turn_diff_tracker = Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new()));
+    let explicitly_enabled_connectors = std::collections::HashSet::new();
+
+    let request = crate::session::turn::run_sampling_request(
+        crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker,
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &explicitly_enabled_connectors,
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: cancellation_for_request,
+            assistant_message_display_id: None,
+        },
+    );
+    let cancel_after_http_failure = async {
+        loop {
+            if http_request_count.load(AtomicOrdering::SeqCst) > 0 {
+                cancellation_for_observer.cancel();
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+
+    let (result, ()) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        async { tokio::join!(request, cancel_after_http_failure) },
+    )
+    .await
+    .expect("cancellation should interrupt retry backoff");
+
+    assert!(matches!(result, Err(CodexErr::TurnAborted)));
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 3);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
     let visible_failures = drain_user_visible_failure_events(&rx);
     assert!(visible_failures.errors.is_empty());
     assert!(visible_failures.warnings.is_empty());
