@@ -1748,19 +1748,24 @@ impl Session {
             .user_instructions_with_fs(LOCAL_FS.as_ref())
             .await;
 
-        self.update_settings(SessionSettingsUpdate {
-            cwd: Some(cwd.to_path_buf()),
-            ..Default::default()
-        })
-        .await?;
-
-        let (previous_config, new_config, config, root_agent_metadata, permission_profile_changed) = {
+        let (
+            previous_config,
+            new_config,
+            config,
+            previous_cwd,
+            next_cwd,
+            codex_home,
+            session_source,
+            permission_profile_changed,
+        ) = {
             let mut state = self.state.lock().await;
-            let current_root_agent_metadata = state
-                .session_configuration
-                .root_agent_metadata
-                .clone()
-                .or_else(|| {
+            let mut next_configuration =
+                state.session_configuration.apply(&SessionSettingsUpdate {
+                    cwd: Some(cwd.to_path_buf()),
+                    ..Default::default()
+                })?;
+            let current_root_agent_metadata =
+                next_configuration.root_agent_metadata.clone().or_else(|| {
                     self.services
                         .agent_control
                         .get_agent_metadata(self.conversation_id)
@@ -1768,29 +1773,27 @@ impl Session {
             let previous_config =
                 Self::build_effective_session_config(&state.session_configuration);
             let previous_permission_profile = state.session_configuration.permission_profile();
-            state.session_configuration.provider = resume_config.model_provider.clone();
+            let previous_cwd = state.session_configuration.cwd.clone();
+            next_configuration.provider = resume_config.model_provider.clone();
             let model = resume_config.model.clone().unwrap_or_default();
-            state.session_configuration.collaboration_mode =
-                state.session_configuration.collaboration_mode.with_updates(
+            next_configuration.collaboration_mode =
+                next_configuration.collaboration_mode.with_updates(
                     Some(model),
                     Some(resume_config.model_reasoning_effort),
                     None,
                 );
-            state.session_configuration.model_reasoning_summary =
+            next_configuration.model_reasoning_summary =
                 resume_config.model_reasoning_summary.clone();
-            state.session_configuration.developer_instructions =
+            next_configuration.developer_instructions =
                 resume_config.developer_instructions.clone();
-            state.session_configuration.user_instructions = resume_user_instructions;
-            state.session_configuration.compact_prompt = resume_config.compact_prompt.clone();
-            state.session_configuration.personality = resume_config.personality;
-            state.session_configuration.approval_policy =
-                resume_config.permissions.approval_policy.clone();
-            state
-                .session_configuration
-                .approval_policy_is_session_override =
+            next_configuration.user_instructions = resume_user_instructions;
+            next_configuration.compact_prompt = resume_config.compact_prompt.clone();
+            next_configuration.personality = resume_config.personality;
+            next_configuration.approval_policy = resume_config.permissions.approval_policy.clone();
+            next_configuration.approval_policy_is_session_override =
                 SessionConfiguration::approval_policy_is_session_override(&resume_config);
-            state.session_configuration.approvals_reviewer = resume_config.approvals_reviewer;
-            state.session_configuration.permission_profile_state =
+            next_configuration.approvals_reviewer = resume_config.approvals_reviewer;
+            next_configuration.permission_profile_state =
                 session_permission_profile_state_from_config(&resume_config).map_err(|err| {
                     config_service::ConstraintError::InvalidValue {
                         field_name: "permission_profile",
@@ -1799,15 +1802,13 @@ impl Session {
                         requirement_source: config_service::RequirementSource::Unknown,
                     }
                 })?;
-            state
-                .session_configuration
-                .permission_profile_is_session_override =
+            next_configuration.permission_profile_is_session_override =
                 SessionConfiguration::permission_profile_is_session_override(&resume_config);
-            state.session_configuration.windows_sandbox_level =
+            next_configuration.windows_sandbox_level =
                 WindowsSandboxLevel::from_config(&resume_config);
-            state.session_configuration.workspace_roots = resume_config.workspace_roots.clone();
+            next_configuration.workspace_roots = resume_config.workspace_roots.clone();
             let config = Arc::new(resume_config);
-            state.session_configuration.original_config_do_not_use = Arc::clone(&config);
+            next_configuration.original_config_do_not_use = Arc::clone(&config);
 
             let root_agent_metadata = update_root_agent_metadata.then(|| {
                 let mut metadata =
@@ -1824,31 +1825,54 @@ impl Session {
                 if let Some(agent_role) = root_agent_role {
                     metadata.agent_role = Some(agent_role);
                 }
-                state.session_configuration.root_agent_metadata = Some(metadata.clone());
                 metadata
             });
+            if let Some(root_agent_metadata) = root_agent_metadata {
+                self.services
+                    .agent_control
+                    .register_root_scope_agent_metadata(root_agent_metadata.clone())
+                    .map_err(|err| config_service::ConstraintError::InvalidValue {
+                        field_name: "agent_path",
+                        candidate: root_agent_metadata
+                            .agent_path
+                            .as_ref()
+                            .map(ToString::to_string)
+                            .unwrap_or_default(),
+                        allowed: err.to_string(),
+                        requirement_source: config_service::RequirementSource::Unknown,
+                    })?;
+                next_configuration.root_agent_metadata = Some(root_agent_metadata);
+            }
             let permission_profile_changed =
-                previous_permission_profile != state.session_configuration.permission_profile();
-            let new_config = Self::build_effective_session_config(&state.session_configuration);
+                previous_permission_profile != next_configuration.permission_profile();
+            let next_cwd = next_configuration.cwd.clone();
+            let codex_home = next_configuration.codex_home.clone();
+            let session_source = next_configuration.session_source.clone();
+            let new_config = Self::build_effective_session_config(&next_configuration);
+            state.session_configuration = next_configuration;
             (
                 previous_config,
                 new_config,
                 config,
-                root_agent_metadata,
+                previous_cwd,
+                next_cwd,
+                codex_home,
+                session_source,
                 permission_profile_changed,
             )
         };
         self.emit_config_changed_contributors(Some(&previous_config), Some(&new_config));
+        self.maybe_refresh_shell_snapshot_for_cwd(
+            &previous_cwd,
+            &next_cwd,
+            &codex_home,
+            &session_source,
+        );
         self.services.skill_service.clear_cache();
         self.services.plugins_manager.clear_cache();
         if permission_profile_changed {
             self.refresh_managed_network_proxy_for_current_permission_profile()
                 .await;
-        }
-        if let Some(root_agent_metadata) = root_agent_metadata {
-            self.services
-                .agent_control
-                .register_root_scope_agent_metadata(root_agent_metadata);
         }
         let hooks = build_hooks_for_config(
             config.as_ref(),
@@ -2085,10 +2109,11 @@ impl Session {
                 root_agent_metadata.agent_path = Some(self.current_agent_path_for_turn(turn));
             }
             root_agent_metadata.agent_role = Some(agent_role.clone());
-            state.session_configuration.root_agent_metadata = Some(root_agent_metadata.clone());
             self.services
                 .agent_control
-                .register_root_scope_agent_metadata(root_agent_metadata);
+                .register_root_scope_agent_metadata(root_agent_metadata.clone())
+                .map_err(|err| err.to_string())?;
+            state.session_configuration.root_agent_metadata = Some(root_agent_metadata);
 
             let new_config = Self::build_effective_session_config(&state.session_configuration);
             (previous_config, new_config, config)

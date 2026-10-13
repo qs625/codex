@@ -60,6 +60,7 @@ use thread_store::LocalThreadStore;
 use thread_store::LocalThreadStoreConfig;
 use thread_store_api::ArchiveThreadParams;
 use thread_store_api::ReadThreadParams;
+use thread_store_api::ThreadMetadataPatch;
 use thread_store_api::ThreadStore;
 use tokio::time::Duration;
 use tokio::time::sleep;
@@ -1147,7 +1148,8 @@ async fn external_followup_and_list_use_global_absolute_agent_paths() {
                 agent_role: Some(provider_label(SpawnAgentProvider::ClaudeCli).to_string()),
                 counted: true,
                 ..Default::default()
-            });
+            })
+            .expect("register agent metadata");
         harness
             .control
             .external_agents
@@ -1424,6 +1426,51 @@ async fn persisted_root_level_native_agent_restores_as_root_thread() {
     assert_eq!(
         restored_project_b.codex.session.get_pending_input().await,
         vec![PendingInputItem::from(communication)],
+    );
+}
+
+#[tokio::test]
+async fn persisted_cwd_derived_root_resumes_by_thread_id_and_claims_its_live_path() {
+    let harness = AgentControlHarness::new_with_cwd_name("Shared Project").await;
+    let (root_thread_id, root_thread) = harness.start_thread().await;
+    let derived_path = AgentPath::try_from("/shared_project").expect("derived path");
+    persist_thread_for_tree_resume(&root_thread, "cwd-derived root persisted").await;
+
+    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let fresh_error = match restarted_manager.start_thread(harness.config.clone()).await {
+        Ok(_) => panic!("persisted cwd-derived owner should reject a replacement root"),
+        Err(error) => error,
+    };
+    assert!(
+        fresh_error
+            .to_string()
+            .contains("already belongs to persisted thread"),
+        "unexpected error: {fresh_error}"
+    );
+    resume_agent_from_rollout_boxed(
+        &restarted_control,
+        harness.config.clone(),
+        root_thread_id,
+        SessionSource::Exec,
+    )
+    .await
+    .expect("explicit thread-id resume should restore the cwd-derived owner");
+
+    assert_eq!(
+        restarted_control.state.agent_id_for_path(&derived_path),
+        Some(root_thread_id)
+    );
+    assert_eq!(
+        restarted_control
+            .resolve_agent_reference(
+                root_thread_id,
+                &SessionSource::Exec,
+                Some(harness.config.clone()),
+                derived_path.as_str(),
+            )
+            .await
+            .expect("derived path should resolve to the resumed owner"),
+        root_thread_id
     );
 }
 
@@ -2394,7 +2441,8 @@ async fn external_completion_after_close_does_not_notify_parent() {
     harness
         .control
         .state
-        .register_agent_metadata(agent_metadata.clone());
+        .register_agent_metadata(agent_metadata.clone())
+        .expect("register external agent metadata");
     harness
         .control
         .upgrade()
@@ -2505,7 +2553,8 @@ async fn external_close_status_changed_event_carries_shutdown_payload() {
     harness
         .control
         .state
-        .register_agent_metadata(agent_metadata.clone());
+        .register_agent_metadata(agent_metadata.clone())
+        .expect("register external agent metadata");
     harness
         .control
         .upgrade()
@@ -3114,11 +3163,13 @@ async fn external_root_path_can_be_reused_after_close_removes_live_thread() {
     root_external_control
         .reserve_root_scope_agent_path(&agent_path)
         .expect("first external root path reservation")
-        .commit(agent_metadata(first_thread_id, agent_path.clone()));
+        .commit(agent_metadata(first_thread_id, agent_path.clone()))
+        .expect("commit first external root path");
     root_external_control
         .reserve_root_scope_agent_path(&other_agent_path)
         .expect("other external root path reservation")
-        .commit(agent_metadata(other_thread_id, other_agent_path.clone()));
+        .commit(agent_metadata(other_thread_id, other_agent_path.clone()))
+        .expect("commit other external root path");
     root_external_control
         .upgrade()
         .expect("manager should be available")
@@ -3153,7 +3204,8 @@ async fn external_root_path_can_be_reused_after_close_removes_live_thread() {
     root_external_control
         .reserve_root_scope_agent_path(&agent_path)
         .expect("external root path should be reusable after close")
-        .commit(agent_metadata(ThreadId::new(), agent_path));
+        .commit(agent_metadata(ThreadId::new(), agent_path))
+        .expect("commit reused external root path");
 
     let other_duplicate = root_external_control.reserve_root_scope_agent_path(&other_agent_path);
     assert!(other_duplicate.is_err());
@@ -3683,7 +3735,8 @@ async fn external_tool_call_followup_image_ref_fails_without_marker_delivery() {
             agent_path: Some(native_agent_path.clone()),
             counted: false,
             ..Default::default()
-        });
+        })
+        .expect("register native agent metadata");
     let external_thread_id = ThreadId::new();
     let external_agent_path = AgentPath::try_from("/root/external").expect("agent path");
     harness
@@ -5660,7 +5713,7 @@ async fn external_running_agent_path_with_descriptor_rejects_as_restore_disabled
         .list_agents(
             root_thread_id,
             &SessionSource::Exec,
-            Some("external_running_opencode_reference"),
+            Some(external_agent_path.as_str()),
         )
         .await
         .expect("list persisted external agents");
@@ -6937,6 +6990,56 @@ async fn resume_agent_releases_slot_after_resume_failure() {
 }
 
 #[tokio::test]
+async fn repeated_live_resume_does_not_consume_an_extra_spawn_slot() {
+    let max_threads = 2usize;
+    let (_home, config) = test_config_with_cli_overrides(vec![(
+        "agents.max_threads".to_string(),
+        TomlValue::Integer(max_threads as i64),
+    )])
+    .await;
+    let manager = ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("dummy"),
+        config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        config.codex_home.to_path_buf(),
+        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    let control = manager.agent_control();
+    let resumable_id = control
+        .spawn_agent(
+            config.clone(),
+            text_input("persist me"),
+            /*session_source*/ None,
+        )
+        .await
+        .expect("spawn resumable agent");
+    let _ = control
+        .shutdown_live_agent(resumable_id)
+        .await
+        .expect("shutdown resumable agent");
+
+    resume_agent_from_rollout_boxed(&control, config.clone(), resumable_id, SessionSource::Exec)
+        .await
+        .expect("first resume should materialize");
+    resume_agent_from_rollout_boxed(&control, config.clone(), resumable_id, SessionSource::Exec)
+        .await
+        .expect("second resume should reuse live thread without consuming a slot");
+
+    let second_agent_id = control
+        .spawn_agent(
+            config,
+            text_input("use the remaining slot"),
+            /*session_source*/ None,
+        )
+        .await
+        .expect("remaining spawn slot should still be available");
+    let _ = control
+        .shutdown_live_agent(second_agent_id)
+        .await
+        .expect("shutdown second agent");
+}
+
+#[tokio::test]
 async fn child_shutdown_does_not_notify_parent_history() {
     let harness = AgentControlHarness::new().await;
     let (parent_thread_id, parent_thread) = harness.start_thread().await;
@@ -8148,10 +8251,13 @@ async fn followup_task_by_thread_id_does_not_restore_deleted_metadata_child() {
 }
 
 #[tokio::test]
-async fn followup_task_by_path_restores_latest_completed_generation_after_stale_duplicate() {
+async fn duplicate_generations_require_explicit_thread_id_reconciliation_before_path_followup() {
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, root_thread) = harness.start_thread().await;
     let worker_path = AgentPath::root().join("worker").expect("worker path");
+    let other_worker_path = AgentPath::root()
+        .join("other_worker")
+        .expect("other worker path");
     let first_worker_id = harness
         .control
         .spawn_agent(
@@ -8182,13 +8288,6 @@ async fn followup_task_by_path_restores_latest_completed_generation_after_stale_
         .await
         .expect("first worker rollout should flush");
     wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[first_worker_id]).await;
-    harness
-        .control
-        .shutdown_live_agent(first_worker_id)
-        .await
-        .expect("first worker shutdown should release the live path");
-
-    sleep(Duration::from_millis(10)).await;
     let second_worker_id = harness
         .control
         .spawn_agent(
@@ -8197,7 +8296,7 @@ async fn followup_task_by_path_restores_latest_completed_generation_after_stale_
             Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
                 parent_thread_id: root_thread_id,
                 depth: 1,
-                agent_path: Some(worker_path.clone()),
+                agent_path: Some(other_worker_path),
                 agent_nickname: Some("worker".to_string()),
                 agent_role: Some("worker".to_string()),
             })),
@@ -8217,15 +8316,16 @@ async fn followup_task_by_path_restores_latest_completed_generation_after_stale_
         .flush_rollout()
         .await
         .expect("second worker rollout should flush");
-
-    let state_db = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available");
-    state_db
-        .set_thread_spawn_edge_status(first_worker_id, DirectionalThreadSpawnEdgeStatus::Open)
+    second_worker
+        .update_thread_metadata(
+            ThreadMetadataPatch {
+                agent_path: Some(Some(worker_path.to_string())),
+                ..Default::default()
+            },
+            /*include_archived*/ false,
+        )
         .await
-        .expect("test should simulate a stale open edge from an older server");
+        .expect("test should simulate duplicate persisted generations");
 
     let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
     resume_agent_from_rollout_boxed(
@@ -8235,7 +8335,7 @@ async fn followup_task_by_path_restores_latest_completed_generation_after_stale_
         SessionSource::Exec,
     )
     .await
-    .expect("full tree resume should skip the stale duplicate generation");
+    .expect("root should resume while ambiguous children stay cold");
 
     let restored_root_thread = restarted_manager
         .get_thread(root_thread_id)
@@ -8243,12 +8343,28 @@ async fn followup_task_by_path_restores_latest_completed_generation_after_stale_
         .expect("root thread should be live after restart");
     assert!(
         restarted_manager.get_thread(first_worker_id).await.is_err(),
-        "full tree resume should not restore the stale duplicate generation",
+        "automatic restore must not choose the first duplicate generation",
     );
     assert!(
-        restarted_manager.get_thread(second_worker_id).await.is_ok(),
-        "full tree resume should restore the latest generation",
+        restarted_manager
+            .get_thread(second_worker_id)
+            .await
+            .is_err(),
+        "automatic restore must not choose the second duplicate generation",
     );
+    Box::pin(restarted_control.resume_single_agent_from_rollout(
+        harness.config.clone(),
+        second_worker_id,
+        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id: root_thread_id,
+            depth: 1,
+            agent_path: Some(worker_path.clone()),
+            agent_nickname: Some("worker".to_string()),
+            agent_role: Some("worker".to_string()),
+        }),
+    ))
+    .await
+    .expect("explicit thread-id resume should establish the live owner");
     let root_turn = restored_root_thread.codex.session.new_default_turn().await;
     crate::agent::multi_agent::followup_task_tool(
         Arc::clone(&restored_root_thread.codex.session),
@@ -8259,14 +8375,18 @@ async fn followup_task_by_path_restores_latest_completed_generation_after_stale_
         Vec::new(),
     )
     .await
-    .expect("followup_task should select the latest completed generation");
+    .expect("followup_task should select the explicitly reconciled live owner");
 
     let restored_second_worker = restarted_manager
         .get_thread(second_worker_id)
         .await
-        .expect("latest generation should remain live for followup_task");
+        .expect("explicitly reconciled generation should remain live for followup_task");
+    let restored_root_path = restarted_control
+        .get_agent_metadata(root_thread_id)
+        .and_then(|metadata| metadata.agent_path)
+        .expect("restored root should have a canonical path");
     let expected_communication = InterAgentCommunication::new(
-        AgentPath::root(),
+        restored_root_path,
         worker_path.clone(),
         Vec::new(),
         "followup after restart".to_string(),
@@ -8285,7 +8405,7 @@ async fn followup_task_by_path_restores_latest_completed_generation_after_stale_
             .captured_ops()
             .into_iter()
             .any(|entry| entry == expected),
-        "followup_task should submit to the latest generation through the normal inter-agent path",
+        "followup_task should submit to the explicitly reconciled generation",
     );
     assert_eq!(
         restored_second_worker
@@ -8447,6 +8567,9 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, _root_thread) = harness.start_thread().await;
     let worker_path = AgentPath::root().join("worker").expect("worker path");
+    let other_worker_path = AgentPath::root()
+        .join("other_worker")
+        .expect("other worker path");
     let first_worker_id = harness
         .control
         .spawn_agent(
@@ -8469,11 +8592,6 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
         .expect("first worker thread should exist");
     persist_thread_for_tree_resume(&first_worker, "first worker persisted").await;
     wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[first_worker_id]).await;
-    harness
-        .control
-        .shutdown_live_agent(first_worker_id)
-        .await
-        .expect("first worker shutdown should release the live path");
 
     let second_worker_id = harness
         .control
@@ -8483,7 +8601,7 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
             Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
                 parent_thread_id: root_thread_id,
                 depth: 1,
-                agent_path: Some(worker_path.clone()),
+                agent_path: Some(other_worker_path),
                 agent_nickname: Some("worker".to_string()),
                 agent_role: Some("worker".to_string()),
             })),
@@ -8496,14 +8614,20 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
         .await
         .expect("second worker thread should exist");
     persist_thread_for_tree_resume(&second_worker, "second worker persisted").await;
+    second_worker
+        .update_thread_metadata(
+            ThreadMetadataPatch {
+                agent_path: Some(Some(worker_path.to_string())),
+                ..Default::default()
+            },
+            /*include_archived*/ false,
+        )
+        .await
+        .expect("test should simulate duplicate persisted canonical paths");
     let state_db = harness
         .state_db
         .as_ref()
         .expect("sqlite state db should be available");
-    state_db
-        .set_thread_spawn_edge_status(first_worker_id, DirectionalThreadSpawnEdgeStatus::Open)
-        .await
-        .expect("test should simulate two effective open duplicate edges");
     timeout(Duration::from_secs(5), async {
         loop {
             let descendants = state_db
@@ -8532,10 +8656,350 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
         )
         .await
         .expect_err("duplicate persisted path should be rejected");
-    assert!(
-        err.to_string().contains("ambiguous"),
-        "unexpected error: {err}",
+    assert_matches!(
+        err,
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } if agent_path == worker_path.as_str()
+            && thread_ids.contains(&first_worker_id)
+            && thread_ids.contains(&second_worker_id)
     );
+
+    let list_error = restarted_control
+        .list_agent_directory(AgentDirectoryListRequest {
+            current_thread_id: root_thread_id,
+            current_session_source: SessionSource::Exec,
+            path_prefix: Some(worker_path.to_string()),
+        })
+        .await
+        .expect_err("directory listing must not choose an arbitrary duplicate");
+    assert_matches!(
+        list_error,
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } if agent_path == worker_path.as_str()
+            && thread_ids.contains(&first_worker_id)
+            && thread_ids.contains(&second_worker_id)
+    );
+
+    let spawn_error = restarted_control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("do not materialize a third owner"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_thread_id,
+                depth: 1,
+                agent_path: Some(worker_path.clone()),
+                agent_nickname: None,
+                agent_role: Some("worker".to_string()),
+            })),
+        )
+        .await
+        .expect_err("duplicate history must block a new materialization");
+    assert_matches!(
+        spawn_error,
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } if agent_path == worker_path.as_str()
+            && thread_ids.contains(&first_worker_id)
+            && thread_ids.contains(&second_worker_id)
+    );
+}
+
+#[tokio::test]
+async fn duplicated_persisted_root_paths_block_restore_list_and_new_materialization() {
+    let harness = AgentControlHarness::new().await;
+    let owner_path = AgentPath::try_from("/self/owner_dev").expect("owner path");
+    let legacy_path = AgentPath::try_from("/self/legacy_owner").expect("legacy path");
+    let start_root = |agent_path: AgentPath| crate::thread::StartThreadOptions {
+        config: harness.config.clone(),
+        initial_history: InitialHistory::New,
+        session_source: None,
+        agent_metadata: Some(AgentMetadata {
+            agent_path: Some(agent_path),
+            ..Default::default()
+        }),
+        thread_source: None,
+        dynamic_tools: Vec::new(),
+        persist_extended_history: false,
+        metrics_service_name: None,
+        parent_trace: None,
+        environments: Vec::new(),
+    };
+    let first = harness
+        .manager
+        .start_thread_with_options(start_root(owner_path.clone()))
+        .await
+        .expect("first root should start");
+    let second = harness
+        .manager
+        .start_thread_with_options(start_root(legacy_path))
+        .await
+        .expect("second root should start");
+    persist_thread_for_tree_resume(&first.thread, "first root persisted").await;
+    persist_thread_for_tree_resume(&second.thread, "second root persisted").await;
+    second
+        .thread
+        .update_thread_metadata(
+            ThreadMetadataPatch {
+                agent_path: Some(Some(owner_path.to_string())),
+                ..Default::default()
+            },
+            /*include_archived*/ false,
+        )
+        .await
+        .expect("test should simulate duplicate persisted root paths");
+
+    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let resolve_error = restarted_control
+        .resolve_agent_reference(
+            first.thread_id,
+            &SessionSource::Exec,
+            Some(harness.config.clone()),
+            owner_path.as_str(),
+        )
+        .await
+        .expect_err("duplicate roots must not restore an arbitrary owner");
+    assert_matches!(
+        resolve_error,
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } if agent_path == owner_path.as_str()
+            && thread_ids.contains(&first.thread_id)
+            && thread_ids.contains(&second.thread_id)
+    );
+
+    let list_error = restarted_control
+        .list_agent_directory(AgentDirectoryListRequest {
+            current_thread_id: first.thread_id,
+            current_session_source: SessionSource::Exec,
+            path_prefix: Some(owner_path.to_string()),
+        })
+        .await
+        .expect_err("duplicate roots must be reported as directory ambiguity");
+    assert_matches!(
+        list_error,
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } if agent_path == owner_path.as_str()
+            && thread_ids.contains(&first.thread_id)
+            && thread_ids.contains(&second.thread_id)
+    );
+
+    let spawn_error = match restarted_manager
+        .start_thread_with_options(start_root(owner_path.clone()))
+        .await
+    {
+        Ok(_) => panic!("duplicate roots must block a third thread before materialization"),
+        Err(error) => error,
+    };
+    assert_matches!(
+        spawn_error,
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } if agent_path == owner_path.as_str()
+            && thread_ids.contains(&first.thread_id)
+            && thread_ids.contains(&second.thread_id)
+    );
+    assert!(
+        restarted_manager.list_thread_ids().await.is_empty(),
+        "rejected materialization must not create a live thread"
+    );
+
+    resume_agent_from_rollout_boxed(
+        &restarted_control,
+        harness.config.clone(),
+        first.thread_id,
+        SessionSource::Exec,
+    )
+    .await
+    .expect("an explicit thread-id resume should reconcile the live path owner");
+    assert_eq!(
+        restarted_control.state.agent_id_for_path(&owner_path),
+        Some(first.thread_id)
+    );
+    let resolved = restarted_control
+        .resolve_agent_reference(
+            first.thread_id,
+            &SessionSource::Exec,
+            Some(harness.config.clone()),
+            owner_path.as_str(),
+        )
+        .await
+        .expect("path lookup should use the explicitly resumed live owner");
+    assert_eq!(resolved, first.thread_id);
+
+    let state_db = harness
+        .state_db
+        .as_ref()
+        .expect("sqlite state db should be available");
+    assert!(
+        state_db
+            .get_thread(first.thread_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        state_db
+            .get_thread(second.thread_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn explicit_root_resume_cannot_take_an_active_path_reservation() {
+    let harness = AgentControlHarness::new().await;
+    let owner_path = AgentPath::try_from("/self/reserved_owner").expect("owner path");
+    let root = harness
+        .manager
+        .start_thread_with_options(crate::thread::StartThreadOptions {
+            config: harness.config.clone(),
+            initial_history: InitialHistory::New,
+            session_source: None,
+            agent_metadata: Some(AgentMetadata {
+                agent_path: Some(owner_path.clone()),
+                ..Default::default()
+            }),
+            thread_source: None,
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        })
+        .await
+        .expect("root should start");
+    persist_thread_for_tree_resume(&root.thread, "root persisted").await;
+
+    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let competing_materialization = restarted_control
+        .reserve_root_scope_agent_path(&owner_path)
+        .expect("reserve root path before explicit resume");
+
+    let error = resume_agent_from_rollout_boxed(
+        &restarted_control,
+        harness.config.clone(),
+        root.thread_id,
+        SessionSource::Exec,
+    )
+    .await
+    .expect_err("explicit resume must not bypass an active path reservation");
+    assert!(error.to_string().contains("already exists"));
+    assert!(
+        restarted_manager.list_thread_ids().await.is_empty(),
+        "path admission must fail before the resumed thread is materialized"
+    );
+
+    competing_materialization
+        .commit(AgentMetadata {
+            agent_id: Some(root.thread_id),
+            agent_path: Some(owner_path.clone()),
+            ..Default::default()
+        })
+        .expect("original path reservation should remain committable");
+    assert_eq!(
+        restarted_control.state.agent_id_for_path(&owner_path),
+        Some(root.thread_id)
+    );
+}
+
+#[tokio::test]
+async fn resume_deleted_before_registration_cleans_live_thread_without_resume_notification() {
+    let harness = AgentControlHarness::new().await;
+    let owner_path = AgentPath::try_from("/self/deletion_race").expect("owner path");
+    let root = harness
+        .manager
+        .start_thread_with_options(crate::thread::StartThreadOptions {
+            config: harness.config.clone(),
+            initial_history: InitialHistory::New,
+            session_source: None,
+            agent_metadata: Some(AgentMetadata {
+                agent_path: Some(owner_path.clone()),
+                ..Default::default()
+            }),
+            thread_source: None,
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        })
+        .await
+        .expect("root should start");
+    persist_thread_for_tree_resume(&root.thread, "root persisted").await;
+
+    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let (materialized_tx, materialized_rx) = tokio::sync::oneshot::channel();
+    let (continue_tx, continue_rx) = tokio::sync::oneshot::channel();
+    *restarted_control
+        .resume_before_registration_hook
+        .lock()
+        .expect("lock resume registration hook") = Some(Arc::new(ResumeBeforeRegistrationHook {
+        materialized_tx: std::sync::Mutex::new(Some(materialized_tx)),
+        continue_rx: tokio::sync::Mutex::new(Some(continue_rx)),
+    }));
+    let mut thread_created_rx = restarted_manager.subscribe_thread_created();
+
+    let resume = resume_agent_from_rollout_boxed(
+        &restarted_control,
+        harness.config.clone(),
+        root.thread_id,
+        SessionSource::Exec,
+    );
+    let delete_during_registration = async {
+        materialized_rx
+            .await
+            .expect("resume should pause after materialization");
+        assert_eq!(
+            restarted_control
+                .state
+                .begin_agent_subtree_deletion(&[root.thread_id]),
+            AgentSubtreeDeletionAdmission::Started
+        );
+        continue_tx
+            .send(())
+            .expect("resume should still be waiting before registration");
+    };
+    let (resume_result, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(resume, delete_during_registration)
+    })
+    .await
+    .expect("resume deletion-race handshake should not hang");
+    assert_matches!(
+        resume_result,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == root.thread_id
+    );
+    assert!(
+        restarted_manager.list_thread_ids().await.is_empty(),
+        "rejected resume must remove the materialized live thread"
+    );
+    while let Ok(event) = thread_created_rx.try_recv() {
+        assert!(
+            !matches!(
+                event,
+                thread_service_api::ThreadCreatedEvent::Resumed(thread_id)
+                    if thread_id == root.thread_id
+            ),
+            "rejected resume must not emit a resumed notification"
+        );
+    }
+
+    let mut replacement = restarted_control
+        .state
+        .reserve_spawn_slot(Some(1))
+        .expect("rejected resume must release its spawn slot");
+    replacement
+        .reserve_agent_path(&owner_path)
+        .expect("rejected resume must release its path reservation");
 }
 
 #[tokio::test]
@@ -10972,7 +11436,7 @@ async fn direct_subagent_paths_use_live_source_when_registry_metadata_is_missing
 }
 
 #[tokio::test]
-async fn persisted_agent_restore_deduplicates_by_path_with_live_registry_preferred() {
+async fn persisted_final_agent_path_rejects_sequential_spawn_after_restart() {
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, _root_thread) = harness.start_thread().await;
     let worker_path = AgentPath::root().join("worker").expect("worker path");
@@ -11008,7 +11472,7 @@ async fn persisted_agent_restore_deduplicates_by_path_with_live_registry_preferr
         .await;
 
     let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let new_worker_thread_id = restarted_control
+    let error = restarted_control
         .spawn_agent(
             harness.config.clone(),
             text_input("hello new worker"),
@@ -11021,8 +11485,13 @@ async fn persisted_agent_restore_deduplicates_by_path_with_live_registry_preferr
             })),
         )
         .await
-        .expect("new worker spawn should succeed");
-    assert_ne!(old_worker_thread_id, new_worker_thread_id);
+        .expect_err("persisted final path owner should reject a replacement spawn");
+    assert!(
+        error
+            .to_string()
+            .contains("already belongs to persisted thread"),
+        "unexpected error: {error}"
+    );
 
     let listed_agents = restarted_control
         .list_agents(root_thread_id, &SessionSource::Exec, None)
@@ -11033,10 +11502,10 @@ async fn persisted_agent_restore_deduplicates_by_path_with_live_registry_preferr
         .filter(|agent| agent.agent_name == worker_path.to_string())
         .collect::<Vec<_>>();
     assert_eq!(matching_agents.len(), 1);
-    assert_ne!(
+    assert_eq!(
         matching_agents[0].lifecycle_status,
-        ThreadLifecycleStatus::completed(Some("old done".to_string())),
-        "live registry entry should win over stale persisted entry with the same path",
+        ThreadLifecycleStatus::completed(None),
+        "the persisted final owner should remain authoritative in the lightweight listing",
     );
 
     let direct_paths = restarted_control

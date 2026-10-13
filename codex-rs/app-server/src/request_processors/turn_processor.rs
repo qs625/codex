@@ -1047,7 +1047,7 @@ impl TurnRequestProcessor {
                 parent_trace,
             )
             .await
-            .map_err(|err| internal_error(format!("error resuming thread: {err}")))?;
+            .map_err(|err| thread_materialization_error("resuming", err))?;
         let new_thread = thread_processor_new_thread(new_thread);
         let thread_id = new_thread.thread_id;
         let session_configured = new_thread.session_configured;

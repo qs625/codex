@@ -689,6 +689,340 @@ async fn start_thread_rejects_duplicate_root_scope_agent_path() {
 }
 
 #[tokio::test]
+async fn concurrent_start_thread_materializes_only_one_root_scope_agent_path() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+
+    let manager = ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("dummy"),
+        config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        config.codex_home.to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
+    let start_options = || StartThreadOptions {
+        config: config.clone(),
+        initial_history: InitialHistory::New,
+        session_source: None,
+        agent_metadata: Some(AgentMetadata {
+            agent_path: Some(agent_path.clone()),
+            ..Default::default()
+        }),
+        thread_source: None,
+        dynamic_tools: Vec::new(),
+        persist_extended_history: false,
+        metrics_service_name: None,
+        parent_trace: None,
+        environments: Vec::new(),
+    };
+
+    let (first, second) = tokio::join!(
+        manager.start_thread_with_options(start_options()),
+        manager.start_thread_with_options(start_options())
+    );
+
+    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+    let error = first.err().or_else(|| second.err()).expect("one rejection");
+    assert!(error.to_string().contains("already exists"));
+    assert_eq!(manager.list_thread_ids().await.len(), 1);
+}
+
+#[tokio::test]
+async fn concurrent_pathless_roots_with_the_same_cwd_materialize_only_one_derived_path() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = temp_dir.path().join("shared-project").abs();
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+    std::fs::create_dir_all(&config.cwd).expect("create shared cwd");
+
+    let manager = ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("dummy"),
+        config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        config.codex_home.to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+
+    let (first, second) = tokio::join!(
+        manager.start_thread(config.clone()),
+        manager.start_thread(config.clone())
+    );
+
+    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+    let successful_thread_id = first
+        .as_ref()
+        .ok()
+        .or_else(|| second.as_ref().ok())
+        .map(|thread| thread.thread_id)
+        .expect("one successful thread");
+    let error = first.err().or_else(|| second.err()).expect("one rejection");
+    assert!(error.to_string().contains("already exists"));
+    let derived_path = AgentPath::try_from("/shared_project").expect("derived path");
+    assert_eq!(
+        manager
+            .agent_control()
+            .get_agent_metadata(successful_thread_id)
+            .and_then(|metadata| metadata.agent_path),
+        Some(derived_path)
+    );
+    assert_eq!(manager.list_thread_ids().await.len(), 1);
+}
+
+#[tokio::test]
+async fn plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = temp_dir.path().join("shared-project").abs();
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+    std::fs::create_dir_all(&config.cwd).expect("create shared cwd");
+
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    let source = manager
+        .start_thread(config.clone())
+        .await
+        .expect("start source thread");
+    source
+        .thread
+        .shutdown_and_wait()
+        .await
+        .expect("shutdown source thread");
+    manager
+        .remove_thread(&source.thread_id)
+        .await
+        .expect("remove source thread");
+
+    let fork_error = match manager
+        .fork_thread_from_history(
+            ForkSnapshot::Interrupted,
+            config.clone(),
+            InitialHistory::Resumed(ResumedHistory {
+                conversation_id: source.thread_id,
+                history: vec![RolloutItem::ResponseItem(user_msg("fork me"))],
+                rollout_path: source.thread.rollout_path(),
+            }),
+            /*thread_source*/ None,
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+        .await
+    {
+        Ok(_) => panic!("fresh fork must not claim the persisted cwd-derived path"),
+        Err(error) => error,
+    };
+    assert!(
+        fork_error
+            .to_string()
+            .contains("already belongs to persisted thread")
+    );
+
+    let resume = || {
+        manager.resume_thread_with_history(
+            config.clone(),
+            InitialHistory::Resumed(ResumedHistory {
+                conversation_id: source.thread_id,
+                history: vec![RolloutItem::ResponseItem(user_msg("resume me"))],
+                rollout_path: source.thread.rollout_path(),
+            }),
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+    };
+    let (first_resume, second_resume) = tokio::join!(resume(), resume());
+    assert!(first_resume.is_ok() || second_resume.is_ok());
+    if let Err(error) = first_resume.as_ref() {
+        assert!(error.to_string().contains("already being resumed"));
+    }
+    if let Err(error) = second_resume.as_ref() {
+        assert!(error.to_string().contains("already being resumed"));
+    }
+    if let (Ok(first), Ok(second)) = (&first_resume, &second_resume) {
+        assert!(Arc::ptr_eq(&first.thread, &second.thread));
+    }
+    let resumed = first_resume
+        .ok()
+        .or_else(|| second_resume.ok())
+        .expect("explicit thread id resume may reclaim its persisted path");
+    assert_eq!(resumed.thread_id, source.thread_id);
+    assert_eq!(
+        manager
+            .agent_control()
+            .get_agent_metadata(resumed.thread_id)
+            .and_then(|metadata| metadata.agent_path),
+        Some(AgentPath::try_from("/shared_project").expect("derived path"))
+    );
+    assert_eq!(manager.list_thread_ids().await, vec![source.thread_id]);
+}
+
+#[tokio::test]
+async fn concurrent_cold_resume_of_same_thread_id_cannot_materialize_two_paths() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut base_config = test_config().await;
+    base_config.codex_home = temp_dir.path().join("codex-home").abs();
+    base_config.cwd = temp_dir.path().join("original").abs();
+    std::fs::create_dir_all(&base_config.codex_home).expect("create codex home");
+    std::fs::create_dir_all(&base_config.cwd).expect("create original cwd");
+    let first_path = AgentPath::try_from("/first").expect("first path");
+    let second_path = AgentPath::try_from("/second").expect("second path");
+    let mut first_config = base_config.clone();
+    first_config.cwd = temp_dir.path().join("first").abs();
+    let mut second_config = base_config.clone();
+    second_config.cwd = temp_dir.path().join("second").abs();
+    std::fs::create_dir_all(&first_config.cwd).expect("create first cwd");
+    std::fs::create_dir_all(&second_config.cwd).expect("create second cwd");
+
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&base_config).await;
+    let manager = test_thread_service_manager(
+        &base_config,
+        auth_manager,
+        thread_store_from_config(&base_config, state_db.clone()),
+        state_db.clone(),
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let source = manager
+        .start_thread(base_config.clone())
+        .await
+        .expect("start persisted source thread");
+    source
+        .thread
+        .shutdown_and_wait()
+        .await
+        .expect("shutdown persisted source thread");
+    manager
+        .remove_thread(&source.thread_id)
+        .await
+        .expect("remove source from live registry");
+    let thread_id = source.thread_id;
+    let rollout_path = source.thread.rollout_path();
+    let resume = |config: Config| {
+        manager.resume_thread_with_history(
+            config,
+            InitialHistory::Resumed(ResumedHistory {
+                conversation_id: thread_id,
+                history: vec![RolloutItem::ResponseItem(user_msg("resume"))],
+                rollout_path: rollout_path.clone(),
+            }),
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+    };
+    let (missed_tx, missed_rx) = tokio::sync::oneshot::channel();
+    let (continue_tx, continue_rx) = tokio::sync::oneshot::channel();
+    *manager
+        .state
+        .resume_before_claim_hook
+        .lock()
+        .expect("lock resume hook") = Some(Arc::new(ResumeBeforeClaimHook {
+        missed_tx: std::sync::Mutex::new(Some(missed_tx)),
+        continue_rx: tokio::sync::Mutex::new(Some(continue_rx)),
+    }));
+
+    let first_resume = resume(first_config);
+    let second_resume = async {
+        missed_rx
+            .await
+            .expect("first resume should miss live state");
+        let result = resume(second_config).await;
+        continue_tx
+            .send(())
+            .expect("release first resume after second completes");
+        result
+    };
+    let (first, second) = tokio::join!(first_resume, second_resume);
+    let first = first.expect("first resume should reuse second live thread");
+    let second = second.expect("second resume should materialize the thread");
+    assert!(Arc::ptr_eq(&first.thread, &second.thread));
+    assert_eq!(manager.list_thread_ids().await, vec![thread_id]);
+    let first_owner = manager
+        .state
+        .root_agent_registry
+        .agent_id_for_path(&first_path);
+    let second_owner = manager
+        .state
+        .root_agent_registry
+        .agent_id_for_path(&second_path);
+    assert_eq!(first_owner, None);
+    assert_eq!(second_owner, Some(thread_id));
+    let turn = first
+        .thread
+        .codex
+        .session
+        .new_turn_with_sub_id("consistency".to_string(), SessionSettingsUpdate::default())
+        .await
+        .expect("build live turn context");
+    assert_eq!(turn.cwd, temp_dir.path().join("second").abs());
+    let persisted = state_db
+        .as_ref()
+        .expect("sqlite state db should be available")
+        .get_thread(thread_id)
+        .await
+        .expect("read persisted thread")
+        .expect("persisted thread metadata");
+    assert_eq!(
+        persisted.cwd,
+        std::fs::canonicalize(temp_dir.path().join("second"))
+            .expect("canonicalize persisted winner cwd")
+    );
+    assert_eq!(persisted.agent_path.as_deref(), Some("/second"));
+}
+
+#[tokio::test]
+async fn detached_review_fork_with_parent_cwd_materializes_as_non_root() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = temp_dir.path().join("shared-project").abs();
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+    std::fs::create_dir_all(&config.cwd).expect("create shared cwd");
+
+    let manager = ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("dummy"),
+        config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        config.codex_home.to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    let parent = manager
+        .start_thread(config.clone())
+        .await
+        .expect("start parent thread");
+
+    let review_thread_id = crate::NativeDetachedReviewRuntime::fork_detached_review_thread(
+        &manager,
+        parent.thread_id,
+        config,
+        /*trace*/ None,
+    )
+    .await
+    .expect("detached review should not compete for the parent root path");
+
+    assert_ne!(review_thread_id, parent.thread_id);
+    assert!(
+        manager
+            .agent_control()
+            .get_agent_metadata(review_thread_id)
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn removed_root_scope_agent_path_can_be_reused() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
@@ -842,7 +1176,7 @@ async fn root_scope_project_agent_path_is_not_listed_under_root_prefix() {
     assert!(
         all_agents
             .iter()
-            .all(|agent| agent.agent_name != beta_path.to_string())
+            .any(|agent| agent.agent_name == beta_path.to_string())
     );
 }
 
@@ -863,7 +1197,7 @@ async fn start_thread_keeps_internal_threads_hidden_from_normal_lookups() {
     );
     let thread = manager
         .start_thread_with_options(StartThreadOptions {
-            config,
+            config: config.clone(),
             initial_history: InitialHistory::New,
             session_source: Some(SessionSource::Internal(
                 InternalSessionSource::MemoryConsolidation,
@@ -881,11 +1215,31 @@ async fn start_thread_keeps_internal_threads_hidden_from_normal_lookups() {
 
     assert_eq!(manager.list_thread_ids().await, Vec::new());
     assert!(manager.get_thread(thread.thread_id).await.is_err());
+    assert!(
+        manager
+            .agent_control()
+            .get_agent_metadata(thread.thread_id)
+            .is_none()
+    );
+
+    let root_thread = manager
+        .start_thread(config)
+        .await
+        .expect("internal thread must not claim the cwd-derived root path");
+    assert!(
+        manager
+            .agent_control()
+            .get_agent_metadata(root_thread.thread_id)
+            .and_then(|metadata| metadata.agent_path)
+            .is_some()
+    );
 
     let report = manager
         .shutdown_all_threads_bounded(Duration::from_secs(10))
         .await;
-    assert_eq!(report.completed, vec![thread.thread_id]);
+    assert_eq!(report.completed.len(), 2);
+    assert!(report.completed.contains(&thread.thread_id));
+    assert!(report.completed.contains(&root_thread.thread_id));
     assert!(report.submit_failed.is_empty());
     assert!(report.timed_out.is_empty());
     assert!(manager.list_thread_ids().await.is_empty());
@@ -980,10 +1334,14 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
         "resumed rustponsesapi thread must not restore hosted web_search"
     );
 
+    let fork_cwd = temp_dir.path().join("fork-project").abs();
+    std::fs::create_dir_all(&fork_cwd).expect("create fork cwd");
+    let mut fork_config = config;
+    fork_config.cwd = fork_cwd.clone();
     let forked = manager
         .fork_thread(
             ForkSnapshot::Interrupted,
-            config,
+            fork_config,
             rollout_path,
             /*thread_source*/ None,
             /*persist_extended_history*/ false,
@@ -999,10 +1357,7 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
         .await
         .expect("build forked turn context");
     assert_eq!(forked_turn.environments.turn_environments.len(), 1);
-    assert_eq!(
-        forked_turn.environments.turn_environments[0].cwd,
-        default_cwd
-    );
+    assert_eq!(forked_turn.environments.turn_environments[0].cwd, fork_cwd);
     assert_ne!(
         forked_turn.environments.turn_environments[0].cwd,
         selected_cwd
@@ -1295,6 +1650,9 @@ async fn rollout_path_resume_and_fork_read_history_through_thread_store() {
         .expect("resume from rollout path");
     assert_eq!(resumed_from_path.thread_id, resumed.thread_id);
 
+    let fork_cwd = temp_dir.path().join("fork-project").abs();
+    std::fs::create_dir_all(&fork_cwd).expect("create fork cwd");
+    config.cwd = fork_cwd;
     let forked = manager
         .fork_thread(
             ForkSnapshot::Interrupted,
@@ -1857,10 +2215,13 @@ async fn interrupted_fork_snapshot_does_not_synthesize_turn_id_for_legacy_histor
     let expected_turn_id = source_snapshot_state.active_turn_id.clone();
     assert_eq!(expected_turn_id, None);
 
+    let mut fork_config = config.clone();
+    fork_config.cwd = temp_dir.path().join("fork-project").abs();
+    std::fs::create_dir_all(&fork_config.cwd).expect("create fork cwd");
     let forked = manager
         .fork_thread(
             ForkSnapshot::Interrupted,
-            config.clone(),
+            fork_config,
             source_path,
             /*thread_source*/ None,
             /*persist_extended_history*/ false,
@@ -1969,10 +2330,13 @@ async fn interrupted_fork_snapshot_preserves_explicit_turn_id() {
         },
     );
 
+    let mut fork_config = config.clone();
+    fork_config.cwd = temp_dir.path().join("fork-project").abs();
+    std::fs::create_dir_all(&fork_config.cwd).expect("create fork cwd");
     let forked = manager
         .fork_thread(
             ForkSnapshot::Interrupted,
-            config.clone(),
+            fork_config,
             source_path,
             /*thread_source*/ None,
             /*persist_extended_history*/ false,
@@ -2047,10 +2411,13 @@ async fn interrupted_fork_snapshot_uses_persisted_mid_turn_history_without_live_
     assert!(snapshot_turn_state(&source_history).ends_mid_turn);
     manager.remove_thread(&source.thread_id).await;
 
+    let mut fork_config = config.clone();
+    fork_config.cwd = temp_dir.path().join("fork-project").abs();
+    std::fs::create_dir_all(&fork_config.cwd).expect("create fork cwd");
     let forked = manager
         .fork_thread(
             ForkSnapshot::Interrupted,
-            config.clone(),
+            fork_config,
             source_path,
             /*thread_source*/ None,
             /*persist_extended_history*/ false,
@@ -2087,10 +2454,13 @@ async fn interrupted_fork_snapshot_uses_persisted_mid_turn_history_without_live_
     );
 
     manager.remove_thread(&forked.thread_id).await;
+    let mut refork_config = config.clone();
+    refork_config.cwd = temp_dir.path().join("refork-project").abs();
+    std::fs::create_dir_all(&refork_config.cwd).expect("create refork cwd");
     let reforked = manager
         .fork_thread(
             ForkSnapshot::Interrupted,
-            config.clone(),
+            refork_config,
             forked_path,
             /*thread_source*/ None,
             /*persist_extended_history*/ false,

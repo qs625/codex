@@ -151,6 +151,11 @@ pub enum CodexErr {
     ThreadNotFound(ThreadId),
     #[error("agent thread limit reached")]
     AgentLimitReached { max_threads: usize },
+    #[error("agent path `{agent_path}` is ambiguous across persisted threads: {thread_ids:?}")]
+    AgentPathAmbiguous {
+        agent_path: String,
+        thread_ids: Vec<ThreadId>,
+    },
     #[error("session configured event was not the first event in the stream")]
     SessionConfiguredNotFirstEvent,
     /// Returned by run_command_stream when the spawned child process timed out (10s).
@@ -250,6 +255,7 @@ impl CodexErr {
             | CodexErr::ContextWindowExceeded
             | CodexErr::ThreadNotFound(_)
             | CodexErr::AgentLimitReached { .. }
+            | CodexErr::AgentPathAmbiguous { .. }
             | CodexErr::Spawn
             | CodexErr::SessionConfiguredNotFirstEvent
             | CodexErr::StreamAfterPartialOutput(_)

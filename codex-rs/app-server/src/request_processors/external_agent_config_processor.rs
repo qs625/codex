@@ -47,6 +47,7 @@ use thread_store::ThreadMetadataPatch;
 use tokio::sync::Semaphore;
 
 use super::ConfigRequestProcessor;
+use super::thread_materialization_error;
 
 pub(crate) trait ExternalAgentRuntime: Send + Sync {
     fn import_external_agent_thread<'a>(
@@ -80,7 +81,7 @@ impl ExternalAgentRuntime for ThreadService {
                     environments,
                 })
                 .await
-                .map_err(|err| internal_error(format!("failed to import session: {err}")))?;
+                .map_err(|err| thread_materialization_error("importing", err))?;
             if let Some(title) = title
                 && let Some(name) = thread_service::util::normalize_thread_name(&title)
             {
