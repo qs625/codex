@@ -15,6 +15,8 @@
 
 ## System Model
 - 这个项目的核心不是单一 CLI，而是一套围绕 thread、agent、tool call、event replay 和客户端展示组织起来的运行时系统。
+- Morpheus runtime 的首要活性不变量是模型应持续运行：所有 retryable transport failure、临时 provider failure、可恢复 lifecycle interruption 和 restart/reload 边界都应进入 durable、可取消、可观察的自动恢复，而不是结束 turn 或依赖用户手工重发。重试次数只能控制 backoff、fallback 和 telemetry，不能把 retryable failure 转成 terminal failure。只有用户取消、typed non-retryable auth/policy/protocol/input error，或缺少 idempotency/reconciliation 证据的 ambiguous external side effect 才能阻止自动推进；此时必须进入 durable blocked/reconciliation 状态并提供继续或接管路径，不能静默终止。
+- 断链恢复采用最小充分语义：保留 durable completed items 和已确认工具结果，未完成且不能可靠证明的数据直接 retract/drop，然后从 durable model history 新建请求；除非安装重启恢复确有必要，不为恢复短暂中间态扩展复杂持久化状态机。
 - Morpheus 的产品交互设计不能只从局部 UI 组件出发。任何用户可见工作流都应先定义交互 contract：用户意图入口、系统状态反馈、确认/取消/接管、错误恢复、审计证据、完成证明，以及与 conversation、RightPanel、Browser、Terminal、Live Commands 等既有表面的关系；然后才选择是否需要页面、面板、浮层、conversation card、tool output 或完全 headless 的形态。
 - 对 agent/AI 操作型能力，尤其要区分“能力真实作用的位置”和“UI 展示/审计的位置”：例如直接桌面 Computer Use 的动作应发生在真实目标 app 上，Morpheus 只负责发起、确认、状态反馈和审计，不应因为方便展示而把真实操作语义偷换成 app 内模拟。
 - owner 需要长期区分 3 类东西：
@@ -37,6 +39,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- 修改既有恢复状态机时必须保持 end-to-end liveness：保护性 gate、durability barrier、partial-output guard 或副作用门禁不能单独关闭原有恢复路径后再把替代恢复留给后续版本。旧路径的限制、新的 durable recovery、取消/接管语义、reload/restart 恢复和安装态验证必须作为一个连贯交付切片；Runtime Capsule 不得安装处于“旧自动恢复已禁用、新恢复尚未生效”状态的中间版本。
 - Morpheus 自己的用户配置 home 使用 `MORPHEUS_HOME`，默认目录是 `~/.morpheus`；project-local canonical config/runtime assets 目录同样是 `.morpheus/`。Morpheus runtime 不兼容读取 project `.codex/`，但 external official `codex_cli` / `~/.codex` 与 `.codex-plugin` 生态格式保持原义。
 - `MORPHEUS_HOME/instructions/` 是用户配置级 model-visible instructions 目录：启动时加载其中直属普通非隐藏文件，按稳定顺序与既有 `instruction_files` / AGENTS/user instructions 组合，并继续受 instruction 总预算约束。不要把它和任意项目内的 `instructions/` 目录混用。
 - 安装态 Root Worker/Morpheus desktop 的签名 App Bundle 是稳定只读壳：外层只包含通用 Runtime Capsule Launcher 和完整签名的 Seed Capsule。可更新的 Main/preload/renderer/app-server/default config 必须作为同一 release 的完整 verified Runtime Capsule 存放在 `MORPHEUS_HOME/runtime-launcher/artifacts/<release-id>`；Launcher 只保留 external current/previous 两代，Seed 独立于轮转并作为最终 fallback。普通 external 激活、回滚和 commit 不得写 App Bundle 或在 activation-time 重新 codesign。
@@ -89,6 +92,7 @@
 - app-server thread processor 的 broad `ThreadProcessorThreadRuntime` 已删除；native root start/resume/fork creation 和 environment default/validation 现收口到 thread-service crate 内的 native-only `NativeThreadCreationRuntime` / `NativeThreadEnvironmentRuntime`。这些 trait 仍携带完整 `Config`、`InitialHistory`、dynamic tools、environment selections、agent metadata 等 native/app-server DTO，不是最终 provider-neutral `ThreadProvider` contract；不要把它们伪装成 external provider root start support。
 - turn request 的 environment selection validation 已复用 `NativeThreadEnvironmentRuntime`；`TurnProcessorRuntime` 已删除，不再承载 environment validation、live config read 或其他 native-only turn 能力。
 - Root Worker restart/navigation project list 应使用 `thread/list` 的 `useStateDbOnly: true` metadata-only path；Projects/sidebar 首屏只需要 cwd/project grouping、agent tree/lifecycle 等 navigation metadata，不应 eager `thread/read(include_history=true)` 或触发 app-server per-thread rollout history fallback。app-server `thread/list` 在 `use_state_db_only=true` 时不得为补 lifecycle 去 `read_thread_history_items(...)`，完整 conversation/history 仍应在打开具体 thread 时按需走 `thread/read` / turns list。
+- Thread tree 的状态是用户任务活动/结果投影，不是 runtime residency 投影。`loaded/notLoaded` 只决定 live runtime 与 persisted metadata/history 的权威来源，不得显示为 `Inactive`、`Not loaded` 或 `Idle`。当前执行显示 `Active`，当前等待显示对应 `Waiting`，没有当前工作且没有权威失败时统一显示灰色 `Done`；权威失败显示 `Failed` / `System error`。因此 metadata-only `thread/list` 必须依赖 lifecycle 状态机在 turn/agent 收口时把足够的当前活动/结果事实 durable 写回 state DB，而不是为修正状态 eager 读取每个 thread history。
 - `thread/list(useStateDbOnly=true)` 是 state DB metadata 的信任读路径，不应因为 `rollout_path` 文件缺失而过滤或删除已有 DB row；默认 scan/repair/search/resume 路径仍应校验 rollout path 并清理真正 stale row。
 - Root Worker RightPanel 的 Live Commands 应来自 `activeCommandItems` 这类 live/current-state snapshot，而不是从 historical `commandExecution` conversation items 推导。历史 command item 可以保留为 conversation history，但不能让已完成、reload residue 或 compact-pruned late command 继续显示为 Running monitor；`list_commands` / `list_subscriptions` inspection tool 本身应通过 bounded typed `BuiltinToolCallStarted/Completed` event 进入 live/reload conversation display。
 - `thread/inject_items` 的 live conversation injection 已迁到独立 `LiveThreadConversationInjectionRuntime` / `AppServerLiveThreadConversationInjectionRuntime`。Injection 语义是直接记录 prebuilt `ResponseItem` 到 live conversation history，不 enqueue async input、不触发 pending work；不要与 subscription append 的 `LiveThreadConversationRuntime::append_live_thread_conversation_item` 混用。

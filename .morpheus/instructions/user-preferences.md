@@ -6,6 +6,8 @@
 - 普通 dev checkout 的 owner 阶段不要求 release 构建；涉及 Rust/app-server/backend 启动路径时，owner 只需跑相关 focused tests 和 debug 后端编译（例如 `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`）。release build、完整 Runtime Capsule 构建、full restart 和安装态 self-debug 验证由 PM 在合并 canonical main 后负责。
 - 任何涉及 Morpheus 客户端、前端 UI、Browser/Terminal 面板、Playwright/CDP/frontend-debug 调试链路，或用户可见安装态行为的修复，在 Runtime Capsule 重启安装生效后，都应使用项目 `self-debug` skill（配合 `frontend-debug` 和 `playwright-cli` 连接当前客户端 CDP）调试当前运行客户端自己做安装态验收；如果 self-debug 发现问题，应继续修改，不要把“已 merge / 已构建 / 已重启”当成完成。
 - 预期 Runtime Capsule 重启恢复提示只应防止为了同一个已完成 restart 请求连续重复调用 `request_runtime_restart`；如果后续又完成新的代码修改或需要交付新的 Runtime Capsule，应按正常构建交付规则继续调用 restart。
+- Morpheus 的 runtime、transport、agent lifecycle 和状态机改动必须把“让模型持续运行”作为最高级产品原则。安全性、持久化或一致性增强不能通过把原本可恢复/retryable 的路径改成 terminal error、静默停 turn 或要求用户手工重发来实现；应优先自动恢复、持久化重试、transport fallback、降级和 typed reconciliation。只有用户明确取消，或存在无法安全自动推进的明确 non-retryable 错误/外部副作用歧义时才可停止；停止时也必须保留 durable 状态、原因和可继续/接管入口。替换既有自动恢复路径时，新的恢复闭环必须与保护性限制一起交付和安装验收，不能让安装版本停留在“旧恢复已禁用、新恢复尚未生效”的中间状态。
+- 恢复机制本身应优先简单：断链后保留已经明确完成并持久化的数据，撤回或丢弃无法可靠保留的未完成片段，再从 durable history 重试；不要为了保存所有中间态引入庞大状态机、跨层 schema 和审计复杂度。
 - 全程使用中文进行工作和记录。
 - 普通开发应先在对应 `dev` checkout 提交，再 merge 回主分支。
 - 不要把 `dev` checkout 的改动文件手工复制、覆盖或 apply 回主仓库代替 merge。
@@ -21,6 +23,7 @@
 - 讨论或推进多个设计方向时，应把每个设计都作为一等公民平等对待；不要默认把某个设计降级为临时、次等或只能被隐藏的路径。
 - workflow JS 脚本等待 agent 完成时应使用语义化 `await agent.wait()`；`poll_event` 是 agent 内部等待事件的 tool，`wf.pollEvent()` 只作为低层/advanced API 保留，不作为普通脚本的推荐等待入口。
 - PM 汇报任务数量和状态时必须覆盖完整队列，包括 queued、dispatched、in-progress、merged、pending_capsule_delivery、installed_effective；不要只报当前正在验收或刚触发的任务，避免遗漏用户之前已提出但暂未派发的排队任务。
+- Thread tree 的用户可见状态不要暴露 runtime 的 `loaded/notLoaded`，也不要显示 `Inactive` 或 `Idle`。正在执行显示 `Active`，等待显示对应 `Waiting`，没有当前工作且没有权威失败时统一显示灰色 `Done`；`Done` 表示当前工作已收口，不代表 thread 以后不能再次启动。
 - 当已有 queued 任务解除阻塞且存在空闲、不冲突的 dev checkout 时，应主动并行派发；不要等用户追问才推进。若暂不派发，必须明确说明原因（例如 checkout 忙、依赖未 merge、文件/语义冲突或需要先验收高风险修复）。
 - 做代码质量、模块化和性能优化时不要过度保守，不要只挑很小很安全的改动；在设计意图、不变量、禁止路径和回归矩阵清楚的前提下，应主动推进更大但连贯的优化 tranche。
 - 当普通产品开发队列清空、没有高风险 merge、Runtime Capsule 构建重启或安装态验收在途时，PM 应主动利用空档安排代码清理、模块化或性能优化，不等用户重复提醒。代码健康任务仍遵守全局独占规则：在当前安全边界完成后启动，由 `owner_main` 优先承担；每轮选择一个高杠杆、可完整收口的大 tranche，完成 review/回归后重新评估产品队列，新产品任务到来时不得让无边界的长期重构阻塞交付。
