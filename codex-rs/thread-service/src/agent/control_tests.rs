@@ -8664,8 +8664,12 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
     );
 }
 
-#[tokio::test]
-async fn duplicated_persisted_root_paths_block_restore_list_and_new_materialization() {
+#[test]
+fn duplicated_persisted_root_paths_block_restore_list_and_new_materialization() {
+    run_large_resume_test(duplicated_persisted_root_paths_test_body);
+}
+
+async fn duplicated_persisted_root_paths_test_body() {
     let harness = AgentControlHarness::new().await;
     let owner_path = AgentPath::try_from("/self/owner_dev").expect("owner path");
     let legacy_path = AgentPath::try_from("/self/legacy_owner").expect("legacy path");
@@ -8807,6 +8811,139 @@ async fn duplicated_persisted_root_paths_block_restore_list_and_new_materializat
             .await
             .unwrap()
             .is_some()
+    );
+}
+
+#[tokio::test]
+async fn global_list_omits_ambiguous_cwd_root_without_poisoning_other_prefixes() {
+    let harness = AgentControlHarness::new().await;
+    let first_legacy_path = AgentPath::try_from("/legacy_first").expect("legacy path");
+    let second_legacy_path = AgentPath::try_from("/legacy_second").expect("legacy path");
+    let self_path = AgentPath::try_from("/self").expect("self path");
+    let normal_path = AgentPath::try_from("/normal_project").expect("normal path");
+    let duplicate_cwd = harness.config.codex_home.join("duplicated-project");
+    let duplicate_path = root_agent_path_from_cwd(duplicate_cwd.as_path())
+        .expect("cwd should derive a root agent path");
+    let start_root = |agent_path: AgentPath| crate::thread::StartThreadOptions {
+        config: harness.config.clone(),
+        initial_history: InitialHistory::New,
+        session_source: None,
+        agent_metadata: Some(AgentMetadata {
+            agent_path: Some(agent_path),
+            ..Default::default()
+        }),
+        thread_source: None,
+        dynamic_tools: Vec::new(),
+        persist_extended_history: false,
+        metrics_service_name: None,
+        parent_trace: None,
+        environments: Vec::new(),
+    };
+    let first = harness
+        .manager
+        .start_thread_with_options(start_root(first_legacy_path))
+        .await
+        .expect("first legacy root should start");
+    let second = harness
+        .manager
+        .start_thread_with_options(start_root(second_legacy_path))
+        .await
+        .expect("second legacy root should start");
+    let self_thread = harness
+        .manager
+        .start_thread_with_options(start_root(self_path.clone()))
+        .await
+        .expect("self root should start");
+    let normal_thread = harness
+        .manager
+        .start_thread_with_options(start_root(normal_path.clone()))
+        .await
+        .expect("normal root should start");
+    for thread in [
+        &first.thread,
+        &second.thread,
+        &self_thread.thread,
+        &normal_thread.thread,
+    ] {
+        persist_thread_for_tree_resume(thread, "persist root for directory listing").await;
+        emit_turn_complete(thread, "root done").await;
+        thread
+            .codex
+            .session
+            .flush_rollout()
+            .await
+            .expect("completed root rollout should flush");
+    }
+    for thread in [&first.thread, &second.thread] {
+        thread
+            .update_thread_metadata(
+                ThreadMetadataPatch {
+                    agent_path: Some(None),
+                    cwd: Some(duplicate_cwd.to_path_buf()),
+                    ..Default::default()
+                },
+                /*include_archived*/ false,
+            )
+            .await
+            .expect("test should simulate duplicate cwd-derived persisted roots");
+    }
+
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let all_agents = restarted_control
+        .list_agents(first.thread_id, &SessionSource::Exec, None)
+        .await
+        .expect("unfiltered list should keep non-ambiguous directory entries available");
+    assert!(
+        all_agents
+            .iter()
+            .any(|agent| agent.agent_name == self_path.as_str()),
+        "normal roots must remain visible"
+    );
+    assert!(
+        all_agents
+            .iter()
+            .any(|agent| agent.agent_name == normal_path.as_str()),
+        "multiple normal roots must remain visible"
+    );
+    assert!(
+        all_agents
+            .iter()
+            .all(|agent| agent.agent_name != duplicate_path.as_str()),
+        "an unfiltered list must not choose an arbitrary duplicate"
+    );
+
+    let self_agents = restarted_control
+        .list_agents(
+            first.thread_id,
+            &SessionSource::Exec,
+            Some(self_path.as_str()),
+        )
+        .await
+        .expect("an unrelated prefix must be filtered before ambiguity aggregation");
+    assert_eq!(
+        self_agents
+            .iter()
+            .map(|agent| agent.agent_name.as_str())
+            .collect::<Vec<_>>(),
+        vec![self_path.as_str()]
+    );
+
+    let ambiguity = restarted_control
+        .list_agent_directory(AgentDirectoryListRequest {
+            current_thread_id: first.thread_id,
+            current_session_source: SessionSource::Exec,
+            path_prefix: Some(duplicate_path.to_string()),
+        })
+        .await
+        .expect_err("an exact duplicate prefix must retain typed ambiguity");
+    assert_matches!(
+        ambiguity,
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } if agent_path == duplicate_path.as_str()
+            && thread_ids.contains(&first.thread_id)
+            && thread_ids.contains(&second.thread_id)
     );
 }
 
