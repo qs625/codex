@@ -80,7 +80,13 @@ conflicting thread.
 
 - `cargo test --manifest-path codex-rs/Cargo.toml -p codex-agent-runtime registry::tests::`
   -> 27 passed.
-- `RUST_MIN_STACK=16777216 cargo test --manifest-path codex-rs/Cargo.toml -p thread-service agent_path`
+- `cargo test --manifest-path codex-rs/Cargo.toml -p thread-service restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates`
+  -> 1 passed with the default environment and stack.
+- `cargo test --manifest-path codex-rs/Cargo.toml -p thread-service start_thread_rejects_duplicate_root_scope_agent_path`
+  -> 1 passed with the default environment and stack.
+- `cargo test --manifest-path codex-rs/Cargo.toml -p thread-service ordinary_project_root_without_agent_path_is_listed_by_cwd_basename`
+  -> 1 passed with the default environment and stack.
+- `cargo test --manifest-path codex-rs/Cargo.toml -p thread-service agent_path`
   -> 19 passed.
 - `RUST_MIN_STACK=16777216 cargo test --manifest-path codex-rs/Cargo.toml -p thread-service concurrent_cold_resume_of_same_thread_id_cannot_materialize_two_paths`
   -> 1 passed.
@@ -105,3 +111,43 @@ conflicting thread.
   self-debug was performed in this owner checkout.
 - After merge to canonical main, PM owns complete Runtime Capsule delivery,
   restart, and installed-state verification.
+
+## Default-stack validation follow-up
+
+- Canonical integration found that
+  `restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates`
+  overflowed the default tokio test-thread stack, although the same scenario
+  passed with a larger `RUST_MIN_STACK`.
+- The ambiguity test first exposed the default-stack failure. LLDB and the
+  adjacent single-start regression then localized the root cause to oversized
+  production session-bootstrap async frames, not recursive path traversal.
+- LLDB located the overflow in the root `start_thread` setup chain
+  (`Session::new` through initial-history/default-turn creation and thread-store
+  access), before duplicate-path resolution began. Boxing and a Tokio task
+  boundary could not reduce that production initialization poll chain.
+- The ambiguity test now uses the existing cold external-thread persistence
+  fixture to create two real persisted children with the same canonical path,
+  parent edge, and terminal status. This avoids starting an unrelated full root
+  session while preserving the restarted cold-candidate ambiguity exercised by
+  resolver, directory listing, and blocked native materialization.
+- A second default-stack failure in the root materialization tests showed that a
+  single `start_thread` could also overflow in the production session bootstrap
+  chain. `Session::new` now boxes the initial-history recording future, and
+  initial-history recording boxes default-turn creation. These are narrow async
+  frame boundaries only; initialization ordering and behavior are unchanged.
+- The longer cwd-derived root listing test also boxes its two root-start awaits
+  so its large assertion/setup state is not combined inline with session
+  bootstrap futures, and its tokio test entrypoint heap-pins an inner helper
+  containing the complete long scenario. The smaller single-start regression
+  passes with only the production boundaries, confirming this additional
+  boxing is test-local.
+- LLDB then localized the remaining stack pressure to per-turn config refresh,
+  with synchronous `ConfigToml` deserialization at the top of the stack.
+  Default-turn creation, fresh per-turn config construction, and agent-role
+  refresh now use narrow boxed child futures so the deserializer has normal
+  runtime stack headroom without changing await ordering or task scheduling.
+- The persisted duplicate contract and typed ambiguity assertions remain
+  unchanged.
+- The fixed reviewer completed nine incremental follow-up review rounds while
+  the default-stack failure was localized and corrected. The final code and
+  documentation review result is P0/P1/P2 = 0.
