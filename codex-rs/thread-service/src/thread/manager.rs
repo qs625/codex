@@ -1,5 +1,6 @@
 use crate::StateDbHandle;
 use crate::agent::AgentControl;
+use crate::agent::control::root_agent_path_from_cwd;
 use crate::agent::external::ExternalSpawnConfig;
 use crate::agent::external::SharedExternalAgentRegistry;
 use crate::environment_selection::default_thread_environment_selections;
@@ -269,6 +270,21 @@ pub struct StartThreadOptions {
     pub environments: Vec<TurnEnvironmentSelection>,
 }
 
+fn agent_metadata_for_materialization(
+    config: &Config,
+    session_source: &SessionSource,
+    mut agent_metadata: Option<AgentMetadata>,
+) -> Option<AgentMetadata> {
+    if session_source.is_non_root_agent() {
+        return agent_metadata;
+    }
+    let metadata = agent_metadata.get_or_insert_with(AgentMetadata::default);
+    if metadata.agent_path.is_none() {
+        metadata.agent_path = root_agent_path_from_cwd(config.cwd.as_path());
+    }
+    agent_metadata
+}
+
 /// Authentication runtime handles needed by thread/session construction.
 ///
 /// The concrete login runtime owns token storage and refresh behavior. Thread
@@ -313,6 +329,9 @@ pub(crate) struct ResumeThreadWithHistoryOptions {
 /// function to require an `Arc<&Self>`.
 pub(crate) struct ThreadServiceState {
     threads: Arc<RwLock<HashMap<ThreadId, Arc<CodexThread>>>>,
+    resumed_thread_materializations: std::sync::Mutex<HashSet<ThreadId>>,
+    #[cfg(test)]
+    resume_before_claim_hook: std::sync::Mutex<Option<Arc<ResumeBeforeClaimHook>>>,
     external_live_threads: Arc<RwLock<HashMap<ThreadId, ExternalLiveThreadRecord>>>,
     external_root_agents: SharedExternalAgentRegistry,
     thread_created_tx: broadcast::Sender<ThreadCreatedEvent>,
@@ -353,6 +372,27 @@ pub(crate) struct ThreadServiceState {
     tool_service: Arc<crate::ToolServiceApi>,
     // Captures submitted ops for testing purpose when test mode is enabled.
     ops_log: Option<SharedCapturedOps>,
+}
+
+pub(crate) struct ResumedThreadMaterializationReservation<'a> {
+    state: &'a ThreadServiceState,
+    thread_id: ThreadId,
+}
+
+#[cfg(test)]
+pub(crate) struct ResumeBeforeClaimHook {
+    pub(crate) missed_tx: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    pub(crate) continue_rx: tokio::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
+
+impl Drop for ResumedThreadMaterializationReservation<'_> {
+    fn drop(&mut self) {
+        self.state
+            .resumed_thread_materializations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.thread_id);
+    }
 }
 
 impl ThreadService {
@@ -518,6 +558,9 @@ impl ThreadService {
         Self {
             state: Arc::new(ThreadServiceState {
                 threads: Arc::new(RwLock::new(HashMap::new())),
+                resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
+                #[cfg(test)]
+                resume_before_claim_hook: std::sync::Mutex::new(None),
                 external_live_threads: Arc::new(RwLock::new(HashMap::new())),
                 external_root_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
@@ -673,6 +716,9 @@ impl ThreadService {
         Self {
             state: Arc::new(ThreadServiceState {
                 threads: Arc::new(RwLock::new(HashMap::new())),
+                resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
+                #[cfg(test)]
+                resume_before_claim_hook: std::sync::Mutex::new(None),
                 external_live_threads: Arc::new(RwLock::new(HashMap::new())),
                 external_root_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
@@ -1095,14 +1141,41 @@ impl ThreadService {
         &self,
         options: StartThreadOptions,
     ) -> CodexResult<NewThread> {
+        if let Some(new_thread) = self
+            .state
+            .resume_live_thread_if_running(&options.initial_history)
+            .await?
+        {
+            return Ok(new_thread);
+        }
+        #[cfg(test)]
+        self.state.pause_resume_before_claim_for_test().await;
+        let _resumed_thread_materialization = self
+            .state
+            .reserve_resumed_thread_materialization(&options.initial_history)?;
+        if let Some(new_thread) = self
+            .state
+            .resume_live_thread_if_running(&options.initial_history)
+            .await?
+        {
+            return Ok(new_thread);
+        }
         let session_source = options
             .session_source
             .unwrap_or_else(|| self.state.session_source.clone());
         let thread_source = options
             .thread_source
             .or_else(|| options.initial_history.get_resumed_thread_source());
-        let agent_metadata = options.agent_metadata;
+        let agent_metadata = agent_metadata_for_materialization(
+            &options.config,
+            &session_source,
+            options.agent_metadata,
+        );
         let root_agent_metadata = agent_metadata.clone();
+        let expected_thread_id = match &options.initial_history {
+            InitialHistory::Resumed(history) => Some(history.conversation_id),
+            InitialHistory::New | InitialHistory::Cleared | InitialHistory::Forked(_) => None,
+        };
         let mut agent_path_reservation = agent_metadata
             .as_ref()
             .and_then(|metadata| metadata.agent_path.as_ref())
@@ -1111,6 +1184,15 @@ impl ThreadService {
                     .reserve_root_scope_agent_path(agent_path)
             })
             .transpose()?;
+        if let Some(agent_path) = agent_metadata
+            .as_ref()
+            .and_then(|metadata| metadata.agent_path.as_ref())
+        {
+            self.agent_control()
+                .ensure_persisted_agent_path_materialization(agent_path, expected_thread_id)
+                .await?;
+        }
+        let materialized_cwd = options.config.cwd.to_path_buf();
         let new_thread = Box::pin(self.state.spawn_thread_with_source(
             options.config,
             options.initial_history,
@@ -1131,10 +1213,10 @@ impl ThreadService {
         if let Some(mut agent_metadata) = agent_metadata {
             agent_metadata.agent_id = Some(new_thread.thread_id);
             if let Some(reservation) = agent_path_reservation.take() {
-                reservation.commit(agent_metadata.clone());
+                reservation.commit(agent_metadata.clone())?;
             } else {
                 self.agent_control()
-                    .register_root_scope_agent_metadata(agent_metadata.clone());
+                    .register_root_scope_agent_metadata(agent_metadata.clone())?;
             }
             new_thread
                 .thread
@@ -1142,6 +1224,7 @@ impl ThreadService {
                     ThreadMetadataPatch {
                         agent_role: Some(agent_metadata.agent_role),
                         agent_path: Some(agent_metadata.agent_path.map(Into::into)),
+                        cwd: Some(materialized_cwd),
                         ..Default::default()
                     },
                     /*include_archived*/ false,
@@ -1190,6 +1273,7 @@ impl ThreadService {
         forked_from_thread_id: ThreadId,
         snapshot: S,
         config: Config,
+        session_source: Option<SessionSource>,
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
@@ -1215,6 +1299,7 @@ impl ThreadService {
             snapshot.into(),
             config,
             history,
+            session_source,
             thread_source,
             persist_extended_history,
             parent_trace,
@@ -1250,18 +1335,18 @@ impl ThreadService {
             &config.cwd,
         );
         let thread_source = initial_history.get_resumed_thread_source();
-        Box::pin(self.state.spawn_thread(
+        Box::pin(self.start_thread_with_options(StartThreadOptions {
             config,
             initial_history,
-            self.agent_control(),
+            session_source: None,
+            agent_metadata: None,
             thread_source,
-            Vec::new(),
+            dynamic_tools: Vec::new(),
             persist_extended_history,
-            /*metrics_service_name*/ None,
+            metrics_service_name: None,
             parent_trace,
             environments,
-            /*user_shell_override*/ None,
-        ))
+        }))
         .await
     }
 
@@ -1294,42 +1379,20 @@ impl ThreadService {
             self.state.environment_manager.as_ref(),
             &config.cwd,
         );
-        let mut agent_path_reservation = agent_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.agent_path.as_ref())
-            .map(|agent_path| {
-                self.agent_control()
-                    .reserve_root_scope_agent_path(agent_path)
-            })
-            .transpose()?;
         let thread_source = initial_history.get_resumed_thread_source();
-        let new_thread = Box::pin(self.state.spawn_thread_with_source(
+        Box::pin(self.start_thread_with_options(StartThreadOptions {
             config,
             initial_history,
-            self.agent_control(),
-            session_source,
-            agent_metadata.clone(),
+            session_source: Some(session_source),
+            agent_metadata,
             thread_source,
-            Vec::new(),
-            /*persist_extended_history*/ false,
-            /*metrics_service_name*/ None,
-            /*inherited_shell_snapshot*/ None,
-            /*inherited_exec_policy*/ None,
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
             parent_trace,
             environments,
-            /*user_shell_override*/ None,
-        ))
-        .await?;
-        if let Some(mut agent_metadata) = agent_metadata {
-            agent_metadata.agent_id = Some(new_thread.thread_id);
-            if let Some(reservation) = agent_path_reservation.take() {
-                reservation.commit(agent_metadata);
-            } else {
-                self.agent_control()
-                    .register_root_scope_agent_metadata(agent_metadata);
-            }
-        }
-        Ok(new_thread)
+        }))
+        .await
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1605,6 +1668,7 @@ impl ThreadService {
             snapshot.into(),
             config,
             history,
+            /*session_source*/ None,
             thread_source,
             persist_extended_history,
             parent_trace,
@@ -1617,6 +1681,7 @@ impl ThreadService {
         snapshot: ForkSnapshot,
         config: Config,
         history: InitialHistory,
+        session_source: Option<SessionSource>,
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
@@ -1627,18 +1692,18 @@ impl ThreadService {
             self.state.environment_manager.as_ref(),
             &config.cwd,
         );
-        Box::pin(self.state.spawn_thread(
+        Box::pin(self.start_thread_with_options(StartThreadOptions {
             config,
-            history,
-            self.agent_control(),
+            initial_history: history,
+            session_source,
+            agent_metadata: None,
             thread_source,
-            Vec::new(),
+            dynamic_tools: Vec::new(),
             persist_extended_history,
-            /*metrics_service_name*/ None,
+            metrics_service_name: None,
             parent_trace,
             environments,
-            /*user_shell_override*/ None,
-        ))
+        }))
         .await
     }
 
@@ -1673,6 +1738,89 @@ impl ThreadService {
 }
 
 impl ThreadServiceState {
+    #[cfg(test)]
+    async fn pause_resume_before_claim_for_test(&self) {
+        let hook = self
+            .resume_before_claim_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let Some(hook) = hook else {
+            return;
+        };
+        if let Some(missed_tx) = hook
+            .missed_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            let _ = missed_tx.send(());
+        }
+        if let Some(continue_rx) = hook.continue_rx.lock().await.take() {
+            let _ = continue_rx.await;
+        }
+    }
+
+    pub(crate) fn reserve_resumed_thread_id_materialization(
+        &self,
+        thread_id: ThreadId,
+    ) -> CodexResult<ResumedThreadMaterializationReservation<'_>> {
+        let mut materializations = self
+            .resumed_thread_materializations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !materializations.insert(thread_id) {
+            return Err(CodexErr::InvalidRequest(format!(
+                "thread {thread_id} is already being resumed"
+            )));
+        }
+        Ok(ResumedThreadMaterializationReservation {
+            state: self,
+            thread_id,
+        })
+    }
+
+    pub(crate) fn reserve_resumed_thread_materialization(
+        &self,
+        initial_history: &InitialHistory,
+    ) -> CodexResult<Option<ResumedThreadMaterializationReservation<'_>>> {
+        let InitialHistory::Resumed(resumed) = initial_history else {
+            return Ok(None);
+        };
+        self.reserve_resumed_thread_id_materialization(resumed.conversation_id)
+            .map(Some)
+    }
+
+    pub(crate) async fn resume_live_thread_if_running(
+        &self,
+        initial_history: &InitialHistory,
+    ) -> CodexResult<Option<NewThread>> {
+        let InitialHistory::Resumed(resumed) = initial_history else {
+            return Ok(None);
+        };
+        let mut threads = self.threads.write().await;
+        let Some(thread) = threads.get(&resumed.conversation_id).cloned() else {
+            return Ok(None);
+        };
+        if !thread.is_running() {
+            threads.remove(&resumed.conversation_id);
+            return Ok(None);
+        }
+        if let Some(requested_rollout_path) = resumed.rollout_path.as_deref()
+            && thread.rollout_path().as_deref() != Some(requested_rollout_path)
+        {
+            return Err(CodexErr::InvalidRequest(format!(
+                "thread {} is already running with a different rollout path",
+                resumed.conversation_id
+            )));
+        }
+        Ok(Some(NewThread {
+            thread_id: resumed.conversation_id,
+            session_configured: thread.session_configured(),
+            thread,
+        }))
+    }
+
     fn terminal_type(&self) -> String {
         self.terminal_type
             .read()
@@ -2359,26 +2507,8 @@ impl ThreadServiceState {
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
     ) -> CodexResult<NewThread> {
         let is_resumed_thread = matches!(&initial_history, InitialHistory::Resumed(_));
-        if let InitialHistory::Resumed(resumed) = &initial_history {
-            let mut threads = self.threads.write().await;
-            if let Some(thread) = threads.get(&resumed.conversation_id).cloned() {
-                if thread.is_running() {
-                    if let Some(requested_rollout_path) = resumed.rollout_path.as_deref()
-                        && thread.rollout_path().as_deref() != Some(requested_rollout_path)
-                    {
-                        return Err(CodexErr::InvalidRequest(format!(
-                            "thread {} is already running with a different rollout path",
-                            resumed.conversation_id
-                        )));
-                    }
-                    return Ok(NewThread {
-                        thread_id: resumed.conversation_id,
-                        session_configured: thread.session_configured(),
-                        thread,
-                    });
-                }
-                threads.remove(&resumed.conversation_id);
-            }
+        if let Some(new_thread) = self.resume_live_thread_if_running(&initial_history).await? {
+            return Ok(new_thread);
         }
         let environment_selections =
             resolve_environment_selections(self.environment_manager.as_ref(), &environments)?;
@@ -2934,10 +3064,8 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
     fn live_thread_info<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<
-        'a,
-        CodexResult<thread_service_api::LiveThreadInfo>,
-    > {
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<thread_service_api::LiveThreadInfo>>
+    {
         Box::pin(async move {
             match self.get_thread(thread_id).await {
                 Ok(thread) => Ok(thread_service_api::LiveThreadInfo {

@@ -90,7 +90,11 @@ fn commit_holds_slot_until_release() {
     let registry = Arc::new(AgentRegistry::default());
     let reservation = registry.reserve_spawn_slot(Some(1)).expect("reserve slot");
     let thread_id = ThreadId::new();
-    reservation.commit(agent_metadata(thread_id));
+    assert!(
+        reservation
+            .commit(agent_metadata(thread_id))
+            .expect("commit reservation")
+    );
 
     let err = match registry.reserve_spawn_slot(Some(1)) {
         Ok(_) => panic!("limit should be enforced"),
@@ -113,7 +117,11 @@ fn release_ignores_unknown_thread_id() {
     let registry = Arc::new(AgentRegistry::default());
     let reservation = registry.reserve_spawn_slot(Some(1)).expect("reserve slot");
     let thread_id = ThreadId::new();
-    reservation.commit(agent_metadata(thread_id));
+    assert!(
+        reservation
+            .commit(agent_metadata(thread_id))
+            .expect("commit reservation")
+    );
 
     registry.release_spawned_thread(ThreadId::new());
 
@@ -138,13 +146,21 @@ fn release_is_idempotent_for_registered_threads() {
     let registry = Arc::new(AgentRegistry::default());
     let reservation = registry.reserve_spawn_slot(Some(1)).expect("reserve slot");
     let first_id = ThreadId::new();
-    reservation.commit(agent_metadata(first_id));
+    assert!(
+        reservation
+            .commit(agent_metadata(first_id))
+            .expect("commit first reservation")
+    );
 
     registry.release_spawned_thread(first_id);
 
     let reservation = registry.reserve_spawn_slot(Some(1)).expect("slot reused");
     let second_id = ThreadId::new();
-    reservation.commit(agent_metadata(second_id));
+    assert!(
+        reservation
+            .commit(agent_metadata(second_id))
+            .expect("commit second reservation")
+    );
 
     registry.release_spawned_thread(first_id);
 
@@ -195,7 +211,11 @@ fn agent_nickname_resets_used_pool_when_exhausted() {
         .reserve_agent_nickname_with_preference(&["alpha"], /*preferred*/ None)
         .expect("reserve first agent name");
     let first_id = ThreadId::new();
-    first.commit(agent_metadata(first_id));
+    assert!(
+        first
+            .commit(agent_metadata(first_id))
+            .expect("commit first agent")
+    );
     assert_eq!(first_name, "alpha");
 
     let mut second = registry
@@ -223,7 +243,11 @@ fn released_nickname_stays_used_until_pool_reset() {
         .reserve_agent_nickname_with_preference(&["alpha"], /*preferred*/ None)
         .expect("reserve first agent name");
     let first_id = ThreadId::new();
-    first.commit(agent_metadata(first_id));
+    assert!(
+        first
+            .commit(agent_metadata(first_id))
+            .expect("commit first agent")
+    );
     assert_eq!(first_name, "alpha");
 
     registry.release_spawned_thread(first_id);
@@ -236,7 +260,11 @@ fn released_nickname_stays_used_until_pool_reset() {
         .expect("released name should still be marked used");
     assert_eq!(second_name, "beta");
     let second_id = ThreadId::new();
-    second.commit(agent_metadata(second_id));
+    assert!(
+        second
+            .commit(agent_metadata(second_id))
+            .expect("commit second agent")
+    );
     registry.release_spawned_thread(second_id);
 
     let mut third = registry
@@ -265,7 +293,11 @@ fn repeated_resets_advance_the_ordinal_suffix() {
         .reserve_agent_nickname_with_preference(&["Plato"], /*preferred*/ None)
         .expect("reserve first agent name");
     let first_id = ThreadId::new();
-    first.commit(agent_metadata(first_id));
+    assert!(
+        first
+            .commit(agent_metadata(first_id))
+            .expect("commit first agent")
+    );
     assert_eq!(first_name, "Plato");
     registry.release_spawned_thread(first_id);
 
@@ -276,7 +308,11 @@ fn repeated_resets_advance_the_ordinal_suffix() {
         .reserve_agent_nickname_with_preference(&["Plato"], /*preferred*/ None)
         .expect("reserve second agent name");
     let second_id = ThreadId::new();
-    second.commit(agent_metadata(second_id));
+    assert!(
+        second
+            .commit(agent_metadata(second_id))
+            .expect("commit second agent")
+    );
     assert_eq!(second_name, "Plato the 2nd");
     registry.release_spawned_thread(second_id);
 
@@ -351,14 +387,213 @@ fn committed_root_scope_agent_path_stays_reserved() {
     let reservation = registry
         .reserve_agent_path_registration(&agent_path("/root/project_alpha"))
         .expect("reserve path");
-    reservation.commit(AgentMetadata {
-        agent_id: Some(ThreadId::new()),
-        agent_path: Some(agent_path("/root/project_alpha")),
-        ..Default::default()
-    });
+    reservation
+        .commit(AgentMetadata {
+            agent_id: Some(ThreadId::new()),
+            agent_path: Some(agent_path("/root/project_alpha")),
+            ..Default::default()
+        })
+        .expect("commit root path");
 
     let duplicate = registry.reserve_agent_path_registration(&agent_path("/root/project_alpha"));
     assert!(duplicate.is_err());
+}
+
+#[test]
+fn direct_metadata_registration_does_not_replace_an_existing_path_owner() {
+    let registry = Arc::new(AgentRegistry::default());
+    let agent_path = agent_path("/root/project_alpha");
+    let first_thread_id = ThreadId::new();
+    let second_thread_id = ThreadId::new();
+    registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(first_thread_id),
+            agent_path: Some(agent_path.clone()),
+            ..Default::default()
+        })
+        .expect("first owner should register");
+
+    let error = registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(second_thread_id),
+            agent_path: Some(agent_path.clone()),
+            ..Default::default()
+        })
+        .expect_err("second owner should be rejected");
+
+    assert!(error.to_string().contains("already exists"));
+    assert_eq!(
+        registry.agent_id_for_path(&agent_path),
+        Some(first_thread_id)
+    );
+}
+
+#[test]
+fn direct_metadata_registration_does_not_replace_an_active_path_reservation() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/project_alpha");
+    let reserved_thread_id = ThreadId::new();
+    let competing_thread_id = ThreadId::new();
+    let reservation = registry
+        .reserve_agent_path_registration(&path)
+        .expect("reserve path");
+
+    let error = registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(competing_thread_id),
+            agent_path: Some(path.clone()),
+            ..Default::default()
+        })
+        .expect_err("direct registration must not replace a reservation placeholder");
+    assert!(error.to_string().contains("already exists"));
+    assert_eq!(registry.agent_id_for_path(&path), None);
+
+    reservation
+        .commit(AgentMetadata {
+            agent_id: Some(reserved_thread_id),
+            agent_path: Some(path.clone()),
+            ..Default::default()
+        })
+        .expect("reservation owner should commit");
+    assert_eq!(registry.agent_id_for_path(&path), Some(reserved_thread_id));
+}
+
+#[test]
+fn spawn_commit_rejects_pathful_metadata_without_a_path_reservation() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/unreserved");
+    let reservation = registry
+        .reserve_spawn_slot(Some(1))
+        .expect("reserve spawn slot");
+
+    let error = reservation
+        .commit(AgentMetadata {
+            agent_id: Some(ThreadId::new()),
+            agent_path: Some(path.clone()),
+            ..Default::default()
+        })
+        .expect_err("pathful spawn commit must require a reservation");
+    assert!(
+        error
+            .to_string()
+            .contains("requires an active spawn reservation")
+    );
+    assert_eq!(registry.agent_id_for_path(&path), None);
+    registry
+        .reserve_spawn_slot(Some(1))
+        .expect("rejected commit must release the spawn slot");
+}
+
+#[test]
+fn direct_metadata_registration_moves_the_same_owner_without_leaving_an_alias() {
+    let registry = Arc::new(AgentRegistry::default());
+    let old_path = agent_path("/root/old");
+    let new_path = agent_path("/root/new");
+    let thread_id = ThreadId::new();
+    registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(old_path.clone()),
+            ..Default::default()
+        })
+        .expect("initial path should register");
+    registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(new_path.clone()),
+            ..Default::default()
+        })
+        .expect("same owner should move paths");
+
+    assert_eq!(registry.agent_id_for_path(&old_path), None);
+    assert_eq!(registry.agent_id_for_path(&new_path), Some(thread_id));
+}
+
+#[test]
+fn reserved_root_path_commit_moves_same_owner_without_leaving_alias() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let old_path = agent_path("/old");
+    let new_path = agent_path("/new");
+    registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(old_path.clone()),
+            ..Default::default()
+        })
+        .expect("register old path");
+    registry
+        .reserve_agent_path_registration(&new_path)
+        .expect("reserve new path")
+        .commit(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(new_path.clone()),
+            ..Default::default()
+        })
+        .expect("commit new path");
+
+    assert_eq!(registry.agent_id_for_path(&old_path), None);
+    assert_eq!(registry.agent_id_for_path(&new_path), Some(thread_id));
+}
+
+#[test]
+fn unavailable_owner_commit_releases_reserved_root_path_placeholder() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let path = agent_path("/deleting");
+    let reservation = registry
+        .reserve_agent_path_registration(&path)
+        .expect("reserve path");
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&[thread_id]),
+        AgentSubtreeDeletionAdmission::Started
+    );
+
+    reservation
+        .commit(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(path.clone()),
+            ..Default::default()
+        })
+        .expect("unavailable owner commit should be safely skipped");
+
+    registry
+        .reserve_agent_path_registration(&path)
+        .expect("skipped commit must release the placeholder");
+}
+
+#[test]
+fn unavailable_spawn_commit_releases_reserved_path_and_spawn_slot() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let path = agent_path("/deleting_spawn");
+    let mut reservation = registry
+        .reserve_spawn_slot(Some(1))
+        .expect("reserve spawn slot");
+    reservation
+        .reserve_agent_path(&path)
+        .expect("reserve spawn path");
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&[thread_id]),
+        AgentSubtreeDeletionAdmission::Started
+    );
+
+    assert!(
+        !reservation
+            .commit(AgentMetadata {
+                agent_id: Some(thread_id),
+                agent_path: Some(path.clone()),
+                ..Default::default()
+            })
+            .expect("unavailable owner should produce a skipped commit")
+    );
+
+    let mut replacement = registry
+        .reserve_spawn_slot(Some(1))
+        .expect("skipped commit must release the spawn slot");
+    replacement
+        .reserve_agent_path(&path)
+        .expect("skipped commit must release the path placeholder");
 }
 
 #[test]
@@ -368,11 +603,13 @@ fn releasing_root_scope_agent_path_does_not_decrement_spawn_count() {
     let reservation = registry
         .reserve_agent_path_registration(&agent_path("/project_alpha"))
         .expect("reserve path");
-    reservation.commit(AgentMetadata {
-        agent_id: Some(thread_id),
-        agent_path: Some(agent_path("/project_alpha")),
-        ..Default::default()
-    });
+    reservation
+        .commit(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(agent_path("/project_alpha")),
+            ..Default::default()
+        })
+        .expect("commit root path");
 
     registry.release_spawned_thread(thread_id);
     registry
@@ -390,11 +627,15 @@ fn committed_agent_path_is_indexed_until_release() {
     reservation
         .reserve_agent_path(&agent_path("/root/researcher"))
         .expect("reserve path");
-    reservation.commit(AgentMetadata {
-        agent_id: Some(thread_id),
-        agent_path: Some(agent_path("/root/researcher")),
-        ..Default::default()
-    });
+    assert!(
+        reservation
+            .commit(AgentMetadata {
+                agent_id: Some(thread_id),
+                agent_path: Some(agent_path("/root/researcher")),
+                ..Default::default()
+            })
+            .expect("commit reserved agent path")
+    );
 
     assert_eq!(
         registry.agent_id_for_path(&agent_path("/root/researcher")),

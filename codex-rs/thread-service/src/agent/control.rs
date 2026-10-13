@@ -35,7 +35,6 @@ use crate::thread::ResumeThreadWithHistoryOptions;
 use crate::thread::ThreadConfigSnapshot;
 use crate::thread::ThreadServiceState;
 use crate::turn_timing::now_unix_timestamp_ms;
-use chrono::DateTime;
 use chrono::Utc;
 use codex_agent_roles::AgentRoleConfig;
 use codex_agent_roles::DEFAULT_ROLE_NAME;
@@ -179,6 +178,15 @@ pub(crate) struct AgentControl {
     manager: Weak<ThreadServiceState>,
     state: Arc<AgentRegistry>,
     external_agents: SharedExternalAgentRegistry,
+    #[cfg(test)]
+    resume_before_registration_hook:
+        Arc<std::sync::Mutex<Option<Arc<ResumeBeforeRegistrationHook>>>>,
+}
+
+#[cfg(test)]
+pub(crate) struct ResumeBeforeRegistrationHook {
+    pub(crate) materialized_tx: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    pub(crate) continue_rx: tokio::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
 
 struct PersistedAgentTarget {
@@ -197,8 +205,6 @@ struct AgentDirectoryMetadata {
 
 struct PersistedAgentPathCandidate {
     target: PersistedAgentTarget,
-    updated_at: DateTime<Utc>,
-    final_status: Option<AgentStatus>,
 }
 
 impl PersistedAgentTarget {
@@ -504,7 +510,6 @@ impl AgentControl {
             provider,
             message,
             session_source,
-            /*register_global_agent_metadata*/ true,
             options,
         )
         .await
@@ -530,6 +535,9 @@ impl AgentControl {
 
         let thread_id = ThreadId::new();
         let mut agent_metadata = agent_metadata.unwrap_or_default();
+        if agent_metadata.agent_path.is_none() {
+            agent_metadata.agent_path = root_agent_path_from_cwd(config.cwd.as_path());
+        }
         let run_agent_path = agent_metadata
             .agent_path
             .clone()
@@ -539,6 +547,10 @@ impl AgentControl {
             .as_ref()
             .map(|agent_path| self.reserve_root_scope_agent_path(agent_path))
             .transpose()?;
+        if let Some(agent_path) = agent_metadata.agent_path.as_ref() {
+            self.ensure_persisted_agent_path_materialization(agent_path, None)
+                .await?;
+        }
         let (input_tx, input_rx) = mpsc::unbounded_channel();
         let live_thread = self
             .create_external_thread_persistence(
@@ -619,9 +631,9 @@ impl AgentControl {
             .await;
         agent_metadata.agent_id = Some(thread_id);
         if let Some(reservation) = agent_path_reservation.take() {
-            reservation.commit(agent_metadata);
+            reservation.commit(agent_metadata)?;
         } else if agent_metadata.agent_path.is_some() {
-            self.register_root_scope_agent_metadata(agent_metadata);
+            self.register_root_scope_agent_metadata(agent_metadata)?;
         }
         let task_control = self.clone();
         let cwd = config.cwd.as_path().to_path_buf();
@@ -817,7 +829,6 @@ impl AgentControl {
         provider: SpawnAgentProvider,
         message: String,
         session_source: SessionSource,
-        register_global_agent_metadata: bool,
         options: SpawnAgentOptions,
     ) -> BoxFuture<'static, CodexResult<LiveAgent>> {
         let control = self.clone();
@@ -842,8 +853,8 @@ impl AgentControl {
 
             let (session_source, agent_metadata, thread_id, agent_path) = {
                 let mut reservation = control.state.reserve_spawn_slot(config.agent_max_threads)?;
-                let (session_source, mut agent_metadata) = if register_global_agent_metadata {
-                    control.prepare_thread_spawn_with_roles(
+                let (session_source, mut agent_metadata) = control
+                    .prepare_thread_spawn_with_roles(
                         &mut reservation,
                         &config.agent_roles,
                         parent_thread_id,
@@ -852,33 +863,12 @@ impl AgentControl {
                         Some(provider_label(provider).to_string()),
                         options.agent_mode,
                         None,
-                    )?
-                } else {
-                    let agent_path = agent_path.ok_or_else(|| {
-                        CodexErr::UnsupportedOperation(
-                            "external agent is missing agent path".to_string(),
-                        )
-                    })?;
-                    let provider_name = provider_label(provider).to_string();
-                    (
-                        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                            parent_thread_id,
-                            depth,
-                            agent_path: Some(agent_path.clone()),
-                            agent_nickname: Some(provider_name.clone()),
-                            agent_role: Some(provider_name.clone()),
-                        }),
-                        AgentMetadata {
-                            agent_id: None,
-                            agent_path: Some(agent_path),
-                            agent_nickname: Some(provider_name.clone()),
-                            agent_role: Some(provider_name),
-                            agent_mode: options.agent_mode,
-                            last_task_message: None,
-                            counted: true,
-                        },
-                    )
-                };
+                    )?;
+                if let Some(agent_path) = agent_metadata.agent_path.as_ref() {
+                    control
+                        .ensure_persisted_agent_path_materialization(agent_path, None)
+                        .await?;
+                }
                 let thread_id = ThreadId::new();
                 let agent_path = agent_metadata.agent_path.clone().ok_or_else(|| {
                     CodexErr::UnsupportedOperation(
@@ -887,20 +877,9 @@ impl AgentControl {
                 })?;
                 agent_metadata.agent_id = Some(thread_id);
                 agent_metadata.last_task_message = Some(message.clone());
-                let registry_metadata = if register_global_agent_metadata {
-                    agent_metadata.clone()
-                } else {
-                    AgentMetadata {
-                        agent_id: Some(thread_id),
-                        agent_path: None,
-                        agent_nickname: None,
-                        agent_role: None,
-                        agent_mode: options.agent_mode,
-                        last_task_message: Some(message.clone()),
-                        counted: true,
-                    }
-                };
-                reservation.commit(registry_metadata);
+                if !reservation.commit(agent_metadata.clone())? {
+                    return Err(CodexErr::ThreadNotFound(thread_id));
+                }
                 (session_source, agent_metadata, thread_id, agent_path)
             };
             let (input_tx, input_rx) = mpsc::unbounded_channel();
@@ -1815,6 +1794,10 @@ impl AgentControl {
             }
             other => (other, AgentMetadata::default()),
         };
+        if let Some(agent_path) = agent_metadata.agent_path.as_ref() {
+            self.ensure_persisted_agent_path_materialization(agent_path, None)
+                .await?;
+        }
         let notification_source = session_source.clone();
 
         // The same `AgentControl` is sent to spawn the thread.
@@ -1847,7 +1830,17 @@ impl AgentControl {
             (None, _) => Box::pin(state.spawn_new_thread(config.clone(), self.clone())).await?,
         };
         agent_metadata.agent_id = Some(new_thread.thread_id);
-        reservation.commit(agent_metadata.clone());
+        match reservation.commit(agent_metadata.clone()) {
+            Ok(true) => {}
+            Ok(false) => {
+                self.cleanup_rejected_spawn(new_thread.thread_id).await;
+                return Err(CodexErr::ThreadNotFound(new_thread.thread_id));
+            }
+            Err(err) => {
+                self.cleanup_rejected_spawn(new_thread.thread_id).await;
+                return Err(err);
+            }
+        }
 
         if let Some(SessionSource::SubAgent(
             subagent_source @ SubAgentSource::ThreadSpawn {
@@ -2021,6 +2014,20 @@ impl AgentControl {
             return Err(CodexErr::ThreadNotFound(thread_id));
         }
         let state = self.upgrade()?;
+        let _resumed_thread_materialization =
+            state.reserve_resumed_thread_id_materialization(thread_id)?;
+        let live_probe = InitialHistory::Resumed(ResumedHistory {
+            conversation_id: thread_id,
+            history: Vec::new(),
+            rollout_path: None,
+        });
+        if state
+            .resume_live_thread_if_running(&live_probe)
+            .await?
+            .is_some()
+        {
+            return Ok(thread_id);
+        }
         let state_db_ctx = state.thread_state_runtime();
         let mut reservation = self.state.reserve_spawn_slot(config.agent_max_threads)?;
         let (session_source, agent_metadata) = match session_source {
@@ -2084,6 +2091,11 @@ impl AgentControl {
                 (other, agent_metadata)
             }
         };
+        if let Some(agent_path) = agent_metadata.agent_path.as_ref() {
+            reservation.reserve_agent_path(agent_path)?;
+            self.ensure_persisted_agent_path_materialization(agent_path, Some(thread_id))
+                .await?;
+        }
         let notification_source = session_source.clone();
         let inherited_shell_snapshot = self
             .inherited_shell_snapshot_for_source(&state, Some(&session_source))
@@ -2103,23 +2115,36 @@ impl AgentControl {
             .ok_or(CodexErr::ThreadNotFound(thread_id))?
             .items;
 
+        let initial_history = InitialHistory::Resumed(ResumedHistory {
+            conversation_id: thread_id,
+            history,
+            rollout_path: stored_thread.rollout_path,
+        });
         let resumed_thread = state
             .resume_thread_with_history_with_source(ResumeThreadWithHistoryOptions {
                 config: config.clone(),
-                initial_history: InitialHistory::Resumed(ResumedHistory {
-                    conversation_id: thread_id,
-                    history,
-                    rollout_path: stored_thread.rollout_path,
-                }),
+                initial_history,
                 agent_control: self.clone(),
                 session_source,
                 inherited_shell_snapshot,
                 inherited_exec_policy,
             })
             .await?;
+        #[cfg(test)]
+        self.pause_resume_before_registration_for_test().await;
         let mut agent_metadata = agent_metadata;
         agent_metadata.agent_id = Some(resumed_thread.thread_id);
-        reservation.commit(agent_metadata.clone());
+        match reservation.commit(agent_metadata.clone()) {
+            Ok(true) => {}
+            Ok(false) => {
+                self.cleanup_rejected_spawn(resumed_thread.thread_id).await;
+                return Err(CodexErr::ThreadNotFound(resumed_thread.thread_id));
+            }
+            Err(err) => {
+                self.cleanup_rejected_spawn(resumed_thread.thread_id).await;
+                return Err(err);
+            }
+        }
         if let Err(err) = self
             .persist_thread_spawn_edge_for_source(
                 resumed_thread.thread_id,
@@ -2672,6 +2697,30 @@ impl AgentControl {
         self.state.release_spawned_thread(thread_id);
     }
 
+    #[cfg(test)]
+    async fn pause_resume_before_registration_for_test(&self) {
+        let hook = self
+            .resume_before_registration_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let Some(hook) = hook else {
+            return;
+        };
+        if let Some(materialized_tx) = hook
+            .materialized_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            let _ = materialized_tx.send(());
+        }
+        let continue_rx = hook.continue_rx.lock().await.take();
+        if let Some(continue_rx) = continue_rx {
+            let _ = continue_rx.await;
+        }
+    }
+
     /// Fetch the last known status for `agent_id`, returning `NotFound` when unavailable.
     pub(crate) async fn get_status(&self, agent_id: ThreadId) -> AgentStatus {
         if self.is_agent_unavailable(agent_id).await {
@@ -2859,29 +2908,12 @@ impl AgentControl {
                     Some(args.task_name),
                 )
                 .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?;
-                let scoped_to_external_root = self
-                    .external_agents
-                    .get(sender.parent_thread_id)
-                    .is_some_and(|run| is_external_root_run(&run));
-                if scoped_to_external_root
-                    && let Some(agent_path) = spawn_source.get_agent_path()
-                    && self.external_agents.list().into_iter().any(|run| {
-                        run.parent_thread_id == sender.parent_thread_id
-                            && run.agent_path == agent_path
-                            && !matches!(run.status, AgentStatus::Shutdown)
-                    })
-                {
-                    return Err(FunctionCallError::RespondToModel(format!(
-                        "agent path `{agent_path}` already exists in external root scope"
-                    )));
-                }
                 let spawned = self
                     .spawn_external_agent_with_metadata_sync(
                         config,
                         args.provider,
                         args.message,
                         spawn_source,
-                        /*register_global_agent_metadata*/ !scoped_to_external_root,
                         SpawnAgentOptions {
                             fork_parent_spawn_call_id: None,
                             fork_mode: None,
@@ -3076,8 +3108,11 @@ impl AgentControl {
         // thread actually spawns a child and has no canonical metadata.
     }
 
-    pub(crate) fn register_root_scope_agent_metadata(&self, agent_metadata: AgentMetadata) {
-        self.state.register_agent_metadata(agent_metadata);
+    pub(crate) fn register_root_scope_agent_metadata(
+        &self,
+        agent_metadata: AgentMetadata,
+    ) -> CodexResult<()> {
+        self.state.register_agent_metadata(agent_metadata)
     }
 
     pub(crate) fn reserve_root_scope_agent_path(
@@ -3085,6 +3120,33 @@ impl AgentControl {
         agent_path: &AgentPath,
     ) -> CodexResult<AgentPathReservation> {
         self.state.reserve_agent_path_registration(agent_path)
+    }
+
+    pub(crate) async fn ensure_persisted_agent_path_materialization(
+        &self,
+        agent_path: &AgentPath,
+        expected_thread_id: Option<ThreadId>,
+    ) -> CodexResult<()> {
+        let candidates = self
+            .persisted_agent_path_candidates_for_global_path(agent_path)
+            .await?;
+        if let Some(expected_thread_id) = expected_thread_id {
+            if candidates
+                .iter()
+                .any(|candidate| candidate.target.thread_id == expected_thread_id)
+                || candidates.is_empty()
+            {
+                return Ok(());
+            }
+        }
+        match candidates.len() {
+            0 => Ok(()),
+            1 => Err(CodexErr::InvalidRequest(format!(
+                "agent path `{agent_path}` already belongs to persisted thread {}",
+                candidates[0].target.thread_id
+            ))),
+            _ => Err(self.persisted_agent_path_ambiguity(agent_path, candidates)),
+        }
     }
 
     pub(crate) fn get_agent_metadata(&self, agent_id: ThreadId) -> Option<AgentMetadata> {
@@ -3528,8 +3590,7 @@ impl AgentControl {
                 "external agent `{agent_path}` is missing persisted agent metadata"
             )));
         };
-        self.state.register_agent_metadata(agent_metadata);
-        Ok(())
+        self.state.register_agent_metadata(agent_metadata)
     }
 
     async fn persisted_agent_target_for_thread_id(
@@ -3673,17 +3734,16 @@ impl AgentControl {
                 if metadata.archived_at.is_some() {
                     continue;
                 }
+                if self.is_agent_unavailable(child_thread_id).await {
+                    continue;
+                }
                 if metadata.agent_path.as_deref() == Some(agent_path.as_str()) {
                     let target = PersistedAgentTarget {
                         thread_id: child_thread_id,
                         parent_thread_id: Some(parent_thread_id),
                         depth: Some(depth),
                     };
-                    candidates.push(PersistedAgentPathCandidate {
-                        target,
-                        updated_at: metadata.updated_at,
-                        final_status: self.persisted_final_agent_status(child_thread_id).await,
-                    });
+                    candidates.push(PersistedAgentPathCandidate { target });
                 }
                 queue.push_back((child_thread_id, depth));
             }
@@ -3695,9 +3755,19 @@ impl AgentControl {
         &self,
         agent_path: &AgentPath,
     ) -> CodexResult<Option<PersistedAgentTarget>> {
+        let candidates = self
+            .persisted_agent_path_candidates_for_global_path(agent_path)
+            .await?;
+        self.select_persisted_agent_path_target(agent_path, candidates)
+    }
+
+    async fn persisted_agent_path_candidates_for_global_path(
+        &self,
+        agent_path: &AgentPath,
+    ) -> CodexResult<Vec<PersistedAgentPathCandidate>> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         let mut anchor = None;
         let mut candidates = Vec::new();
@@ -3723,6 +3793,9 @@ impl AgentControl {
                 if metadata.archived_at.is_some() {
                     continue;
                 }
+                if self.is_agent_unavailable(metadata.id).await {
+                    continue;
+                }
                 let Some(target) = self
                     .persisted_agent_target_for_thread_metadata(&metadata)
                     .await?
@@ -3732,18 +3805,14 @@ impl AgentControl {
                 if !self.persisted_target_matches_agent_path(&metadata, &target, agent_path) {
                     continue;
                 }
-                candidates.push(PersistedAgentPathCandidate {
-                    target,
-                    updated_at: metadata.updated_at,
-                    final_status: self.persisted_final_agent_status(metadata.id).await,
-                });
+                candidates.push(PersistedAgentPathCandidate { target });
             }
             let Some(next_anchor) = page.next_anchor else {
                 break;
             };
             anchor = Some(next_anchor);
         }
-        self.select_persisted_agent_path_target(agent_path, candidates)
+        Ok(candidates)
     }
 
     async fn persisted_agent_target_for_thread_metadata(
@@ -3813,63 +3882,24 @@ impl AgentControl {
             1 => return Ok(candidates.pop().map(|candidate| candidate.target)),
             _ => {}
         }
+        Err(self.persisted_agent_path_ambiguity(agent_path, candidates))
+    }
 
-        let non_final_indices = candidates
-            .iter()
-            .enumerate()
-            .filter_map(|(index, candidate)| candidate.final_status.is_none().then_some(index))
+    fn persisted_agent_path_ambiguity(
+        &self,
+        agent_path: &AgentPath,
+        candidates: Vec<PersistedAgentPathCandidate>,
+    ) -> CodexErr {
+        let mut thread_ids = candidates
+            .into_iter()
+            .map(|candidate| candidate.target.thread_id)
             .collect::<Vec<_>>();
-        if non_final_indices.len() == 1
-            && candidates.iter().enumerate().all(|(index, candidate)| {
-                index == non_final_indices[0] || candidate.final_status.is_some()
-            })
-        {
-            return Ok(Some(candidates.swap_remove(non_final_indices[0]).target));
+        thread_ids.sort_by_key(ToString::to_string);
+        thread_ids.dedup();
+        CodexErr::AgentPathAmbiguous {
+            agent_path: agent_path.to_string(),
+            thread_ids,
         }
-        if non_final_indices.len() > 1 {
-            return Err(CodexErr::UnsupportedOperation(format!(
-                "agent path `{}` is ambiguous in persisted agent registry",
-                agent_path.as_str()
-            )));
-        }
-
-        let Some(parent_thread_id) = candidates
-            .first()
-            .map(|candidate| candidate.target.parent_thread_id)
-        else {
-            return Ok(None);
-        };
-        if !candidates
-            .iter()
-            .all(|candidate| candidate.target.parent_thread_id == parent_thread_id)
-        {
-            return Err(CodexErr::UnsupportedOperation(format!(
-                "agent path `{}` is ambiguous in persisted agent registry",
-                agent_path.as_str()
-            )));
-        }
-
-        candidates.sort_by(|left, right| {
-            right.updated_at.cmp(&left.updated_at).then_with(|| {
-                right
-                    .target
-                    .thread_id
-                    .to_string()
-                    .cmp(&left.target.thread_id.to_string())
-            })
-        });
-        let newest = &candidates[0];
-        if candidates
-            .get(1)
-            .is_some_and(|next| next.updated_at == newest.updated_at)
-        {
-            return Err(CodexErr::UnsupportedOperation(format!(
-                "agent path `{}` is ambiguous in persisted agent registry",
-                agent_path.as_str()
-            )));
-        }
-
-        Ok(Some(candidates.swap_remove(0).target))
     }
 
     /// Subscribe to status updates for `agent_id`, yielding the latest value and changes.
@@ -4339,6 +4369,7 @@ impl AgentControl {
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(registered_agents);
         };
+        let mut persisted_by_path: HashMap<String, Vec<AgentDirectoryMetadata>> = HashMap::new();
         let mut queue = VecDeque::from([(root_thread_id, 0)]);
         let mut seen = HashSet::from([root_thread_id]);
         while let Some((parent_thread_id, parent_depth)) = queue.pop_front() {
@@ -4353,6 +4384,9 @@ impl AgentControl {
             };
             for child_thread_id in child_ids {
                 if !seen.insert(child_thread_id) {
+                    continue;
+                }
+                if self.is_agent_unavailable(child_thread_id).await {
                     continue;
                 }
                 let depth = parent_depth + 1;
@@ -4394,19 +4428,43 @@ impl AgentControl {
                     queue.push_back((child_thread_id, depth));
                     continue;
                 };
-                if !registered_agent_paths.insert(agent_path.to_string()) {
+                if registered_agent_paths.contains(agent_path.as_str()) {
                     queue.push_back((child_thread_id, depth));
                     continue;
                 }
 
-                registered_agents.push(AgentDirectoryMetadata {
-                    metadata: agent_metadata,
-                    source: AgentDirectoryEntrySource::Persisted,
-                    parent_thread_id: Some(parent_thread_id),
-                    depth: Some(depth),
-                });
-                registered_thread_ids.insert(child_thread_id);
+                persisted_by_path
+                    .entry(agent_path.to_string())
+                    .or_default()
+                    .push(AgentDirectoryMetadata {
+                        metadata: agent_metadata,
+                        source: AgentDirectoryEntrySource::Persisted,
+                        parent_thread_id: Some(parent_thread_id),
+                        depth: Some(depth),
+                    });
                 queue.push_back((child_thread_id, depth));
+            }
+        }
+        let mut persisted_paths = persisted_by_path.into_iter().collect::<Vec<_>>();
+        persisted_paths.sort_by(|left, right| left.0.cmp(&right.0));
+        for (agent_path, mut candidates) in persisted_paths {
+            if candidates.len() > 1 {
+                let mut thread_ids = candidates
+                    .iter()
+                    .filter_map(|candidate| candidate.metadata.agent_id)
+                    .collect::<Vec<_>>();
+                thread_ids.sort_by_key(ToString::to_string);
+                return Err(CodexErr::AgentPathAmbiguous {
+                    agent_path,
+                    thread_ids,
+                });
+            }
+            if let Some(candidate) = candidates.pop() {
+                if let Some(thread_id) = candidate.metadata.agent_id {
+                    registered_thread_ids.insert(thread_id);
+                }
+                registered_agent_paths.insert(agent_path);
+                registered_agents.push(candidate);
             }
         }
 
@@ -4423,6 +4481,7 @@ impl AgentControl {
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(());
         };
+        let mut persisted_by_path: HashMap<String, Vec<AgentDirectoryMetadata>> = HashMap::new();
         let mut anchor = None;
         let allowed_sources: &[String] = &[];
         loop {
@@ -4444,6 +4503,9 @@ impl AgentControl {
                 })?;
             for metadata in page.items {
                 if metadata.archived_at.is_some() {
+                    continue;
+                }
+                if self.is_agent_unavailable(metadata.id).await {
                     continue;
                 }
                 let Some(target) = self
@@ -4469,19 +4531,42 @@ impl AgentControl {
                 {
                     continue;
                 }
-                registered_thread_ids.insert(metadata.id);
-                registered_agent_paths.insert(agent_path.to_string());
-                registered_agents.push(AgentDirectoryMetadata {
-                    metadata: agent_metadata,
-                    source: AgentDirectoryEntrySource::Persisted,
-                    parent_thread_id: target.parent_thread_id,
-                    depth: target.depth,
-                });
+                persisted_by_path
+                    .entry(agent_path.to_string())
+                    .or_default()
+                    .push(AgentDirectoryMetadata {
+                        metadata: agent_metadata,
+                        source: AgentDirectoryEntrySource::Persisted,
+                        parent_thread_id: target.parent_thread_id,
+                        depth: target.depth,
+                    });
             }
             let Some(next_anchor) = page.next_anchor else {
                 break;
             };
             anchor = Some(next_anchor);
+        }
+        let mut persisted_paths = persisted_by_path.into_iter().collect::<Vec<_>>();
+        persisted_paths.sort_by(|left, right| left.0.cmp(&right.0));
+        for (agent_path, mut candidates) in persisted_paths {
+            if candidates.len() > 1 {
+                let mut thread_ids = candidates
+                    .iter()
+                    .filter_map(|candidate| candidate.metadata.agent_id)
+                    .collect::<Vec<_>>();
+                thread_ids.sort_by_key(ToString::to_string);
+                return Err(CodexErr::AgentPathAmbiguous {
+                    agent_path,
+                    thread_ids,
+                });
+            }
+            if let Some(candidate) = candidates.pop() {
+                if let Some(thread_id) = candidate.metadata.agent_id {
+                    registered_thread_ids.insert(thread_id);
+                }
+                registered_agent_paths.insert(agent_path);
+                registered_agents.push(candidate);
+            }
         }
         Ok(())
     }
@@ -4834,7 +4919,6 @@ impl AgentControl {
         let Some(parent_thread_id) = session_source.and_then(thread_spawn_parent_thread_id) else {
             return Ok(());
         };
-        let child_agent_path = session_source.and_then(SessionSource::get_agent_path);
         let Ok(state) = self.upgrade() else {
             return Err(CodexErr::InternalAgentDied);
         };
@@ -4861,39 +4945,6 @@ impl AgentControl {
                 return Err(CodexErr::ThreadNotFound(child_thread_id));
             }
         };
-        if let Some(child_agent_path) = child_agent_path.as_ref()
-            && let Ok(open_child_ids) = state_db_ctx
-                .list_thread_spawn_children_with_status(
-                    parent_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-        {
-            for open_child_id in open_child_ids {
-                if open_child_id == child_thread_id {
-                    continue;
-                }
-                let has_same_path = state_db_ctx
-                    .get_thread(open_child_id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|metadata| metadata.agent_path)
-                    .is_some_and(|path| path == child_agent_path.as_str());
-                if has_same_path
-                    && let Err(err) = state_db_ctx
-                        .set_thread_spawn_edge_status(
-                            open_child_id,
-                            DirectionalThreadSpawnEdgeStatus::Closed,
-                        )
-                        .await
-                {
-                    warn!(
-                        "failed to close superseded thread-spawn edge for {open_child_id}: {err}"
-                    );
-                }
-            }
-        }
         Ok(())
     }
 
@@ -4997,7 +5048,7 @@ fn root_thread_agent_metadata_from_state_metadata(
     })
 }
 
-fn root_agent_path_from_cwd(cwd: &Path) -> Option<AgentPath> {
+pub(crate) fn root_agent_path_from_cwd(cwd: &Path) -> Option<AgentPath> {
     let basename = cwd
         .file_name()
         .and_then(|name| name.to_str())

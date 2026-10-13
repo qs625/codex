@@ -326,7 +326,8 @@ Reload developer instructions v1.
     session
         .services
         .agent_control
-        .register_root_scope_agent_metadata(agent_metadata);
+        .register_root_scope_agent_metadata(agent_metadata)
+        .expect("register root agent metadata");
     let session_configuration = {
         let state = session.state.lock().await;
         state.session_configuration.clone()
@@ -433,7 +434,8 @@ Reload developer instructions v1.
     session
         .services
         .agent_control
-        .register_root_scope_agent_metadata(agent_metadata);
+        .register_root_scope_agent_metadata(agent_metadata)
+        .expect("register root agent metadata");
     let session_configuration = {
         let state = session.state.lock().await;
         state.session_configuration.clone()

@@ -1996,15 +1996,7 @@ fn should_display_user_message_event(content: &[UserInput]) -> bool {
 }
 
 fn thread_start_create_error(err: CodexErr) -> JSONRPCErrorError {
-    match err {
-        CodexErr::InvalidRequest(message) => invalid_request(message),
-        CodexErr::UnsupportedOperation(message)
-            if message.contains("agent path") && message.contains("already exists") =>
-        {
-            invalid_request(message)
-        }
-        err => internal_error(format!("error creating thread: {err}")),
-    }
+    thread_materialization_error("creating", err)
 }
 
 #[cfg(test)]
@@ -2070,6 +2062,32 @@ mod tests {
 
         assert_eq!(error.code, -32600);
         assert!(error.message.contains("already exists"));
+    }
+
+    #[test]
+    fn ambiguous_agent_path_create_error_is_invalid_request() {
+        let thread_ids = vec![ThreadId::new(), ThreadId::new()];
+        let error = thread_start_create_error(CodexErr::AgentPathAmbiguous {
+            agent_path: "/project".to_string(),
+            thread_ids: thread_ids.clone(),
+        });
+
+        assert_eq!(error.code, -32600);
+        assert!(error.message.contains("ambiguous"));
+        assert!(error.message.contains("/project"));
+
+        for action in ["resuming", "forking", "importing"] {
+            let error = thread_materialization_error(
+                action,
+                CodexErr::AgentPathAmbiguous {
+                    agent_path: "/project".to_string(),
+                    thread_ids: thread_ids.clone(),
+                },
+            );
+            assert_eq!(error.code, -32600);
+            assert!(error.message.contains("ambiguous"));
+            assert!(error.message.contains("/project"));
+        }
     }
 
     #[test]

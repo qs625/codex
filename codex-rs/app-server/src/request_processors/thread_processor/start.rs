@@ -963,7 +963,7 @@ impl ThreadRequestProcessor {
                     .await;
             }
             Err(err) => {
-                let error = internal_error(format!("error resuming thread: {err}"));
+                let error = thread_materialization_error("resuming", err);
                 self.outgoing.send_error(request_id, error).await;
             }
         }
@@ -1297,10 +1297,7 @@ impl ThreadRequestProcessor {
                     CodexErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
-                    CodexErr::InvalidRequest(message) => invalid_request(message),
-                    err => internal_error(format!(
-                        "failed to repair live thread resume metadata: {err}"
-                    )),
+                    err => thread_materialization_error("repairing live resume metadata for", err),
                 })?;
             return Ok(());
         }
@@ -1315,7 +1312,7 @@ impl ThreadRequestProcessor {
                 parent_trace,
             )
             .await
-            .map_err(|err| internal_error(format!("error resuming thread: {err}")))?;
+            .map_err(|err| thread_materialization_error("resuming", err))?;
         let ThreadProcessorNewThread {
             thread_id,
             session_configured,
@@ -1829,8 +1826,7 @@ impl ThreadRequestProcessor {
                 CodexErr::Io(_) | CodexErr::Json(_) => {
                     invalid_request(format!("failed to load thread {source_thread_id}: {err}"))
                 }
-                CodexErr::InvalidRequest(message) => invalid_request(message),
-                err => internal_error(format!("error forking thread: {err}")),
+                err => thread_materialization_error("forking", err),
             })?;
         let ThreadProcessorNewThread {
             thread_id,

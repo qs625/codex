@@ -1,6 +1,8 @@
 use config_service::Config;
 use protocol::ThreadId;
 use protocol::error::Result as CodexResult;
+use protocol::protocol::SessionSource;
+use protocol::protocol::SubAgentSource;
 use protocol::protocol::W3cTraceContext;
 use rollout_api::ForkSnapshot;
 use thread_service_api::ThreadServiceFuture;
@@ -36,6 +38,7 @@ impl NativeDetachedReviewRuntime for ThreadService {
                 parent_thread_id,
                 ForkSnapshot::Interrupted,
                 config,
+                Some(SessionSource::SubAgent(SubAgentSource::Review)),
                 /*thread_source*/ None,
                 /*persist_extended_history*/ false,
                 trace,

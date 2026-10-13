@@ -515,6 +515,28 @@ use context_usage_replay::send_thread_context_usage_update_to_connection;
 use token_usage_replay::latest_token_usage_turn_id_from_rollout_items;
 use token_usage_replay::send_thread_token_usage_update_to_connection;
 
+pub(super) fn thread_materialization_error(action: &str, err: CodexErr) -> JSONRPCErrorError {
+    match err {
+        CodexErr::InvalidRequest(message) => invalid_request(message),
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } => invalid_request(
+            CodexErr::AgentPathAmbiguous {
+                agent_path,
+                thread_ids,
+            }
+            .to_string(),
+        ),
+        CodexErr::UnsupportedOperation(message)
+            if message.contains("agent path") && message.contains("already exists") =>
+        {
+            invalid_request(message)
+        }
+        err => internal_error(format!("error {action} thread: {err}")),
+    }
+}
+
 async fn load_latest_config_for_request(
     config_manager: &ConfigManager,
     fallback_cwd: Option<PathBuf>,

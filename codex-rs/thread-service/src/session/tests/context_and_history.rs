@@ -803,6 +803,183 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
 }
 
 #[tokio::test]
+async fn persisted_resume_metadata_path_conflict_does_not_drift_session_metadata() {
+    let (session, turn_context) = make_session_and_context().await;
+    let claimed_path = protocol::AgentPath::try_from("/claimed")
+        .expect("claimed path");
+    let owner_thread_id = protocol::ThreadId::new();
+    session
+        .services
+        .agent_control
+        .register_root_scope_agent_metadata(codex_agent_runtime::AgentMetadata {
+            agent_id: Some(owner_thread_id),
+            agent_path: Some(claimed_path.clone()),
+            ..Default::default()
+        })
+        .expect("register existing path owner");
+    let (
+        previous_root_metadata,
+        previous_cwd,
+        previous_developer_instructions,
+        previous_workspace_roots,
+        previous_original_config,
+    ) = {
+        let state = session.state.lock().await;
+        (
+            state.session_configuration.root_agent_metadata.clone(),
+            state.session_configuration.cwd.clone(),
+            state
+                .session_configuration
+                .developer_instructions
+                .clone(),
+            state.session_configuration.workspace_roots.clone(),
+            state
+                .session_configuration
+                .original_config_do_not_use
+                .clone(),
+        )
+    };
+    let mut conflicting_resume_config = (*turn_context.config).clone();
+    conflicting_resume_config.developer_instructions =
+        Some("must not apply after rejected metadata".to_string());
+    conflicting_resume_config.workspace_roots =
+        vec![previous_cwd.join("rejected-workspace-root")];
+    let rejected_cwd = previous_cwd.join("rejected-cwd");
+
+    let error = session
+        .apply_persisted_resume_metadata(
+            conflicting_resume_config,
+            rejected_cwd,
+            Some(claimed_path.to_string()),
+            None,
+        )
+        .await
+        .expect_err("conflicting persisted path must be rejected");
+
+    assert!(error.to_string().contains("already exists"));
+    assert_eq!(
+        session
+            .state
+            .lock()
+            .await
+            .session_configuration
+            .root_agent_metadata,
+        previous_root_metadata
+    );
+    let state = session.state.lock().await;
+    assert_eq!(state.session_configuration.cwd, previous_cwd);
+    assert_eq!(
+        state.session_configuration.developer_instructions,
+        previous_developer_instructions
+    );
+    assert_eq!(
+        state.session_configuration.workspace_roots,
+        previous_workspace_roots
+    );
+    assert!(Arc::ptr_eq(
+        &state.session_configuration.original_config_do_not_use,
+        &previous_original_config
+    ));
+    drop(state);
+    assert_eq!(
+        session
+            .services
+            .agent_control
+            .get_agent_metadata(owner_thread_id)
+            .and_then(|metadata| metadata.agent_path),
+        Some(claimed_path)
+    );
+}
+
+#[tokio::test]
+async fn persisted_resume_metadata_cannot_take_an_active_path_reservation() {
+    let (session, turn_context) = make_session_and_context().await;
+    let claimed_path = protocol::AgentPath::try_from("/reserved")
+        .expect("reserved path");
+    let reserved_thread_id = protocol::ThreadId::new();
+    let reservation = session
+        .services
+        .agent_control
+        .reserve_root_scope_agent_path(&claimed_path)
+        .expect("reserve path for concurrent materialization");
+    let (
+        previous_root_metadata,
+        previous_cwd,
+        previous_developer_instructions,
+        previous_workspace_roots,
+        previous_original_config,
+    ) = {
+        let state = session.state.lock().await;
+        (
+            state.session_configuration.root_agent_metadata.clone(),
+            state.session_configuration.cwd.clone(),
+            state
+                .session_configuration
+                .developer_instructions
+                .clone(),
+            state.session_configuration.workspace_roots.clone(),
+            state
+                .session_configuration
+                .original_config_do_not_use
+                .clone(),
+        )
+    };
+    let mut conflicting_resume_config = (*turn_context.config).clone();
+    conflicting_resume_config.developer_instructions =
+        Some("must not apply while another materialization owns the path".to_string());
+    conflicting_resume_config.workspace_roots =
+        vec![previous_cwd.join("rejected-reserved-workspace-root")];
+    let rejected_cwd = previous_cwd.join("rejected-reserved-cwd");
+
+    let error = session
+        .apply_persisted_resume_metadata(
+            conflicting_resume_config,
+            rejected_cwd,
+            Some(claimed_path.to_string()),
+            None,
+        )
+        .await
+        .expect_err("active path reservation must reject direct metadata registration");
+
+    assert!(error.to_string().contains("already exists"));
+    let state = session.state.lock().await;
+    assert_eq!(
+        state.session_configuration.root_agent_metadata,
+        previous_root_metadata
+    );
+    assert_eq!(state.session_configuration.cwd, previous_cwd);
+    assert_eq!(
+        state.session_configuration.developer_instructions,
+        previous_developer_instructions
+    );
+    assert_eq!(
+        state.session_configuration.workspace_roots,
+        previous_workspace_roots
+    );
+    assert!(Arc::ptr_eq(
+        &state.session_configuration.original_config_do_not_use,
+        &previous_original_config
+    ));
+    drop(state);
+
+    reservation
+        .commit(codex_agent_runtime::AgentMetadata {
+            agent_id: Some(reserved_thread_id),
+            agent_path: Some(claimed_path.clone()),
+            ..Default::default()
+        })
+        .expect("original reservation owner should still commit");
+    assert_eq!(
+        session
+            .services
+            .agent_control
+            .get_agent_metadata(reserved_thread_id)
+            .and_then(|metadata| metadata.agent_path),
+        Some(claimed_path)
+    );
+}
+
+#[tokio::test]
 async fn ordinary_context_update_does_not_reload_available_skill_body() {
     let skill_dir = tempfile::tempdir().expect("skill tempdir");
     let skill_path = skill_dir.path().join("SKILL.md");
