@@ -53,6 +53,7 @@ use codex_agent_runtime::SpawnReservation;
 use codex_agent_runtime::ThreadLifecycleInputs;
 use codex_agent_runtime::ThreadSpawnChild;
 use codex_agent_runtime::ThreadSpawnPlanInput;
+use codex_agent_runtime::agent_matches_prefix;
 use codex_agent_runtime::agent_status_from_event;
 use codex_agent_runtime::agent_subtree_thread_ids;
 use codex_agent_runtime::any_agent_thread_active;
@@ -207,6 +208,22 @@ struct AgentDirectoryMetadata {
 
 struct PersistedAgentPathCandidate {
     target: PersistedAgentTarget,
+}
+
+fn persisted_directory_ambiguity(
+    agent_path: &str,
+    candidates: &[AgentDirectoryMetadata],
+) -> CodexErr {
+    let mut thread_ids = candidates
+        .iter()
+        .filter_map(|candidate| candidate.metadata.agent_id)
+        .collect::<Vec<_>>();
+    thread_ids.sort_by_key(ToString::to_string);
+    thread_ids.dedup();
+    CodexErr::AgentPathAmbiguous {
+        agent_path: agent_path.to_string(),
+        thread_ids,
+    }
 }
 
 impl PersistedAgentTarget {
@@ -4086,6 +4103,12 @@ impl AgentControl {
                 &request.current_session_source,
             )
             .await;
+        let resolved_prefix = request
+            .path_prefix
+            .as_deref()
+            .map(|path_prefix| current_agent_path.resolve(path_prefix))
+            .transpose()
+            .map_err(CodexErr::UnsupportedOperation)?;
         let use_global_directory = request
             .path_prefix
             .as_deref()
@@ -4100,7 +4123,11 @@ impl AgentControl {
                 .or_else(|| self.state.agent_id_for_path(&AgentPath::root()))
         };
         let mut directory_metadata = self
-            .registered_agent_directory_metadata(root_thread_id)
+            .registered_agent_directory_metadata(
+                root_thread_id,
+                resolved_prefix.as_ref(),
+                request.path_prefix.is_some(),
+            )
             .await?;
         directory_metadata.retain(|entry| {
             entry.metadata.agent_id.is_none_or(|thread_id| {
@@ -4280,9 +4307,14 @@ impl AgentControl {
     async fn registered_agent_directory_metadata(
         &self,
         root_thread_id: Option<ThreadId>,
+        resolved_prefix: Option<&AgentPath>,
+        fail_on_ambiguity: bool,
     ) -> CodexResult<Vec<AgentDirectoryMetadata>> {
         let mut registered_agents = Vec::new();
-        for metadata in self.state.registered_agents() {
+        for metadata in self.state.registered_agents().into_iter().filter(|metadata| {
+            resolved_prefix
+                .is_none_or(|prefix| agent_matches_prefix(metadata.agent_path.as_ref(), prefix))
+        }) {
             let source = self
                 .registered_agent_directory_source(metadata.agent_id)
                 .await;
@@ -4361,6 +4393,8 @@ impl AgentControl {
                 &mut registered_agents,
                 &mut registered_thread_ids,
                 &mut registered_agent_paths,
+                resolved_prefix,
+                fail_on_ambiguity,
             )
             .await?;
             return Ok(registered_agents);
@@ -4430,6 +4464,12 @@ impl AgentControl {
                     queue.push_back((child_thread_id, depth));
                     continue;
                 };
+                if resolved_prefix
+                    .is_some_and(|prefix| !agent_matches_prefix(Some(agent_path), prefix))
+                {
+                    queue.push_back((child_thread_id, depth));
+                    continue;
+                }
                 if registered_agent_paths.contains(agent_path.as_str()) {
                     queue.push_back((child_thread_id, depth));
                     continue;
@@ -4451,15 +4491,15 @@ impl AgentControl {
         persisted_paths.sort_by(|left, right| left.0.cmp(&right.0));
         for (agent_path, mut candidates) in persisted_paths {
             if candidates.len() > 1 {
-                let mut thread_ids = candidates
-                    .iter()
-                    .filter_map(|candidate| candidate.metadata.agent_id)
-                    .collect::<Vec<_>>();
-                thread_ids.sort_by_key(ToString::to_string);
-                return Err(CodexErr::AgentPathAmbiguous {
-                    agent_path,
-                    thread_ids,
-                });
+                let ambiguity = persisted_directory_ambiguity(&agent_path, &candidates);
+                if fail_on_ambiguity {
+                    return Err(ambiguity);
+                }
+                warn!(
+                    error = %ambiguity,
+                    "omitting ambiguous persisted agent path from unfiltered directory listing"
+                );
+                continue;
             }
             if let Some(candidate) = candidates.pop() {
                 if let Some(thread_id) = candidate.metadata.agent_id {
@@ -4478,6 +4518,8 @@ impl AgentControl {
         registered_agents: &mut Vec<AgentDirectoryMetadata>,
         registered_thread_ids: &mut HashSet<ThreadId>,
         registered_agent_paths: &mut HashSet<String>,
+        resolved_prefix: Option<&AgentPath>,
+        fail_on_ambiguity: bool,
     ) -> CodexResult<()> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
@@ -4528,6 +4570,11 @@ impl AgentControl {
                 if agent_path.is_root() {
                     continue;
                 }
+                if resolved_prefix
+                    .is_some_and(|prefix| !agent_matches_prefix(Some(agent_path), prefix))
+                {
+                    continue;
+                }
                 if registered_thread_ids.contains(&metadata.id)
                     || registered_agent_paths.contains(agent_path.as_str())
                 {
@@ -4552,15 +4599,15 @@ impl AgentControl {
         persisted_paths.sort_by(|left, right| left.0.cmp(&right.0));
         for (agent_path, mut candidates) in persisted_paths {
             if candidates.len() > 1 {
-                let mut thread_ids = candidates
-                    .iter()
-                    .filter_map(|candidate| candidate.metadata.agent_id)
-                    .collect::<Vec<_>>();
-                thread_ids.sort_by_key(ToString::to_string);
-                return Err(CodexErr::AgentPathAmbiguous {
-                    agent_path,
-                    thread_ids,
-                });
+                let ambiguity = persisted_directory_ambiguity(&agent_path, &candidates);
+                if fail_on_ambiguity {
+                    return Err(ambiguity);
+                }
+                warn!(
+                    error = %ambiguity,
+                    "omitting ambiguous persisted agent path from unfiltered directory listing"
+                );
+                continue;
             }
             if let Some(candidate) = candidates.pop() {
                 if let Some(thread_id) = candidate.metadata.agent_id {
