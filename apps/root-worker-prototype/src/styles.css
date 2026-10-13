@@ -8002,7 +8002,7 @@ body.macos-window-chrome
 }
 
 .thinking-avatar {
-  animation: thinking-avatar-glow 2.4s ease-in-out infinite;
+  box-shadow: none;
 }
 
 .thinking-bubble {
@@ -8022,104 +8022,16 @@ body.macos-window-chrome
   height: 7px;
   border-radius: 999px;
   background: #a8a29e;
-  animation: thinking-bounce 1.2s ease-in-out infinite;
-}
-
-.thinking-dot:nth-child(2) {
-  animation-delay: 0.18s;
-}
-
-.thinking-dot:nth-child(3) {
-  animation-delay: 0.36s;
 }
 
 .thinking-label {
   margin-left: 6px;
   color: #78716c;
   font-size: 12px;
-  background: linear-gradient(90deg, #a8a29e 0%, #292524 50%, #a8a29e 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: thinking-shimmer 2.4s linear infinite;
-}
-
-@keyframes thinking-bounce {
-  0%,
-  80%,
-  100% {
-    transform: translateY(0);
-    background: #d6d3d1;
-  }
-  40% {
-    transform: translateY(-4px);
-    background: #57534e;
-  }
-}
-
-@keyframes thinking-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
-
-@keyframes thinking-avatar-glow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.12);
-  }
-}
-
-.status-dot.doing,
-.tree-inline-status.doing {
-  animation: status-pulse 1.8s ease-in-out infinite;
-}
-
-.status-dot.waiting-subagent,
-.status-dot.waiting-eventtool,
-.status-dot.waiting-subscription,
-.tree-inline-status.waiting-subagent,
-.tree-inline-status.waiting-eventtool,
-.tree-inline-status.waiting-subscription {
-  animation: tree-status-waiting-pulse 2s ease-in-out infinite;
-}
-
-@keyframes status-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.4);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(22, 163, 74, 0);
-  }
-}
-
-@keyframes tree-status-waiting-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 currentColor;
-    opacity: 0.95;
-  }
-  50% {
-    box-shadow: 0 0 0 4px transparent;
-    opacity: 0.65;
-  }
 }
 
 .inline-note.is-loading {
-  background: linear-gradient(90deg, #a8a29e 0%, #292524 50%, #a8a29e 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: thinking-shimmer 1.6s linear infinite;
+  color: #78716c;
 }
 
 .image-zoom-trigger {

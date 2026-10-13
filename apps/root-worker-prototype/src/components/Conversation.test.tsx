@@ -10,6 +10,7 @@ import {
   ArtifactRow,
   CompactRow,
   MessageRow,
+  ThinkingIndicator,
   ToolRow,
   TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE,
   planTerminalOutputPreviewWrite,
@@ -30,6 +31,76 @@ import {
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
 import type { ConversationCell, ConversationEntry, Thread } from "../types";
+
+function assertSelectorsHaveNoAnimation(
+  css: string,
+  targetSelectors: string[],
+) {
+  for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const [, selectorList, declarations] = rule;
+    if (!/animation(?:-[a-z-]+)?\s*:/.test(declarations)) {
+      continue;
+    }
+
+    for (const selector of selectorList.split(",")) {
+      const rightmostCompound =
+        selector
+          .trim()
+          .split(/\s+|[>+~]/)
+          .at(-1) ?? "";
+      const rightmostClasses = new Set(
+        [...rightmostCompound.matchAll(/\.([_a-zA-Z][\w-]*)/g)].map(
+          (match) => match[1],
+        ),
+      );
+      for (const targetSelector of targetSelectors) {
+        const targetClasses = [
+          ...targetSelector.matchAll(/\.([_a-zA-Z][\w-]*)/g),
+        ].map((match) => match[1]);
+        assert.equal(
+          targetClasses.every((className) => rightmostClasses.has(className)),
+          false,
+          `${targetSelector} must not declare a CSS animation`,
+        );
+      }
+    }
+  }
+}
+
+test("thinking status remains accessible and uses static visual feedback", () => {
+  const markup = renderToStaticMarkup(<ThinkingIndicator />);
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+  const staticSelectors = [
+    ".thinking-avatar",
+    ".thinking-dot",
+    ".thinking-label",
+    ".inline-note.is-loading",
+  ];
+
+  assert.match(markup, /class="thinking-row" role="status" aria-live="polite"/);
+  assert.equal(markup.match(/class="thinking-dot"/g)?.length, 3);
+  assert.match(markup, />Thinking<\/span>/);
+
+  for (const selector of staticSelectors) {
+    const escapedSelector = selector.replaceAll(".", "\\.");
+    assert.match(styles, new RegExp(`${escapedSelector} \\{[^}]+\\}`));
+    assert.doesNotMatch(
+      styles,
+      new RegExp(
+        `${escapedSelector} \\{[^}]*(?:animation|transition|background-position):`,
+      ),
+    );
+  }
+
+  assertSelectorsHaveNoAnimation(styles, staticSelectors);
+  assert.doesNotMatch(
+    styles,
+    /@keyframes (?:thinking-avatar-glow|thinking-bounce|thinking-shimmer)/,
+  );
+});
 
 function artifactEntry(
   overrides: Partial<NonNullable<ConversationEntry["artifact"]>> = {},
@@ -492,10 +563,7 @@ test("inter-agent preview interactions leave the tab order until expanded", () =
   );
 
   assert.match(collapsedMarkup, /href="https:\/\/example.com" tabindex="-1"/);
-  assert.match(
-    collapsedMarkup,
-    /alt="Follow-up image"[^>]*tabindex="-1"/,
-  );
+  assert.match(collapsedMarkup, /alt="Follow-up image"[^>]*tabindex="-1"/);
   assert.match(expandedMarkup, /href="https:\/\/example.com" tabindex="0"/);
   assert.match(expandedMarkup, /alt="Follow-up image"[^>]*tabindex="0"/);
 });
@@ -742,11 +810,7 @@ test("grouped inter-agent typed content stays within the group card", () => {
   assert.ok(articleEnd > audit);
 
   const collapsedMarkup = renderToStaticMarkup(
-    <ToolRow
-      entries={entries}
-      isOpen={false}
-      selectedEntryId="group-image"
-    />,
+    <ToolRow entries={entries} isOpen={false} selectedEntryId="group-image" />,
   );
   assert.match(collapsedMarkup, /grouped text/);
   assert.match(collapsedMarkup, /Image unavailable/);
