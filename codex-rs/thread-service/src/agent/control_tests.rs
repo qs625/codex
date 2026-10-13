@@ -9027,18 +9027,21 @@ async fn completed_agent_path_can_still_receive_followup_while_registered() {
 
     timeout(Duration::from_secs(5), async {
         loop {
-            if worker_thread.codex.session.has_pending_input().await {
+            let history_items = worker_thread
+                .codex
+                .session
+                .clone_history()
+                .await
+                .raw_items()
+                .to_vec();
+            if history_contains_inter_agent_communication(&history_items, &communication) {
                 break;
             }
             sleep(Duration::from_millis(25)).await;
         }
     })
     .await
-    .expect("completed worker should receive pending input");
-    assert_eq!(
-        worker_thread.codex.session.get_pending_input().await,
-        vec![PendingInputItem::from(communication)],
-    );
+    .expect("completed worker should consume the followup in its authoritative session");
 }
 
 #[tokio::test]
