@@ -143,6 +143,10 @@ pub enum CodexErr {
     /// caller. Replaying the request could duplicate output or tool effects.
     #[error("stream disconnected after partial output: {0}")]
     StreamAfterPartialOutput(String),
+    #[error("tool execution outcome is ambiguous for call {call_id}: {reason}")]
+    AmbiguousToolExecution { call_id: String, reason: String },
+    #[error("durable model checkpoint failed: {0}")]
+    DurableCheckpointFailed(String),
     #[error(
         "Codex ran out of room in the model's context window. Start a new thread or clear earlier history before retrying."
     )]
@@ -253,6 +257,8 @@ impl CodexErr {
             | CodexErr::Spawn
             | CodexErr::SessionConfiguredNotFirstEvent
             | CodexErr::StreamAfterPartialOutput(_)
+            | CodexErr::AmbiguousToolExecution { .. }
+            | CodexErr::DurableCheckpointFailed(_)
             | CodexErr::UsageLimitReached(_)
             | CodexErr::ServerOverloaded
             | CodexErr::CyberPolicy { .. } => false,

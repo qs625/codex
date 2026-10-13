@@ -919,6 +919,7 @@ mod tests {
             agent_nickname: None,
             agent_role: None,
             lifecycle_status: legacy_agent_lifecycle(status, message),
+            message: message.map(str::to_string),
         }
     }
 

@@ -560,6 +560,12 @@ pub(crate) enum AppEvent {
 
     InsertHistoryCell(Box<dyn HistoryCell>),
 
+    /// Remove provisional transcript cells owned by retracted provider output items.
+    RetractHistoryItems {
+        turn_id: String,
+        item_ids: Vec<String>,
+    },
+
     /// Finish buffering initial resume replay after all replay events have been queued.
     EndInitialHistoryReplayBuffer,
 

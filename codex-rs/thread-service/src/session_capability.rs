@@ -1443,6 +1443,22 @@ impl ThreadContextCapability for Session {
 }
 
 impl ApprovalSessionCapability for Session {
+    fn retract_items_durable<'a>(
+        &'a self,
+        turn: &'a dyn ThreadTurnCapability,
+        item_ids: Vec<String>,
+    ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            else {
+                return Err(invalid_turn_message());
+            };
+            self.retract_items_durable(turn, item_ids, /*require_persistence*/ true)
+                .await
+                .map_err(|err| err.to_string())
+        })
+    }
+
     fn run_permission_request_hooks<'a>(
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
@@ -1822,6 +1838,7 @@ impl ApprovalSessionCapability for Session {
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
         call_id: String,
+        display_item_id: String,
         approval_id: Option<String>,
         command: Vec<String>,
         cwd: AbsolutePathBuf,
@@ -1841,6 +1858,7 @@ impl ApprovalSessionCapability for Session {
                 self,
                 turn,
                 call_id,
+                display_item_id,
                 approval_id,
                 command,
                 cwd,
@@ -1858,6 +1876,7 @@ impl ApprovalSessionCapability for Session {
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
         call_id: String,
+        display_item_id: String,
         changes: std::collections::HashMap<std::path::PathBuf, protocol::protocol::FileChange>,
         reason: Option<String>,
         grant_root: Option<std::path::PathBuf>,
@@ -1868,9 +1887,16 @@ impl ApprovalSessionCapability for Session {
                 tracing::warn!("{}", invalid_turn_message());
                 return protocol::protocol::ReviewDecision::Abort;
             };
-            let rx_approve =
-                Session::request_patch_approval(self, turn, call_id, changes, reason, grant_root)
-                    .await;
+            let rx_approve = Session::request_patch_approval(
+                self,
+                turn,
+                call_id,
+                display_item_id,
+                changes,
+                reason,
+                grant_root,
+            )
+            .await;
             rx_approve.await.unwrap_or_default()
         })
     }
@@ -1961,6 +1987,7 @@ impl ApprovalSessionCapability for Session {
         &'a self,
         turn: &'a dyn thread_service_api::ThreadRuntimeCapability,
         call_id: String,
+        display_item_id: String,
         command: Vec<String>,
         cwd: AbsolutePathBuf,
         reason: Option<String>,
@@ -2025,6 +2052,7 @@ impl ApprovalSessionCapability for Session {
                         .request_command_approval(
                             turn.as_ref(),
                             call_id,
+                            display_item_id,
                             /*approval_id*/ None,
                             command,
                             cwd,

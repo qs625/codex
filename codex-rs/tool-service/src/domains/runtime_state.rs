@@ -456,6 +456,7 @@ mod tests {
             _approval_session: Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
             _turn: Arc<dyn thread_service_api::ThreadRuntimeCapability>,
             _call_id: String,
+            _display_item_id: String,
             _request: ExecCommandRunRequest,
         ) -> CommandServiceFuture<
             'a,

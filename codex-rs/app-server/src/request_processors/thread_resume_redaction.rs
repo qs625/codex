@@ -54,6 +54,7 @@ pub(super) fn redact_thread_resume_payloads(thread: &mut Thread) {
             | ThreadItem::CollabAgentMessage { .. }
             | ThreadItem::ConversationArtifact { .. }
             | ThreadItem::ClientRecovery { .. }
+            | ThreadItem::ModelStreamRecovery { .. }
             | ThreadItem::CollabAgentToolCall { .. }
             | ThreadItem::CollabAgentStatusUpdate { .. }
             | ThreadItem::WorkflowRunProgress { .. }

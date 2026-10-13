@@ -137,6 +137,7 @@ pub trait CommandServiceSessionState: Send + Sync + 'static {
         approval_session: Arc<dyn ApprovalSessionCapability>,
         turn: Arc<dyn ThreadRuntimeCapability>,
         call_id: String,
+        display_item_id: String,
         request: ExecCommandRunRequest,
     ) -> CommandServiceFuture<'a, Result<ExecCommandRunOutput, UnifiedExecError>>;
 
@@ -203,6 +204,7 @@ pub trait CommandServiceApi: Send + Sync + 'static {
         state: Arc<dyn CommandServiceSessionState>,
         turn: Arc<dyn ThreadRuntimeCapability>,
         call_id: String,
+        display_item_id: String,
         request: ExecCommandRunRequest,
     ) -> CommandServiceFuture<'a, Result<ExecCommandRunOutput, UnifiedExecError>>;
 

@@ -182,7 +182,7 @@ impl ChatWidget {
             item @ ThreadItem::FileChange { .. } => self.on_file_change_completed(item),
             item @ ThreadItem::McpToolCall { .. } => self.on_mcp_tool_call_completed(item),
             ThreadItem::WebSearch { id, query, action } => {
-                self.on_web_search_begin(id.clone());
+                self.on_web_search_begin(turn_id.clone(), id.clone());
                 self.on_web_search_end(
                     id,
                     query,
@@ -223,6 +223,7 @@ impl ChatWidget {
                 receiver_thread_ids,
                 receiver_paths,
                 prompt,
+                content_parts,
                 model,
                 reasoning_effort,
                 timeout_ms,
@@ -236,6 +237,7 @@ impl ChatWidget {
                 receiver_thread_ids,
                 receiver_paths,
                 prompt,
+                content_parts,
                 model,
                 reasoning_effort,
                 timeout_ms,
@@ -244,6 +246,37 @@ impl ChatWidget {
             ThreadItem::CollabAgentStatusUpdate { .. } => {}
             ThreadItem::WorkflowRunProgress { .. } => {}
             ThreadItem::ThreadGoalUpdate { .. } => {}
+            ThreadItem::ClientRecovery { .. } => {
+                self.add_info_message("Client runtime recovered".to_string(), /*hint*/ None);
+            }
+            ThreadItem::ModelStreamRecovery {
+                committed_item_count,
+                reason,
+                ..
+            } => {
+                let reason = match reason {
+                    ::protocol::protocol::ModelStreamRecoveryReason::StreamDisconnected => {
+                        "stream disconnected"
+                    }
+                    ::protocol::protocol::ModelStreamRecoveryReason::ResponseCompletedBeforeItemDone => {
+                        "response ended before the active item completed"
+                    }
+                };
+                self.add_info_message(
+                    format!(
+                        "Model stream recovered: {reason} · {committed_item_count} committed items"
+                    ),
+                    /*hint*/ None,
+                );
+            }
+            ThreadItem::ConversationArtifact {
+                title, mime_type, ..
+            } => {
+                self.add_info_message(
+                    format!("Conversation artifact: {title} · {mime_type}"),
+                    /*hint*/ None,
+                );
+            }
             ThreadItem::EventDrivenToolCall { .. } => {}
             ThreadItem::EventDrivenTool { .. } => {}
             ThreadItem::EventCommandCall { .. } => {}

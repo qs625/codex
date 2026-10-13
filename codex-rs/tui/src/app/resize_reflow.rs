@@ -228,7 +228,7 @@ impl App {
         crate::resize_reflow_cap::resize_reflow_max_rows(self.config.terminal_resize_reflow)
     }
 
-    fn clear_terminal_for_resize_replay(&mut self, tui: &mut tui::Tui) -> Result<()> {
+    pub(super) fn clear_terminal_for_resize_replay(&mut self, tui: &mut tui::Tui) -> Result<()> {
         if tui.is_alt_screen_active() {
             tui.terminal.clear_visible_screen()?;
         } else {

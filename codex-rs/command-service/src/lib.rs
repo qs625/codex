@@ -31,6 +31,8 @@ use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use unified_exec::UnifiedExecProcessManager;
 
+pub use command_service_api::ExecCapturePolicy;
+pub use command_service_api::ExecParams;
 pub use exec_env::create_env;
 pub use exec_request::ExecRequest;
 pub use process_exec::StdoutStream;
@@ -68,11 +70,19 @@ impl CommandServiceApi for CommandService {
         state: Arc<dyn CommandServiceSessionState>,
         turn: Arc<dyn ThreadRuntimeCapability>,
         call_id: String,
+        display_item_id: String,
         request: ExecCommandRunRequest,
     ) -> CommandServiceFuture<'a, Result<ExecCommandRunOutput, UnifiedExecError>> {
         Box::pin(async move {
             state
-                .run_exec_command(session, approval_session, turn, call_id, request)
+                .run_exec_command(
+                    session,
+                    approval_session,
+                    turn,
+                    call_id,
+                    display_item_id,
+                    request,
+                )
                 .await
         })
     }
@@ -174,11 +184,17 @@ impl CommandServiceSessionState for CommandSessionState {
         approval_session: Arc<dyn ApprovalSessionCapability>,
         turn: Arc<dyn ThreadRuntimeCapability>,
         call_id: String,
+        display_item_id: String,
         request: ExecCommandRunRequest,
     ) -> CommandServiceFuture<'a, Result<ExecCommandRunOutput, UnifiedExecError>> {
         Box::pin(async move {
-            let context =
-                unified_exec::UnifiedExecContext::new(session, approval_session, turn, call_id);
+            let context = unified_exec::UnifiedExecContext::new(
+                session,
+                approval_session,
+                turn,
+                call_id,
+                display_item_id,
+            );
             self.unified_exec_manager
                 .exec_command(
                     unified_exec::ExecCommandRequest::from_run_request(

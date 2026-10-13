@@ -107,6 +107,69 @@ impl ChatWidget {
         self.handle_streaming_delta(delta);
     }
 
+    pub(super) fn set_provisional_stream_item_key(&mut self, turn_id: String, item_id: String) {
+        self.transcript.provisional_stream_item_key = Some((turn_id, item_id));
+    }
+
+    fn add_provisional_stream_history(&mut self, mut cell: Box<dyn HistoryCell>) {
+        if let Some((turn_id, item_id)) = self.transcript.provisional_stream_item_key.as_ref() {
+            if let Some(cell) = cell
+                .as_any_mut()
+                .downcast_mut::<history_cell::AgentMessageCell>()
+            {
+                cell.set_provisional_item_key(turn_id.clone(), item_id.clone());
+            } else if let Some(cell) = cell
+                .as_any_mut()
+                .downcast_mut::<history_cell::ProposedPlanStreamCell>()
+            {
+                cell.set_provisional_item_key(turn_id.clone(), item_id.clone());
+            } else if let Some(cell) = cell
+                .as_any_mut()
+                .downcast_mut::<history_cell::ProposedPlanCell>()
+            {
+                cell.set_provisional_item_key(turn_id.clone(), item_id.clone());
+            }
+        }
+        self.add_boxed_history(cell);
+    }
+
+    pub(super) fn on_items_retracted(&mut self, turn_id: String, item_ids: Vec<String>) {
+        let retracts_active_cell = self
+            .transcript
+            .active_cell
+            .as_ref()
+            .and_then(|cell| cell.provisional_item_key())
+            .is_some_and(|(active_turn_id, active_item_id)| {
+                active_turn_id == turn_id && item_ids.iter().any(|id| id == active_item_id)
+            });
+        if retracts_active_cell {
+            self.transcript.active_cell = None;
+            self.bump_active_cell_revision();
+            self.request_redraw();
+        }
+        let retracts_active_stream = self
+            .transcript
+            .provisional_stream_item_key
+            .as_ref()
+            .is_some_and(|(active_turn_id, active_item_id)| {
+                active_turn_id == &turn_id && item_ids.iter().any(|id| id == active_item_id)
+            });
+        if retracts_active_stream {
+            self.stream_controller = None;
+            self.plan_stream_controller = None;
+            self.clear_active_stream_tail();
+            self.transcript.plan_delta_buffer.clear();
+            self.transcript.plan_item_active = false;
+            self.reasoning_buffer.clear();
+            self.full_reasoning_buffer.clear();
+            self.transcript.provisional_stream_item_key = None;
+            self.app_event_tx.send(AppEvent::StopCommitAnimation);
+            self.request_redraw();
+        }
+        self.app_event_tx
+            .send(AppEvent::RetractHistoryItems { turn_id, item_ids });
+    }
+
     pub(super) fn on_plan_delta(&mut self, delta: String) {
         if self.active_mode_kind() != ModeKind::Plan {
             return;
@@ -167,7 +230,7 @@ impl ChatWidget {
                 (None, None)
             };
         if let Some(cell) = finalized_streamed_cell {
-            self.add_boxed_history(cell);
+            self.add_provisional_stream_history(cell);
             // TODO: Replace streamed output with the final plan item text if plan streaming is
             // removed or if we need to reconcile mismatches between streamed and final content.
             if let Some(source) = consolidated_plan_source {
@@ -175,7 +238,8 @@ impl ChatWidget {
                     .send(AppEvent::ConsolidateProposedPlan(source));
             }
         } else if !plan_text.is_empty() {
-            self.add_to_history(history_cell::new_proposed_plan(plan_text, &self.config.cwd));
+            let cell = Box::new(history_cell::new_proposed_plan(plan_text, &self.config.cwd));
+            self.add_provisional_stream_history(cell);
         } else if let Some(source) = consolidated_plan_source {
             self.app_event_tx
                 .send(AppEvent::ConsolidateProposedPlan(source));
@@ -323,7 +387,7 @@ impl ChatWidget {
         );
         for cell in outcome.cells {
             self.bottom_pane.hide_status_indicator();
-            self.add_boxed_history(cell);
+            self.add_provisional_stream_history(cell);
         }
         self.sync_active_stream_tail();
 

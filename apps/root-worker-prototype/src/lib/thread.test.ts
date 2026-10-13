@@ -42,6 +42,7 @@ import {
   pickInitialProjectThread,
   preserveTerminalLifecycleStatus,
   queuePendingThreadUpdate,
+  retractThreadItems,
   threadSidebarSelectionReveal,
   rootAgentPathFromTaskName,
   threadDisplayStatusClass,
@@ -2341,6 +2342,95 @@ test("updateThreadItem creates a running turn when item notifications arrive fir
       durationMs: null,
     },
   ]);
+});
+
+test("retractThreadItems removes only provisional ids from the target turn", () => {
+  const thread = makeThread();
+  thread.turns = [
+    {
+      id: "turn-0",
+      itemsView: "full",
+      status: "completed",
+      error: null,
+      startedAt: null,
+      completedAt: null,
+      durationMs: null,
+      items: [
+        {
+          type: "agentMessage",
+          id: "provisional",
+          text: "same id from an older committed turn",
+          phase: null,
+          memoryCitation: null,
+        },
+      ],
+    },
+    {
+      id: "turn-1",
+      itemsView: "full",
+      status: "running",
+      error: null,
+      startedAt: null,
+      completedAt: null,
+      durationMs: null,
+      items: [
+        {
+          type: "agentMessage",
+          id: "committed",
+          text: "keep",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "agentMessage",
+          id: "provisional",
+          text: "discard",
+          phase: null,
+          memoryCitation: null,
+        },
+      ],
+    },
+  ];
+
+  const updated = retractThreadItems(thread, "turn-1", ["provisional"]);
+  assert.deepEqual(
+    updated.turns[0]?.items.map((item) => item.id),
+    ["provisional"],
+  );
+  assert.deepEqual(
+    updated.turns[1]?.items.map((item) => item.id),
+    ["committed"],
+  );
+});
+
+test("updateThreadItem preserves successful file changes from reused provider call ids across attempts", () => {
+  const first = updateThreadItem(
+    makeThread(),
+    "turn-1",
+    {
+      type: "fileChange",
+      id: "provider-call-attempt-first",
+      changes: [{ path: "/tmp/first.ts", kind: "modified" }],
+      status: "completed",
+    },
+    { syntheticTurnStatus: "completed" },
+  );
+  const second = updateThreadItem(
+    first,
+    "turn-1",
+    {
+      type: "fileChange",
+      id: "provider-call-attempt-second",
+      changes: [{ path: "/tmp/second.ts", kind: "modified" }],
+      status: "completed",
+    },
+    { syntheticTurnStatus: "completed" },
+  );
+
+  assert.deepEqual(
+    second.turns[0]?.items.map((item) => item.id),
+    ["provider-call-attempt-first", "provider-call-attempt-second"],
+  );
 });
 
 test("command item notifications create a visible running command and complete the same item", () => {

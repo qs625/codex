@@ -7,13 +7,13 @@ use std::sync::Arc;
 use std::sync::Weak;
 
 use codex_analytics_api::GuardianApprovalRequestSource;
-use permissions_service_api::Decision as ExecPolicyDecision;
-use permissions_service_api::NetworkRuleProtocol as ExecPolicyNetworkRuleProtocol;
 use codex_guardian::GuardianApprovalRequest;
 use codex_guardian::GuardianNetworkAccessTrigger;
 use codex_network_proxy_api::BlockedRequestObserver;
 use codex_network_proxy_api::NetworkPolicyDecider;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use permissions_service_api::Decision as ExecPolicyDecision;
+use permissions_service_api::NetworkRuleProtocol as ExecPolicyNetworkRuleProtocol;
 use protocol::approvals::ExecPolicyAmendment;
 use protocol::approvals::NetworkApprovalContext;
 use protocol::approvals::NetworkPolicyAmendment;
@@ -279,6 +279,7 @@ pub struct ApplyPatchApprovalDispatch {
     pub session: Arc<dyn ApprovalSessionCapability>,
     pub turn: Arc<dyn ThreadRuntimeCapability>,
     pub call_id: String,
+    pub display_item_id: String,
     pub approval_keys: Vec<ApplyPatchApprovalKey>,
     pub approval_request: ApplyPatchApprovalRequest,
     pub changes: HashMap<PathBuf, FileChange>,
@@ -290,6 +291,7 @@ pub struct ExecCommandApprovalDispatch {
     pub session: Arc<dyn ApprovalSessionCapability>,
     pub turn: Arc<dyn ThreadRuntimeCapability>,
     pub call_id: String,
+    pub display_item_id: String,
     pub command: Vec<String>,
     pub hook_command: String,
     pub cwd: std::path::PathBuf,

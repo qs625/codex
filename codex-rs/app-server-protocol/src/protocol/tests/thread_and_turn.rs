@@ -1517,3 +1517,79 @@ fn client_recovery_projects_to_non_tool_thread_item() {
         )
     );
 }
+
+#[test]
+fn item_retraction_is_scoped_to_its_target_turn() {
+    let thread_id = protocol::ThreadId::new();
+    let recovery = |turn_id: &str| {
+        protocol::protocol::RolloutItem::EventMsg(
+            protocol::protocol::EventMsg::ModelStreamRecovery(
+                protocol::protocol::ModelStreamRecoveryEvent {
+                    thread_id,
+                    turn_id: turn_id.into(),
+                    recovery_id: "repeated-id".into(),
+                    committed_item_count: 1,
+                    reason: protocol::protocol::ModelStreamRecoveryReason::StreamDisconnected,
+                    occurred_at_ms: 42,
+                },
+            ),
+        )
+    };
+    let items = vec![
+        recovery("turn-1"),
+        recovery("turn-2"),
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemRetracted(
+            protocol::protocol::ItemRetractedEvent {
+                thread_id,
+                turn_id: "turn-2".into(),
+                item_ids: vec!["repeated-id".into()],
+            },
+        )),
+    ];
+
+    let turns = crate::protocol::thread_history::build_turns_from_rollout_items(&items);
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].id, "turn-1");
+    assert_eq!(turns[0].items.len(), 1);
+}
+
+#[test]
+fn item_retraction_preserves_completed_item_from_earlier_sampling_attempt() {
+    let thread_id = protocol::ThreadId::new();
+    let items = vec![
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(
+            protocol::protocol::ItemCompletedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item: protocol::items::TurnItem::Plan(protocol::items::PlanItem {
+                    id: "provider-plan-attempt-first".into(),
+                    text: "keep committed".into(),
+                }),
+                completed_at_ms: 1,
+            },
+        )),
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemStarted(
+            protocol::protocol::ItemStartedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item: protocol::items::TurnItem::Plan(protocol::items::PlanItem {
+                    id: "provider-plan-attempt-second".into(),
+                    text: "discard provisional".into(),
+                }),
+                started_at_ms: 2,
+            },
+        )),
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemRetracted(
+            protocol::protocol::ItemRetractedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item_ids: vec!["provider-plan-attempt-second".into()],
+            },
+        )),
+    ];
+
+    let turns = crate::protocol::thread_history::build_turns_from_rollout_items(&items);
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].items.len(), 1);
+    assert_eq!(turns[0].items[0].id(), "provider-plan-attempt-first");
+}

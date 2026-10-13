@@ -270,6 +270,7 @@ impl HistoryCell for ReasoningSummaryCell {
 pub(crate) struct AgentMessageCell {
     lines: Vec<Line<'static>>,
     is_first_line: bool,
+    provisional_item_key: Option<(String, String)>,
 }
 
 impl AgentMessageCell {
@@ -277,7 +278,12 @@ impl AgentMessageCell {
         Self {
             lines,
             is_first_line,
+            provisional_item_key: None,
         }
+    }
+
+    pub(crate) fn set_provisional_item_key(&mut self, turn_id: String, item_id: String) {
+        self.provisional_item_key = Some((turn_id, item_id));
     }
 }
 
@@ -301,6 +307,12 @@ impl HistoryCell for AgentMessageCell {
 
     fn is_stream_continuation(&self) -> bool {
         !self.is_first_line
+    }
+
+    fn provisional_item_key(&self) -> Option<(&str, &str)> {
+        self.provisional_item_key
+            .as_ref()
+            .map(|(turn_id, item_id)| (turn_id.as_str(), item_id.as_str()))
     }
 }
 

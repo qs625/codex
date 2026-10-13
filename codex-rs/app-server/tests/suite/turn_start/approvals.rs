@@ -86,7 +86,7 @@ async fn turn_start_exec_approval_toggle_v2() -> Result<()> {
     let ServerRequest::CommandExecutionRequestApproval { request_id, params } = server_req else {
         panic!("expected CommandExecutionRequestApproval request");
     };
-    assert_eq!(params.item_id, "call1");
+    assert!(params.item_id.starts_with("call1-attempt-"));
     let resolved_request_id = request_id.clone();
 
     // Approve and wait for task completion
@@ -235,7 +235,8 @@ async fn turn_start_exec_approval_decline_v2() -> Result<()> {
     let ThreadItem::CommandExecution { id, status, .. } = started_command_execution else {
         unreachable!("loop ensures we break on command execution items");
     };
-    assert_eq!(id, "call-decline");
+    assert!(id.starts_with("call-decline-attempt-"));
+    let scoped_item_id = id;
     assert_eq!(status, CommandExecutionStatus::InProgress);
 
     let server_req = timeout(
@@ -246,7 +247,7 @@ async fn turn_start_exec_approval_decline_v2() -> Result<()> {
     let ServerRequest::CommandExecutionRequestApproval { request_id, params } = server_req else {
         panic!("expected CommandExecutionRequestApproval request")
     };
-    assert_eq!(params.item_id, "call-decline");
+    assert_eq!(params.item_id, scoped_item_id);
     assert_eq!(params.thread_id, thread.id);
     assert_eq!(params.turn_id, turn.id);
 
@@ -285,7 +286,7 @@ async fn turn_start_exec_approval_decline_v2() -> Result<()> {
     else {
         unreachable!("loop ensures we break on command execution items");
     };
-    assert_eq!(id, "call-decline");
+    assert_eq!(id, scoped_item_id);
     assert_eq!(status, CommandExecutionStatus::Declined);
     assert!(exit_code.is_none());
     assert!(aggregated_output.is_none());

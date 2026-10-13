@@ -218,6 +218,9 @@ impl ThreadHistoryBuilder {
             EventMsg::ExitedReviewMode(payload) => self.handle_exited_review_mode(payload),
             EventMsg::ItemStarted(payload) => self.handle_item_started(payload),
             EventMsg::ItemCompleted(payload) => self.handle_item_completed(payload),
+            EventMsg::ItemRetracted(payload) => {
+                self.retract_items_from_turn(&payload.turn_id, &payload.item_ids);
+            }
             EventMsg::ResponseItemCompleted(_) if project_event_msg_item(event).is_some() => {
                 self.handle_projected_event_item(event);
             }
@@ -235,7 +238,8 @@ impl ThreadHistoryBuilder {
             | EventMsg::EventDrivenToolCompleted(_)
             | EventMsg::InterAgentCommunicationCompleted(_)
             | EventMsg::ThreadGoalUpdateCompleted(_)
-            | EventMsg::ClientRecovery(_) => {
+            | EventMsg::ClientRecovery(_)
+            | EventMsg::ModelStreamRecovery(_) => {
                 self.handle_projected_event_item(event);
             }
             EventMsg::RawResponseItem(_) => {}

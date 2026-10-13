@@ -213,6 +213,33 @@ impl App {
                     );
                 }
             }
+            AppEvent::RetractHistoryItems { turn_id, item_ids } => {
+                let item_ids = item_ids
+                    .into_iter()
+                    .collect::<std::collections::HashSet<_>>();
+                let previous_len = self.transcript_cells.len();
+                self.transcript_cells.retain(|cell| {
+                    !cell
+                        .provisional_item_key()
+                        .is_some_and(|(cell_turn_id, cell_item_id)| {
+                            cell_turn_id == turn_id && item_ids.contains(cell_item_id)
+                        })
+                });
+                if self.transcript_cells.len() != previous_len {
+                    if let Some(Overlay::Transcript(overlay)) = &mut self.overlay {
+                        overlay.replace_cells(self.transcript_cells.clone());
+                    }
+                    if self.transcript_cells.is_empty() {
+                        tui.clear_pending_history_lines();
+                        self.clear_terminal_for_resize_replay(tui)?;
+                        self.deferred_history_lines.clear();
+                        self.reset_history_emission_state();
+                    } else {
+                        self.reflow_transcript_now(tui)?;
+                    }
+                    tui.frame_requester().schedule_frame();
+                }
+            }
             AppEvent::EndInitialHistoryReplayBuffer => {
                 self.finish_initial_history_replay_buffer(tui);
             }
@@ -239,8 +266,15 @@ impl App {
                 let start = trailing_run_start::<history_cell::ProposedPlanStreamCell>(
                     &self.transcript_cells,
                 );
-                let consolidated: Arc<dyn HistoryCell> =
-                    Arc::new(history_cell::new_proposed_plan(source, &self.config.cwd));
+                let provisional_item_key = self.transcript_cells[start..end]
+                    .iter()
+                    .find_map(|cell| cell.provisional_item_key())
+                    .map(|(turn_id, item_id)| (turn_id.to_string(), item_id.to_string()));
+                let mut consolidated = history_cell::new_proposed_plan(source, &self.config.cwd);
+                if let Some((turn_id, item_id)) = provisional_item_key {
+                    consolidated.set_provisional_item_key(turn_id, item_id);
+                }
+                let consolidated: Arc<dyn HistoryCell> = Arc::new(consolidated);
 
                 if start < end {
                     self.transcript_cells

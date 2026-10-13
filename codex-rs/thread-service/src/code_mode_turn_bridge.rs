@@ -140,6 +140,7 @@ async fn call_nested_tool(
         call_id: format!("{PUBLIC_TOOL_NAME}-{}", uuid::Uuid::new_v4()),
         payload,
     };
+    let display_item_id = call.call_id.clone();
     let outcome = crate::session::turn::dispatch_tool_call(
         Arc::clone(&exec.session.services.tool_service),
         Arc::clone(&exec.session),
@@ -147,6 +148,7 @@ async fn call_nested_tool(
         tool_inputs,
         tracker,
         call,
+        display_item_id,
         ToolCallSource::CodeMode {
             cell_id,
             runtime_tool_call_id,

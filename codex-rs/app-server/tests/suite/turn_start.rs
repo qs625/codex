@@ -13,6 +13,7 @@ use app_server_protocol::FileChangeApprovalDecision;
 use app_server_protocol::FileChangePatchUpdatedNotification;
 use app_server_protocol::FileChangeRequestApprovalResponse;
 use app_server_protocol::ItemCompletedNotification;
+use app_server_protocol::ItemRetractedNotification;
 use app_server_protocol::ItemStartedNotification;
 use app_server_protocol::JSONRPCError;
 use app_server_protocol::JSONRPCMessage;

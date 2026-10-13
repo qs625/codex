@@ -114,18 +114,96 @@ fn invalid_model_input_recovery_does_not_guess_for_malformed_param() {
 }
 
 #[tokio::test]
-async fn terminal_tool_outcome_finishes_sampling_without_model_output() {
+async fn terminal_tool_outcome_fails_closed_without_persistence_backend() {
     let (session, turn_context) = crate::session::tests::make_session_and_context().await;
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
     let mut in_flight = FuturesOrdered::new();
-    let terminal: InFlightFuture<'static> = Box::pin(async { Ok(InFlightToolResult::FinishTurn) });
+    let terminal: InFlightFuture<'static> = Box::pin(async {
+        Ok(InFlightToolResult::FinishTurn(
+            ResponseItem::FunctionCallOutput {
+                call_id: "terminal-call".to_string(),
+                output: FunctionCallOutputPayload::from_text("done".to_string()),
+            },
+        ))
+    });
     in_flight.push_back(terminal);
 
+    assert!(matches!(
+        drain_in_flight(&mut in_flight, session, turn_context).await,
+        Err(CodexErr::AmbiguousToolExecution { call_id, .. })
+            if call_id == "terminal-call"
+    ));
+}
+
+#[tokio::test]
+async fn tool_search_output_without_call_id_fails_closed_before_history_write() {
+    let (session, turn_context) = crate::session::tests::make_session_and_context().await;
+    let output = ResponseItem::ToolSearchOutput {
+        call_id: None,
+        status: "completed".to_string(),
+        execution: "client".to_string(),
+        tools: Vec::new(),
+    };
+
+    assert!(matches!(
+        record_durable_tool_output(output, &session, &turn_context).await,
+        Err(CodexErr::AmbiguousToolExecution { call_id, .. })
+            if call_id == "<missing-tool-search-call-id>"
+    ));
     assert!(
-        drain_in_flight(&mut in_flight, session, turn_context)
-            .await
-            .expect("terminal result should drain")
+        session.clone_history().await.raw_items().is_empty(),
+        "an uncorrelated tool-search output must not enter model history"
+    );
+}
+
+#[tokio::test]
+async fn tool_checkpoint_fails_before_dispatch_without_persistence_backend() {
+    let (session, turn_context) = crate::session::tests::make_session_and_context().await;
+    let checkpoint = ResponseItem::FunctionCall {
+        id: Some("item-1".to_string()),
+        name: "side_effect".to_string(),
+        namespace: None,
+        arguments: "{}".to_string(),
+        call_id: "call-1".to_string(),
+    };
+
+    assert!(matches!(
+        session
+            .record_conversation_items_durable(
+                &turn_context,
+                std::slice::from_ref(&checkpoint),
+                /*require_persistence*/ true,
+            )
+            .await,
+        Err(CodexErr::DurableCheckpointFailed(message))
+            if message.contains("no persistence backend")
+    ));
+    assert!(
+        !format!("{:?}", session.clone_history().await.raw_items()).contains("call-1"),
+        "an unproven tool call must not enter executable model history"
+    );
+}
+
+#[tokio::test]
+async fn item_retraction_fails_closed_without_persistence_backend() {
+    let (session, turn_context, rx) =
+        crate::session::tests::make_session_and_context_with_rx().await;
+
+    assert!(matches!(
+        session
+            .retract_items_durable(
+                &turn_context,
+                vec!["preview-item".to_string()],
+                /*require_persistence*/ true,
+            )
+            .await,
+        Err(CodexErr::DurableCheckpointFailed(message))
+            if message.contains("no persistence backend for item retraction")
+    ));
+    assert!(
+        rx.try_recv().is_err(),
+        "an undurable retraction must not be delivered to live clients"
     );
 }
 
@@ -148,14 +226,46 @@ async fn plan_mode_uses_contributed_turn_item_for_last_agent_message() {
         &mut state,
         /*previously_active_item*/ None,
         &mut last_agent_message,
+        /*sampling_attempt_id*/ "test-attempt",
         /*assistant_message_display_id*/ None,
         /*suppress_assistant_message_display*/ false,
+        &mut HashSet::new(),
     )
-    .await;
+    .await
+    .expect("plan-mode completion should persist");
 
     assert!(handled);
     assert_eq!(
         last_agent_message.as_deref(),
         Some("plan contributed assistant text")
+    );
+}
+
+#[tokio::test]
+async fn ambiguous_tool_execution_fails_closed_after_recording_later_determined_outputs() {
+    let (session, turn_context) = crate::session::tests::make_session_and_context().await;
+    let mut completed = vec![
+        Err(CodexErr::AmbiguousToolExecution {
+            call_id: "call-ambiguous".to_string(),
+            reason: "executor channel closed".to_string(),
+        }),
+        Ok(InFlightToolResult::ReturnToModel(
+            ResponseItem::FunctionCallOutput {
+                call_id: "call-determined".to_string(),
+                output: FunctionCallOutputPayload::from_text("determined output".to_string()),
+            },
+        )),
+    ];
+    let result = process_collected_tool_results(&mut completed, &session, &turn_context).await;
+
+    assert!(matches!(
+        result,
+        Err(CodexErr::AmbiguousToolExecution { call_id, .. })
+            if call_id == "call-ambiguous"
+    ));
+    assert!(completed.is_empty());
+    assert!(
+        !format!("{:?}", session.clone_history().await.raw_items()).contains("determined output"),
+        "a tool output without durable storage must not be admitted to model history"
     );
 }

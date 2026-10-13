@@ -1119,6 +1119,7 @@ impl Session {
         self: &Arc<Self>,
         turn: Arc<TurnContext>,
         call_id: String,
+        display_item_id: String,
         request: ExecCommandRunRequest,
     ) -> Result<ExecCommandRunOutput, command_service_api::UnifiedExecError> {
         self.services
@@ -1128,6 +1129,7 @@ impl Session {
                 Arc::clone(self) as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
                 turn as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                 call_id,
+                display_item_id,
                 request,
             )
             .await

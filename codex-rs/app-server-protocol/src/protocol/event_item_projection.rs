@@ -207,6 +207,16 @@ pub fn project_event_msg_item(event: &EventMsg) -> Option<ProjectedEventItem> {
                 .ok()?
                 .timestamp_millis(),
         }),
+        EventMsg::ModelStreamRecovery(event) => Some(ProjectedEventItem::Completed {
+            turn_id: event.turn_id.clone(),
+            item: ThreadItem::ModelStreamRecovery {
+                id: event.recovery_id.clone(),
+                committed_item_count: event.committed_item_count,
+                reason: event.reason.clone(),
+                occurred_at_ms: event.occurred_at_ms,
+            },
+            completed_at_ms: event.occurred_at_ms,
+        }),
         _ => None,
     }
 }

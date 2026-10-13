@@ -131,6 +131,7 @@ pub trait ApprovalSessionCapability: ThreadContextCapability {
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
         call_id: String,
+        display_item_id: String,
         approval_id: Option<String>,
         command: Vec<String>,
         cwd: codex_utils_absolute_path::AbsolutePathBuf,
@@ -145,6 +146,7 @@ pub trait ApprovalSessionCapability: ThreadContextCapability {
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
         call_id: String,
+        display_item_id: String,
         changes: HashMap<PathBuf, FileChange>,
         reason: Option<String>,
         grant_root: Option<PathBuf>,
@@ -179,6 +181,12 @@ pub trait ApprovalSessionCapability: ThreadContextCapability {
         amendment: &'a NetworkPolicyAmendment,
     ) -> ApprovalSessionFuture<'a, ()>;
 
+    fn retract_items_durable<'a>(
+        &'a self,
+        turn: &'a dyn ThreadTurnCapability,
+        item_ids: Vec<String>,
+    ) -> ApprovalSessionFuture<'a, Result<(), String>>;
+
     fn run_permission_request_hooks<'a>(
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
@@ -193,6 +201,7 @@ pub trait ApprovalSessionCapability: ThreadContextCapability {
         &'a self,
         turn: &'a dyn ThreadRuntimeCapability,
         call_id: String,
+        display_item_id: String,
         command: Vec<String>,
         cwd: codex_utils_absolute_path::AbsolutePathBuf,
         reason: Option<String>,

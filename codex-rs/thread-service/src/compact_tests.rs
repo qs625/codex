@@ -8,6 +8,17 @@ use protocol::protocol::Event;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+#[test]
+fn compact_follow_up_uses_latest_canonical_assistant_message() {
+    let mut latest = None;
+
+    update_latest_compact_canonical(&mut latest, Some("first summary".to_string()));
+    update_latest_compact_canonical(&mut latest, None);
+    update_latest_compact_canonical(&mut latest, Some("final summary".to_string()));
+
+    assert_eq!(latest.as_deref(), Some("final summary"));
+}
+
 struct CompactFallbackTurnClient {
     request_count: Arc<AtomicUsize>,
     http_request_count: Arc<AtomicUsize>,

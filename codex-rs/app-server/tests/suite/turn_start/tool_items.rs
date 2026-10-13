@@ -83,7 +83,8 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
     else {
         unreachable!("loop ensures we break on file change items");
     };
-    assert_eq!(id, "patch-call");
+    assert!(id.starts_with("patch-call-attempt-"));
+    let scoped_item_id = id.clone();
     assert_eq!(status, PatchApplyStatus::InProgress);
     let started_changes = changes.clone();
 
@@ -95,7 +96,7 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
     let ServerRequest::FileChangeRequestApproval { request_id, params } = server_req else {
         panic!("expected FileChangeRequestApproval request")
     };
-    assert_eq!(params.item_id, "patch-call");
+    assert_eq!(params.item_id, scoped_item_id);
     assert_eq!(params.thread_id, thread.id);
     assert_eq!(params.turn_id, turn.id);
     let resolved_request_id = request_id.clone();
@@ -153,7 +154,7 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
     let ThreadItem::FileChange { ref id, status, .. } = completed_file_change else {
         unreachable!("loop ensures we break on file change items");
     };
-    assert_eq!(id, "patch-call");
+    assert_eq!(id, &scoped_item_id);
     assert_eq!(status, PatchApplyStatus::Completed);
 
     let readme_contents = std::fs::read_to_string(expected_readme_path)?;
@@ -164,6 +165,28 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
         mcp.read_stream_until_notification_message("turn/completed"),
     )
     .await??;
+
+    let requests = server
+        .received_requests()
+        .await
+        .expect("failed to fetch received requests");
+    assert!(
+        requests.iter().any(|request| {
+            request.body_json::<serde_json::Value>().is_ok_and(|body| {
+                body.get("input")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|items| {
+                        items.iter().any(|item| {
+                            item.get("type").and_then(serde_json::Value::as_str)
+                                == Some("function_call_output")
+                                && item.get("call_id").and_then(serde_json::Value::as_str)
+                                    == Some("patch-call")
+                        })
+                    })
+            })
+        }),
+        "durable tool output must retain the raw provider call ID"
+    );
 
     Ok(())
 }
@@ -331,7 +354,7 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
     create_config_toml(
         &codex_home,
         &server.uri(),
-        "never",
+        "untrusted",
         &BTreeMap::from([
             (Feature::ApplyPatchStreamingEvents, true),
             (Feature::Plugins, false),
@@ -390,6 +413,7 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
     let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
 
     let mut streamed_content = String::new();
+    let mut scoped_item_id = None;
     while streamed_content != "live line\n" {
         let delta_notif = timeout(
             DEFAULT_READ_TIMEOUT,
@@ -404,7 +428,12 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
         )?;
         assert_eq!(delta.thread_id, thread.id);
         assert_eq!(delta.turn_id, turn.id);
-        assert_eq!(delta.item_id, call_id);
+        assert!(delta.item_id.starts_with(&format!("{call_id}-attempt-")));
+        if let Some(existing) = scoped_item_id.as_ref() {
+            assert_eq!(existing, &delta.item_id);
+        } else {
+            scoped_item_id = Some(delta.item_id.clone());
+        }
         let change = delta
             .changes
             .iter()
@@ -413,12 +442,237 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
         assert!(matches!(change.kind, PatchChangeKind::Add));
         streamed_content = change.diff.clone();
     }
+    let scoped_call_id = scoped_item_id.expect("patch preview should expose a scoped call ID");
+
+    let scoped_item_id = loop {
+        let started_notif = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_notification_message("item/started"),
+        )
+        .await??;
+        let started: ItemStartedNotification =
+            serde_json::from_value(started_notif.params.clone().expect("item/started params"))?;
+        if let ThreadItem::FileChange { id, .. } = started.item {
+            break id;
+        }
+    };
+    assert_eq!(scoped_item_id, scoped_call_id);
+
+    let server_req = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_request_message(),
+    )
+    .await??;
+    let ServerRequest::FileChangeRequestApproval { request_id, params } = server_req else {
+        panic!("expected FileChangeRequestApproval request")
+    };
+    assert_eq!(params.item_id, scoped_item_id);
+    assert_eq!(params.thread_id, thread.id);
+    assert_eq!(params.turn_id, turn.id);
+    mcp.send_response(
+        request_id,
+        serde_json::to_value(FileChangeRequestApprovalResponse {
+            decision: FileChangeApprovalDecision::Accept,
+        })?,
+    )
+    .await?;
+
+    loop {
+        let completed_notif = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_notification_message("item/completed"),
+        )
+        .await??;
+        let completed: ItemCompletedNotification = serde_json::from_value(
+            completed_notif
+                .params
+                .clone()
+                .expect("item/completed params"),
+        )?;
+        if let ThreadItem::FileChange { id, .. } = completed.item {
+            assert_eq!(id, scoped_item_id);
+            break;
+        }
+    }
 
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/completed"),
     )
     .await??;
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn turn_start_retracts_streamed_patch_preview_when_verification_fails_v2() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let tmp = TempDir::new()?;
+    let codex_home = tmp.path().join("codex_home");
+    std::fs::create_dir(&codex_home)?;
+    let workspace = tmp.path().join("workspace");
+    std::fs::create_dir(&workspace)?;
+
+    let call_id = "patch-call";
+    let item_id = "fc-patch-call";
+    let patch =
+        "*** Begin Patch\n*** Update File: missing.txt\n@@\n-old line\n+new line\n*** End Patch\n";
+    let responses = vec![
+        responses::sse(vec![
+            responses::ev_response_created("resp-1"),
+            serde_json::json!({
+                "type": "response.output_item.added",
+                "item": {
+                    "type": "custom_tool_call",
+                    "id": item_id,
+                    "call_id": call_id,
+                    "name": "apply_patch",
+                    "input": "",
+                    "status": "in_progress"
+                }
+            }),
+            serde_json::json!({
+                "type": "response.custom_tool_call_input.delta",
+                "item_id": item_id,
+                "call_id": call_id,
+                "delta": patch,
+            }),
+            responses::ev_apply_patch_custom_tool_call(call_id, patch),
+            responses::ev_completed("resp-1"),
+        ]),
+        create_final_assistant_message_sse_response("patch not applied")?,
+    ];
+    let server = create_mock_responses_server_sequence(responses).await;
+    create_config_toml(
+        &codex_home,
+        &server.uri(),
+        "never",
+        &BTreeMap::from([
+            (Feature::ApplyPatchStreamingEvents, true),
+            (Feature::Plugins, false),
+            (Feature::RemoteModels, false),
+            (Feature::ShellSnapshot, false),
+        ]),
+    )?;
+    write_models_cache(&codex_home)?;
+    let cache_path = codex_home.join("models_cache.json");
+    let mut cache: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cache_path)?)?;
+    let model = cache["models"]
+        .as_array_mut()
+        .and_then(|models| models.first_mut())
+        .expect("models_cache.json should contain at least one model");
+    model["slug"] = serde_json::Value::from("mock-model");
+    model["display_name"] = serde_json::Value::from("mock-model");
+    model["apply_patch_tool_type"] = serde_json::Value::from("freeform");
+    std::fs::write(&cache_path, serde_json::to_string_pretty(&cache)?)?;
+
+    let mut mcp = McpProcess::new(&codex_home).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_req = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".to_string()),
+            cwd: Some(workspace.to_string_lossy().into_owned()),
+            ..Default::default()
+        })
+        .await?;
+    let start_resp = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_req)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
+
+    let turn_req = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "apply invalid patch".into(),
+                text_elements: Vec::new(),
+            }],
+            cwd: Some(workspace.clone()),
+            ..Default::default()
+        })
+        .await?;
+    let turn_resp = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
+    )
+    .await??;
+    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+
+    let delta_notif = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("item/fileChange/patchUpdated"),
+    )
+    .await??;
+    let delta: FileChangePatchUpdatedNotification = serde_json::from_value(
+        delta_notif
+            .params
+            .clone()
+            .expect("item/fileChange/patchUpdated params"),
+    )?;
+    assert_eq!(delta.thread_id, thread.id);
+    assert_eq!(delta.turn_id, turn.id);
+    assert!(delta.item_id.starts_with(&format!("{call_id}-attempt-")));
+
+    let retracted_notif = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("item/retracted"),
+    )
+    .await??;
+    let retracted: ItemRetractedNotification = serde_json::from_value(
+        retracted_notif
+            .params
+            .clone()
+            .expect("item/retracted params"),
+    )?;
+    assert_eq!(retracted.thread_id, thread.id);
+    assert_eq!(retracted.turn_id, turn.id);
+    let retracted_item_id = retracted
+        .item_ids
+        .first()
+        .expect("verification failure should retract the unfinished tool item");
+    assert_eq!(retracted.item_ids.len(), 1);
+    let delta_attempt_scope = delta
+        .item_id
+        .strip_prefix(&format!("{call_id}-attempt-"))
+        .expect("patch delta should use the attempt-scoped raw call id");
+    let retracted_attempt_scope = retracted_item_id
+        .strip_prefix(&format!("{item_id}-attempt-"))
+        .expect("tool item retract should use the attempt-scoped provider item id");
+    assert_eq!(retracted_attempt_scope, delta_attempt_scope);
+    assert!(!workspace.join("missing.txt").exists());
+
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+
+    let thread_read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let thread_read_resp = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(thread_read_id)),
+    )
+    .await??;
+    let ThreadReadResponse {
+        thread: reloaded_thread,
+    } = to_response(thread_read_resp)?;
+    assert!(
+        reloaded_thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .all(|item| item.id() != delta.item_id && item.id() != *retracted_item_id),
+        "both attempt-scoped patch previews must be physically absent from thread/read"
+    );
 
     Ok(())
 }
@@ -589,6 +843,7 @@ async fn turn_start_emits_spawn_agent_item_with_model_metadata_v2() -> Result<()
         receiver_thread_ids,
         receiver_paths: _,
         prompt,
+        content_parts: _,
         model,
         reasoning_effort,
         timeout_ms: _,
@@ -780,6 +1035,7 @@ config_file = "./custom-role.toml"
         receiver_thread_ids,
         receiver_paths: _,
         prompt,
+        content_parts: _,
         model,
         reasoning_effort,
         timeout_ms: _,
@@ -857,7 +1113,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
     let responses = vec![
         create_apply_patch_sse_response(patch_1, "patch-call-1")?,
         create_final_assistant_message_sse_response("patch 1 applied")?,
-        create_apply_patch_sse_response(patch_2, "patch-call-2")?,
+        create_apply_patch_sse_response(patch_2, "patch-call-1")?,
         create_final_assistant_message_sse_response("patch 2 applied")?,
     ];
     let server = create_mock_responses_server_sequence(responses).await;
@@ -920,7 +1176,8 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
     let ThreadItem::FileChange { id, status, .. } = started_file_change_1 else {
         unreachable!("loop ensures we break on file change items");
     };
-    assert_eq!(id, "patch-call-1");
+    assert!(id.starts_with("patch-call-1-attempt-"));
+    let scoped_item_id_1 = id;
     assert_eq!(status, PatchApplyStatus::InProgress);
 
     let server_req = timeout(
@@ -931,7 +1188,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
     let ServerRequest::FileChangeRequestApproval { request_id, params } = server_req else {
         panic!("expected FileChangeRequestApproval request")
     };
-    assert_eq!(params.item_id, "patch-call-1");
+    assert_eq!(params.item_id, scoped_item_id_1);
     assert_eq!(params.thread_id, thread.id);
     assert_eq!(params.turn_id, turn_1.id);
 
@@ -943,11 +1200,21 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
     )
     .await?;
 
-    timeout(
+    let completed_notif_1 = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("item/completed"),
     )
     .await??;
+    let completed_1: ItemCompletedNotification = serde_json::from_value(
+        completed_notif_1
+            .params
+            .clone()
+            .expect("item/completed params"),
+    )?;
+    assert!(matches!(
+        completed_1.item,
+        ThreadItem::FileChange { ref id, .. } if id == &scoped_item_id_1
+    ));
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/completed"),
@@ -991,16 +1258,28 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
     let ThreadItem::FileChange { id, status, .. } = started_file_change_2 else {
         unreachable!("loop ensures we break on file change items");
     };
-    assert_eq!(id, "patch-call-2");
+    assert!(id.starts_with("patch-call-1-attempt-"));
+    let scoped_item_id_2 = id;
+    assert_ne!(scoped_item_id_2, scoped_item_id_1);
     assert_eq!(status, PatchApplyStatus::InProgress);
 
     // If the server incorrectly emits FileChangeRequestApproval, the helper below will error
     // (it bails on unexpected JSONRPCMessage::Request), causing the test to fail.
-    timeout(
+    let completed_notif_2 = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("item/completed"),
     )
     .await??;
+    let completed_2: ItemCompletedNotification = serde_json::from_value(
+        completed_notif_2
+            .params
+            .clone()
+            .expect("item/completed params"),
+    )?;
+    assert!(matches!(
+        completed_2.item,
+        ThreadItem::FileChange { ref id, .. } if id == &scoped_item_id_2
+    ));
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/completed"),
@@ -1095,7 +1374,8 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
     else {
         unreachable!("loop ensures we break on file change items");
     };
-    assert_eq!(id, "patch-call");
+    assert!(id.starts_with("patch-call-attempt-"));
+    let scoped_item_id = id.clone();
     assert_eq!(status, PatchApplyStatus::InProgress);
     let started_changes = changes.clone();
 
@@ -1107,7 +1387,7 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
     let ServerRequest::FileChangeRequestApproval { request_id, params } = server_req else {
         panic!("expected FileChangeRequestApproval request")
     };
-    assert_eq!(params.item_id, "patch-call");
+    assert_eq!(params.item_id, scoped_item_id);
     assert_eq!(params.thread_id, thread.id);
     assert_eq!(params.turn_id, turn.id);
     let expected_readme_path = workspace.join("README.md");
@@ -1149,7 +1429,7 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
     let ThreadItem::FileChange { ref id, status, .. } = completed_file_change else {
         unreachable!("loop ensures we break on file change items");
     };
-    assert_eq!(id, "patch-call");
+    assert_eq!(id, &scoped_item_id);
     assert_eq!(status, PatchApplyStatus::Declined);
 
     timeout(
@@ -1161,6 +1441,178 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
     assert!(
         !expected_readme_path.exists(),
         "declined patch should not be applied"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn command_execution_reused_raw_call_id_keeps_attempt_scoped_display_identity() -> Result<()>
+{
+    skip_if_no_network!(Ok(()));
+
+    let responses = vec![
+        create_exec_command_sse_response("shared-exec-call")?,
+        create_final_assistant_message_sse_response("first done")?,
+        create_exec_command_sse_response("shared-exec-call")?,
+        create_final_assistant_message_sse_response("second done")?,
+    ];
+    let server = create_mock_responses_server_sequence(responses).await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(
+        codex_home.path(),
+        &server.uri(),
+        "untrusted",
+        &BTreeMap::from([(Feature::UnifiedExec, true)]),
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let start_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
+
+    let turn_1_id = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "run first command".to_string(),
+                text_elements: Vec::new(),
+            }],
+            approval_policy: Some(app_server_protocol::AskForApproval::Never),
+            sandbox_policy: Some(app_server_protocol::SandboxPolicy::DangerFullAccess),
+            ..Default::default()
+        })
+        .await?;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_1_id)),
+    )
+    .await??;
+
+    let started_1 = timeout(DEFAULT_READ_TIMEOUT, async {
+        loop {
+            let notification = mcp
+                .read_stream_until_notification_message("item/started")
+                .await?;
+            let started: ItemStartedNotification =
+                serde_json::from_value(notification.params.expect("item/started params"))?;
+            if let ThreadItem::CommandExecution { id, .. } = started.item {
+                return Ok::<String, anyhow::Error>(id);
+            }
+        }
+    })
+    .await??;
+    assert!(started_1.starts_with("shared-exec-call-attempt-"));
+
+    let completed_1 = timeout(DEFAULT_READ_TIMEOUT, async {
+        loop {
+            let notification = mcp
+                .read_stream_until_notification_message("item/completed")
+                .await?;
+            let completed: ItemCompletedNotification =
+                serde_json::from_value(notification.params.expect("item/completed params"))?;
+            if let ThreadItem::CommandExecution { id, .. } = completed.item {
+                return Ok::<String, anyhow::Error>(id);
+            }
+        }
+    })
+    .await??;
+    assert_eq!(completed_1, started_1);
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+
+    let turn_2_id = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "run second command".to_string(),
+                text_elements: Vec::new(),
+            }],
+            approval_policy: Some(app_server_protocol::AskForApproval::Never),
+            sandbox_policy: Some(app_server_protocol::SandboxPolicy::DangerFullAccess),
+            ..Default::default()
+        })
+        .await?;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_2_id)),
+    )
+    .await??;
+
+    let started_2 = timeout(DEFAULT_READ_TIMEOUT, async {
+        loop {
+            let notification = mcp
+                .read_stream_until_notification_message("item/started")
+                .await?;
+            let started: ItemStartedNotification =
+                serde_json::from_value(notification.params.expect("item/started params"))?;
+            if let ThreadItem::CommandExecution { id, .. } = started.item {
+                return Ok::<String, anyhow::Error>(id);
+            }
+        }
+    })
+    .await??;
+    assert!(started_2.starts_with("shared-exec-call-attempt-"));
+    assert_ne!(started_2, started_1);
+
+    let completed_2 = timeout(DEFAULT_READ_TIMEOUT, async {
+        loop {
+            let notification = mcp
+                .read_stream_until_notification_message("item/completed")
+                .await?;
+            let completed: ItemCompletedNotification =
+                serde_json::from_value(notification.params.expect("item/completed params"))?;
+            if let ThreadItem::CommandExecution { id, .. } = completed.item {
+                return Ok::<String, anyhow::Error>(id);
+            }
+        }
+    })
+    .await??;
+    assert_eq!(completed_2, started_2);
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+
+    let raw_outputs = server
+        .received_requests()
+        .await
+        .expect("failed to fetch received requests")
+        .iter()
+        .flat_map(|request| {
+            request
+                .body_json::<serde_json::Value>()
+                .ok()
+                .and_then(|body| {
+                    body.get("input")
+                        .and_then(serde_json::Value::as_array)
+                        .cloned()
+                })
+                .unwrap_or_default()
+        })
+        .filter(|item| {
+            item.get("type").and_then(serde_json::Value::as_str) == Some("function_call_output")
+                && item.get("call_id").and_then(serde_json::Value::as_str)
+                    == Some("shared-exec-call")
+        })
+        .count();
+    assert!(
+        raw_outputs >= 2,
+        "both provider outputs must retain the reused raw call ID"
     );
 
     Ok(())
@@ -1245,7 +1697,8 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
     else {
         unreachable!("loop ensures we break on command execution items");
     };
-    assert_eq!(id, "uexec-1");
+    assert!(id.starts_with("uexec-1-attempt-"));
+    let scoped_item_id = id;
     assert_eq!(status, CommandExecutionStatus::InProgress);
     let started_process_id = started_process_id.expect("process id should be present");
 
@@ -1276,7 +1729,7 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
     else {
         unreachable!("loop ensures we break on command execution items");
     };
-    assert_eq!(completed_id, "uexec-1");
+    assert_eq!(completed_id, scoped_item_id);
     assert!(
         matches!(
             completed_status,

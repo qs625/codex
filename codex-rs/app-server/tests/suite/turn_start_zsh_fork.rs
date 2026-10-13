@@ -160,7 +160,7 @@ async fn turn_start_shell_zsh_fork_executes_command_v2() -> Result<()> {
     else {
         unreachable!("loop ensures we break on command execution items");
     };
-    assert_eq!(id, "call-zsh-fork");
+    assert!(id.starts_with("call-zsh-fork-attempt-"));
     assert_eq!(status, CommandExecutionStatus::InProgress);
     assert!(command.starts_with(&zsh_path.display().to_string()));
     assert!(command.contains("/bin/sh -c"));
@@ -258,7 +258,8 @@ async fn turn_start_shell_zsh_fork_exec_approval_decline_v2() -> Result<()> {
     let ServerRequest::CommandExecutionRequestApproval { request_id, params } = server_req else {
         panic!("expected CommandExecutionRequestApproval request");
     };
-    assert_eq!(params.item_id, "call-zsh-fork-decline");
+    assert!(params.item_id.starts_with("call-zsh-fork-decline-attempt-"));
+    let scoped_item_id = params.item_id;
     assert_eq!(params.thread_id, thread.id);
 
     mcp.send_response(
@@ -296,7 +297,7 @@ async fn turn_start_shell_zsh_fork_exec_approval_decline_v2() -> Result<()> {
     else {
         unreachable!("loop ensures we break on command execution items");
     };
-    assert_eq!(id, "call-zsh-fork-decline");
+    assert_eq!(id, scoped_item_id);
     assert_eq!(status, CommandExecutionStatus::Declined);
     assert!(exit_code.is_none());
     assert!(aggregated_output.is_none());
@@ -391,7 +392,8 @@ async fn turn_start_shell_zsh_fork_exec_approval_cancel_v2() -> Result<()> {
     let ServerRequest::CommandExecutionRequestApproval { request_id, params } = server_req else {
         panic!("expected CommandExecutionRequestApproval request");
     };
-    assert_eq!(params.item_id, "call-zsh-fork-cancel");
+    assert!(params.item_id.starts_with("call-zsh-fork-cancel-attempt-"));
+    let scoped_item_id = params.item_id;
     assert_eq!(params.thread_id, thread.id.clone());
 
     mcp.send_response(
@@ -422,7 +424,7 @@ async fn turn_start_shell_zsh_fork_exec_approval_cancel_v2() -> Result<()> {
     let ThreadItem::CommandExecution { id, status, .. } = completed_command_execution else {
         unreachable!("loop ensures we break on command execution items");
     };
-    assert_eq!(id, "call-zsh-fork-cancel");
+    assert_eq!(id, scoped_item_id);
     assert_eq!(status, CommandExecutionStatus::Declined);
 
     let completed_notif = timeout(
@@ -561,6 +563,7 @@ async fn turn_start_shell_zsh_fork_subcommand_decline_marks_parent_declined_v2()
         CommandExecutionApprovalDecision::Cancel,
     ];
     let mut target_decision_index = 0;
+    let mut parent_item_id = None;
     let first_file_str = first_file.to_string_lossy().into_owned();
     let second_file_str = second_file.to_string_lossy().into_owned();
     let parent_shell_hint = format!("&& {}", &first_file_str);
@@ -574,7 +577,16 @@ async fn turn_start_shell_zsh_fork_subcommand_decline_marks_parent_declined_v2()
         else {
             panic!("expected CommandExecutionRequestApproval request");
         };
-        assert_eq!(params.item_id, "call-zsh-fork-subcommand-decline");
+        assert!(
+            params
+                .item_id
+                .starts_with("call-zsh-fork-subcommand-decline-attempt-")
+        );
+        if let Some(parent_item_id) = parent_item_id.as_ref() {
+            assert_eq!(parent_item_id, &params.item_id);
+        } else {
+            parent_item_id = Some(params.item_id.clone());
+        }
         assert_eq!(params.thread_id, thread.id);
         let approval_command = params
             .command
@@ -651,7 +663,7 @@ async fn turn_start_shell_zsh_fork_subcommand_decline_marks_parent_declined_v2()
                     .expect("item/completed params"),
             )?;
             if let ThreadItem::CommandExecution { id, .. } = &completed.item
-                && id == "call-zsh-fork-subcommand-decline"
+                && Some(id) == parent_item_id.as_ref()
             {
                 return Ok::<ThreadItem, anyhow::Error>(completed.item);
             }
@@ -670,7 +682,7 @@ async fn turn_start_shell_zsh_fork_subcommand_decline_marks_parent_declined_v2()
             else {
                 unreachable!("loop ensures we break on parent command execution item");
             };
-            assert_eq!(id, "call-zsh-fork-subcommand-decline");
+            assert_eq!(Some(&id), parent_item_id.as_ref());
             assert_eq!(status, CommandExecutionStatus::Declined);
             if let Some(output) = aggregated_output.as_deref() {
                 assert!(

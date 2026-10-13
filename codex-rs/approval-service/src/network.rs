@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use codex_approval_service_api::ActiveNetworkApproval;
-use codex_approval_service_api::ApprovalSessionCapability;
 use codex_approval_service_api::ApprovalServiceFuture;
+use codex_approval_service_api::ApprovalSessionCapability;
 use codex_approval_service_api::PermissionRequestPayload;
 use codex_approval_service_api::SessionNetworkApprovalApi;
 use codex_guardian::GuardianNetworkAccessTrigger;
@@ -12,6 +12,7 @@ use codex_network_proxy_api::NetworkDecision;
 use codex_network_proxy_api::NetworkPolicyDecider;
 use codex_network_proxy_api::NetworkPolicyRequest;
 use codex_network_proxy_api::NetworkProtocol;
+use hooks_api::PermissionRequestDecision;
 use permissions_service::ActiveNetworkApprovalCall;
 use permissions_service::HostApprovalKey;
 use permissions_service::NetworkApprovalOutcome;
@@ -20,7 +21,6 @@ use permissions_service::PendingApprovalDecision;
 use permissions_service::PendingHostApproval;
 use permissions_service::allows_network_approval_flow;
 use permissions_service::permission_profile_allows_network_approval_flow;
-use hooks_api::PermissionRequestDecision;
 use protocol::approvals::NetworkApprovalContext;
 use protocol::approvals::NetworkApprovalProtocol;
 use protocol::approvals::NetworkPolicyRuleAction;
@@ -264,6 +264,7 @@ impl NetworkApprovalService {
             session
                 .request_command_approval(
                     turn.as_ref(),
+                    guardian_approval_id.clone(),
                     guardian_approval_id,
                     /*approval_id*/ None,
                     prompt_command,
@@ -519,9 +520,9 @@ pub async fn begin_network_approval(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use permissions_service::NetworkApprovalOutcome;
     use core_test_support::PathBufExt;
     use core_test_support::test_path_buf;
+    use permissions_service::NetworkApprovalOutcome;
     use pretty_assertions::assert_eq;
     use protocol::models::SandboxPermissions;
 

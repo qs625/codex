@@ -813,6 +813,28 @@ function buildConversationItemEntries(
     ];
   }
 
+  if (item.type === "modelStreamRecovery") {
+    const reason =
+      item.reason === "responseCompletedBeforeItemDone"
+        ? "The model response ended before its active output item was completed."
+        : "The model response stream disconnected.";
+    return [
+      {
+        id: item.id,
+        kind: "event" as const,
+        author,
+        role: "system" as const,
+        text: `Model stream recovered after ${item.committedItemCount} completed item(s). Unfinished preview content was discarded.`,
+        timestamp,
+        attachments: [],
+        toolName: "Model stream recovery",
+        toolStatus: "completed",
+        toolDetails: reason,
+        toolCategory: "system",
+      },
+    ];
+  }
+
   if (item.type === "webSearch") {
     return [
       {
@@ -1005,6 +1027,12 @@ function formatItemTimestamp(item: ThreadItem) {
       return formatClockTime(occurredAtMs / 1000);
     }
   }
+  if (
+    item.type === "modelStreamRecovery" &&
+    Number.isFinite(item.occurredAtMs)
+  ) {
+    return formatClockTime(item.occurredAtMs / 1000);
+  }
 
   const timestampMs = item.completedAtMs ?? item.startedAtMs;
   return timestampMs === null || timestampMs === undefined
@@ -1038,6 +1066,12 @@ function itemOrderKeyMs(item: ThreadItem) {
     if (Number.isFinite(occurredAtMs)) {
       return occurredAtMs;
     }
+  }
+  if (
+    item.type === "modelStreamRecovery" &&
+    Number.isFinite(item.occurredAtMs)
+  ) {
+    return item.occurredAtMs;
   }
 
   const timestampMs = item.completedAtMs ?? item.startedAtMs;

@@ -430,7 +430,10 @@ async fn sandbox_blocks_first_time_dot_morpheus_creation() {
     .await
     .expect("should spawn command creating .morpheus");
 
-    let status = child.wait().await.expect("should wait for .morpheus command");
+    let status = child
+        .wait()
+        .await
+        .expect("should wait for .morpheus command");
     assert!(
         !status.success(),
         "sandbox unexpectedly allowed first-time .morpheus creation: {status:?}"

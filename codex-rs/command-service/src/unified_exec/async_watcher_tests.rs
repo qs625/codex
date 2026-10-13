@@ -8,6 +8,7 @@ use super::DEFAULT_OUTPUT_NOTIFICATION_FLUSH_INTERVAL;
 use super::HeadTailBuffer;
 use super::MAX_OUTPUT_NOTIFICATION_BYTES;
 use super::OutputNotificationAggregator;
+use super::command_exit_notification_item;
 use super::decode_utf8_incremental;
 use protocol::models::CommandExecutionNotificationKind;
 use protocol::models::ResponseItem;
@@ -66,6 +67,29 @@ fn output_notification_aggregator_combines_fast_chunks() {
         aggregator.take_item("call-1").is_none(),
         "flush should clear pending output"
     );
+}
+
+#[test]
+fn exit_notification_uses_attempt_scoped_display_identity() {
+    let item = command_exit_notification_item(
+        "raw-call-attempt-display",
+        Some("done".to_string()),
+        0,
+        123,
+    );
+    let ResponseItem::CommandExecutionNotification {
+        id,
+        command_item_id,
+        ..
+    } = item
+    else {
+        panic!("expected exit notification item");
+    };
+    assert_eq!(
+        id,
+        Some("raw-call-attempt-display:notification:exit".to_string())
+    );
+    assert_eq!(command_item_id, "raw-call-attempt-display");
 }
 
 #[test]

@@ -28,6 +28,9 @@ pub enum ThreadEvent {
     /// Emitted when an item is updated.
     #[serde(rename = "item.updated")]
     ItemUpdated(ItemUpdatedEvent),
+    /// Emitted when an in-progress item is withdrawn and must be removed.
+    #[serde(rename = "item.retracted")]
+    ItemRetracted(ItemRetractedEvent),
     /// Signals that an item has reached a terminal state—either success or failure.
     #[serde(rename = "item.completed")]
     ItemCompleted(ItemCompletedEvent),
@@ -82,6 +85,11 @@ pub struct ItemCompletedEvent {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
 pub struct ItemUpdatedEvent {
     pub item: ThreadItem,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct ItemRetractedEvent {
+    pub item_id: String,
 }
 
 /// Fatal error emitted by the stream.

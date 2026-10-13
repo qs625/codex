@@ -45,14 +45,14 @@ use app_server_protocol::ServerRequest;
 #[cfg(test)]
 use base64::Engine as _;
 use codex_arg0::Arg0DispatchPaths;
+pub use codex_exec_server::EnvironmentManager;
+pub use codex_exec_server::ExecServerRuntimePaths;
+use codex_feedback::CodexFeedback;
+use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;
 use config_service::RemoteThreadConfigLoader;
 use config_service::ThreadConfigLoader;
-use config_service::CloudRequirementsLoader;
-pub use codex_exec_server::EnvironmentManager;
-pub use codex_exec_server::ExecServerRuntimePaths;
-use codex_feedback::CodexFeedback;
 use protocol::protocol::SessionSource;
 use serde::de::DeserializeOwned;
 use thread_service::config::Config;
@@ -72,9 +72,9 @@ pub use crate::remote::RemoteAppServerEndpoint;
 /// module exists so clients can remove a direct legacy runtime dependency
 /// while legacy startup/config paths are migrated to RPCs.
 pub mod legacy_core {
+    pub use codex_sandboxing::grant_read_root_non_elevated;
     pub use permissions_service::check_execpolicy_for_warnings;
     pub use permissions_service::format_exec_policy_error_with_source;
-    pub use codex_sandboxing::grant_read_root_non_elevated;
     pub use thread_service::DEFAULT_AGENTS_MD_FILENAME;
     pub use thread_service::LOCAL_AGENTS_MD_FILENAME;
     pub use thread_service::web_search_detail;
@@ -166,11 +166,11 @@ fn event_requires_delivery(event: &InProcessServerEvent) -> bool {
 /// Returns `true` for notifications that must survive backpressure.
 ///
 /// Transcript events (`AgentMessageDelta`, `PlanDelta`, reasoning deltas) and
-/// the authoritative `ItemCompleted` / `TurnCompleted` form the lossless tier
-/// of the event stream. Dropping any of these corrupts the visible assistant
-/// output or leaves surfaces waiting for a completion signal that already
-/// fired. Everything else (`CommandExecutionOutputDelta`, progress, etc.) is
-/// best-effort and may be dropped with only cosmetic impact.
+/// the authoritative `ItemCompleted` / `ItemRetracted` / `TurnCompleted` form
+/// the lossless tier of the event stream. Dropping any of these corrupts the
+/// visible assistant output or leaves surfaces waiting for a completion signal
+/// that already fired. Everything else (`CommandExecutionOutputDelta`,
+/// progress, etc.) is best-effort and may be dropped with only cosmetic impact.
 ///
 /// Both the in-process and remote transports delegate to this function so the
 /// classification stays in sync.
@@ -179,6 +179,7 @@ pub(crate) fn server_notification_requires_delivery(notification: &ServerNotific
         notification,
         ServerNotification::TurnCompleted(_)
             | ServerNotification::ItemCompleted(_)
+            | ServerNotification::ItemRetracted(_)
             | ServerNotification::AgentMessageDelta(_)
             | ServerNotification::PlanDelta(_)
             | ServerNotification::ReasoningSummaryTextDelta(_)
@@ -956,9 +957,9 @@ mod tests {
     use app_server_protocol::ThreadStartResponse;
     use app_server_protocol::ToolRequestUserInputParams;
     use app_server_protocol::ToolRequestUserInputQuestion;
-    use config_service::ThreadConfigLoadErrorCode;
     use codex_uds::UnixListener;
     use codex_utils_absolute_path::AbsolutePathBuf;
+    use config_service::ThreadConfigLoadErrorCode;
     use futures::SinkExt;
     use futures::StreamExt;
     use pretty_assertions::assert_eq;
@@ -1213,6 +1214,14 @@ mod tests {
         })
     }
 
+    fn item_retracted_notification() -> ServerNotification {
+        ServerNotification::ItemRetracted(app_server_protocol::ItemRetractedNotification {
+            thread_id: "thread".to_string(),
+            turn_id: "turn".to_string(),
+            item_ids: vec!["item".to_string()],
+        })
+    }
+
     fn turn_completed_notification() -> ServerNotification {
         ServerNotification::TurnCompleted(app_server_protocol::TurnCompletedNotification {
             thread_id: "thread".to_string(),
@@ -1366,7 +1375,7 @@ mod tests {
 
         let receive_task = tokio::spawn(async move {
             let mut events = Vec::new();
-            for _ in 0..5 {
+            for _ in 0..6 {
                 events.push(
                     timeout(Duration::from_secs(2), event_rx.recv())
                         .await
@@ -1380,6 +1389,7 @@ mod tests {
         for notification in [
             agent_message_delta_notification("hello"),
             item_completed_notification("hello"),
+            item_retracted_notification(),
             turn_completed_notification(),
         ] {
             let result = forward_in_process_event(
@@ -1423,6 +1433,13 @@ mod tests {
         ));
         assert!(matches!(
             &events[4],
+            InProcessServerEvent::ServerNotification(ServerNotification::ItemRetracted(
+                notification
+            )) if notification.item_ids.len() == 1
+                && notification.item_ids[0] == "item"
+        ));
+        assert!(matches!(
+            &events[5],
             InProcessServerEvent::ServerNotification(ServerNotification::TurnCompleted(
                 notification
             )) if notification.turn.status == app_server_protocol::TurnStatus::Completed
@@ -1777,6 +1794,7 @@ mod tests {
                 command_execution_output_delta_notification("stdout-2"),
                 agent_message_delta_notification("hello"),
                 item_completed_notification("hello"),
+                item_retracted_notification(),
                 turn_completed_notification(),
             ] {
                 write_websocket_message(
@@ -1813,7 +1831,7 @@ mod tests {
         ));
 
         let mut remaining_events = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..5 {
             remaining_events.push(
                 timeout(Duration::from_secs(2), client.next_event())
                     .await
@@ -1843,6 +1861,11 @@ mod tests {
                 {
                     transcript_event_names.push("item_completed");
                 }
+                AppServerEvent::ServerNotification(ServerNotification::ItemRetracted(
+                    notification,
+                )) if notification.item_ids.len() == 1 && notification.item_ids[0] == "item" => {
+                    transcript_event_names.push("item_retracted");
+                }
                 AppServerEvent::ServerNotification(ServerNotification::TurnCompleted(
                     notification,
                 )) if notification.turn.status == app_server_protocol::TurnStatus::Completed => {
@@ -1853,7 +1876,12 @@ mod tests {
         }
         assert_eq!(
             transcript_event_names,
-            vec!["agent_message_delta", "item_completed", "turn_completed"]
+            vec![
+                "agent_message_delta",
+                "item_completed",
+                "item_retracted",
+                "turn_completed"
+            ]
         );
 
         done_tx
@@ -2150,6 +2178,17 @@ mod tests {
                             phase: None,
                             memory_citation: None,
                         },
+                    }
+                )
+            )
+        ));
+        assert!(event_requires_delivery(
+            &InProcessServerEvent::ServerNotification(
+                app_server_protocol::ServerNotification::ItemRetracted(
+                    app_server_protocol::ItemRetractedNotification {
+                        thread_id: "thread".to_string(),
+                        turn_id: "turn".to_string(),
+                        item_ids: vec!["item".to_string()],
                     }
                 )
             )

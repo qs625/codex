@@ -345,9 +345,10 @@ async fn run_compact_task_inner_impl(
 
         match attempt_result {
             Ok(result) => {
-                if sampled_compacted_message.is_none() {
-                    sampled_compacted_message = result.canonical_assistant_message;
-                }
+                update_latest_compact_canonical(
+                    &mut sampled_compacted_message,
+                    result.canonical_assistant_message,
+                );
                 if result.needs_follow_up {
                     continue;
                 }
@@ -1107,6 +1108,12 @@ pub(crate) async fn should_auto_compact_in_soft_window(
         cooldown_bytes_satisfied: compact_window.recent_tool_output_bytes >= 8_000,
     });
     Ok(decision.should_compact)
+}
+
+fn update_latest_compact_canonical(latest: &mut Option<String>, candidate: Option<String>) {
+    if candidate.is_some() {
+        *latest = candidate;
+    }
 }
 
 fn auto_compact_thresholds(turn_context: &TurnContext) -> SoftCompactThresholds {

@@ -50,6 +50,7 @@ pub(crate) fn new_proposed_plan(plan_markdown: String, cwd: &Path) -> ProposedPl
     ProposedPlanCell {
         plan_markdown,
         cwd: cwd.to_path_buf(),
+        provisional_item_key: None,
     }
 }
 
@@ -64,6 +65,7 @@ pub(crate) fn new_proposed_plan_stream(
     ProposedPlanStreamCell {
         lines,
         is_stream_continuation,
+        provisional_item_key: None,
     }
 }
 
@@ -76,6 +78,7 @@ pub(crate) struct ProposedPlanCell {
     plan_markdown: String,
     /// Session cwd used to keep local file-link display aligned with live streamed plan rendering.
     cwd: PathBuf,
+    provisional_item_key: Option<(String, String)>,
 }
 
 /// Transient proposed-plan history emitted while a plan is still streaming.
@@ -87,6 +90,19 @@ pub(crate) struct ProposedPlanCell {
 pub(crate) struct ProposedPlanStreamCell {
     lines: Vec<Line<'static>>,
     is_stream_continuation: bool,
+    provisional_item_key: Option<(String, String)>,
+}
+
+impl ProposedPlanCell {
+    pub(crate) fn set_provisional_item_key(&mut self, turn_id: String, item_id: String) {
+        self.provisional_item_key = Some((turn_id, item_id));
+    }
+}
+
+impl ProposedPlanStreamCell {
+    pub(crate) fn set_provisional_item_key(&mut self, turn_id: String, item_id: String) {
+        self.provisional_item_key = Some((turn_id, item_id));
+    }
 }
 
 impl HistoryCell for ProposedPlanCell {
@@ -118,6 +134,12 @@ impl HistoryCell for ProposedPlanCell {
     fn raw_lines(&self) -> Vec<Line<'static>> {
         raw_lines_from_source(&self.plan_markdown)
     }
+
+    fn provisional_item_key(&self) -> Option<(&str, &str)> {
+        self.provisional_item_key
+            .as_ref()
+            .map(|(turn_id, item_id)| (turn_id.as_str(), item_id.as_str()))
+    }
 }
 
 impl HistoryCell for ProposedPlanStreamCell {
@@ -131,6 +153,12 @@ impl HistoryCell for ProposedPlanStreamCell {
 
     fn is_stream_continuation(&self) -> bool {
         self.is_stream_continuation
+    }
+
+    fn provisional_item_key(&self) -> Option<(&str, &str)> {
+        self.provisional_item_key
+            .as_ref()
+            .map(|(turn_id, item_id)| (turn_id.as_str(), item_id.as_str()))
     }
 }
 

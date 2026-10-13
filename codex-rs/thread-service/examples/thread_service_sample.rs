@@ -397,6 +397,8 @@ async fn run_turn(thread: &CodexThread, thread_id: &str, prompt: String) -> anyh
             | EventMsg::AgentReasoningSectionBreak(_)
             | EventMsg::ItemStarted(_)
             | EventMsg::ItemCompleted(_)
+            | EventMsg::ItemRetracted(_)
+            | EventMsg::ModelStreamRecovery(_)
             | EventMsg::PatchApplyBegin(_)
             | EventMsg::PatchApplyUpdated(_)
             | EventMsg::TerminalInteraction(_)

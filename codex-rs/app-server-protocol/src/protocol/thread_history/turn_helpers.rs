@@ -147,6 +147,18 @@ impl ThreadHistoryBuilder {
         upsert_turn_item(&mut turn.items, item);
     }
 
+    pub(super) fn retract_items_from_turn(&mut self, turn_id: &str, item_ids: &[String]) {
+        let retain = |item: &ThreadItem| !item_ids.iter().any(|id| id == item.id());
+        if let Some(turn) = self.current_turn.as_mut()
+            && turn.id == turn_id
+        {
+            turn.items.retain(retain);
+        }
+        for turn in self.turns.iter_mut().filter(|turn| turn.id == turn_id) {
+            turn.items.retain(retain);
+        }
+    }
+
     pub(super) fn next_item_id(&mut self) -> String {
         let id = format!("item-{}", self.next_item_index);
         self.next_item_index += 1;

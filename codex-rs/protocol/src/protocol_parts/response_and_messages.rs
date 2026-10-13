@@ -38,11 +38,13 @@ impl HasLegacyEvent for ItemStartedEvent {
         match &self.item {
             TurnItem::WebSearch(item) => vec![EventMsg::WebSearchBegin(WebSearchBeginEvent {
                 call_id: item.id.clone(),
+                turn_id: self.turn_id.clone(),
             })],
             TurnItem::ImageView(_) => Vec::new(),
             TurnItem::ImageGeneration(item) => {
                 vec![EventMsg::ImageGenerationBegin(ImageGenerationBeginEvent {
                     call_id: item.id.clone(),
+                    turn_id: self.turn_id.clone(),
                 })]
             }
             TurnItem::FileChange(item) => vec![item.as_legacy_begin_event(self.turn_id.clone())],
@@ -66,6 +68,57 @@ pub struct ItemCompletedEvent {
 
 const fn default_item_completed_at_ms() -> i64 {
     0
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema)]
+pub struct ItemRetractedEvent {
+    pub thread_id: ThreadId,
+    pub turn_id: String,
+    pub item_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelStreamRecoveryEvent {
+    pub thread_id: ThreadId,
+    pub turn_id: String,
+    pub recovery_id: String,
+    pub committed_item_count: usize,
+    pub reason: ModelStreamRecoveryReason,
+    pub occurred_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelStreamRecoveryReason {
+    StreamDisconnected,
+    ResponseCompletedBeforeItemDone,
+}
+
+impl ModelStreamRecoveryEvent {
+    pub fn model_context_message(&self) -> ResponseItem {
+        let recovery_reason = match self.reason {
+            ModelStreamRecoveryReason::StreamDisconnected => {
+                "The model response stream disconnected"
+            }
+            ModelStreamRecoveryReason::ResponseCompletedBeforeItemDone => {
+                "The model response ended before its active output item was completed"
+            }
+        };
+        ResponseItem::Message {
+            id: None,
+            role: "developer".to_string(),
+            content: vec![ContentItem::InputText {
+                text: format!(
+                    "{recovery_reason} after {} completed output item(s). All unfinished preview \
+                     content was discarded. Continue from the durable completed items and tool \
+                     outputs already present; do not repeat completed tool calls.",
+                    self.committed_item_count
+                ),
+            }],
+            phase: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema)]

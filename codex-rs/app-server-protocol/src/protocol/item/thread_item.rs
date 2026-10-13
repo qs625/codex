@@ -452,6 +452,14 @@ pub enum ThreadItem {
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
+    ModelStreamRecovery {
+        id: String,
+        committed_item_count: usize,
+        reason: protocol::protocol::ModelStreamRecoveryReason,
+        occurred_at_ms: i64,
+    },
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
     CollabAgentMessage {
         id: String,
         operation: CollabAgentOperation,
@@ -621,6 +629,7 @@ impl ThreadItem {
             | ThreadItem::WorkflowRunProgress { id, .. }
             | ThreadItem::ThreadGoalUpdate { id, .. }
             | ThreadItem::ClientRecovery { id, .. }
+            | ThreadItem::ModelStreamRecovery { id, .. }
             | ThreadItem::CollabAgentMessage { id, .. }
             | ThreadItem::ConversationArtifact { id, .. }
             | ThreadItem::CollabAgentToolCall { id, .. }

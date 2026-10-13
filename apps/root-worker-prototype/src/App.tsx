@@ -144,6 +144,7 @@ import {
   pickInitialThread,
   preserveTerminalLifecycleStatus,
   queuePendingThreadUpdate,
+  retractThreadItems,
   rootAgentPathFromTaskName,
   threadSidebarSelectionReveal,
   threadDisplayStatusClass,
@@ -3182,6 +3183,22 @@ function App() {
               ),
             );
           }
+          break;
+        }
+        case "item/retracted": {
+          const notification = params as {
+            threadId: string;
+            turnId: string;
+            itemIds: string[];
+          };
+          markThreadLive(notification.threadId);
+          updateInitializedThreadLocally(notification.threadId, (thread) =>
+            retractThreadItems(
+              thread,
+              notification.turnId,
+              notification.itemIds,
+            ),
+          );
           break;
         }
         case "item/agentMessage/delta": {

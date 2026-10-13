@@ -3180,9 +3180,9 @@ fn render_empty_state_line(state: &PickerState) -> Line<'static> {
 mod tests {
     use super::*;
     use chrono::Duration;
-    use config_service::CONFIG_TOML_FILE;
     use codex_utils_absolute_path::test_support::PathBufExt;
     use codex_utils_absolute_path::test_support::test_path_buf;
+    use config_service::CONFIG_TOML_FILE;
     use protocol::ThreadId;
 
     use crossterm::event::KeyCode;
@@ -5738,6 +5738,8 @@ session_picker_view = "dense"
             preview: String::from("remote thread"),
             ephemeral: false,
             model_provider: String::from("openai"),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 2,
             lifecycle_status: app_server_protocol::ThreadLifecycleStatus::completed(None),
@@ -5754,6 +5756,7 @@ session_picker_view = "dense"
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            stats: None,
             active_subscription_items: None,
             active_command_items: None,
             turns: Vec::new(),
@@ -5778,6 +5781,8 @@ session_picker_view = "dense"
             preview: String::from("preview"),
             ephemeral: false,
             model_provider: String::from("openai"),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 2,
             lifecycle_status: app_server_protocol::ThreadLifecycleStatus::completed(None),
@@ -5794,6 +5799,7 @@ session_picker_view = "dense"
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            stats: None,
             active_subscription_items: None,
             active_command_items: None,
             turns: vec![app_server_protocol::Turn {
@@ -5851,6 +5857,8 @@ session_picker_view = "dense"
             preview: String::from("preview"),
             ephemeral: false,
             model_provider: String::from("openai"),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 2,
             lifecycle_status: app_server_protocol::ThreadLifecycleStatus::completed(None),
@@ -5867,6 +5875,7 @@ session_picker_view = "dense"
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            stats: None,
             active_subscription_items: None,
             active_command_items: None,
             turns: vec![app_server_protocol::Turn {
@@ -5914,6 +5923,8 @@ session_picker_view = "dense"
             preview: String::from("preview"),
             ephemeral: false,
             model_provider: String::from("openai"),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 2,
             lifecycle_status: app_server_protocol::ThreadLifecycleStatus::completed(None),
@@ -5930,6 +5941,7 @@ session_picker_view = "dense"
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            stats: None,
             active_subscription_items: None,
             active_command_items: None,
             turns: vec![app_server_protocol::Turn {
@@ -5971,6 +5983,8 @@ session_picker_view = "dense"
             preview: String::from("preview"),
             ephemeral: false,
             model_provider: String::from("openai"),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 2,
             lifecycle_status: app_server_protocol::ThreadLifecycleStatus::completed(None),
@@ -5987,6 +6001,7 @@ session_picker_view = "dense"
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            stats: None,
             active_subscription_items: None,
             active_command_items: None,
             turns: vec![app_server_protocol::Turn {
@@ -6033,6 +6048,8 @@ session_picker_view = "dense"
             preview: String::from("preview"),
             ephemeral: false,
             model_provider: String::from("openai"),
+            model: None,
+            reasoning_effort: None,
             created_at: 1,
             updated_at: 2,
             lifecycle_status: app_server_protocol::ThreadLifecycleStatus::completed(None),
@@ -6049,6 +6066,7 @@ session_picker_view = "dense"
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            stats: None,
             active_subscription_items: None,
             active_command_items: None,
             turns: vec![app_server_protocol::Turn {

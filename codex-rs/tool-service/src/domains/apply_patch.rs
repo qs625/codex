@@ -191,10 +191,18 @@ pub(crate) async fn dispatch(
     session: Arc<dyn ApprovalSessionCapability>,
     turn: Arc<dyn ThreadRuntimeCapability>,
     tracker: SharedToolTurnDiffTracker,
+    display_item_id: String,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let output =
-        dispatch_apply_patch(approval_api, session.clone(), turn.clone(), tracker, &call).await?;
+    let output = dispatch_apply_patch(
+        approval_api,
+        session.clone(),
+        turn.clone(),
+        tracker,
+        &display_item_id,
+        &call,
+    )
+    .await?;
     let post_tool_use_payload = Some(PostToolUsePayload {
         tool_name: HookToolName::apply_patch(),
         tool_use_id: call.call_id.clone(),
@@ -221,8 +229,35 @@ async fn dispatch_apply_patch(
     session: Arc<dyn ApprovalSessionCapability>,
     turn: Arc<dyn ThreadRuntimeCapability>,
     tracker: SharedToolTurnDiffTracker,
+    display_item_id: &str,
     call: &ToolCall,
 ) -> Result<ApplyPatchToolOutput, FunctionCallError> {
+    let prepared = prepare_apply_patch(turn.as_ref(), call).await;
+    let (action, environment) = match prepared {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            retract_patch_preview(session.as_ref(), turn.as_ref(), display_item_id).await?;
+            return Err(err);
+        }
+    };
+    let content = execute_verified_apply_patch(
+        approval_api,
+        session,
+        turn,
+        Some(&tracker),
+        &call.call_id,
+        display_item_id,
+        action,
+        environment,
+    )
+    .await?;
+    Ok(ApplyPatchToolOutput::from_text(content))
+}
+
+async fn prepare_apply_patch(
+    turn: &dyn ThreadRuntimeCapability,
+    call: &ToolCall,
+) -> Result<(ApplyPatchAction, ResolvedApplyPatchEnvironment), FunctionCallError> {
     let ToolPayload::Custom { input: patch_input } = &call.payload else {
         return Err(FunctionCallError::RespondToModel(
             "apply_patch handler received unsupported payload".to_string(),
@@ -249,19 +284,7 @@ async fn dispatch_apply_patch(
     )
     .await
     {
-        MaybeApplyPatchVerified::Body(action) => {
-            let content = execute_verified_apply_patch(
-                approval_api,
-                session,
-                turn,
-                Some(&tracker),
-                &call.call_id,
-                action,
-                environment,
-            )
-            .await?;
-            Ok(ApplyPatchToolOutput::from_text(content))
-        }
+        MaybeApplyPatchVerified::Body(action) => Ok((action, environment)),
         MaybeApplyPatchVerified::CorrectnessError(parse_error) => {
             Err(FunctionCallError::RespondToModel(format!(
                 "apply_patch verification failed: {parse_error}"
@@ -294,7 +317,7 @@ impl ErasedToolArgumentDiffConsumer for ApplyPatchArgumentDiffConsumer {
             return None;
         }
 
-        self.push_delta(call_id, diff)
+        self.push_delta(turn.rollout_turn_id(), call_id, diff)
             .map(EventMsg::PatchApplyUpdated)
     }
 
@@ -305,13 +328,22 @@ impl ErasedToolArgumentDiffConsumer for ApplyPatchArgumentDiffConsumer {
 }
 
 impl ApplyPatchArgumentDiffConsumer {
-    fn push_delta(&mut self, call_id: String, delta: &str) -> Option<PatchApplyUpdatedEvent> {
+    fn push_delta(
+        &mut self,
+        turn_id: String,
+        call_id: String,
+        delta: &str,
+    ) -> Option<PatchApplyUpdatedEvent> {
         let hunks = self.parser.push_delta(delta).ok()?;
         if hunks.is_empty() {
             return None;
         }
         let changes = convert_apply_patch_hunks_to_protocol(&hunks);
-        let event = PatchApplyUpdatedEvent { call_id, changes };
+        let event = PatchApplyUpdatedEvent {
+            call_id,
+            turn_id,
+            changes,
+        };
         let now = Instant::now();
         match self.last_sent_at {
             Some(last_sent_at)
@@ -353,6 +385,7 @@ pub(crate) async fn intercept_apply_patch(
     cwd: &AbsolutePathBuf,
     environment: Arc<dyn ApplyPatchEnvironment>,
     call_id: &str,
+    display_item_id: &str,
     _tool_name: &str,
 ) -> Result<Option<FunctionToolOutput>, FunctionCallError> {
     let sandbox = turn.file_system_sandbox_context(None, cwd);
@@ -375,6 +408,7 @@ pub(crate) async fn intercept_apply_patch(
                 turn,
                 tracker,
                 call_id,
+                display_item_id,
                 action,
                 environment,
             )
@@ -397,6 +431,7 @@ async fn execute_verified_apply_patch(
     turn: Arc<dyn ThreadRuntimeCapability>,
     tracker: Option<&SharedToolTurnDiffTracker>,
     call_id: &str,
+    display_item_id: &str,
     action: ApplyPatchAction,
     environment: ResolvedApplyPatchEnvironment,
 ) -> Result<String, FunctionCallError> {
@@ -413,6 +448,7 @@ async fn execute_verified_apply_patch(
     ) {
         ApplyPatchPlan::DelegateToRuntime(invocation) => invocation,
         ApplyPatchPlan::Reject { reason } => {
+            retract_patch_preview(session.as_ref(), turn.as_ref(), display_item_id).await?;
             return Err(FunctionCallError::RespondToModel(format!(
                 "patch rejected: {reason}"
             )));
@@ -422,7 +458,9 @@ async fn execute_verified_apply_patch(
     let changes = convert_apply_patch_to_protocol(&apply.action);
     let emitter = ToolEmitter::apply_patch(changes.clone(), apply.auto_approved);
     let event_host = SessionToolEventHost::new(session.as_ref(), turn.as_ref(), tracker);
-    emitter.begin(ToolEventCtx::new(event_host, call_id)).await;
+    emitter
+        .begin(ToolEventCtx::new(event_host, display_item_id))
+        .await;
 
     let req = ApplyPatchRequest {
         environment: Arc::new(RuntimeApplyPatchEnvironmentAdapter {
@@ -441,6 +479,7 @@ async fn execute_verified_apply_patch(
         Arc::clone(&session),
         Arc::clone(&turn),
         call_id,
+        display_item_id,
         &req,
         &mut committed_delta,
     )
@@ -448,7 +487,11 @@ async fn execute_verified_apply_patch(
     let delta = Some(committed_delta);
     let event_host = SessionToolEventHost::new(session.as_ref(), turn.as_ref(), tracker);
     emitter
-        .finish(ToolEventCtx::new(event_host, call_id), out, delta.as_ref())
+        .finish(
+            ToolEventCtx::new(event_host, display_item_id),
+            out,
+            delta.as_ref(),
+        )
         .await
 }
 
@@ -457,6 +500,7 @@ async fn run_apply_patch_request(
     session: Arc<dyn ApprovalSessionCapability>,
     turn: Arc<dyn ThreadRuntimeCapability>,
     call_id: &str,
+    display_item_id: &str,
     req: &ApplyPatchRequest,
     committed_delta: &mut AppliedPatchDelta,
 ) -> Result<ExecToolCallOutput, ToolError> {
@@ -473,6 +517,7 @@ async fn run_apply_patch_request(
                     Arc::clone(&session),
                     Arc::clone(&turn),
                     call_id,
+                    display_item_id,
                     req,
                     /*retry_reason*/ None,
                 )
@@ -512,6 +557,7 @@ async fn run_apply_patch_request(
                     Arc::clone(&session),
                     Arc::clone(&turn),
                     call_id,
+                    display_item_id,
                     req,
                     reason.clone(),
                 )
@@ -555,6 +601,7 @@ async fn run_apply_patch_request(
                     session,
                     turn,
                     call_id,
+                    display_item_id,
                     req,
                     Some("patch failed; retry without sandbox?".to_string()),
                 )
@@ -578,6 +625,7 @@ async fn request_apply_patch_approval(
     session: Arc<dyn ApprovalSessionCapability>,
     turn: Arc<dyn ThreadRuntimeCapability>,
     call_id: &str,
+    display_item_id: &str,
     req: &ApplyPatchRequest,
     retry_reason: Option<String>,
 ) -> Result<(), ToolError> {
@@ -586,6 +634,7 @@ async fn request_apply_patch_approval(
             session,
             turn,
             call_id: call_id.to_string(),
+            display_item_id: display_item_id.to_string(),
             approval_keys: apply_patch_approval_keys(
                 req.environment.environment_id(),
                 &req.file_paths,
@@ -601,6 +650,21 @@ async fn request_apply_patch_approval(
         })
         .await
         .map_err(ToolError::Rejected)
+}
+
+async fn retract_patch_preview(
+    session: &dyn ApprovalSessionCapability,
+    turn: &dyn ThreadRuntimeCapability,
+    display_item_id: &str,
+) -> Result<(), FunctionCallError> {
+    session
+        .retract_items_durable(turn, vec![display_item_id.to_string()])
+        .await
+        .map_err(|err| {
+            FunctionCallError::Fatal(format!(
+                "failed to durably retract apply_patch preview: {err}"
+            ))
+        })
 }
 
 async fn run_apply_patch_attempt(

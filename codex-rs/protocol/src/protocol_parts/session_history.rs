@@ -47,6 +47,8 @@ pub struct AgentReasoningRawContentEvent {
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
 pub struct AgentReasoningSectionBreakEvent {
+    #[serde(default)]
+    pub turn_id: String,
     // load with default value so it's backward compatible with the old format.
     #[serde(default)]
     pub item_id: String,
@@ -126,6 +128,8 @@ impl McpToolCallEndEvent {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
 pub struct WebSearchBeginEvent {
     pub call_id: String,
+    #[serde(default)]
+    pub turn_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
@@ -138,6 +142,8 @@ pub struct WebSearchEndEvent {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
 pub struct ImageGenerationBeginEvent {
     pub call_id: String,
+    #[serde(default)]
+    pub turn_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
