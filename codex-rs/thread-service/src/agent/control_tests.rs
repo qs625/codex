@@ -8595,8 +8595,8 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
             root_thread_id,
             DirectionalThreadSpawnEdgeStatus::Open,
         )
-    .await
-    .expect("persisted descendants should load");
+        .await
+        .expect("persisted descendants should load");
     assert!(
         descendants.contains(&first_worker_id) && descendants.contains(&second_worker_id),
         "both duplicate worker edges should persist",
@@ -8621,13 +8621,13 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
             && thread_ids.contains(&second_worker_id)
     );
 
-    let list_error = Box::pin(restarted_control.list_agent_directory(
-        AgentDirectoryListRequest {
+    let list_error = Box::pin(
+        restarted_control.list_agent_directory(AgentDirectoryListRequest {
             current_thread_id: root_thread_id,
             current_session_source: SessionSource::Exec,
             path_prefix: Some(worker_path.to_string()),
-        },
-    ))
+        }),
+    )
     .await
     .expect_err("directory listing must not choose an arbitrary duplicate");
     assert_matches!(
@@ -8955,6 +8955,149 @@ async fn resume_deleted_before_registration_cleans_live_thread_without_resume_no
     replacement
         .reserve_agent_path(&owner_path)
         .expect("rejected resume must release its path reservation");
+}
+
+#[tokio::test]
+async fn subagent_resume_deleted_before_registration_does_not_persist_edge_or_notify() {
+    let harness = AgentControlHarness::new().await;
+    let (parent_thread_id, parent_thread) = harness.start_thread().await;
+    persist_thread_for_tree_resume(&parent_thread, "parent persisted").await;
+    let child_path = AgentPath::root()
+        .join("edge_deletion_race")
+        .expect("child path");
+    let child_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+        parent_thread_id,
+        depth: 1,
+        agent_path: Some(child_path.clone()),
+        agent_nickname: None,
+        agent_role: Some("worker".to_string()),
+    });
+    let child = harness
+        .manager
+        .start_thread_with_options(crate::thread::StartThreadOptions {
+            config: harness.config.clone(),
+            initial_history: InitialHistory::New,
+            session_source: Some(child_source.clone()),
+            agent_metadata: Some(AgentMetadata {
+                agent_path: Some(child_path.clone()),
+                agent_role: Some("worker".to_string()),
+                ..Default::default()
+            }),
+            thread_source: Some(ThreadSource::Subagent),
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        })
+        .await
+        .expect("child should start without using the spawn edge path");
+    persist_thread_for_tree_resume(&child.thread, "child persisted").await;
+    let state_db = harness
+        .state_db
+        .as_ref()
+        .expect("sqlite state db should be available");
+    state_db
+        .set_thread_spawn_edge_status(child.thread_id, DirectionalThreadSpawnEdgeStatus::Closed)
+        .await
+        .expect("test setup should close the edge created by direct thread start");
+    assert!(
+        !state_db
+            .list_thread_spawn_descendants_with_status(
+                parent_thread_id,
+                DirectionalThreadSpawnEdgeStatus::Open,
+            )
+            .await
+            .expect("open descendants should load")
+            .contains(&child.thread_id),
+        "test setup must not pre-create the edge under review"
+    );
+
+    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let (materialized_tx, materialized_rx) = tokio::sync::oneshot::channel();
+    let (continue_tx, continue_rx) = tokio::sync::oneshot::channel();
+    *restarted_control
+        .resume_before_registration_hook
+        .lock()
+        .expect("lock resume registration hook") = Some(Arc::new(ResumeBeforeRegistrationHook {
+        materialized_tx: std::sync::Mutex::new(Some(materialized_tx)),
+        continue_rx: tokio::sync::Mutex::new(Some(continue_rx)),
+    }));
+    let mut thread_created_rx = restarted_manager.subscribe_thread_created();
+    let edge_persist_attempts_before = restarted_control
+        .thread_spawn_edge_persist_attempts
+        .load(std::sync::atomic::Ordering::SeqCst);
+
+    let resume = resume_agent_from_rollout_boxed(
+        &restarted_control,
+        harness.config.clone(),
+        child.thread_id,
+        child_source,
+    );
+    let delete_during_registration = async {
+        materialized_rx
+            .await
+            .expect("resume should pause after materialization");
+        assert_eq!(
+            restarted_control
+                .state
+                .begin_agent_subtree_deletion(&[child.thread_id]),
+            AgentSubtreeDeletionAdmission::Started
+        );
+        continue_tx
+            .send(())
+            .expect("resume should still be waiting before registration");
+    };
+    let (resume_result, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(resume, delete_during_registration)
+    })
+    .await
+    .expect("subagent resume deletion-race handshake should not hang");
+
+    assert_matches!(
+        resume_result,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == child.thread_id
+    );
+    assert!(
+        restarted_manager.list_thread_ids().await.is_empty(),
+        "rejected subagent resume must remove the materialized live thread"
+    );
+    assert_eq!(
+        restarted_control
+            .thread_spawn_edge_persist_attempts
+            .load(std::sync::atomic::Ordering::SeqCst),
+        edge_persist_attempts_before,
+        "commit=false must not attempt to persist a spawn edge"
+    );
+    assert!(
+        !state_db
+            .list_thread_spawn_descendants_with_status(
+                parent_thread_id,
+                DirectionalThreadSpawnEdgeStatus::Open,
+            )
+            .await
+            .expect("open descendants should load")
+            .contains(&child.thread_id),
+        "commit=false must not persist a spawn edge"
+    );
+    while let Ok(event) = thread_created_rx.try_recv() {
+        assert!(
+            !matches!(
+                event,
+                thread_service_api::ThreadCreatedEvent::Resumed(thread_id)
+                    if thread_id == child.thread_id
+            ),
+            "commit=false must not emit a resumed notification"
+        );
+    }
+
+    let mut replacement = restarted_control
+        .state
+        .reserve_spawn_slot(Some(1))
+        .expect("rejected subagent resume must release its spawn slot");
+    replacement
+        .reserve_agent_path(&child_path)
+        .expect("rejected subagent resume must release its path reservation");
 }
 
 #[tokio::test]

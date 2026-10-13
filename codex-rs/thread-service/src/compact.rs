@@ -50,6 +50,7 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::WarningEvent;
 use protocol::user_input::UserInput;
+use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 pub const SUMMARIZATION_PROMPT: &str = include_str!("../templates/compact/prompt.md");
@@ -73,6 +74,7 @@ pub(crate) async fn run_inline_auto_compact_task(
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
+    cancellation_token: CancellationToken,
 ) -> CodexResult<()> {
     run_inline_auto_compact_task_inner(
         sess,
@@ -81,6 +83,7 @@ pub(crate) async fn run_inline_auto_compact_task(
         initial_context_injection,
         reason,
         phase,
+        cancellation_token,
         /*emit_context_window_error*/ true,
     )
     .await
@@ -93,6 +96,7 @@ pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_ev
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
+    cancellation_token: CancellationToken,
 ) -> CodexResult<()> {
     run_inline_auto_compact_task_inner(
         sess,
@@ -101,6 +105,7 @@ pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_ev
         initial_context_injection,
         reason,
         phase,
+        cancellation_token,
         /*emit_context_window_error*/ false,
     )
     .await
@@ -113,6 +118,7 @@ async fn run_inline_auto_compact_task_inner(
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
+    cancellation_token: CancellationToken,
     emit_context_window_error: bool,
 ) -> CodexResult<()> {
     run_inline_auto_compact_task_with_retained_suffix(
@@ -123,6 +129,7 @@ async fn run_inline_auto_compact_task_inner(
         reason,
         phase,
         Vec::new(),
+        cancellation_token,
         emit_context_window_error,
     )
     .await
@@ -136,6 +143,7 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
     reason: CompactionReason,
     phase: CompactionPhase,
     retained_suffix: Vec<ResponseItem>,
+    cancellation_token: CancellationToken,
     emit_context_window_error: bool,
 ) -> CodexResult<()> {
     run_compact_task_inner(
@@ -148,6 +156,7 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
         reason,
         phase,
         retained_suffix,
+        cancellation_token,
         emit_context_window_error,
         None,
     )
@@ -160,6 +169,7 @@ pub(crate) async fn run_compact_task(
     turn_context: Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
     input: Vec<UserInput>,
+    cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
 ) -> CodexResult<()> {
     let start_event = EventMsg::TurnStarted(TurnStartedEvent {
@@ -179,6 +189,7 @@ pub(crate) async fn run_compact_task(
         CompactionReason::UserRequested,
         CompactionPhase::StandaloneTurn,
         Vec::new(),
+        cancellation_token,
         /*emit_context_window_error*/ true,
         Some(model_context_quarantines),
     )
@@ -196,6 +207,7 @@ async fn run_compact_task_inner(
     reason: CompactionReason,
     phase: CompactionPhase,
     retained_suffix: Vec<ResponseItem>,
+    cancellation_token: CancellationToken,
     emit_context_window_error: bool,
     model_context_quarantines: Option<ModelContextQuarantineState>,
 ) -> CodexResult<()> {
@@ -228,6 +240,7 @@ async fn run_compact_task_inner(
         initial_context_injection,
         trigger,
         retained_suffix,
+        cancellation_token,
         emit_context_window_error,
         model_context_quarantines,
     )
@@ -246,6 +259,7 @@ async fn run_compact_task_inner_impl(
     initial_context_injection: InitialContextInjection,
     trigger: CompactionTrigger,
     retained_suffix: Vec<ResponseItem>,
+    cancellation_token: CancellationToken,
     emit_context_window_error: bool,
     model_context_quarantines: Option<ModelContextQuarantineState>,
 ) -> CodexResult<String> {
@@ -266,8 +280,7 @@ async fn run_compact_task_inner_impl(
         .await;
     }
 
-    let max_retries = turn_context.provider.info().stream_max_retries();
-    let mut retries = 0;
+    let mut retries = 0u64;
     // Compact is a provider-continuous phase of the owning logical turn. The strict
     // websocket prefix matcher decides whether the rewritten history can append
     // incrementally; a non-prefix replacement becomes a full create on the same
@@ -335,7 +348,7 @@ async fn run_compact_task_inner_impl(
                 input: turn_input,
                 explicitly_enabled_connectors: &explicitly_enabled_connectors,
                 skills_outcome,
-                cancellation_token: tokio_util::sync::CancellationToken::new(),
+                cancellation_token: cancellation_token.child_token(),
                 assistant_message_display_id: sampled_compacted_message
                     .is_none()
                     .then(|| summary_display_id.clone()),
@@ -354,9 +367,8 @@ async fn run_compact_task_inner_impl(
                 }
                 break;
             }
-            Err(CodexErr::Interrupted) => {
-                return Err(CodexErr::Interrupted);
-            }
+            Err(CodexErr::Interrupted) => return Err(CodexErr::Interrupted),
+            Err(CodexErr::TurnAborted) => return Err(CodexErr::TurnAborted),
             Err(e @ CodexErr::ContextWindowExceeded) => {
                 sess.set_total_tokens_full(turn_context.as_ref()).await;
                 if emit_context_window_error && !staged_recovery {
@@ -398,22 +410,8 @@ async fn run_compact_task_inner_impl(
                 if !e.is_retryable() {
                     return Err(e);
                 }
-                if client_session.fallback_transport_active() {
-                    return Err(e);
-                }
-                if client_session.websocket_probe_active()
-                    && client_session.try_switch_fallback_transport(
-                        turn_context.session_telemetry.clone(),
-                        turn_context.model_info.clone(),
-                    )
-                {
-                    warn!(
-                        error = %e,
-                        "compact websocket recovery probe failed; switching request to fallback transport"
-                    );
-                    continue;
-                }
-                if retries >= max_retries
+                retries = retries.saturating_add(1);
+                if (client_session.websocket_probe_active() || retries > 1)
                     && client_session.try_switch_fallback_transport(
                         turn_context.session_telemetry.clone(),
                         turn_context.model_info.clone(),
@@ -421,27 +419,28 @@ async fn run_compact_task_inner_impl(
                 {
                     warn!(
                         retries,
-                        max_retries,
                         error = %e,
-                        "compact stream retry budget exhausted; switching request to fallback transport"
+                        "compact stream failed on websocket; switching request to fallback transport"
                     );
+                    retries = 0;
                     continue;
                 }
-                if retries < max_retries {
-                    retries += 1;
-                    let delay = backoff(retries);
-                    warn!(
-                        retries,
-                        max_retries,
-                        ?delay,
-                        error = %e,
-                        "compact stream disconnected; retrying request"
-                    );
-                    tokio::time::sleep(delay).await;
-                    continue;
-                } else {
-                    return Err(e);
+                if !client_session.fallback_transport_active() {
+                    client_session.reset_websocket_session();
+                    client_session.begin_request_transport();
                 }
+                let delay = backoff(retries.min(8));
+                warn!(
+                    retries,
+                    ?delay,
+                    error = %e,
+                    "retryable compact stream failure; rebuilding the request from durable history"
+                );
+                tokio::select! {
+                    _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+                    _ = tokio::time::sleep(delay) => {}
+                }
+                continue;
             }
         }
     }
