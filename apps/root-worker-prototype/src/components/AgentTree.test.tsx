@@ -90,6 +90,41 @@ function renderNode(
   );
 }
 
+function assertSelectorsHaveNoAnimation(
+  css: string,
+  targetSelectors: string[],
+) {
+  for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const [, selectorList, declarations] = rule;
+    if (!/animation(?:-[a-z-]+)?\s*:/.test(declarations)) {
+      continue;
+    }
+
+    for (const selector of selectorList.split(",")) {
+      const rightmostCompound =
+        selector
+          .trim()
+          .split(/\s+|[>+~]/)
+          .at(-1) ?? "";
+      const rightmostClasses = new Set(
+        [...rightmostCompound.matchAll(/\.([_a-zA-Z][\w-]*)/g)].map(
+          (match) => match[1],
+        ),
+      );
+      for (const targetSelector of targetSelectors) {
+        const targetClasses = [
+          ...targetSelector.matchAll(/\.([_a-zA-Z][\w-]*)/g),
+        ].map((match) => match[1]);
+        assert.equal(
+          targetClasses.every((className) => rightmostClasses.has(className)),
+          false,
+          `${targetSelector} must not declare a CSS animation`,
+        );
+      }
+    }
+  }
+}
+
 test("AgentTreeNode separates identity and lifecycle status while reserving count space", () => {
   const child = makeNode(
     "child-with-a-long-node-name",
@@ -349,5 +384,34 @@ test("Done indicators use the shared light neutral token in every row state", ()
   assert.doesNotMatch(
     css,
     /\.(?:selected|contains-selected)[^{,]*\.tree-inline-status|:(?:hover|focus|focus-within)[^{,]*\.tree-inline-status/,
+  );
+});
+
+test("Active and waiting indicators remain static while preserving status colors", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const statusSelectors = [
+    ".tree-inline-status.doing",
+    ".tree-inline-status.waiting-subagent",
+    ".tree-inline-status.waiting-eventtool",
+    ".tree-inline-status.waiting-subscription",
+    ".status-dot.doing",
+    ".status-dot.waiting-subagent",
+    ".status-dot.waiting-eventtool",
+    ".status-dot.waiting-subscription",
+  ];
+
+  for (const selector of statusSelectors) {
+    const escapedSelector = selector.replaceAll(".", "\\.");
+    assert.match(css, new RegExp(`${escapedSelector} \\{[^}]*background:`));
+    assert.doesNotMatch(
+      css,
+      new RegExp(`${escapedSelector} \\{[^}]*(?:animation|transition):`),
+    );
+  }
+
+  assertSelectorsHaveNoAnimation(css, statusSelectors);
+  assert.doesNotMatch(
+    css,
+    /@keyframes (?:status-pulse|tree-status-waiting-pulse)/,
   );
 });

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  buildAuditConversationEntries,
   buildConversationEntries,
   buildConversationState,
 } from "./conversation";
@@ -1101,6 +1102,7 @@ test("renders live active command current state as compact command anchors", () 
         aggregatedOutput: "ACTIVE_STDOUT",
         exitCode: null,
         durationMs: null,
+        startedAtMs: 2_000,
       },
       {
         type: "commandExecution",
@@ -1116,6 +1118,7 @@ test("renders live active command current state as compact command anchors", () 
         aggregatedOutput: "DUPLICATE_STDOUT",
         exitCode: null,
         durationMs: null,
+        startedAtMs: 2_000,
       },
       {
         type: "commandExecution",
@@ -1416,6 +1419,79 @@ test("omits pre-compact orphan active command after the compact marker", () => {
   assert.deepEqual(
     state.cells.map((cell) => cell.entries.map((entry) => entry.id)),
     [["compact-1"], ["agent-later"]],
+  );
+});
+
+test("does not reinsert an untimed pre-compact history command from the active tail", () => {
+  const command = {
+    type: "commandExecution" as const,
+    id: "exec-pre-compact",
+    command: "pnpm build",
+    cwd: "/tmp/project",
+    processId: "process-pre-compact",
+    source: "agent" as const,
+    status: "running" as const,
+    initialWaitMs: 1000,
+    notifyOn: "exit" as const,
+    aggregatedOutput: null,
+    exitCode: null,
+    durationMs: null,
+  };
+  const thread = {
+    ...makeThread([
+      command,
+      {
+        type: "contextCompaction",
+        id: "compact-1",
+      },
+      {
+        type: "agentMessage",
+        id: "compact-1:summary",
+        text: "compact summary",
+        phase: null,
+        memoryCitation: null,
+      },
+    ]),
+    activeCommandItems: [command],
+  } satisfies Thread;
+
+  const state = buildConversationState(thread);
+
+  assert.deepEqual(
+    state.cells.map((cell) => cell.id),
+    ["compact-1", "compact-1:summary"],
+  );
+});
+
+test("conservatively hides an untimed orphan active command after a compact boundary", () => {
+  const thread = {
+    ...makeThread([
+      {
+        type: "contextCompaction",
+        id: "compact-1",
+      },
+    ]),
+    activeCommandItems: [
+      {
+        type: "commandExecution",
+        id: "exec-untimed-orphan",
+        command: "pnpm build",
+        cwd: "/tmp/project",
+        processId: "process-untimed-orphan",
+        source: "agent",
+        status: "running",
+        initialWaitMs: 1000,
+        notifyOn: "exit",
+        aggregatedOutput: null,
+        exitCode: null,
+        durationMs: null,
+      },
+    ],
+  } satisfies Thread;
+
+  assert.deepEqual(
+    buildConversationState(thread).cells.map((cell) => cell.id),
+    ["compact-1"],
   );
 });
 
@@ -3165,7 +3241,7 @@ test("pruned compact rows omit archived cells until lazy-loaded details are read
   assert.equal(compactEntry.archivedEntryCount, undefined);
 
   const details = extractCompactConversationDetails(
-    buildConversationEntries(fullThread),
+    buildAuditConversationEntries(fullThread),
     "compact-1",
   );
 
@@ -3214,7 +3290,7 @@ test("lazy compact details include all same-turn pre-compact cells", () => {
   ]);
 
   const details = extractCompactConversationDetails(
-    buildConversationEntries(thread),
+    buildAuditConversationEntries(thread),
     "compact-1",
   );
 
@@ -3257,7 +3333,7 @@ test("lazy compact details preserve non-matching summary-like agent messages", (
   ]);
 
   const details = extractCompactConversationDetails(
-    buildConversationEntries(thread),
+    buildAuditConversationEntries(thread),
     "compact-1",
   );
 
@@ -3314,7 +3390,10 @@ test("keeps the compact marker separate from its typed summary message", () => {
   const compactEntry = state.cells[0]?.entries[0];
   assert.equal(compactEntry?.kind, "compact");
   assert.equal(compactEntry?.compactSummary, null);
-  assert.equal(state.cells[1]?.entries[0]?.text, "Summarizing previous context.");
+  assert.equal(
+    state.cells[1]?.entries[0]?.text,
+    "Summarizing previous context.",
+  );
 });
 
 test("keeps a compact pair atomic between adjacent agent messages", () => {
@@ -3596,85 +3675,264 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
   assert.equal(compactEntry?.archivedEntryCount, undefined);
 });
 
-test("multiple compactions preserve each atomic marker and summary pair", () => {
-  const state = buildConversationState(
-    normalizeThreadSnapshot(
-      makeThreadWithTurns([
-        makeTurn(
-          [
-            {
-              type: "userMessage",
-              id: "old-user",
-              content: [{ type: "text", text: "old request" }],
-            },
-          ],
-          { id: "turn-1" },
-        ),
-        makeTurn(
-          [
-            {
-              type: "contextCompaction",
-              id: "compact-1",
-            },
-            {
-              type: "agentMessage",
-              id: "compact-1:summary",
-              text: "summary after first compact",
-              phase: null,
-              memoryCitation: null,
-            },
-            {
-              type: "agentMessage",
-              id: "after-first-compact",
-              text: "continued after first compact",
-              phase: null,
-              memoryCitation: null,
-            },
-          ],
-          { id: "turn-2", startedAt: 2, completedAt: 2 },
-        ),
-        makeTurn(
-          [
-            {
-              type: "contextCompaction",
-              id: "compact-2",
-            },
-            {
-              type: "agentMessage",
-              id: "compact-2:summary",
-              text: "summary after second compact",
-              phase: null,
-              memoryCitation: null,
-            },
-            {
-              type: "agentMessage",
-              id: "after-second-compact",
-              text: "continued after second compact",
-              phase: null,
-              memoryCitation: null,
-            },
-          ],
-          { id: "turn-3", startedAt: 3, completedAt: 3 },
-        ),
-      ]),
-    ),
+test("primary conversation starts at the latest compact pair while audit history keeps prior pairs", () => {
+  const authoritativeThread = normalizeThreadSnapshot(
+    makeThreadWithTurns([
+      makeTurn(
+        [
+          {
+            type: "userMessage",
+            id: "old-user",
+            content: [{ type: "text", text: "old request" }],
+          },
+        ],
+        { id: "turn-1" },
+      ),
+      makeTurn(
+        [
+          {
+            type: "contextCompaction",
+            id: "compact-1",
+          },
+          {
+            type: "agentMessage",
+            id: "compact-1:summary",
+            text: "summary after first compact",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "agentMessage",
+            id: "after-first-compact",
+            text: "continued after first compact",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "turn-2", startedAt: 2, completedAt: 2 },
+      ),
+      makeTurn(
+        [
+          {
+            type: "contextCompaction",
+            id: "compact-2",
+          },
+          {
+            type: "agentMessage",
+            id: "compact-2:summary",
+            text: "summary after second compact",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "agentMessage",
+            id: "after-second-compact",
+            text: "continued after second compact",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "turn-3", startedAt: 3, completedAt: 3 },
+      ),
+      makeTurn(
+        [
+          {
+            type: "contextCompaction",
+            id: "compact-3",
+          },
+          {
+            type: "agentMessage",
+            id: "compact-3:summary",
+            text: "summary after third compact",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "agentMessage",
+            id: "ordinary:summary",
+            text: "ordinary suffix-like evidence",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "agentMessage",
+            id: "after-third-compact",
+            text: "continued after third compact",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "turn-4", startedAt: 4, completedAt: 4 },
+      ),
+    ]),
   );
+  const state = buildConversationState(authoritativeThread);
 
   assert.deepEqual(
+    authoritativeThread.turns.flatMap((turn) =>
+      turn.items.map((item) => item.id),
+    ),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-2",
+      "compact-2:summary",
+      "compact-3",
+      "compact-3:summary",
+      "ordinary:summary",
+      "after-third-compact",
+    ],
+  );
+  assert.deepEqual(
     state.cells.map((cell) => [cell.id, cell.kind]),
+    [
+      ["compact-3", "compact"],
+      ["compact-3:summary", "message"],
+      ["ordinary:summary", "message"],
+    ],
+  );
+  assert.equal(state.cells[0]?.entries[0]?.compactSummary, null);
+  assert.equal(state.cells[1]?.entries[0]?.text, "summary after third compact");
+  assert.equal(
+    state.cells[2]?.entries[0]?.text,
+    "ordinary suffix-like evidence",
+  );
+  assert.deepEqual(
+    state.cells[2]?.entries.map((entry) => entry.id),
+    ["ordinary:summary", "after-third-compact"],
+  );
+  assert.deepEqual(
+    buildConversationSearchResults(state.cells, "summary after first compact"),
+    [],
+  );
+  assert.deepEqual(
+    buildConversationSearchResults(state.cells, "summary after second compact"),
+    [],
+  );
+  assert.deepEqual(
+    buildConversationSearchResults(
+      state.cells,
+      "ordinary suffix-like evidence",
+    ).map((result) => result.entryId),
+    ["ordinary:summary"],
+  );
+
+  const latestDetails = extractCompactConversationDetails(
+    buildAuditConversationEntries(authoritativeThread),
+    "compact-3",
+  );
+  assert.deepEqual(
+    latestDetails?.archivedCells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
       ["compact-1:summary", "message"],
       ["compact-2", "compact"],
       ["compact-2:summary", "message"],
-      ["after-second-compact", "message"],
     ],
   );
-  const compactEntry = state.cells[0]?.entries[0];
-  assert.equal(compactEntry?.kind, "compact");
-  assert.equal(compactEntry?.compactSummary, null);
-  assert.equal(state.cells[1]?.entries[0]?.text, "summary after first compact");
-  assert.equal(state.cells[3]?.entries[0]?.text, "summary after second compact");
+});
+
+test("live second compact atomically replaces the first primary pair and matches reload", () => {
+  const firstThread = normalizeThreadSnapshot(
+    makeThreadWithTurns([
+      makeTurn(
+        [
+          {
+            type: "contextCompaction",
+            id: "compact-1",
+          },
+          {
+            type: "agentMessage",
+            id: "compact-1:summary",
+            text: "first summary",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "agentMessage",
+            id: "after-first",
+            text: "after first",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "turn-1", startedAt: 1, completedAt: 1 },
+      ),
+    ]),
+  );
+  const firstState = buildConversationState(firstThread);
+  const secondThread = normalizeThreadSnapshot({
+    ...makeThreadWithTurns([
+      ...firstThread.turns,
+      makeTurn(
+        [
+          {
+            type: "contextCompaction",
+            id: "compact-2",
+          },
+          {
+            type: "agentMessage",
+            id: "compact-2:summary",
+            text: "second summary",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "commandExecution",
+            id: "after-second-tool",
+            command: "git status --short",
+            cwd: "/repo",
+            status: "completed",
+            aggregatedOutput: "",
+            exitCode: 0,
+            durationMs: 1,
+          },
+        ],
+        { id: "turn-2", startedAt: 2, completedAt: 2 },
+      ),
+    ]),
+    activeCommandItems: [
+      {
+        type: "commandExecution",
+        id: "untimed-pre-second-compact",
+        command: "pnpm stale",
+        cwd: "/repo",
+        processId: "stale-process",
+        source: "agent",
+        status: "running",
+        initialWaitMs: 1000,
+        notifyOn: "exit",
+        aggregatedOutput: null,
+        exitCode: null,
+        durationMs: null,
+      },
+    ],
+  });
+  const liveState = buildConversationState(secondThread, firstState);
+  const reloadState = buildConversationState(secondThread);
+
+  assert.deepEqual(
+    liveState.cells.map((cell) => [cell.id, cell.kind]),
+    [
+      ["compact-2", "compact"],
+      ["compact-2:summary", "message"],
+      ["after-second-tool", "tool"],
+    ],
+  );
+  assert.deepEqual(
+    liveState.cells.map((cell) => [cell.id, cell.kind]),
+    reloadState.cells.map((cell) => [cell.id, cell.kind]),
+  );
+  assert.deepEqual(
+    secondThread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-2",
+      "compact-2:summary",
+      "after-second-tool",
+    ],
+  );
 });
 
 test("compact marker keeps same-turn and later-turn entries after the boundary", () => {
