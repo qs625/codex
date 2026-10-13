@@ -357,6 +357,41 @@ test("tool rows show compact lists first and only reveal the selected detail bod
   assert.match(detailMarkup, /tool-card-item-head selected/);
 });
 
+test("tool rows format deferred audit details only when expanded", () => {
+  let formatCalls = 0;
+  const entry: ConversationEntry = {
+    id: "large-tool",
+    kind: "tool",
+    author: "root",
+    role: "system",
+    text: "Large audit payload",
+    timestamp: "09:41",
+    attachments: [],
+    toolName: "large_tool",
+    toolStatus: "completed",
+    toolDetails:
+      "Large audit payload. Expand to format and view the exact content.",
+    toolDetailsFactory: () => {
+      formatCalls += 1;
+      return `Exact audit\n${"x".repeat(3 * 1024 * 1024)}`;
+    },
+    toolDetailsDeferred: true,
+  };
+
+  const collapsedMarkup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen={false} />,
+  );
+  assert.equal(formatCalls, 0);
+  assert.match(collapsedMarkup, /expand for full audit/i);
+  assert.doesNotMatch(collapsedMarkup, /Exact audit/);
+
+  const expandedMarkup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen />,
+  );
+  assert.equal(formatCalls, 1);
+  assert.match(expandedMarkup, /Exact audit/);
+});
+
 test("message rows expose role classes for chat alignment", () => {
   const userEntry: ConversationEntry = {
     id: "user-1",
@@ -514,12 +549,12 @@ test("inter-agent typed ordered content stays inside one card while audit detail
   assert.ok(contentStart > disclosureEnd);
   assert.ok(cardEnd > contentStart);
   const beforeIndex = markup.indexOf("before");
-  const imageIndex = markup.indexOf('alt="Follow-up image"');
+  const imageIndex = markup.indexOf("Image attachment · expand to view");
   const afterIndex = markup.indexOf("after");
   assert.ok(beforeIndex > contentStart);
   assert.ok(imageIndex > beforeIndex);
   assert.ok(afterIndex > imageIndex);
-  assert.match(markup, /alt="Follow-up image"[^>]*tabindex="-1"/);
+  assert.match(markup, /Image attachment · expand to view/);
   assert.doesNotMatch(markup, /content\nImage 1/);
 });
 
@@ -563,9 +598,115 @@ test("inter-agent preview interactions leave the tab order until expanded", () =
   );
 
   assert.match(collapsedMarkup, /href="https:\/\/example.com" tabindex="-1"/);
-  assert.match(collapsedMarkup, /alt="Follow-up image"[^>]*tabindex="-1"/);
+  assert.match(collapsedMarkup, /Image attachment · expand to view/);
   assert.match(expandedMarkup, /href="https:\/\/example.com" tabindex="0"/);
   assert.match(expandedMarkup, /alt="Follow-up image"[^>]*tabindex="0"/);
+});
+
+test("collapsed inter-agent cards share one bounded content budget", () => {
+  const entry: ConversationEntry = {
+    id: "bounded-followup",
+    kind: "tool",
+    author: "root",
+    role: "system",
+    text: "Sent follow-up.",
+    timestamp: "09:42",
+    attachments: [],
+    toolName: "followup task",
+    toolStatus: "completed",
+    toolCategory: "multiAgent",
+    interAgent: {
+      kind: "followup",
+      direction: "outgoing",
+      targetPaths: ["/root/worker"],
+      primaryPath: "/root/worker",
+      title: "You -> @/root/worker",
+      contentParts: Array.from({ length: 40 }, (_, index) => ({
+        type: "text" as const,
+        text:
+          index === 39
+            ? `FAR_INTER_AGENT_SENTINEL${"z".repeat(500)}`
+            : `${index}:${"x".repeat(500)}`,
+      })),
+    },
+  };
+
+  const collapsedMarkup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen={false} />,
+  );
+  const expandedMarkup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen />,
+  );
+
+  assert.ok(collapsedMarkup.length < 20_000);
+  assert.doesNotMatch(collapsedMarkup, /FAR_INTER_AGENT_SENTINEL/);
+  assert.match(expandedMarkup, /FAR_INTER_AGENT_SENTINEL/);
+});
+
+test("collapsed legacy inter-agent bodies are bounded until expanded", () => {
+  const entry: ConversationEntry = {
+    id: "legacy-bounded-followup",
+    kind: "tool",
+    author: "root",
+    role: "system",
+    text: "Sent follow-up.",
+    timestamp: "09:42",
+    attachments: [],
+    toolName: "followup task",
+    toolStatus: "completed",
+    toolCategory: "multiAgent",
+    interAgent: {
+      kind: "followup",
+      direction: "outgoing",
+      targetPaths: ["/root/worker"],
+      primaryPath: "/root/worker",
+      title: "You -> @/root/worker",
+      body: `${"x".repeat(8_000)}FAR_LEGACY_BODY_SENTINEL`,
+    },
+  };
+
+  const collapsedMarkup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen={false} />,
+  );
+  const expandedMarkup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen />,
+  );
+
+  assert.ok(collapsedMarkup.length < 20_000);
+  assert.doesNotMatch(collapsedMarkup, /FAR_LEGACY_BODY_SENTINEL/);
+  assert.match(expandedMarkup, /FAR_LEGACY_BODY_SENTINEL/);
+});
+
+test("collapsed inter-agent metadata stays bounded for large grouped cards", () => {
+  const hugeTitle = `Visible title ${"t".repeat(8_000)}TITLE_TAIL_SENTINEL`;
+  const groupedEntries = Array.from({ length: 2_000 }, (_, index) => ({
+    id: `entry-${index}-${"i".repeat(500)}`,
+    kind: "tool" as const,
+    author: "root",
+    role: "system" as const,
+    text: `update ${index}`,
+    timestamp: "09:42",
+    attachments: [],
+    toolName: "followup task",
+    toolStatus: "completed",
+    toolCategory: "multiAgent" as const,
+    interAgent: {
+      kind: "followup" as const,
+      direction: "outgoing" as const,
+      targetPaths: ["/root/worker"],
+      primaryPath: "/root/worker",
+      title: index === 0 ? hugeTitle : `Update ${index}`,
+    },
+  }));
+
+  const markup = renderToStaticMarkup(
+    <ToolRow entries={groupedEntries} isOpen={false} />,
+  );
+
+  assert.ok(markup.length < 50_000);
+  assert.doesNotMatch(markup, /TITLE_TAIL_SENTINEL/);
+  assert.doesNotMatch(markup, /entry-1999/);
+  assert.match(markup, /data-conversation-entry-count="2000"/);
 });
 
 test("inter-agent cards bound closed previews and release full content when open", () => {
@@ -813,7 +954,7 @@ test("grouped inter-agent typed content stays within the group card", () => {
     <ToolRow entries={entries} isOpen={false} selectedEntryId="group-image" />,
   );
   assert.match(collapsedMarkup, /grouped text/);
-  assert.match(collapsedMarkup, /Image unavailable/);
+  assert.match(collapsedMarkup, /Image attachment · expand to view/);
   assert.match(
     collapsedMarkup,
     /class="tool-card-item-head inter-agent-list-item "[^>]*tabindex="-1"/,
@@ -2260,10 +2401,11 @@ test("archived history rows collapse previous conversation by default", () => {
   assert.match(markup, /1 archived item/);
   assert.match(markup, /<details class="archive-card">/);
   assert.doesNotMatch(markup, /<details class="archive-card" open/);
-  assert.match(markup, /old request/);
+  assert.doesNotMatch(markup, /old request/);
 });
 
-test("archived history rows show archived tool details when expanded", () => {
+test("archived history rows do not materialize nested tool details while collapsed", () => {
+  let formatCalls = 0;
   const markup = renderToStaticMarkup(
     <ArchivedHistoryRow
       entry={{
@@ -2290,7 +2432,12 @@ test("archived history rows show archived tool details when expanded", () => {
                 attachments: [],
                 toolName: "shell",
                 toolStatus: "completed",
-                toolDetails: "Command\npwd",
+                toolDetails: "Deferred command audit",
+                toolDetailsFactory: () => {
+                  formatCalls += 1;
+                  return "Command\npwd";
+                },
+                toolDetailsDeferred: true,
                 toolCategory: "command",
               },
             ],
@@ -2300,6 +2447,7 @@ test("archived history rows show archived tool details when expanded", () => {
     />,
   );
 
-  assert.match(markup, /archive-tool-stack/);
-  assert.match(markup, /Command[\s\S]*pwd/);
+  assert.equal(formatCalls, 0);
+  assert.doesNotMatch(markup, /archive-tool-stack/);
+  assert.doesNotMatch(markup, /Command[\s\S]*pwd/);
 });

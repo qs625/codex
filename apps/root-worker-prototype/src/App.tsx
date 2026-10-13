@@ -74,6 +74,11 @@ import {
   readStoredRightPanelView,
   storeRightPanelView,
 } from "./lib/rightPanelView";
+import {
+  isSafeRendererRecoverySearch,
+  pickRendererRetryThread,
+  rendererContextThreadId,
+} from "./lib/rendererRecovery";
 import { resolveThreadAnalysisCommandFocus } from "./lib/threadAnalysisCommandFocus";
 import {
   hasWorkspaceObjectDragData,
@@ -863,10 +868,18 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!selectedThreadId) {
-      return;
+    if (selectedThreadId) {
+      writeStoredSelectedThreadId(selectedThreadId);
     }
-    writeStoredSelectedThreadId(selectedThreadId);
+    const rendererThreadId = rendererContextThreadId(
+      window.location.search,
+      selectedThreadId,
+    );
+    void window.codexDesktop
+      .reportRendererContext({
+        threadId: rendererThreadId,
+      })
+      .catch(() => {});
   }, [selectedThreadId]);
 
   const selectedThreadPlan = selectedThreadId
@@ -1421,6 +1434,18 @@ function App() {
       const excludedInitialThreadIds = payload.materializedSelfThreadId
         ? new Set([payload.materializedSelfThreadId])
         : undefined;
+      if (isSafeRendererRecoverySearch(window.location.search)) {
+        setSelectedThreadId(null);
+        return;
+      }
+      const rendererRetryThread = pickRendererRetryThread(
+        normalizedThreads,
+        window.location.search,
+      );
+      if (rendererRetryThread) {
+        setSelectedThreadId(rendererRetryThread.id);
+        return;
+      }
       const preferredProjectThread = pickBootstrapInitialProjectThread(
         normalizedThreads,
         {

@@ -8,7 +8,257 @@ const {
   CAPSULE_SWITCH_EXIT_CODE,
   createClientRelaunchNotificationHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
+  createRendererCrashRecoveryController,
+  rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
+
+test("renderer crash recovery auto-loads a safe generation once and stops after a repeated crash", async () => {
+  let now = Date.parse("2026-10-13T04:14:00.000Z");
+  const timers = [];
+  const shells = [];
+  const reloads = [];
+  const evidence = [];
+  const controller = createRendererCrashRecoveryController({
+    now: () => now,
+    setTimeoutFn(callback, delay) {
+      const timer = { callback, delay, cleared: false };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeoutFn(timer) {
+      timer.cleared = true;
+    },
+    showRecoveryShell: async (state) => {
+      shells.push(state);
+    },
+    reloadRenderer: async (request) => {
+      reloads.push(request);
+    },
+    recordEvidence: async (record) => {
+      evidence.push(record);
+    },
+  });
+
+  await controller.handleRenderProcessGone({
+    reason: "oom",
+    exitCode: 5,
+    threadId: "thread-large",
+  });
+
+  assert.equal(shells[0].mode, "recovering");
+  assert.equal(shells[0].generation, 1);
+  assert.equal(shells[0].threadId, "thread-large");
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 750);
+  await timers[0].callback();
+  assert.deepEqual(reloads, [
+    {
+      generation: 2,
+      safeMode: true,
+      crashedThreadId: "thread-large",
+    },
+  ]);
+
+  now += 1_000;
+  await controller.handleRenderProcessGone({
+    reason: "crashed",
+    exitCode: 6,
+    threadId: "thread-large",
+  });
+
+  assert.equal(shells.at(-1).mode, "safe");
+  assert.equal(shells.at(-1).generation, 2);
+  assert.equal(timers.length, 1);
+  assert.equal(evidence.length, 2);
+
+  await controller.retryCurrentThread();
+  assert.deepEqual(reloads.at(-1), {
+    generation: 3,
+    safeMode: false,
+    crashedThreadId: "thread-large",
+  });
+});
+
+test("overlapping renderer crash handlers cannot schedule an obsolete automatic reload", async () => {
+  const timers = [];
+  const shells = [];
+  let releaseRecoveringShell;
+  let markRecoveringShellStarted;
+  const recoveringShellLoaded = new Promise((resolve) => {
+    releaseRecoveringShell = resolve;
+  });
+  const recoveringShellStarted = new Promise((resolve) => {
+    markRecoveringShellStarted = resolve;
+  });
+  const controller = createRendererCrashRecoveryController({
+    setTimeoutFn(callback, delay) {
+      timers.push({ callback, delay });
+      return timers.at(-1);
+    },
+    showRecoveryShell: async (state) => {
+      shells.push(state);
+      if (state.mode === "recovering") {
+        markRecoveringShellStarted();
+        await recoveringShellLoaded;
+      }
+    },
+    reloadRenderer: async () => {
+      throw new Error("obsolete handler must not reload");
+    },
+  });
+
+  const firstCrash = controller.handleRenderProcessGone({
+    reason: "oom",
+    exitCode: 5,
+    threadId: "thread-large",
+  });
+  await recoveringShellStarted;
+  const secondCrash = controller.handleRenderProcessGone({
+    reason: "crashed",
+    exitCode: 6,
+    threadId: "thread-large",
+  });
+  await secondCrash;
+  releaseRecoveringShell();
+  const firstResult = await firstCrash;
+
+  assert.equal(firstResult.mode, "superseded");
+  assert.deepEqual(
+    shells.map((shell) => shell.mode),
+    ["recovering", "safe"],
+  );
+  assert.equal(timers.length, 0);
+});
+
+test("renderer clean exit stays in the stable shell without automatic reload", async () => {
+  const timers = [];
+  const shells = [];
+  const reloads = [];
+  const controller = createRendererCrashRecoveryController({
+    setTimeoutFn(callback, delay) {
+      timers.push({ callback, delay });
+      return timers.at(-1);
+    },
+    showRecoveryShell: async (state) => {
+      shells.push(state);
+    },
+    reloadRenderer: async (request) => {
+      reloads.push(request);
+    },
+  });
+
+  await controller.handleRenderProcessGone({
+    reason: "clean-exit",
+    exitCode: 0,
+    threadId: null,
+  });
+
+  assert.equal(shells[0].mode, "safe");
+  assert.equal(timers.length, 0);
+  assert.equal(reloads.length, 0);
+  await controller.openSafeWorkspace();
+  assert.deepEqual(reloads, [
+    {
+      generation: 2,
+      safeMode: true,
+      crashedThreadId: null,
+    },
+  ]);
+});
+
+test("renderer crash recovery settles in the safe shell when the bounded reload fails", async () => {
+  const timers = [];
+  const shells = [];
+  const controller = createRendererCrashRecoveryController({
+    setTimeoutFn(callback, delay) {
+      timers.push({ callback, delay });
+      return timers.at(-1);
+    },
+    showRecoveryShell: async (state) => {
+      shells.push(state);
+    },
+    reloadRenderer: async () => {
+      throw new Error("renderer entry failed");
+    },
+  });
+
+  await controller.handleRenderProcessGone({
+    reason: "killed",
+    exitCode: 9,
+    threadId: "thread-large",
+  });
+  await timers[0].callback();
+
+  assert.equal(shells[0].mode, "recovering");
+  assert.equal(shells.at(-1).mode, "safe");
+  assert.equal(shells.at(-1).generation, 2);
+  assert.equal(shells.at(-1).reason, "renderer entry failed");
+});
+
+test("renderer crash recovery does not touch a closed window after an in-flight reload fails", async () => {
+  let rejectReload;
+  const shells = [];
+  const controller = createRendererCrashRecoveryController({
+    showRecoveryShell: async (state) => {
+      shells.push(state);
+    },
+    reloadRenderer: () =>
+      new Promise((_resolve, reject) => {
+        rejectReload = reject;
+      }),
+  });
+
+  const reload = controller.retryCurrentThread();
+  controller.dispose();
+  rejectReload(new Error("window destroyed"));
+  const result = await reload;
+
+  assert.equal(result.ok, false);
+  assert.equal(result.disposed, true);
+  assert.equal(shells.length, 0);
+});
+
+test("manual renderer recovery failure returns to the stable shell", async () => {
+  const shells = [];
+  const controller = createRendererCrashRecoveryController({
+    showRecoveryShell: async (state) => {
+      shells.push(state);
+    },
+    reloadRenderer: async () => {
+      throw new Error("manual reload failed");
+    },
+  });
+
+  await controller.handleRenderProcessGone({
+    reason: "clean-exit",
+    exitCode: 0,
+    threadId: "thread-large",
+  });
+  const result = await controller.retryCurrentThread();
+
+  assert.equal(result.ok, false);
+  assert.equal(shells.at(-1).mode, "safe");
+  assert.equal(shells.at(-1).reason, "manual reload failed");
+});
+
+test("renderer crash recovery shell bounds evidence and exposes explicit controls", () => {
+  const html = rendererCrashRecoveryHtml({
+    mode: "safe",
+    reason: "r".repeat(10_000),
+    exitCode: 9,
+    generation: 12,
+    timestamp: "2026-10-13T04:14:00.000Z",
+    threadId: `thread-${"x".repeat(10_000)}`,
+  });
+
+  assert.match(html, /Renderer stopped unexpectedly/);
+  assert.match(html, /Open safe workspace/);
+  assert.match(html, /Retry current thread/);
+  assert.match(html, /Generation[\s\S]*12/);
+  assert.ok(html.length < 30_000);
+  assert.doesNotMatch(html, /r{1000}/);
+  assert.doesNotMatch(html, /x{1000}/);
+});
 
 const COMPUTER_USE_HELPER_APP_NAME = "Root Worker Computer Use";
 const COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER =

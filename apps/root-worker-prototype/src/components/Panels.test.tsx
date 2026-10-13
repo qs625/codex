@@ -14,6 +14,7 @@ import type {
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 const {
   ConversationPanel,
+  ConversationSearchControls,
   NewThreadDialog,
   NewThreadPopover,
   ProjectSection,
@@ -430,6 +431,52 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(markup, /aria-label="Insert code"/);
   assert.doesNotMatch(markup, /aria-label="Open thread details"/);
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
+});
+
+test("conversation search visibly reports limited results and invalid long queries", () => {
+  const sharedProps = {
+    activeResult: null,
+    disabled: false,
+    inputRef: { current: null },
+    onClear: () => {},
+    onKeyDown: () => {},
+    onMoveNext: () => {},
+    onMovePrevious: () => {},
+    onQueryChange: () => {},
+    query: "needle",
+    resultCount: 2_000,
+    resultIndex: 0,
+    searching: false,
+  };
+  const limitedMarkup = renderToStaticMarkup(
+    <ConversationSearchControls
+      {...sharedProps}
+      searchResponse={{ limited: true, queryIssue: null }}
+    />,
+  );
+  const invalidMarkup = renderToStaticMarkup(
+    <ConversationSearchControls
+      {...sharedProps}
+      searchResponse={{
+        limited: false,
+        queryIssue: { type: "too_long", maxChars: 1_024 },
+      }}
+    />,
+  );
+
+  assert.match(limitedMarkup, /Result limit reached — narrow the query/);
+  assert.match(limitedMarkup, /role="status"/);
+  assert.match(invalidMarkup, /Query is too long \(maximum 1024 characters\)/);
+  assert.match(invalidMarkup, /aria-invalid="true"/);
+
+  const searchingMarkup = renderToStaticMarkup(
+    <ConversationSearchControls
+      {...sharedProps}
+      searching
+      searchResponse={{ limited: false, queryIssue: null }}
+    />,
+  );
+  assert.match(searchingMarkup, /Searching…/);
 });
 
 test("ConversationPanel does not submit or select suggestions during IME composition", () => {

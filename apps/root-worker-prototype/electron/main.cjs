@@ -128,9 +128,11 @@ const {
   createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
+  createRendererCrashRecoveryController,
   createRendererReloadLifecycleAdapter,
   isClientRelaunchNotification,
   observeClientRelaunchResult,
+  rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
 const {
   removeInstalledArtifactTree,
@@ -285,6 +287,8 @@ const handleClientRelaunchNotification =
     fullRelaunch: appRelaunch,
   });
 const windows = new Set();
+const rendererRecoveryByWindowId = new Map();
+const rendererThreadContextByWindowId = new Map();
 const browserPanelsByWindowId = new Map();
 const terminalPanelsByWindowId = new Map();
 const commandOutputCache = new Map();
@@ -421,23 +425,98 @@ async function createWindow() {
     },
   });
 
+  const rendererRecovery = createRendererCrashRecoveryController({
+    showRecoveryShell: (state) =>
+      window.loadURL(
+        `data:text/html;charset=utf-8,${encodeURIComponent(
+          rendererCrashRecoveryHtml(state),
+        )}`,
+      ),
+    reloadRenderer: (request) => loadRendererEntry(window, request),
+    recordEvidence: (record) => {
+      console.error(
+        "[prototype] renderer process gone",
+        JSON.stringify({
+          reason: record.reason,
+          exitCode: record.exitCode,
+          generation: record.generation,
+          timestamp: record.timestamp,
+          threadId: record.threadId,
+        }),
+      );
+    },
+  });
+  rendererRecoveryByWindowId.set(window.id, rendererRecovery);
   windows.add(window);
   window.on("closed", () => {
+    rendererRecovery.dispose();
     destroyBrowserPanel(window);
     terminalPanelsByWindowId.delete(window.id);
+    rendererRecoveryByWindowId.delete(window.id);
+    rendererThreadContextByWindowId.delete(window.id);
     windows.delete(window);
   });
+  window.webContents.on("render-process-gone", (_event, details) => {
+    if (quittingAfterAppServerStop || fatalPayloadExitRequested) {
+      return;
+    }
+    void rendererRecovery
+      .handleRenderProcessGone({
+        reason: details?.reason,
+        exitCode: details?.exitCode,
+        threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
+      })
+      .catch((error) => {
+        console.error(
+          "[prototype] renderer recovery failed",
+          JSON.stringify({
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      });
+  });
 
+  await loadRendererEntry(window, { generation: 1, safeMode: false });
   if (isDev) {
-    await window.loadURL(devServerUrl);
     if (process.env.ROOT_WORKER_OPEN_DEVTOOLS !== "0") {
       window.webContents.openDevTools({ mode: "detach" });
     }
-  } else {
-    await ensureBuiltRenderer();
-    await window.loadFile(builtRendererPath());
   }
   return window;
+}
+
+async function loadRendererEntry(
+  window,
+  { generation = 1, safeMode = false, crashedThreadId = null } = {},
+) {
+  if (window.isDestroyed()) {
+    throw new Error("Renderer window is destroyed");
+  }
+  const query = {
+    rendererGeneration: String(generation),
+    ...(safeMode ? { rendererRecovery: "safe" } : {}),
+    ...(!safeMode && typeof crashedThreadId === "string"
+      ? { rendererRetryThreadId: crashedThreadId.slice(0, 240) }
+      : {}),
+  };
+  if (safeMode) {
+    rendererThreadContextByWindowId.set(window.id, null);
+  } else if (typeof crashedThreadId === "string") {
+    rendererThreadContextByWindowId.set(
+      window.id,
+      crashedThreadId.slice(0, 240),
+    );
+  }
+  if (isDev) {
+    const target = new URL(devServerUrl);
+    for (const [key, value] of Object.entries(query)) {
+      target.searchParams.set(key, value);
+    }
+    await window.loadURL(target.toString());
+    return;
+  }
+  await ensureBuiltRenderer();
+  await window.loadFile(builtRendererPath(), { query });
 }
 
 async function primeMicrophoneAccessPrompt() {
@@ -567,6 +646,45 @@ ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
 
 ipcMain.handle("codex:relaunchApp", async (_event, payload = {}) => {
   return requestClientRelaunch(payload?.reason ?? "renderer");
+});
+
+ipcMain.handle("codex:reportRendererContext", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window || window.isDestroyed()) {
+    return { ok: false };
+  }
+  const threadId =
+    typeof payload?.threadId === "string"
+      ? payload.threadId.slice(0, 240)
+      : null;
+  rendererThreadContextByWindowId.set(window.id, threadId);
+  return { ok: true };
+});
+
+ipcMain.handle("codex:retryRendererCrash", async (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
+  if (!controller) {
+    return { ok: false, reason: "Renderer recovery is unavailable" };
+  }
+  const result = await controller.retryCurrentThread();
+  return {
+    ok: Boolean(result?.ok),
+    reason: result?.reason,
+  };
+});
+
+ipcMain.handle("codex:openRendererSafeEntry", async (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
+  if (!controller) {
+    return { ok: false, reason: "Renderer recovery is unavailable" };
+  }
+  const result = await controller.openSafeWorkspace();
+  return {
+    ok: Boolean(result?.ok),
+    reason: result?.reason,
+  };
 });
 
 ipcMain.handle("codex:bootstrap", async () => {

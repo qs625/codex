@@ -64,6 +64,9 @@ export type ConversationBuildState = {
 
 const AGENT_STATUS_PREVIEW_MAX_CHARS = 120;
 const ARTIFACT_SUMMARY_MAX_CHARS = 96;
+const MAX_EAGER_TOOL_DETAIL_VALUE_UNITS = 32_000;
+const LARGE_TOOL_DETAIL_PREVIEW =
+  "Large audit payload. Expand to format and view the exact content.";
 
 type CollabAgentStateView = {
   path?: string | null;
@@ -533,9 +536,9 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: commandLabel,
         toolStatus: statusForCommandExecutionNotification(item),
-        toolDetails: formatCommandExecutionNotificationDetails(
-          item,
-          commandLabel,
+        ...toolDetails(
+          () => formatCommandExecutionNotificationDetails(item, commandLabel),
+          [item.message, commandLabel],
         ),
         toolOutput: commandExecutionNotificationOutput(item),
         toolCategory: "command",
@@ -584,7 +587,10 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: item.tool,
         toolStatus: item.status,
-        toolDetails: formatStructuredToolDetails(item.arguments, item.output),
+        ...toolDetails(
+          () => formatStructuredToolDetails(item.arguments, item.output),
+          [item.arguments, item.output],
+        ),
         pollEventProgress,
         toolCategory: toolCategoryForName(item.tool),
       },
@@ -603,7 +609,7 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: formatCollabAgentToolTitle(item),
         toolStatus: item.status,
-        toolDetails: formatCollabAgentToolDetails(item),
+        ...toolDetails(() => formatCollabAgentToolDetails(item), [item]),
         toolCategory: "multiAgent",
         interAgent: buildCollabAgentToolPresentation(item),
       },
@@ -680,7 +686,10 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: item.label?.trim() || item.command,
         toolStatus: item.status,
-        toolDetails: formatEventCommandCallDetails(item),
+        ...toolDetails(
+          () => formatEventCommandCallDetails(item),
+          [item.output],
+        ),
         toolCategory: "eventDrivenSubscription",
       },
     ];
@@ -705,15 +714,12 @@ function buildConversationItemEntries(
     item.type === "mcpToolCall" ||
     item.type === "eventDrivenToolCall"
   ) {
-    const details =
+    const structuredOutput =
       item.type === "dynamicToolCall"
-        ? formatStructuredToolDetails(item.arguments, item.contentItems)
+        ? item.contentItems
         : item.type === "eventDrivenToolCall"
-          ? formatStructuredToolDetails(item.arguments, item.output)
-          : formatStructuredToolDetails(
-              item.arguments,
-              item.result ?? item.error,
-            );
+          ? item.output
+          : (item.result ?? item.error);
     return [
       {
         id: item.id,
@@ -725,7 +731,10 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: item.tool,
         toolStatus: item.status,
-        toolDetails: details,
+        ...toolDetails(
+          () => formatStructuredToolDetails(item.arguments, structuredOutput),
+          [item.arguments, structuredOutput],
+        ),
         toolCategory:
           item.type === "eventDrivenToolCall"
             ? "eventDrivenSubscription"
@@ -748,7 +757,11 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: item.title,
         toolStatus: "completed",
-        toolDetails: formatEventDrivenToolDetails(item),
+        ...toolDetails(
+          () => formatEventDrivenToolDetails(item, "full"),
+          [item.text],
+          () => formatEventDrivenToolDetails(item, "preview"),
+        ),
         toolCategory: "eventDrivenEvent",
       },
     ];
@@ -766,7 +779,10 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: `Workflow · ${item.event.workflowId}`,
         toolStatus: workflowRunProgressStatus(item),
-        toolDetails: formatWorkflowRunProgressDetails(item),
+        ...toolDetails(
+          () => formatWorkflowRunProgressDetails(item),
+          [item.event],
+        ),
         toolCategory: "workflow",
       },
     ];
@@ -784,7 +800,7 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: "Goal",
         toolStatus: item.goal.status,
-        toolDetails: formatThreadGoalUpdateDetails(item),
+        ...toolDetails(() => formatThreadGoalUpdateDetails(item), [item.goal]),
         toolCategory: "goal",
       },
     ];
@@ -1070,7 +1086,7 @@ function buildCollabAgentMessageEntry(
     attachments: [],
     toolName: formatCollabAgentMessageTitle(item),
     toolStatus: "completed",
-    toolDetails: formatCollabAgentMessageDetails(item),
+    ...toolDetails(() => formatCollabAgentMessageDetails(item), [item]),
     toolCategory: formatCollabAgentMessageCategory(item),
     interAgent: buildCollabAgentMessagePresentation(item),
   };
@@ -1415,6 +1431,7 @@ function summarizeEventDrivenTool(
 
 function formatEventDrivenToolDetails(
   item: Extract<ThreadItem, { type: "eventDrivenTool" }>,
+  capturedOutputMode: "full" | "preview",
 ) {
   const details = parseEventDrivenToolDetails(item.text);
   const sections = [
@@ -1424,9 +1441,11 @@ function formatEventDrivenToolDetails(
   ];
 
   if (details.capturedOutput !== null && details.capturedOutput.length > 0) {
-    sections.push(
-      `Captured output\n${previewCapturedOutput(details.capturedOutput)}`,
-    );
+    const capturedOutput =
+      capturedOutputMode === "preview"
+        ? previewCapturedOutput(details.capturedOutput)
+        : details.capturedOutput;
+    sections.push(`Captured output\n${capturedOutput}`);
   }
 
   return sections.join("\n\n");
@@ -1985,7 +2004,7 @@ function buildCollabAgentStatusUpdateEntry(
     attachments: [],
     toolName: formatCollabAgentStatusUpdateTitle(item),
     toolStatus: "completed",
-    toolDetails: formatCollabAgentStatusUpdateDetails(item),
+    ...toolDetails(() => formatCollabAgentStatusUpdateDetails(item), [item]),
     toolCategory: "subagentNotification",
     interAgent: buildCollabAgentStatusPresentation(item),
   };
@@ -2211,8 +2230,10 @@ function buildInjectedContextEntries(
         attachments: [],
         toolName: item.title,
         toolStatus: "completed",
-        toolDetails:
-          item.preview || item.title || "Initial context was injected.",
+        ...toolDetails(
+          () => item.preview || item.title || "Initial context was injected.",
+          [item.preview, item.title],
+        ),
         toolCategory: "context",
       },
     ];
@@ -2230,10 +2251,89 @@ function buildInjectedContextEntries(
       attachments: [],
       toolName: `${item.title} · ${label}`,
       toolStatus: "completed",
-      toolDetails: `${label}\n${text}`,
+      ...toolDetails(() => `${label}\n${text}`, [label, text]),
       toolCategory: "context",
     };
   });
+}
+
+function toolDetails(
+  exactFormatter: () => string,
+  values: unknown[],
+  eagerFormatter: (() => string) | null = null,
+): Pick<
+  ConversationEntry,
+  "toolDetails" | "toolDetailsFactory" | "toolDetailsDeferred"
+> {
+  if (valuesFitWithinBudget(values, MAX_EAGER_TOOL_DETAIL_VALUE_UNITS)) {
+    return { toolDetails: (eagerFormatter ?? exactFormatter)() };
+  }
+  return {
+    toolDetails: LARGE_TOOL_DETAIL_PREVIEW,
+    toolDetailsFactory: exactFormatter,
+    toolDetailsDeferred: true,
+  };
+}
+
+function valuesFitWithinBudget(values: unknown[], budget: number) {
+  let remaining = budget;
+  const pending: Iterator<unknown>[] = [values.values()];
+  const seen = new Set<object>();
+
+  while (pending.length > 0) {
+    const iterator = pending.at(-1)!;
+    const next = iterator.next();
+    if (next.done) {
+      pending.pop();
+      continue;
+    }
+    const value = next.value;
+    if (value === null || value === undefined) {
+      remaining -= 4;
+    } else if (typeof value === "string") {
+      remaining -= value.length;
+    } else if (
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      typeof value === "bigint"
+    ) {
+      remaining -= 16;
+    } else if (typeof value === "object") {
+      if (seen.has(value)) {
+        continue;
+      }
+      seen.add(value);
+      if (Array.isArray(value)) {
+        remaining -= value.length;
+        if (remaining < 0) {
+          return false;
+        }
+        pending.push(value.values());
+      } else {
+        const record = value as Record<string, unknown>;
+        pending.push(ownEnumerableBudgetValues(record));
+      }
+    } else {
+      remaining -= 32;
+    }
+
+    if (remaining < 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function* ownEnumerableBudgetValues(
+  record: Record<string, unknown>,
+): Generator<unknown> {
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) {
+      continue;
+    }
+    yield key;
+    yield record[key];
+  }
 }
 
 function basename(filePath: string) {

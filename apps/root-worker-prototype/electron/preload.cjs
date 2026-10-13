@@ -52,6 +52,7 @@ const invokeChannels = {
       listSkills listWorkflows createThread getSelfProject startSelfCommand
       archiveThread deleteAgent readCompactHistory setThreadRunConfig subscribeThread
       unsubscribeThread getThreadGoal setThreadGoal clearThreadGoal
+      reportRendererContext retryRendererCrash openRendererSafeEntry
       listLocalDirectory readLocalFile writeLocalFile readLocalImage
       readGitSnapshot readGitCommitFiles readGitCommitFileDiff readGitFileDiff
       readGitStatusSnapshot lspDefinition lspStatus openLink sendMessage
