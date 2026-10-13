@@ -50,9 +50,11 @@ import {
   trimPath,
 } from "../lib/thread";
 import {
-  buildConversationSearchResults,
+  buildConversationSearchResultsAsync,
+  emptyConversationSearchResponse,
   getNextConversationSearchIndex,
   type ConversationSearchResult,
+  type ConversationSearchResponse,
 } from "../lib/conversationSearch";
 import { isVoiceCaptureToggleDisabled } from "../lib/voiceCaptureState";
 import {
@@ -1391,6 +1393,12 @@ export function ConversationPanel({
   );
   const [conversationSearchOpen, setConversationSearchOpen] = useState(false);
   const [conversationSearchQuery, setConversationSearchQuery] = useState("");
+  const [conversationSearchResults, setConversationSearchResults] =
+    useState<ConversationSearchResponse>(() =>
+      emptyConversationSearchResponse(""),
+    );
+  const [conversationSearchPending, setConversationSearchPending] =
+    useState(false);
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
   const [conversationFocusSource, setConversationFocusSource] = useState<
@@ -1416,23 +1424,16 @@ export function ConversationPanel({
       slashQuery,
     ],
   );
-  const conversationSearchResults = useMemo(
-    () =>
-      buildConversationSearchResults(
-        conversationCells,
-        conversationSearchQuery,
-      ),
-    [conversationCells, conversationSearchQuery],
-  );
+  const conversationSearchMatches = conversationSearchResults.results;
   const safeActiveSearchIndex =
-    conversationSearchResults.length > 0
-      ? Math.min(activeSearchIndex, conversationSearchResults.length - 1)
+    conversationSearchMatches.length > 0
+      ? Math.min(activeSearchIndex, conversationSearchMatches.length - 1)
       : 0;
   const activeSearchResult =
-    conversationSearchResults[safeActiveSearchIndex] ?? null;
+    conversationSearchMatches[safeActiveSearchIndex] ?? null;
   const conversationSearchMatchingCellIds = useMemo(
-    () => new Set(conversationSearchResults.map((result) => result.cellId)),
-    [conversationSearchResults],
+    () => new Set(conversationSearchMatches.map((result) => result.cellId)),
+    [conversationSearchMatches],
   );
   const focusedSearchItem = useMemo(
     () =>
@@ -1461,6 +1462,50 @@ export function ConversationPanel({
     voiceCaptureStatus === "connecting" ||
     voiceCaptureStatus === "listening" ||
     voiceCaptureStatus === "stopping";
+
+  useEffect(() => {
+    const initialResponse = emptyConversationSearchResponse(
+      conversationSearchQuery,
+    );
+    setConversationSearchResults(initialResponse);
+    if (
+      initialResponse.queryIssue ||
+      !conversationSearchQuery.trim() ||
+      !conversationSearchOpen
+    ) {
+      setConversationSearchPending(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setConversationSearchPending(true);
+    const timer = globalThis.setTimeout(() => {
+      void buildConversationSearchResultsAsync(
+        conversationCells,
+        conversationSearchQuery,
+        { signal: controller.signal },
+      )
+        .then((response) => {
+          if (!controller.signal.aborted) {
+            setConversationSearchResults(response);
+            setConversationSearchPending(false);
+          }
+        })
+        .catch((error: unknown) => {
+          if (
+            !controller.signal.aborted &&
+            (!(error instanceof DOMException) || error.name !== "AbortError")
+          ) {
+            setConversationSearchPending(false);
+          }
+        });
+    }, 75);
+
+    return () => {
+      globalThis.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [conversationCells, conversationSearchOpen, conversationSearchQuery]);
 
   useEffect(() => {
     setSelectedSlashIndex(0);
@@ -1527,14 +1572,14 @@ export function ConversationPanel({
   }, []);
 
   useEffect(() => {
-    if (conversationSearchResults.length === 0) {
+    if (conversationSearchMatches.length === 0) {
       setActiveSearchIndex(0);
       return;
     }
     setActiveSearchIndex((current) =>
-      Math.min(current, conversationSearchResults.length - 1),
+      Math.min(current, conversationSearchMatches.length - 1),
     );
-  }, [conversationSearchResults.length]);
+  }, [conversationSearchMatches.length]);
 
   useEffect(() => {
     if (!activeSearchResult) {
@@ -1592,13 +1637,13 @@ export function ConversationPanel({
   }
 
   function moveConversationSearchResult(direction: -1 | 1) {
-    if (conversationSearchResults.length === 0) {
+    if (conversationSearchMatches.length === 0) {
       return;
     }
     setActiveSearchIndex((current) =>
       getNextConversationSearchIndex(
         current,
-        conversationSearchResults.length,
+        conversationSearchMatches.length,
         direction,
       ),
     );
@@ -1703,8 +1748,10 @@ export function ConversationPanel({
                     setActiveSearchIndex(0);
                   }}
                   query={conversationSearchQuery}
-                  resultCount={conversationSearchResults.length}
+                  resultCount={conversationSearchMatches.length}
                   resultIndex={safeActiveSearchIndex}
+                  searchResponse={conversationSearchResults}
+                  searching={conversationSearchPending}
                 />
               ) : (
                 <button
@@ -2064,7 +2111,7 @@ function formatCompactNumber(value: number) {
   return String(value);
 }
 
-function ConversationSearchControls({
+export function ConversationSearchControls({
   activeResult,
   disabled,
   inputRef,
@@ -2076,6 +2123,8 @@ function ConversationSearchControls({
   query,
   resultCount,
   resultIndex,
+  searchResponse,
+  searching,
 }: {
   activeResult: ConversationSearchResult | null;
   disabled: boolean;
@@ -2088,6 +2137,8 @@ function ConversationSearchControls({
   query: string;
   resultCount: number;
   resultIndex: number;
+  searchResponse: Pick<ConversationSearchResponse, "limited" | "queryIssue">;
+  searching: boolean;
 }) {
   const hasResults = resultCount > 0;
   const countLabel = hasResults
@@ -2096,6 +2147,13 @@ function ConversationSearchControls({
   const title = activeResult
     ? `${activeResult.sourceLabel}: ${activeResult.preview}`
     : "No matches";
+  const statusMessage = searchResponse.queryIssue
+    ? `Query is too long (maximum ${searchResponse.queryIssue.maxChars} characters)`
+    : searching
+      ? "Searching…"
+      : searchResponse.limited
+        ? "Result limit reached — narrow the query"
+        : null;
 
   return (
     <div className="conversation-search-controls" title={title}>
@@ -2106,9 +2164,15 @@ function ConversationSearchControls({
         disabled={disabled}
         placeholder="Search conversation"
         value={query}
+        aria-invalid={searchResponse.queryIssue ? "true" : undefined}
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={onKeyDown}
       />
+      {statusMessage ? (
+        <span className="conversation-search-notice" role="status">
+          {statusMessage}
+        </span>
+      ) : null}
       <span className="conversation-search-count">{countLabel}</span>
       <button
         type="button"

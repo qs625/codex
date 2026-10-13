@@ -44,6 +44,7 @@ import {
   queuePendingThreadUpdate,
   retractThreadItems,
   threadSidebarSelectionReveal,
+  threadItemsEqual,
   rootAgentPathFromTaskName,
   threadDisplayStatusClass,
   threadStatusClass,
@@ -62,6 +63,46 @@ import {
 } from "./thread";
 import { CHAT_COMPAT_CWD_BASENAME } from "./chatCompat";
 import type { Thread, ThreadItem, TreeNode, Turn } from "../types";
+
+test("thread item equality is exact without serializing large payloads", () => {
+  const left = {
+    type: "builtinToolCall" as const,
+    id: "tool-1",
+    tool: "example",
+    arguments: { path: "/tmp" },
+    status: "completed",
+    output: { payload: "x".repeat(3 * 1024 * 1024) },
+  };
+  Object.defineProperty(left, "toJSON", {
+    enumerable: false,
+    value() {
+      throw new Error("thread item equality must not stringify");
+    },
+  });
+  const right = {
+    type: "builtinToolCall" as const,
+    id: "tool-1",
+    tool: "example",
+    arguments: { path: "/tmp" },
+    status: "completed",
+    output: { payload: "x".repeat(3 * 1024 * 1024) },
+  };
+  Object.defineProperty(right, "toJSON", {
+    enumerable: false,
+    value() {
+      throw new Error("thread item equality must not stringify");
+    },
+  });
+
+  assert.equal(threadItemsEqual(left, right), true);
+  assert.equal(
+    threadItemsEqual(left, {
+      ...right,
+      status: "failed",
+    }),
+    false,
+  );
+});
 
 function makeThread(): Thread {
   return {

@@ -990,6 +990,8 @@ export type ConversationEntry = {
   toolName?: string;
   toolStatus?: string;
   toolDetails?: string;
+  toolDetailsFactory?: () => string;
+  toolDetailsDeferred?: boolean;
   toolOutput?: {
     label: string;
     text: string;

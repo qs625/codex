@@ -65,6 +65,134 @@ function makeThreadWithTurns(turns: Thread["turns"]): Thread {
   };
 }
 
+test("primary build does not stringify hidden compact history or a collapsed large tool payload", () => {
+  let stringifyCalls = 0;
+  const largeOutput = {
+    payload: "x".repeat(3 * 1024 * 1024),
+    toJSON() {
+      stringifyCalls += 1;
+      return { payload: this.payload };
+    },
+  };
+  const oldTurns = Array.from({ length: 200 }, (_, index) =>
+    makeTurn(
+      [
+        {
+          type: "builtinToolCall" as const,
+          id: `old-tool-${index}`,
+          tool: "old_tool",
+          arguments: { index },
+          status: "completed",
+          output: largeOutput,
+        },
+        {
+          type: "contextCompaction" as const,
+          id: `compact-${index}`,
+          summary: null,
+        },
+        {
+          type: "agentMessage" as const,
+          id: `compact-${index}:summary`,
+          text: `summary ${index}`,
+          phase: null,
+          memoryCitation: null,
+        },
+      ],
+      {
+        id: `turn-${index}`,
+        startedAt: index + 1,
+        completedAt: index + 1,
+      },
+    ),
+  );
+  const latestTurn = makeTurn(
+    [
+      {
+        type: "contextCompaction",
+        id: "compact-latest",
+        summary: null,
+      },
+      {
+        type: "agentMessage",
+        id: "compact-latest:summary",
+        text: "latest summary",
+        phase: null,
+        memoryCitation: null,
+      },
+      {
+        type: "builtinToolCall",
+        id: "large-tool",
+        tool: "large_tool",
+        arguments: { request: "inspect" },
+        status: "completed",
+        output: largeOutput,
+      },
+    ],
+    {
+      id: "turn-latest",
+      startedAt: 500,
+      completedAt: 500,
+    },
+  );
+
+  const state = buildConversationState(
+    makeThreadWithTurns([...oldTurns, latestTurn]),
+  );
+
+  assert.equal(stringifyCalls, 0);
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    ["compact-latest", "compact-latest:summary", "large-tool"],
+  );
+  assert.equal(state.entries.at(-1)?.toolDetailsDeferred, true);
+});
+
+test("large container budget checks stop before visiting all payload members", () => {
+  const largeArray = new Array(1_000_000);
+  Object.defineProperty(largeArray, 0, {
+    enumerable: true,
+    get() {
+      throw new Error("oversized array entries must not be visited");
+    },
+  });
+  const wideObject: Record<string, unknown> = {};
+  for (let index = 0; index < 10_000; index += 1) {
+    wideObject[`property-${index}`] = index;
+  }
+  Object.defineProperty(wideObject, "zz-late-value", {
+    enumerable: true,
+    get() {
+      throw new Error("budget scan must stop before late object values");
+    },
+  });
+
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "builtinToolCall",
+        id: "large-array",
+        tool: "large_array",
+        arguments: {},
+        status: "completed",
+        output: largeArray,
+      },
+      {
+        type: "builtinToolCall",
+        id: "wide-object",
+        tool: "wide_object",
+        arguments: {},
+        status: "completed",
+        output: wideObject,
+      },
+    ]),
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.toolDetailsDeferred),
+    [true, true],
+  );
+});
+
 test("separates command, event subscriptions, event notifications, and multi-agent items into different tool cells", () => {
   const entries = buildConversationEntries(
     makeThread([
@@ -2348,11 +2476,17 @@ test("shows structured follow-up text and image refs in outgoing inter-agent ite
   assert.doesNotMatch(entries[0]?.text ?? "", /stale previous task result/);
   const cells = buildConversationCells(entries);
   assert.equal(
-    buildConversationSearchResults(cells, "please compare this").length,
+    buildConversationSearchResults(cells, "please compare this").results.length,
     1,
   );
-  assert.equal(buildConversationSearchResults(cells, "image-1").length, 1);
-  assert.equal(buildConversationSearchResults(cells, "base64").length, 0);
+  assert.equal(
+    buildConversationSearchResults(cells, "image-1").results.length,
+    1,
+  );
+  assert.equal(
+    buildConversationSearchResults(cells, "base64").results.length,
+    0,
+  );
 });
 
 test("shows legacy sendMessage collab messages as follow-up messages", () => {
@@ -3802,18 +3936,20 @@ test("primary conversation starts at the latest compact pair while audit history
     ["ordinary:summary", "after-third-compact"],
   );
   assert.deepEqual(
-    buildConversationSearchResults(state.cells, "summary after first compact"),
+    buildConversationSearchResults(state.cells, "summary after first compact")
+      .results,
     [],
   );
   assert.deepEqual(
-    buildConversationSearchResults(state.cells, "summary after second compact"),
+    buildConversationSearchResults(state.cells, "summary after second compact")
+      .results,
     [],
   );
   assert.deepEqual(
     buildConversationSearchResults(
       state.cells,
       "ordinary suffix-like evidence",
-    ).map((result) => result.entryId),
+    ).results.map((result) => result.entryId),
     ["ordinary:summary"],
   );
 

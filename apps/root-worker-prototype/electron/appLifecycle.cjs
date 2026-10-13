@@ -808,12 +808,280 @@ function requestFullRelaunchFallback(
   return result;
 }
 
+const RENDERER_CRASH_RECOVERY_DELAY_MS = 750;
+const RENDERER_CRASH_REPEAT_WINDOW_MS = 10_000;
+const RENDERER_CRASH_EVIDENCE_TEXT_MAX_CHARS = 240;
+
+function createRendererCrashRecoveryController({
+  now = Date.now,
+  setTimeoutFn = setTimeout,
+  clearTimeoutFn = clearTimeout,
+  showRecoveryShell,
+  reloadRenderer,
+  recordEvidence,
+  initialGeneration = 1,
+  recoveryDelayMs = RENDERER_CRASH_RECOVERY_DELAY_MS,
+  repeatWindowMs = RENDERER_CRASH_REPEAT_WINDOW_MS,
+} = {}) {
+  let generation = initialGeneration;
+  let crashedThreadId = null;
+  let lastCrashAt = null;
+  let pendingRecoveryTimer = null;
+  let automaticRecoveryAttempted = false;
+  let disposed = false;
+  let loadSequence = 0;
+  let crashSequence = 0;
+  let latestCrashState = null;
+
+  function clearPendingRecovery() {
+    if (pendingRecoveryTimer !== null) {
+      clearTimeoutFn(pendingRecoveryTimer);
+      pendingRecoveryTimer = null;
+    }
+  }
+
+  async function safelyShowRecoveryShell(state) {
+    if (disposed) {
+      return false;
+    }
+    try {
+      await showRecoveryShell?.(state);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function loadRendererWithFallback({ safeMode }) {
+    clearPendingRecovery();
+    if (disposed) {
+      return { ok: false, disposed: true };
+    }
+    const requestSequence = ++loadSequence;
+    generation += 1;
+    try {
+      await reloadRenderer?.({
+        generation,
+        safeMode,
+        crashedThreadId,
+      });
+      return { ok: true, generation };
+    } catch (error) {
+      if (disposed || requestSequence !== loadSequence) {
+        return { ok: false, disposed };
+      }
+      const reason = boundedRendererCrashText(
+        error instanceof Error ? error.message : String(error),
+      );
+      await showStableShell({
+        ...(latestCrashState ?? {
+          exitCode: null,
+          timestamp: new Date(now()).toISOString(),
+        }),
+        reason,
+      });
+      return { ok: false, generation, reason };
+    }
+  }
+
+  async function showStableShell(state) {
+    return safelyShowRecoveryShell({
+      ...state,
+      mode: "safe",
+      generation,
+      threadId: crashedThreadId,
+    });
+  }
+
+  return {
+    async handleRenderProcessGone({ reason, exitCode, threadId = null } = {}) {
+      if (disposed) {
+        return { mode: "disposed", generation };
+      }
+      const currentCrashSequence = ++crashSequence;
+      clearPendingRecovery();
+      const timestampMs = now();
+      const normalizedReason = boundedRendererCrashText(reason) || "unknown";
+      const normalizedExitCode = Number.isFinite(exitCode) ? exitCode : null;
+      crashedThreadId = boundedRendererCrashText(threadId);
+      const repeatedCrash =
+        lastCrashAt !== null && timestampMs - lastCrashAt <= repeatWindowMs;
+      lastCrashAt = timestampMs;
+      const state = {
+        reason: normalizedReason,
+        exitCode: normalizedExitCode,
+        generation,
+        timestamp: new Date(timestampMs).toISOString(),
+        threadId: crashedThreadId,
+      };
+      latestCrashState = state;
+      try {
+        await recordEvidence?.(state);
+      } catch {
+        // Crash recovery must not fail because optional evidence recording did.
+      }
+      if (disposed || currentCrashSequence !== crashSequence) {
+        return { mode: "superseded", generation };
+      }
+
+      const canRecoverAutomatically =
+        normalizedReason !== "clean-exit" &&
+        !repeatedCrash &&
+        !automaticRecoveryAttempted;
+      if (!canRecoverAutomatically) {
+        await showStableShell(state);
+        if (disposed || currentCrashSequence !== crashSequence) {
+          return { mode: "superseded", generation };
+        }
+        return { mode: "safe", generation };
+      }
+
+      automaticRecoveryAttempted = true;
+      await safelyShowRecoveryShell({ ...state, mode: "recovering" });
+      if (disposed || currentCrashSequence !== crashSequence) {
+        return { mode: "superseded", generation };
+      }
+      const scheduledGeneration = generation;
+      const scheduledCrashSequence = currentCrashSequence;
+      pendingRecoveryTimer = setTimeoutFn(async () => {
+        pendingRecoveryTimer = null;
+        if (
+          disposed ||
+          generation !== scheduledGeneration ||
+          crashSequence !== scheduledCrashSequence
+        ) {
+          return;
+        }
+        await loadRendererWithFallback({ safeMode: true });
+      }, recoveryDelayMs);
+      return { mode: "recovering", generation };
+    },
+    retryCurrentThread() {
+      return loadRendererWithFallback({ safeMode: false });
+    },
+    openSafeWorkspace() {
+      return loadRendererWithFallback({ safeMode: true });
+    },
+    dispose() {
+      disposed = true;
+      loadSequence += 1;
+      crashSequence += 1;
+      clearPendingRecovery();
+    },
+    state() {
+      return {
+        generation,
+        crashedThreadId,
+        automaticRecoveryAttempted,
+        pendingRecovery: pendingRecoveryTimer !== null,
+        disposed,
+        crashSequence,
+      };
+    },
+  };
+}
+
+function rendererCrashRecoveryHtml({
+  mode,
+  reason,
+  exitCode,
+  generation,
+  timestamp,
+  threadId,
+} = {}) {
+  const normalizedMode = mode === "recovering" ? "recovering" : "safe";
+  const title =
+    normalizedMode === "recovering"
+      ? "Renderer stopped unexpectedly"
+      : "Renderer stopped unexpectedly";
+  const message =
+    normalizedMode === "recovering"
+      ? "Morpheus is reopening a safe workspace without the previous thread."
+      : "Automatic recovery stopped to avoid a crash loop. Open a safe workspace or explicitly retry the previous thread.";
+  const evidence = [
+    ["Reason", boundedRendererCrashText(reason) || "unknown"],
+    ["Exit code", Number.isFinite(exitCode) ? String(exitCode) : "unavailable"],
+    [
+      "Generation",
+      Number.isFinite(generation) ? String(generation) : "unknown",
+    ],
+    ["Time", boundedRendererCrashText(timestamp) || "unknown"],
+    ["Thread", boundedRendererCrashText(threadId) || "none selected"],
+  ];
+  const evidenceHtml = evidence
+    .map(
+      ([label, value]) =>
+        `<div class="fact"><dt>${escapeRendererCrashHtml(label)}</dt><dd>${escapeRendererCrashHtml(value)}</dd></div>`,
+    )
+    .join("");
+  const disabled = normalizedMode === "recovering" ? " disabled" : "";
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeRendererCrashHtml(title)}</title>
+  <style>
+    :root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0c1117; color: #e6edf3; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 32px; background: #0c1117; }
+    main { width: min(620px, 100%); border: 1px solid #30363d; border-radius: 14px; background: #161b22; padding: 28px; box-shadow: 0 18px 50px rgba(0,0,0,.28); }
+    .eyebrow { margin: 0 0 8px; color: #f2cc60; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: 24px; line-height: 1.25; }
+    p { margin: 12px 0 0; color: #9da7b1; line-height: 1.55; }
+    dl { margin: 22px 0 0; padding: 14px 16px; border: 1px solid #30363d; border-radius: 10px; background: #0d1117; }
+    .fact { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 12px; padding: 5px 0; }
+    dt { color: #7d8590; }
+    dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+    button { appearance: none; border: 1px solid #3d444d; border-radius: 8px; padding: 9px 13px; color: #e6edf3; background: #21262d; font: inherit; font-weight: 600; cursor: pointer; }
+    button.primary { border-color: #2f81f7; background: #1f6feb; color: white; }
+    button:disabled { cursor: wait; opacity: .55; }
+    .note { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">${normalizedMode === "recovering" ? "Recovering" : "Safe recovery"}</p>
+    <h1>${escapeRendererCrashHtml(title)}</h1>
+    <p>${escapeRendererCrashHtml(message)}</p>
+    <dl>${evidenceHtml}</dl>
+    <div class="actions">
+      <button class="primary" type="button"${disabled} onclick="window.codexDesktop.openRendererSafeEntry()">Open safe workspace</button>
+      <button type="button"${disabled} onclick="window.codexDesktop.retryRendererCrash()">Retry current thread</button>
+    </div>
+    <p class="note">The crash evidence above is bounded and does not include conversation payloads.</p>
+  </main>
+</body>
+</html>`;
+}
+
+function boundedRendererCrashText(value) {
+  if (typeof value !== "string") {
+    return value == null
+      ? null
+      : String(value).slice(0, RENDERER_CRASH_EVIDENCE_TEXT_MAX_CHARS);
+  }
+  return value.slice(0, RENDERER_CRASH_EVIDENCE_TEXT_MAX_CHARS);
+}
+
+function escapeRendererCrashHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 module.exports = {
   CAPSULE_SWITCH_EXIT_CODE,
   createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
+  createRendererCrashRecoveryController,
   createRendererReloadLifecycleAdapter,
   isClientRelaunchNotification,
   observeClientRelaunchResult,
+  rendererCrashRecoveryHtml,
 };

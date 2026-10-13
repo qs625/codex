@@ -1954,11 +1954,59 @@ function threadItemsArrayEqual(left: ThreadItem[], right: ThreadItem[]) {
   );
 }
 
-function threadItemsEqual(left: ThreadItem, right: ThreadItem | undefined) {
+export function threadItemsEqual(
+  left: ThreadItem,
+  right: ThreadItem | undefined,
+) {
   if (!right) {
     return false;
   }
-  return left === right || JSON.stringify(left) === JSON.stringify(right);
+  return allocationSafeValuesEqual(left, right);
+}
+
+function allocationSafeValuesEqual(left: unknown, right: unknown): boolean {
+  const pending: Array<[unknown, unknown]> = [[left, right]];
+  while (pending.length > 0) {
+    const [leftValue, rightValue] = pending.pop()!;
+    if (Object.is(leftValue, rightValue)) {
+      continue;
+    }
+    if (
+      leftValue === null ||
+      rightValue === null ||
+      typeof leftValue !== "object" ||
+      typeof rightValue !== "object"
+    ) {
+      return false;
+    }
+    if (Array.isArray(leftValue) || Array.isArray(rightValue)) {
+      if (!Array.isArray(leftValue) || !Array.isArray(rightValue)) {
+        return false;
+      }
+      if (leftValue.length !== rightValue.length) {
+        return false;
+      }
+      for (let index = 0; index < leftValue.length; index += 1) {
+        pending.push([leftValue[index], rightValue[index]]);
+      }
+      continue;
+    }
+
+    const leftRecord = leftValue as Record<string, unknown>;
+    const rightRecord = rightValue as Record<string, unknown>;
+    const leftKeys = Object.keys(leftRecord);
+    const rightKeys = Object.keys(rightRecord);
+    if (leftKeys.length !== rightKeys.length) {
+      return false;
+    }
+    for (const key of leftKeys) {
+      if (!Object.hasOwn(rightRecord, key)) {
+        return false;
+      }
+      pending.push([leftRecord[key], rightRecord[key]]);
+    }
+  }
+  return true;
 }
 
 export function pruneThreadSnapshotToLatestCompact(thread: Thread): Thread {

@@ -79,6 +79,17 @@ declare global {
         alreadyRequested?: boolean;
         reason?: string | null;
       }>;
+      reportRendererContext: (payload: {
+        threadId: string | null;
+      }) => Promise<{ ok: boolean }>;
+      retryRendererCrash: () => Promise<{
+        ok: boolean;
+        reason?: string;
+      }>;
+      openRendererSafeEntry: () => Promise<{
+        ok: boolean;
+        reason?: string;
+      }>;
       bootstrap: () => Promise<{
         workspace: string;
         threads: unknown[];

@@ -11,9 +11,7 @@ export type ConversationFlatItemState = {
   entries: ConversationEntry[];
 };
 
-type PreviousActiveCommandFlatItemState = ConversationFlatItemState & {
-  itemSignature: string;
-};
+type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
 
 type BuildConversationItemEntries = (
   item: ThreadItem,
@@ -65,7 +63,8 @@ export function buildActiveCommandConversationTail({
     const rebuiltEntries =
       previousFlatItem &&
       previousFlatItem.id === item.id &&
-      previousFlatItem.itemSignature === threadItemSignature(item) &&
+      previousFlatItem.item.type === "commandExecution" &&
+      commandExecutionItemsEqual(previousFlatItem.item, item) &&
       previousFlatItem.timestamp === itemTimestamp
         ? previousFlatItem.entries
         : buildItemEntries(item, {
@@ -97,7 +96,7 @@ export function buildActiveCommandConversationTail({
 function buildPreviousActiveCommandFlatItemLookup(
   previous: { flatItems: ConversationFlatItemState[] } | null | undefined,
 ) {
-  const lookup = new Map<string, PreviousActiveCommandFlatItemState>();
+  const lookup = new Map<string, ConversationFlatItemState>();
   for (const flatItem of previous?.flatItems ?? []) {
     if (
       flatItem.item.type === "commandExecution" &&
@@ -105,10 +104,7 @@ function buildPreviousActiveCommandFlatItemLookup(
         (entry) => entry.turnId === activeCommandTurnId(flatItem.id),
       )
     ) {
-      lookup.set(flatItem.id, {
-        ...flatItem,
-        itemSignature: threadItemSignature(flatItem.item),
-      });
+      lookup.set(flatItem.id, flatItem);
     }
   }
   return lookup;
@@ -118,6 +114,23 @@ function activeCommandTurnId(commandItemId: string) {
   return `active-command:${commandItemId}`;
 }
 
-function threadItemSignature(item: ThreadItem) {
-  return JSON.stringify(item);
+function commandExecutionItemsEqual(
+  left: CommandExecutionItem,
+  right: CommandExecutionItem,
+) {
+  return (
+    left.id === right.id &&
+    left.command === right.command &&
+    left.cwd === right.cwd &&
+    left.processId === right.processId &&
+    left.source === right.source &&
+    left.status === right.status &&
+    left.initialWaitMs === right.initialWaitMs &&
+    left.notifyOn === right.notifyOn &&
+    left.aggregatedOutput === right.aggregatedOutput &&
+    left.exitCode === right.exitCode &&
+    left.durationMs === right.durationMs &&
+    left.startedAtMs === right.startedAtMs &&
+    left.completedAtMs === right.completedAtMs
+  );
 }
