@@ -1445,7 +1445,7 @@ impl Session {
     }
 
     async fn record_initial_history(&self, conversation_history: InitialHistory) {
-        let turn_context = self.new_default_turn().await;
+        let turn_context = Box::pin(self.new_default_turn()).await;
         let is_subagent = {
             let state = self.state.lock().await;
             state

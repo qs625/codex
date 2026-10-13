@@ -1476,17 +1476,19 @@ async fn persisted_cwd_derived_root_resumes_by_thread_id_and_claims_its_live_pat
 
 #[tokio::test]
 async fn ordinary_project_root_without_agent_path_is_listed_by_cwd_basename() {
+    Box::pin(ordinary_project_root_without_agent_path_is_listed_by_cwd_basename_inner()).await;
+}
+
+async fn ordinary_project_root_without_agent_path_is_listed_by_cwd_basename_inner() {
     let harness = AgentControlHarness::new_with_cwd_name("MyCV").await;
     let expected_project_path = AgentPath::try_from("/mycv").expect("project path");
-    let (project_thread_id, project_thread) = harness.start_thread().await;
+    let (project_thread_id, project_thread) = Box::pin(harness.start_thread()).await;
 
     let other_cwd = harness._home.path().join("Other Project");
     std::fs::create_dir_all(&other_cwd).expect("create other cwd");
     let mut other_config = harness.config.clone();
     other_config.cwd = other_cwd.try_into().expect("absolute cwd");
-    let other_project = harness
-        .manager
-        .start_thread(other_config)
+    let other_project = Box::pin(harness.manager.start_thread(other_config))
         .await
         .expect("other root should start");
     let other_project_cwd = other_project
@@ -8565,97 +8567,50 @@ async fn followup_task_by_path_ignores_archived_old_generation() {
 #[tokio::test]
 async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates() {
     let harness = AgentControlHarness::new().await;
-    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let root_thread_id = ThreadId::new();
     let worker_path = AgentPath::root().join("worker").expect("worker path");
-    let other_worker_path = AgentPath::root()
-        .join("other_worker")
-        .expect("other worker path");
-    let first_worker_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello first worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect("first worker spawn should succeed");
-    let first_worker = harness
-        .manager
-        .get_thread(first_worker_id)
-        .await
-        .expect("first worker thread should exist");
-    persist_thread_for_tree_resume(&first_worker, "first worker persisted").await;
-    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[first_worker_id]).await;
+    let (first_worker_id, first_worker_path) = persist_external_child_for_restart(
+        &harness,
+        root_thread_id,
+        worker_path.as_str(),
+        AgentStatus::Completed(Some("first worker persisted".to_string())),
+    )
+    .await;
+    let (second_worker_id, second_worker_path) = persist_external_child_for_restart(
+        &harness,
+        root_thread_id,
+        worker_path.as_str(),
+        AgentStatus::Completed(Some("second worker persisted".to_string())),
+    )
+    .await;
+    assert_eq!(first_worker_path, worker_path);
+    assert_eq!(second_worker_path, worker_path);
 
-    let second_worker_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello second worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(other_worker_path),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect("second worker spawn should succeed");
-    let second_worker = harness
-        .manager
-        .get_thread(second_worker_id)
-        .await
-        .expect("second worker thread should exist");
-    persist_thread_for_tree_resume(&second_worker, "second worker persisted").await;
-    second_worker
-        .update_thread_metadata(
-            ThreadMetadataPatch {
-                agent_path: Some(Some(worker_path.to_string())),
-                ..Default::default()
-            },
-            /*include_archived*/ false,
-        )
-        .await
-        .expect("test should simulate duplicate persisted canonical paths");
     let state_db = harness
         .state_db
         .as_ref()
         .expect("sqlite state db should be available");
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let descendants = state_db
-                .list_thread_spawn_descendants_with_status(
-                    root_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-                .expect("persisted descendants should load");
-            if descendants.contains(&first_worker_id) && descendants.contains(&second_worker_id) {
-                break;
-            }
-            sleep(Duration::from_millis(10)).await;
-        }
-    })
+    let descendants = state_db
+        .list_thread_spawn_descendants_with_status(
+            root_thread_id,
+            DirectionalThreadSpawnEdgeStatus::Open,
+        )
     .await
-    .expect("both duplicate worker edges should persist");
+    .expect("persisted descendants should load");
+    assert!(
+        descendants.contains(&first_worker_id) && descendants.contains(&second_worker_id),
+        "both duplicate worker edges should persist",
+    );
 
     let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let err = restarted_control
-        .resolve_agent_reference(
-            root_thread_id,
-            &SessionSource::Exec,
-            Some(harness.config.clone()),
-            worker_path.as_str(),
-        )
-        .await
-        .expect_err("duplicate persisted path should be rejected");
+    let err = Box::pin(restarted_control.resolve_agent_reference(
+        root_thread_id,
+        &SessionSource::Exec,
+        Some(harness.config.clone()),
+        worker_path.as_str(),
+    ))
+    .await
+    .expect_err("duplicate persisted path should be rejected");
     assert_matches!(
         err,
         CodexErr::AgentPathAmbiguous {
@@ -8666,14 +8621,15 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
             && thread_ids.contains(&second_worker_id)
     );
 
-    let list_error = restarted_control
-        .list_agent_directory(AgentDirectoryListRequest {
+    let list_error = Box::pin(restarted_control.list_agent_directory(
+        AgentDirectoryListRequest {
             current_thread_id: root_thread_id,
             current_session_source: SessionSource::Exec,
             path_prefix: Some(worker_path.to_string()),
-        })
-        .await
-        .expect_err("directory listing must not choose an arbitrary duplicate");
+        },
+    ))
+    .await
+    .expect_err("directory listing must not choose an arbitrary duplicate");
     assert_matches!(
         list_error,
         CodexErr::AgentPathAmbiguous {
@@ -8684,20 +8640,19 @@ async fn restored_agent_path_resolution_rejects_ambiguous_persisted_duplicates()
             && thread_ids.contains(&second_worker_id)
     );
 
-    let spawn_error = restarted_control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("do not materialize a third owner"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect_err("duplicate history must block a new materialization");
+    let spawn_error = Box::pin(restarted_control.spawn_agent(
+        harness.config.clone(),
+        text_input("do not materialize a third owner"),
+        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id: root_thread_id,
+            depth: 1,
+            agent_path: Some(worker_path.clone()),
+            agent_nickname: None,
+            agent_role: Some("worker".to_string()),
+        })),
+    ))
+    .await
+    .expect_err("duplicate history must block a new materialization");
     assert_matches!(
         spawn_error,
         CodexErr::AgentPathAmbiguous {

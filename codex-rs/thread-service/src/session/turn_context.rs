@@ -940,7 +940,9 @@ impl Session {
         cwd: AbsolutePathBuf,
     ) -> Config {
         let mut per_turn_config = Self::build_per_turn_config(session_configuration, cwd);
-        if let Err(err) = Self::refresh_agent_roles_for_turn_config(&mut per_turn_config).await {
+        if let Err(err) =
+            Box::pin(Self::refresh_agent_roles_for_turn_config(&mut per_turn_config)).await
+        {
             warn!("failed to refresh agent role files for turn context: {err}");
         }
         per_turn_config
@@ -1299,7 +1301,11 @@ impl Session {
             .map(|turn_environment| turn_environment.cwd.clone())
             .unwrap_or_else(|| session_configuration.cwd.clone());
         let mut per_turn_config =
-            Self::build_fresh_per_turn_config(&session_configuration, cwd.clone()).await;
+            Box::pin(Self::build_fresh_per_turn_config(
+                &session_configuration,
+                cwd.clone(),
+            ))
+            .await;
         let current_agent_role = session_configuration
             .root_agent_metadata
             .as_ref()
@@ -1444,12 +1450,12 @@ impl Session {
             }
         };
 
-        self.new_turn_from_configuration(
+        Box::pin(self.new_turn_from_configuration(
             sub_id,
             session_configuration,
             /*final_output_json_schema*/ None,
             turn_environments,
-        )
+        ))
         .await
     }
 
