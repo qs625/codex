@@ -80,10 +80,35 @@ export function buildConversationEntries(
   return buildConversationState(thread, undefined, options).entries;
 }
 
+export function buildAuditConversationEntries(
+  thread: Thread | null,
+): ConversationEntry[] {
+  return buildConversationStateForProjection(
+    thread,
+    undefined,
+    undefined,
+    "audit",
+  ).entries;
+}
+
 export function buildConversationState(
   thread: Thread | null,
   previous?: ConversationBuildState | null,
   options?: ConversationCellBuildOptions,
+): ConversationBuildState {
+  return buildConversationStateForProjection(
+    thread,
+    previous,
+    options,
+    "primary",
+  );
+}
+
+function buildConversationStateForProjection(
+  thread: Thread | null,
+  previous: ConversationBuildState | null | undefined,
+  options: ConversationCellBuildOptions | undefined,
+  projection: "primary" | "audit",
 ): ConversationBuildState {
   if (!thread) {
     return {
@@ -100,24 +125,64 @@ export function buildConversationState(
   const canReusePrevious =
     previous?.threadId === thread.id && previous.author === author;
   const flatItems: ConversationFlatItemState[] = [];
-  const historyItemIds = new Set<string>();
+  const historyItemIds = new Set(
+    thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+  );
   const activeCommandItemsById = new Map(
     selectRunningActiveCommandItems(thread).map((item) => [item.id, item]),
   );
   let flatItemIndex = 0;
   let flatItemSequence = 0;
   let latestCompactOrderKeyMs: number | null = null;
-  const latestCompactItemId = latestContextCompactionItemId(thread);
+  const latestCompactBoundary = latestContextCompactionBoundary(thread);
+  const latestCompactItemId = latestCompactBoundary?.id ?? null;
+  const supersededCompactSummaryIds = new Set<string>();
+  if (projection === "primary" && latestCompactItemId) {
+    for (const turn of thread.turns) {
+      for (const item of turn.items) {
+        if (
+          item.type === "contextCompaction" &&
+          item.id !== latestCompactItemId
+        ) {
+          supersededCompactSummaryIds.add(`${item.id}:summary`);
+        }
+      }
+    }
+  }
 
-  for (const turn of thread.turns) {
+  for (
+    let turnIndex =
+      projection === "primary" && latestCompactBoundary
+        ? latestCompactBoundary.turnIndex
+        : 0;
+    turnIndex < thread.turns.length;
+    turnIndex += 1
+  ) {
+    const turn = thread.turns[turnIndex]!;
     const turnTimestampSeconds = turn.completedAt ?? turn.startedAt;
     const fallbackTimestampSeconds = turnTimestampSeconds ?? thread.updatedAt;
     const turnTimestamp = formatClockTime(fallbackTimestampSeconds);
     const turnOrderKeyMs = timestampMsFromSeconds(
       turnTimestampSeconds ?? thread.updatedAt,
     );
+    const firstItemIndex =
+      projection === "primary" &&
+      latestCompactBoundary &&
+      turnIndex === latestCompactBoundary.turnIndex
+        ? latestCompactBoundary.itemIndex
+        : 0;
 
-    for (const item of turn.items) {
+    for (const item of turn.items.slice(firstItemIndex)) {
+      if (
+        projection === "primary" &&
+        latestCompactItemId &&
+        ((item.type === "contextCompaction" &&
+          item.id !== latestCompactItemId) ||
+          (item.type === "agentMessage" &&
+            supersededCompactSummaryIds.has(item.id)))
+      ) {
+        continue;
+      }
       historyItemIds.add(item.id);
       const displayItem = liveCommandDisplayItem(item, activeCommandItemsById);
       const timestamp = formatItemTimestamp(displayItem) ?? turnTimestamp;
@@ -215,10 +280,7 @@ function keepCompactionFlatItemPairsAdjacent(
       item.item.type === "contextCompaction" ? [item.id] : [],
     ),
   );
-  const summaryItemsByCompactionId = new Map<
-    string,
-    ConversationFlatItemState
-  >(
+  const summaryItemsByCompactionId = new Map<string, ConversationFlatItemState>(
     items.flatMap((item) => {
       if (item.item.type !== "agentMessage") {
         return [];
@@ -228,7 +290,9 @@ function keepCompactionFlatItemPairsAdjacent(
         return [];
       }
       const compactionId = item.id.slice(0, -suffix.length);
-      return compactionIds.has(compactionId) ? [[compactionId, item] as const] : [];
+      return compactionIds.has(compactionId)
+        ? [[compactionId, item] as const]
+        : [];
     }),
   );
   const ordered: ConversationFlatItemState[] = [];
@@ -283,24 +347,28 @@ function isActiveCommandBeforeCompactBoundary(
     return false;
   }
   const itemOrderKey = itemOrderKeyMs(item);
-  return itemOrderKey !== null && itemOrderKey < latestCompactOrderKeyMs;
+  return itemOrderKey === null || itemOrderKey < latestCompactOrderKeyMs;
 }
 
-function latestContextCompactionItemId(thread: Thread) {
+function latestContextCompactionBoundary(thread: Thread) {
   let latest: {
     id: string;
     orderKeyMs: number;
     sequence: number;
+    turnIndex: number;
+    itemIndex: number;
   } | null = null;
   let sequence = 0;
 
-  for (const turn of thread.turns) {
+  for (let turnIndex = 0; turnIndex < thread.turns.length; turnIndex += 1) {
+    const turn = thread.turns[turnIndex]!;
     const turnTimestampSeconds = turn.completedAt ?? turn.startedAt;
     const turnOrderKeyMs = timestampMsFromSeconds(
       turnTimestampSeconds ?? thread.updatedAt,
     );
 
-    for (const item of turn.items) {
+    for (let itemIndex = 0; itemIndex < turn.items.length; itemIndex += 1) {
+      const item = turn.items[itemIndex]!;
       if (item.type === "contextCompaction") {
         const orderKeyMs = itemOrderKeyMs(item) ?? turnOrderKeyMs ?? sequence;
         if (
@@ -308,14 +376,20 @@ function latestContextCompactionItemId(thread: Thread) {
           orderKeyMs > latest.orderKeyMs ||
           (orderKeyMs === latest.orderKeyMs && sequence > latest.sequence)
         ) {
-          latest = { id: item.id, orderKeyMs, sequence };
+          latest = {
+            id: item.id,
+            orderKeyMs,
+            sequence,
+            turnIndex,
+            itemIndex,
+          };
         }
       }
       sequence += 1;
     }
   }
 
-  return latest?.id ?? null;
+  return latest;
 }
 
 function compareConversationFlatItems(
