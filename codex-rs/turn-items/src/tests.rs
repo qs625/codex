@@ -243,6 +243,32 @@ fn plan_mode_stream_starts_delta_and_completes_plan_from_final_message() {
 }
 
 #[test]
+fn plan_mode_stream_scopes_provisional_plan_ids_per_sampling_attempt() {
+    let mut first = PlanModeStreamState::new_scoped("turn-1", Some("attempt-1"));
+    let mut second = PlanModeStreamState::new_scoped("turn-1", Some("attempt-2"));
+
+    let first_actions = first.handle_segments(
+        "msg-1",
+        vec![ProposedPlanSegment::ProposedPlanDelta("first".to_string())],
+    );
+    let second_actions = second.handle_segments(
+        "msg-2",
+        vec![ProposedPlanSegment::ProposedPlanDelta("second".to_string())],
+    );
+
+    assert!(matches!(
+        &first_actions[0],
+        PlanModeStreamAction::TurnItemStarted(TurnItem::Plan(item))
+            if item.id == "turn-1-plan-attempt-1"
+    ));
+    assert!(matches!(
+        &second_actions[0],
+        PlanModeStreamAction::TurnItemStarted(TurnItem::Plan(item))
+            if item.id == "turn-1-plan-attempt-2"
+    ));
+}
+
+#[test]
 fn plan_mode_stream_suppresses_empty_pending_agent_message() {
     let mut state = PlanModeStreamState::new("turn-1");
     state.stage_agent_message_item(

@@ -928,3 +928,180 @@ fn replays_client_recovery_from_limited_rollout() {
             }]
         );
     }
+    #[test]
+    fn replays_payload_free_model_stream_recovery_fact() {
+        let items = vec![RolloutItem::EventMsg(EventMsg::ModelStreamRecovery(
+            protocol::protocol::ModelStreamRecoveryEvent {
+                thread_id: ThreadId::new(),
+                turn_id: "turn-1".into(),
+                recovery_id: "model-stream-recovery-turn-1-1".into(),
+                committed_item_count: 2,
+                reason: protocol::protocol::ModelStreamRecoveryReason::StreamDisconnected,
+                occurred_at_ms: 42,
+            },
+        ))];
+
+        let turns = build_turns_from_rollout_items(&items);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].id, "turn-1");
+        assert_eq!(
+            turns[0].items,
+            vec![ThreadItem::ModelStreamRecovery {
+                id: "model-stream-recovery-turn-1-1".into(),
+                committed_item_count: 2,
+                reason: protocol::protocol::ModelStreamRecoveryReason::StreamDisconnected,
+                occurred_at_ms: 42,
+            }]
+        );
+    }
+
+    #[test]
+    fn retracts_only_from_the_target_turn_when_item_ids_repeat() {
+        let thread_id = ThreadId::new();
+        let recovery = |turn_id: &str| {
+            RolloutItem::EventMsg(EventMsg::ModelStreamRecovery(
+                protocol::protocol::ModelStreamRecoveryEvent {
+                    thread_id,
+                    turn_id: turn_id.into(),
+                    recovery_id: "repeated-id".into(),
+                    committed_item_count: 1,
+                    reason: protocol::protocol::ModelStreamRecoveryReason::StreamDisconnected,
+                    occurred_at_ms: 42,
+                },
+            ))
+        };
+        let items = vec![
+            recovery("turn-1"),
+            recovery("turn-2"),
+            RolloutItem::EventMsg(EventMsg::ItemRetracted(
+                protocol::protocol::ItemRetractedEvent {
+                    thread_id,
+                    turn_id: "turn-2".into(),
+                    item_ids: vec!["repeated-id".into()],
+                },
+            )),
+        ];
+
+        let turns = build_turns_from_rollout_items(&items);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].id, "turn-1");
+        assert_eq!(turns[0].items.len(), 1);
+    }
+
+    #[test]
+    fn cold_replay_retraction_preserves_completed_item_from_earlier_attempt() {
+        let thread_id = ThreadId::new();
+        let mut items = vec![
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(
+                protocol::protocol::ItemCompletedEvent {
+                    thread_id,
+                    turn_id: "turn-1".into(),
+                    item: protocol::items::TurnItem::Plan(protocol::items::PlanItem {
+                        id: "plan-attempt-first".into(),
+                        text: "keep plan".into(),
+                    }),
+                    completed_at_ms: 1,
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::PatchApplyBegin(
+                protocol::protocol::PatchApplyBeginEvent {
+                    call_id: "patch-attempt-first".into(),
+                    turn_id: "turn-1".into(),
+                    auto_approved: true,
+                    changes: std::collections::HashMap::new(),
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::PatchApplyEnd(
+                protocol::protocol::PatchApplyEndEvent {
+                    call_id: "patch-attempt-first".into(),
+                    turn_id: "turn-1".into(),
+                    stdout: "keep patch".into(),
+                    stderr: String::new(),
+                    success: true,
+                    changes: std::collections::HashMap::new(),
+                    status: protocol::protocol::PatchApplyStatus::Completed,
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::WebSearchBegin(
+                protocol::protocol::WebSearchBeginEvent {
+                    call_id: "web-attempt-first".into(),
+                    turn_id: "turn-1".into(),
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::WebSearchEnd(
+                protocol::protocol::WebSearchEndEvent {
+                    call_id: "web-attempt-first".into(),
+                    query: "keep web".into(),
+                    action: protocol::models::WebSearchAction::Other,
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::ImageGenerationBegin(
+                protocol::protocol::ImageGenerationBeginEvent {
+                    call_id: "image-attempt-first".into(),
+                    turn_id: "turn-1".into(),
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::ImageGenerationEnd(
+                protocol::protocol::ImageGenerationEndEvent {
+                    call_id: "image-attempt-first".into(),
+                    status: "completed".into(),
+                    revised_prompt: None,
+                    result: "keep image".into(),
+                    saved_path: None,
+                },
+            )),
+        ];
+        items.push(RolloutItem::EventMsg(EventMsg::ItemRetracted(
+            protocol::protocol::ItemRetractedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item_ids: vec![
+                    "plan-attempt-second".into(),
+                    "reasoning-attempt-second".into(),
+                    "patch-attempt-second".into(),
+                    "web-attempt-second".into(),
+                    "image-attempt-second".into(),
+                ],
+            },
+        )));
+        items.extend([
+            RolloutItem::EventMsg(EventMsg::PatchApplyBegin(
+                protocol::protocol::PatchApplyBeginEvent {
+                    call_id: "patch-attempt-second".into(),
+                    turn_id: "turn-1".into(),
+                    auto_approved: true,
+                    changes: std::collections::HashMap::new(),
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::PatchApplyEnd(
+                protocol::protocol::PatchApplyEndEvent {
+                    call_id: "patch-attempt-second".into(),
+                    turn_id: "turn-1".into(),
+                    stdout: "keep second patch".into(),
+                    stderr: String::new(),
+                    success: true,
+                    changes: std::collections::HashMap::new(),
+                    status: protocol::protocol::PatchApplyStatus::Completed,
+                },
+            )),
+        ]);
+
+        let turns = build_turns_from_rollout_items(&items);
+
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].items.len(), 5);
+        assert_eq!(
+            turns[0]
+                .items
+                .iter()
+                .map(|item| item.id())
+                .collect::<Vec<_>>(),
+            vec![
+                "plan-attempt-first",
+                "patch-attempt-first",
+                "web-attempt-first",
+                "image-attempt-first",
+                "patch-attempt-second",
+            ]
+        );
+    }

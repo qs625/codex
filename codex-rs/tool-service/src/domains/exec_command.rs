@@ -107,6 +107,7 @@ pub(crate) async fn dispatch(
     command_state: Arc<dyn command_service_api::CommandServiceSessionState>,
     turn: Arc<dyn ThreadRuntimeCapability>,
     _tracker: SharedToolTurnDiffTracker,
+    display_item_id: String,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
     if !is_exec_command_tool_name(&call.tool_name) {
@@ -124,6 +125,7 @@ pub(crate) async fn dispatch(
         session,
         command_state,
         turn,
+        &display_item_id,
         &call,
     )
     .await?;
@@ -146,6 +148,7 @@ async fn dispatch_exec_command(
     session: Arc<dyn ThreadContextCapability>,
     command_state: Arc<dyn command_service_api::CommandServiceSessionState>,
     turn: Arc<dyn ThreadRuntimeCapability>,
+    display_item_id: &str,
     call: &ToolCall,
 ) -> Result<ExecCommandToolOutput, FunctionCallError> {
     let arguments = call.function_arguments()?;
@@ -273,6 +276,7 @@ async fn dispatch_exec_command(
         &cwd,
         turn_environment.apply_patch_environment.clone(),
         &call.call_id,
+        display_item_id,
         EXEC_COMMAND_TOOL_NAME,
     )
     .await?
@@ -295,6 +299,7 @@ async fn dispatch_exec_command(
             session: approval_session.clone(),
             turn: turn.clone(),
             call_id: call.call_id.clone(),
+            display_item_id: display_item_id.to_string(),
             command: command.clone(),
             hook_command: hook_command.clone(),
             cwd: cwd.clone().into_path_buf(),
@@ -373,6 +378,7 @@ async fn dispatch_exec_command(
             Arc::clone(&command_state),
             Arc::clone(&turn),
             call.call_id.clone(),
+            display_item_id.to_string(),
             run_request,
         )
         .await
@@ -594,6 +600,7 @@ mod tests {
             _state: Arc<dyn command_service_api::CommandServiceSessionState>,
             _turn: Arc<dyn ThreadRuntimeCapability>,
             _call_id: String,
+            _display_item_id: String,
             _request: ExecCommandRunRequest,
         ) -> CommandServiceFuture<'a, Result<ExecCommandRunOutput, UnifiedExecError>> {
             Box::pin(async { panic!("unexpected exec_command run") })
@@ -667,6 +674,7 @@ mod tests {
             _approval_session: Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
             _turn: Arc<dyn ThreadRuntimeCapability>,
             _call_id: String,
+            _display_item_id: String,
             _request: ExecCommandRunRequest,
         ) -> CommandServiceFuture<'a, Result<ExecCommandRunOutput, UnifiedExecError>> {
             Box::pin(async { panic!("unexpected state.run_exec_command") })
@@ -702,6 +710,7 @@ mod tests {
             Arc::new(PanickingCommandState),
             turn,
             tracker,
+            "call-1".to_string(),
             ToolCall {
                 call_id: "call-1".to_string(),
                 tool_name: ToolName::plain("exec_command"),

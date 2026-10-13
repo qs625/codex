@@ -5,9 +5,9 @@ use std::sync::Arc;
 use codex_approval_service_api::ApplyPatchApprovalDispatch;
 use codex_approval_service_api::ApplyPatchApprovalKey;
 use codex_approval_service_api::ApplyPatchApprovalRequest;
-use codex_approval_service_api::ApprovalSessionCapability;
 use codex_approval_service_api::ApprovalServiceApi;
 use codex_approval_service_api::ApprovalServiceFuture;
+use codex_approval_service_api::ApprovalSessionCapability;
 use codex_approval_service_api::ExecCommandApprovalDispatch;
 use codex_approval_service_api::ExecCommandApprovalOutcome;
 use codex_approval_service_api::ExecCommandApprovalRequirement;
@@ -97,6 +97,7 @@ impl ApprovalServiceApi for ApprovalService {
             request.session,
             request.turn,
             request.call_id,
+            request.display_item_id,
             request.approval_keys,
             request.approval_request,
             request.changes,
@@ -164,6 +165,7 @@ async fn request_apply_patch_approval(
     session_api: Arc<dyn ApprovalSessionCapability>,
     turn: Arc<dyn ThreadRuntimeCapability>,
     call_id: String,
+    display_item_id: String,
     approval_keys: Vec<ApplyPatchApprovalKey>,
     approval_request: ApplyPatchApprovalRequest,
     changes: HashMap<PathBuf, FileChange>,
@@ -193,6 +195,7 @@ async fn request_apply_patch_approval(
             .request_patch_approval(
                 turn.as_ref(),
                 call_id,
+                display_item_id,
                 changes,
                 Some(reason),
                 /*grant_root*/ None,
@@ -206,6 +209,7 @@ async fn request_apply_patch_approval(
             session_api.request_patch_approval(
                 turn.as_ref(),
                 call_id,
+                display_item_id,
                 changes,
                 /*reason*/ None,
                 /*grant_root*/ None,
@@ -319,6 +323,7 @@ async fn request_exec_command_approval(
                 .await
             } else {
                 let call_id = request.call_id.clone();
+                let display_item_id = request.display_item_id.clone();
                 let command = request.command.clone();
                 let cwd = request
                     .cwd
@@ -335,6 +340,7 @@ async fn request_exec_command_approval(
                     session_api.request_command_approval(
                         turn.as_ref(),
                         call_id,
+                        display_item_id,
                         /*approval_id*/ None,
                         command,
                         cwd,

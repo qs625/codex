@@ -100,6 +100,7 @@ fn apply_patch_approval_request_updates_active_turn_snapshot_with_file_change() 
         }),
         EventMsg::ApplyPatchApprovalRequest(ApplyPatchApprovalRequestEvent {
             call_id: "patch-call".into(),
+            display_item_id: "patch-call-attempt-1".into(),
             turn_id: turn_id.to_string(),
             started_at_ms: 0,
             changes: [(
@@ -135,7 +136,7 @@ fn apply_patch_approval_request_updates_active_turn_snapshot_with_file_change() 
                 }],
             },
             ThreadItem::FileChange {
-                id: "patch-call".into(),
+                id: "patch-call-attempt-1".into(),
                 changes: vec![FileUpdateChange {
                     path: "README.md".into(),
                     kind: PatchChangeKind::Add,

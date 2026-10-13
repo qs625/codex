@@ -310,6 +310,8 @@ fn turn_items_for_thread_returns_matching_turn_items() {
         preview: String::new(),
         ephemeral: false,
         model_provider: "openai".to_string(),
+        model: None,
+        reasoning_effort: None,
         created_at: 0,
         updated_at: 0,
         lifecycle_status: app_server_protocol::ThreadLifecycleStatus::completed(None),
@@ -326,6 +328,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
         skills: Vec::new(),
         token_usage: None,
         context_usage: None,
+        stats: None,
         turns: vec![
             app_server_protocol::Turn {
                 id: "turn-1".to_string(),
@@ -561,6 +564,8 @@ fn sample_thread_start_response() -> ThreadStartResponse {
             preview: String::new(),
             ephemeral: false,
             model_provider: "openai".to_string(),
+            model: None,
+            reasoning_effort: None,
             created_at: 0,
             updated_at: 0,
             lifecycle_status: app_server_protocol::ThreadLifecycleStatus::completed(None),
@@ -577,6 +582,7 @@ fn sample_thread_start_response() -> ThreadStartResponse {
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            stats: None,
             turns: vec![],
             active_subscription_items: None,
             active_command_items: None,

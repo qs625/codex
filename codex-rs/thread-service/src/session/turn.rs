@@ -48,7 +48,9 @@ use crate::stream_events_utils::handle_non_tool_response_item;
 use crate::stream_events_utils::handle_output_item_done;
 use crate::stream_events_utils::mark_thread_memory_mode_polluted_if_external_context;
 use crate::stream_events_utils::project_assistant_message_display_id;
+use crate::stream_events_utils::project_model_stream_item_display_id;
 use crate::stream_events_utils::record_completed_response_item_with_finalized_facts;
+use crate::stream_events_utils::scoped_model_stream_item_id;
 use crate::turn_plugin_injection::build_plugin_injections;
 use crate::turn_timing::record_turn_ttft_metric;
 use crate::util::backoff;
@@ -107,6 +109,8 @@ use protocol::protocol::AskForApproval;
 use protocol::protocol::CodexErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::EventMsg;
+use protocol::protocol::ModelStreamRecoveryEvent;
+use protocol::protocol::ModelStreamRecoveryReason;
 use protocol::protocol::PlanDeltaEvent;
 use protocol::protocol::ReasoningContentDeltaEvent;
 use protocol::protocol::ReasoningRawContentDeltaEvent;
@@ -1642,15 +1646,19 @@ pub(crate) async fn run_sampling_request(
     );
     client_session.begin_request_transport();
     let mut retries = 0;
+    let mut checkpoint_recoveries = 0u64;
+    let mut checkpoint_canonical_assistant_message = None;
+    let mut checkpoint_recovery_context = Vec::new();
     let mut initial_input = Some(input);
     loop {
-        let prompt_input = if let Some(input) = initial_input.take() {
+        let mut prompt_input = if let Some(input) = initial_input.take() {
             input
         } else {
             sess.clone_history()
                 .await
                 .for_prompt(&turn_context.model_info.input_modalities)
         };
+        prompt_input.extend(checkpoint_recovery_context.iter().cloned());
         let prompt = build_prompt(PromptBuildParams {
             input: prompt_input,
             tools: model_visible_tool_specs(&sess, &turn_context, &tool_inputs),
@@ -1671,24 +1679,66 @@ pub(crate) async fn run_sampling_request(
             prompt: &prompt,
             cancellation_token: cancellation_token.child_token(),
             assistant_message_display_id: assistant_message_display_id.clone(),
+            assistant_message_projection_already_committed: checkpoint_canonical_assistant_message
+                .is_some(),
         })
         .await
         {
-            Ok(output) => {
+            Ok(mut output) => {
+                if output.canonical_assistant_message.is_none() {
+                    output.canonical_assistant_message =
+                        checkpoint_canonical_assistant_message.clone();
+                }
                 return Ok(output);
             }
-            Err(CodexErr::ContextWindowExceeded) => {
+            Err(SamplingAttemptError::Error(CodexErr::ContextWindowExceeded)) => {
                 sess.set_total_tokens_full(&turn_context).await;
                 return Err(CodexErr::ContextWindowExceeded);
             }
-            Err(CodexErr::UsageLimitReached(e)) => {
+            Err(SamplingAttemptError::Error(CodexErr::UsageLimitReached(e))) => {
                 let rate_limits = e.rate_limits.clone();
                 if let Some(rate_limits) = rate_limits {
                     sess.update_rate_limits(&turn_context, *rate_limits).await;
                 }
                 return Err(CodexErr::UsageLimitReached(e));
             }
-            Err(err) => err,
+            Err(SamplingAttemptError::RecoverableCheckpoint {
+                source,
+                committed_item_count,
+                canonical_assistant_message,
+                reason,
+            }) => {
+                let max_checkpoint_recoveries =
+                    turn_context.provider.info().stream_max_retries().max(1);
+                if checkpoint_recoveries >= max_checkpoint_recoveries {
+                    return Err(CodexErr::StreamAfterPartialOutput(format!(
+                        "checkpoint recovery budget exhausted after {checkpoint_recoveries} continuation attempt(s); unfinished preview content was discarded"
+                    )));
+                }
+                checkpoint_recoveries += 1;
+                if canonical_assistant_message.is_some() {
+                    checkpoint_canonical_assistant_message = canonical_assistant_message;
+                }
+                let recovery = record_model_stream_recovery(
+                    sess.as_ref(),
+                    turn_context.as_ref(),
+                    committed_item_count,
+                    reason,
+                )
+                .await;
+                checkpoint_recovery_context.push(recovery.model_context_message());
+                client_session.reset_websocket_session();
+                client_session.begin_request_transport();
+                retries = 0;
+                warn!(
+                    checkpoint_recoveries,
+                    committed_item_count,
+                    error = %source,
+                    "model stream disconnected after a durable output checkpoint; continuing from committed history"
+                );
+                continue;
+            }
+            Err(SamplingAttemptError::Error(err)) => err,
         };
 
         if !err.is_retryable() {
@@ -1932,6 +1982,7 @@ pub(crate) async fn dispatch_tool_call(
     tool_inputs: Arc<TurnToolInputs>,
     tracker: SharedTurnDiffTracker,
     call: tool_service_api::ToolCall,
+    display_item_id: String,
     source: tool_service_api::ToolCallSource,
     cancellation_token: CancellationToken,
 ) -> Result<tool_service_api::ToolCallOutcome, FunctionCallError> {
@@ -1941,6 +1992,7 @@ pub(crate) async fn dispatch_tool_call(
             cancellation_token,
             tracker,
             call,
+            display_item_id,
             source,
         })
         .await
@@ -1953,6 +2005,7 @@ pub(crate) async fn handle_tool_call(
     tool_inputs: Arc<TurnToolInputs>,
     tracker: SharedTurnDiffTracker,
     call: tool_service_api::ToolCall,
+    display_item_id: String,
     cancellation_token: CancellationToken,
 ) -> Result<crate::stream_events_utils::InFlightToolResult, CodexErr> {
     let error_call = call.clone();
@@ -1963,6 +2016,7 @@ pub(crate) async fn handle_tool_call(
         tool_inputs,
         tracker,
         call,
+        display_item_id,
         tool_service_api::ToolCallSource::Direct,
         cancellation_token,
     )
@@ -1974,7 +2028,9 @@ pub(crate) async fn handle_tool_call(
             ),
         ),
         Ok(tool_service_api::ToolCallOutcome::FinishTurn) => {
-            Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn)
+            Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn(
+                terminal_tool_completion_response(error_call),
+            ))
         }
         Err(FunctionCallError::Fatal(message)) => Err(CodexErr::Fatal(message)),
         Err(other) => Ok(
@@ -2008,6 +2064,32 @@ fn failure_response(call: tool_service_api::ToolCall, err: FunctionCallError) ->
                 body: protocol::models::FunctionCallOutputBody::Text(message),
                 success: Some(false),
             },
+        },
+    }
+}
+
+fn terminal_tool_completion_response(call: tool_service_api::ToolCall) -> ResponseItem {
+    let output = protocol::models::FunctionCallOutputPayload {
+        body: protocol::models::FunctionCallOutputBody::Text(
+            "Terminal tool completed and ended the model turn.".to_string(),
+        ),
+        success: Some(true),
+    };
+    match call.payload {
+        tool_service_api::ToolPayload::ToolSearch { .. } => ResponseItem::ToolSearchOutput {
+            call_id: Some(call.call_id),
+            status: "completed".to_string(),
+            execution: "client".to_string(),
+            tools: Vec::new(),
+        },
+        tool_service_api::ToolPayload::Custom { .. } => ResponseItem::CustomToolCallOutput {
+            call_id: call.call_id,
+            name: None,
+            output,
+        },
+        _ => ResponseItem::FunctionCallOutput {
+            call_id: call.call_id,
+            output,
         },
     }
 }
@@ -2113,22 +2195,84 @@ struct TrySamplingRequest<'a> {
     prompt: &'a Prompt,
     cancellation_token: CancellationToken,
     assistant_message_display_id: Option<String>,
+    assistant_message_projection_already_committed: bool,
+}
+
+enum SamplingAttemptError {
+    Error(CodexErr),
+    RecoverableCheckpoint {
+        source: CodexErr,
+        committed_item_count: usize,
+        canonical_assistant_message: Option<String>,
+        reason: ModelStreamRecoveryReason,
+    },
+}
+
+impl From<CodexErr> for SamplingAttemptError {
+    fn from(value: CodexErr) -> Self {
+        Self::Error(value)
+    }
+}
+
+async fn retract_provisional_items(
+    sess: &Session,
+    turn_context: &TurnContext,
+    provisional_item_ids: &HashSet<String>,
+) -> CodexResult<()> {
+    if provisional_item_ids.is_empty() {
+        return Ok(());
+    }
+    let mut item_ids = provisional_item_ids.iter().cloned().collect::<Vec<_>>();
+    item_ids.sort();
+    sess.retract_items_durable(
+        turn_context,
+        item_ids,
+        /*require_persistence*/ true,
+    )
+    .await
+}
+
+async fn record_model_stream_recovery(
+    sess: &Session,
+    turn_context: &TurnContext,
+    committed_item_count: usize,
+    reason: ModelStreamRecoveryReason,
+) -> ModelStreamRecoveryEvent {
+    let occurred_at_ms = crate::turn_timing::now_unix_timestamp_ms();
+    let recovery_id = format!("model-stream-recovery-{}", uuid::Uuid::new_v4());
+    let recovery = ModelStreamRecoveryEvent {
+        thread_id: sess.conversation_id,
+        turn_id: turn_context.sub_id.clone(),
+        recovery_id,
+        committed_item_count,
+        reason,
+        occurred_at_ms,
+    };
+    sess.send_event(
+        turn_context,
+        EventMsg::ModelStreamRecovery(recovery.clone()),
+    )
+    .await;
+    recovery
 }
 
 async fn emit_plan_mode_stream_actions(
     sess: &Session,
     turn_context: &TurnContext,
     actions: Vec<PlanModeStreamAction>,
+    provisional_item_ids: &mut HashSet<String>,
 ) {
     for action in actions {
         match action {
             PlanModeStreamAction::TurnItemStarted(item) => {
+                provisional_item_ids.insert(item.id());
                 sess.emit_turn_item_started(turn_context, &item).await;
             }
             PlanModeStreamAction::TurnItemCompleted(item) => {
                 sess.emit_turn_item_completed(turn_context, item).await;
             }
             PlanModeStreamAction::AgentMessageDelta { item_id, delta } => {
+                provisional_item_ids.insert(item_id.clone());
                 let event = AgentMessageContentDeltaEvent {
                     thread_id: sess.conversation_id.to_string(),
                     turn_id: turn_context.sub_id.clone(),
@@ -2139,6 +2283,7 @@ async fn emit_plan_mode_stream_actions(
                     .await;
             }
             PlanModeStreamAction::PlanDelta { item_id, delta } => {
+                provisional_item_ids.insert(item_id.clone());
                 let event = PlanDeltaEvent {
                     thread_id: sess.conversation_id.to_string(),
                     turn_id: turn_context.sub_id.clone(),
@@ -2158,6 +2303,7 @@ async fn emit_streamed_assistant_text_delta(
     plan_mode_state: Option<&mut PlanModeStreamState>,
     item_id: &str,
     parsed: ParsedAssistantTextDelta,
+    provisional_item_ids: &mut HashSet<String>,
 ) {
     if parsed.is_empty() {
         return;
@@ -2170,13 +2316,14 @@ async fn emit_streamed_assistant_text_delta(
     if let Some(state) = plan_mode_state {
         if !parsed.plan_segments.is_empty() {
             let actions = state.handle_segments(item_id, parsed.plan_segments);
-            emit_plan_mode_stream_actions(sess, turn_context, actions).await;
+            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids).await;
         }
         return;
     }
     if parsed.visible_text.is_empty() {
         return;
     }
+    provisional_item_ids.insert(item_id.to_string());
     let event = AgentMessageContentDeltaEvent {
         thread_id: sess.conversation_id.to_string(),
         turn_id: turn_context.sub_id.clone(),
@@ -2194,28 +2341,18 @@ async fn flush_assistant_text_segments_for_item(
     plan_mode_state: Option<&mut PlanModeStreamState>,
     parsers: &mut AssistantMessageStreamParsers,
     item_id: &str,
+    provisional_item_ids: &mut HashSet<String>,
 ) {
     let parsed = parsers.finish_item(item_id);
-    emit_streamed_assistant_text_delta(sess, turn_context, plan_mode_state, item_id, parsed).await;
-}
-
-/// Flush any remaining buffered assistant text parser state at response completion.
-async fn flush_assistant_text_segments_all(
-    sess: &Session,
-    turn_context: &TurnContext,
-    mut plan_mode_state: Option<&mut PlanModeStreamState>,
-    parsers: &mut AssistantMessageStreamParsers,
-) {
-    for (item_id, parsed) in parsers.drain_finished() {
-        emit_streamed_assistant_text_delta(
-            sess,
-            turn_context,
-            plan_mode_state.as_deref_mut(),
-            &item_id,
-            parsed,
-        )
-        .await;
-    }
+    emit_streamed_assistant_text_delta(
+        sess,
+        turn_context,
+        plan_mode_state,
+        item_id,
+        parsed,
+        provisional_item_ids,
+    )
+    .await;
 }
 
 /// Handle a completed assistant response item in plan mode, returning true if handled.
@@ -2227,19 +2364,17 @@ async fn handle_assistant_item_done_in_plan_mode(
     state: &mut PlanModeStreamState,
     previously_active_item: Option<&TurnItem>,
     last_agent_message: &mut Option<String>,
+    sampling_attempt_id: &str,
     assistant_message_display_id: Option<&str>,
     suppress_assistant_message_display: bool,
-) -> bool {
+    provisional_item_ids: &mut HashSet<String>,
+) -> CodexResult<bool> {
     if let ResponseItem::Message { role, .. } = item
         && role == "assistant"
     {
-        if !suppress_assistant_message_display {
-            let actions = state.complete_plan_from_message(item);
-            emit_plan_mode_stream_actions(sess, turn_context, actions).await;
-        }
-
         let mut finalized_facts = None;
-        if let Some(finalized_turn_items) = finalize_non_tool_response_items(
+        let mut finalized_turn_items = Vec::new();
+        if let Some(finalized) = finalize_non_tool_response_items(
             sess,
             turn_context,
             TurnItemContributorPolicy::Run(turn_store),
@@ -2248,44 +2383,51 @@ async fn handle_assistant_item_done_in_plan_mode(
         )
         .await
         {
-            finalized_facts = Some(finalized_turn_items.facts.clone());
-            for (index, mut turn_item) in finalized_turn_items.turn_items.into_iter().enumerate() {
-                if suppress_assistant_message_display
-                    && matches!(turn_item, TurnItem::AgentMessage(_))
-                {
-                    continue;
-                }
-                project_assistant_message_display_id(&mut turn_item, assistant_message_display_id);
-                let previous = if index == 0
-                    && let Some(active) = previously_active_item
-                    && active.id() == turn_item.id()
-                    && std::mem::discriminant(active) == std::mem::discriminant(&turn_item)
-                {
-                    Some(active)
-                } else {
-                    None
-                };
-                let actions = state.complete_turn_item(turn_item, previous);
-                emit_plan_mode_stream_actions(sess, turn_context, actions).await;
-            }
+            finalized_facts = Some(finalized.facts.clone());
+            finalized_turn_items = finalized.turn_items;
         }
-        let final_last_agent_message = finalized_facts
-            .as_ref()
-            .and_then(|facts| facts.last_agent_message.clone());
-
         record_completed_response_item_with_finalized_facts(
             sess,
             turn_context,
             item,
             finalized_facts.as_ref(),
+            /*require_persistence*/ false,
         )
-        .await;
+        .await?;
+
+        if !suppress_assistant_message_display {
+            let actions = state.complete_plan_from_message(item);
+            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids).await;
+        }
+
+        for (index, mut turn_item) in finalized_turn_items.into_iter().enumerate() {
+            if suppress_assistant_message_display && matches!(turn_item, TurnItem::AgentMessage(_))
+            {
+                continue;
+            }
+            project_model_stream_item_display_id(&mut turn_item, sampling_attempt_id);
+            project_assistant_message_display_id(&mut turn_item, assistant_message_display_id);
+            let previous = if index == 0
+                && let Some(active) = previously_active_item
+                && active.id() == turn_item.id()
+                && std::mem::discriminant(active) == std::mem::discriminant(&turn_item)
+            {
+                Some(active)
+            } else {
+                None
+            };
+            let actions = state.complete_turn_item(turn_item, previous);
+            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids).await;
+        }
+        let final_last_agent_message = finalized_facts
+            .as_ref()
+            .and_then(|facts| facts.last_agent_message.clone());
         if let Some(agent_message) = final_last_agent_message {
             *last_agent_message = Some(agent_message);
         }
-        return true;
+        return Ok(true);
     }
-    false
+    Ok(false)
 }
 
 fn response_item_is_projectable_assistant_message(item: &ResponseItem) -> bool {
@@ -2296,6 +2438,27 @@ fn response_item_is_projectable_assistant_message(item: &ResponseItem) -> bool {
     )
 }
 
+fn response_item_checkpoint_ids(item: &ResponseItem) -> Vec<String> {
+    match item {
+        ResponseItem::Message { id, .. }
+        | ResponseItem::LocalShellCall { id, .. }
+        | ResponseItem::WebSearchCall { id, .. } => id.iter().cloned().collect(),
+        ResponseItem::FunctionCall { id, call_id, .. }
+        | ResponseItem::CustomToolCall { id, call_id, .. } => {
+            let mut ids = id.iter().cloned().collect::<Vec<_>>();
+            ids.push(call_id.clone());
+            ids
+        }
+        ResponseItem::ToolSearchCall { id, call_id, .. } => {
+            id.iter().chain(call_id.iter()).cloned().collect()
+        }
+        ResponseItem::Reasoning { id, .. } | ResponseItem::ImageGenerationCall { id, .. } => {
+            vec![id.clone()]
+        }
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 async fn drain_in_flight(
     in_flight: &mut FuturesOrdered<InFlightFuture<'static>>,
@@ -2304,7 +2467,7 @@ async fn drain_in_flight(
 ) -> CodexResult<bool> {
     let mut completed = Vec::new();
     collect_in_flight(in_flight, &mut completed).await;
-    Ok(process_collected_tool_results(&mut completed, sess.as_ref(), turn_context.as_ref()).await)
+    process_collected_tool_results(&mut completed, sess.as_ref(), turn_context.as_ref()).await
 }
 
 async fn collect_in_flight(
@@ -2320,38 +2483,79 @@ async fn process_collected_tool_results(
     completed: &mut Vec<CodexResult<crate::stream_events_utils::InFlightToolResult>>,
     sess: &Session,
     turn_context: &TurnContext,
-) -> bool {
+) -> CodexResult<bool> {
+    let mut finish_turn = false;
+    let mut first_error = None;
     for result in completed.drain(..) {
-        if process_in_flight_result(result, sess, turn_context).await {
-            return true;
+        match process_in_flight_result(result, sess, turn_context).await {
+            Ok(result_finishes_turn) => finish_turn |= result_finishes_turn,
+            Err(err) if first_error.is_none() => first_error = Some(err),
+            Err(_) => {}
         }
     }
-    false
+    if let Some(err) = first_error {
+        Err(err)
+    } else {
+        Ok(finish_turn)
+    }
 }
 
 async fn process_in_flight_result(
     result: CodexResult<crate::stream_events_utils::InFlightToolResult>,
     sess: &Session,
     turn_context: &TurnContext,
-) -> bool {
+) -> CodexResult<bool> {
     match result {
         Ok(crate::stream_events_utils::InFlightToolResult::ReturnToModel(response_item)) => {
-            sess.record_conversation_items(turn_context, std::slice::from_ref(&response_item))
-                .await;
-            mark_thread_memory_mode_polluted_if_external_context(
-                sess,
-                turn_context,
-                &response_item,
-            )
-            .await;
-            false
+            record_durable_tool_output(response_item, sess, turn_context).await?;
+            Ok(false)
         }
-        Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn) => true,
-        Err(err) => {
-            error_or_panic(format!("in-flight tool future failed during drain: {err}"));
-            false
+        Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn(response_item)) => {
+            record_durable_tool_output(response_item, sess, turn_context).await?;
+            Ok(true)
         }
+        Err(err) => Err(err),
     }
+}
+
+async fn record_durable_tool_output(
+    response_item: ResponseItem,
+    sess: &Session,
+    turn_context: &TurnContext,
+) -> CodexResult<()> {
+    let call_id = match &response_item {
+        ResponseItem::FunctionCallOutput { call_id, .. }
+        | ResponseItem::CustomToolCallOutput { call_id, .. } => call_id.clone(),
+        ResponseItem::ToolSearchOutput {
+            call_id: Some(call_id),
+            ..
+        } => call_id.clone(),
+        ResponseItem::ToolSearchOutput { call_id: None, .. } => {
+            return Err(CodexErr::AmbiguousToolExecution {
+                call_id: "<missing-tool-search-call-id>".to_string(),
+                reason: "tool search completed without a call ID, so its durable output cannot be correlated"
+                    .to_string(),
+            });
+        }
+        _ => {
+            return Err(CodexErr::AmbiguousToolExecution {
+                call_id: "<unknown-tool-call>".to_string(),
+                reason: "tool completed with an unsupported output variant".to_string(),
+            });
+        }
+    };
+    sess.record_conversation_items_durable(
+        turn_context,
+        std::slice::from_ref(&response_item),
+        /*require_persistence*/ true,
+    )
+    .await
+    .map_err(|err| CodexErr::AmbiguousToolExecution {
+        call_id,
+        reason: format!("tool completed but its output could not be durably recorded: {err}"),
+    })?;
+    mark_thread_memory_mode_polluted_if_external_context(sess, turn_context, &response_item).await;
+    Ok(())
 }
 
 #[instrument(level = "trace",
@@ -2363,7 +2567,7 @@ async fn process_in_flight_result(
 )]
 async fn try_run_sampling_request(
     request: TrySamplingRequest<'_>,
-) -> CodexResult<SamplingRequestResult> {
+) -> Result<SamplingRequestResult, SamplingAttemptError> {
     let TrySamplingRequest {
         tool_inputs,
         sess,
@@ -2375,6 +2579,7 @@ async fn try_run_sampling_request(
         prompt,
         cancellation_token,
         assistant_message_display_id,
+        assistant_message_projection_already_committed,
     } = request;
     feedback_tags!(
         model = turn_context.model_info.slug.clone(),
@@ -2435,16 +2640,23 @@ async fn try_run_sampling_request(
     let reasoning_effort = turn_context.effective_reasoning_effort_for_tracing();
     let plan_mode = turn_context.collaboration_mode.mode == ModeKind::Plan;
     let mut assistant_message_stream_parsers = AssistantMessageStreamParsers::new(plan_mode);
-    let mut plan_mode_state = plan_mode.then(|| PlanModeStreamState::new(&turn_context.sub_id));
+    let sampling_attempt_id = uuid::Uuid::new_v4().simple().to_string();
+    let mut plan_mode_state = plan_mode
+        .then(|| PlanModeStreamState::new_scoped(&turn_context.sub_id, Some(&sampling_attempt_id)));
     let defer_streamed_turn_items_for_contributors =
         !sess.services.extensions.turn_item_contributors().is_empty();
     let mut active_item_is_streaming_to_client = false;
     let mut active_item_uses_assistant_message_projection = false;
-    let mut canonical_assistant_message_selected = false;
+    let mut canonical_assistant_message_selected = assistant_message_projection_already_committed;
     let receiving_span = trace_span!("receiving_stream");
     let mut completed_response_id: Option<String> = None;
     let mut received_business_output = false;
-    let outcome: CodexResult<SamplingRequestResult> = loop {
+    let mut committed_item_count = 0usize;
+    let mut has_non_durable_completed_item = false;
+    let mut provider_output_items_in_progress = 0usize;
+    let mut provisional_item_ids = HashSet::new();
+    let mut provisional_items_retracted = false;
+    let outcome: Result<SamplingRequestResult, SamplingAttemptError> = loop {
         let handle_responses = trace_span!(
             parent: &receiving_span,
             "handle_responses",
@@ -2466,24 +2678,64 @@ async fn try_run_sampling_request(
             .await
         {
             Ok(event) => event,
-            Err(codex_async_utils::CancelErr::Cancelled) => break Err(CodexErr::TurnAborted),
+            Err(codex_async_utils::CancelErr::Cancelled) => {
+                break Err(CodexErr::TurnAborted.into());
+            }
         };
 
         let event = match event {
             Some(Ok(event)) => map_model_response_event(event),
             Some(Err(err)) => {
                 let err = err.into_codex_err();
-                break Err(non_replayable_after_business_output(
-                    err,
-                    received_business_output,
-                ));
+                if received_business_output {
+                    retract_provisional_items(
+                        sess.as_ref(),
+                        turn_context.as_ref(),
+                        &provisional_item_ids,
+                    )
+                    .await?;
+                    provisional_items_retracted = true;
+                    if err.is_retryable() && committed_item_count > 0 {
+                        break Err(SamplingAttemptError::RecoverableCheckpoint {
+                            source: err,
+                            committed_item_count,
+                            canonical_assistant_message: canonical_assistant_message.clone(),
+                            reason: ModelStreamRecoveryReason::StreamDisconnected,
+                        });
+                    }
+                    if has_non_durable_completed_item {
+                        break Err(SamplingAttemptError::Error(
+                            non_replayable_after_business_output(err, true),
+                        ));
+                    }
+                }
+                break Err(SamplingAttemptError::Error(err));
             }
             None => {
                 let err = CodexErr::Stream("stream closed before response.completed".into(), None);
-                break Err(non_replayable_after_business_output(
-                    err,
-                    received_business_output,
-                ));
+                if received_business_output {
+                    retract_provisional_items(
+                        sess.as_ref(),
+                        turn_context.as_ref(),
+                        &provisional_item_ids,
+                    )
+                    .await?;
+                    provisional_items_retracted = true;
+                    if committed_item_count > 0 {
+                        break Err(SamplingAttemptError::RecoverableCheckpoint {
+                            source: err,
+                            committed_item_count,
+                            canonical_assistant_message: canonical_assistant_message.clone(),
+                            reason: ModelStreamRecoveryReason::StreamDisconnected,
+                        });
+                    }
+                    if has_non_durable_completed_item {
+                        break Err(SamplingAttemptError::Error(
+                            non_replayable_after_business_output(err, true),
+                        ));
+                    }
+                }
+                break Err(SamplingAttemptError::Error(err));
             }
         };
         received_business_output |= response_event_has_business_output(&event);
@@ -2497,6 +2749,12 @@ async fn try_run_sampling_request(
         match event {
             ResponseEvent::Created => {}
             ResponseEvent::OutputItemDone(item) => {
+                provider_output_items_in_progress =
+                    provider_output_items_in_progress.saturating_sub(1);
+                let completed_item_ids = response_item_checkpoint_ids(&item)
+                    .into_iter()
+                    .map(|item_id| scoped_model_stream_item_id(&sampling_attempt_id, &item_id))
+                    .collect::<Vec<_>>();
                 if let Some((_, mut consumer)) = active_tool_argument_diff_consumer.take()
                     && let Ok(Some(event)) = consumer.finish()
                 {
@@ -2512,6 +2770,8 @@ async fn try_run_sampling_request(
                 } else {
                     None
                 };
+                let previously_streamed_item_id =
+                    previously_streamed_item.as_ref().map(TurnItem::id);
                 active_item_is_streaming_to_client = false;
                 let is_projectable_assistant_message =
                     response_item_is_projectable_assistant_message(&item);
@@ -2545,11 +2805,12 @@ async fn try_run_sampling_request(
                         plan_mode_state.as_mut(),
                         &mut assistant_message_stream_parsers,
                         &item_id,
+                        &mut provisional_item_ids,
                     )
                     .await;
                 }
-                if let Some(state) = plan_mode_state.as_mut()
-                    && handle_assistant_item_done_in_plan_mode(
+                if let Some(state) = plan_mode_state.as_mut() {
+                    let handled = match handle_assistant_item_done_in_plan_mode(
                         &sess,
                         &turn_context,
                         turn_store.as_ref(),
@@ -2557,15 +2818,28 @@ async fn try_run_sampling_request(
                         state,
                         previously_streamed_item.as_ref(),
                         &mut last_agent_message,
+                        &sampling_attempt_id,
                         projected_display_id.as_deref(),
                         suppress_assistant_message_display,
+                        &mut provisional_item_ids,
                     )
                     .await
-                {
-                    if item_uses_assistant_message_projection {
-                        canonical_assistant_message = last_agent_message.clone();
+                    {
+                        Ok(handled) => handled,
+                        Err(err) => break Err(err.into()),
+                    };
+                    if handled {
+                        if last_agent_message.is_some() {
+                            canonical_assistant_message = last_agent_message.clone();
+                        }
+                        provisional_item_ids.clear();
+                        if sess.live_thread().is_some() {
+                            committed_item_count = committed_item_count.saturating_add(1);
+                        } else {
+                            has_non_durable_completed_item = true;
+                        }
+                        continue;
                     }
-                    continue;
                 }
 
                 let mut ctx = HandleOutputCtx {
@@ -2575,6 +2849,7 @@ async fn try_run_sampling_request(
                     tool_inputs: Arc::clone(&tool_inputs),
                     turn_diff_tracker: Arc::clone(&turn_diff_tracker),
                     cancellation_token: cancellation_token.child_token(),
+                    sampling_attempt_id: sampling_attempt_id.clone(),
                     assistant_message_display_id: projected_display_id,
                     suppress_assistant_message_display,
                 };
@@ -2613,19 +2888,43 @@ async fn try_run_sampling_request(
                         .await
                     {
                         Ok(output_result) => output_result,
-                        Err(err) => break Err(err),
+                        Err(err) => break Err(err.into()),
                     };
+                if let Some(previous_id) = previously_streamed_item_id {
+                    provisional_item_ids.remove(&previous_id);
+                }
+                for item_id in completed_item_ids {
+                    provisional_item_ids.remove(&item_id);
+                }
                 if let Some(tool_future) = output_result.tool_future {
                     if output_result.tool_is_terminal_control {
                         collect_in_flight(&mut in_flight, &mut completed_tool_results).await;
                         match tool_future.await {
-                            Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn) => {
-                                process_collected_tool_results(
+                            Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn(
+                                response_item,
+                            )) => {
+                                completed_tool_results.push(Ok(
+                                    crate::stream_events_utils::InFlightToolResult::FinishTurn(
+                                        response_item,
+                                    ),
+                                ));
+                                match process_collected_tool_results(
                                     &mut completed_tool_results,
                                     sess.as_ref(),
                                     turn_context.as_ref(),
                                 )
-                                .await;
+                                .await
+                                {
+                                    Ok(true) => {}
+                                    Ok(false) => {
+                                        break Err(CodexErr::Fatal(
+                                            "terminal tool completed without finish-turn outcome"
+                                                .to_string(),
+                                        )
+                                        .into());
+                                    }
+                                    Err(err) => break Err(err.into()),
+                                }
                                 break Ok(SamplingRequestResult {
                                     needs_follow_up: false,
                                     last_agent_message,
@@ -2640,13 +2939,16 @@ async fn try_run_sampling_request(
                     }
                 }
                 if let Some(agent_message) = output_result.last_agent_message {
-                    if item_uses_assistant_message_projection {
-                        canonical_assistant_message = Some(agent_message.clone());
-                    }
+                    canonical_assistant_message = Some(agent_message.clone());
                     last_agent_message = Some(agent_message);
                 }
                 needs_follow_up |= output_result.needs_follow_up;
                 model_context_rewritten |= output_result.model_context_rewritten;
+                if sess.live_thread().is_some() {
+                    committed_item_count = committed_item_count.saturating_add(1);
+                } else {
+                    has_non_durable_completed_item = true;
+                }
                 // todo: remove before stabilizing multi-agent v2
                 if preempt_for_mailbox_mail && sess.has_pending_mailbox_items().await {
                     break Ok(SamplingRequestResult {
@@ -2658,6 +2960,8 @@ async fn try_run_sampling_request(
                 }
             }
             ResponseEvent::OutputItemAdded(item) => {
+                provider_output_items_in_progress =
+                    provider_output_items_in_progress.saturating_add(1);
                 if let ResponseItem::CustomToolCall { call_id, name, .. } = &item {
                     let tool_name = ToolName::plain(name.as_str());
                     active_tool_argument_diff_consumer = sess
@@ -2682,6 +2986,7 @@ async fn try_run_sampling_request(
                 {
                     let mut turn_item = turn_item;
                     let is_agent_message = matches!(turn_item, TurnItem::AgentMessage(_));
+                    project_model_stream_item_display_id(&mut turn_item, &sampling_attempt_id);
                     let use_assistant_message_projection = assistant_message_display_id.is_some()
                         && is_agent_message
                         && response_item_is_projectable_assistant_message(&item)
@@ -2728,6 +3033,7 @@ async fn try_run_sampling_request(
                             let item_id = turn_item.id();
                             state.stage_agent_message_item(item_id, turn_item.clone());
                         } else {
+                            provisional_item_ids.insert(turn_item.id());
                             sess.emit_turn_item_started(&turn_context, &turn_item).await;
                         }
                         if let (Some(state), Some(item_id), Some(parsed)) = (
@@ -2741,6 +3047,7 @@ async fn try_run_sampling_request(
                                 Some(state),
                                 item_id,
                                 parsed,
+                                &mut provisional_item_ids,
                             )
                             .await;
                         }
@@ -2791,13 +3098,42 @@ async fn try_run_sampling_request(
                 token_usage,
                 end_turn,
             } => {
-                flush_assistant_text_segments_all(
-                    &sess,
-                    &turn_context,
-                    plan_mode_state.as_mut(),
-                    &mut assistant_message_stream_parsers,
-                )
-                .await;
+                if provider_output_items_in_progress > 0
+                    || active_item.is_some()
+                    || active_tool_argument_diff_consumer.is_some()
+                    || !provisional_item_ids.is_empty()
+                {
+                    retract_provisional_items(
+                        sess.as_ref(),
+                        turn_context.as_ref(),
+                        &provisional_item_ids,
+                    )
+                    .await?;
+                    provisional_items_retracted = true;
+                    let err = CodexErr::Stream(
+                        "response.completed arrived before output_item.done".into(),
+                        None,
+                    );
+                    if committed_item_count > 0 {
+                        break Err(SamplingAttemptError::RecoverableCheckpoint {
+                            source: err,
+                            committed_item_count,
+                            canonical_assistant_message: canonical_assistant_message.clone(),
+                            reason: ModelStreamRecoveryReason::ResponseCompletedBeforeItemDone,
+                        });
+                    }
+                    if has_non_durable_completed_item {
+                        break Err(SamplingAttemptError::Error(
+                            CodexErr::StreamAfterPartialOutput(
+                                "response.completed arrived after a non-durable completed item and before output_item.done"
+                                    .to_string(),
+                            ),
+                        ));
+                    }
+                    client_session.reset_websocket_session();
+                    client_session.begin_request_transport();
+                    break Err(SamplingAttemptError::Error(err));
+                }
                 sess.record_token_usage_info(&turn_context, token_usage.as_ref())
                     .await;
                 if model_context_rewritten {
@@ -2832,6 +3168,7 @@ async fn try_run_sampling_request(
                             plan_mode_state.as_mut(),
                             &item_id,
                             parsed,
+                            &mut provisional_item_ids,
                         )
                         .await;
                     } else if matches!(
@@ -2854,10 +3191,12 @@ async fn try_run_sampling_request(
                 }
             }
             ResponseEvent::ToolCallInputDelta {
-                item_id: _,
+                item_id,
                 call_id,
                 delta,
             } => {
+                provisional_item_ids
+                    .insert(scoped_model_stream_item_id(&sampling_attempt_id, &item_id));
                 let Some((active_call_id, consumer)) = active_tool_argument_diff_consumer.as_mut()
                 else {
                     continue;
@@ -2867,6 +3206,8 @@ async fn try_run_sampling_request(
                     Some(call_id) => call_id,
                     None => active_call_id.clone(),
                 };
+                let call_id = scoped_model_stream_item_id(&sampling_attempt_id, &call_id);
+                provisional_item_ids.insert(call_id.clone());
                 if let Some(event) = consumer.consume_diff(turn_context.as_ref(), call_id, &delta) {
                     sess.send_event(&turn_context, event).await;
                 }
@@ -2886,6 +3227,7 @@ async fn try_run_sampling_request(
                         delta,
                         summary_index,
                     };
+                    provisional_item_ids.insert(active.id());
                     sess.send_event(&turn_context, EventMsg::ReasoningContentDelta(event))
                         .await;
                 } else {
@@ -2899,9 +3241,11 @@ async fn try_run_sampling_request(
                     }
                     let event =
                         EventMsg::AgentReasoningSectionBreak(AgentReasoningSectionBreakEvent {
+                            turn_id: turn_context.sub_id.clone(),
                             item_id: active.id(),
                             summary_index,
                         });
+                    provisional_item_ids.insert(active.id());
                     sess.send_event(&turn_context, event).await;
                 } else {
                     error_or_panic("ReasoningSummaryPartAdded without active item".to_string());
@@ -2922,6 +3266,7 @@ async fn try_run_sampling_request(
                         delta,
                         content_index,
                     };
+                    provisional_item_ids.insert(active.id());
                     sess.send_event(&turn_context, EventMsg::ReasoningRawContentDelta(event))
                         .await;
                 } else {
@@ -2931,13 +3276,10 @@ async fn try_run_sampling_request(
         }
     };
 
-    flush_assistant_text_segments_all(
-        &sess,
-        &turn_context,
-        plan_mode_state.as_mut(),
-        &mut assistant_message_stream_parsers,
-    )
-    .await;
+    if !provisional_items_retracted && !provisional_item_ids.is_empty() {
+        retract_provisional_items(sess.as_ref(), turn_context.as_ref(), &provisional_item_ids)
+            .await?;
+    }
 
     if sess
         .features
@@ -2954,7 +3296,7 @@ async fn try_run_sampling_request(
         sess.as_ref(),
         turn_context.as_ref(),
     )
-    .await;
+    .await?;
 
     if should_emit_token_count {
         // A tool call such as request_user_input can intentionally pause the turn. Emit token
@@ -2965,7 +3307,7 @@ async fn try_run_sampling_request(
     }
 
     if cancellation_token.is_cancelled() {
-        return Err(CodexErr::TurnAborted);
+        return Err(CodexErr::TurnAborted.into());
     }
 
     if should_emit_turn_diff {

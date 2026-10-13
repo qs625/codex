@@ -11,12 +11,188 @@ use protocol::user_input::UserInput;
 use serial_test::serial;
 use std::collections::VecDeque;
 use std::sync::Mutex as StdMutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 const OLD_CONTEXT_WINDOW_FATAL_PREFIX: &str = "Codex ran out of room in the model's context window";
 const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
     "Start a new thread or clear earlier history before retrying";
+
+#[derive(Clone, Copy)]
+enum RetractionPersistenceFailure {
+    Append,
+    Flush,
+}
+
+struct RetractionFailingThreadStore {
+    inner: thread_store::InMemoryThreadStore,
+    failure: RetractionPersistenceFailure,
+    retraction_appended: AtomicBool,
+}
+
+impl RetractionFailingThreadStore {
+    fn new(failure: RetractionPersistenceFailure) -> Self {
+        Self {
+            inner: thread_store::InMemoryThreadStore::default(),
+            failure,
+            retraction_appended: AtomicBool::new(false),
+        }
+    }
+}
+
+impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn create_thread(
+        &self,
+        params: thread_store_api::CreateThreadParams,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.create_thread(params)
+    }
+
+    fn resume_thread(
+        &self,
+        params: thread_store_api::ResumeThreadParams,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.resume_thread(params)
+    }
+
+    fn append_items(
+        &self,
+        params: thread_store_api::AppendThreadItemsParams,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        Box::pin(async move {
+            let contains_retraction = params.items.iter().any(|item| {
+                matches!(
+                    item,
+                    protocol::protocol::RolloutItem::EventMsg(EventMsg::ItemRetracted(_))
+                )
+            });
+            if contains_retraction
+                && matches!(self.failure, RetractionPersistenceFailure::Append)
+            {
+                return Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected item retraction append failure".to_string(),
+                });
+            }
+            self.inner.append_items(params).await?;
+            if contains_retraction {
+                self.retraction_appended
+                    .store(true, AtomicOrdering::SeqCst);
+            }
+            Ok(())
+        })
+    }
+
+    fn persist_thread(
+        &self,
+        thread_id: ThreadId,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.persist_thread(thread_id)
+    }
+
+    fn flush_thread(
+        &self,
+        thread_id: ThreadId,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        Box::pin(async move {
+            if matches!(self.failure, RetractionPersistenceFailure::Flush)
+                && self
+                    .retraction_appended
+                    .swap(false, AtomicOrdering::SeqCst)
+            {
+                return Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected item retraction flush failure".to_string(),
+                });
+            }
+            self.inner.flush_thread(thread_id).await
+        })
+    }
+
+    fn shutdown_thread(
+        &self,
+        thread_id: ThreadId,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.shutdown_thread(thread_id)
+    }
+
+    fn discard_thread(
+        &self,
+        thread_id: ThreadId,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.discard_thread(thread_id)
+    }
+
+    fn load_history(
+        &self,
+        params: thread_store_api::LoadThreadHistoryParams,
+    ) -> thread_store_api::ThreadStoreFuture<
+        '_,
+        thread_store_api::ThreadStoreResult<thread_store_api::StoredThreadHistory>,
+    > {
+        self.inner.load_history(params)
+    }
+
+    fn read_thread(
+        &self,
+        params: thread_store_api::ReadThreadParams,
+    ) -> thread_store_api::ThreadStoreFuture<
+        '_,
+        thread_store_api::ThreadStoreResult<thread_store_api::StoredThread>,
+    > {
+        self.inner.read_thread(params)
+    }
+
+    fn read_thread_by_rollout_path(
+        &self,
+        params: thread_store_api::ReadThreadByRolloutPathParams,
+    ) -> thread_store_api::ThreadStoreFuture<
+        '_,
+        thread_store_api::ThreadStoreResult<thread_store_api::StoredThread>,
+    > {
+        self.inner.read_thread_by_rollout_path(params)
+    }
+
+    fn list_threads(
+        &self,
+        params: thread_store_api::ListThreadsParams,
+    ) -> thread_store_api::ThreadStoreFuture<
+        '_,
+        thread_store_api::ThreadStoreResult<thread_store_api::ThreadPage>,
+    > {
+        self.inner.list_threads(params)
+    }
+
+    fn update_thread_metadata(
+        &self,
+        params: thread_store_api::UpdateThreadMetadataParams,
+    ) -> thread_store_api::ThreadStoreFuture<
+        '_,
+        thread_store_api::ThreadStoreResult<thread_store_api::StoredThread>,
+    > {
+        self.inner.update_thread_metadata(params)
+    }
+
+    fn archive_thread(
+        &self,
+        params: thread_store_api::ArchiveThreadParams,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.archive_thread(params)
+    }
+
+    fn unarchive_thread(
+        &self,
+        params: thread_store_api::ArchiveThreadParams,
+    ) -> thread_store_api::ThreadStoreFuture<
+        '_,
+        thread_store_api::ThreadStoreResult<thread_store_api::StoredThread>,
+    > {
+        self.inner.unarchive_thread(params)
+    }
+}
 
 fn auto_compact_hook_session_key(session: &std::sync::Arc<Session>) -> usize {
     std::sync::Arc::as_ptr(session) as usize
@@ -30,6 +206,55 @@ fn is_auto_compact_hook_target(
 ) -> bool {
     (session as *const Session as usize) == target_session_key
         && turn_context.sub_id == target_turn_id
+}
+
+async fn with_test_persistence(
+    session: Arc<Session>,
+    turn_context: Arc<TurnContext>,
+) -> (Arc<Session>, Arc<TurnContext>) {
+    with_thread_store(
+        session,
+        turn_context,
+        Arc::new(thread_store::InMemoryThreadStore::default()),
+    )
+    .await
+}
+
+async fn with_thread_store(
+    session: Arc<Session>,
+    turn_context: Arc<TurnContext>,
+    thread_store: Arc<dyn thread_store_api::ThreadStore>,
+) -> (Arc<Session>, Arc<TurnContext>) {
+    let mut session = Arc::into_inner(session).expect("test session should have one strong owner");
+    let mut turn_context =
+        Arc::into_inner(turn_context).expect("test turn context should have one strong owner");
+    let config = session.get_config().await;
+    let live_thread = LiveThread::create(
+        Arc::clone(&thread_store),
+        thread_store_api::CreateThreadParams {
+            thread_id: session.conversation_id,
+            forked_from_id: None,
+            source: SessionSource::Exec,
+            thread_source: None,
+            base_instructions: BaseInstructions::default(),
+            dynamic_tools: Vec::new(),
+            metadata: thread_store_api::ThreadPersistenceMetadata {
+                cwd: Some(config.cwd.to_path_buf()),
+                model_provider: config.model_provider_id.clone(),
+                memory_mode: ThreadMemoryMode::Disabled,
+                root_agent_role: None,
+                root_agent_path: None,
+            },
+            event_persistence_mode: thread_store_api::ThreadEventPersistenceMode::Limited,
+        },
+    )
+    .await
+    .expect("create test thread persistence");
+    session.services.thread_store = thread_store;
+    session.services.live_thread = Some(Arc::new(live_thread));
+    let session = Arc::new(session);
+    turn_context.session = Arc::downgrade(&session);
+    (session, Arc::new(turn_context))
 }
 
 async fn recv_error_event(rx: &async_channel::Receiver<Event>) -> ErrorEvent {
@@ -3105,18 +3330,451 @@ async fn final_wire_tools_follow_hosted_web_search_provider_capability() -> anyh
 }
 
 #[tokio::test]
-async fn sampling_request_does_not_replay_after_partial_business_output() {
-    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+async fn sampling_request_retracts_and_retries_when_no_item_reached_done() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let (session, turn_context) = with_test_persistence(session, turn_context).await;
     let request_count = Arc::new(AtomicUsize::new(0));
     let mut client = ScriptedTurnClient {
-        responses: VecDeque::from([ScriptedTurnResponse::Stream(vec![
-            Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
-                delta: "partial".to_string(),
-            }),
-            Err(model_service_api::ModelRequestError::new(
-                "websocket disconnected",
+        responses: VecDeque::from([
+            ScriptedTurnResponse::Stream(vec![
+                Ok(model_service_api::ModelResponseEvent::ItemAdded {
+                    item: ResponseItem::Message {
+                        id: Some("partial-message".to_string()),
+                        role: "assistant".to_string(),
+                        content: vec![ContentItem::OutputText {
+                            text: String::new(),
+                        }],
+                        phase: None,
+                    },
+                }),
+                Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                    delta: "discard me".to_string(),
+                }),
+                Err(model_service_api::ModelRequestError::new(
+                    "websocket disconnected: SECRET_PROVIDER_BODY",
+                )),
+            ]),
+            ScriptedTurnResponse::Completed,
+        ]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: None,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
             )),
-        ])]),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        })
+        .await;
+
+    assert!(result.is_ok());
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
+    let mut saw_retract = false;
+    while let Ok(event) = rx.try_recv() {
+        saw_retract |= matches!(
+            event.msg,
+            EventMsg::ItemRetracted(protocol::protocol::ItemRetractedEvent { item_ids, .. })
+                if item_ids.len() == 1
+                    && item_ids[0].starts_with("partial-message-attempt-")
+        );
+    }
+    assert!(saw_retract);
+    assert!(
+        !format!("{:?}", session.clone_history().await.raw_items()).contains("discard me"),
+        "discarded preview must not enter model history"
+    );
+    assert!(
+        !format!("{:?}", session.live_display_snapshot().await.items).contains("discard me"),
+        "discarded preview must be removed from the authoritative live display snapshot"
+    );
+}
+
+#[tokio::test]
+async fn sampling_request_rejects_response_completed_with_an_unfinished_item() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let reset_count = Arc::new(AtomicUsize::new(0));
+    let unfinished = ResponseItem::Message {
+        id: Some("unfinished-message".to_string()),
+        role: "assistant".to_string(),
+        content: vec![ContentItem::OutputText {
+            text: String::new(),
+        }],
+        phase: None,
+    };
+    let mut client = ResetTrackingTurnClient {
+        inner: ScriptedTurnClient {
+            responses: VecDeque::from([
+                ScriptedTurnResponse::Events(vec![
+                    model_service_api::ModelResponseEvent::ItemAdded { item: unfinished },
+                    model_service_api::ModelResponseEvent::OutputTextDelta {
+                        delta: "discard me".to_string(),
+                    },
+                    model_service_api::ModelResponseEvent::Completed {
+                        response_id: "invalid-completed-response".to_string(),
+                        token_usage: None,
+                        end_turn: Some(true),
+                    },
+                ]),
+                ScriptedTurnResponse::Completed,
+            ]),
+            request_count: Arc::clone(&request_count),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: None,
+        },
+        reset_count: Arc::clone(&reset_count),
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        })
+        .await;
+
+    assert!(result.is_ok());
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
+    assert_eq!(reset_count.load(AtomicOrdering::SeqCst), 1);
+    let mut saw_retract = false;
+    while let Ok(event) = rx.try_recv() {
+        saw_retract |= matches!(
+            event.msg,
+            EventMsg::ItemRetracted(protocol::protocol::ItemRetractedEvent { item_ids, .. })
+                if item_ids.len() == 1
+                    && item_ids[0].starts_with("unfinished-message-attempt-")
+        );
+    }
+    assert!(saw_retract);
+    assert!(!format!("{:?}", session.clone_history().await.raw_items()).contains("discard me"));
+}
+
+#[tokio::test]
+async fn sampling_request_continues_from_done_checkpoint_without_partial_payload() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let reset_count = Arc::new(AtomicUsize::new(0));
+    let request_inputs = Arc::new(StdMutex::new(Vec::new()));
+    let completed = |id: &str, text: &str| ResponseItem::Message {
+        id: Some(id.to_string()),
+        role: "assistant".to_string(),
+        content: vec![ContentItem::OutputText {
+            text: text.to_string(),
+        }],
+        phase: None,
+    };
+    let mut client = ResetTrackingTurnClient {
+        inner: ScriptedTurnClient {
+            responses: VecDeque::from([
+                ScriptedTurnResponse::Stream(vec![
+                    Ok(model_service_api::ModelResponseEvent::ItemAdded {
+                        item: completed("committed", ""),
+                    }),
+                    Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                        delta: "committed text".to_string(),
+                    }),
+                    Ok(model_service_api::ModelResponseEvent::ItemDone {
+                        item: completed("committed", "committed text"),
+                    }),
+                    Ok(model_service_api::ModelResponseEvent::ItemAdded {
+                        item: completed("committed-2", ""),
+                    }),
+                    Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                        delta: "second committed text".to_string(),
+                    }),
+                    Ok(model_service_api::ModelResponseEvent::ItemDone {
+                        item: completed("committed-2", "second committed text"),
+                    }),
+                    Ok(model_service_api::ModelResponseEvent::ItemAdded {
+                        item: completed("discarded", ""),
+                    }),
+                    Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                        delta: "discarded text".to_string(),
+                    }),
+                    Err(model_service_api::ModelRequestError::new(
+                        "websocket disconnected: SECRET_PROVIDER_BODY",
+                    )),
+                ]),
+                ScriptedTurnResponse::Events(vec![
+                    model_service_api::ModelResponseEvent::ItemAdded {
+                        item: completed("continued", ""),
+                    },
+                    model_service_api::ModelResponseEvent::OutputTextDelta {
+                        delta: "continued text".to_string(),
+                    },
+                    model_service_api::ModelResponseEvent::ItemDone {
+                        item: completed("continued", "continued text"),
+                    },
+                    model_service_api::ModelResponseEvent::Completed {
+                        response_id: "continued-response".to_string(),
+                        token_usage: None,
+                        end_turn: Some(true),
+                    },
+                ]),
+            ]),
+            request_count: Arc::clone(&request_count),
+            request_inputs: Some(Arc::clone(&request_inputs)),
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: None,
+        },
+        reset_count: Arc::clone(&reset_count),
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        })
+        .await;
+
+    let result = result.expect("checkpoint continuation should complete");
+    assert_eq!(
+        result.canonical_assistant_message.as_deref(),
+        Some("continued text"),
+        "the final completed assistant item, not the first checkpoint item, is the compact canonical"
+    );
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
+    assert_eq!(
+        reset_count.load(AtomicOrdering::SeqCst),
+        1,
+        "continuation must clear incomplete websocket response identity"
+    );
+    let inputs = request_inputs
+        .lock()
+        .expect("request inputs mutex poisoned");
+    let continuation = format!("{:?}", inputs.last().expect("continuation request"));
+    assert!(continuation.contains("committed text"));
+    assert!(continuation.contains("second committed text"));
+    assert!(
+        continuation
+            .find("committed text")
+            .expect("first committed item")
+            < continuation
+                .find("second committed text")
+                .expect("second committed item")
+    );
+    assert!(continuation.contains("unfinished preview content was discarded"));
+    assert!(!continuation.contains("discarded text"));
+    drop(inputs);
+
+    let history = format!("{:?}", session.clone_history().await.raw_items());
+    assert!(history.contains("committed text"));
+    assert!(history.contains("continued text"));
+    assert!(!history.contains("discarded text"));
+    assert!(!history.contains("SECRET_PROVIDER_BODY"));
+    assert!(!history.contains("unfinished preview content was discarded"));
+
+    let mut saw_retract = false;
+    let mut saw_recovery = false;
+    while let Ok(event) = rx.try_recv() {
+        match event.msg {
+            EventMsg::ItemRetracted(event) => {
+                saw_retract |= event.item_ids.len() == 1
+                    && event.item_ids[0].starts_with("discarded-attempt-");
+            }
+            EventMsg::ModelStreamRecovery(event) => {
+                saw_recovery |= event.committed_item_count == 2
+                    && event.reason
+                        == protocol::protocol::ModelStreamRecoveryReason::StreamDisconnected;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_retract);
+    assert!(saw_recovery);
+}
+
+async fn assert_retraction_persistence_failure(
+    failure: RetractionPersistenceFailure,
+    expected_error: &str,
+) {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let store: Arc<dyn thread_store_api::ThreadStore> =
+        Arc::new(RetractionFailingThreadStore::new(failure));
+    let (session, turn_context) = with_thread_store(session, turn_context, store).await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let completed = |id: &str, text: &str| ResponseItem::Message {
+        id: Some(id.to_string()),
+        role: "assistant".to_string(),
+        content: vec![ContentItem::OutputText {
+            text: text.to_string(),
+        }],
+        phase: None,
+    };
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([
+            ScriptedTurnResponse::Stream(vec![
+                Ok(model_service_api::ModelResponseEvent::ItemAdded {
+                    item: completed("committed", ""),
+                }),
+                Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                    delta: "committed text".to_string(),
+                }),
+                Ok(model_service_api::ModelResponseEvent::ItemDone {
+                    item: completed("committed", "committed text"),
+                }),
+                Ok(model_service_api::ModelResponseEvent::ItemAdded {
+                    item: completed("discarded", ""),
+                }),
+                Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                    delta: "discarded text".to_string(),
+                }),
+                Err(model_service_api::ModelRequestError::new(
+                    "websocket disconnected",
+                )),
+            ]),
+            ScriptedTurnResponse::Completed,
+        ]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: None,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        })
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(CodexErr::DurableCheckpointFailed(message))
+            if message.contains(expected_error)
+    ));
+    assert_eq!(
+        request_count.load(AtomicOrdering::SeqCst),
+        1,
+        "recovery must stop when the retraction durability barrier fails"
+    );
+    let mut saw_retraction = false;
+    while let Ok(event) = rx.try_recv() {
+        saw_retraction |= matches!(event.msg, EventMsg::ItemRetracted(_));
+    }
+    assert!(
+        !saw_retraction,
+        "an undurable retraction must not be delivered to live clients"
+    );
+    assert!(
+        format!("{:?}", session.live_display_snapshot().await.items)
+            .contains("discarded text"),
+        "display state must remain unchanged when the durable retraction fails"
+    );
+}
+
+#[tokio::test]
+async fn sampling_request_stops_recovery_when_retraction_append_fails() {
+    assert_retraction_persistence_failure(
+        RetractionPersistenceFailure::Append,
+        "failed to append item retraction",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn sampling_request_stops_recovery_when_retraction_flush_fails() {
+    assert_retraction_persistence_failure(
+        RetractionPersistenceFailure::Flush,
+        "failed to flush item retraction",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn sampling_request_does_not_continue_from_non_durable_done_item() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    assert!(
+        session.live_thread().is_none(),
+        "the test must exercise an ephemeral/no-store session"
+    );
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let completed = |text: &str| ResponseItem::Message {
+        id: Some("non-durable-message".to_string()),
+        role: "assistant".to_string(),
+        content: vec![ContentItem::OutputText {
+            text: text.to_string(),
+        }],
+        phase: None,
+    };
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([
+            ScriptedTurnResponse::Stream(vec![
+                Ok(model_service_api::ModelResponseEvent::ItemAdded {
+                    item: completed(""),
+                }),
+                Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                    delta: "completed but not durable".to_string(),
+                }),
+                Ok(model_service_api::ModelResponseEvent::ItemDone {
+                    item: completed("completed but not durable"),
+                }),
+                Err(model_service_api::ModelRequestError::new(
+                    "websocket disconnected",
+                )),
+            ]),
+            ScriptedTurnResponse::Completed,
+        ]),
         request_count: Arc::clone(&request_count),
         request_inputs: None,
         request_base_instructions: None,
@@ -3145,7 +3803,11 @@ async fn sampling_request_does_not_replay_after_partial_business_output() {
         .await;
 
     assert!(matches!(result, Err(CodexErr::StreamAfterPartialOutput(_))));
-    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(
+        request_count.load(AtomicOrdering::SeqCst),
+        1,
+        "a non-durable completed item must never seed automatic continuation"
+    );
 }
 
 #[tokio::test]
@@ -3363,6 +4025,7 @@ pub(crate) async fn dispatch_tool_via_tool_service(
             tool_name,
             payload,
         },
+        call_id.to_string(),
         source,
         CancellationToken::new(),
     )

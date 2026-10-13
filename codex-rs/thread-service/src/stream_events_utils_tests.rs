@@ -5,6 +5,7 @@ use super::handle_non_tool_response_item;
 use super::handle_output_item_done;
 use super::image_generation_artifact_path;
 use super::save_image_generation_result;
+use super::scoped_model_stream_item_id;
 use crate::session::tests::make_session_and_context;
 use crate::session::tests::test_tool_inputs;
 use codex_extension_api::ExtensionData;
@@ -22,6 +23,16 @@ use protocol::models::ResponseItem;
 use std::sync::Arc;
 use thread_service_api::TurnDiffTracker;
 use tokio_util::sync::CancellationToken;
+
+#[test]
+fn model_stream_display_ids_are_scoped_per_sampling_attempt() {
+    let first = scoped_model_stream_item_id("first", "provider-item");
+    let second = scoped_model_stream_item_id("second", "provider-item");
+
+    assert_ne!(first, second);
+    assert_eq!(first, "provider-item-attempt-first");
+    assert_eq!(second, "provider-item-attempt-second");
+}
 
 fn assistant_output_text(text: &str) -> ResponseItem {
     assistant_output_text_with_phase(text, /*phase*/ None)
@@ -191,6 +202,7 @@ async fn handle_output_item_done_returns_contributed_last_agent_message() {
         tool_inputs: test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context)),
         turn_diff_tracker: tracker,
         cancellation_token: CancellationToken::new(),
+        sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
     };
@@ -226,6 +238,7 @@ async fn handle_output_item_done_keeps_marker_looking_assistant_text_as_message(
         tool_inputs: test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context)),
         turn_diff_tracker: tracker,
         cancellation_token: CancellationToken::new(),
+        sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
     };
@@ -258,6 +271,7 @@ async fn assert_malformed_tool_search_is_quarantined(call_id: Option<&str>, item
         tool_inputs: test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context)),
         turn_diff_tracker: tracker,
         cancellation_token: CancellationToken::new(),
+        sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
     };
@@ -361,6 +375,7 @@ async fn malformed_tool_search_with_duplicate_call_id_only_excludes_current_item
         tool_inputs: test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context)),
         turn_diff_tracker: tracker,
         cancellation_token: CancellationToken::new(),
+        sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
     };

@@ -480,6 +480,7 @@ async fn request_unified_exec_approval(
         .request_unified_exec_approval(
             context.turn.as_ref(),
             context.call_id.clone(),
+            context.display_item_id.clone(),
             request.command.clone(),
             request.cwd.clone(),
             reason.clone().or_else(|| request.justification.clone()),
@@ -700,7 +701,7 @@ async fn emit_failed_initial_exec_end_if_unstored(
     emit_failed_exec_end_for_unified_exec(
         Arc::clone(&context.session),
         Arc::clone(&context.turn),
-        context.call_id.clone(),
+        context.display_item_id.clone(),
         request.command.clone(),
         cwd,
         Some(request.process_id.to_string()),
@@ -890,7 +891,7 @@ impl UnifiedExecProcessManager {
         emit_unified_exec_begin(
             Arc::clone(&context.session),
             Arc::clone(&context.turn),
-            &context.call_id,
+            &context.display_item_id,
             &request.command,
             &cwd,
             ExecCommandSource::UnifiedExecStartup,
@@ -1048,7 +1049,7 @@ impl UnifiedExecProcessManager {
             emit_exec_end_for_unified_exec(
                 Arc::clone(&context.session),
                 Arc::clone(&context.turn),
-                context.call_id.clone(),
+                context.display_item_id.clone(),
                 request.command.clone(),
                 cwd.clone(),
                 Some(request.process_id.to_string()),
@@ -1292,7 +1293,7 @@ impl UnifiedExecProcessManager {
             Arc::clone(&process),
             Arc::clone(&context.session),
             Arc::clone(&context.turn),
-            context.call_id.clone(),
+            context.display_item_id.clone(),
             command.to_vec(),
             cwd.clone(),
             process_id,
@@ -1673,17 +1674,22 @@ impl UnifiedExecProcessManager {
                 return Err(UnifiedExecError::create_process(reason.clone()));
             }
             ExecApprovalRequirement::NeedsApproval { reason, .. } => {
-                request_unified_exec_approval(
-                    request,
-                    context,
-                    &context.call_id,
-                    reason.clone(),
-                    None,
-                    use_guardian,
-                    /*evaluate_permission_request_hooks*/ !strict_auto_review,
-                )
-                .await
-                .map_err(|err| UnifiedExecError::create_process(format!("{err:?}")))?;
+                if !matches!(
+                    request.approval_mode,
+                    crate::unified_exec::ExecCommandApprovalMode::AlreadyApproved
+                ) {
+                    request_unified_exec_approval(
+                        request,
+                        context,
+                        &context.call_id,
+                        reason.clone(),
+                        None,
+                        use_guardian,
+                        /*evaluate_permission_request_hooks*/ !strict_auto_review,
+                    )
+                    .await
+                    .map_err(|err| UnifiedExecError::create_process(format!("{err:?}")))?;
+                }
                 true
             }
         };

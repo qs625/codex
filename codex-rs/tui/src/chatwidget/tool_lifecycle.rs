@@ -62,14 +62,16 @@ impl ChatWidget {
         );
     }
 
-    pub(super) fn on_web_search_begin(&mut self, call_id: String) {
+    pub(super) fn on_web_search_begin(&mut self, turn_id: String, call_id: String) {
         self.flush_answer_stream_with_separator();
         self.flush_active_cell();
-        self.transcript.active_cell = Some(Box::new(history_cell::new_active_web_search_call(
+        let mut cell = history_cell::new_active_web_search_call(
             call_id,
             String::new(),
             self.config.animations,
-        )));
+        );
+        cell.set_provisional_item_key(turn_id);
+        self.transcript.active_cell = Some(Box::new(cell));
         self.bump_active_cell_revision();
         self.request_redraw();
     }

@@ -220,6 +220,7 @@ impl ToolServiceApi for ToolService {
             .map(<[mcp_types::ToolInfo]>::to_vec);
         let cancellation_token = request.cancellation_token;
         let tracker = request.tracker;
+        let display_item_id = request.display_item_id;
         let host_lifecycle_direct =
             matches!(request.source, tool_service_api::ToolCallSource::Direct);
         let call = request.call;
@@ -246,6 +247,7 @@ impl ToolServiceApi for ToolService {
                         Arc::clone(&approval_session),
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         tracker,
+                        display_item_id,
                         call,
                     )
                     .await
@@ -366,6 +368,7 @@ impl ToolServiceApi for ToolService {
                         Arc::clone(&tool_request.session_command_state),
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         tracker,
+                        display_item_id,
                         call,
                     )
                     .await

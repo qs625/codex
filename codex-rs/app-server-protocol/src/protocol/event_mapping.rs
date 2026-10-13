@@ -7,6 +7,7 @@ use crate::protocol::DynamicToolCallOutputContentItem;
 use crate::protocol::DynamicToolCallStatus;
 use crate::protocol::FileChangePatchUpdatedNotification;
 use crate::protocol::ItemCompletedNotification;
+use crate::protocol::ItemRetractedNotification;
 use crate::protocol::ItemStartedNotification;
 use crate::protocol::PlanDeltaNotification;
 use crate::protocol::ReasoningSummaryPartAddedNotification;
@@ -37,6 +38,15 @@ pub fn item_event_to_server_notification(
 ) -> Option<ServerNotification> {
     let thread_id = thread_id.to_string();
     let turn_id = turn_id.to_string();
+    if let EventMsg::ItemRetracted(event) = &msg {
+        return Some(ServerNotification::ItemRetracted(
+            ItemRetractedNotification {
+                thread_id,
+                turn_id,
+                item_ids: event.item_ids.clone(),
+            },
+        ));
+    }
     if let Some(projected) = project_event_msg_item(&msg) {
         return Some(match projected {
             ProjectedEventItem::Started {
@@ -62,7 +72,9 @@ pub fn item_event_to_server_notification(
         });
     }
     Some(match msg {
-        EventMsg::ItemStarted(_) | EventMsg::ItemCompleted(_) => return None,
+        EventMsg::ItemStarted(_) | EventMsg::ItemCompleted(_) | EventMsg::ItemRetracted(_) => {
+            return None;
+        }
         EventMsg::DynamicToolCallResponse(response) => {
             let status = if response.success {
                 DynamicToolCallStatus::Completed

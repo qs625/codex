@@ -37,11 +37,15 @@ struct ProposedPlanItemState {
 
 impl PlanModeStreamState {
     pub fn new(turn_id: &str) -> Self {
+        Self::new_scoped(turn_id, None)
+    }
+
+    pub fn new_scoped(turn_id: &str, stream_scope: Option<&str>) -> Self {
         Self {
             pending_agent_message_items: HashMap::new(),
             started_agent_message_items: HashSet::new(),
             leading_whitespace_by_item: HashMap::new(),
-            plan_item_state: ProposedPlanItemState::new(turn_id),
+            plan_item_state: ProposedPlanItemState::new(turn_id, stream_scope),
         }
     }
 
@@ -190,9 +194,13 @@ impl PlanModeStreamState {
 }
 
 impl ProposedPlanItemState {
-    fn new(turn_id: &str) -> Self {
+    fn new(turn_id: &str, stream_scope: Option<&str>) -> Self {
+        let item_id = stream_scope.map_or_else(
+            || format!("{turn_id}-plan"),
+            |scope| format!("{turn_id}-plan-{scope}"),
+        );
         Self {
-            item_id: format!("{turn_id}-plan"),
+            item_id,
             started: false,
             completed: false,
         }

@@ -54,6 +54,7 @@ pub(crate) struct WebSearchCell {
     start_time: Instant,
     completed: bool,
     animations_enabled: bool,
+    provisional_turn_id: Option<String>,
 }
 
 impl WebSearchCell {
@@ -70,11 +71,16 @@ impl WebSearchCell {
             start_time: Instant::now(),
             completed: false,
             animations_enabled,
+            provisional_turn_id: None,
         }
     }
 
     pub(crate) fn call_id(&self) -> &str {
         &self.call_id
+    }
+
+    pub(crate) fn set_provisional_item_key(&mut self, turn_id: String) {
+        self.provisional_turn_id = Some(turn_id);
     }
 
     pub(crate) fn update(&mut self, action: WebSearchAction, query: String) {
@@ -117,6 +123,12 @@ impl HistoryCell for WebSearchCell {
         } else {
             vec![Line::from(format!("{header} {detail}"))]
         }
+    }
+
+    fn provisional_item_key(&self) -> Option<(&str, &str)> {
+        self.provisional_turn_id
+            .as_deref()
+            .map(|turn_id| (turn_id, self.call_id.as_str()))
     }
 }
 

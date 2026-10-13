@@ -1,5 +1,4 @@
 //! Shared helpers for app-server protocol compatibility projections.
-use crate::protocol::common::ServerNotification;
 use crate::protocol::AutoReviewDecisionSource;
 use crate::protocol::CommandAction;
 use crate::protocol::CommandExecutionNotifyOn;
@@ -13,6 +12,7 @@ use crate::protocol::ItemGuardianApprovalReviewStartedNotification;
 use crate::protocol::PatchApplyStatus;
 use crate::protocol::PatchChangeKind;
 use crate::protocol::ThreadItem;
+use crate::protocol::common::ServerNotification;
 use protocol::ThreadId;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::ExecCommandBeginEvent;
@@ -39,7 +39,7 @@ pub(crate) fn build_file_change_approval_request_item(
     payload: &ApplyPatchApprovalRequestEvent,
 ) -> ThreadItem {
     ThreadItem::FileChange {
-        id: payload.call_id.clone(),
+        id: payload.effective_display_item_id().to_string(),
         changes: convert_patch_changes(&payload.changes),
         status: PatchApplyStatus::InProgress,
     }

@@ -218,6 +218,12 @@ pub struct GuardianAssessmentEvent {
 pub struct ExecApprovalRequestEvent {
     /// Identifier for the associated command execution item.
     pub call_id: String,
+    /// Attempt-scoped identifier for user-visible command lifecycle items.
+    ///
+    /// Older persisted events only contain `call_id`, so readers must use
+    /// [`Self::effective_display_item_id`] for backwards compatibility.
+    #[serde(default)]
+    pub display_item_id: String,
     /// Identifier for this specific approval callback.
     ///
     /// When absent, the approval is for the command item itself (`call_id`).
@@ -265,6 +271,14 @@ pub struct ExecApprovalRequestEvent {
 }
 
 impl ExecApprovalRequestEvent {
+    pub fn effective_display_item_id(&self) -> String {
+        if self.display_item_id.is_empty() {
+            self.call_id.clone()
+        } else {
+            self.display_item_id.clone()
+        }
+    }
+
     pub fn effective_approval_id(&self) -> String {
         self.approval_id
             .clone()
@@ -374,6 +388,12 @@ pub enum ElicitationAction {
 pub struct ApplyPatchApprovalRequestEvent {
     /// Responses API call id for the associated patch apply call, if available.
     pub call_id: String,
+    /// Attempt-scoped item id used by display and replay projections.
+    ///
+    /// Older persisted events omit this field, in which case consumers must
+    /// fall back to `call_id`.
+    #[serde(default)]
+    pub display_item_id: String,
     /// Turn ID that this patch belongs to.
     /// Uses `#[serde(default)]` for backwards compatibility with older senders.
     #[serde(default)]
@@ -389,12 +409,51 @@ pub struct ApplyPatchApprovalRequestEvent {
     pub grant_root: Option<PathBuf>,
 }
 
+impl ApplyPatchApprovalRequestEvent {
+    pub fn effective_display_item_id(&self) -> &str {
+        if self.display_item_id.is_empty() {
+            &self.call_id
+        } else {
+            &self.display_item_id
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use codex_utils_absolute_path::test_support::PathBufExt;
     use codex_utils_absolute_path::test_support::test_path_buf;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn exec_approval_display_id_falls_back_to_raw_call_id() {
+        let event: ExecApprovalRequestEvent = serde_json::from_value(serde_json::json!({
+            "call_id": "exec-call",
+            "started_at_ms": 0,
+            "command": ["true"],
+            "cwd": test_path_buf("/tmp"),
+            "reason": null,
+            "parsed_cmd": []
+        }))
+        .expect("legacy approval event");
+
+        assert_eq!(event.effective_display_item_id(), "exec-call");
+        assert_eq!(event.effective_approval_id(), "exec-call");
+    }
+
+    #[test]
+    fn apply_patch_approval_display_id_falls_back_to_raw_call_id() {
+        let event: ApplyPatchApprovalRequestEvent = serde_json::from_value(serde_json::json!({
+            "call_id": "patch-call",
+            "started_at_ms": 0,
+            "changes": {},
+            "reason": null
+        }))
+        .expect("legacy approval event");
+
+        assert_eq!(event.effective_display_item_id(), "patch-call");
+    }
 
     #[test]
     fn guardian_assessment_action_deserializes_command_shape() {

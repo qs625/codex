@@ -5087,6 +5087,7 @@ async fn tool_calls_reopen_async_input_for_current_turn() {
         tool_inputs: test_tool_inputs(Arc::clone(&sess), Arc::clone(&tc)),
         turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
         cancellation_token: CancellationToken::new(),
+        sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
     };

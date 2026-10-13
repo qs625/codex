@@ -68,15 +68,27 @@ impl ChatWidget {
             ServerNotification::ItemCompleted(notification) => {
                 self.handle_item_completed_notification(notification, replay_kind);
             }
+            ServerNotification::ItemRetracted(notification) => {
+                self.on_items_retracted(notification.turn_id, notification.item_ids);
+            }
             ServerNotification::AgentMessageDelta(notification) => {
+                self.set_provisional_stream_item_key(notification.turn_id, notification.item_id);
                 self.on_agent_message_delta(notification.delta);
             }
-            ServerNotification::PlanDelta(notification) => self.on_plan_delta(notification.delta),
+            ServerNotification::PlanDelta(notification) => {
+                self.set_provisional_stream_item_key(notification.turn_id, notification.item_id);
+                self.on_plan_delta(notification.delta);
+            }
             ServerNotification::ReasoningSummaryTextDelta(notification) => {
+                self.set_provisional_stream_item_key(notification.turn_id, notification.item_id);
                 self.on_agent_reasoning_delta(notification.delta);
             }
             ServerNotification::ReasoningTextDelta(notification) => {
                 if self.config.show_raw_agent_reasoning {
+                    self.set_provisional_stream_item_key(
+                        notification.turn_id,
+                        notification.item_id,
+                    );
                     self.on_agent_reasoning_delta(notification.delta);
                 }
             }
@@ -223,7 +235,10 @@ impl ChatWidget {
             | ServerNotification::ThreadArchived(_)
             | ServerNotification::ThreadUnarchived(_)
             | ServerNotification::ThreadSkillsUpdated(_)
+            | ServerNotification::ClientRelaunchRequested(_)
             | ServerNotification::CommandExecOutputDelta(_)
+            | ServerNotification::CommandExecStarted(_)
+            | ServerNotification::CommandExecExited(_)
             | ServerNotification::ProcessOutputDelta(_)
             | ServerNotification::ProcessExited(_)
             | ServerNotification::FileChangePatchUpdated(_)
@@ -295,6 +310,7 @@ impl ChatWidget {
         notification: ItemStartedNotification,
         from_replay: bool,
     ) {
+        let turn_id = notification.turn_id;
         match notification.item {
             item @ ThreadItem::CommandExecution { .. } => self.on_command_execution_started(item),
             ThreadItem::FileChange { id: _, changes, .. } => {
@@ -302,7 +318,7 @@ impl ChatWidget {
             }
             item @ ThreadItem::McpToolCall { .. } => self.on_mcp_tool_call_started(item),
             ThreadItem::WebSearch { id, .. } => {
-                self.on_web_search_begin(id);
+                self.on_web_search_begin(turn_id, id);
             }
             ThreadItem::ImageGeneration { .. } => {
                 self.on_image_generation_begin();
@@ -316,6 +332,7 @@ impl ChatWidget {
                 receiver_thread_ids,
                 receiver_paths,
                 prompt,
+                content_parts,
                 model,
                 reasoning_effort,
                 timeout_ms,
@@ -329,6 +346,7 @@ impl ChatWidget {
                 receiver_thread_ids,
                 receiver_paths,
                 prompt,
+                content_parts,
                 model,
                 reasoning_effort,
                 timeout_ms,
@@ -348,10 +366,22 @@ impl ChatWidget {
         notification: ItemCompletedNotification,
         replay_kind: Option<ReplayKind>,
     ) {
+        let completed_item_id = notification.item.id().to_string();
+        let completed_turn_id = notification.turn_id.clone();
         self.handle_thread_item(
             notification.item,
             notification.turn_id,
             replay_kind.map_or(ThreadItemRenderSource::Live, ThreadItemRenderSource::Replay),
         );
+        if self
+            .transcript
+            .provisional_stream_item_key
+            .as_ref()
+            .is_some_and(|(turn_id, item_id)| {
+                turn_id == &completed_turn_id && item_id == &completed_item_id
+            })
+        {
+            self.transcript.provisional_stream_item_key = None;
+        }
     }
 }

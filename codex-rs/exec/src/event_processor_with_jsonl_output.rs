@@ -35,6 +35,7 @@ use crate::exec_events::ErrorItem;
 use crate::exec_events::FileChangeItem;
 use crate::exec_events::FileUpdateChange;
 use crate::exec_events::ItemCompletedEvent;
+use crate::exec_events::ItemRetractedEvent;
 use crate::exec_events::ItemStartedEvent;
 use crate::exec_events::ItemUpdatedEvent;
 use crate::exec_events::McpToolCallItem;
@@ -261,13 +262,7 @@ impl EventProcessorWithJsonOutput {
                         .map(|(thread_id, state)| {
                             let (status, message) =
                                 collab_agent_status_from_lifecycle(state.lifecycle_status);
-                            (
-                                thread_id,
-                                CollabAgentState {
-                                    status,
-                                    message,
-                                },
-                            )
+                            (thread_id, CollabAgentState { status, message })
                         })
                         .collect(),
                     status: match status {
@@ -313,6 +308,14 @@ impl EventProcessorWithJsonOutput {
         self.raw_to_exec_item_id
             .remove(raw_id)
             .unwrap_or_else(|| self.next_item_id())
+    }
+
+    fn retract_item_ids(&mut self, raw_ids: Vec<String>) -> Vec<ThreadEvent> {
+        raw_ids
+            .into_iter()
+            .filter_map(|raw_id| self.raw_to_exec_item_id.remove(&raw_id))
+            .map(|item_id| ThreadEvent::ItemRetracted(ItemRetractedEvent { item_id }))
+            .collect()
     }
 
     fn map_started_item(&mut self, item: ThreadItem) -> Option<ExecThreadItem> {
@@ -461,6 +464,10 @@ impl EventProcessorWithJsonOutput {
                 }
                 CodexStatus::Running
             }
+            ServerNotification::ItemRetracted(notification) => {
+                events.extend(self.retract_item_ids(notification.item_ids));
+                CodexStatus::Running
+            }
             ServerNotification::ModelRerouted(notification) => {
                 events.push(ThreadEvent::ItemCompleted(ItemCompletedEvent {
                     item: ExecThreadItem {
@@ -582,10 +589,7 @@ fn collab_agent_status_from_lifecycle(
             (CollabAgentStatus::Running, None)
         }
         ThreadLifecycleStatus::Final {
-            result:
-                ThreadLifecycleFinalStatus::Completed {
-                    last_agent_message,
-                },
+            result: ThreadLifecycleFinalStatus::Completed { last_agent_message },
         } => (CollabAgentStatus::Completed, last_agent_message),
         ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::Errored { message },

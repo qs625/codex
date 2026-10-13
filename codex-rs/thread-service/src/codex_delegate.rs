@@ -471,6 +471,7 @@ async fn handle_exec_approval(
     cancel_token: &CancellationToken,
 ) {
     let approval_id_for_op = event.effective_approval_id();
+    let display_item_id = event.effective_display_item_id();
     let ExecApprovalRequestEvent {
         call_id,
         approval_id,
@@ -519,6 +520,7 @@ async fn handle_exec_approval(
             parent_session.request_command_approval(
                 parent_ctx,
                 call_id,
+                display_item_id,
                 approval_id,
                 command,
                 cwd,
@@ -557,6 +559,7 @@ async fn handle_patch_approval(
 ) {
     let ApplyPatchApprovalRequestEvent {
         call_id,
+        display_item_id,
         changes,
         reason,
         grant_root,
@@ -632,7 +635,14 @@ async fn handle_patch_approval(
         decision
     } else {
         let decision_rx = parent_session
-            .request_patch_approval(parent_ctx, call_id, changes, reason, grant_root)
+            .request_patch_approval(
+                parent_ctx,
+                call_id,
+                display_item_id,
+                changes,
+                reason,
+                grant_root,
+            )
             .await;
         await_approval_with_cancel(
             async move { decision_rx.await.unwrap_or_default() },

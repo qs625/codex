@@ -95,6 +95,7 @@ pub(crate) struct UnifiedExecContext {
     pub approval_session: Arc<dyn ApprovalSessionCapability>,
     pub turn: Arc<dyn ThreadRuntimeCapability>,
     pub call_id: String,
+    pub display_item_id: String,
 }
 
 impl UnifiedExecContext {
@@ -103,12 +104,14 @@ impl UnifiedExecContext {
         approval_session: Arc<dyn ApprovalSessionCapability>,
         turn: Arc<dyn ThreadRuntimeCapability>,
         call_id: String,
+        display_item_id: String,
     ) -> Self {
         Self {
             session,
             approval_session,
             turn,
             call_id,
+            display_item_id,
         }
     }
 }

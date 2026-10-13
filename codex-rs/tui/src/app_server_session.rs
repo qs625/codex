@@ -2033,6 +2033,8 @@ mod tests {
                 preview: "hello".to_string(),
                 ephemeral: false,
                 model_provider: "openai".to_string(),
+                model: None,
+                reasoning_effort: None,
                 created_at: 1,
                 updated_at: 2,
                 lifecycle_status: ThreadLifecycleStatus::completed(None),
@@ -2049,6 +2051,7 @@ mod tests {
                 skills: Vec::new(),
                 token_usage: None,
                 context_usage: None,
+                stats: None,
                 active_subscription_items: None,
                 active_command_items: None,
                 turns: vec![Turn {

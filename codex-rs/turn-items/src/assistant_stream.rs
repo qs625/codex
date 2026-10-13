@@ -108,6 +108,8 @@ pub fn realtime_text_for_event(msg: &EventMsg) -> Option<String> {
         | EventMsg::ModelVerification(_)
         | EventMsg::ContextCompacted(_)
         | EventMsg::ClientRecovery(_)
+        | EventMsg::ModelStreamRecovery(_)
+        | EventMsg::ItemRetracted(_)
         | EventMsg::ThreadRolledBack(_)
         | EventMsg::TurnStarted(_)
         | EventMsg::TurnComplete(_)

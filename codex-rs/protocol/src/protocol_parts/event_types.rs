@@ -178,6 +178,7 @@ pub enum EventMsg {
 
     ItemStarted(ItemStartedEvent),
     ItemCompleted(ItemCompletedEvent),
+    ItemRetracted(ItemRetractedEvent),
     ResponseItemStarted(ResponseItemStartedEvent),
     ResponseItemCompleted(ResponseItemCompletedEvent),
     CommandWaitStarted(CommandWaitDisplayEvent),
@@ -195,6 +196,7 @@ pub enum EventMsg {
     InterAgentCommunicationCompleted(InterAgentCommunicationDisplayEvent),
     ThreadGoalUpdateCompleted(ThreadGoalUpdateDisplayEvent),
     ClientRecovery(ClientRecoveryEvent),
+    ModelStreamRecovery(ModelStreamRecoveryEvent),
     HookStarted(HookStartedEvent),
     HookCompleted(HookCompletedEvent),
 

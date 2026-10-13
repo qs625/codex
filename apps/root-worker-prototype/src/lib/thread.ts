@@ -1165,6 +1165,27 @@ export function updateThreadSkills(thread: Thread, skills: ThreadSkill[]) {
   return { ...thread, skills };
 }
 
+export function retractThreadItems(
+  thread: Thread,
+  turnId: string,
+  itemIds: string[],
+) {
+  if (itemIds.length === 0) {
+    return thread;
+  }
+  const retracted = new Set(itemIds);
+  return {
+    ...thread,
+    turns: thread.turns.map((turn) => ({
+      ...turn,
+      items:
+        turn.id === turnId
+          ? turn.items.filter((item) => !retracted.has(item.id))
+          : turn.items,
+    })),
+  };
+}
+
 export function appendAgentDelta(
   thread: Thread,
   turnId: string,

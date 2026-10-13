@@ -199,6 +199,8 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
         | EventMsg::InterAgentCommunicationCompleted(_)
         | EventMsg::ThreadGoalUpdateCompleted(_)
         | EventMsg::ClientRecovery(_)
+        | EventMsg::ModelStreamRecovery(_)
+        | EventMsg::ItemRetracted(_)
         | EventMsg::EnteredReviewMode(_)
         | EventMsg::ExitedReviewMode(_)
         | EventMsg::McpToolCallEnd(_)
@@ -321,6 +323,9 @@ mod tests {
     use protocol::protocol::ExternalToolCallDisplayEvent;
     use protocol::protocol::ExternalToolCallStatus;
     use protocol::protocol::ItemCompletedEvent;
+    use protocol::protocol::ItemRetractedEvent;
+    use protocol::protocol::ItemStartedEvent;
+    use protocol::protocol::PlanDeltaEvent;
     use protocol::protocol::ThreadContextUsage;
     use protocol::protocol::ThreadContextUsageCategoryBreakdown;
     use protocol::protocol::ThreadContextUsageLoadedSkills;
@@ -357,6 +362,43 @@ mod tests {
             should_persist_event_msg(&event, EventPersistenceMode::Limited),
             true
         );
+    }
+
+    #[test]
+    fn limited_mode_persists_plan_retraction_without_preview_payload() {
+        let thread_id = ThreadId::new();
+        let items = vec![
+            RolloutItem::EventMsg(EventMsg::ItemStarted(ItemStartedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item: TurnItem::Plan(protocol::items::PlanItem {
+                    id: "plan-attempt-1".into(),
+                    text: String::new(),
+                }),
+                started_at_ms: 1,
+            })),
+            RolloutItem::EventMsg(EventMsg::PlanDelta(PlanDeltaEvent {
+                thread_id: thread_id.to_string(),
+                turn_id: "turn-1".into(),
+                item_id: "plan-attempt-1".into(),
+                delta: "discarded provisional plan payload".into(),
+            })),
+            RolloutItem::EventMsg(EventMsg::ItemRetracted(ItemRetractedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item_ids: vec!["plan-attempt-1".into()],
+            })),
+        ];
+
+        let persisted = persisted_rollout_items(&items, EventPersistenceMode::Limited);
+
+        assert_eq!(persisted.len(), 1);
+        assert!(matches!(
+            &persisted[0],
+            RolloutItem::EventMsg(EventMsg::ItemRetracted(event))
+                if event.item_ids == ["plan-attempt-1"]
+        ));
+        assert!(!format!("{persisted:?}").contains("discarded provisional plan payload"));
     }
 
     #[test]

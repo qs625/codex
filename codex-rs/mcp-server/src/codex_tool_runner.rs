@@ -226,6 +226,7 @@ async fn run_codex_tool_session_inner(
                             command,
                             cwd,
                             call_id,
+                            display_item_id: _,
                             approval_id: _,
                             reason: _,
                             proposed_execpolicy_amendment: _,
@@ -278,6 +279,7 @@ async fn run_codex_tool_session_inner(
                     }
                     EventMsg::ApplyPatchApprovalRequest(ApplyPatchApprovalRequestEvent {
                         call_id,
+                        display_item_id: _,
                         turn_id: _,
                         started_at_ms: _,
                         reason,
@@ -370,6 +372,9 @@ async fn run_codex_tool_session_inner(
                     | EventMsg::EnteredReviewMode(_)
                     | EventMsg::ItemStarted(_)
                     | EventMsg::ItemCompleted(_)
+                    | EventMsg::ItemRetracted(_)
+                    | EventMsg::ClientRecovery(_)
+                    | EventMsg::ModelStreamRecovery(_)
                     | EventMsg::ResponseItemStarted(_)
                     | EventMsg::ResponseItemCompleted(_)
                     | EventMsg::CommandWaitStarted(_)

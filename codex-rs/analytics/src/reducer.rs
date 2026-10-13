@@ -374,6 +374,7 @@ impl TurnToolCounts {
             | ThreadItem::WorkflowRunProgress { .. }
             | ThreadItem::ThreadGoalUpdate { .. }
             | ThreadItem::ClientRecovery { .. }
+            | ThreadItem::ModelStreamRecovery { .. }
             | ThreadItem::CollabAgentMessage { .. }
             | ThreadItem::ConversationArtifact { .. }
             | ThreadItem::CollabAgentStatusUpdate { .. }
@@ -1618,6 +1619,7 @@ fn tracked_tool_item_id(item: &ThreadItem) -> Option<&str> {
         | ThreadItem::WorkflowRunProgress { .. }
         | ThreadItem::ThreadGoalUpdate { .. }
         | ThreadItem::ClientRecovery { .. }
+        | ThreadItem::ModelStreamRecovery { .. }
         | ThreadItem::CollabAgentMessage { .. }
         | ThreadItem::ConversationArtifact { .. }
         | ThreadItem::CollabAgentStatusUpdate { .. }

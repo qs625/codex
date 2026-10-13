@@ -38,12 +38,15 @@ pub(crate) enum ToolPatchTrackerUpdate<'a> {
 
 pub(crate) struct ToolEventCtx<'a, Host> {
     pub(crate) host: Host,
-    pub(crate) call_id: &'a str,
+    pub(crate) display_item_id: &'a str,
 }
 
 impl<'a, Host> ToolEventCtx<'a, Host> {
-    pub(crate) fn new(host: Host, call_id: &'a str) -> Self {
-        Self { host, call_id }
+    pub(crate) fn new(host: Host, display_item_id: &'a str) -> Self {
+        Self {
+            host,
+            display_item_id,
+        }
     }
 }
 
@@ -76,7 +79,7 @@ impl ToolEmitter {
                         thread_id: ctx.host.thread_id(),
                         turn_id: ctx.host.turn_id().to_string(),
                         item: TurnItem::FileChange(FileChangeItem {
-                            id: ctx.call_id.to_string(),
+                            id: ctx.display_item_id.to_string(),
                             changes: changes.clone(),
                             status: None,
                             auto_approved: Some(*auto_approved),
@@ -183,7 +186,7 @@ impl ToolEmitter {
                 thread_id: ctx.host.thread_id(),
                 turn_id: ctx.host.turn_id().to_string(),
                 item: TurnItem::FileChange(FileChangeItem {
-                    id: ctx.call_id.to_string(),
+                    id: ctx.display_item_id.to_string(),
                     changes: changes.clone(),
                     status: Some(status),
                     auto_approved: None,

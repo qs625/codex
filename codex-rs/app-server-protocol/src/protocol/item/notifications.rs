@@ -73,6 +73,16 @@ pub struct ItemCompletedNotification {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ItemRetractedNotification {
+    pub thread_id: String,
+    pub turn_id: String,
+    pub item_ids: Vec<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
 pub struct AgentMessageDeltaNotification {
     pub thread_id: String,
     pub turn_id: String,

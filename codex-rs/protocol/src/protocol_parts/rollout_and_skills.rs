@@ -516,6 +516,8 @@ pub struct PatchApplyBeginEvent {
 pub struct PatchApplyUpdatedEvent {
     /// Identifier for the originating `apply_patch` tool call.
     pub call_id: String,
+    #[serde(default)]
+    pub turn_id: String,
     /// Structured file changes parsed from the model-generated patch input so far.
     pub changes: HashMap<PathBuf, FileChange>,
 }

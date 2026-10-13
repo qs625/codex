@@ -44,6 +44,8 @@ pub(super) struct TranscriptState {
     pub(super) plan_delta_buffer: String,
     /// True while a plan item is streaming.
     pub(super) plan_item_active: bool,
+    /// Provider item currently owning provisional streamed transcript cells.
+    pub(super) provisional_stream_item_key: Option<(String, String)>,
 }
 
 impl TranscriptState {

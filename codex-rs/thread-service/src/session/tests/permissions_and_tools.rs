@@ -3623,6 +3623,7 @@ async fn handle_output_item_done_records_image_save_history_message() {
         tool_inputs: test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context)),
         turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
         cancellation_token: CancellationToken::new(),
+        sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
     };
@@ -3680,6 +3681,7 @@ async fn handle_output_item_done_skips_image_save_message_when_save_fails() {
         tool_inputs: test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context)),
         turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
         cancellation_token: CancellationToken::new(),
+        sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
     };

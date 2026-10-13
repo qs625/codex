@@ -7,6 +7,7 @@ use app_server_protocol::CommandExecutionStatus as ApiCommandExecutionStatus;
 use app_server_protocol::ErrorNotification;
 use app_server_protocol::FileUpdateChange as ApiFileUpdateChange;
 use app_server_protocol::ItemCompletedNotification;
+use app_server_protocol::ItemRetractedNotification;
 use app_server_protocol::ItemStartedNotification;
 use app_server_protocol::McpToolCallError;
 use app_server_protocol::McpToolCallResult;
@@ -53,6 +54,7 @@ use codex_exec::ExecThreadItem;
 use codex_exec::FileChangeItem;
 use codex_exec::FileUpdateChange as ExecFileUpdateChange;
 use codex_exec::ItemCompletedEvent;
+use codex_exec::ItemRetractedEvent;
 use codex_exec::ItemStartedEvent;
 use codex_exec::ItemUpdatedEvent;
 use codex_exec::McpToolCallItem;
@@ -745,6 +747,7 @@ fn collab_spawn_begin_and_end_emit_item_events() {
                         lifecycle_status: app_server_protocol::ThreadLifecycleStatus::Active {
                             active_flags: Vec::new(),
                         },
+                        message: None,
                     },
                 )]),
             },
@@ -859,6 +862,83 @@ fn file_change_completion_maps_change_kinds() {
                 },
             })],
             status: CodexStatus::Running,
+        }
+    );
+}
+
+#[test]
+fn file_change_retraction_closes_started_jsonl_lifecycle() {
+    let mut processor = EventProcessorWithJsonOutput::new(/*last_message_path*/ None);
+    let file_change = ThreadItem::FileChange {
+        id: "patch-preview-attempt-1".to_string(),
+        changes: vec![ApiFileUpdateChange {
+            path: "missing.txt".to_string(),
+            kind: ApiPatchChangeKind::Update { move_path: None },
+            diff: "@@ -1 +1 @@".to_string(),
+        }],
+        status: ApiPatchApplyStatus::InProgress,
+    };
+
+    let started =
+        processor.collect_thread_events(ServerNotification::ItemStarted(ItemStartedNotification {
+            item: file_change,
+            thread_id: "thread-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            started_at_ms: 0,
+        }));
+    assert!(matches!(
+        started.events.as_slice(),
+        [ThreadEvent::ItemStarted(ItemStartedEvent {
+            item: ExecThreadItem { id, .. }
+        })] if id == "item_0"
+    ));
+
+    let retracted = processor.collect_thread_events(ServerNotification::ItemRetracted(
+        ItemRetractedNotification {
+            thread_id: "thread-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            item_ids: vec!["patch-preview-attempt-1".to_string()],
+        },
+    ));
+    assert_eq!(
+        retracted,
+        CollectedThreadEvents {
+            events: vec![ThreadEvent::ItemRetracted(ItemRetractedEvent {
+                item_id: "item_0".to_string(),
+            })],
+            status: CodexStatus::Running,
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(&retracted.events[0]).expect("serialize retraction"),
+        json!({
+            "type": "item.retracted",
+            "item_id": "item_0",
+        })
+    );
+
+    let completed = processor.collect_thread_events(ServerNotification::TurnCompleted(
+        TurnCompletedNotification {
+            thread_id: "thread-1".to_string(),
+            turn: Turn {
+                id: "turn-1".to_string(),
+                items_view: app_server_protocol::TurnItemsView::Full,
+                items: Vec::new(),
+                status: TurnStatus::Completed,
+                error: None,
+                started_at: None,
+                completed_at: Some(0),
+                duration_ms: None,
+            },
+        },
+    ));
+    assert_eq!(
+        completed,
+        CollectedThreadEvents {
+            events: vec![ThreadEvent::TurnCompleted(TurnCompletedEvent {
+                usage: Usage::default(),
+            })],
+            status: CodexStatus::InitiateShutdown,
         }
     );
 }

@@ -358,6 +358,35 @@ fn fallback_transcript_cell(item: &ThreadItem) -> Option<PlainHistoryCell> {
                     .into(),
             ]
         }
+        ThreadItem::ClientRecovery { .. } => vec!["client runtime recovered".dim().into()],
+        ThreadItem::ModelStreamRecovery {
+            committed_item_count,
+            reason,
+            ..
+        } => {
+            let reason = match reason {
+                protocol::protocol::ModelStreamRecoveryReason::StreamDisconnected => {
+                    "stream disconnected"
+                }
+                protocol::protocol::ModelStreamRecoveryReason::ResponseCompletedBeforeItemDone => {
+                    "response ended before the active item completed"
+                }
+            };
+            vec![
+                format!(
+                    "model stream recovered: {reason} · {committed_item_count} committed items"
+                )
+                .dim()
+                .into(),
+            ]
+        }
+        ThreadItem::ConversationArtifact {
+            title, mime_type, ..
+        } => vec![
+            format!("conversation artifact: {title} · {mime_type}")
+                .dim()
+                .into(),
+        ],
         ThreadItem::WebSearch { query, .. } => {
             vec![vec!["web search: ".dim(), query.clone().into()].into()]
         }

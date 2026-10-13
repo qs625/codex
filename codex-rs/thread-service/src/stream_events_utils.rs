@@ -92,14 +92,16 @@ pub(crate) async fn record_completed_response_item(
     sess: &Session,
     turn_context: &TurnContext,
     item: &ResponseItem,
-) {
+    require_persistence: bool,
+) -> Result<()> {
     record_completed_response_item_with_finalized_facts(
         sess,
         turn_context,
         item,
         /*finalized_facts*/ None,
+        require_persistence,
     )
-    .await;
+    .await
 }
 
 pub(crate) async fn record_completed_response_item_with_finalized_facts(
@@ -107,9 +109,14 @@ pub(crate) async fn record_completed_response_item_with_finalized_facts(
     turn_context: &TurnContext,
     item: &ResponseItem,
     finalized_facts: Option<&FinalizedTurnItemFacts>,
-) {
-    sess.record_conversation_items(turn_context, std::slice::from_ref(item))
-        .await;
+    require_persistence: bool,
+) -> Result<()> {
+    sess.record_conversation_items_durable(
+        turn_context,
+        std::slice::from_ref(item),
+        require_persistence,
+    )
+    .await?;
     let defers_async_input = finalized_facts.map_or_else(
         || {
             completed_item_defers_mailbox_delivery_to_next_turn(
@@ -140,6 +147,7 @@ pub(crate) async fn record_completed_response_item_with_finalized_facts(
         sess.record_memory_citation_for_turn(&turn_context.sub_id)
             .await;
     }
+    Ok(())
 }
 
 pub(crate) async fn mark_thread_memory_mode_polluted_if_external_context(
@@ -198,7 +206,7 @@ async fn record_stage1_output_usage_for_memory_citation(
 /// history and rollout stay in sync even if the turn is later cancelled.
 pub(crate) enum InFlightToolResult {
     ReturnToModel(ResponseItem),
-    FinishTurn,
+    FinishTurn(ResponseItem),
 }
 
 pub(crate) type InFlightFuture<'f> =
@@ -220,6 +228,7 @@ pub(crate) struct HandleOutputCtx {
     pub tool_inputs: Arc<crate::session::turn::TurnToolInputs>,
     pub turn_diff_tracker: SharedTurnDiffTracker,
     pub cancellation_token: CancellationToken,
+    pub sampling_attempt_id: String,
     pub assistant_message_display_id: Option<String>,
     pub suppress_assistant_message_display: bool,
 }
@@ -231,6 +240,41 @@ pub(crate) fn project_assistant_message_display_id(
     if let (TurnItem::AgentMessage(message), Some(display_id)) = (turn_item, display_id) {
         message.id = display_id.to_string();
     }
+}
+
+pub(crate) fn project_model_stream_item_display_id(
+    turn_item: &mut TurnItem,
+    sampling_attempt_id: &str,
+) {
+    let display_id = scoped_model_stream_item_id(sampling_attempt_id, &turn_item.id());
+    match turn_item {
+        TurnItem::UserMessage(item) => item.id = display_id,
+        TurnItem::HookPrompt(item) => item.id = display_id,
+        TurnItem::InjectedContext(item) => item.id = display_id,
+        TurnItem::AgentMessage(item) => item.id = display_id,
+        TurnItem::EventDrivenTool(item) => item.id = display_id,
+        TurnItem::EventCommandEvent(item) => item.id = display_id,
+        TurnItem::CollabAgentMessage(item) => item.id = display_id,
+        TurnItem::ConversationArtifact(item) => item.id = display_id,
+        TurnItem::Plan(item) => item.id = display_id,
+        TurnItem::Reasoning(item) => item.id = display_id,
+        TurnItem::WebSearch(item) => item.id = display_id,
+        TurnItem::ImageView(item) => item.id = display_id,
+        TurnItem::ImageGeneration(item) => item.id = display_id,
+        TurnItem::FileChange(item) => item.id = display_id,
+        TurnItem::McpToolCall(item) => item.id = display_id,
+        TurnItem::ContextCompaction(item) => item.id = display_id,
+    }
+}
+
+/// Gives UI/history projections an attempt-local identity without changing the provider-owned
+/// `ResponseItem` ID used for durable model context. This prevents a later retry that reuses a
+/// provider item/call ID from retracting or replacing an earlier attempt's committed projection.
+pub(crate) fn scoped_model_stream_item_id(
+    sampling_attempt_id: &str,
+    provider_item_id: &str,
+) -> String {
+    format!("{provider_item_id}-attempt-{sampling_attempt_id}")
 }
 
 async fn apply_turn_item_contributors(
@@ -329,8 +373,13 @@ pub(crate) async fn handle_output_item_done(
                 payload_preview
             );
 
-            record_completed_response_item(ctx.sess.as_ref(), ctx.turn_context.as_ref(), &item)
-                .await;
+            record_completed_response_item(
+                ctx.sess.as_ref(),
+                ctx.turn_context.as_ref(),
+                &item,
+                /*require_persistence*/ true,
+            )
+            .await?;
 
             output.tool_is_terminal_control =
                 ctx.sess.services.tool_service.tool_is_terminal_control(
@@ -344,16 +393,31 @@ pub(crate) async fn handle_output_item_done(
                     },
                 );
             let cancellation_token = ctx.cancellation_token.child_token();
-            let tool_future: InFlightFuture<'static> =
-                Box::pin(crate::session::turn::handle_tool_call(
-                    Arc::clone(&ctx.sess.services.tool_service),
-                    Arc::clone(&ctx.sess),
-                    Arc::clone(&ctx.turn_context),
-                    Arc::clone(&ctx.tool_inputs),
-                    Arc::clone(&ctx.turn_diff_tracker),
+            let ambiguous_call_id = call.call_id.clone();
+            let display_item_id =
+                scoped_model_stream_item_id(&ctx.sampling_attempt_id, &call.call_id);
+            let tool_service = Arc::clone(&ctx.sess.services.tool_service);
+            let sess = Arc::clone(&ctx.sess);
+            let turn_context = Arc::clone(&ctx.turn_context);
+            let tool_inputs = Arc::clone(&ctx.tool_inputs);
+            let turn_diff_tracker = Arc::clone(&ctx.turn_diff_tracker);
+            let tool_future: InFlightFuture<'static> = Box::pin(async move {
+                crate::session::turn::handle_tool_call(
+                    tool_service,
+                    sess,
+                    turn_context,
+                    tool_inputs,
+                    turn_diff_tracker,
                     call,
+                    display_item_id,
                     cancellation_token,
-                ));
+                )
+                .await
+                .map_err(|err| CodexErr::AmbiguousToolExecution {
+                    call_id: ambiguous_call_id,
+                    reason: err.to_string(),
+                })
+            });
 
             output.needs_follow_up = true;
             output.tool_future = Some(tool_future);
@@ -371,6 +435,14 @@ pub(crate) async fn handle_output_item_done(
             let finalized_facts = finalized_turn_items
                 .as_ref()
                 .map(|finalized| finalized.facts.clone());
+            record_completed_response_item_with_finalized_facts(
+                ctx.sess.as_ref(),
+                ctx.turn_context.as_ref(),
+                &item,
+                finalized_facts.as_ref(),
+                /*require_persistence*/ false,
+            )
+            .await?;
             if let Some(finalized_turn_items) = finalized_turn_items {
                 for (index, mut turn_item) in
                     finalized_turn_items.turn_items.into_iter().enumerate()
@@ -380,6 +452,7 @@ pub(crate) async fn handle_output_item_done(
                     {
                         continue;
                     }
+                    project_model_stream_item_display_id(&mut turn_item, &ctx.sampling_attempt_id);
                     project_assistant_message_display_id(
                         &mut turn_item,
                         ctx.assistant_message_display_id.as_deref(),
@@ -410,20 +483,17 @@ pub(crate) async fn handle_output_item_done(
                         .await;
                 }
             }
-            record_completed_response_item_with_finalized_facts(
-                ctx.sess.as_ref(),
-                ctx.turn_context.as_ref(),
-                &item,
-                finalized_facts.as_ref(),
-            )
-            .await;
-
             output.last_agent_message = finalized_facts.and_then(|facts| facts.last_agent_message);
         }
         // The tool request should be answered directly (or was denied); push that response into the transcript.
         Err(FunctionCallError::RespondToModel(_message)) => {
-            record_completed_response_item(ctx.sess.as_ref(), ctx.turn_context.as_ref(), &item)
-                .await;
+            record_completed_response_item(
+                ctx.sess.as_ref(),
+                ctx.turn_context.as_ref(),
+                &item,
+                /*require_persistence*/ false,
+            )
+            .await?;
             let Some(target) =
                 local_model_context_quarantine_reference(ctx.sess.as_ref(), &item).await
             else {

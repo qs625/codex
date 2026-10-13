@@ -953,6 +953,7 @@ impl Session {
         &self,
         turn_context: &TurnContext,
         call_id: String,
+        display_item_id: String,
         approval_id: Option<String>,
         command: Vec<String>,
         cwd: AbsolutePathBuf,
@@ -1008,6 +1009,7 @@ impl Session {
         });
         let event = EventMsg::ExecApprovalRequest(ExecApprovalRequestEvent {
             call_id,
+            display_item_id,
             approval_id,
             turn_id: turn_context.sub_id.clone(),
             started_at_ms: now_unix_timestamp_ms(),
@@ -1033,6 +1035,7 @@ impl Session {
         &self,
         turn_context: &TurnContext,
         call_id: String,
+        display_item_id: String,
         changes: HashMap<PathBuf, FileChange>,
         reason: Option<String>,
         grant_root: Option<PathBuf>,
@@ -1060,6 +1063,7 @@ impl Session {
 
         let event = EventMsg::ApplyPatchApprovalRequest(ApplyPatchApprovalRequestEvent {
             call_id,
+            display_item_id,
             turn_id: turn_context.sub_id.clone(),
             started_at_ms: now_unix_timestamp_ms(),
             changes,
@@ -1502,6 +1506,98 @@ impl Session {
         self.record_into_history(items, turn_context).await;
         self.persist_rollout_response_items(items).await;
         self.send_thread_context_usage_event(turn_context).await;
+    }
+
+    /// Records a model checkpoint only after the corresponding rollout items have crossed the
+    /// durability barrier. Callers use this before dispatching side-effecting tools and before
+    /// treating tool outputs as recovery proof.
+    pub(crate) async fn record_conversation_items_durable(
+        &self,
+        turn_context: &TurnContext,
+        items: &[ResponseItem],
+        require_persistence: bool,
+    ) -> CodexResult<()> {
+        let rollout_items = items
+            .iter()
+            .cloned()
+            .map(RolloutItem::ResponseItem)
+            .collect::<Vec<_>>();
+        if let Some(live_thread) = self.live_thread() {
+            live_thread
+                .append_items(&rollout_items)
+                .await
+                .map_err(|err| {
+                    CodexErr::DurableCheckpointFailed(format!(
+                        "failed to append model checkpoint: {err}"
+                    ))
+                })?;
+            live_thread.flush().await.map_err(|err| {
+                CodexErr::DurableCheckpointFailed(format!(
+                    "failed to flush model checkpoint: {err}"
+                ))
+            })?;
+        } else if require_persistence {
+            return Err(CodexErr::DurableCheckpointFailed(
+                "session has no persistence backend".to_string(),
+            ));
+        }
+        self.append_display_rollout_items(&rollout_items).await;
+        self.record_into_history(items, turn_context).await;
+        self.send_thread_context_usage_event(turn_context).await;
+        Ok(())
+    }
+
+    /// Retracts provisional display items only after the typed retraction has crossed the
+    /// durability barrier. This keeps live state and cold replay aligned before recovery or a
+    /// tool failure path continues.
+    pub(crate) async fn retract_items_durable(
+        &self,
+        turn_context: &TurnContext,
+        item_ids: Vec<String>,
+        require_persistence: bool,
+    ) -> CodexResult<()> {
+        if item_ids.is_empty() {
+            return Ok(());
+        }
+        let msg = EventMsg::ItemRetracted(protocol::protocol::ItemRetractedEvent {
+            thread_id: self.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item_ids,
+        });
+        let rollout_items = [RolloutItem::EventMsg(msg.clone())];
+        if let Some(live_thread) = self.live_thread() {
+            live_thread.append_items(&rollout_items).await.map_err(|err| {
+                CodexErr::DurableCheckpointFailed(format!(
+                    "failed to append item retraction: {err}"
+                ))
+            })?;
+            live_thread.flush().await.map_err(|err| {
+                CodexErr::DurableCheckpointFailed(format!(
+                    "failed to flush item retraction: {err}"
+                ))
+            })?;
+        } else if require_persistence {
+            return Err(CodexErr::DurableCheckpointFailed(
+                "session has no persistence backend for item retraction".to_string(),
+            ));
+        }
+
+        self.append_display_rollout_items(&rollout_items).await;
+        self.services
+            .rollout_thread_trace
+            .record_codex_turn_event(&turn_context.sub_id, &msg);
+        self.services
+            .rollout_thread_trace
+            .record_tool_call_event(turn_context.sub_id.clone(), &msg);
+        self.services
+            .rollout_thread_trace
+            .record_protocol_event(&msg);
+        self.deliver_event_raw(Event {
+            id: turn_context.sub_id.clone(),
+            msg,
+        })
+        .await;
+        Ok(())
     }
 
     pub(crate) async fn record_model_items_and_emit_display_events(
@@ -2222,6 +2318,13 @@ impl Session {
 
     pub(crate) async fn append_display_rollout_items(&self, items: &[RolloutItem]) {
         let mut display_items = self.display_rollout_items.lock().await;
+        for item in items {
+            if let RolloutItem::EventMsg(EventMsg::ItemRetracted(retraction)) = item {
+                display_items.retain(|existing| {
+                    !rollout_item_contains_retracted_preview(existing, retraction)
+                });
+            }
+        }
         display_items.extend_from_slice(items);
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
@@ -2586,6 +2689,43 @@ fn response_item_id(item: &ResponseItem) -> Option<&str> {
     }
 }
 
+fn rollout_item_contains_retracted_preview(
+    item: &RolloutItem,
+    retraction: &protocol::protocol::ItemRetractedEvent,
+) -> bool {
+    let contains_id = |item_id: &str| retraction.item_ids.iter().any(|id| id == item_id);
+    match item {
+        RolloutItem::EventMsg(EventMsg::ItemStarted(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.item.id())
+        }
+        RolloutItem::EventMsg(EventMsg::AgentMessageContentDelta(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.item_id)
+        }
+        RolloutItem::EventMsg(EventMsg::PlanDelta(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.item_id)
+        }
+        RolloutItem::EventMsg(EventMsg::ReasoningContentDelta(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.item_id)
+        }
+        RolloutItem::EventMsg(EventMsg::ReasoningRawContentDelta(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.item_id)
+        }
+        RolloutItem::EventMsg(EventMsg::AgentReasoningSectionBreak(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.item_id)
+        }
+        RolloutItem::EventMsg(EventMsg::PatchApplyUpdated(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.call_id)
+        }
+        RolloutItem::EventMsg(EventMsg::WebSearchBegin(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.call_id)
+        }
+        RolloutItem::EventMsg(EventMsg::ImageGenerationBegin(event)) => {
+            event.turn_id == retraction.turn_id && contains_id(&event.call_id)
+        }
+        _ => false,
+    }
+}
+
 fn is_display_only_response_item(item: &ResponseItem) -> bool {
     matches!(item, ResponseItem::CommandExecutionNotification { .. })
 }
@@ -2674,4 +2814,103 @@ fn canonical_path_within_root(
     canonical_path
         .starts_with(canonical_project_root)
         .then_some(canonical_path)
+}
+
+#[cfg(test)]
+mod retraction_tests {
+    use super::*;
+    use protocol::protocol::AgentReasoningSectionBreakEvent;
+    use protocol::protocol::ImageGenerationBeginEvent;
+    use protocol::protocol::PatchApplyUpdatedEvent;
+    use protocol::protocol::ReasoningContentDeltaEvent;
+    use protocol::protocol::WebSearchBeginEvent;
+
+    #[test]
+    fn preview_retraction_does_not_match_same_provider_id_from_earlier_attempt() {
+        let first_id = "provider-id-attempt-first";
+        let second_id = "provider-id-attempt-second";
+        let retraction = protocol::protocol::ItemRetractedEvent {
+            thread_id: protocol::ThreadId::new(),
+            turn_id: "turn-1".to_string(),
+            item_ids: vec![second_id.to_string()],
+        };
+        let previews = [
+            RolloutItem::EventMsg(EventMsg::ReasoningContentDelta(
+                ReasoningContentDeltaEvent {
+                    thread_id: "thread-1".to_string(),
+                    turn_id: "turn-1".to_string(),
+                    item_id: first_id.to_string(),
+                    delta: "keep reasoning".to_string(),
+                    summary_index: 0,
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::AgentReasoningSectionBreak(
+                AgentReasoningSectionBreakEvent {
+                    turn_id: "turn-1".to_string(),
+                    item_id: first_id.to_string(),
+                    summary_index: 0,
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::PatchApplyUpdated(PatchApplyUpdatedEvent {
+                call_id: first_id.to_string(),
+                turn_id: "turn-1".to_string(),
+                changes: std::collections::HashMap::new(),
+            })),
+            RolloutItem::EventMsg(EventMsg::WebSearchBegin(WebSearchBeginEvent {
+                call_id: first_id.to_string(),
+                turn_id: "turn-1".to_string(),
+            })),
+            RolloutItem::EventMsg(EventMsg::ImageGenerationBegin(ImageGenerationBeginEvent {
+                call_id: first_id.to_string(),
+                turn_id: "turn-1".to_string(),
+            })),
+        ];
+
+        assert!(
+            previews
+                .iter()
+                .all(|item| !rollout_item_contains_retracted_preview(item, &retraction))
+        );
+    }
+
+    #[tokio::test]
+    async fn live_snapshot_retraction_preserves_preview_from_earlier_attempt() {
+        let (session, _) = crate::session::tests::make_session_and_context().await;
+        let preview = |item_id: &str, delta: &str| {
+            RolloutItem::EventMsg(EventMsg::ReasoningContentDelta(
+                ReasoningContentDeltaEvent {
+                    thread_id: "thread-1".to_string(),
+                    turn_id: "turn-1".to_string(),
+                    item_id: item_id.to_string(),
+                    delta: delta.to_string(),
+                    summary_index: 0,
+                },
+            ))
+        };
+        let first = preview("provider-id-attempt-first", "keep first");
+        let second = preview("provider-id-attempt-second", "discard second");
+        session
+            .append_display_rollout_items(&[first.clone(), second])
+            .await;
+        session
+            .append_display_rollout_items(&[RolloutItem::EventMsg(EventMsg::ItemRetracted(
+                protocol::protocol::ItemRetractedEvent {
+                    thread_id: session.conversation_id,
+                    turn_id: "turn-1".to_string(),
+                    item_ids: vec!["provider-id-attempt-second".to_string()],
+                },
+            ))])
+            .await;
+
+        let snapshot = session.live_display_snapshot().await;
+        assert!(snapshot.items.iter().any(|item| {
+            matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ReasoningContentDelta(event))
+                    if event.item_id == "provider-id-attempt-first"
+                        && event.delta == "keep first"
+            )
+        }));
+        assert!(!format!("{:?}", snapshot.items).contains("discard second"));
+    }
 }

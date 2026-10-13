@@ -617,6 +617,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                     .await;
             }
             msg @ (EventMsg::ItemStarted(_)
+            | EventMsg::ItemRetracted(_)
             | EventMsg::CommandWaitStarted(_)
             | EventMsg::CommandWriteStdinCompleted(_)
             | EventMsg::CommandExecutionNotificationCompleted(_)
@@ -630,6 +631,7 @@ pub(crate) async fn apply_bespoke_event_handling(
             | EventMsg::InterAgentCommunicationCompleted(_)
             | EventMsg::ThreadGoalUpdateCompleted(_)
             | EventMsg::ClientRecovery(_)
+            | EventMsg::ModelStreamRecovery(_)
             | EventMsg::PatchApplyUpdated(_)
             | EventMsg::TerminalInteraction(_)) => {
                 if let Some(notification) = item_event_to_server_notification(

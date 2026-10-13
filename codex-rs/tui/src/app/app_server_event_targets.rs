@@ -66,6 +66,9 @@ pub(super) fn server_notification_thread_target(
         ServerNotification::ThreadGoalCleared(notification) => {
             Some(notification.thread_id.as_str())
         }
+        ServerNotification::ClientRelaunchRequested(notification) => {
+            notification.requested_by_thread_id.as_deref()
+        }
         ServerNotification::WorkflowRunUpdated(_) => None,
         ServerNotification::TurnStarted(notification) => Some(notification.thread_id.as_str()),
         ServerNotification::HookStarted(notification) => Some(notification.thread_id.as_str()),
@@ -81,6 +84,7 @@ pub(super) fn server_notification_thread_target(
             Some(notification.thread_id.as_str())
         }
         ServerNotification::ItemCompleted(notification) => Some(notification.thread_id.as_str()),
+        ServerNotification::ItemRetracted(notification) => Some(notification.thread_id.as_str()),
         ServerNotification::AgentMessageDelta(notification) => {
             Some(notification.thread_id.as_str())
         }
@@ -156,6 +160,8 @@ pub(super) fn server_notification_thread_target(
         | ServerNotification::FuzzyFileSearchSessionUpdated(_)
         | ServerNotification::FuzzyFileSearchSessionCompleted(_)
         | ServerNotification::CommandExecOutputDelta(_)
+        | ServerNotification::CommandExecStarted(_)
+        | ServerNotification::CommandExecExited(_)
         | ServerNotification::ProcessOutputDelta(_)
         | ServerNotification::ProcessExited(_)
         | ServerNotification::FsChanged(_)
@@ -178,6 +184,7 @@ mod tests {
     use super::ServerNotificationThreadTarget;
     use super::server_notification_thread_target;
     use app_server_protocol::GuardianWarningNotification;
+    use app_server_protocol::ItemRetractedNotification;
     use app_server_protocol::ServerNotification;
     use app_server_protocol::WarningNotification;
     use app_server_protocol::WorkflowRun;
@@ -226,6 +233,21 @@ mod tests {
         let target = server_notification_thread_target(&notification);
 
         assert_eq!(target, ServerNotificationThreadTarget::Thread(thread_id));
+    }
+
+    #[test]
+    fn item_retracted_notifications_route_to_threads() {
+        let thread_id = ThreadId::new();
+        let notification = ServerNotification::ItemRetracted(ItemRetractedNotification {
+            thread_id: thread_id.to_string(),
+            turn_id: "turn-1".into(),
+            item_ids: vec!["item-1".into()],
+        });
+
+        assert_eq!(
+            server_notification_thread_target(&notification),
+            ServerNotificationThreadTarget::Thread(thread_id)
+        );
     }
 
     #[test]

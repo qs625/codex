@@ -248,6 +248,9 @@ pub struct ToolDispatchRequest<'a> {
     pub cancellation_token: CancellationToken,
     pub tracker: SharedToolTurnDiffTracker,
     pub call: ToolCall,
+    /// Attempt-scoped identity for user-visible tool lifecycle items. The provider-owned call ID
+    /// remains on `call` for durable call/output correlation.
+    pub display_item_id: String,
     pub source: ToolCallSource,
 }
 

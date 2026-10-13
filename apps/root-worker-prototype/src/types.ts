@@ -190,6 +190,15 @@ export type ThreadItem = ThreadItemTimestamps &
       fallbackReleaseId?: string | null;
     }
   | {
+      type: "modelStreamRecovery";
+      id: string;
+      committedItemCount: number;
+      reason:
+        | "streamDisconnected"
+        | "responseCompletedBeforeItemDone";
+      occurredAtMs: number;
+    }
+  | {
       type: "collabAgentStatusUpdate";
       id: string;
       senderThreadId: string | null;

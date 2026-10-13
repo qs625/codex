@@ -38,6 +38,80 @@ async fn invalid_url_elicitation_is_declined() {
 }
 
 #[tokio::test]
+async fn item_retracted_clears_active_preview_and_requests_transcript_removal() {
+    let (mut chat, _app_event_tx, mut rx, _op_rx) = make_chatwidget_manual_with_sender().await;
+    chat.set_provisional_stream_item_key("turn-1".into(), "message-1".into());
+    chat.stream_controller = Some(StreamController::new(
+        Some(80),
+        &chat.config.cwd,
+        chat.history_render_mode(),
+    ));
+    chat.sync_active_stream_tail();
+    let mut cell =
+        history_cell::AgentMessageCell::new(vec![ratatui::text::Line::from("discard me")], true);
+    cell.set_provisional_item_key("turn-1".into(), "message-1".into());
+    chat.add_boxed_history(Box::new(cell));
+    assert_matches!(rx.try_recv(), Ok(AppEvent::InsertHistoryCell(_)));
+
+    chat.handle_server_notification(
+        ServerNotification::ItemRetracted(ItemRetractedNotification {
+            thread_id: "thread-1".into(),
+            turn_id: "turn-1".into(),
+            item_ids: vec!["message-1".into()],
+        }),
+        /*replay_kind*/ None,
+    );
+
+    assert!(chat.stream_controller.is_none());
+    assert!(chat.transcript.provisional_stream_item_key.is_none());
+    assert_matches!(rx.try_recv(), Ok(AppEvent::StopCommitAnimation));
+    assert_matches!(
+        rx.try_recv(),
+        Ok(AppEvent::RetractHistoryItems { turn_id, item_ids })
+            if turn_id == "turn-1" && item_ids == ["message-1"]
+    );
+}
+
+#[tokio::test]
+async fn item_retracted_clears_active_web_search_preview() {
+    let (mut chat, _app_event_tx, mut rx, _op_rx) = make_chatwidget_manual_with_sender().await;
+    chat.handle_server_notification(
+        ServerNotification::ItemStarted(ItemStartedNotification {
+            thread_id: "thread-1".into(),
+            turn_id: "turn-1".into(),
+            item: ThreadItem::WebSearch {
+                id: "web-call-attempt-1".into(),
+                query: String::new(),
+                action: None,
+            },
+            started_at_ms: 1,
+        }),
+        /*replay_kind*/ None,
+    );
+    assert!(chat.transcript.active_cell.as_ref().is_some_and(|cell| {
+        cell.raw_lines()
+            .iter()
+            .any(|line| line.to_string().contains("Searching the web"))
+    }));
+
+    chat.handle_server_notification(
+        ServerNotification::ItemRetracted(ItemRetractedNotification {
+            thread_id: "thread-1".into(),
+            turn_id: "turn-1".into(),
+            item_ids: vec!["web-call-attempt-1".into()],
+        }),
+        /*replay_kind*/ None,
+    );
+
+    assert!(chat.transcript.active_cell.is_none());
+    assert_matches!(
+        rx.try_recv(),
+        Ok(AppEvent::RetractHistoryItems { turn_id, item_ids })
+            if turn_id == "turn-1" && item_ids == ["web-call-attempt-1"]
+    );
+}
+
+#[tokio::test]
 async fn collab_spawn_end_shows_requested_model_and_effort() {
     let (mut chat, mut rx, _ops) = make_chatwidget_manual(/*model_override*/ None).await;
     let sender_thread_id = ThreadId::new();
@@ -96,6 +170,7 @@ async fn collab_spawn_end_shows_requested_model_and_effort() {
                         agent_nickname: None,
                         agent_role: None,
                         lifecycle_status: AppServerThreadLifecycleStatus::Initializing,
+                        message: None,
                     },
                 )]),
             },
@@ -510,6 +585,7 @@ async fn live_app_server_collab_wait_items_render_history() {
                             lifecycle_status: AppServerThreadLifecycleStatus::completed(Some(
                                 "Done".to_string(),
                             )),
+                            message: Some("Done".to_string()),
                         },
                     ),
                     (
@@ -521,6 +597,7 @@ async fn live_app_server_collab_wait_items_render_history() {
                             lifecycle_status: AppServerThreadLifecycleStatus::Active {
                                 active_flags: Vec::new(),
                             },
+                            message: None,
                         },
                     ),
                 ]),
@@ -594,6 +671,7 @@ async fn live_app_server_collab_spawn_completed_renders_requested_model_and_effo
                         agent_nickname: None,
                         agent_role: None,
                         lifecycle_status: AppServerThreadLifecycleStatus::Initializing,
+                        message: None,
                     },
                 )]),
             },
