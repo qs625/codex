@@ -26,6 +26,33 @@ async fn start_hidden_external_root_thread(mcp: &mut McpProcess, cwd: &Path) -> 
     Ok(thread.id)
 }
 
+async fn start_chat_external_root_thread(mcp: &mut McpProcess, cwd: &Path) -> Result<String> {
+    let thread_req = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_provider: Some("claude_cli".to_string()),
+            thread_mode: Some(app_server_protocol::ThreadMode::Chat),
+            cwd: Some(cwd.to_string_lossy().into_owned()),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let thread_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(thread_req)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
+    assert_eq!(thread.model_provider, "claude_cli");
+    assert_eq!(thread.thread_source, Some(ThreadSource::User));
+    assert!(
+        thread
+            .agent_path
+            .as_deref()
+            .is_some_and(|path| path.starts_with("/chat_"))
+    );
+    Ok(thread.id)
+}
+
 async fn start_named_external_root_thread(
     mcp: &mut McpProcess,
     cwd: &Path,
@@ -760,6 +787,79 @@ async fn external_root_turn_start_accepts_text_input() -> Result<()> {
     let completed = read_external_root_turn_completed(&mut mcp, &thread_id).await?;
     assert_eq!(completed.turn.id, turn.id);
     assert_eq!(completed.turn.status, TurnStatus::Completed);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn external_chat_first_accepted_text_persists_title() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let fake_bin = TempDir::new()?;
+    let mut mcp = start_external_root_mcp(&codex_home, &fake_bin).await?;
+    let thread_id = start_chat_external_root_thread(&mut mcp, codex_home.path()).await?;
+    let input_text = "  External Chat\n\nuses the same durable title path  ";
+
+    let turn_req = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread_id.clone(),
+            input: vec![V2UserInput::Text {
+                text: input_text.to_string(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let turn_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response(turn_resp)?;
+
+    let notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("thread/name/updated"),
+    )
+    .await??;
+    let notification: app_server_protocol::ThreadNameUpdatedNotification = serde_json::from_value(
+        notification
+            .params
+            .expect("thread name notification params"),
+    )?;
+    assert_eq!(notification.thread_id, thread_id);
+    assert_eq!(
+        notification.thread_name.as_deref(),
+        Some("External Chat uses the same durable title path")
+    );
+
+    let read_req = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_req)),
+    )
+    .await??;
+    let read: ThreadReadResponse = to_response(read_resp)?;
+    assert_eq!(
+        read.thread.name.as_deref(),
+        Some("External Chat uses the same durable title path"),
+        "external loaded authority must be refreshed before notification"
+    );
+
+    let state_db =
+        state::StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted = state_db
+        .get_thread(protocol::ThreadId::from_string(&thread_id)?)
+        .await?
+        .expect("external Chat metadata should persist");
+    assert_eq!(
+        persisted.title,
+        "External Chat uses the same durable title path"
+    );
 
     Ok(())
 }

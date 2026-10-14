@@ -67,6 +67,8 @@ pub struct ThreadItem {
     pub source: Option<SessionSource>,
     /// Thread source classification from session metadata.
     pub thread_source: Option<ThreadSource>,
+    /// Product-level identity mode from session metadata.
+    pub root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     /// Random unique nickname from session metadata for AgentControl-spawned sub-agents.
     pub agent_nickname: Option<String>,
     /// Role (agent_role) from session metadata for AgentControl-spawned sub-agents.
@@ -105,6 +107,7 @@ struct HeadTailSummary {
     git_origin_url: Option<String>,
     source: Option<SessionSource>,
     thread_source: Option<ThreadSource>,
+    root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     agent_nickname: Option<String>,
     agent_role: Option<String>,
     agent_path: Option<String>,
@@ -818,6 +821,7 @@ async fn build_thread_item(
             git_origin_url,
             source,
             thread_source,
+            root_thread_mode,
             agent_nickname,
             agent_role,
             agent_path,
@@ -841,6 +845,7 @@ async fn build_thread_item(
             git_origin_url,
             source,
             thread_source,
+            root_thread_mode,
             agent_nickname,
             agent_role,
             agent_path,
@@ -1185,6 +1190,7 @@ async fn read_head_summary(path: &Path, head_limit: usize) -> io::Result<HeadTai
                 if !summary.saw_session_meta {
                     summary.source = Some(session_meta_line.meta.source.clone());
                     summary.thread_source = session_meta_line.meta.thread_source;
+                    summary.root_thread_mode = session_meta_line.meta.root_thread_mode;
                     summary.agent_nickname = session_meta_line.meta.agent_nickname.clone();
                     summary.agent_role = session_meta_line.meta.agent_role.clone();
                     summary.agent_path = session_meta_line.meta.agent_path.clone();

@@ -6,6 +6,8 @@ import type { AskForApproval } from "./AskForApproval";
 import type { Personality } from "./Personality";
 import type { ReasoningEffort } from "./ReasoningEffort";
 import type { SandboxMode } from "./SandboxMode";
+import type { SystemThreadKind } from "./SystemThreadKind";
+import type { ThreadMode } from "./ThreadMode";
 import type { ThreadSource } from "./ThreadSource";
 import type { ThreadStartSource } from "./ThreadStartSource";
 import type { JsonValue } from "./serde_json/JsonValue";
@@ -15,7 +17,16 @@ export type ThreadStartParams = {/**
  * Morpheus behavior. External providers are advertised by
  * `threadProvider/list` before their root `thread/start` path is enabled.
  */
-threadProvider?: string | null, model?: string | null, modelProvider?: string | null, reasoningEffort?: ReasoningEffort | null, serviceTier?: string | null | null, cwd?: string | null, taskName?: string | null, agentType?: string | null, approvalPolicy?: AskForApproval | null, /**
+threadProvider?: string | null, /**
+ * Product-level root identity mode. Chat roots receive a unique identity
+ * independent of cwd and display title. Omitted preserves project-root
+ * compatibility for older clients.
+ */
+threadMode?: ThreadMode | null, /**
+ * Narrow system-owned root identity. This is not a general replacement
+ * for `taskName`; ordinary Project roots keep cwd-derived virtual paths.
+ */
+systemThread?: SystemThreadKind | null, model?: string | null, modelProvider?: string | null, reasoningEffort?: ReasoningEffort | null, serviceTier?: string | null | null, cwd?: string | null, taskName?: string | null, agentType?: string | null, approvalPolicy?: AskForApproval | null, /**
  * Override where approval requests are routed for review on this thread
  * and subsequent turns.
  */

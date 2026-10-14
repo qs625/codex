@@ -47,6 +47,11 @@ use protocol::user_input::UserInput;
 use state_api::DirectionalThreadSpawnEdgeStatus;
 use state_api::ThreadGoalStatus as StateThreadGoalStatus;
 use std::future::Future;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use tempfile::TempDir;
 use thread_service_api::AgentDirectoryEntrySource;
 use thread_service_api::AgentDirectoryListRequest;
@@ -59,9 +64,18 @@ use thread_service_api::ThreadRuntimeStatus;
 use thread_store::LocalThreadStore;
 use thread_store::LocalThreadStoreConfig;
 use thread_store_api::ArchiveThreadParams;
+use thread_store_api::CreateThreadParams;
+use thread_store_api::LiveThreadFactory;
+use thread_store_api::LiveThreadHandle;
 use thread_store_api::ReadThreadParams;
+use thread_store_api::ResumeThreadParams;
+use thread_store_api::SharedLiveThread;
+use thread_store_api::StoredThread;
+use thread_store_api::StoredThreadHistory;
 use thread_store_api::ThreadMetadataPatch;
 use thread_store_api::ThreadStore;
+use thread_store_api::ThreadStoreFuture;
+use thread_store_api::ThreadStoreResult;
 use tokio::time::Duration;
 use tokio::time::sleep;
 use tokio::time::timeout;
@@ -213,6 +227,131 @@ struct AgentControlHarness {
     control: AgentControl,
 }
 
+#[derive(Default)]
+struct FailPersistLiveThreadFactory {
+    inner: thread_store::DefaultLiveThreadFactory,
+    discard_calls: Arc<AtomicUsize>,
+    created_thread_ids: Arc<StdMutex<Vec<ThreadId>>>,
+    rollout_path: Arc<StdMutex<Option<PathBuf>>>,
+}
+
+impl LiveThreadFactory for FailPersistLiveThreadFactory {
+    fn create(
+        &self,
+        thread_store: Arc<dyn ThreadStore>,
+        params: CreateThreadParams,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<SharedLiveThread>> {
+        self.created_thread_ids
+            .lock()
+            .expect("created thread ids lock")
+            .push(params.thread_id);
+        let discard_calls = Arc::clone(&self.discard_calls);
+        let rollout_path = Arc::clone(&self.rollout_path);
+        Box::pin(async move {
+            let inner = thread_store::DefaultLiveThreadFactory
+                .create(thread_store, params)
+                .await?;
+            Ok(Arc::new(FailPersistLiveThread {
+                inner,
+                discard_calls,
+                rollout_path,
+            }) as SharedLiveThread)
+        })
+    }
+
+    fn resume(
+        &self,
+        thread_store: Arc<dyn ThreadStore>,
+        params: ResumeThreadParams,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<SharedLiveThread>> {
+        self.inner.resume(thread_store, params)
+    }
+}
+
+struct FailPersistLiveThread {
+    inner: SharedLiveThread,
+    discard_calls: Arc<AtomicUsize>,
+    rollout_path: Arc<StdMutex<Option<PathBuf>>>,
+}
+
+impl LiveThreadHandle for FailPersistLiveThread {
+    fn append_items<'a>(
+        &'a self,
+        items: &'a [RolloutItem],
+    ) -> ThreadStoreFuture<'a, ThreadStoreResult<()>> {
+        self.inner.append_items(items)
+    }
+
+    fn persist(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        Box::pin(async move {
+            self.inner.persist().await?;
+            Err(thread_store_api::ThreadStoreError::Internal {
+                message: "injected external root persist failure".to_string(),
+            })
+        })
+    }
+
+    fn flush(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.flush()
+    }
+
+    fn shutdown(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.shutdown()
+    }
+
+    fn discard(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.discard_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.discard()
+    }
+
+    fn load_history(
+        &self,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThreadHistory>> {
+        self.inner.load_history(include_archived)
+    }
+
+    fn read_thread(
+        &self,
+        include_archived: bool,
+        include_history: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
+        self.inner.read_thread(include_archived, include_history)
+    }
+
+    fn update_memory_mode(
+        &self,
+        mode: protocol::protocol::ThreadMemoryMode,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.update_memory_mode(mode, include_archived)
+    }
+
+    fn update_metadata(
+        &self,
+        patch: ThreadMetadataPatch,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
+        self.inner.update_metadata(patch, include_archived)
+    }
+
+    fn set_title_if_absent(
+        &self,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::ThreadTitleUpdate>> {
+        self.inner.set_title_if_absent(title, include_archived)
+    }
+
+    fn local_rollout_path(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<PathBuf>>> {
+        Box::pin(async {
+            let path = self.inner.local_rollout_path().await?;
+            *self.rollout_path.lock().expect("rollout path lock") = path.clone();
+            Ok(path)
+        })
+    }
+}
+
 impl AgentControlHarness {
     async fn new() -> Self {
         let (home, config) = test_config().await;
@@ -225,15 +364,30 @@ impl AgentControlHarness {
     }
 
     async fn from_home_and_config(home: TempDir, config: Config) -> Self {
+        Self::from_home_config_and_live_thread_factory(
+            home,
+            config,
+            Arc::new(thread_store::DefaultLiveThreadFactory),
+        )
+        .await
+    }
+
+    async fn from_home_config_and_live_thread_factory(
+        home: TempDir,
+        config: Config,
+        live_thread_factory: Arc<dyn LiveThreadFactory>,
+    ) -> Self {
         let state_db = init_state_db(&config).await;
-        let manager = ThreadService::with_models_provider_home_and_state_for_tests(
-            CodexAuth::from_api_key("dummy"),
-            config.model_provider.clone(),
-            crate::test_support::model_provider_factory_for_tests(),
-            config.codex_home.to_path_buf(),
-            std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
-            state_db.clone(),
-        );
+        let manager =
+            ThreadService::with_models_provider_home_state_and_live_thread_factory_for_tests(
+                CodexAuth::from_api_key("dummy"),
+                config.model_provider.clone(),
+                crate::test_support::model_provider_factory_for_tests(),
+                config.codex_home.to_path_buf(),
+                std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+                state_db.clone(),
+                live_thread_factory,
+            );
         let control = manager.agent_control();
         Self {
             _home: home,
@@ -265,6 +419,79 @@ impl AgentControlHarness {
         let control = manager.agent_control();
         (manager, control)
     }
+}
+
+#[tokio::test]
+async fn external_root_persist_failure_discards_writer_and_leaves_no_ghost_thread() {
+    let (home, config) = test_config().await;
+    let factory = Arc::new(FailPersistLiveThreadFactory::default());
+    let harness = AgentControlHarness::from_home_config_and_live_thread_factory(
+        home,
+        config,
+        factory.clone(),
+    )
+    .await;
+    let agent_path = AgentPath::try_from("/external_start_failure").expect("agent path");
+    let result = harness
+        .control
+        .start_external_root_thread(
+            ExternalSpawnConfig::from_config(&harness.config),
+            SpawnAgentProvider::CodexCli,
+            SessionSource::Exec,
+            Some(AgentMetadata {
+                agent_path: Some(agent_path.clone()),
+                ..Default::default()
+            }),
+            Some(protocol::protocol::RootThreadMode::Chat),
+        )
+        .await;
+    let err = match result {
+        Ok(_) => panic!("injected persistence failure should abort root start"),
+        Err(err) => err,
+    };
+    assert!(
+        err.to_string()
+            .contains("failed to persist external root thread")
+    );
+
+    let thread_id = factory
+        .created_thread_ids
+        .lock()
+        .expect("created thread ids lock")
+        .first()
+        .copied()
+        .expect("external root persistence should have been created");
+    assert_eq!(factory.discard_calls.load(Ordering::SeqCst), 1);
+    let rollout_path = factory
+        .rollout_path
+        .lock()
+        .expect("rollout path lock")
+        .clone()
+        .expect("inner persist should materialize a local rollout path");
+    assert!(
+        !rollout_path.exists(),
+        "failed external start must remove its materialized rollout file"
+    );
+    assert!(
+        harness.control.external_agents.get(thread_id).is_none(),
+        "failed external start must not register a live external run"
+    );
+    assert!(
+        harness
+            .state_db
+            .as_ref()
+            .expect("state db")
+            .get_thread(thread_id)
+            .await
+            .expect("state lookup")
+            .is_none(),
+        "failed external start must not leave a SQLite thread row"
+    );
+    let replacement_reservation = harness
+        .control
+        .reserve_root_scope_agent_path(&agent_path)
+        .expect("failed start must release its path reservation");
+    drop(replacement_reservation);
 }
 
 async fn register_external_live_thread(
@@ -1624,6 +1851,108 @@ async fn ordinary_project_root_without_agent_path_is_listed_by_cwd_basename_inne
         restored_project.codex.session.get_pending_input().await,
         vec![PendingInputItem::from(communication)],
     );
+}
+
+#[test]
+fn legacy_user_roots_with_shared_cwd_receive_distinct_persisted_chat_paths() {
+    run_large_resume_test(legacy_user_roots_with_shared_cwd_test_body);
+}
+
+async fn legacy_user_roots_with_shared_cwd_test_body() {
+    let harness = AgentControlHarness::new().await;
+    let start_legacy_root = |path: &str| crate::thread::StartThreadOptions {
+        config: harness.config.clone(),
+        initial_history: InitialHistory::New,
+        session_source: None,
+        agent_metadata: Some(AgentMetadata {
+            agent_path: Some(AgentPath::try_from(path).expect("legacy setup path")),
+            ..Default::default()
+        }),
+        thread_source: Some(ThreadSource::User),
+        dynamic_tools: Vec::new(),
+        persist_extended_history: false,
+        metrics_service_name: None,
+        parent_trace: None,
+        environments: Vec::new(),
+    };
+    let first = harness
+        .manager
+        .start_thread_with_options(start_legacy_root("/legacy_chat_first"))
+        .await
+        .expect("first legacy chat should start");
+    let second = harness
+        .manager
+        .start_thread_with_options(start_legacy_root("/legacy_chat_second"))
+        .await
+        .expect("second legacy chat should start");
+    for thread in [&first.thread, &second.thread] {
+        persist_thread_for_tree_resume(thread, "legacy chat persisted").await;
+        emit_turn_complete(thread, "legacy chat done").await;
+        thread
+            .update_thread_metadata(
+                ThreadMetadataPatch {
+                    agent_path: Some(None),
+                    thread_source: Some(Some(ThreadSource::User)),
+                    ..Default::default()
+                },
+                /*include_archived*/ false,
+            )
+            .await
+            .expect("test should simulate a legacy chat without an agent path");
+        thread
+            .codex
+            .session
+            .flush_rollout()
+            .await
+            .expect("legacy chat rollout should flush");
+    }
+
+    let first_path = thread_service_api::chat_root_agent_path(first.thread_id);
+    let second_path = thread_service_api::chat_root_agent_path(second.thread_id);
+    assert_ne!(first_path, second_path);
+
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let resolved_first = restarted_control
+        .resolve_agent_reference(
+            first.thread_id,
+            &SessionSource::Exec,
+            Some(harness.config.clone()),
+            first_path.as_str(),
+        )
+        .await
+        .expect("first legacy chat should resolve by its deterministic identity");
+    let resolved_second = restarted_control
+        .resolve_agent_reference(
+            first.thread_id,
+            &SessionSource::Exec,
+            Some(harness.config.clone()),
+            second_path.as_str(),
+        )
+        .await
+        .expect("second legacy chat should resolve by its deterministic identity");
+    assert_eq!(resolved_first, first.thread_id);
+    assert_eq!(resolved_second, second.thread_id);
+
+    let state_db = harness
+        .state_db
+        .as_ref()
+        .expect("sqlite state db should be available");
+    for (thread_id, expected_path) in [
+        (first.thread_id, first_path.as_str()),
+        (second.thread_id, second_path.as_str()),
+    ] {
+        assert_eq!(
+            state_db
+                .get_thread(thread_id)
+                .await
+                .expect("metadata should load")
+                .expect("metadata should exist")
+                .agent_path
+                .as_deref(),
+            Some(expected_path),
+            "cold directory discovery should persist the deterministic identity"
+        );
+    }
 }
 
 #[tokio::test]
@@ -8936,6 +9265,83 @@ async fn global_list_omits_ambiguous_cwd_root_without_poisoning_other_prefixes()
         })
         .await
         .expect_err("an exact duplicate prefix must retain typed ambiguity");
+    assert_matches!(
+        ambiguity,
+        CodexErr::AgentPathAmbiguous {
+            agent_path,
+            thread_ids,
+        } if agent_path == duplicate_path.as_str()
+            && thread_ids.contains(&first.thread_id)
+            && thread_ids.contains(&second.thread_id)
+    );
+}
+
+#[test]
+fn typed_projects_with_duplicate_cwd_basenames_remain_ambiguous_after_restart() {
+    run_large_resume_test(typed_projects_with_duplicate_cwd_basenames_test_body);
+}
+
+async fn typed_projects_with_duplicate_cwd_basenames_test_body() {
+    let harness = AgentControlHarness::new().await;
+    let first_parent = TempDir::new().expect("first parent");
+    let second_parent = TempDir::new().expect("second parent");
+    let first_cwd = first_parent.path().join("Shared Project");
+    let second_cwd = second_parent.path().join("Shared Project");
+    std::fs::create_dir_all(&first_cwd).expect("first project cwd");
+    std::fs::create_dir_all(&second_cwd).expect("second project cwd");
+    let start_project = |cwd: &std::path::Path| {
+        let mut config = harness.config.clone();
+        config.cwd = cwd.to_path_buf().try_into().expect("absolute cwd");
+        crate::thread::StartThreadOptions {
+            config,
+            initial_history: InitialHistory::New,
+            session_source: None,
+            agent_metadata: None,
+            thread_source: Some(ThreadSource::User),
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        }
+    };
+    let first = harness
+        .manager
+        .start_thread_with_options_and_root_mode(
+            start_project(&first_cwd),
+            Some(protocol::protocol::RootThreadMode::Project),
+        )
+        .await
+        .expect("first typed project should start");
+    let second = harness
+        .manager
+        .start_thread_with_options_and_root_mode(
+            start_project(&second_cwd),
+            Some(protocol::protocol::RootThreadMode::Project),
+        )
+        .await
+        .expect("second typed project should start");
+    for thread in [&first.thread, &second.thread] {
+        persist_thread_for_tree_resume(thread, "typed project persisted").await;
+        emit_turn_complete(thread, "typed project done").await;
+        thread
+            .codex
+            .session
+            .flush_rollout()
+            .await
+            .expect("typed project rollout should flush");
+    }
+
+    let duplicate_path = thread_service_api::project_root_agent_path_from_cwd(first_cwd.as_path());
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let ambiguity = restarted_control
+        .list_agent_directory(AgentDirectoryListRequest {
+            current_thread_id: first.thread_id,
+            current_session_source: SessionSource::Exec,
+            path_prefix: Some(duplicate_path.to_string()),
+        })
+        .await
+        .expect_err("cold exact-prefix lookup must retain typed Project ambiguity");
     assert_matches!(
         ambiguity,
         CodexErr::AgentPathAmbiguous {

@@ -25,6 +25,8 @@ use crate::StoredThread;
 use crate::ThreadMetadataPatch;
 use crate::ThreadStoreError;
 use crate::ThreadStoreResult;
+use crate::ThreadTitleUpdate;
+use crate::ThreadTitleUpdateOutcome;
 use crate::UpdateThreadMetadataParams;
 use crate::local::read_thread;
 
@@ -39,6 +41,11 @@ pub(super) async fn update_thread_metadata(
 ) -> ThreadStoreResult<StoredThread> {
     let thread_id = params.thread_id;
     let patch = params.patch;
+    let _thread_title_guard = if patch.title.is_some() || patch.name.is_some() {
+        Some(store.lock_thread_name_update(thread_id).await)
+    } else {
+        None
+    };
     if patch.is_empty() {
         return read_thread::read_thread(
             store,
@@ -64,6 +71,7 @@ pub(super) async fn update_thread_metadata(
     let resolved_rollout_path =
         resolve_rollout_path(store, thread_id, params.include_archived).await?;
     let name = patch.name;
+    let title = patch.title;
     let git_info = patch.git_info;
     let subscriptions = patch.subscriptions;
     let external_reconnect = patch.external_reconnect;
@@ -102,6 +110,9 @@ pub(super) async fn update_thread_metadata(
 
     if let Some(name) = name {
         apply_thread_name(store, thread_id, name.unwrap_or_default()).await?;
+    }
+    if let Some(title) = title {
+        apply_thread_title_if_absent(store, thread_id, title).await?;
     }
 
     let resolved_git_info = match git_info {
@@ -243,9 +254,6 @@ async fn apply_metadata_update(
             if let Some(name) = patch.name {
                 metadata.title = name.unwrap_or_default();
             }
-            if let Some(title) = patch.title {
-                metadata.title = title;
-            }
             if let Some(model_provider) = patch.model_provider {
                 metadata.model_provider = model_provider;
             }
@@ -266,6 +274,9 @@ async fn apply_metadata_update(
             }
             if let Some(thread_source) = patch.thread_source {
                 metadata.thread_source = thread_source;
+            }
+            if let Some(root_thread_mode) = patch.root_thread_mode {
+                metadata.root_thread_mode = Some(root_thread_mode);
             }
             if let Some(agent_nickname) = patch.agent_nickname {
                 metadata.agent_nickname = agent_nickname;
@@ -362,8 +373,78 @@ async fn apply_metadata_update(
     .await
 }
 
+pub(super) async fn set_thread_title_if_absent(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+    title: String,
+    include_archived: bool,
+) -> ThreadStoreResult<ThreadTitleUpdate> {
+    let _thread_name_guard = store.lock_thread_name_update(thread_id).await;
+    let resolved_rollout_path = resolve_rollout_path(store, thread_id, include_archived).await?;
+    if let Some(state_db) = store.state_db().await
+        && state_db
+            .get_thread(thread_id)
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!("failed to read thread metadata for {thread_id}: {err}"),
+            })?
+            .is_none()
+    {
+        rollout::state_db::reconcile_rollout(
+            Some(state_db.as_ref()),
+            resolved_rollout_path.path.as_path(),
+            store.config.default_model_provider_id.as_str(),
+            /*builder*/ None,
+            &[],
+            /*archived_only*/ resolved_rollout_path.archived.then_some(true),
+            /*new_thread_memory_mode*/ None,
+        )
+        .await;
+        if state_db
+            .get_thread(thread_id)
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!(
+                    "failed to read reconciled thread metadata for {thread_id}: {err}"
+                ),
+            })?
+            .is_none()
+        {
+            return Err(ThreadStoreError::Internal {
+                message: format!("thread metadata unavailable before title update: {thread_id}"),
+            });
+        }
+    }
+    let current = read_thread::read_thread(
+        store,
+        ReadThreadParams {
+            thread_id,
+            include_archived,
+            include_history: false,
+        },
+    )
+    .await?;
+    if current.root_thread_mode != Some(protocol::protocol::RootThreadMode::Chat) {
+        return Ok(ThreadTitleUpdate {
+            thread: current,
+            outcome: ThreadTitleUpdateOutcome::AlreadyNamed,
+        });
+    }
+    let outcome = apply_thread_title_if_absent(store, thread_id, title).await?;
+    let thread = read_thread::read_thread(
+        store,
+        ReadThreadParams {
+            thread_id,
+            include_archived,
+            include_history: false,
+        },
+    )
+    .await?;
+    Ok(ThreadTitleUpdate { thread, outcome })
+}
+
 fn needs_rollout_compatibility_update(patch: &ThreadMetadataPatch) -> bool {
-    if patch.name.is_some() {
+    if patch.name.is_some() || patch.title.is_some() {
         return true;
     }
     if patch.memory_mode.is_none()
@@ -386,6 +467,7 @@ fn has_observed_metadata_facts(patch: &ThreadMetadataPatch) -> bool {
         || patch.created_at.is_some()
         || patch.source.is_some()
         || patch.thread_source.is_some()
+        || patch.root_thread_mode.is_some()
         || patch.agent_nickname.is_some()
         || patch.agent_role.is_some()
         || patch.agent_path.is_some()
@@ -520,6 +602,78 @@ async fn apply_thread_name(
         .await
         .map_err(|err| ThreadStoreError::Internal {
             message: format!("failed to index thread name: {err}"),
+        })
+}
+
+async fn apply_thread_title_if_absent(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+    title: String,
+) -> ThreadStoreResult<ThreadTitleUpdateOutcome> {
+    let existing_rollout_name =
+        rollout::find_thread_name_by_id(store.config.codex_home.as_path(), &thread_id)
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!("failed to inspect thread name index: {err}"),
+            })?
+            .filter(|name| !name.trim().is_empty());
+
+    if let Some(state_db) = store.state_db().await {
+        if let Some(existing_rollout_name) = existing_rollout_name.as_deref() {
+            state_db
+                .set_thread_title_if_absent(thread_id, existing_rollout_name)
+                .await
+                .map_err(|err| ThreadStoreError::Internal {
+                    message: format!("failed to reconcile existing thread name: {err}"),
+                })?;
+            return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
+        }
+
+        let applied = state_db
+            .set_thread_title_if_absent(thread_id, &title)
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!("failed to set initial thread name: {err}"),
+            })?;
+        let persisted_title = state_db
+            .get_thread(thread_id)
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!("failed to read initial thread name: {err}"),
+            })?
+            .map(|metadata| metadata.title)
+            .filter(|name| !name.trim().is_empty());
+        if persisted_title.as_deref() != Some(title.as_str()) {
+            return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
+        }
+        if !applied {
+            append_initial_thread_title(store, thread_id, &title, "reconcile").await?;
+            return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
+        }
+    } else if existing_rollout_name.is_some() {
+        return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
+    }
+
+    append_initial_thread_title(store, thread_id, &title, "index").await?;
+    Ok(ThreadTitleUpdateOutcome::Applied)
+}
+
+async fn append_initial_thread_title(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+    title: &str,
+    action: &str,
+) -> ThreadStoreResult<()> {
+    #[cfg(test)]
+    if store.consume_title_index_update_failure().await {
+        return Err(ThreadStoreError::Internal {
+            message: format!("injected failure while attempting to {action} initial thread name"),
+        });
+    }
+    append_thread_name(store.config.codex_home.as_path(), thread_id, title)
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to {action} initial thread name: {err}"),
         })
 }
 
@@ -701,6 +855,7 @@ mod tests {
     use crate::local::LocalThreadStore;
     use crate::local::test_support::test_config;
     use crate::local::test_support::write_archived_session_file;
+    use crate::local::test_support::write_chat_session_file;
     use crate::local::test_support::write_session_file;
 
     #[tokio::test]
@@ -1413,7 +1568,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn metadata_patch_applies_title_over_existing_name() {
+    async fn metadata_patch_preserves_existing_name_over_derived_title() {
         let home = TempDir::new().expect("temp dir");
         let config = test_config(home.path());
         let runtime = state::StateRuntime::init(
@@ -1452,7 +1607,212 @@ mod tests {
             .await
             .expect("apply observed metadata");
 
-        assert_eq!(thread.name.as_deref(), Some("Derived first message"));
+        assert_eq!(thread.name.as_deref(), Some("User chosen name"));
+        let latest_name = rollout::find_thread_name_by_id(home.path(), &thread_id)
+            .await
+            .expect("find thread name");
+        assert_eq!(latest_name.as_deref(), Some("User chosen name"));
+        let same_title_outcome = store
+            .set_thread_title_if_absent(
+                thread_id,
+                "User chosen name".to_string(),
+                /*include_archived*/ false,
+            )
+            .await
+            .expect("same derived title should be a no-op");
+        assert_eq!(
+            same_title_outcome.outcome,
+            ThreadTitleUpdateOutcome::AlreadyNamed,
+            "matching text is not proof that the derived title CAS applied"
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_derived_titles_persist_exactly_one_stable_name() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime));
+        let uuid = Uuid::from_u128(3307);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-46-00", uuid).expect("session file");
+
+        let first = store.update_thread_metadata(UpdateThreadMetadataParams {
+            thread_id,
+            patch: ThreadMetadataPatch {
+                title: Some("First accepted message".to_string()),
+                ..Default::default()
+            },
+            include_archived: false,
+        });
+        let second = store.update_thread_metadata(UpdateThreadMetadataParams {
+            thread_id,
+            patch: ThreadMetadataPatch {
+                title: Some("Competing accepted message".to_string()),
+                ..Default::default()
+            },
+            include_archived: false,
+        });
+        let (first_result, second_result) = tokio::join!(first, second);
+        first_result.expect("first title update");
+        second_result.expect("second title update");
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread");
+        let persisted = thread.name.expect("one persisted title");
+        assert!(persisted == "First accepted message" || persisted == "Competing accepted message");
+        let rollout_name = rollout::find_thread_name_by_id(home.path(), &thread_id)
+            .await
+            .expect("find rollout name");
+        assert_eq!(rollout_name.as_deref(), Some(persisted.as_str()));
+    }
+
+    #[tokio::test]
+    async fn durable_title_winner_survives_index_failure_and_reconciliation() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3310);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_chat_session_file(home.path(), "2025-01-03T15-49-00", uuid)
+            .expect("Chat session file");
+        store.fail_next_title_index_updates(1).await;
+
+        store
+            .set_thread_title_if_absent(
+                thread_id,
+                "Hello from user".to_string(),
+                /*include_archived*/ false,
+            )
+            .await
+            .expect_err("first index append should fail after the SQLite CAS");
+        let persisted = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("read SQLite thread")
+            .expect("SQLite title should persist");
+        assert_eq!(persisted.title, "Hello from user");
+        assert_eq!(
+            rollout::find_thread_name_by_id(home.path(), &thread_id)
+                .await
+                .expect("read name index"),
+            None
+        );
+
+        let competing = store
+            .set_thread_title_if_absent(
+                thread_id,
+                "Competing accepted message".to_string(),
+                /*include_archived*/ false,
+            )
+            .await
+            .expect("competing title should observe the durable winner");
+        assert_eq!(competing.outcome, ThreadTitleUpdateOutcome::AlreadyNamed);
+        assert_eq!(
+            runtime
+                .get_thread(thread_id)
+                .await
+                .expect("read SQLite thread after competition")
+                .expect("SQLite title should remain")
+                .title,
+            "Hello from user"
+        );
+
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    title: Some("Hello from user".to_string()),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("durable metadata reconciliation should repair the index");
+        assert_eq!(
+            rollout::find_thread_name_by_id(home.path(), &thread_id)
+                .await
+                .expect("read repaired name index")
+                .as_deref(),
+            Some("Hello from user")
+        );
+
+        let repeated = store
+            .set_thread_title_if_absent(
+                thread_id,
+                "Hello from user".to_string(),
+                /*include_archived*/ false,
+            )
+            .await
+            .expect("later retry should be a no-op");
+        assert_eq!(repeated.outcome, ThreadTitleUpdateOutcome::AlreadyNamed);
+    }
+
+    #[tokio::test]
+    async fn concurrent_explicit_name_wins_over_derived_title_in_both_stores() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime));
+        let uuid = Uuid::from_u128(3308);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-47-00", uuid).expect("session file");
+
+        let derived = store.update_thread_metadata(UpdateThreadMetadataParams {
+            thread_id,
+            patch: ThreadMetadataPatch {
+                title: Some("Derived first message".to_string()),
+                ..Default::default()
+            },
+            include_archived: false,
+        });
+        let explicit = store.update_thread_metadata(UpdateThreadMetadataParams {
+            thread_id,
+            patch: ThreadMetadataPatch {
+                name: Some(Some("User chosen name".to_string())),
+                ..Default::default()
+            },
+            include_archived: false,
+        });
+        let (derived_result, explicit_result) = tokio::join!(derived, explicit);
+        derived_result.expect("derived title update");
+        explicit_result.expect("explicit name update");
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread");
+        assert_eq!(thread.name.as_deref(), Some("User chosen name"));
+        let rollout_name = rollout::find_thread_name_by_id(home.path(), &thread_id)
+            .await
+            .expect("find rollout name");
+        assert_eq!(rollout_name.as_deref(), Some("User chosen name"));
     }
 
     #[tokio::test]
@@ -1881,6 +2241,7 @@ mod tests {
             memory_mode: ThreadMemoryMode::Enabled,
             root_agent_role: None,
             root_agent_path: None,
+            root_thread_mode: None,
         }
     }
 

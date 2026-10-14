@@ -14,6 +14,7 @@ use protocol::protocol::RolloutItem;
 use rollout::state_db::StateDbHandle;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::Arc;
 use thread_service_api::ThreadConfigSnapshot;
 use tokio::sync::Mutex;
@@ -80,6 +81,207 @@ mod tests {
         );
 
         assert_eq!(state.active_in_progress_turn_snapshot(), None);
+    }
+
+    #[test]
+    fn thread_name_projection_only_reports_authoritative_changes() {
+        let mut state = ThreadState::default();
+
+        assert!(!state.reconcile_thread_name_projection(None));
+        assert!(state.reconcile_thread_name_projection(Some("First title".to_string())));
+        assert!(!state.reconcile_thread_name_projection(Some("First title".to_string())));
+
+        let mut state = ThreadState::default();
+        state.initialize_thread_name_projection(None);
+
+        assert!(!state.reconcile_thread_name_projection(None));
+        assert!(state.reconcile_thread_name_projection(Some("First title".to_string())));
+        assert!(!state.reconcile_thread_name_projection(Some("First title".to_string())));
+        assert!(state.reconcile_thread_name_projection(Some("Explicit rename".to_string())));
+    }
+
+    #[tokio::test]
+    async fn native_projection_serialization_prevents_stale_read_after_rename() {
+        let thread_state = Arc::new(Mutex::new(ThreadState::default()));
+        thread_state
+            .lock()
+            .await
+            .initialize_thread_name_projection(Some("Old name".to_string()));
+        let notifications = Arc::new(Mutex::new(Vec::new()));
+        let read_started = Arc::new(tokio::sync::Notify::new());
+        let release_read = Arc::new(tokio::sync::Notify::new());
+
+        let reconcile = {
+            let thread_state = Arc::clone(&thread_state);
+            let notifications = Arc::clone(&notifications);
+            let read_started = Arc::clone(&read_started);
+            let release_read = Arc::clone(&release_read);
+            tokio::spawn(async move {
+                let _: Result<bool, std::convert::Infallible> =
+                    reconcile_thread_name_projection_serialized(
+                        &thread_state,
+                        || async move {
+                            read_started.notify_one();
+                            release_read.notified().await;
+                            Ok(Some("Old name".to_string()))
+                        },
+                        |name| async move {
+                            notifications.lock().await.push(name);
+                        },
+                    )
+                    .await;
+            })
+        };
+        read_started.notified().await;
+        let rename = {
+            let thread_state = Arc::clone(&thread_state);
+            let notifications = Arc::clone(&notifications);
+            tokio::spawn(async move {
+                let _: Result<bool, std::convert::Infallible> =
+                    reconcile_thread_name_projection_serialized(
+                        &thread_state,
+                        || async { Ok(Some("Explicit rename".to_string())) },
+                        |name| async move {
+                            notifications.lock().await.push(name);
+                        },
+                    )
+                    .await;
+            })
+        };
+        release_read.notify_one();
+        reconcile.await.expect("reconciliation task");
+        rename.await.expect("rename task");
+
+        assert_eq!(
+            *notifications.lock().await,
+            vec![Some("Explicit rename".to_string())]
+        );
+        assert_eq!(
+            thread_state.lock().await.projected_thread_name,
+            Some(Some("Explicit rename".to_string()))
+        );
+    }
+
+    #[tokio::test]
+    async fn external_projection_serialization_keeps_delayed_old_name_before_rename() {
+        let thread_state = Arc::new(Mutex::new(ThreadState::default()));
+        thread_state
+            .lock()
+            .await
+            .initialize_thread_name_projection(None);
+        let notifications = Arc::new(Mutex::new(Vec::new()));
+        let old_notification_started = Arc::new(tokio::sync::Notify::new());
+        let release_old_notification = Arc::new(tokio::sync::Notify::new());
+
+        let reconcile = {
+            let thread_state = Arc::clone(&thread_state);
+            let notifications = Arc::clone(&notifications);
+            let old_notification_started = Arc::clone(&old_notification_started);
+            let release_old_notification = Arc::clone(&release_old_notification);
+            tokio::spawn(async move {
+                let _: Result<bool, std::convert::Infallible> =
+                    reconcile_thread_name_projection_serialized(
+                        &thread_state,
+                        || async { Ok(Some("Old name".to_string())) },
+                        |name| async move {
+                            old_notification_started.notify_one();
+                            release_old_notification.notified().await;
+                            notifications.lock().await.push(name);
+                        },
+                    )
+                    .await;
+            })
+        };
+        old_notification_started.notified().await;
+        let rename = {
+            let thread_state = Arc::clone(&thread_state);
+            let notifications = Arc::clone(&notifications);
+            tokio::spawn(async move {
+                let _: Result<bool, std::convert::Infallible> =
+                    reconcile_thread_name_projection_serialized(
+                        &thread_state,
+                        || async { Ok(Some("Explicit rename".to_string())) },
+                        |name| async move {
+                            notifications.lock().await.push(name);
+                        },
+                    )
+                    .await;
+            })
+        };
+        release_old_notification.notify_one();
+        reconcile.await.expect("reconciliation task");
+        rename.await.expect("rename task");
+
+        assert_eq!(
+            *notifications.lock().await,
+            vec![
+                Some("Old name".to_string()),
+                Some("Explicit rename".to_string())
+            ]
+        );
+        assert_eq!(
+            thread_state.lock().await.projected_thread_name,
+            Some(Some("Explicit rename".to_string()))
+        );
+    }
+
+    #[tokio::test]
+    async fn listener_baseline_cannot_consume_an_unnotified_rename() {
+        let thread_state = Arc::new(Mutex::new(ThreadState::default()));
+        let notifications = Arc::new(Mutex::new(Vec::new()));
+        let backend_persisted = Arc::new(tokio::sync::Notify::new());
+        let release_rename = Arc::new(tokio::sync::Notify::new());
+
+        let rename = {
+            let thread_state = Arc::clone(&thread_state);
+            let notifications = Arc::clone(&notifications);
+            let backend_persisted = Arc::clone(&backend_persisted);
+            let release_rename = Arc::clone(&release_rename);
+            tokio::spawn(async move {
+                let mut state = thread_state.lock().await;
+                backend_persisted.notify_one();
+                release_rename.notified().await;
+                if state.reconcile_thread_name_projection(Some("Explicit rename".to_string())) {
+                    notifications
+                        .lock()
+                        .await
+                        .push(Some("Explicit rename".to_string()));
+                }
+            })
+        };
+        backend_persisted.notified().await;
+        let attach = {
+            let thread_state = Arc::clone(&thread_state);
+            tokio::spawn(async move {
+                let backend_name = Some("Explicit rename".to_string());
+                thread_state
+                    .lock()
+                    .await
+                    .initialize_thread_name_projection(backend_name);
+            })
+        };
+        release_rename.notify_one();
+        rename.await.expect("rename task");
+        attach.await.expect("listener attach task");
+
+        {
+            let mut state = thread_state.lock().await;
+            if state.reconcile_thread_name_projection(Some("Explicit rename".to_string())) {
+                notifications
+                    .lock()
+                    .await
+                    .push(Some("Explicit rename".to_string()));
+            }
+        }
+
+        assert_eq!(
+            *notifications.lock().await,
+            vec![Some("Explicit rename".to_string())]
+        );
+        assert_eq!(
+            thread_state.lock().await.projected_thread_name,
+            Some(Some("Explicit rename".to_string()))
+        );
     }
 
     #[test]
@@ -192,10 +394,30 @@ pub(crate) struct ThreadState {
     current_turn_history: ThreadHistoryBuilder,
     last_terminal_turn_snapshot: Option<Turn>,
     listener_session_id: Option<SessionId>,
+    projected_thread_name: Option<Option<String>>,
     watch_registration: WatchRegistration,
 }
 
 impl ThreadState {
+    pub(crate) fn initialize_thread_name_projection(&mut self, name: Option<String>) {
+        if self.projected_thread_name.is_none() {
+            self.projected_thread_name = Some(name);
+        }
+    }
+
+    pub(crate) fn reconcile_thread_name_projection(&mut self, name: Option<String>) -> bool {
+        if self.projected_thread_name.is_none() {
+            let should_notify = name.is_some();
+            self.projected_thread_name = Some(name);
+            return should_notify;
+        }
+        if self.projected_thread_name.as_ref() == Some(&name) {
+            return false;
+        }
+        self.projected_thread_name = Some(name);
+        true
+    }
+
     pub(crate) fn listener_matches(&self, session_id: SessionId) -> bool {
         self.listener_session_id == Some(session_id)
     }
@@ -225,6 +447,7 @@ impl ThreadState {
         self.current_turn_history.reset();
         self.last_terminal_turn_snapshot = None;
         self.listener_session_id = None;
+        self.projected_thread_name = None;
         self.watch_registration = WatchRegistration::default();
     }
 
@@ -263,6 +486,32 @@ impl ThreadState {
             self.current_turn_history.reset();
         }
     }
+}
+
+pub(crate) async fn reconcile_thread_name_projection_serialized<
+    E,
+    ReadName,
+    ReadNameFuture,
+    Notify,
+    NotifyFuture,
+>(
+    thread_state: &Arc<Mutex<ThreadState>>,
+    read_name: ReadName,
+    notify: Notify,
+) -> Result<bool, E>
+where
+    ReadName: FnOnce() -> ReadNameFuture,
+    ReadNameFuture: Future<Output = Result<Option<String>, E>>,
+    Notify: FnOnce(Option<String>) -> NotifyFuture,
+    NotifyFuture: Future<Output = ()>,
+{
+    let mut thread_state = thread_state.lock().await;
+    let name = read_name().await?;
+    if !thread_state.reconcile_thread_name_projection(name.clone()) {
+        return Ok(false);
+    }
+    notify(name).await;
+    Ok(true)
 }
 
 pub(crate) async fn resolve_server_request_on_thread_listener(
@@ -476,6 +725,18 @@ impl ThreadStateManager {
         state.threads.entry(thread_id).or_default().state.clone()
     }
 
+    pub(crate) async fn existing_thread_state(
+        &self,
+        thread_id: ThreadId,
+    ) -> Option<Arc<Mutex<ThreadState>>> {
+        self.state
+            .lock()
+            .await
+            .threads
+            .get(&thread_id)
+            .map(|entry| Arc::clone(&entry.state))
+    }
+
     pub(crate) async fn remove_thread_state(&self, thread_id: ThreadId) {
         let thread_state = {
             let mut state = self.state.lock().await;
@@ -575,6 +836,16 @@ impl ThreadStateManager {
         thread_id: ThreadId,
         connection_id: ConnectionId,
     ) -> Option<Arc<Mutex<ThreadState>>> {
+        self.try_ensure_connection_subscribed_with_outcome(thread_id, connection_id)
+            .await
+            .map(|(thread_state, _inserted)| thread_state)
+    }
+
+    pub(crate) async fn try_ensure_connection_subscribed_with_outcome(
+        &self,
+        thread_id: ThreadId,
+        connection_id: ConnectionId,
+    ) -> Option<(Arc<Mutex<ThreadState>>, bool)> {
         {
             let mut state = self.state.lock().await;
             if !state.live_connections.contains_key(&connection_id) {
@@ -586,9 +857,9 @@ impl ThreadStateManager {
                 .or_default()
                 .insert(thread_id);
             let thread_entry = state.threads.entry(thread_id).or_default();
-            thread_entry.connection_ids.insert(connection_id);
+            let inserted = thread_entry.connection_ids.insert(connection_id);
             thread_entry.update_has_connections();
-            Some(thread_entry.state.clone())
+            Some((thread_entry.state.clone(), inserted))
         }
     }
 

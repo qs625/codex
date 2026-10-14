@@ -133,6 +133,7 @@ impl Session {
                                             .as_ref()
                                             .and_then(|metadata| metadata.agent_path.as_ref())
                                             .map(ToString::to_string),
+                                        root_thread_mode: session_configuration.root_thread_mode,
                                     },
                                     event_persistence_mode: init.event_persistence_mode,
                                 },
@@ -158,6 +159,7 @@ impl Session {
                                         },
                                         root_agent_role: None,
                                         root_agent_path: None,
+                                        root_thread_mode: session_configuration.root_thread_mode,
                                     },
                                     event_persistence_mode: init.event_persistence_mode,
                                 },

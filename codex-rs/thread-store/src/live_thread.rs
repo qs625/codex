@@ -21,6 +21,7 @@ use crate::ThreadEventPersistenceMode;
 use crate::ThreadMetadataPatch;
 use crate::ThreadStore;
 use crate::ThreadStoreResult;
+use crate::ThreadTitleUpdate;
 use crate::UpdateThreadMetadataParams;
 use crate::thread_metadata_sync::ThreadMetadataSync;
 use thread_store_api::LiveThreadFactory;
@@ -186,17 +187,29 @@ impl LiveThread {
             .await
             .observe_appended_items(canonical_items.as_slice());
         if let Some(update) = update {
-            self.thread_store
+            match self
+                .thread_store
                 .update_thread_metadata(UpdateThreadMetadataParams {
                     thread_id: self.thread_id,
                     patch: update.patch.clone(),
                     include_archived: true,
                 })
-                .await?;
-            self.metadata_sync
-                .lock()
                 .await
-                .mark_pending_update_applied(&update);
+            {
+                Ok(_) => {
+                    self.metadata_sync
+                        .lock()
+                        .await
+                        .mark_pending_update_applied(&update);
+                }
+                Err(err) => {
+                    warn!(
+                        "failed to persist derived metadata after appending thread items for {}: \
+                         {err}; keeping metadata pending for retry",
+                        self.thread_id
+                    );
+                }
+            }
         }
         Ok(())
     }
@@ -279,6 +292,17 @@ impl LiveThread {
                 patch,
                 include_archived,
             })
+            .await
+    }
+
+    pub async fn set_title_if_absent(
+        &self,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreResult<ThreadTitleUpdate> {
+        self.flush_pending_metadata_update().await?;
+        self.thread_store
+            .set_thread_title_if_absent(self.thread_id, title, include_archived)
             .await
     }
 
@@ -392,8 +416,106 @@ impl LiveThreadHandle for LiveThread {
         Box::pin(async move { LiveThread::update_metadata(self, patch, include_archived).await })
     }
 
+    fn set_title_if_absent(
+        &self,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<ThreadTitleUpdate>> {
+        Box::pin(
+            async move { LiveThread::set_title_if_absent(self, title, include_archived).await },
+        )
+    }
+
     fn local_rollout_path(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<PathBuf>>> {
         Box::pin(async move { LiveThread::local_rollout_path(self).await })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::InMemoryThreadStore;
+    use crate::ThreadPersistenceMetadata;
+    use protocol::models::BaseInstructions;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::RootThreadMode;
+    use protocol::protocol::SessionSource;
+    use protocol::protocol::UserMessageEvent;
+
+    #[tokio::test]
+    async fn first_user_title_survives_metadata_failures_and_later_user_messages() {
+        let thread_id = ThreadId::new();
+        let store = Arc::new(InMemoryThreadStore::default());
+        let live_thread = LiveThread::create(
+            store.clone(),
+            CreateThreadParams {
+                thread_id,
+                forked_from_id: None,
+                source: SessionSource::Exec,
+                thread_source: None,
+                base_instructions: BaseInstructions::default(),
+                dynamic_tools: Vec::new(),
+                metadata: ThreadPersistenceMetadata {
+                    cwd: None,
+                    model_provider: "test-provider".to_string(),
+                    memory_mode: ThreadMemoryMode::Enabled,
+                    root_agent_role: None,
+                    root_agent_path: None,
+                    root_thread_mode: Some(RootThreadMode::Chat),
+                },
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            },
+        )
+        .await
+        .expect("create live thread");
+        store.fail_next_metadata_updates(2).await;
+
+        let first_user_message = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: "First accepted external message".to_string(),
+            images: None,
+            local_images: Vec::new(),
+            skills: Vec::new(),
+            text_elements: Vec::new(),
+        }));
+        live_thread
+            .append_items(std::slice::from_ref(&first_user_message))
+            .await
+            .expect("canonical append must survive derived metadata failure");
+        let second_user_message = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: "Later competing external message".to_string(),
+            images: None,
+            local_images: Vec::new(),
+            skills: Vec::new(),
+            text_elements: Vec::new(),
+        }));
+        live_thread
+            .append_items(std::slice::from_ref(&second_user_message))
+            .await
+            .expect("later append must not replace pending first-user metadata");
+
+        let history = live_thread
+            .load_history(/*include_archived*/ false)
+            .await
+            .expect("history remains readable");
+        assert_eq!(history.items.len(), 2);
+        assert!(matches!(
+            history.items.first(),
+            Some(RolloutItem::EventMsg(EventMsg::UserMessage(event)))
+                if event.message == "First accepted external message"
+        ));
+
+        live_thread.flush().await.expect("pending metadata retries");
+        let stored = live_thread
+            .read_thread(
+                /*include_archived*/ false, /*include_history*/ false,
+            )
+            .await
+            .expect("read retried metadata");
+        assert_eq!(
+            stored.name.as_deref(),
+            Some("First accepted external message")
+        );
+        assert_eq!(store.calls().await.update_thread_metadata, 3);
     }
 }
 

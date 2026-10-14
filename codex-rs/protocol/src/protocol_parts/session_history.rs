@@ -343,6 +343,14 @@ pub enum ThreadSource {
     MemoryConsolidation,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(rename_all = "snake_case")]
+pub enum RootThreadMode {
+    Chat,
+    Project,
+}
+
 impl ThreadSource {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -643,6 +651,9 @@ pub struct SessionMeta {
     /// Optional analytics source classification for this thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_source: Option<ThreadSource>,
+    /// Product-level identity mode for root threads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_thread_mode: Option<RootThreadMode>,
     /// Optional random unique nickname assigned to an AgentControl-spawned sub-agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_nickname: Option<String>,
@@ -679,6 +690,7 @@ impl Default for SessionMeta {
             cli_version: String::new(),
             source: SessionSource::default(),
             thread_source: None,
+            root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
             agent_path: None,

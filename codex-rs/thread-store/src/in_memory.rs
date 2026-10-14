@@ -28,6 +28,8 @@ use crate::ThreadStore;
 use crate::ThreadStoreError;
 use crate::ThreadStoreFuture;
 use crate::ThreadStoreResult;
+use crate::ThreadTitleUpdate;
+use crate::ThreadTitleUpdateOutcome;
 use crate::UpdateThreadMetadataParams;
 
 static IN_MEMORY_THREAD_STORES: OnceLock<Mutex<HashMap<String, Arc<InMemoryThreadStore>>>> =
@@ -44,6 +46,32 @@ mod tests {
     use crate::ListTurnsParams;
     use crate::SortDirection;
     use crate::StoredTurnItemsView;
+    use crate::ThreadEventPersistenceMode;
+    use crate::ThreadPersistenceMetadata;
+    use protocol::models::BaseInstructions;
+    use protocol::protocol::RootThreadMode;
+    use protocol::protocol::SessionSource;
+    use protocol::protocol::ThreadMemoryMode;
+
+    fn chat_thread_params(thread_id: ThreadId) -> CreateThreadParams {
+        CreateThreadParams {
+            thread_id,
+            forked_from_id: None,
+            source: SessionSource::Exec,
+            thread_source: None,
+            base_instructions: BaseInstructions::default(),
+            dynamic_tools: Vec::new(),
+            metadata: ThreadPersistenceMetadata {
+                cwd: None,
+                model_provider: "test-provider".to_string(),
+                memory_mode: ThreadMemoryMode::Enabled,
+                root_agent_role: None,
+                root_agent_path: None,
+                root_thread_mode: Some(RootThreadMode::Chat),
+            },
+            event_persistence_mode: ThreadEventPersistenceMode::Limited,
+        }
+    }
 
     #[tokio::test]
     async fn default_turn_pagination_methods_return_unsupported() {
@@ -86,6 +114,27 @@ mod tests {
             }
         ));
     }
+
+    #[tokio::test]
+    async fn read_new_thread_preserves_create_time_root_thread_mode() {
+        let store = InMemoryThreadStore::default();
+        let thread_id = ThreadId::default();
+        store
+            .create_thread(chat_thread_params(thread_id))
+            .await
+            .expect("create Chat thread");
+
+        let stored = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread before first append");
+        assert_eq!(stored.root_thread_mode, Some(RootThreadMode::Chat));
+    }
+
 }
 
 fn stores_guard() -> MutexGuard<'static, HashMap<String, Arc<InMemoryThreadStore>>> {
@@ -127,6 +176,7 @@ pub struct InMemoryThreadStore {
 #[derive(Default)]
 struct InMemoryThreadStoreState {
     calls: InMemoryThreadStoreCalls,
+    fail_next_metadata_updates: usize,
     created_threads: HashMap<ThreadId, CreateThreadParams>,
     histories: HashMap<ThreadId, Vec<RolloutItem>>,
     metadata_updates: HashMap<ThreadId, ThreadMetadataPatch>,
@@ -153,6 +203,11 @@ impl InMemoryThreadStore {
     /// Returns the calls observed by this store.
     pub async fn calls(&self) -> InMemoryThreadStoreCalls {
         self.state.lock().await.calls.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn fail_next_metadata_updates(&self, count: usize) {
+        self.state.lock().await.fail_next_metadata_updates = count;
     }
 }
 
@@ -224,14 +279,16 @@ impl ThreadStore for InMemoryThreadStore {
         _thread_id: ThreadId,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
-            self.state.lock().await.calls.shutdown_thread += 1;
+            let mut state = self.state.lock().await;
+            state.calls.shutdown_thread += 1;
             Ok(())
         })
     }
 
     fn discard_thread(&self, _thread_id: ThreadId) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
-            self.state.lock().await.calls.discard_thread += 1;
+            let mut state = self.state.lock().await;
+            state.calls.discard_thread += 1;
             Ok(())
         })
     }
@@ -314,15 +371,74 @@ impl ThreadStore for InMemoryThreadStore {
         Box::pin(async move {
             let mut state = self.state.lock().await;
             state.calls.update_thread_metadata += 1;
-            if let Some(name) = params.patch.name.clone() {
+            if state.fail_next_metadata_updates > 0 {
+                state.fail_next_metadata_updates -= 1;
+                return Err(ThreadStoreError::Internal {
+                    message: "injected metadata update failure".to_string(),
+                });
+            }
+            let mut patch = params.patch;
+            if let Some(name) = patch.name.clone() {
                 state.names.insert(params.thread_id, name);
+            }
+            if let Some(title) = patch.title.clone() {
+                let has_name = state
+                    .names
+                    .get(&params.thread_id)
+                    .and_then(Option::as_deref)
+                    .is_some_and(|name| !name.trim().is_empty());
+                if has_name {
+                    patch.title = None;
+                } else {
+                    state.names.insert(params.thread_id, Some(title));
+                }
             }
             state
                 .metadata_updates
                 .entry(params.thread_id)
                 .or_default()
-                .merge(params.patch);
+                .merge(patch);
             stored_thread_from_state(&state, params.thread_id, /*include_history*/ false)
+        })
+    }
+
+    fn set_thread_title_if_absent(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        _include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<ThreadTitleUpdate>> {
+        Box::pin(async move {
+            let mut state = self.state.lock().await;
+            state.calls.update_thread_metadata += 1;
+            if state.fail_next_metadata_updates > 0 {
+                state.fail_next_metadata_updates -= 1;
+                return Err(ThreadStoreError::Internal {
+                    message: "injected metadata update failure".to_string(),
+                });
+            }
+            let stored = stored_thread_from_state(&state, thread_id, /*include_history*/ false)?;
+            if stored.root_thread_mode != Some(protocol::protocol::RootThreadMode::Chat) {
+                return Ok(ThreadTitleUpdate {
+                    thread: stored,
+                    outcome: ThreadTitleUpdateOutcome::AlreadyNamed,
+                });
+            }
+            let has_name = state
+                .names
+                .get(&thread_id)
+                .and_then(Option::as_deref)
+                .is_some_and(|name| !name.trim().is_empty());
+            let outcome = if has_name {
+                ThreadTitleUpdateOutcome::AlreadyNamed
+            } else {
+                state.names.insert(thread_id, Some(title.clone()));
+                state.metadata_updates.entry(thread_id).or_default().title = Some(title);
+                ThreadTitleUpdateOutcome::Applied
+            };
+            let thread =
+                stored_thread_from_state(&state, thread_id, /*include_history*/ false)?;
+            Ok(ThreadTitleUpdate { thread, outcome })
         })
     }
 
@@ -366,7 +482,8 @@ impl ThreadStore for InMemoryThreadStore {
         _params: ArchiveThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
-            self.state.lock().await.calls.archive_thread += 1;
+            let mut state = self.state.lock().await;
+            state.calls.archive_thread += 1;
             Ok(())
         })
     }
@@ -440,6 +557,9 @@ fn stored_thread_from_state(
         thread_source: metadata
             .and_then(|metadata| metadata.thread_source)
             .unwrap_or(created.thread_source),
+        root_thread_mode: metadata
+            .and_then(|metadata| metadata.root_thread_mode)
+            .or(created.metadata.root_thread_mode),
         agent_nickname: metadata.and_then(|metadata| metadata.agent_nickname.clone().flatten()),
         agent_role: metadata.and_then(|metadata| metadata.agent_role.clone().flatten()),
         agent_path: metadata.and_then(|metadata| metadata.agent_path.clone().flatten()),

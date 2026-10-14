@@ -12,6 +12,7 @@ use protocol::protocol::ExternalReconnectDescriptor;
 use protocol::protocol::ExternalRestorePlan;
 use protocol::protocol::GitInfo;
 use protocol::protocol::RolloutItem;
+use protocol::protocol::RootThreadMode;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadLifecycleStatus;
@@ -23,6 +24,23 @@ use protocol::subscriptions::PersistedSubscription;
 use serde::Deserialize;
 use serde::Deserializer;
 use serde::Serialize;
+
+pub const CHAT_THREAD_TITLE_MAX_CHARS: usize = 80;
+
+pub fn normalize_chat_thread_title(message: &str) -> Option<String> {
+    let normalized = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        return None;
+    }
+    if normalized.chars().count() <= CHAT_THREAD_TITLE_MAX_CHARS {
+        return Some(normalized);
+    }
+    let prefix = normalized
+        .chars()
+        .take(CHAT_THREAD_TITLE_MAX_CHARS.saturating_sub(3))
+        .collect::<String>();
+    Some(format!("{}...", prefix.trim_end()))
+}
 use serde::Serializer;
 
 mod optional_option {
@@ -73,6 +91,8 @@ pub struct ThreadPersistenceMetadata {
     pub root_agent_role: Option<String>,
     /// Optional root-scope canonical agent path associated with the thread.
     pub root_agent_path: Option<String>,
+    /// Product-level identity mode for root threads.
+    pub root_thread_mode: Option<RootThreadMode>,
 }
 
 /// Parameters required to create a persisted thread.
@@ -362,6 +382,8 @@ pub struct StoredThread {
     pub source: SessionSource,
     /// Optional analytics source classification for this thread.
     pub thread_source: Option<ThreadSource>,
+    /// Product-level identity mode for root threads.
+    pub root_thread_mode: Option<RootThreadMode>,
     /// Optional random nickname for thread-spawn sub-agents.
     pub agent_nickname: Option<String>,
     /// Optional role for thread-spawn sub-agents.
@@ -545,9 +567,23 @@ impl GitInfoPatch {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ThreadTitleUpdateOutcome {
+    /// This operation established the title.
+    Applied,
+    /// A derived or explicit name already existed, so this operation did not establish it.
+    AlreadyNamed,
+}
+
+#[derive(Clone, Debug)]
+pub struct ThreadTitleUpdate {
+    pub thread: StoredThread,
+    pub outcome: ThreadTitleUpdateOutcome,
+}
+
 /// Patch for thread metadata.
 ///
-/// Every field is literal: `None` leaves that field unchanged, while `Some`
+/// Unless documented otherwise, `None` leaves a field unchanged while `Some`
 /// applies the supplied value. Fields whose value may itself be cleared use an
 /// inner `Option`, where `Some(None)` clears the field.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -563,7 +599,7 @@ pub struct ThreadMetadataPatch {
     pub rollout_path: Option<PathBuf>,
     /// Best available preview text for discovery/listing.
     pub preview: Option<String>,
-    /// Best-effort title derived from history.
+    /// Best-effort title derived from history, applied only when no persisted name exists.
     pub title: Option<String>,
     /// Model provider associated with the thread.
     pub model_provider: Option<String>,
@@ -584,6 +620,8 @@ pub struct ThreadMetadataPatch {
         with = "optional_option"
     )]
     pub thread_source: ClearableField<ThreadSource>,
+    /// Product-level identity mode for root threads.
+    pub root_thread_mode: Option<RootThreadMode>,
     /// Optional agent nickname.
     #[serde(
         default,
@@ -671,6 +709,9 @@ impl ThreadMetadataPatch {
         if next.thread_source.is_some() {
             self.thread_source = next.thread_source;
         }
+        if next.root_thread_mode.is_some() {
+            self.root_thread_mode = next.root_thread_mode;
+        }
         if next.agent_nickname.is_some() {
             self.agent_nickname = next.agent_nickname;
         }
@@ -732,6 +773,7 @@ impl ThreadMetadataPatch {
             && self.updated_at.is_none()
             && self.source.is_none()
             && self.thread_source.is_none()
+            && self.root_thread_mode.is_none()
             && self.agent_nickname.is_none()
             && self.agent_role.is_none()
             && self.agent_path.is_none()
@@ -1152,6 +1194,7 @@ mod tests {
             cli_version: "0.0.0".to_string(),
             source,
             thread_source,
+            root_thread_mode: None,
             agent_nickname: None,
             agent_role: agent_role.map(ToOwned::to_owned),
             agent_path: agent_path.map(ToOwned::to_owned),

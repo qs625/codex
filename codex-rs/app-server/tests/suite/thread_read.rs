@@ -3991,6 +3991,7 @@ async fn seed_pathless_store_thread(
                 memory_mode: ThreadMemoryMode::Disabled,
                 root_agent_role: None,
                 root_agent_path: None,
+                root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::default(),
         })
@@ -4034,6 +4035,7 @@ async fn seed_external_root_store_thread(
                 memory_mode: ThreadMemoryMode::Disabled,
                 root_agent_role: None,
                 root_agent_path: None,
+                root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::default(),
         })
@@ -4102,6 +4104,7 @@ fn create_external_root_rollout_with_subscription(
         cli_version: "0.0.0".to_string(),
         source: ProtocolSessionSource::VSCode,
         thread_source: Some(protocol::protocol::ThreadSource::User),
+        root_thread_mode: None,
         agent_nickname: None,
         agent_role: None,
         agent_path: None,
@@ -4160,6 +4163,7 @@ fn append_schedule_subscription_snapshot(
         cli_version: "0.0.0".to_string(),
         source: ProtocolSessionSource::Cli,
         thread_source: None,
+        root_thread_mode: None,
         agent_nickname: None,
         agent_role: None,
         agent_path: None,

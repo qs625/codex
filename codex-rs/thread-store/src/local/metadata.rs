@@ -19,6 +19,7 @@ pub(super) struct ThreadMetadataOverlay {
     agent_nickname: Option<String>,
     agent_role: Option<String>,
     agent_path: Option<String>,
+    root_thread_mode: Option<protocol::protocol::RootThreadMode>,
 }
 
 impl ThreadMetadataOverlay {
@@ -28,6 +29,7 @@ impl ThreadMetadataOverlay {
             agent_nickname: metadata.agent_nickname.clone(),
             agent_role: metadata.agent_role.clone(),
             agent_path: metadata.agent_path.clone(),
+            root_thread_mode: metadata.root_thread_mode,
         }
     }
 
@@ -37,6 +39,7 @@ impl ThreadMetadataOverlay {
             agent_nickname: None,
             agent_role: None,
             agent_path: None,
+            root_thread_mode: None,
         }
     }
 
@@ -52,6 +55,9 @@ impl ThreadMetadataOverlay {
         }
         if thread.agent_path.is_none() {
             thread.agent_path = self.agent_path;
+        }
+        if thread.root_thread_mode.is_none() {
+            thread.root_thread_mode = self.root_thread_mode;
         }
     }
 }
@@ -113,6 +119,7 @@ pub(super) async fn stored_thread_from_sqlite_metadata(
         cli_version: metadata.cli_version,
         source: parse_session_source(&metadata.source),
         thread_source: metadata.thread_source,
+        root_thread_mode: metadata.root_thread_mode,
         agent_nickname: metadata.agent_nickname,
         agent_role: metadata.agent_role,
         agent_path: metadata.agent_path,
@@ -146,6 +153,9 @@ pub(super) fn apply_sqlite_metadata_overlay_to_rollout_thread(
     }
     if thread.agent_path.is_none() {
         thread.agent_path = metadata.agent_path;
+    }
+    if thread.root_thread_mode.is_none() {
+        thread.root_thread_mode = metadata.root_thread_mode;
     }
 
     let existing_git_info = thread.git_info.take();

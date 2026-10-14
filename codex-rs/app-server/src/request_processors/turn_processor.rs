@@ -81,6 +81,17 @@ fn resolve_runtime_workspace_roots(
 }
 
 impl TurnRequestProcessor {
+    fn plain_text_message(input: &[V2UserInput]) -> String {
+        input
+            .iter()
+            .filter_map(|item| match item {
+                V2UserInput::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
@@ -435,10 +446,10 @@ impl TurnRequestProcessor {
             ));
         }
 
-        let mut text_parts = Vec::new();
         let mut actual_chars = 0usize;
         let mut has_non_empty_text = false;
-        for item in input {
+        let mut text_part_count = 0usize;
+        for item in &input {
             match item {
                 V2UserInput::Text {
                     text,
@@ -449,9 +460,10 @@ impl TurnRequestProcessor {
                             "external root turn/start only supports plain text input; text elements are not supported",
                         ));
                     }
-                    if !text_parts.is_empty() {
+                    if text_part_count > 0 {
                         actual_chars += 1;
                     }
+                    text_part_count += 1;
                     actual_chars += text.chars().count();
                     if actual_chars > MAX_USER_INPUT_TEXT_CHARS {
                         return Err(Self::input_too_large_error(actual_chars));
@@ -459,7 +471,6 @@ impl TurnRequestProcessor {
                     if !text.is_empty() {
                         has_non_empty_text = true;
                     }
-                    text_parts.push(text)
                 }
                 V2UserInput::Image { .. } => {
                     return Err(invalid_request(
@@ -489,8 +500,7 @@ impl TurnRequestProcessor {
                 "external root turn/start input text must not be empty",
             ));
         }
-        let message = text_parts.join("\n");
-        Ok(message)
+        Ok(Self::plain_text_message(&input))
     }
 
     fn build_in_progress_turn(turn_id: String) -> Turn {
@@ -523,24 +533,23 @@ impl TurnRequestProcessor {
                 return Err(error);
             }
         };
-
-        let turn_id =
-            self.external_root_thread_runtime
-                .submit_external_root_input(thread_id, message)
-                .await
-                .map_err(|err| {
-                    let error = match err {
-                        CodexErr::ThreadNotFound(thread_id) => {
-                            invalid_request(format!("thread not found: {thread_id}"))
-                        }
-                        CodexErr::InvalidRequest(message)
-                        | CodexErr::UnsupportedOperation(message) => invalid_request(message),
-                        err => internal_error(format!("failed to start external root turn: {err}")),
-                    };
-                    self.track_error_response(request_id, &error, /*error_type*/ None);
-                    error
-                })?;
-
+        let turn_id = self
+            .external_root_thread_runtime
+            .submit_external_root_input(thread_id, message)
+            .await
+            .map_err(|err| {
+                let error = match err {
+                    CodexErr::ThreadNotFound(thread_id) => {
+                        invalid_request(format!("thread not found: {thread_id}"))
+                    }
+                    CodexErr::InvalidRequest(message) | CodexErr::UnsupportedOperation(message) => {
+                        invalid_request(message)
+                    }
+                    err => internal_error(format!("failed to start external root turn: {err}")),
+                };
+                self.track_error_response(request_id, &error, /*error_type*/ None);
+                error
+            })?;
         self.outgoing
             .record_request_turn_id(request_id, &turn_id)
             .await;
@@ -599,7 +608,6 @@ impl TurnRequestProcessor {
             .inspect_err(|error| {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })?;
-
         match self
             .external_root_thread_runtime
             .external_root_thread_input_route(thread_id)
@@ -631,7 +639,6 @@ impl TurnRequestProcessor {
         .inspect_err(|error| {
             self.track_error_response(&request_id, error, /*error_type*/ None);
         })?;
-
         self.set_app_server_client_info(
             thread_id,
             app_server_client_name,
@@ -1044,6 +1051,10 @@ impl TurnRequestProcessor {
                 thread_history,
                 session_source,
                 agent_metadata,
+                persisted_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.root_thread_mode)
+                    .or(stored_thread.root_thread_mode),
                 parent_trace,
             )
             .await

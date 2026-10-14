@@ -447,37 +447,8 @@ export function getThreadLabel(thread: Thread) {
   return thread.name ?? thread.agentNickname ?? last ?? "root";
 }
 
-const CHAT_FIRST_MESSAGE_LABEL_MAX_LENGTH = 80;
-
 function getChatThreadLabel(thread: Thread) {
-  return getFirstUserMessagePreview(thread) ?? getThreadLabel(thread);
-}
-
-function getFirstUserMessagePreview(thread: Thread) {
-  for (const turn of thread.turns) {
-    for (const item of turn.items) {
-      if (item.type !== "userMessage") {
-        continue;
-      }
-      const text = item.content
-        .map((content) => content.text ?? "")
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim();
-      if (text.length === 0) {
-        continue;
-      }
-      return truncateChatThreadLabel(text);
-    }
-  }
-  return null;
-}
-
-function truncateChatThreadLabel(text: string) {
-  if (text.length <= CHAT_FIRST_MESSAGE_LABEL_MAX_LENGTH) {
-    return text;
-  }
-  return `${text.slice(0, CHAT_FIRST_MESSAGE_LABEL_MAX_LENGTH - 3).trimEnd()}...`;
+  return thread.name?.trim() || "Chat";
 }
 
 export function getTreeNodeLabel(thread: Thread) {
@@ -678,7 +649,7 @@ export function getRootThreadConversationTitle(thread: Thread) {
   const projectCwd = normalizeProjectCwd(thread.cwd);
   return isProjectRootThread(thread) && projectCwd
     ? (thread.name ?? projectLabelFromCwd(projectCwd))
-    : getThreadLabel(thread);
+    : getChatThreadLabel(thread);
 }
 
 export function isProjectRootThread(thread: Thread) {

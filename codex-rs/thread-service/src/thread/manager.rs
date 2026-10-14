@@ -166,9 +166,10 @@ static FORCE_TEST_THREAD_SERVICE_BEHAVIOR: AtomicBool = AtomicBool::new(false);
 type CapturedOps = Vec<(ThreadId, Op)>;
 type SharedCapturedOps = Arc<std::sync::Mutex<CapturedOps>>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct ExternalLiveThreadRecord {
     snapshot: LiveThreadSnapshot,
+    live_thread: Option<SharedLiveThread>,
     display_items: Vec<RolloutItem>,
     presentation: thread_service_api::LiveThreadPresentationSnapshot,
     features: codex_features::Features,
@@ -273,9 +274,16 @@ pub struct StartThreadOptions {
 fn agent_metadata_for_materialization(
     config: &Config,
     session_source: &SessionSource,
+    root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     mut agent_metadata: Option<AgentMetadata>,
 ) -> Option<AgentMetadata> {
     if session_source.is_non_root_agent() {
+        return agent_metadata;
+    }
+    if matches!(
+        root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Project)
+    ) {
         return agent_metadata;
     }
     let metadata = agent_metadata.get_or_insert_with(AgentMetadata::default);
@@ -661,6 +669,27 @@ impl ThreadService {
         environment_manager: Arc<dyn ExecEnvironmentProvider>,
         state_db: Option<StateDbHandle>,
     ) -> Self {
+        Self::with_models_provider_home_state_and_live_thread_factory_for_tests(
+            auth,
+            provider,
+            model_provider_factory,
+            codex_home,
+            environment_manager,
+            state_db,
+            Arc::new(thread_store::DefaultLiveThreadFactory),
+        )
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn with_models_provider_home_state_and_live_thread_factory_for_tests(
+        auth: CodexAuth,
+        provider: ModelProviderInfo,
+        model_provider_factory: SharedModelProviderFactory,
+        codex_home: PathBuf,
+        environment_manager: Arc<dyn ExecEnvironmentProvider>,
+        state_db: Option<StateDbHandle>,
+        live_thread_factory: Arc<dyn LiveThreadFactory>,
+    ) -> Self {
         set_thread_service_test_mode_for_tests(/*enabled*/ true);
         assert_eq!(
             provider,
@@ -748,7 +777,7 @@ impl ThreadService {
                 ),
                 extensions: empty_extension_registry(),
                 thread_store,
-                live_thread_factory: Arc::new(thread_store::DefaultLiveThreadFactory),
+                live_thread_factory,
                 root_agent_registry: Arc::new(AgentRegistry::default()),
                 attestation_provider: None,
                 auth_runtime,
@@ -1091,6 +1120,47 @@ impl ThreadService {
         Ok(stored_thread)
     }
 
+    pub async fn set_thread_title_if_absent(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        include_archived: bool,
+    ) -> CodexResult<thread_store_api::ThreadTitleUpdate> {
+        if let Ok(thread) = self.get_thread(thread_id).await {
+            if thread.config_snapshot().await.ephemeral {
+                return Err(CodexErr::InvalidRequest(format!(
+                    "ephemeral thread does not support metadata updates: {thread_id}"
+                )));
+            }
+            return thread
+                .set_thread_title_if_absent(title, include_archived)
+                .await
+                .map_err(|err| thread_store_metadata_update_error(thread_id, err));
+        }
+        let update = self
+            .state
+            .thread_store
+            .set_thread_title_if_absent(thread_id, title, include_archived)
+            .await
+            .map_err(|err| match err {
+                ThreadStoreError::ThreadNotFound { thread_id } => {
+                    CodexErr::ThreadNotFound(thread_id)
+                }
+                err => thread_store_metadata_update_error(thread_id, err),
+            })?;
+        if let Some(record) = self
+            .state
+            .external_live_threads
+            .write()
+            .await
+            .get_mut(&thread_id)
+        {
+            record.presentation =
+                crate::live_thread_presentation::presentation_from_stored_thread(&update.thread);
+        }
+        Ok(update)
+    }
+
     /// List `thread_id` plus all known descendants in its spawn subtree.
     pub async fn list_agent_subtree_thread_ids(
         &self,
@@ -1141,6 +1211,15 @@ impl ThreadService {
         &self,
         options: StartThreadOptions,
     ) -> CodexResult<NewThread> {
+        self.start_thread_with_options_and_root_mode(options, None)
+            .await
+    }
+
+    pub(crate) async fn start_thread_with_options_and_root_mode(
+        &self,
+        options: StartThreadOptions,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+    ) -> CodexResult<NewThread> {
         if let Some(new_thread) = self
             .state
             .resume_live_thread_if_running(&options.initial_history)
@@ -1169,6 +1248,7 @@ impl ThreadService {
         let agent_metadata = agent_metadata_for_materialization(
             &options.config,
             &session_source,
+            root_thread_mode,
             options.agent_metadata,
         );
         let root_agent_metadata = agent_metadata.clone();
@@ -1199,6 +1279,7 @@ impl ThreadService {
             self.agent_control(),
             session_source,
             root_agent_metadata,
+            root_thread_mode,
             thread_source,
             options.dynamic_tools,
             options.persist_extended_history,
@@ -1210,29 +1291,43 @@ impl ThreadService {
             /*user_shell_override*/ None,
         ))
         .await?;
-        if let Some(mut agent_metadata) = agent_metadata {
+        let mut agent_metadata = agent_metadata;
+        if let Some(agent_metadata) = agent_metadata.as_mut() {
             agent_metadata.agent_id = Some(new_thread.thread_id);
-            if let Some(reservation) = agent_path_reservation.take() {
-                reservation.commit(agent_metadata.clone())?;
-            } else {
-                self.agent_control()
-                    .register_root_scope_agent_metadata(agent_metadata.clone())?;
-            }
-            new_thread
+        }
+        if agent_metadata.is_some() || root_thread_mode.is_some() {
+            if let Err(err) = new_thread
                 .thread
                 .update_thread_metadata(
                     ThreadMetadataPatch {
-                        agent_role: Some(agent_metadata.agent_role),
-                        agent_path: Some(agent_metadata.agent_path.map(Into::into)),
+                        root_thread_mode,
+                        agent_role: agent_metadata
+                            .as_ref()
+                            .map(|metadata| metadata.agent_role.clone()),
+                        agent_path: agent_metadata
+                            .as_ref()
+                            .map(|metadata| metadata.agent_path.clone().map(Into::into)),
                         cwd: Some(materialized_cwd),
                         ..Default::default()
                     },
                     /*include_archived*/ false,
                 )
                 .await
-                .map_err(|err| {
-                    CodexErr::Fatal(format!("failed to persist root agent metadata: {err}"))
-                })?;
+            {
+                let _ = self.state.shutdown_live_thread(new_thread.thread_id).await;
+                self.state.remove_live_thread(new_thread.thread_id).await;
+                return Err(CodexErr::Fatal(format!(
+                    "failed to persist root agent metadata: {err}"
+                )));
+            }
+        }
+        if let Some(agent_metadata) = agent_metadata {
+            if let Some(reservation) = agent_path_reservation.take() {
+                reservation.commit(agent_metadata)?;
+            } else {
+                self.agent_control()
+                    .register_root_scope_agent_metadata(agent_metadata)?;
+            }
         }
         Ok(new_thread)
     }
@@ -1294,12 +1389,15 @@ impl ThreadService {
                     "failed to read fork source {forked_from_thread_id}: {err}"
                 ))
             })?;
+        let root_thread_mode = stored_thread.root_thread_mode;
         let history = stored_thread_to_initial_history(stored_thread, fork_source.rollout_path())?;
         self.fork_thread_with_initial_history(
             snapshot.into(),
             config,
             history,
             session_source,
+            /*agent_metadata*/ None,
+            root_thread_mode,
             thread_source,
             persist_extended_history,
             parent_trace,
@@ -1330,23 +1428,44 @@ impl ThreadService {
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
     ) -> CodexResult<NewThread> {
+        self.resume_thread_with_history_and_root_mode(
+            config,
+            initial_history,
+            None,
+            persist_extended_history,
+            parent_trace,
+        )
+        .await
+    }
+
+    pub(crate) async fn resume_thread_with_history_and_root_mode(
+        &self,
+        config: Config,
+        initial_history: InitialHistory,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+        persist_extended_history: bool,
+        parent_trace: Option<W3cTraceContext>,
+    ) -> CodexResult<NewThread> {
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
             &config.cwd,
         );
         let thread_source = initial_history.get_resumed_thread_source();
-        Box::pin(self.start_thread_with_options(StartThreadOptions {
-            config,
-            initial_history,
-            session_source: None,
-            agent_metadata: None,
-            thread_source,
-            dynamic_tools: Vec::new(),
-            persist_extended_history,
-            metrics_service_name: None,
-            parent_trace,
-            environments,
-        }))
+        Box::pin(self.start_thread_with_options_and_root_mode(
+            StartThreadOptions {
+                config,
+                initial_history,
+                session_source: None,
+                agent_metadata: None,
+                thread_source,
+                dynamic_tools: Vec::new(),
+                persist_extended_history,
+                metrics_service_name: None,
+                parent_trace,
+                environments,
+            },
+            root_thread_mode,
+        ))
         .await
     }
 
@@ -1375,23 +1494,46 @@ impl ThreadService {
         agent_metadata: Option<AgentMetadata>,
         parent_trace: Option<W3cTraceContext>,
     ) -> CodexResult<NewThread> {
+        self.resume_thread_with_history_source_agent_metadata_and_root_mode(
+            config,
+            initial_history,
+            session_source,
+            agent_metadata,
+            None,
+            parent_trace,
+        )
+        .await
+    }
+
+    pub(crate) async fn resume_thread_with_history_source_agent_metadata_and_root_mode(
+        &self,
+        config: Config,
+        initial_history: InitialHistory,
+        session_source: SessionSource,
+        agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+        parent_trace: Option<W3cTraceContext>,
+    ) -> CodexResult<NewThread> {
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
             &config.cwd,
         );
         let thread_source = initial_history.get_resumed_thread_source();
-        Box::pin(self.start_thread_with_options(StartThreadOptions {
-            config,
-            initial_history,
-            session_source: Some(session_source),
-            agent_metadata,
-            thread_source,
-            dynamic_tools: Vec::new(),
-            persist_extended_history: false,
-            metrics_service_name: None,
-            parent_trace,
-            environments,
-        }))
+        Box::pin(self.start_thread_with_options_and_root_mode(
+            StartThreadOptions {
+                config,
+                initial_history,
+                session_source: Some(session_source),
+                agent_metadata,
+                thread_source,
+                dynamic_tools: Vec::new(),
+                persist_extended_history: false,
+                metrics_service_name: None,
+                parent_trace,
+                environments,
+            },
+            root_thread_mode,
+        ))
         .await
     }
 
@@ -1478,7 +1620,7 @@ impl ThreadService {
         provider: SpawnAgentProvider,
     ) -> CodexResult<NewExternalRootThread> {
         let config = ExternalSpawnConfig::from_config(&config);
-        self.start_external_root_thread_with_spawn_config(config, provider, None)
+        self.start_external_root_thread_with_spawn_config(config, provider, None, None)
             .await
     }
 
@@ -1487,6 +1629,7 @@ impl ThreadService {
         config: ExternalSpawnConfig,
         provider: SpawnAgentProvider,
         agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     ) -> CodexResult<NewExternalRootThread> {
         self.root_external_agent_control()
             .start_external_root_thread(
@@ -1494,6 +1637,7 @@ impl ThreadService {
                 provider,
                 self.state.session_source.clone(),
                 agent_metadata,
+                root_thread_mode,
             )
             .await
     }
@@ -1626,6 +1770,8 @@ impl ThreadService {
             snapshot,
             config,
             history,
+            /*agent_metadata*/ None,
+            /*root_thread_mode*/ None,
             thread_source,
             persist_extended_history,
             parent_trace,
@@ -1657,6 +1803,8 @@ impl ThreadService {
         snapshot: S,
         config: Config,
         history: InitialHistory,
+        agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
@@ -1669,6 +1817,8 @@ impl ThreadService {
             config,
             history,
             /*session_source*/ None,
+            agent_metadata,
+            root_thread_mode,
             thread_source,
             persist_extended_history,
             parent_trace,
@@ -1682,6 +1832,8 @@ impl ThreadService {
         config: Config,
         history: InitialHistory,
         session_source: Option<SessionSource>,
+        agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
@@ -1692,18 +1844,21 @@ impl ThreadService {
             self.state.environment_manager.as_ref(),
             &config.cwd,
         );
-        Box::pin(self.start_thread_with_options(StartThreadOptions {
-            config,
-            initial_history: history,
-            session_source,
-            agent_metadata: None,
-            thread_source,
-            dynamic_tools: Vec::new(),
-            persist_extended_history,
-            metrics_service_name: None,
-            parent_trace,
-            environments,
-        }))
+        Box::pin(self.start_thread_with_options_and_root_mode(
+            StartThreadOptions {
+                config,
+                initial_history: history,
+                session_source,
+                agent_metadata,
+                thread_source,
+                dynamic_tools: Vec::new(),
+                persist_extended_history,
+                metrics_service_name: None,
+                parent_trace,
+                environments,
+            },
+            root_thread_mode,
+        ))
         .await
     }
 
@@ -1991,6 +2146,7 @@ impl ThreadServiceState {
         session_source: SessionSource,
         thread_source: ThreadSource,
         agent_metadata: AgentMetadata,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     ) -> CodexResult<SharedLiveThread> {
         self.live_thread_factory
             .create(
@@ -2017,6 +2173,7 @@ impl ThreadServiceState {
                             .agent_path
                             .as_ref()
                             .map(ToString::to_string),
+                        root_thread_mode,
                     },
                     event_persistence_mode: ThreadEventPersistenceMode::Limited,
                 },
@@ -2033,6 +2190,7 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
         snapshot: LiveThreadSnapshot,
+        live_thread: Option<SharedLiveThread>,
         features: codex_features::Features,
         status: AgentStatus,
         initial_display_items: Vec<RolloutItem>,
@@ -2088,6 +2246,7 @@ impl ThreadServiceState {
             thread_id,
             ExternalLiveThreadRecord {
                 snapshot,
+                live_thread,
                 display_items: initial_display_items,
                 presentation,
                 features,
@@ -2112,6 +2271,7 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
         items: &[RolloutItem],
+        stored_thread: Option<&StoredThread>,
     ) {
         if let Some(record) = self.external_live_threads.write().await.get_mut(&thread_id) {
             record.display_items.extend_from_slice(items);
@@ -2119,6 +2279,12 @@ impl ThreadServiceState {
                 &mut record.presentation,
                 items,
             );
+            if record.presentation.name.is_none()
+                && let Some(stored_thread) = stored_thread
+                && stored_thread.name.is_some()
+            {
+                record.presentation.name.clone_from(&stored_thread.name);
+            }
             record.presentation.updated_at = Utc::now().timestamp();
         }
     }
@@ -2372,6 +2538,7 @@ impl ThreadServiceState {
             agent_control,
             session_source,
             /*root_agent_metadata*/ None,
+            /*root_thread_mode*/ None,
             thread_source,
             Vec::new(),
             persist_extended_history,
@@ -2406,6 +2573,7 @@ impl ThreadServiceState {
             agent_control,
             session_source,
             /*root_agent_metadata*/ None,
+            /*root_thread_mode*/ None,
             thread_source,
             Vec::new(),
             /*persist_extended_history*/ false,
@@ -2441,6 +2609,7 @@ impl ThreadServiceState {
             agent_control,
             session_source,
             /*root_agent_metadata*/ None,
+            /*root_thread_mode*/ None,
             thread_source,
             Vec::new(),
             persist_extended_history,
@@ -2475,6 +2644,7 @@ impl ThreadServiceState {
             agent_control,
             self.session_source.clone(),
             /*root_agent_metadata*/ None,
+            /*root_thread_mode*/ None,
             thread_source,
             dynamic_tools,
             persist_extended_history,
@@ -2496,6 +2666,7 @@ impl ThreadServiceState {
         agent_control: AgentControl,
         session_source: SessionSource,
         root_agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         thread_source: Option<ThreadSource>,
         dynamic_tools: Vec<protocol::dynamic_tools::DynamicToolSpec>,
         persist_extended_history: bool,
@@ -2547,6 +2718,7 @@ impl ThreadServiceState {
             conversation_history: initial_history,
             session_source,
             thread_source,
+            root_thread_mode,
             root_agent_metadata,
             agent_control,
             dynamic_tools,
@@ -2939,6 +3111,15 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
         include_archived: bool,
     ) -> thread_service_api::ThreadServiceFuture<'a, ThreadStoreResult<StoredThreadHistory>> {
         Box::pin(async move {
+            if let Some(live_thread) = self
+                .external_live_threads
+                .read()
+                .await
+                .get(&thread_id)
+                .and_then(|record| record.live_thread.as_ref().map(Arc::clone))
+            {
+                return live_thread.load_history(include_archived).await;
+            }
             let thread = self.get_thread(thread_id).await.map_err(|err| match err {
                 CodexErr::ThreadNotFound(thread_id) => {
                     ThreadStoreError::ThreadNotFound { thread_id }
@@ -2958,6 +3139,17 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
         include_history: bool,
     ) -> thread_service_api::ThreadServiceFuture<'a, ThreadStoreResult<StoredThread>> {
         Box::pin(async move {
+            if let Some(live_thread) = self
+                .external_live_threads
+                .read()
+                .await
+                .get(&thread_id)
+                .and_then(|record| record.live_thread.as_ref().map(Arc::clone))
+            {
+                return live_thread
+                    .read_thread(include_archived, include_history)
+                    .await;
+            }
             let thread = self.get_thread(thread_id).await.map_err(|err| match err {
                 CodexErr::ThreadNotFound(thread_id) => {
                     ThreadStoreError::ThreadNotFound { thread_id }
@@ -3666,6 +3858,7 @@ impl ThreadServiceState {
         self.register_external_live_thread_snapshot_with_features(
             thread_id,
             snapshot,
+            None,
             codex_features::Features::with_defaults(),
             status,
             Vec::new(),

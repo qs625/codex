@@ -344,4 +344,3 @@ use super::*;
             CoreRequestPermissionProfile::default()
         );
     }
-

@@ -8,13 +8,14 @@ use app_server_protocol::SessionSource;
 use app_server_protocol::ThreadForkParams;
 use app_server_protocol::ThreadForkResponse;
 use app_server_protocol::ThreadItem;
+use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadListParams;
 use app_server_protocol::ThreadListResponse;
+use app_server_protocol::ThreadMode;
 use app_server_protocol::ThreadSource;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadStartedNotification;
-use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadStatusChangedNotification;
 use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartResponse;
@@ -28,8 +29,8 @@ use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::rollout_path;
 use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
-use config_service::types::AuthCredentialsStoreMode;
 use codex_login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
+use config_service::types::AuthCredentialsStoreMode;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
 use protocol::items::InjectedContextItem;
@@ -39,6 +40,7 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::ItemCompletedEvent;
 use serde_json::Value;
 use serde_json::json;
+use state::StateRuntime;
 use std::path::Path;
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -124,6 +126,148 @@ async fn assert_no_injected_context_item_completed_for_thread(
 }
 
 #[tokio::test]
+async fn thread_fork_from_chat_assigns_a_fresh_chat_identity() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Chat),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let start_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread: source, .. } =
+        to_response::<ThreadStartResponse>(start_resp)?;
+    let source_path = source
+        .agent_path
+        .as_deref()
+        .expect("chat source should have an identity")
+        .to_string();
+
+    let fork_id = mcp
+        .send_thread_fork_request(ThreadForkParams {
+            thread_id: source.id.clone(),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let fork_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(fork_id)),
+    )
+    .await??;
+    let ThreadForkResponse { thread: fork, .. } = to_response::<ThreadForkResponse>(fork_resp)?;
+    let fork_path = fork
+        .agent_path
+        .as_deref()
+        .expect("chat fork should have an identity");
+    assert!(source_path.starts_with("/chat_"));
+    assert!(fork_path.starts_with("/chat_"));
+    assert_ne!(source_path, fork_path);
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted_fork = state_db
+        .get_thread(ThreadId::from_string(&fork.id)?)
+        .await?
+        .expect("fork metadata should persist");
+    assert_eq!(
+        persisted_fork.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Chat)
+    );
+    assert_eq!(persisted_fork.agent_path.as_deref(), Some(fork_path));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_fork_ignores_chat_like_task_name_for_project_identity() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Project),
+            task_name: Some("chat_ops".to_string()),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let start_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread: source, .. } =
+        to_response::<ThreadStartResponse>(start_resp)?;
+    let expected_agent_path =
+        thread_service_api::project_root_agent_path_from_cwd(codex_home.path()).to_string();
+    assert_eq!(
+        source.agent_path.as_deref(),
+        Some(expected_agent_path.as_str())
+    );
+    let source_id = source.id.clone();
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted_source = state_db
+        .get_thread(ThreadId::from_string(&source_id)?)
+        .await?
+        .expect("project source metadata should persist");
+    assert_eq!(
+        persisted_source.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Project)
+    );
+    assert!(persisted_source.agent_path.is_none());
+
+    let fork_id = mcp
+        .send_thread_fork_request(ThreadForkParams {
+            thread_id: source_id,
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let fork_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(fork_id)),
+    )
+    .await??;
+    let ThreadForkResponse { thread: fork, .. } = to_response::<ThreadForkResponse>(fork_resp)?;
+    assert!(
+        !fork
+            .agent_path
+            .as_deref()
+            .is_some_and(thread_service_api::is_generated_chat_root_agent_path),
+        "project fork must not be reclassified as a generated Chat root"
+    );
+    let persisted_fork = state_db
+        .get_thread(ThreadId::from_string(&fork.id)?)
+        .await?
+        .expect("project fork metadata should persist");
+    assert_eq!(
+        persisted_fork.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Project)
+    );
+    assert!(persisted_fork.agent_path.is_none());
+    assert_eq!(
+        fork.agent_path.as_deref(),
+        Some(expected_agent_path.as_str())
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn thread_fork_creates_new_thread_and_emits_started() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
@@ -205,7 +349,10 @@ async fn thread_fork_creates_new_thread_and_emits_started() -> Result<()> {
     assert_eq!(thread.forked_from_id, Some(conversation_id.clone()));
     assert_eq!(thread.preview, preview);
     assert_eq!(thread.model_provider, "mock_provider");
-    assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::completed(None));
+    assert_eq!(
+        thread.lifecycle_status,
+        ThreadLifecycleStatus::completed(None)
+    );
     let thread_path = thread.path.clone().expect("thread path");
     assert!(thread_path.as_path().is_absolute());
     assert_ne!(thread_path.as_path(), original_path);
@@ -729,7 +876,10 @@ async fn thread_fork_ephemeral_remains_pathless_and_omits_listing() -> Result<()
         "ephemeral forks should not expose a path"
     );
     assert_eq!(thread.preview, preview);
-    assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::completed(None));
+    assert_eq!(
+        thread.lifecycle_status,
+        ThreadLifecycleStatus::completed(None)
+    );
     assert_eq!(thread.name, None);
     assert_eq!(thread.turns.len(), 1, "expected copied fork history");
 

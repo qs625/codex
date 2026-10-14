@@ -23,6 +23,7 @@ mod thread_read_activity_projection;
 mod thread_turns_projection;
 
 pub(super) use self::ops::unsupported_external_root_active_op;
+pub(crate) use self::runtime::ThreadProcessorMetadataRuntime;
 pub(crate) use self::runtime::thread_processor_new_thread;
 use self::runtime::*;
 pub(crate) use self::support::apply_stored_agent_metadata_to_loaded_thread;
@@ -798,15 +799,30 @@ impl ThreadRequestProcessor {
         request_id: ConnectionRequestId,
         params: ThreadSetNameParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        match self.thread_set_name_response_inner(params).await {
-            Ok((response, notification)) => {
+        let ThreadSetNameParams { thread_id, name } = params;
+        let thread_id = ThreadId::from_string(&thread_id)
+            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let Some(name) = thread_service::util::normalize_thread_name(&name) else {
+            return Err(invalid_request("thread name must not be empty"));
+        };
+        let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
+        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let mut thread_state = thread_state.lock().await;
+        match self
+            .thread_set_name_response_inner(thread_id, name.clone())
+            .await
+        {
+            Ok(response) => {
                 self.outgoing
                     .send_response(request_id.clone(), response)
                     .await;
-                if let Some(notification) = notification {
+                if thread_state.reconcile_thread_name_projection(Some(name.clone())) {
                     self.outgoing
                         .send_server_notification(ServerNotification::ThreadNameUpdated(
-                            notification,
+                            ThreadNameUpdatedNotification {
+                                thread_id: thread_id.to_string(),
+                                thread_name: Some(name),
+                            },
                         ))
                         .await;
                 }

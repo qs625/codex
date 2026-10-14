@@ -46,6 +46,23 @@ pub enum ThreadStartSource {
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
+pub enum ThreadMode {
+    Chat,
+    Project,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
+pub enum SystemThreadKind {
+    SelfProject,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
@@ -107,6 +124,15 @@ pub struct ThreadStartParams {
     /// `threadProvider/list` before their root `thread/start` path is enabled.
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub thread_provider: Option<String>,
+    /// Product-level root identity mode. Chat roots receive a unique identity
+    /// independent of cwd and display title. Omitted preserves project-root
+    /// compatibility for older clients.
+    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
+    pub thread_mode: Option<ThreadMode>,
+    /// Narrow system-owned root identity. This is not a general replacement
+    /// for `taskName`; ordinary Project roots keep cwd-derived virtual paths.
+    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
+    pub system_thread: Option<SystemThreadKind>,
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub model: Option<String>,
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]

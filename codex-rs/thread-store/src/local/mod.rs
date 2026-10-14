@@ -55,6 +55,9 @@ use crate::UpdateThreadMetadataParams;
 pub struct LocalThreadStore {
     pub(super) config: LocalThreadStoreConfig,
     live_recorders: Arc<Mutex<HashMap<ThreadId, RolloutRecorder>>>,
+    thread_name_locks: Arc<Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>>,
+    #[cfg(test)]
+    fail_next_title_index_updates: Arc<Mutex<usize>>,
     state_db: Option<StateDbHandle>,
 }
 
@@ -94,6 +97,9 @@ impl LocalThreadStore {
         Self {
             config,
             live_recorders: Arc::new(Mutex::new(HashMap::new())),
+            thread_name_locks: Arc::new(Mutex::new(HashMap::new())),
+            #[cfg(test)]
+            fail_next_title_index_updates: Arc::new(Mutex::new(0)),
             state_db,
         }
     }
@@ -146,6 +152,35 @@ impl LocalThreadStore {
             });
         }
         Ok(())
+    }
+
+    pub(super) async fn lock_thread_name_update(
+        &self,
+        thread_id: ThreadId,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        let mut locks = self.thread_name_locks.lock().await;
+        locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+        let lock = locks
+            .entry(thread_id)
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone();
+        drop(locks);
+        lock.lock_owned().await
+    }
+
+    #[cfg(test)]
+    pub(super) async fn fail_next_title_index_updates(&self, count: usize) {
+        *self.fail_next_title_index_updates.lock().await = count;
+    }
+
+    #[cfg(test)]
+    pub(super) async fn consume_title_index_update_failure(&self) -> bool {
+        let mut failures = self.fail_next_title_index_updates.lock().await;
+        if *failures == 0 {
+            return false;
+        }
+        *failures -= 1;
+        true
     }
 
     pub(super) async fn insert_live_recorder(
@@ -286,6 +321,23 @@ impl ThreadStore for LocalThreadStore {
         params: UpdateThreadMetadataParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
         Box::pin(async move { update_thread_metadata::update_thread_metadata(self, params).await })
+    }
+
+    fn set_thread_title_if_absent(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::ThreadTitleUpdate>> {
+        Box::pin(async move {
+            update_thread_metadata::set_thread_title_if_absent(
+                self,
+                thread_id,
+                title,
+                include_archived,
+            )
+            .await
+        })
     }
 
     fn read_thread_subscriptions(
@@ -629,6 +681,7 @@ mod tests {
                     memory_mode: ThreadMemoryMode::Enabled,
                     root_agent_role: None,
                     root_agent_path: None,
+                    root_thread_mode: None,
                 },
                 event_persistence_mode: ThreadEventPersistenceMode::Limited,
             },
@@ -686,6 +739,7 @@ mod tests {
                     memory_mode: ThreadMemoryMode::Enabled,
                     root_agent_role: None,
                     root_agent_path: None,
+                    root_thread_mode: None,
                 },
                 event_persistence_mode: ThreadEventPersistenceMode::Limited,
             },
@@ -902,6 +956,7 @@ mod tests {
                     memory_mode: ThreadMemoryMode::Enabled,
                     root_agent_role: None,
                     root_agent_path: None,
+                    root_thread_mode: None,
                 },
                 event_persistence_mode: ThreadEventPersistenceMode::Limited,
             })
@@ -1387,6 +1442,7 @@ mod tests {
             memory_mode: ThreadMemoryMode::Enabled,
             root_agent_role: None,
             root_agent_path: None,
+            root_thread_mode: None,
         }
     }
 

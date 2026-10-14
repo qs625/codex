@@ -374,6 +374,7 @@ async fn stored_thread_from_meta_line(
         cli_version: meta_line.meta.cli_version,
         source: meta_line.meta.source,
         thread_source: meta_line.meta.thread_source,
+        root_thread_mode: meta_line.meta.root_thread_mode,
         agent_nickname: meta_line.meta.agent_nickname,
         agent_role: meta_line.meta.agent_role,
         agent_path: meta_line.meta.agent_path,

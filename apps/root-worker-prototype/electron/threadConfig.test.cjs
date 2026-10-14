@@ -134,6 +134,7 @@ test("buildCreateThreadStartParams creates read-only chat thread params", () => 
 
   assert.equal(params.cwd, "/tmp/root-worker/.my-codex-root-worker-chat-cwd");
   assert.equal(params.permissions, ":read-only");
+  assert.equal(params.threadMode, "chat");
   assert.equal(params.sandbox, undefined);
   assert.equal(params.approvalPolicy, "never");
   assert.equal(params.taskName, "Ask about tools");
@@ -153,6 +154,7 @@ test("buildCreateThreadStartParams preserves project thread sandbox behavior", (
 
   assert.equal(params.cwd, "/work/project");
   assert.equal(params.sandbox, "danger-full-access");
+  assert.equal(params.threadMode, "project");
   assert.equal(params.permissions, undefined);
   assert.equal(params.approvalPolicy, "never");
   assert.equal(params.taskName, "owner_dev");
@@ -169,7 +171,9 @@ test("buildSelfCommandThreadStartParams always targets self workspace", () => {
   });
 
   assert.equal(params.cwd, "/work/morpheus");
-  assert.equal(params.taskName, "self");
+  assert.equal(params.taskName, undefined);
+  assert.equal(params.systemThread, "selfProject");
+  assert.equal(params.threadMode, "project");
   assert.equal(params.sandbox, "danger-full-access");
   assert.equal(params.permissions, undefined);
   assert.equal(params.threadProvider, undefined);

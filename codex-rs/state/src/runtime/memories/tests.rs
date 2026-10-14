@@ -30,7 +30,6 @@ async fn age_phase2_success_beyond_cooldown(runtime: &StateRuntime) {
         .expect("age phase2 success beyond cooldown");
 }
 
-
 mod phase2_selection;
 mod retention_and_lock;
 mod stage1;

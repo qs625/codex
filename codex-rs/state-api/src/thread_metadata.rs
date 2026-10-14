@@ -4,6 +4,7 @@ use chrono::Utc;
 use protocol::ThreadId;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AskForApproval;
+use protocol::protocol::RootThreadMode;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadLifecycleStatus;
@@ -74,6 +75,8 @@ pub struct ThreadMetadata {
     pub source: String,
     /// Optional analytics source classification for this thread.
     pub thread_source: Option<ThreadSource>,
+    /// Product-level identity mode for root threads.
+    pub root_thread_mode: Option<RootThreadMode>,
     /// Optional random unique nickname assigned to an AgentControl-spawned sub-agent.
     pub agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
@@ -131,6 +134,8 @@ pub struct ThreadMetadataBuilder {
     pub source: SessionSource,
     /// Optional analytics source classification for this thread.
     pub thread_source: Option<ThreadSource>,
+    /// Product-level identity mode for root threads.
+    pub root_thread_mode: Option<RootThreadMode>,
     /// Optional random unique nickname assigned to the session.
     pub agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to the session.
@@ -172,6 +177,7 @@ impl ThreadMetadataBuilder {
             updated_at: None,
             source,
             thread_source: None,
+            root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
             agent_path: None,
@@ -204,6 +210,7 @@ impl ThreadMetadataBuilder {
             updated_at,
             source,
             thread_source: self.thread_source,
+            root_thread_mode: self.root_thread_mode,
             agent_nickname: self.agent_nickname.clone(),
             agent_role: self.agent_role.clone(),
             agent_path: self
@@ -235,6 +242,26 @@ impl ThreadMetadataBuilder {
 }
 
 impl ThreadMetadata {
+    /// Preserve identity fields that may exist only in current-state metadata when an older
+    /// rollout does not carry them.
+    pub fn prefer_existing_identity(&mut self, existing: &Self) {
+        if self.thread_source.is_none() {
+            self.thread_source = existing.thread_source;
+        }
+        if self.root_thread_mode.is_none() {
+            self.root_thread_mode = existing.root_thread_mode;
+        }
+        if self.agent_nickname.is_none() {
+            self.agent_nickname.clone_from(&existing.agent_nickname);
+        }
+        if self.agent_role.is_none() {
+            self.agent_role.clone_from(&existing.agent_role);
+        }
+        if self.agent_path.is_none() {
+            self.agent_path.clone_from(&existing.agent_path);
+        }
+    }
+
     /// Preserve existing non-null Git fields when rollout-derived metadata is reconciled.
     pub fn prefer_existing_git_info(&mut self, existing: &Self) {
         if existing.git_sha.is_some() {

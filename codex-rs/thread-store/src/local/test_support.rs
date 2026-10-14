@@ -3,6 +3,7 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
+use protocol::protocol::RootThreadMode;
 use rollout_api::ARCHIVED_SESSIONS_SUBDIR;
 use uuid::Uuid;
 
@@ -25,6 +26,27 @@ pub(super) fn write_session_file(root: &Path, ts: &str, uuid: Uuid) -> std::io::
         "Hello from user",
         Some("test-provider"),
     )
+}
+
+pub(super) fn write_chat_session_file(
+    root: &Path,
+    ts: &str,
+    uuid: Uuid,
+) -> std::io::Result<PathBuf> {
+    let day_dir = root.join("sessions/2025/01/03");
+    fs::create_dir_all(&day_dir)?;
+    let path = day_dir.join(format!("rollout-{ts}-{uuid}.jsonl"));
+    write_session_jsonl(
+        root,
+        &path,
+        ts,
+        uuid,
+        "Hello from user",
+        Some("test-provider"),
+        /*forked_from_id*/ None,
+        Some(RootThreadMode::Chat),
+    )?;
+    Ok(path)
 }
 
 pub(super) fn write_archived_session_file(
@@ -60,6 +82,7 @@ pub(super) fn write_directory_session_file(
         first_user_message,
         Some("test-provider"),
         /*forked_from_id*/ None,
+        /*root_thread_mode*/ None,
     )?;
     let compact_path = container.join("compact-000001.jsonl");
     write_session_jsonl(
@@ -70,6 +93,7 @@ pub(super) fn write_directory_session_file(
         first_user_message,
         Some("test-provider"),
         /*forked_from_id*/ None,
+        /*root_thread_mode*/ None,
     )?;
     fs::write(
         container.join("segments.json"),
@@ -102,6 +126,7 @@ pub(super) fn write_flat_segmented_session_file(
         first_user_message,
         Some("test-provider"),
         /*forked_from_id*/ None,
+        /*root_thread_mode*/ None,
     )?;
     let base_stem = base_path.file_stem().expect("base stem").to_string_lossy();
     let compact_path = day_dir.join(format!("{base_stem}.compact-000001.jsonl"));
@@ -113,6 +138,7 @@ pub(super) fn write_flat_segmented_session_file(
         first_user_message,
         Some("test-provider"),
         /*forked_from_id*/ None,
+        /*root_thread_mode*/ None,
     )?;
     fs::write(
         day_dir.join(format!("{base_stem}.segments.json")),
@@ -169,6 +195,7 @@ pub(super) fn write_session_file_with_fork(
         first_user_message,
         model_provider,
         forked_from_id,
+        /*root_thread_mode*/ None,
     )?;
     Ok(path)
 }
@@ -181,26 +208,31 @@ fn write_session_jsonl(
     first_user_message: &str,
     model_provider: Option<&str>,
     forked_from_id: Option<Uuid>,
+    root_thread_mode: Option<RootThreadMode>,
 ) -> std::io::Result<()> {
     let mut file = fs::File::create(path)?;
+    let mut payload = serde_json::json!({
+        "id": uuid,
+        "forked_from_id": forked_from_id,
+        "timestamp": ts,
+        "cwd": root,
+        "originator": "test_originator",
+        "cli_version": "test_version",
+        "source": "cli",
+        "model_provider": model_provider,
+        "git": {
+            "commit_hash": "abcdef",
+            "branch": "main",
+            "repository_url": "https://example.com/repo.git"
+        }
+    });
+    if let Some(root_thread_mode) = root_thread_mode {
+        payload["root_thread_mode"] = serde_json::json!(root_thread_mode);
+    }
     let meta = serde_json::json!({
         "timestamp": ts,
         "type": "session_meta",
-        "payload": {
-            "id": uuid,
-            "forked_from_id": forked_from_id,
-            "timestamp": ts,
-            "cwd": root,
-            "originator": "test_originator",
-            "cli_version": "test_version",
-            "source": "cli",
-            "model_provider": model_provider,
-            "git": {
-                "commit_hash": "abcdef",
-                "branch": "main",
-                "repository_url": "https://example.com/repo.git"
-            }
-        },
+        "payload": payload,
     });
     writeln!(file, "{meta}")?;
     let user_event = serde_json::json!({

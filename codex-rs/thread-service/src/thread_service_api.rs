@@ -676,6 +676,7 @@ impl ExternalRootThreadRuntime for ThreadService {
                 request
                     .agent_metadata
                     .map(to_runtime_external_root_agent_metadata),
+                request.root_thread_mode,
             )
             .await?;
             Ok(ExternalRootThreadStartResult {

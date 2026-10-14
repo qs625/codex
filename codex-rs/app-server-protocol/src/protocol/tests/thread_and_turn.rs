@@ -413,7 +413,6 @@ fn external_agent_config_import_params_accept_legacy_plugin_details() {
 }
 
 #[test]
-
 fn thread_start_params_preserve_explicit_null_service_tier() {
     let params: ThreadStartParams =
         serde_json::from_value(json!({ "serviceTier": null })).expect("params should deserialize");
@@ -428,6 +427,16 @@ fn thread_start_params_preserve_explicit_null_service_tier() {
     let serialized_without_override =
         serde_json::to_value(ThreadStartParams::default()).expect("params should serialize");
     assert_eq!(serialized_without_override.get("serviceTier"), None);
+}
+
+#[test]
+fn thread_start_params_accept_typed_chat_mode() {
+    let params: ThreadStartParams =
+        serde_json::from_value(json!({ "threadMode": "chat" })).expect("params should deserialize");
+    assert_eq!(params.thread_mode, Some(ThreadMode::Chat));
+
+    let serialized = serde_json::to_value(params).expect("params should serialize");
+    assert_eq!(serialized.get("threadMode"), Some(&json!("chat")));
 }
 
 #[test]

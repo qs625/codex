@@ -4054,6 +4054,12 @@
       ],
       "type": "object"
     },
+    "SystemThreadKind": {
+      "enum": [
+        "selfProject"
+      ],
+      "type": "string"
+    },
     "TerminalPreferredSizeUpdateParams": {
       "properties": {
         "size": {
@@ -4910,6 +4916,13 @@
       ],
       "type": "object"
     },
+    "ThreadMode": {
+      "enum": [
+        "chat",
+        "project"
+      ],
+      "type": "string"
+    },
     "ThreadProviderListParams": {
       "properties": {
         "cwd": {
@@ -5318,11 +5331,33 @@
             }
           ]
         },
+        "systemThread": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SystemThreadKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Narrow system-owned root identity. This is not a general replacement for `taskName`; ordinary Project roots keep cwd-derived virtual paths."
+        },
         "taskName": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "threadMode": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Product-level root identity mode. Chat roots receive a unique identity independent of cwd and display title. Omitted preserves project-root compatibility for older clients."
         },
         "threadProvider": {
           "description": "Provider that owns the thread lifecycle. Omitted keeps legacy native Morpheus behavior. External providers are advertised by `threadProvider/list` before their root `thread/start` path is enabled.",

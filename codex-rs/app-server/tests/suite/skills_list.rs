@@ -16,8 +16,8 @@ use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
 use app_test_support::write_mock_responses_config_toml_with_chatgpt_base_url;
-use config_service::types::AuthCredentialsStoreMode;
 use codex_exec_server::CODEX_EXEC_SERVER_URL_ENV_VAR;
+use config_service::types::AuthCredentialsStoreMode;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -611,6 +611,8 @@ async fn skills_changed_notification_is_emitted_after_skill_change() -> Result<(
     let thread_start_request_id = mcp
         .send_thread_start_request(ThreadStartParams {
             thread_provider: None,
+            thread_mode: None,
+            system_thread: None,
             model: None,
             model_provider: None,
             reasoning_effort: None,

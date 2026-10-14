@@ -1703,6 +1703,7 @@ mod thread_processor_behavior_tests {
             cli_version: "0.0.0".to_string(),
             source: SessionSource::Cli,
             thread_source: Some(protocol::protocol::ThreadSource::User),
+            root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
             agent_path: None,
@@ -1811,6 +1812,48 @@ mod thread_processor_behavior_tests {
             err
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn live_root_metadata_overlay_preserves_stored_subagent_identity_when_snapshot_is_empty()
+    -> Result<()> {
+        let created_at = DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z")?;
+        let parent_thread_id = ThreadId::from_string("00000000-0000-0000-0000-000000000456")?;
+        let stored_thread =
+            subagent_stored_thread(created_at.with_timezone(&Utc), parent_thread_id, None);
+        let (mut thread, _) =
+            thread_from_stored_thread(stored_thread, "fallback", &test_path_buf("/tmp").abs());
+        let snapshot = ThreadConfigSnapshot {
+            model: "gpt-5".to_string(),
+            model_provider_id: "openai".to_string(),
+            service_tier: None,
+            approval_policy: AskForApproval::OnRequest,
+            approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+            permission_profile: protocol::models::PermissionProfile::Disabled,
+            active_permission_profile: None,
+            cwd: test_path_buf("/tmp").abs(),
+            workspace_roots: Vec::new(),
+            profile_workspace_roots: Vec::new(),
+            ephemeral: false,
+            reasoning_effort: None,
+            personality: None,
+            session_source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id,
+                depth: 1,
+                agent_path: None,
+                agent_nickname: None,
+                agent_role: None,
+            }),
+            root_agent_path: None,
+            root_agent_role: None,
+            thread_source: Some(protocol::protocol::ThreadSource::Subagent),
+        };
+
+        overlay_live_root_agent_metadata(&mut thread, &snapshot);
+
+        assert_eq!(thread.agent_path.as_deref(), Some("/root/researcher"));
+        assert_eq!(thread.agent_role.as_deref(), Some("explorer"));
         Ok(())
     }
 

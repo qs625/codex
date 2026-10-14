@@ -30,12 +30,14 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
     fn start_thread_with_options<'a>(
         &'a self,
         options: StartThreadOptions,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
 
     fn resume_thread_with_history<'a>(
         &'a self,
         config: Config,
         initial_history: InitialHistory,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
@@ -46,6 +48,7 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         initial_history: InitialHistory,
         session_source: SessionSource,
         agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
 
@@ -54,6 +57,8 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         snapshot: ForkSnapshot,
         config: Config,
         history: InitialHistory,
+        agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
@@ -80,21 +85,28 @@ impl NativeThreadCreationRuntime for ThreadService {
     fn start_thread_with_options<'a>(
         &'a self,
         options: StartThreadOptions,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
-        Box::pin(ThreadService::start_thread_with_options(self, options))
+        Box::pin(ThreadService::start_thread_with_options_and_root_mode(
+            self,
+            options,
+            root_thread_mode,
+        ))
     }
 
     fn resume_thread_with_history<'a>(
         &'a self,
         config: Config,
         initial_history: InitialHistory,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
-        Box::pin(ThreadService::resume_thread_with_history(
+        Box::pin(ThreadService::resume_thread_with_history_and_root_mode(
             self,
             config,
             initial_history,
+            root_thread_mode,
             persist_extended_history,
             parent_trace,
         ))
@@ -106,15 +118,17 @@ impl NativeThreadCreationRuntime for ThreadService {
         initial_history: InitialHistory,
         session_source: SessionSource,
         agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
         Box::pin(
-            ThreadService::resume_thread_with_history_source_and_agent_metadata(
+            ThreadService::resume_thread_with_history_source_agent_metadata_and_root_mode(
                 self,
                 config,
                 initial_history,
                 session_source,
                 agent_metadata,
+                root_thread_mode,
                 parent_trace,
             ),
         )
@@ -125,6 +139,8 @@ impl NativeThreadCreationRuntime for ThreadService {
         snapshot: ForkSnapshot,
         config: Config,
         history: InitialHistory,
+        agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
@@ -134,6 +150,8 @@ impl NativeThreadCreationRuntime for ThreadService {
             snapshot,
             config,
             history,
+            agent_metadata,
+            root_thread_mode,
             thread_source,
             persist_extended_history,
             parent_trace,

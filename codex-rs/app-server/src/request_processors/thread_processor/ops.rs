@@ -1,4 +1,5 @@
 use super::*;
+use crate::thread_state::reconcile_thread_name_projection_serialized;
 use app_server_protocol::ItemCompletedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleActiveFlag;
@@ -94,10 +95,20 @@ pub(super) fn parse_thread_start_agent(
     }))
 }
 
+fn core_root_thread_mode(
+    mode: app_server_protocol::ThreadMode,
+) -> protocol::protocol::RootThreadMode {
+    match mode {
+        app_server_protocol::ThreadMode::Chat => protocol::protocol::RootThreadMode::Chat,
+        app_server_protocol::ThreadMode::Project => protocol::protocol::RootThreadMode::Project,
+    }
+}
+
 fn external_root_thread_start_request(
     config: Config,
     provider: thread_service_api::ExternalRootThreadProvider,
     agent_metadata: Option<thread_service_api::ExternalRootAgentMetadata>,
+    root_thread_mode: Option<protocol::protocol::RootThreadMode>,
 ) -> thread_service_api::ExternalRootThreadStartRequest {
     thread_service_api::ExternalRootThreadStartRequest {
         startup_config: thread_service_api::ExternalRootThreadStartupConfig {
@@ -121,6 +132,7 @@ fn external_root_thread_start_request(
         },
         provider,
         agent_metadata,
+        root_thread_mode,
     }
 }
 
@@ -530,6 +542,13 @@ impl ThreadRequestProcessor {
         if connection_ids.is_empty() {
             return;
         }
+        if matches!(
+            &event,
+            EventMsg::UserMessage(_) | EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)
+        ) {
+            self.reconcile_thread_name_projection_to_connections(thread_id, connection_ids)
+                .await;
+        }
         let thread_id_string = thread_id.to_string();
         let notification = match event {
             EventMsg::TurnStarted(payload) => {
@@ -698,6 +717,45 @@ impl ThreadRequestProcessor {
             .await;
     }
 
+    async fn reconcile_thread_name_projection_to_connections(
+        &self,
+        thread_id: ThreadId,
+        connection_ids: &[ConnectionId],
+    ) {
+        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let result = reconcile_thread_name_projection_serialized(
+            &thread_state,
+            || async {
+                self.live_thread_history
+                    .read_live_thread(
+                        thread_id,
+                        /*include_archived*/ false,
+                        /*include_history*/ false,
+                    )
+                    .await
+                    .map(|thread| thread.name)
+            },
+            |name| async move {
+                self.outgoing
+                    .send_server_notification_to_connections(
+                        connection_ids,
+                        ServerNotification::ThreadNameUpdated(ThreadNameUpdatedNotification {
+                            thread_id: thread_id.to_string(),
+                            thread_name: name,
+                        }),
+                    )
+                    .await;
+            },
+        )
+        .await;
+        if let Err(err) = result {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "failed to reconcile external thread name projection: {err}"
+            );
+        }
+    }
+
     pub(crate) async fn emit_thread_status_changed_notification_to_connections(
         &self,
         thread_id: ThreadId,
@@ -842,6 +900,7 @@ impl ThreadRequestProcessor {
         config_overrides: Option<HashMap<String, serde_json::Value>>,
         typesafe_overrides: ConfigOverrides,
         dynamic_tools: Option<Vec<ApiDynamicToolSpec>>,
+        thread_mode: Option<app_server_protocol::ThreadMode>,
         thread_start_agent: Option<ThreadStartAgent>,
         session_start_source: Option<app_server_protocol::ThreadStartSource>,
         thread_source: Option<protocol::protocol::ThreadSource>,
@@ -920,6 +979,7 @@ impl ThreadRequestProcessor {
                 .await
                 .map_err(|err| config_load_error(&err))?;
         }
+        let mut thread_start_agent = thread_start_agent;
         if let Some(agent_role) = thread_start_agent
             .as_ref()
             .and_then(|agent| agent.agent_role.as_deref())
@@ -928,7 +988,6 @@ impl ThreadRequestProcessor {
                 .await
                 .map_err(invalid_request)?;
         }
-
         let instruction_sources = Self::instruction_sources_from_config(&config).await;
         if let Some(provider) = external_root_provider {
             let agent_metadata = external_root_agent_metadata(thread_start_agent, provider);
@@ -941,6 +1000,7 @@ impl ThreadRequestProcessor {
                 config,
                 provider,
                 agent_metadata,
+                thread_mode,
             )
             .await;
         }
@@ -965,32 +1025,35 @@ impl ThreadRequestProcessor {
         let core_dynamic_tool_count = core_dynamic_tools.len();
         let create_thread_started_at = std::time::Instant::now();
         let new_thread = native_thread_creation
-            .start_thread_with_options(StartThreadOptions {
-                config,
-                initial_history: match session_start_source
-                    .unwrap_or(app_server_protocol::ThreadStartSource::Startup)
-                {
-                    app_server_protocol::ThreadStartSource::Startup => InitialHistory::New,
-                    app_server_protocol::ThreadStartSource::Clear => InitialHistory::Cleared,
+            .start_thread_with_options(
+                StartThreadOptions {
+                    config,
+                    initial_history: match session_start_source
+                        .unwrap_or(app_server_protocol::ThreadStartSource::Startup)
+                    {
+                        app_server_protocol::ThreadStartSource::Startup => InitialHistory::New,
+                        app_server_protocol::ThreadStartSource::Clear => InitialHistory::Cleared,
+                    },
+                    session_source: None,
+                    agent_metadata: thread_start_agent
+                        .clone()
+                        .map(|agent| AgentMetadata {
+                            agent_path: agent.agent_path,
+                            agent_role: agent.agent_role,
+                            ..Default::default()
+                        })
+                        .filter(|metadata| {
+                            metadata.agent_path.is_some() || metadata.agent_role.is_some()
+                        }),
+                    thread_source,
+                    dynamic_tools: core_dynamic_tools,
+                    persist_extended_history: false,
+                    metrics_service_name: service_name,
+                    parent_trace: request_trace,
+                    environments,
                 },
-                session_source: None,
-                agent_metadata: thread_start_agent
-                    .clone()
-                    .map(|agent| AgentMetadata {
-                        agent_path: agent.agent_path,
-                        agent_role: agent.agent_role,
-                        ..Default::default()
-                    })
-                    .filter(|metadata| {
-                        metadata.agent_path.is_some() || metadata.agent_role.is_some()
-                    }),
-                thread_source,
-                dynamic_tools: core_dynamic_tools,
-                persist_extended_history: false,
-                metrics_service_name: service_name,
-                parent_trace: request_trace,
-                environments,
-            })
+                thread_mode.map(core_root_thread_mode),
+            )
             .instrument(tracing::info_span!(
                 "app_server.thread_start.create_thread",
                 otel.name = "app_server.thread_start.create_thread",
@@ -1054,6 +1117,14 @@ impl ThreadRequestProcessor {
             if let Some(agent_path) = agent.agent_path.as_ref() {
                 thread.agent_path = Some(agent_path.to_string());
             }
+        }
+        if thread.agent_path.is_none()
+            && matches!(thread_mode, Some(app_server_protocol::ThreadMode::Project))
+        {
+            thread.agent_path = Some(
+                thread_service_api::project_root_agent_path_from_cwd(config_snapshot.cwd.as_path())
+                    .to_string(),
+            );
         }
 
         // Auto-attach a thread listener when starting a thread.
@@ -1173,12 +1244,14 @@ impl ThreadRequestProcessor {
         config: Config,
         provider: thread_service_api::ExternalRootThreadProvider,
         agent_metadata: Option<thread_service_api::ExternalRootAgentMetadata>,
+        thread_mode: Option<app_server_protocol::ThreadMode>,
     ) -> Result<(), JSONRPCErrorError> {
         let new_thread = external_root_thread_runtime
             .start_external_root_thread(external_root_thread_start_request(
                 config,
                 provider,
                 agent_metadata,
+                thread_mode.map(core_root_thread_mode),
             ))
             .instrument(tracing::info_span!(
                 "app_server.thread_start.create_external_root_thread",
@@ -1197,6 +1270,7 @@ impl ThreadRequestProcessor {
             instruction_sources,
             thread_id,
             session_configured,
+            thread_mode.map(core_root_thread_mode),
         )
         .await;
         if result.is_err() {
@@ -1215,6 +1289,7 @@ impl ThreadRequestProcessor {
         instruction_sources: Vec<AbsolutePathBuf>,
         thread_id: ThreadId,
         session_configured: SessionConfiguredEvent,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     ) -> Result<(), JSONRPCErrorError> {
         let config_snapshot = listener_task_context
             .live_thread_inspection
@@ -1231,6 +1306,17 @@ impl ThreadRequestProcessor {
             &config_snapshot,
             session_configured.rollout_path.clone(),
         );
+        if thread.agent_path.is_none()
+            && matches!(
+                root_thread_mode,
+                Some(protocol::protocol::RootThreadMode::Project)
+            )
+        {
+            thread.agent_path = Some(
+                thread_service_api::project_root_agent_path_from_cwd(config_snapshot.cwd.as_path())
+                    .to_string(),
+            );
+        }
         listener_task_context
             .thread_watch_manager
             .upsert_thread_silently(thread.clone())
@@ -1637,17 +1723,9 @@ impl ThreadRequestProcessor {
 
     pub(super) async fn thread_set_name_response_inner(
         &self,
-        params: ThreadSetNameParams,
-    ) -> Result<(ThreadSetNameResponse, Option<ThreadNameUpdatedNotification>), JSONRPCErrorError>
-    {
-        let ThreadSetNameParams { thread_id, name } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
-        let Some(name) = thread_service::util::normalize_thread_name(&name) else {
-            return Err(invalid_request("thread name must not be empty"));
-        };
-
-        let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
+        thread_id: ThreadId,
+        name: String,
+    ) -> Result<ThreadSetNameResponse, JSONRPCErrorError> {
         self.thread_metadata_runtime
             .update_thread_metadata(
                 thread_id,
@@ -1660,13 +1738,7 @@ impl ThreadRequestProcessor {
             .await
             .map_err(|err| core_thread_write_error("set thread name", err))?;
 
-        Ok((
-            ThreadSetNameResponse {},
-            Some(ThreadNameUpdatedNotification {
-                thread_id: thread_id.to_string(),
-                thread_name: Some(name),
-            }),
-        ))
+        Ok(ThreadSetNameResponse {})
     }
 
     pub(super) async fn thread_memory_mode_set_response_inner(

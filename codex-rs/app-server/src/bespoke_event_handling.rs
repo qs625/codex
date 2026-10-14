@@ -9,6 +9,7 @@ use crate::request_processors::thread_from_stored_thread;
 use crate::server_request_error::is_turn_transition_server_request_error;
 use crate::thread_state::ThreadState;
 use crate::thread_state::TurnSummary;
+use crate::thread_state::reconcile_thread_name_projection_serialized;
 use crate::thread_state::resolve_server_request_on_thread_listener;
 use crate::thread_status::ThreadWatchActiveGuard;
 use crate::thread_status::ThreadWatchManager;
@@ -52,6 +53,7 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::ThreadContextUsageUpdatedNotification;
 use app_server_protocol::ThreadGoalUpdatedNotification;
+use app_server_protocol::ThreadNameUpdatedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadRealtimeClosedNotification;
@@ -144,6 +146,18 @@ pub(crate) async fn apply_bespoke_event_handling(
         id: event_turn_id,
         msg,
     } = event;
+    if matches!(
+        &msg,
+        EventMsg::UserMessage(_) | EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)
+    ) {
+        reconcile_live_thread_name_projection(
+            conversation_id,
+            live_thread_history.as_ref(),
+            &outgoing,
+            &thread_state,
+        )
+        .await;
+    }
     match msg {
             EventMsg::TurnStarted(payload) => {
                 // While not technically necessary as it was already done on TurnComplete, be extra cautios and abort any pending server requests.
@@ -972,6 +986,44 @@ pub(crate) async fn apply_bespoke_event_handling(
             }
 
         _ => {}
+    }
+}
+
+async fn reconcile_live_thread_name_projection(
+    thread_id: ThreadId,
+    live_thread_history: &dyn LiveThreadHistoryRuntime,
+    outgoing: &ThreadScopedOutgoingMessageSender,
+    thread_state: &Arc<tokio::sync::Mutex<ThreadState>>,
+) {
+    let result = reconcile_thread_name_projection_serialized(
+        thread_state,
+        || async {
+            live_thread_history
+                .read_live_thread(
+                    thread_id,
+                    /*include_archived*/ false,
+                    /*include_history*/ false,
+                )
+                .await
+                .map(|thread| thread.name)
+        },
+        |name| async move {
+            outgoing
+                .send_server_notification(ServerNotification::ThreadNameUpdated(
+                    ThreadNameUpdatedNotification {
+                        thread_id: thread_id.to_string(),
+                        thread_name: name,
+                    },
+                ))
+                .await;
+        },
+    )
+    .await;
+    if let Err(err) = result {
+        tracing::warn!(
+            thread_id = %thread_id,
+            "failed to reconcile live thread name projection: {err}"
+        );
     }
 }
 

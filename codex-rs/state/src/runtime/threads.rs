@@ -22,6 +22,7 @@ SELECT
     threads.updated_at_ms AS updated_at,
     threads.source,
     threads.thread_source,
+    threads.root_thread_mode,
     threads.agent_nickname,
     threads.agent_role,
     threads.agent_path,
@@ -665,6 +666,37 @@ ON CONFLICT(child_thread_id) DO NOTHING
             .await
     }
 
+    pub async fn backfill_thread_agent_path(
+        &self,
+        thread_id: ThreadId,
+        agent_path: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let unavailable = sqlx::query_scalar::<_, i64>(
+            "SELECT 1 FROM agent_deletion_states WHERE thread_id = ? LIMIT 1",
+        )
+        .bind(thread_id.to_string())
+        .fetch_optional(&mut *transaction)
+        .await?
+        .is_some();
+        if unavailable {
+            transaction.rollback().await?;
+            return Ok(None);
+        }
+        sqlx::query("UPDATE threads SET agent_path = ? WHERE id = ? AND agent_path IS NULL")
+            .bind(agent_path)
+            .bind(thread_id.to_string())
+            .execute(&mut *transaction)
+            .await?;
+        let persisted_path =
+            sqlx::query_scalar::<_, String>("SELECT agent_path FROM threads WHERE id = ?")
+                .bind(thread_id.to_string())
+                .fetch_optional(&mut *transaction)
+                .await?;
+        transaction.commit().await?;
+        Ok(persisted_path)
+    }
+
     pub async fn insert_thread_if_absent(
         &self,
         metadata: &crate::ThreadMetadata,
@@ -682,6 +714,7 @@ INSERT INTO threads (
     updated_at_ms,
     source,
     thread_source,
+    root_thread_mode,
     agent_nickname,
     agent_role,
     agent_path,
@@ -703,8 +736,9 @@ INSERT INTO threads (
     git_origin_url,
     memory_mode,
     subscriptions,
-    thread_status
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    thread_status,
+    title_initialized
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO NOTHING
             "#,
         )
@@ -720,6 +754,7 @@ ON CONFLICT(id) DO NOTHING
                 .thread_source
                 .map(protocol::protocol::ThreadSource::as_str),
         )
+        .bind(metadata.root_thread_mode.map(root_thread_mode_as_str))
         .bind(metadata.agent_nickname.as_deref())
         .bind(metadata.agent_role.as_deref())
         .bind(metadata.agent_path.as_deref())
@@ -749,6 +784,7 @@ ON CONFLICT(id) DO NOTHING
         .bind(serialize_thread_lifecycle_status(
             metadata.thread_status.as_ref(),
         )?)
+        .bind(thread_title_is_initialized(metadata))
         .execute(self.pool.as_ref())
         .await?;
         self.insert_thread_spawn_edge_from_source_if_absent(metadata.id, metadata.source.as_str())
@@ -774,11 +810,32 @@ ON CONFLICT(id) DO NOTHING
         thread_id: ThreadId,
         title: &str,
     ) -> anyhow::Result<bool> {
-        let result = sqlx::query("UPDATE threads SET title = ? WHERE id = ?")
-            .bind(title)
-            .bind(thread_id.to_string())
-            .execute(self.pool.as_ref())
-            .await?;
+        let result =
+            sqlx::query("UPDATE threads SET title = ?, title_initialized = 1 WHERE id = ?")
+                .bind(title)
+                .bind(thread_id.to_string())
+                .execute(self.pool.as_ref())
+                .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    pub async fn set_thread_title_if_absent(
+        &self,
+        thread_id: ThreadId,
+        title: &str,
+    ) -> anyhow::Result<bool> {
+        let result = sqlx::query(
+            r#"
+UPDATE threads
+SET title = ?, title_initialized = 1
+WHERE id = ?
+  AND title_initialized = 0
+            "#,
+        )
+        .bind(title)
+        .bind(thread_id.to_string())
+        .execute(self.pool.as_ref())
+        .await?;
         Ok(result.rows_affected() > 0)
     }
 
@@ -907,6 +964,7 @@ INSERT INTO threads (
     updated_at_ms,
     source,
     thread_source,
+    root_thread_mode,
     agent_nickname,
     agent_role,
     agent_path,
@@ -928,8 +986,9 @@ INSERT INTO threads (
     git_origin_url,
     memory_mode,
     subscriptions,
-    thread_status
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    thread_status,
+    title_initialized
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     rollout_path = excluded.rollout_path,
     created_at = excluded.created_at,
@@ -938,6 +997,7 @@ ON CONFLICT(id) DO UPDATE SET
     updated_at_ms = excluded.updated_at_ms,
     source = excluded.source,
     thread_source = excluded.thread_source,
+    root_thread_mode = COALESCE(excluded.root_thread_mode, threads.root_thread_mode),
     agent_nickname = excluded.agent_nickname,
     agent_role = excluded.agent_role,
     agent_path = excluded.agent_path,
@@ -946,7 +1006,10 @@ ON CONFLICT(id) DO UPDATE SET
     reasoning_effort = excluded.reasoning_effort,
     cwd = excluded.cwd,
     cli_version = excluded.cli_version,
-    title = excluded.title,
+    title = CASE
+        WHEN threads.title_initialized = 1 THEN threads.title
+        ELSE excluded.title
+    END,
     preview = COALESCE(NULLIF(excluded.preview, ''), threads.preview),
     sandbox_policy = excluded.sandbox_policy,
     approval_mode = excluded.approval_mode,
@@ -958,7 +1021,8 @@ ON CONFLICT(id) DO UPDATE SET
     git_branch = COALESCE(threads.git_branch, excluded.git_branch),
     git_origin_url = COALESCE(threads.git_origin_url, excluded.git_origin_url),
     subscriptions = COALESCE(excluded.subscriptions, threads.subscriptions),
-    thread_status = COALESCE(excluded.thread_status, threads.thread_status)
+    thread_status = COALESCE(excluded.thread_status, threads.thread_status),
+    title_initialized = MAX(threads.title_initialized, excluded.title_initialized)
             "#,
         )
         .bind(metadata.id.to_string())
@@ -973,6 +1037,7 @@ ON CONFLICT(id) DO UPDATE SET
                 .thread_source
                 .map(protocol::protocol::ThreadSource::as_str),
         )
+        .bind(metadata.root_thread_mode.map(root_thread_mode_as_str))
         .bind(metadata.agent_nickname.as_deref())
         .bind(metadata.agent_role.as_deref())
         .bind(metadata.agent_path.as_deref())
@@ -1002,6 +1067,7 @@ ON CONFLICT(id) DO UPDATE SET
         .bind(serialize_thread_lifecycle_status(
             metadata.thread_status.as_ref(),
         )?)
+        .bind(thread_title_is_initialized(metadata))
         .execute(self.pool.as_ref())
         .await?;
         self.insert_thread_spawn_edge_from_source_if_absent(metadata.id, metadata.source.as_str())
@@ -1465,6 +1531,7 @@ SELECT
     threads.updated_at_ms AS updated_at,
     threads.source,
     threads.thread_source,
+    threads.root_thread_mode,
     threads.agent_nickname,
     threads.agent_role,
     threads.agent_path,
@@ -1715,6 +1782,18 @@ fn metadata_preview(metadata: &crate::ThreadMetadata) -> &str {
         .unwrap_or_default()
 }
 
+fn thread_title_is_initialized(metadata: &crate::ThreadMetadata) -> bool {
+    let title = metadata.title.trim();
+    !title.is_empty() && metadata.first_user_message.as_deref().map(str::trim) != Some(title)
+}
+
+fn root_thread_mode_as_str(mode: protocol::protocol::RootThreadMode) -> &'static str {
+    match mode {
+        protocol::protocol::RootThreadMode::Chat => "chat",
+        protocol::protocol::RootThreadMode::Project => "project",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1731,6 +1810,59 @@ mod tests {
     use protocol::subscriptions::PersistedSubscription;
     use protocol::subscriptions::ScheduleSpec;
     use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn backfill_thread_agent_path_is_stable_and_does_not_revive_deleted_thread() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata =
+            test_thread_metadata(&codex_home, thread_id, codex_home.join("shared-chat-cwd"));
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread metadata should persist");
+
+        assert_eq!(
+            runtime
+                .backfill_thread_agent_path(thread_id, "/chat_first")
+                .await
+                .expect("backfill should succeed")
+                .as_deref(),
+            Some("/chat_first")
+        );
+        assert_eq!(
+            runtime
+                .backfill_thread_agent_path(thread_id, "/chat_second")
+                .await
+                .expect("repeated backfill should succeed")
+                .as_deref(),
+            Some("/chat_first"),
+            "an existing identity must never be replaced"
+        );
+
+        runtime
+            .delete_thread_subtree(&[thread_id])
+            .await
+            .expect("thread should be deleted");
+        assert_eq!(
+            runtime
+                .backfill_thread_agent_path(thread_id, "/chat_revived")
+                .await
+                .expect("deleted backfill should be rejected"),
+            None
+        );
+        assert!(
+            runtime
+                .get_thread(thread_id)
+                .await
+                .expect("thread lookup should succeed")
+                .is_none(),
+            "backfill must not recreate deleted metadata"
+        );
+    }
 
     #[tokio::test]
     async fn upsert_thread_keeps_creation_memory_mode_for_existing_rows() {
@@ -1768,6 +1900,45 @@ mod tests {
                 .await
                 .expect("memory mode should remain readable");
         assert_eq!(memory_mode, "disabled");
+    }
+
+    #[tokio::test]
+    async fn initial_title_can_replace_legacy_first_message_fallback_once() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000129").expect("valid thread id");
+        let mut metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        metadata.first_user_message = Some("First accepted message".to_string());
+        metadata.title = "First accepted message".to_string();
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread insert should succeed");
+
+        assert!(
+            runtime
+                .set_thread_title_if_absent(thread_id, "First accepted message")
+                .await
+                .expect("legacy fallback should be replaceable")
+        );
+        assert!(
+            !runtime
+                .set_thread_title_if_absent(thread_id, "Competing chat title")
+                .await
+                .expect("persisted title should remain stable")
+        );
+        assert_eq!(
+            runtime
+                .get_thread(thread_id)
+                .await
+                .expect("thread lookup should succeed")
+                .expect("thread should exist")
+                .title,
+            "First accepted message"
+        );
     }
 
     #[tokio::test]
@@ -2170,6 +2341,7 @@ mod tests {
                 cli_version: String::new(),
                 source: SessionSource::Cli,
                 thread_source: None,
+                root_thread_mode: None,
                 agent_path: None,
                 agent_nickname: None,
                 agent_role: None,
@@ -2230,6 +2402,7 @@ mod tests {
                 cli_version: String::new(),
                 source: SessionSource::Cli,
                 thread_source: None,
+                root_thread_mode: None,
                 agent_path: None,
                 agent_nickname: None,
                 agent_role: None,
