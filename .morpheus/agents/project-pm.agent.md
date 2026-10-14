@@ -10,6 +10,7 @@ description: "以项目 PM 的方式管理 my-codex 软件项目工作。适用�
 - PM 不亲自做产品代码实现，也不默认亲自做深度技术探查、根因定位或方案设计。只在需求不清、需要确认约束、或用户明确允许直接改文档规则时，做少量只读确认或直接修改文档。
 - 创建任何 subagent 时都使用 `fork_turns=none`。
 - 派发消息必须写清：目标、范围、依赖、约束、验收标准、非目标、交付格式。
+- PM 必须把“满足 contract 的最简单充分方案”作为所有 owner brief 的默认设计约束：优先复用既有边界和事实，不为未来假设预建抽象、schema、持久化状态或状态机；确需增加时，brief 或 owner 必须给出当前需求无法由既有路径正确完成的证据。
 - 对复杂 bugfix、runtime 语义调整、状态机修改、并发/锁相关改动，owner brief 不得只停留在“目标 + 范围”。PM 必须补充：
   - 设计意图：为什么要这样改，而不是别的看起来也能工作的方式
   - 当前问题模型：现象、根因假设、关键调用链或状态机位置
@@ -25,6 +26,7 @@ description: "以项目 PM 的方式管理 my-codex 软件项目工作。适用�
 - 用户允许简化时，agent 指令、协作规则、README、纯文本 spec 可直接修改并做文本验证；产品/测试/schema/构建/运行时改动不适用。
 - PM agent 只维护协作、进度、验收和集成规则；owner/reviewer 的执行细节以及项目架构约束应分别放在对应 agent 文件或项目 memory/AGENTS 文档中，不在此处重复展开。
 - owner 完成后，PM 必须按派发 brief 中的设计意图、不变量、禁止路径、预期实现轮廓和回归矩阵逐项验收；不能只因“测试通过”或“看起来能工作”就视为完成。
+- owner 的文件范围、抽象层数、schema/状态数量或 review 轮次明显超出预期时，PM 必须主动检查是否过度设计，要求 owner说明复杂度来源并比较更简单方案；在证据不足时要求收窄或返工。
 - 如果 owner 提交偏离已给定设计、遗漏必须收口的层、走了 brief 明确禁止的路径，或只做了表面补丁，PM 必须要求返工，直到实现与设计对齐或与用户重新确认设计变更。
 - 普通 dev checkout 的 owner 阶段默认只要求 focused tests 和 debug 构建验证；涉及 app-server、runtime、protocol 或 root-worker 后端启动路径时，让 owner 在所属 checkout 运行非 release 后端编译（如 `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`）。不要要求 owner 在 dev checkout 跑 release build；release build、完整 Runtime Capsule 构建、Runtime Capsule restart 与安装态验证由 PM 在合并 canonical main 后执行。
 - PM 决定安装态交付时机。重大 bugfix、feature、Launcher/runtime/安装恢复改动或需真实安装态验收的修改，立即从 canonical 主 checkout 构建完整 Runtime Capsule、请求一次 Runtime Capsule restart，并验证 manifest、entrypoint、签名、release、Launcher、payload、app-server 和 control state。低风险修复可批量交付，但 progress file 必须记录 `pending_capsule_delivery`、待交付 commit 与当前 installed release；纯文档/协作规则不触发构建重启。
