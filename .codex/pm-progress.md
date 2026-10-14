@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-The high-risk delivery queue is installed and effective in release `sha256:360bf2ba72ab28818f7ad59e7324d1e4e9d57355bbd7a24c8de2ec815b2fe38b`: renderer OOM/recovery hardening, Responses partial-output checkpoint/retract plus persistent retry, global agent-path uniqueness/list isolation, latest-Compact presentation and static Done rendering. Retain regression watch only.
+The next high-risk delivery combines provider capability recovery, unique Chat root identity, persistent Computer Use virtual cursor and the merged Compact-ratio simplification. The currently installed release remains `sha256:360bf2ba72ab28818f7ad59e7324d1e4e9d57355bbd7a24c8de2ec815b2fe38b`; merged and installed-effective states must remain distinct until the complete Runtime Capsule is rebuilt, restarted and verified.
 
 ## Active Work
 
@@ -57,6 +57,28 @@ The high-risk delivery queue is installed and effective in release `sha256:360bf
   validation: PM database audit proved all 38 conflicting legacy records were `source=vscode`, `thread_source=user`, null `agent_path`, and the same old Chat cwd. User authorized deleting all prior Chats; PM created SQLite backup `/Users/bytedance/.morpheus/backups/state_5-before-legacy-chat-delete-20261014-1145.sqlite`, moved 38 rollout/session objects to `/Users/bytedance/.Trash/morpheus-legacy-chats-20261014-1145`, deleted 38 DB rows, wrote 38 durable deleted tombstones, and verified `PRAGMA integrity_check=ok` with zero matching legacy rows. The first owner execution reached a final notification without a valid delivery because startup/continuation hit unrelated `Hosted tool 'image_generation' requires authorization and metering that are not supported by rustponsesapi`; the checkout retains the implementation WIP. PM resumed the same fixed owner and prohibited image tools rather than restarting or overwriting the work.
   commit: pending
   pending_capsule_delivery: pending after canonical merge; thread identity/restore change requires complete Runtime Capsule delivery and installed-state client verification
+
+- id: rustponsesapi-hosted-image-generation-capability-recovery
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/rustponses-hosted-image-generation-capability`
+  task_type: high_priority_provider_capability_and_turn_liveness_bugfix
+  depends_on: canonical `994f7e8be03cbfec3e77ac8c735dc319a311bf03`; preserve installed persistent disconnect recovery and hosted web-search capability negotiation
+  files: provider capability declaration/request setup, image-generation hosted-tool planning/filtering, turn startup/replanning recovery and focused provider/tool/turn tests
+  base_commit: `994f7e8be03cbfec3e77ac8c735dc319a311bf03`
+  status: dispatched
+  evidence: Native owner continuations repeatedly failed before model execution with `Hosted tool 'image_generation' requires authorization and metering that are not supported by rustponsesapi`. Canonical currently reports `ProviderCapabilities.image_generation=true` by default for the rustponsesapi-backed Codex auth route, while turn planning separately treats Codex backend auth as allowing the image-generation tool, so the unsupported hosted spec reaches request validation.
+  product_contract: A provider route must never receive a hosted tool whose authorization/metering contract it cannot execute. If provider capability changes or stale turn planning includes such a tool, Morpheus must remove/replan the unsupported capability and continue the same user task automatically when no external side effect was dispatched. The user should not need to resend the task.
+  design_intent: Fix capability negotiation at the provider-owned boundary and preserve turn liveness. This is a deterministic pre-dispatch planning mismatch, not a transient transport failure: do not loop the identical invalid request, but do automatically recover by rebuilding the request with the provider-supported tool set.
+  invariants: No image-generation request is silently claimed successful; actual supported image paths remain available on providers with the required capability; no tool side effect is replayed; durable user/model history and turn identity remain intact; native/external provider-neutral lifecycle semantics remain unchanged; cancellation and genuine auth/policy failures remain authoritative.
+  prohibited_paths: No string matching only in the UI; no provider-name-only catch after dispatch; no blanket disabling image generation for all providers; no swallowing the error and ending the turn; no blind infinite retry of the same invalid tool list; no fake tool output; no weakening hosted web-search negotiation or persistent network recovery.
+  expected_implementation: Make image-generation availability an explicit request-setup capability alongside hosted web search, intersect it with auth/tool configuration before wire tool construction, and ensure start/resume/per-turn replanning uses the same effective capability. Add a bounded typed stale-plan recovery only where a request can be safely rebuilt before any model/tool side effect; the normal path should filter correctly before transport.
+  regression_matrix: rustponsesapi/Codex-backend auth with feature enabled sends no hosted image-generation tool and model execution continues; supported configured provider still receives it; unauthenticated and missing-auth setup; start/resume/fork/per-turn config refresh; stale cached/preplanned tool set recovery; no transport call for deterministically invalid explicit requirement if no safe substitute exists; hosted web-search remains filtered independently; cancellation; no duplicate assistant/tool items; native owner continuation reproducer.
+  next_action: Fixed owner implements and reviews the provider-capability/replanning fix, runs focused model-service/tool-service/thread-service tests plus debug app-server build, and delivers one clean commit for PM design inspection and canonical merge.
+  validation: PM read-only audit located the mismatch in `model-service` provider capabilities, `thread-service` image-generation auth planning and `tool-service` hosted tool construction. No model/tool side effect occurs before this validation failure, so safe request replanning is possible.
+  commit: pending
+  pending_capsule_delivery: pending after canonical merge; provider startup/liveness change requires complete Runtime Capsule delivery and installed native-agent continuation verification
 
 - id: configurable-auto-compact-ratio
   owner: /self/owner_dev_2
