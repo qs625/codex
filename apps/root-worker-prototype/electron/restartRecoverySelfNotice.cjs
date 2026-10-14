@@ -1,5 +1,46 @@
 "use strict";
 
+function buildRuntimeRestartRecoveryRecordParams({
+  threadId,
+  message,
+  record,
+  runtimeReleaseId,
+} = {}) {
+  const requestId =
+    typeof record?.requestId === "string" && record.requestId.trim()
+      ? record.requestId.trim()
+      : "unknown";
+  const proof = record?.outcomeProof ?? {};
+  const fallbackReleaseId =
+    typeof proof?.fallbackReleaseId === "string" &&
+    proof.fallbackReleaseId.trim()
+      ? proof.fallbackReleaseId.trim()
+      : null;
+  const releaseId =
+    (typeof proof?.expectedReleaseId === "string" &&
+      proof.expectedReleaseId.trim()) ||
+    fallbackReleaseId ||
+    (typeof runtimeReleaseId === "string" && runtimeReleaseId.trim()) ||
+    "unknown";
+  const activationId =
+    (typeof proof?.expectedActivationId === "string" &&
+      proof.expectedActivationId.trim()) ||
+    `runtime-restart:${requestId}`;
+  const createdAtMs = Number(record?.createdAtMs);
+  const occurredAt = new Date(
+    Number.isFinite(createdAtMs) && createdAtMs >= 0 ? createdAtMs : 0,
+  ).toISOString();
+  return {
+    threadId,
+    recoveryId: message.id,
+    activationId,
+    releaseId,
+    reason: message.text,
+    occurredAt,
+    ...(fallbackReleaseId ? { fallbackReleaseId } : {}),
+  };
+}
+
 async function notifyRecoverableRestartErrorOnSelf({
   sourceThreadId,
   noticeId,
@@ -105,12 +146,25 @@ function isExactSelfThread(thread) {
 function threadHasRecoveryNotice(thread, itemId, text) {
   for (const turn of thread?.turns ?? []) {
     for (const item of turn.items ?? []) {
-      if (itemIdMatches(item, itemId) || itemTextMatches(item, text)) {
+      if (
+        clientRecoveryIdMatches(item, itemId) ||
+        itemIdMatches(item, itemId) ||
+        itemTextMatches(item, text)
+      ) {
         return true;
       }
     }
   }
   return false;
+}
+
+function clientRecoveryIdMatches(item, itemId) {
+  return (
+    item?.type === "clientRecovery" &&
+    typeof itemId === "string" &&
+    itemId.length > 0 &&
+    item.id === itemId
+  );
 }
 
 function itemIdMatches(item, itemId) {
@@ -148,5 +202,6 @@ function requiredString(value, label) {
 }
 
 module.exports = {
+  buildRuntimeRestartRecoveryRecordParams,
   notifyRecoverableRestartErrorOnSelf,
 };

@@ -579,6 +579,10 @@ async fn codex_cli_error_notification_is_visible_and_terminal() -> Result<()> {
     )
     .await??;
     let read: ThreadReadResponse = to_response(read_resp)?;
+    assert_eq!(
+        read.thread.name, None,
+        "Project input must not initialize a navigation title"
+    );
     assert_thread_has_pre_input_init_context(
         &read.thread,
         Some(input_text),

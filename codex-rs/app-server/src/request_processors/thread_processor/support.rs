@@ -926,18 +926,14 @@ pub(crate) fn stored_thread_root_agent_metadata_with_persisted(
             has_metadata = true;
         }
     }
-    let thread_source = persisted_metadata
-        .and_then(|metadata| metadata.thread_source)
-        .or(thread.thread_source);
     let root_thread_mode = persisted_metadata
         .and_then(|metadata| metadata.root_thread_mode)
         .or(thread.root_thread_mode);
     if metadata.agent_path.is_none()
-        && !matches!(
+        && matches!(
             root_thread_mode,
-            Some(protocol::protocol::RootThreadMode::Project)
+            Some(protocol::protocol::RootThreadMode::Chat)
         )
-        && matches!(thread_source, Some(protocol::protocol::ThreadSource::User))
     {
         metadata.agent_path = Some(thread_service_api::chat_root_agent_path(thread.thread_id));
         has_metadata = true;

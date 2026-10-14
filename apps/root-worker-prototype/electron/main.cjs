@@ -157,6 +157,7 @@ const {
   shouldNotifyRuntimeRestartRecoveryOnSelf,
 } = require("./restartRecoveryPrompts.cjs");
 const {
+  buildRuntimeRestartRecoveryRecordParams,
   notifyRecoverableRestartErrorOnSelf,
 } = require("./restartRecoverySelfNotice.cjs");
 const { createRuntimeLauncher } = require("./runtimeLauncher.cjs");
@@ -689,6 +690,9 @@ ipcMain.handle("codex:openRendererSafeEntry", async (event) => {
 
 ipcMain.handle("codex:bootstrap", async () => {
   await ensureDefaultWorkspace();
+  // Materialize and reconcile the typed system /self identity before restart
+  // recovery calls the endpoint that validates its canonical name.
+  const initialListResult = await listThreads(defaultWorkspace);
   const expectedRestart = await getRuntimeRestartController().recoverPending();
   const recoveryOccurrenceId =
     expectedRestart.recoveryOccurrenceId ??
@@ -712,7 +716,6 @@ ipcMain.handle("codex:bootstrap", async () => {
     runFanout: () => runRecoveryFanout([]),
     logger: console,
   });
-  const initialListResult = await listThreads(defaultWorkspace);
   const initialAutoResume = await runRecoveryFanout(initialListResult.threads);
   const listResult = await listThreads(defaultWorkspace);
   const lateAutoResume = await runRecoveryFanout(listResult.threads);
@@ -3552,7 +3555,7 @@ async function recoverRuntimeRestartRecord(record) {
     readThread,
     subscribeThread,
     submitRecoveryMessage: (thread, message) =>
-      submitRuntimeRestartRecoveryMessage(thread, message),
+      submitRuntimeRestartRecoveryMessage(thread, message, record),
   });
 }
 
@@ -3564,7 +3567,7 @@ function runtimeRestartRecoveryNoticeId(record) {
   return `runtime-restart-recovery:${requestId}`;
 }
 
-async function submitRuntimeRestartRecoveryMessage(thread, message) {
+async function submitRuntimeRestartRecoveryMessage(thread, message, record) {
   const threadId = typeof thread?.id === "string" ? thread.id.trim() : "";
   if (!threadId) {
     throw new Error("recovery notice requires a thread id");
@@ -3576,15 +3579,15 @@ async function submitRuntimeRestartRecoveryMessage(thread, message) {
   if (!text) {
     throw new Error("recovery notice requires text");
   }
-  return startThreadTurn({
-    threadId,
-    model: thread?.model ?? null,
-    modelProvider: thread?.modelProvider ?? null,
-    effort: thread?.reasoningEffort ?? null,
-    text,
-    skills: [],
-    images: [],
-  });
+  return appServerClient.request(
+    "thread/clientRecovery/record",
+    buildRuntimeRestartRecoveryRecordParams({
+      threadId,
+      message: { id: message.id, text },
+      record,
+      runtimeReleaseId: process.env.RUNTIME_CAPSULE_RELEASE_ID,
+    }),
+  );
 }
 
 async function sendAutoResumeInput(thread, text) {

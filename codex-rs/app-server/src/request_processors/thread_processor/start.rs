@@ -867,20 +867,16 @@ impl ThreadRequestProcessor {
                 .as_ref()
                 .and_then(|metadata| metadata.thread_source)
                 .or(thread.thread_source);
-            let has_only_generated_path = resume_agent_metadata
+            let has_typed_generated_path = resume_agent_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.agent_path.as_ref())
-                .is_none_or(|agent_path| {
+                .is_some_and(|agent_path| {
                     thread_service_api::is_generated_chat_root_agent_path(agent_path.as_str())
                 });
-            matches!(
-                thread_source,
-                Some(protocol::protocol::ThreadSource::User)
-            ) && has_only_generated_path
+            matches!(thread_source, Some(protocol::protocol::ThreadSource::User))
+                && has_typed_generated_path
         });
-        if resume_is_legacy_chat
-            && let Some(source_thread) = resume_source_thread.as_ref()
-        {
+        if resume_is_legacy_chat && let Some(source_thread) = resume_source_thread.as_ref() {
             let metadata = resume_agent_metadata.get_or_insert_with(AgentMetadata::default);
             metadata.agent_path = Some(thread_service_api::chat_root_agent_path(
                 source_thread.thread_id,
@@ -1894,7 +1890,7 @@ impl ThreadRequestProcessor {
                 && source_thread
                     .agent_path
                     .as_deref()
-                    .is_none_or(thread_service_api::is_generated_chat_root_agent_path)));
+                    .is_some_and(thread_service_api::is_generated_chat_root_agent_path)));
         let fork_root_thread_mode = source_thread
             .root_thread_mode
             .or_else(|| source_is_chat.then_some(protocol::protocol::RootThreadMode::Chat));

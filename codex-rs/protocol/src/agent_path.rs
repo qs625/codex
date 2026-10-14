@@ -14,6 +14,12 @@ use ts_rs::TS;
 #[ts(type = "string")]
 pub struct AgentPath(String);
 
+pub fn is_generated_chat_root_agent_path(path: &str) -> bool {
+    path.strip_prefix("/chat_").is_some_and(|suffix| {
+        suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
 impl AgentPath {
     pub const ROOT: &str = "/root";
     pub const MORPHEUS: &str = "/morpheus";
@@ -198,6 +204,7 @@ fn validate_relative_reference(reference: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::AgentPath;
+    use super::is_generated_chat_root_agent_path;
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -307,5 +314,17 @@ mod tests {
                 .as_str(),
             AgentPath::MORPHEUS
         );
+    }
+
+    #[test]
+    fn generated_chat_root_paths_are_recognized() {
+        assert!(is_generated_chat_root_agent_path(
+            "/chat_0123456789abcdef0123456789abcdef"
+        ));
+        assert!(!is_generated_chat_root_agent_path("/project"));
+        assert!(!is_generated_chat_root_agent_path(
+            "/chat_0123456789abcdef0123456789abcdeg"
+        ));
+        assert!(!is_generated_chat_root_agent_path("/chat_0123456789abcdef"));
     }
 }

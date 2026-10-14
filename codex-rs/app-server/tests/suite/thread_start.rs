@@ -1608,6 +1608,40 @@ async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_res
         .clone()
         .expect("typed project should expose a cwd-derived virtual path");
     assert!(!project_path.starts_with("/chat_"));
+    let turn_id = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "Project messages must not become navigation titles".into(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let turn_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response(turn_response)?;
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse {
+        thread: project_after_message,
+    } = to_response::<ThreadReadResponse>(read_response)?;
+    assert_eq!(
+        project_after_message.name, None,
+        "Project messages must not initialize a navigation title"
+    );
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
     let persisted = state_db
@@ -1724,6 +1758,150 @@ async fn thread_start_projects_with_duplicate_cwd_basenames_remain_ambiguous_not
         );
         assert_eq!(persisted.agent_path, None);
     }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn untyped_legacy_user_roots_stay_non_chat_on_resume_and_cold_turn() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let filename_ts = "2025-01-05T12-00-00";
+    let created_at = "2025-01-05T12:00:00Z";
+    let thread_id = create_fake_rollout(
+        codex_home.path(),
+        filename_ts,
+        created_at,
+        "untyped legacy user root",
+        Some("mock_provider"),
+        /*git_info*/ None,
+    )?;
+    let parsed_thread_id = ThreadId::from_string(&thread_id)?;
+    let mut builder = ThreadMetadataBuilder::new(
+        parsed_thread_id,
+        rollout_path(codex_home.path(), filename_ts, &thread_id),
+        chrono::DateTime::parse_from_rfc3339(created_at)?.with_timezone(&chrono::Utc),
+        ProtocolSessionSource::Cli,
+    );
+    builder.thread_source = Some(ProtocolThreadSource::User);
+    builder.cwd = codex_home.path().join("legacy-project-cwd");
+    builder.model_provider = Some("mock_provider".to_string());
+    state_db
+        .upsert_thread(&builder.build("mock_provider"))
+        .await?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let resume_id = mcp
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread_id.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let resume_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(resume_id)),
+    )
+    .await??;
+    let ThreadResumeResponse {
+        thread: resumed, ..
+    } = to_response::<ThreadResumeResponse>(resume_response)?;
+    assert!(
+        resumed
+            .agent_path
+            .as_deref()
+            .is_none_or(|path| { !thread_service_api::is_generated_chat_root_agent_path(path) }),
+        "resume must not infer Chat identity from source=User without typed Chat facts"
+    );
+    assert_eq!(resumed.name, None);
+    let resumed_persisted = state_db
+        .get_thread(parsed_thread_id)
+        .await?
+        .expect("resumed legacy root metadata should remain available");
+    assert_eq!(resumed_persisted.root_thread_mode, None);
+    assert!(
+        resumed_persisted
+            .agent_path
+            .as_deref()
+            .is_none_or(|path| { !thread_service_api::is_generated_chat_root_agent_path(path) }),
+        "resume may reconcile a project identity but must not persist a generated Chat path"
+    );
+    assert!(
+        resumed_persisted.title.is_empty(),
+        "resume must not initialize a Chat navigation title"
+    );
+    drop(mcp);
+
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let turn_id = restarted
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread_id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "Legacy project messages must not become Chat titles".into(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let turn_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(turn_id)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response(turn_response)?;
+    assert!(
+        timeout(
+            std::time::Duration::from_millis(300),
+            restarted.read_stream_until_notification_message("thread/name/updated"),
+        )
+        .await
+        .is_err(),
+        "cold turn materialization must not initialize a Chat title"
+    );
+
+    let read_id = restarted
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse {
+        thread: cold_thread,
+    } = to_response::<ThreadReadResponse>(read_response)?;
+    assert!(
+        cold_thread
+            .agent_path
+            .as_deref()
+            .is_none_or(|path| { !thread_service_api::is_generated_chat_root_agent_path(path) }),
+        "cold turn materialization must not infer a generated Chat path"
+    );
+    assert_eq!(cold_thread.name, None);
+    let cold_persisted = state_db
+        .get_thread(parsed_thread_id)
+        .await?
+        .expect("cold legacy root metadata should remain available");
+    assert_eq!(cold_persisted.root_thread_mode, None);
+    assert!(
+        cold_persisted
+            .agent_path
+            .as_deref()
+            .is_none_or(|path| { !thread_service_api::is_generated_chat_root_agent_path(path) }),
+        "cold turn may reconcile a project identity but must not persist a generated Chat path"
+    );
+    assert!(
+        cold_persisted.title.is_empty(),
+        "cold turn materialization must not persist a Chat navigation title"
+    );
 
     Ok(())
 }

@@ -675,10 +675,9 @@ test("completed restart recovery retry consumes an already-submitted user notice
   );
 });
 
-test("completed restart recovery ignores existing typed client recovery until user message is durable", async () => {
+test("completed restart recovery consumes an existing typed client recovery occurrence", async () => {
   await withStore(
     async (store) => {
-      let submitted = false;
       const calls = [];
       const controller = createRuntimeRestartController({
         store,
@@ -702,22 +701,6 @@ test("completed restart recovery ignores existing typed client recovery until us
                         id: `runtime-restart-recovery:${record.requestId}`,
                         reason: expectedRuntimeRestartRecoveryPrompt(record),
                       },
-                      ...(submitted
-                        ? [
-                            {
-                              type: "userMessage",
-                              id: "submitted-user-message",
-                              content: [
-                                {
-                                  type: "text",
-                                  text: expectedRuntimeRestartRecoveryPrompt(
-                                    record,
-                                  ),
-                                },
-                              ],
-                            },
-                          ]
-                        : []),
                     ],
                   },
                 ],
@@ -725,10 +708,8 @@ test("completed restart recovery ignores existing typed client recovery until us
             }),
             subscribeThread: async (threadId) =>
               calls.push(["subscribe", threadId]),
-            submitRecoveryMessage: async (thread, message) => {
-              calls.push(["submit", thread.id, message.id]);
-              submitted = true;
-              return {};
+            submitRecoveryMessage: async () => {
+              throw new Error("must not submit");
             },
           }),
         hostInstanceId: "host-new",
@@ -739,10 +720,7 @@ test("completed restart recovery ignores existing typed client recovery until us
 
       assert.deepEqual(result.recoveredThreadIds, ["self-thread"]);
       assert.deepEqual(result.failedThreadIds, []);
-      assert.deepEqual(calls, [
-        ["subscribe", "self-thread"],
-        ["submit", "self-thread", "runtime-restart-recovery:restart-1"],
-      ]);
+      assert.deepEqual(calls, []);
       assert.deepEqual(await store.recoverable(), []);
     },
     {

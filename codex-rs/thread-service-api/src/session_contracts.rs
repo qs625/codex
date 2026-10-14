@@ -1214,9 +1214,7 @@ pub fn new_chat_root_agent_path() -> AgentPath {
 }
 
 pub fn is_generated_chat_root_agent_path(path: &str) -> bool {
-    path.strip_prefix("/chat_").is_some_and(|suffix| {
-        suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-    })
+    protocol::is_generated_chat_root_agent_path(path)
 }
 
 pub fn project_root_agent_path_from_cwd(cwd: &Path) -> AgentPath {

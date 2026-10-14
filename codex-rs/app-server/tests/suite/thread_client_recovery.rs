@@ -6,6 +6,9 @@ use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadClientRecoveryRecordParams;
 use app_server_protocol::ThreadClientRecoveryRecordResponse;
+use app_server_protocol::ThreadItem;
+use app_server_protocol::ThreadReadParams;
+use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadSetNameParams;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
@@ -96,6 +99,41 @@ async fn client_recovery_is_idempotent_and_rejects_conflicting_payload() -> Resu
         )?;
         assert_eq!(response.recorded, expected);
     }
+
+    let mut second = params.clone();
+    second.recovery_id = "recovery-2".into();
+    second.activation_id = "activation-2".into();
+    let second_id = mcp
+        .send_thread_client_recovery_record_request(second)
+        .await?;
+    let second_response: ThreadClientRecoveryRecordResponse = to_response(
+        mcp.read_stream_until_response_message(RequestId::Integer(second_id))
+            .await?,
+    )?;
+    assert!(second_response.recorded);
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read: ThreadReadResponse = to_response(
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id))
+            .await?,
+    )?;
+    assert_eq!(read.thread.name.as_deref(), Some("/self"));
+    let recovery_ids = read
+        .thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            ThreadItem::ClientRecovery { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(recovery_ids, vec!["recovery-1", "recovery-2"]);
 
     let conflict_id = mcp
         .send_thread_client_recovery_record_request(recovery(thread_id, "different"))

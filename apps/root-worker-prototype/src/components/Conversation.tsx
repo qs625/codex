@@ -770,7 +770,7 @@ export const MessageRow = memo(function MessageRow({
       </div>
       <div className="message-main">
         <div className="message-head">
-          <strong>{firstEntry.author}</strong>
+          {firstEntry.author ? <strong>{firstEntry.author}</strong> : null}
           <span>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</span>
         </div>
         <div className="message-stack">
