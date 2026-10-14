@@ -21,8 +21,6 @@ const DEFAULT_PERCEPTION_LIMIT = 40;
 const MAX_PERCEPTION_LIMIT = 80;
 const AGENT_CURSOR_MOVE_SAMPLES = 10;
 const AGENT_CURSOR_MOVE_DURATION_MS = 180;
-const SEMANTIC_VISUAL_PROOF_DURATION_MS = 220;
-const OVERLAY_PROOF_LIFETIME_MS = 900;
 const MAX_WAIT_ACTION_MS = 10_000;
 const MAC_NATIVE_RESOURCE_RELATIVE_PATH = path.join(
   "native",
@@ -59,13 +57,7 @@ class ComputerUseManager {
     };
     this.includeScreenshotData = options.includeScreenshotData === true;
     this.safety = normalizeSafetyOptions(options.safety);
-    this.overlayProofLifetimeMs =
-      Number.isFinite(options.overlayProofLifetimeMs) &&
-      options.overlayProofLifetimeMs >= 0
-        ? options.overlayProofLifetimeMs
-        : OVERLAY_PROOF_LIFETIME_MS;
     this.session = null;
-    this.overlayRequiresFreshAction = false;
     this.visualGeneration = 0;
     this.actionGeneration = 0;
     this.pendingActionGeneration = null;
@@ -81,14 +73,13 @@ class ComputerUseManager {
     }
     this.markOverlayStopped();
     await this.nativeClient.cleanup?.();
-    await this.overlayController?.destroy?.();
+    await this.destroyOwnedOverlay();
   }
 
   async startSession(options = {}) {
     this.includeScreenshotData = options.includeScreenshotData === true;
     if (!this.session || this.session.status === "stopped") {
       this.session = createEmptySession(this.clock(), options);
-      this.overlayRequiresFreshAction = false;
     }
     await this.observe("start");
     return this.state();
@@ -104,7 +95,7 @@ class ComputerUseManager {
     this.observationGeneration += 1;
     this.markOverlayStopped();
     await this.nativeClient.cleanup?.();
-    await this.overlayController?.destroy?.();
+    await this.destroyOwnedOverlay();
     return this.state();
   }
 
@@ -129,10 +120,10 @@ class ComputerUseManager {
         return this.state();
       }
       this.applyError(error, "observe");
-      this.markOverlayStopped(
+      this.hideOverlay(
         "Agent cursor overlay was cleared because observation failed.",
       );
-      await this.overlayController?.destroy?.();
+      await this.claimHiddenOverlay();
     }
     return this.state();
   }
@@ -222,10 +213,10 @@ class ComputerUseManager {
       traceItem.completedAtMs = this.clock();
       completeActionAudit(traceItem, this.session, "failed");
       this.applyError(error, "pre-action");
-      this.markOverlayStopped(
+      this.hideOverlay(
         "Agent cursor overlay was cleared because pre-action observation failed.",
       );
-      await this.overlayController?.destroy?.();
+      await this.claimHiddenOverlay();
       this.clearPendingAction(actionGeneration);
       return this.state();
     }
@@ -297,6 +288,18 @@ class ComputerUseManager {
         if (!match.ok || match.matchStatus !== "unique") {
           throw new Error(match.reason || `Could not uniquely match visible text: ${normalized.text}`);
         }
+        await this.moveSemanticCursorBeforeDispatch({
+          action: normalized,
+          match,
+          traceItem,
+          visualAction: "press",
+          nativeExecution: "targetBoundAX",
+          visualGeneration,
+        });
+        if (!this.ownsAction(actionGeneration)) {
+          this.markActionSuperseded(traceItem);
+          return this.state();
+        }
         applyActionEvidence(traceItem, {
           dispatchAttempted: true,
           dispatched: null,
@@ -338,6 +341,18 @@ class ComputerUseManager {
         });
         if (!match.ok || match.matchStatus !== "unique") {
           throw new Error(match.reason || `Could not uniquely match pressable text: ${normalized.text}`);
+        }
+        await this.moveSemanticCursorBeforeDispatch({
+          action: normalized,
+          match,
+          traceItem,
+          visualAction: "press",
+          nativeExecution: "targetBoundAX",
+          visualGeneration,
+        });
+        if (!this.ownsAction(actionGeneration)) {
+          this.markActionSuperseded(traceItem);
+          return this.state();
         }
         applyActionEvidence(traceItem, {
           dispatchAttempted: true,
@@ -383,6 +398,18 @@ class ComputerUseManager {
         });
         if (!match.ok || match.matchStatus !== "unique") {
           throw new Error(match.reason || `Could not uniquely match writable text: ${normalized.query}`);
+        }
+        await this.moveSemanticCursorBeforeDispatch({
+          action: normalized,
+          match,
+          traceItem,
+          visualAction: "type",
+          nativeExecution: "targetBoundAX",
+          visualGeneration,
+        });
+        if (!this.ownsAction(actionGeneration)) {
+          this.markActionSuperseded(traceItem);
+          return this.state();
         }
         applyActionEvidence(traceItem, {
           dispatchAttempted: true,
@@ -430,6 +457,18 @@ class ComputerUseManager {
         applyActionEvidence(traceItem, match);
         if (!match.ok || match.matchStatus !== "unique") {
           throw new Error(match.reason || `Could not uniquely match writable text: ${normalized.query}`);
+        }
+        await this.moveSemanticCursorBeforeDispatch({
+          action: normalized,
+          match,
+          traceItem,
+          visualAction: "confirm",
+          nativeExecution: "targetBoundAX",
+          visualGeneration,
+        });
+        if (!this.ownsAction(actionGeneration)) {
+          this.markActionSuperseded(traceItem);
+          return this.state();
         }
         applyActionEvidence(traceItem, {
           dispatchAttempted: true,
@@ -497,20 +536,18 @@ class ComputerUseManager {
           error: policy.reason,
         };
         await this.updateOverlay({
-          durationMs: SEMANTIC_VISUAL_PROOF_DURATION_MS,
-          pathSamples: traceItem.agentCursorPath ?? [],
+          durationMs: 0,
+          pathSamples: [],
           visualGeneration,
+          targetVisibility:
+            this.session.lastVisualProof?.targetVisibility === "background"
+              ? "background"
+              : null,
         });
         if (!this.ownsAction(actionGeneration)) {
           this.markActionSuperseded(traceItem);
           return this.state();
         }
-        await this.overlayController?.destroy?.();
-        if (!this.ownsAction(actionGeneration)) {
-          this.markActionSuperseded(traceItem);
-          return this.state();
-        }
-        this.markOverlayStopped();
         this.session.policy = policy;
         this.session.status = "active";
         this.session.updatedAtMs = this.clock();
@@ -536,10 +573,10 @@ class ComputerUseManager {
           traceItem.postActionObservationError = errorMessage(error);
           if (this.ownsAction(actionGeneration)) {
             this.applyError(error, "observe");
-            this.markOverlayStopped(
+            this.hideOverlay(
               "Agent cursor overlay was cleared because observation failed.",
             );
-            await this.overlayController?.destroy?.();
+            await this.claimHiddenOverlay();
           } else {
             traceItem.actionSuperseded = true;
           }
@@ -554,20 +591,51 @@ class ComputerUseManager {
           dispatchAttempted: true,
           dispatched: traceItem.evidence?.dispatched ?? null,
         });
+      } else if (traceItem.visualProof) {
+        applyActionEvidence(traceItem, {
+          ok: false,
+          error: errorMessage(error),
+          dispatchAttempted: false,
+          dispatched: false,
+        });
       }
       traceItem.status = "failed";
       traceItem.error = errorMessage(error);
       traceItem.completedAtMs = this.clock();
-      completeActionAudit(traceItem, this.session, "failed");
       if (this.ownsAction(actionGeneration)) {
         this.applyError(error, "action");
-        this.markOverlayStopped(
-          "Agent cursor overlay was cleared because the action failed.",
-        );
-        await this.overlayController?.destroy?.();
+        if (traceItem.visualProof) {
+          traceItem.visualProof = {
+            ...traceItem.visualProof,
+            proofStatus: "failed",
+            nativeDispatch:
+              traceItem.evidence?.dispatchAttempted === true
+                ? "failed"
+                : "not-attempted",
+            error: errorMessage(error),
+          };
+          this.session.lastVisualProof = traceItem.visualProof;
+          applyActionEvidence(traceItem, {
+            visualProof: traceItem.visualProof,
+          });
+          if (traceItem.evidence?.dispatchAttempted === true) {
+            try {
+              await this.updateOverlay({
+                durationMs: 0,
+                pathSamples: [],
+                visualGeneration,
+              });
+            } catch {
+              this.hideOverlay(
+                "Agent cursor overlay remains hidden because failure state publication was unavailable.",
+              );
+            }
+          }
+        }
       } else {
         traceItem.actionSuperseded = true;
       }
+      completeActionAudit(traceItem, this.session, "failed");
     } finally {
       this.clearPendingAction(actionGeneration);
     }
@@ -639,7 +707,6 @@ class ComputerUseManager {
 
   state() {
     this.ensureSession();
-    this.expireOverlayVisualState();
     return snapshotSession(this.session);
   }
 
@@ -679,7 +746,6 @@ class ComputerUseManager {
   applyObservation(observation, reason) {
     const now = this.clock();
     const previousSequence = this.session.observation?.sequence ?? 0;
-    const previousTargetVisibility = this.session.targetVisibility;
     const systemCursor = normalizePoint(observation.systemCursor ?? observation.cursor);
     const frontmostApp = observation.frontmostApp ?? observation.activeApp ?? null;
     const targetApp = resolveObservedTargetApp(this.session.target, observation);
@@ -742,22 +808,13 @@ class ComputerUseManager {
     this.session.limitations = limitations;
     this.session.systemCursor = systemCursor;
     if (
-      previousTargetVisibility === "background" &&
-      targetVisibility === "frontmost"
-    ) {
-      this.overlayRequiresFreshAction = true;
-      this.session.agentCursor = null;
-      this.session.pointerPath = [];
-      this.session.lastVisualProof = null;
-    }
-    if (
-      !this.overlayRequiresFreshAction &&
+      previousSequence === 0 &&
       !this.session.agentCursor &&
-      systemCursor
+      systemCursor &&
+      !this.session.cursorEstablishedByAction
     ) {
       this.session.agentCursor = systemCursor;
       this.session.cursor = systemCursor;
-      pushPointerPoint(this.session, systemCursor, now, "agent-init");
     } else {
       this.session.cursor = this.session.agentCursor;
     }
@@ -772,7 +829,6 @@ class ComputerUseManager {
       traceItem.visualSuperseded = true;
       return null;
     }
-    this.overlayRequiresFreshAction = false;
     const now = this.clock();
     const destination = { x: action.x, y: action.y };
     const origin =
@@ -787,6 +843,8 @@ class ComputerUseManager {
     });
     this.session.agentCursor = destination;
     this.session.cursor = destination;
+    this.session.cursorEstablishedByAction = true;
+    this.updateCursorAnchor(destination);
     for (const sample of pathSamples) {
       pushPointerPoint(this.session, sample, sample.atMs, sample.source);
     }
@@ -813,6 +871,73 @@ class ComputerUseManager {
       return null;
     }
     return overlayVisible;
+  }
+
+  async moveSemanticCursorBeforeDispatch({
+    action,
+    match,
+    traceItem,
+    visualAction,
+    nativeExecution,
+    visualGeneration,
+  }) {
+    const point = normalizePoint(match.point);
+    const targetVisibility = this.session.targetVisibility ?? "unknown";
+    const proof = {
+      version: "computer-use-visual-proof-v1",
+      visualization: "targetBound",
+      visualAction,
+      nativeExecution,
+      targetVisibility,
+      method: "target-bound-overlay",
+      proofStatus: "targeted",
+      logicalMovement: point ? "completed" : "unavailable",
+      overlayPublication:
+        targetVisibility === "frontmost" ? "pending" : "background-hidden",
+      nativeDispatch: "pending",
+      systemCursorMoved: false,
+      backgroundDesktopOverlaySuppressed: targetVisibility !== "frontmost",
+      point,
+    };
+    traceItem.visualProof = proof;
+    this.session.lastVisualProof = proof;
+    if (!point) {
+      return false;
+    }
+    const visible = await this.moveAgentCursor(
+      {
+        type: action.type,
+        visualSource: `${action.type}-target`,
+        visualDurationMs: AGENT_CURSOR_MOVE_DURATION_MS,
+        ...point,
+      },
+      traceItem,
+      visualGeneration,
+    );
+    if (visualGeneration !== this.visualGeneration) {
+      return false;
+    }
+    traceItem.visualProof = {
+      ...traceItem.visualProof,
+      overlayPublication:
+        targetVisibility === "frontmost"
+          ? visible
+            ? "published"
+            : "failed"
+          : "background-hidden",
+      pathSamples: traceItem.agentCursorPath ?? [],
+    };
+    this.session.lastVisualProof = traceItem.visualProof;
+    if (targetVisibility === "frontmost" && visible !== true) {
+      throw new Error(
+        this.session.overlay?.reason ||
+          "Computer Use overlay could not publish the foreground cursor before dispatch.",
+      );
+    }
+    if (targetVisibility === "frontmost" && visible) {
+      await delay(AGENT_CURSOR_MOVE_DURATION_MS);
+    }
+    return visible;
   }
 
   async recordSemanticVisualProof({
@@ -852,6 +977,19 @@ class ComputerUseManager {
       method:
         "target-bound-overlay",
       proofStatus,
+      logicalMovement: point ? "completed" : "unavailable",
+      overlayPublication:
+        targetVisibility === "frontmost"
+          ? this.session.overlay?.visible
+            ? "published"
+            : "failed"
+          : "background-hidden",
+      nativeDispatch:
+        traceItem.evidence?.dispatched === true
+          ? "completed"
+          : traceItem.evidence?.dispatchAttempted === true
+            ? "failed"
+            : "not-attempted",
       systemCursorMoved: false,
       backgroundDesktopOverlaySuppressed: targetVisibility !== "frontmost",
       reason:
@@ -879,25 +1017,20 @@ class ComputerUseManager {
       };
       return;
     }
-    this.session.agentCursor = null;
-    this.session.cursor = null;
-    this.session.pointerPath = [];
-    traceItem.visualProof = compactProof;
+    traceItem.visualProof = {
+      ...compactProof,
+      pathSamples: traceItem.agentCursorPath ?? [],
+    };
     this.session.lastVisualProof = compactProof;
     if (point) {
       try {
-        const overlayVisible = await this.moveAgentCursor(
-          {
-            type: action.type,
-            visualSource: `${action.type}-visual-proof`,
-            visualDurationMs: SEMANTIC_VISUAL_PROOF_DURATION_MS,
-            targetVisibilityOverride:
-              targetVisibility === "background" ? "background" : null,
-            ...point,
-          },
-          traceItem,
+        const overlayVisible = await this.updateOverlay({
+          durationMs: 0,
+          pathSamples: [],
           visualGeneration,
-        );
+          targetVisibility:
+            targetVisibility === "background" ? "background" : null,
+        });
         if (visualGeneration !== this.visualGeneration) {
           traceItem.visualSuperseded = true;
           traceItem.visualProof = {
@@ -915,10 +1048,6 @@ class ComputerUseManager {
               "Computer Use overlay was unavailable for visual proof.",
           );
         }
-        traceItem.visualProof = {
-          ...traceItem.visualProof,
-          pathSamples: traceItem.agentCursorPath ?? [],
-        };
       } catch (error) {
         if (visualGeneration !== this.visualGeneration) {
           traceItem.visualSuperseded = true;
@@ -937,6 +1066,8 @@ class ComputerUseManager {
       if (visualGeneration === this.visualGeneration) {
         this.session.lastVisualProof = traceItem.visualProof;
       }
+    } else {
+      this.session.lastVisualProof = traceItem.visualProof;
     }
   }
 
@@ -984,16 +1115,14 @@ class ComputerUseManager {
         ? "background"
         : observedTargetVisibility;
     if (this.session && targetVisibility !== "frontmost") {
-      this.overlayRequiresFreshAction = true;
-      this.session.agentCursor = null;
-      this.session.pointerPath = [];
       this.session.overlay = {
         mode: "target-bound",
         visible: false,
+        publication: "background-hidden",
         reason:
           "Agent cursor overlay is hidden because the target app is not frontmost.",
       };
-      await this.overlayController?.destroy?.();
+      await this.claimHiddenOverlay();
       return false;
     }
     if (!this.overlayController || !this.session?.agentCursor) {
@@ -1007,7 +1136,7 @@ class ComputerUseManager {
         };
       }
       if (this.session?.agentCursor == null) {
-        await this.overlayController?.destroy?.();
+        await this.destroyOwnedOverlay();
       }
       return false;
     }
@@ -1016,34 +1145,40 @@ class ComputerUseManager {
     const targetWindowId = targetWindowIdentifier(targetWindow);
     if (
       !targetBounds ||
-      !targetWindowId ||
-      targetWindow?.minimized === true
+      !targetWindowId
     ) {
-      this.overlayRequiresFreshAction = true;
-      this.session.agentCursor = null;
-      this.session.pointerPath = [];
+      this.clearLogicalCursor(
+        "Agent cursor was cleared because the resolved target window is invalid.",
+      );
+      await this.claimHiddenOverlay();
+      return false;
+    }
+    if (targetWindow?.minimized === true) {
       this.session.overlay = {
         mode: "target-bound",
         visible: false,
+        publication: "window-hidden",
         reason:
-          "Agent cursor overlay is hidden because the resolved target window is unavailable.",
+          "Agent cursor overlay is hidden because the resolved target window is minimized.",
       };
-      await this.overlayController.destroy?.();
+      await this.claimHiddenOverlay();
       return false;
     }
     if (!pointInRect(this.session.agentCursor, targetBounds)) {
       this.session.overlay = {
         mode: "target-bound",
         visible: false,
+        publication: "outside-window",
         reason:
           "Agent cursor overlay is hidden because the agent cursor is outside the target window visible bounds.",
       };
-      await this.overlayController.destroy?.();
+      await this.claimHiddenOverlay();
       return false;
     }
     let overlayResult;
     try {
       overlayResult = await this.overlayController.update?.({
+        ownerId: this.session.id,
         agentCursor: this.session.agentCursor,
         durationMs,
         pathSamples: pathSamples.filter((point) =>
@@ -1070,15 +1205,13 @@ class ComputerUseManager {
       ) {
         return null;
       }
-      this.overlayRequiresFreshAction = true;
-      this.session.agentCursor = null;
-      this.session.pointerPath = [];
       this.session.overlay = {
         mode: "target-bound",
         visible: false,
+        publication: "failed",
         reason: `Computer Use overlay failed: ${errorMessage(error)}`,
       };
-      await this.overlayController.destroy?.();
+      await this.claimHiddenOverlay();
       throw error;
     }
     if (
@@ -1094,81 +1227,87 @@ class ComputerUseManager {
       overlayResult &&
       (overlayResult.visible === false || overlayResult.available === false)
     ) {
-      this.overlayRequiresFreshAction = true;
-      this.session.agentCursor = null;
-      this.session.pointerPath = [];
       this.session.overlay = {
         mode: "target-bound",
         visible: false,
+        publication: "failed",
         reason:
           overlayResult.reason ||
           "Computer Use overlay helper is unavailable for this session.",
       };
-      await this.overlayController.destroy?.();
+      await this.claimHiddenOverlay();
       return false;
     }
     this.session.overlay = {
       mode: "target-bound",
       visible: true,
+      publication: "published",
       reason: null,
       targetWindowId,
       targetBounds: { ...targetBounds },
-      expiresAtMs: this.clock() + this.overlayProofLifetimeMs,
+      ownerId: this.session.id,
     };
     return true;
   }
 
   async reconcileOverlayAfterObservation(ownsObservation = () => true) {
-    if (!this.session?.overlay?.visible) {
+    if (!this.session?.cursorEstablishedByAction || !this.session?.agentCursor) {
       return ownsObservation();
     }
     const targetWindow = this.session.target?.window;
     const targetBounds = targetWindowBounds(targetWindow);
     const targetWindowId = targetWindowIdentifier(targetWindow);
-    const recordedBounds = normalizeRect(this.session.overlay.targetBounds);
-    const recordedWindowId = Number(this.session.overlay.targetWindowId);
-    let reason = null;
-    if (this.session.targetVisibility !== "frontmost") {
-      reason =
-        "Agent cursor overlay was cleared because the target app is not frontmost.";
-    } else if (
-      targetWindow?.minimized === true ||
-      !targetBounds ||
-      !targetWindowId
-    ) {
-      reason =
-        "Agent cursor overlay was cleared because the resolved target window is unavailable.";
-    } else if (
-      targetWindowId !== recordedWindowId ||
-      !sameRect(targetBounds, recordedBounds)
-    ) {
-      reason =
-        "Agent cursor overlay was cleared because the resolved target window geometry changed.";
-    } else if (
-      Number.isFinite(this.session.overlay.expiresAtMs) &&
-      this.clock() >= this.session.overlay.expiresAtMs
-    ) {
-      reason = "Agent cursor overlay proof expired.";
-    }
-    if (!reason) {
-      return ownsObservation();
-    }
     if (!ownsObservation()) {
       return false;
     }
-    this.invalidateOverlayVisualState(reason);
-    await this.overlayController?.destroy?.();
-    return ownsObservation();
-  }
-
-  expireOverlayVisualState() {
     if (
-      this.session?.overlay?.visible &&
-      Number.isFinite(this.session.overlay.expiresAtMs) &&
-      this.clock() >= this.session.overlay.expiresAtMs
+      !targetBounds ||
+      !targetWindowId ||
+      (this.session.cursorTargetWindowId != null &&
+        targetWindowId !== this.session.cursorTargetWindowId)
     ) {
-      this.invalidateOverlayVisualState("Agent cursor overlay proof expired.");
+      this.clearLogicalCursor(
+        "Agent cursor was cleared because the resolved target window is invalid or changed.",
+      );
+      await this.claimHiddenOverlay();
+      return ownsObservation();
     }
+    const previousPoint = { ...this.session.agentCursor };
+    const previousBounds = normalizeRect(this.session.overlay?.targetBounds);
+    const previousWindowId = Number(this.session.overlay?.targetWindowId);
+    this.repositionCursorFromAnchor(targetBounds, targetWindowId);
+    if (
+      this.session.targetVisibility !== "frontmost" ||
+      targetWindow?.minimized === true
+    ) {
+      this.session.overlay = {
+        mode: "target-bound",
+        visible: false,
+        publication:
+          this.session.targetVisibility === "frontmost"
+            ? "window-hidden"
+            : "background-hidden",
+        reason:
+          this.session.targetVisibility === "frontmost"
+            ? "Agent cursor overlay is hidden because the resolved target window is minimized."
+            : "Agent cursor overlay is hidden because the target app is not frontmost.",
+      };
+      await this.claimHiddenOverlay();
+      return ownsObservation();
+    }
+    if (
+      this.session.overlay?.visible === true &&
+      previousWindowId === targetWindowId &&
+      sameRect(previousBounds, targetBounds) &&
+      samePoint(previousPoint, this.session.agentCursor)
+    ) {
+      return ownsObservation();
+    }
+    await this.updateOverlay({
+      durationMs: 0,
+      pathSamples: [],
+    });
+    return ownsObservation();
   }
 
   invalidateOverlayVisualState(reason) {
@@ -1176,10 +1315,6 @@ class ComputerUseManager {
     if (!this.session) {
       return;
     }
-    this.overlayRequiresFreshAction = true;
-    this.session.agentCursor = null;
-    this.session.cursor = null;
-    this.session.pointerPath = [];
     this.session.lastVisualProof = null;
     this.session.overlay = {
       mode: "target-bound",
@@ -1190,6 +1325,93 @@ class ComputerUseManager {
 
   markOverlayStopped(reason = "Agent cursor overlay is stopped.") {
     this.invalidateOverlayVisualState(reason);
+    this.clearLogicalCursor(reason);
+  }
+
+  hideOverlay(reason) {
+    if (!this.session) {
+      return;
+    }
+    this.session.overlay = {
+      mode: "target-bound",
+      visible: false,
+      reason,
+    };
+  }
+
+  clearLogicalCursor(reason) {
+    if (!this.session) {
+      return;
+    }
+    this.session.agentCursor = null;
+    this.session.cursor = null;
+    this.session.cursorEstablishedByAction = false;
+    this.session.cursorTargetWindowId = null;
+    this.session.cursorWindowOffset = null;
+    this.session.pointerPath = [];
+    this.session.overlay = {
+      mode: "target-bound",
+      visible: false,
+      reason,
+    };
+  }
+
+  updateCursorAnchor(point) {
+    const bounds = targetWindowBounds(this.session.target?.window);
+    const windowId = targetWindowIdentifier(this.session.target?.window);
+    if (!bounds || !windowId) {
+      this.session.cursorTargetWindowId = null;
+      this.session.cursorWindowOffset = null;
+      return;
+    }
+    this.session.cursorTargetWindowId = windowId;
+    this.session.cursorWindowOffset = {
+      x: point.x - bounds.x,
+      y: point.y - bounds.y,
+    };
+  }
+
+  repositionCursorFromAnchor(bounds, windowId) {
+    const offset = normalizePoint(this.session.cursorWindowOffset);
+    if (!offset || this.session.cursorTargetWindowId !== windowId) {
+      return;
+    }
+    const point = {
+      x: bounds.x + offset.x,
+      y: bounds.y + offset.y,
+    };
+    this.session.agentCursor = point;
+    this.session.cursor = point;
+  }
+
+  async destroyOwnedOverlay() {
+    if (!this.overlayController || !this.session?.id) {
+      return;
+    }
+    await this.overlayController.destroy?.({
+      ownerId: this.session.id,
+    });
+  }
+
+  async claimHiddenOverlay() {
+    if (!this.overlayController || !this.session?.id) {
+      return;
+    }
+    try {
+      await this.overlayController.update?.({
+        ownerId: this.session.id,
+        agentCursor: this.session.agentCursor,
+        targetVisibility: "hidden",
+        status: overlayActionState(
+          this.session.lastVisualProof,
+          this.session.status,
+        ),
+        visualProof: this.session.lastVisualProof ?? null,
+      });
+    } catch {
+      // Hidden publication is best-effort. Background target-bound AX actions
+      // must remain executable without activating or raising the target app.
+    }
   }
 
   ownsAction(generation) {
@@ -1229,6 +1451,21 @@ class ComputerUseManager {
     traceItem.actionSuperseded = true;
     traceItem.status = "superseded";
     traceItem.error = error ? errorMessage(error) : traceItem.error ?? null;
+    if (traceItem.visualProof) {
+      traceItem.visualProof = {
+        ...traceItem.visualProof,
+        proofStatus: "superseded",
+        nativeDispatch:
+          traceItem.evidence?.dispatchAttempted === true
+            ? traceItem.evidence?.dispatched === true
+              ? "completed"
+              : "failed"
+            : "not-attempted",
+      };
+      applyActionEvidence(traceItem, {
+        visualProof: traceItem.visualProof,
+      });
+    }
     traceItem.completedAtMs = this.clock();
     completeActionAudit(traceItem, this.session, "superseded");
   }
@@ -1266,6 +1503,9 @@ function createEmptySession(now, options) {
     systemCursor: null,
     agentCursor: null,
     cursor: null,
+    cursorEstablishedByAction: false,
+    cursorTargetWindowId: null,
+    cursorWindowOffset: null,
     pointerPath: [],
     limitations: [],
     overlay: { mode: "target-bound", visible: false, reason: null },
@@ -2319,6 +2559,9 @@ function normalizeVisualProof(proof) {
     targetVisibility: boundedString(proof.targetVisibility, 40),
     method: boundedString(proof.method, 80),
     proofStatus: boundedString(proof.proofStatus, 40),
+    logicalMovement: boundedString(proof.logicalMovement, 40),
+    overlayPublication: boundedString(proof.overlayPublication, 40),
+    nativeDispatch: boundedString(proof.nativeDispatch, 40),
     error: boundedString(proof.error, 240),
     systemCursorMoved: proof.systemCursorMoved === true,
     backgroundDesktopOverlaySuppressed:
@@ -2354,6 +2597,9 @@ function visualProofSummary(proof) {
     targetVisibility: proof.targetVisibility ?? null,
     method: proof.method ?? null,
     proofStatus: proof.proofStatus ?? null,
+    logicalMovement: proof.logicalMovement ?? null,
+    overlayPublication: proof.overlayPublication ?? null,
+    nativeDispatch: proof.nativeDispatch ?? null,
     systemCursorMoved: proof.systemCursorMoved === true,
     backgroundDesktopOverlaySuppressed:
       proof.backgroundDesktopOverlaySuppressed === true,
@@ -2396,6 +2642,15 @@ function sameRect(left, right) {
     left.y === right.y &&
     left.width === right.width &&
     left.height === right.height
+  );
+}
+
+function samePoint(left, right) {
+  return (
+    left != null &&
+    right != null &&
+    left.x === right.x &&
+    left.y === right.y
   );
 }
 

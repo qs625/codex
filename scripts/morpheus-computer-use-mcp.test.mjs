@@ -253,12 +253,14 @@ function managerFactoryWithNativeAndOverlay(nativeClient, overlayController) {
 function fakeOverlayController() {
   return {
     updates: [],
+    destroys: [],
     destroyed: 0,
     async update(payload) {
       this.updates.push(payload);
       return { available: true, visible: true };
     },
-    async destroy() {
+    async destroy(payload) {
+      this.destroys.push(payload);
       this.destroyed += 1;
       return { available: true, visible: false, destroyed: true };
     },
@@ -456,7 +458,10 @@ test("computer use MCP rejects legacy executionMode before dispatch", async () =
 test("computer use MCP action supports pressText semantic AX press evidence", async () => {
   const nativeClient = fakeNativeClient();
   const server = createComputerUseMcpServer({
-    managerFactory: managerFactoryWithNative(nativeClient),
+    managerFactory: managerFactoryWithNativeAndOverlay(
+      nativeClient,
+      fakeOverlayController(),
+    ),
   });
   await server.callTool("computer.start_session", {});
   const result = await server.callTool("computer.act", {
@@ -604,14 +609,25 @@ test("computer use MCP reports unsupported AXConfirm as target-bound capability 
     overlayController.updates.at(-1).visualProof.proofStatus,
     "failed",
   );
-  assert.ok(overlayController.destroyed >= 1);
+  assert.equal(overlayController.destroyed, 0);
+  assert.equal(
+    result.structuredContent.result.visualProof.logicalMovement,
+    "completed",
+  );
+  assert.equal(
+    result.structuredContent.result.visualProof.nativeDispatch,
+    "failed",
+  );
   await server.close();
 });
 
 test("computer use MCP redacts setText text from returned trace state", async () => {
   const nativeClient = fakeNativeClient();
   const server = createComputerUseMcpServer({
-    managerFactory: managerFactoryWithNative(nativeClient),
+    managerFactory: managerFactoryWithNativeAndOverlay(
+      nativeClient,
+      fakeOverlayController(),
+    ),
   });
   await server.callTool("computer.start_session", {});
   const result = await server.callTool("computer.act", {
@@ -633,6 +649,9 @@ test("computer use MCP redacts setText text from returned trace state", async ()
   assert.equal(trace.action.characterCount, "draft phrase".length);
   assert.equal(trace.evidence.characterCount, "draft phrase".length);
   assert.equal(trace.evidence.visualProof.nativeExecution, "targetBoundAX");
+  assert.equal(trace.evidence.visualProof.logicalMovement, "completed");
+  assert.equal(trace.evidence.visualProof.overlayPublication, "published");
+  assert.equal(trace.evidence.visualProof.nativeDispatch, "completed");
   assert.deepEqual(nativeClient.actPayloads.at(-1), {
     type: "setText",
     targetApp: "com.apple.finder",
@@ -690,6 +709,10 @@ test("computer use MCP move updates overlay through bridge and stop clears it", 
       /stopped/,
     );
     assert.ok(overlayController.destroyed >= 1);
+    assert.equal(
+      typeof overlayController.destroys.at(-1)?.ownerId,
+      "string",
+    );
   } finally {
     await server.close();
     await bridge.close();
@@ -718,10 +741,135 @@ test("computer use MCP completes background semantic actions while keeping proxy
     result.structuredContent.debug.fullResult.state.overlay.visible,
     false,
   );
-  assert.equal(overlayController.updates.length, 0);
-  assert.ok(overlayController.destroyed >= 1);
+  assert.equal(overlayController.updates.length, 3);
+  assert.equal(overlayController.destroyed, 0);
+  assert.equal(overlayController.updates.at(-1).targetVisibility, "hidden");
+  const state = result.structuredContent.debug.fullResult.state;
+  assert.deepEqual(state.agentCursor, { x: 70, y: 55 });
+  assert.equal(state.cursorEstablishedByAction, true);
+  assert.equal(
+    result.structuredContent.result.visualProof.logicalMovement,
+    "completed",
+  );
+  assert.equal(
+    result.structuredContent.result.visualProof.overlayPublication,
+    "background-hidden",
+  );
+  assert.equal(
+    result.structuredContent.result.visualProof.nativeDispatch,
+    "completed",
+  );
   assert.equal(nativeClient.actPayloads.length, 1);
   await server.close();
+});
+
+test("newer background manager claims the shared bridge owner and hides an older foreground cursor", async () => {
+  const overlayController = {
+    updates: [],
+    ownerId: null,
+    visible: false,
+    async update(payload) {
+      this.updates.push(payload);
+      this.ownerId = payload.ownerId;
+      this.visible = payload.targetVisibility === "frontmost";
+      return {
+        available: true,
+        visible: this.visible,
+      };
+    },
+    async destroy(payload = {}) {
+      if (payload.force !== true && payload.ownerId !== this.ownerId) {
+        return { available: true, visible: this.visible, ignored: true };
+      }
+      this.ownerId = null;
+      this.visible = false;
+      return { available: true, visible: false, destroyed: true };
+    },
+  };
+  const bridge = createComputerUseOverlayBridgeServer({
+    socketPath: overlaySocketPath(),
+    overlayControllerFactory: () => overlayController,
+  });
+  await bridge.start();
+  const foregroundManager = createComputerUseManager({
+    nativeClient: fakeNativeClient({ targetVisibility: "frontmost" }),
+    overlayController: createComputerUseOverlayBridgeClient({
+      socketPath: bridge.socketPath,
+    }),
+  });
+  const backgroundManager = createComputerUseManager({
+    nativeClient: fakeNativeClient({ targetVisibility: "background" }),
+    overlayController: createComputerUseOverlayBridgeClient({
+      socketPath: bridge.socketPath,
+    }),
+  });
+
+  try {
+    await foregroundManager.startSession({ app: "com.apple.finder" });
+    const foreground = await foregroundManager.act({
+      type: "pressText",
+      text: "Continue",
+    });
+    const foregroundOwner = foreground.id;
+    assert.equal(overlayController.ownerId, foregroundOwner);
+    assert.equal(overlayController.visible, true);
+
+    await backgroundManager.startSession({ app: "com.apple.finder" });
+    const background = await backgroundManager.act({
+      type: "pressText",
+      text: "Continue",
+    });
+
+    assert.notEqual(background.id, foregroundOwner);
+    assert.equal(overlayController.ownerId, background.id);
+    assert.equal(overlayController.visible, false);
+    assert.equal(
+      overlayController.updates.at(-1).targetVisibility,
+      "hidden",
+    );
+    assert.deepEqual(background.agentCursor, { x: 70, y: 55 });
+  } finally {
+    await foregroundManager.cleanup();
+    await backgroundManager.cleanup();
+    await bridge.close();
+  }
+});
+
+test("foreground semantic action does not dispatch when overlay publication is unavailable", async () => {
+  const nativeClient = fakeNativeClient({ targetVisibility: "frontmost" });
+  const overlayController = {
+    updates: [],
+    async update(payload) {
+      this.updates.push(payload);
+      return {
+        available: false,
+        visible: false,
+        reason: "overlay unavailable",
+      };
+    },
+    async destroy() {
+      return { available: true, visible: false, destroyed: true };
+    },
+  };
+  const manager = createComputerUseManager({
+    nativeClient,
+    overlayController,
+  });
+  await manager.startSession({ app: "com.apple.finder" });
+
+  const state = await manager.act({
+    type: "pressText",
+    text: "Continue",
+  });
+  const trace = state.trace.at(-1);
+
+  assert.equal(trace.status, "failed");
+  assert.match(trace.error, /overlay unavailable/);
+  assert.equal(trace.evidence.ok, false);
+  assert.equal(trace.evidence.dispatchAttempted, false);
+  assert.equal(trace.evidence.dispatched, false);
+  assert.equal(trace.visualProof.nativeDispatch, "not-attempted");
+  assert.deepEqual(nativeClient.actPayloads, []);
 });
 
 test("computer use MCP default result is compact and excludes raw platform evidence", async () => {

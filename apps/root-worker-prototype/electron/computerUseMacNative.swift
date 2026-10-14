@@ -2141,6 +2141,9 @@ final class McpComputerUseSession {
   var policy: [String: Any]?
   var error: [String: Any]?
   var agentCursor: [String: Double]?
+  var cursorEstablishedByAction = false
+  var cursorTargetWindowId: Int?
+  var cursorWindowOffset: [String: Double]?
   var pointerPath: [[String: Any]] = []
   var overlay: [String: Any] = [
     "mode": "target-bound",
@@ -2200,6 +2203,9 @@ final class McpComputerUseSession {
       "systemCursor": observation?["systemCursor"] ?? observation?["cursor"] ?? NSNull(),
       "agentCursor": agentCursor as Any,
       "cursor": agentCursor as Any,
+      "cursorEstablishedByAction": cursorEstablishedByAction,
+      "cursorTargetWindowId": cursorTargetWindowId as Any,
+      "cursorWindowOffset": cursorWindowOffset as Any,
       "pointerPath": pointerPath,
       "limitations": observation?["limitations"] ?? [],
       "overlay": overlay,
@@ -2357,37 +2363,48 @@ func mcpPublishOverlay(
   actionType: String?,
   actionState: String,
   method: String?,
-  error: String? = nil
+  error: String? = nil,
+  recordMovement: Bool = true
 ) -> [String: Any] {
   guard let point = point else {
-    mcpDestroyOverlay(session)
-    session.overlay = [
-      "mode": "target-bound",
-      "visible": false,
-      "reason": "The resolved control did not expose a safe screen-space target point.",
-    ]
-    return session.overlay
-  }
-  guard let targetContext = mcpTargetWindowOverlayContext(session.observation) else {
-    session.agentCursor = nil
-    session.pointerPath.removeAll()
-    session.overlay = [
-      "mode": "target-bound",
-      "visible": false,
-      "state": actionState,
-      "reason": "Agent cursor overlay is hidden because the target app is not frontmost or the resolved target window is unavailable.",
-    ]
-    _ = mcpOverlayRequest(["type": "destroy"])
     return session.overlay
   }
   let origin = session.agentCursor ??
     mcpPoint(session.observation?["systemCursor"] ?? session.observation?["cursor"]) ??
     point
-  let path = mcpAgentCursorPath(from: origin, to: point, source: actionType ?? "action")
+  let path = recordMovement
+    ? mcpAgentCursorPath(from: origin, to: point, source: actionType ?? "action")
+    : []
   session.agentCursor = point
-  session.pointerPath.append(contentsOf: path)
-  if session.pointerPath.count > maxMcpPointerPathItems {
-    session.pointerPath.removeFirst(session.pointerPath.count - maxMcpPointerPathItems)
+  session.cursorEstablishedByAction = true
+  if recordMovement {
+    session.pointerPath.append(contentsOf: path)
+    if session.pointerPath.count > maxMcpPointerPathItems {
+      session.pointerPath.removeFirst(session.pointerPath.count - maxMcpPointerPathItems)
+    }
+  }
+  if let targetApp = session.observation?["targetApp"] as? [String: Any],
+    let window = targetApp["window"] as? [String: Any],
+    let windowId = number(window["windowId"] ?? window["id"]).map(Int.init),
+    let bounds = mcpWindowBounds(window),
+    let x = number(bounds["x"]),
+    let y = number(bounds["y"]) {
+    session.cursorTargetWindowId = windowId
+    session.cursorWindowOffset = [
+      "x": (point["x"] ?? 0) - x,
+      "y": (point["y"] ?? 0) - y,
+    ]
+  }
+  guard let targetContext = mcpTargetWindowOverlayContext(session.observation) else {
+    session.overlay = [
+      "mode": "target-bound",
+      "visible": false,
+      "state": actionState,
+      "publication": "background-hidden",
+      "reason": "Agent cursor overlay is hidden because the target app is not frontmost or the resolved target window is unavailable.",
+    ]
+    mcpClaimHiddenOverlay(session)
+    return session.overlay
   }
   let proof: [String: Any] = [
     "version": "computer-use-visual-proof-v1",
@@ -2395,14 +2412,21 @@ func mcpPublishOverlay(
     "state": actionState,
     "method": method as Any,
     "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
+    "logicalMovement": "completed",
+    "overlayPublication": "published",
+    "nativeDispatch": actionState == "target" || actionState == "press" ||
+      actionState == "text-target" || actionState == "confirm"
+      ? "pending"
+      : actionState == "success" ? "completed" : "failed",
     "systemCursorMoved": false,
     "error": error as Any,
   ]
   let response = mcpOverlayRequest([
     "type": "update",
     "payload": [
+      "ownerId": session.id,
       "agentCursor": point,
-      "durationMs": 180,
+      "durationMs": recordMovement ? 180 : 0,
       "pathSamples": path,
       "pointerPath": session.pointerPath,
       "status": actionState,
@@ -2418,27 +2442,56 @@ func mcpPublishOverlay(
     ],
   ])
   if response["superseded"] as? Bool == true || response["ignored"] as? Bool == true {
-    return session.overlay
+    return [
+      "mode": "target-bound",
+      "visible": false,
+      "publication": "superseded",
+      "reason": response["reason"] ?? "Overlay publication was superseded by another session.",
+    ]
   }
   let visible = response["visible"] as? Bool ?? response["available"] as? Bool ?? false
-  if !visible {
-    session.agentCursor = nil
-    session.pointerPath.removeAll()
-    _ = mcpOverlayRequest(["type": "destroy"])
-  }
   session.overlay = [
     "mode": "target-bound",
     "visible": visible,
     "state": actionState,
+    "publication": visible ? "published" : "failed",
+    "ownerId": session.id,
     "reason": visible ? NSNull() : response["reason"] ?? "Overlay update was unavailable.",
   ]
   return session.overlay
 }
 
-func mcpDestroyOverlay(_ session: McpComputerUseSession?) {
-  _ = mcpOverlayRequest(["type": "destroy"])
-  session?.agentCursor = nil
-  session?.pointerPath.removeAll()
+func mcpClaimHiddenOverlay(_ session: McpComputerUseSession) {
+  _ = mcpOverlayRequest([
+    "type": "update",
+    "payload": [
+      "ownerId": session.id,
+      "agentCursor": session.agentCursor as Any,
+      "targetVisibility": "hidden",
+      "status": session.overlay["state"] ?? session.status,
+      "visualProof": NSNull(),
+    ],
+  ])
+}
+
+func mcpDestroyOverlay(
+  _ session: McpComputerUseSession?,
+  clearLogicalCursor: Bool = true
+) {
+  var payload: [String: Any] = [:]
+  if let session = session {
+    payload["ownerId"] = session.id
+  } else {
+    payload["force"] = true
+  }
+  _ = mcpOverlayRequest(["type": "destroy", "payload": payload])
+  if clearLogicalCursor {
+    session?.agentCursor = nil
+    session?.cursorEstablishedByAction = false
+    session?.cursorTargetWindowId = nil
+    session?.cursorWindowOffset = nil
+    session?.pointerPath.removeAll()
+  }
   session?.overlay = [
     "mode": "target-bound",
     "visible": false,
@@ -2475,6 +2528,9 @@ func runMcpServer() {
     } catch {
       writeMcpResponse(["jsonrpc": "2.0", "id": requestId, "error": mcpError(-32000, "\(error)")])
     }
+  }
+  for session in sessions.values {
+    mcpDestroyOverlay(session)
   }
 }
 
@@ -2518,6 +2574,9 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
     )
   case "computer.start_session":
     let id = mcpSessionId(args)
+    if let existing = sessions[id] {
+      mcpDestroyOverlay(existing)
+    }
     let session = McpComputerUseSession(id: id, args: args)
     sessions[id] = session
     observeMcpSession(session, reason: "start")
@@ -2547,7 +2606,8 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
   case "computer.find_text":
     let query = try mcpRequiredString(args["text"], "text")
     let session = mcpGetOrCreateSession(args, sessions: &sessions)
-    observeMcpSession(session, reason: "pre-action")
+    let observationSucceeded = observeMcpSession(session, reason: "pre-action")
+    let preActionObservationError = observationSucceeded ? nil : session.error
     let action: [String: Any] = [
       "type": "findText",
       "text": query,
@@ -2556,7 +2616,16 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
     let policy = mcpPolicyForAction(action, session: session)
     session.policy = policy
     if policy["allowed"] as? Bool != true {
-      appendMcpTrace(session, action: action, policy: policy, evidence: NSNull(), status: "blocked", error: policy["reason"] as? String)
+      appendMcpTrace(
+        session,
+        action: action,
+        policy: policy,
+        evidence: NSNull(),
+        status: "blocked",
+        error: policy["reason"] as? String,
+        preserveSessionError: !observationSucceeded,
+        preActionObservationError: preActionObservationError
+      )
       return formatMcpToolResult([
         "ok": true,
         "tool": name,
@@ -2565,7 +2634,13 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
         "status": "blocked",
         "policy": policy,
         "evidence": NSNull(),
-        "audit": mcpAudit(session: session, status: "blocked", evidence: NSNull()),
+        "audit": mcpAudit(
+          session: session,
+          status: "blocked",
+          evidence: NSNull(),
+          preActionObservationError: preActionObservationError
+        ),
+        "preActionObservationError": preActionObservationError as Any,
         "error": policy["reason"] as Any,
         "permissions": mcpPermissions(from: session.observation),
         "state": session.state(),
@@ -2635,7 +2710,8 @@ func mcpGetOrCreateSession(_ args: [String: Any], sessions: inout [String: McpCo
   return session
 }
 
-func observeMcpSession(_ session: McpComputerUseSession, reason: String) {
+@discardableResult
+func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool {
   var request: [String: Any] = [
     "includePerception": session.includePerception,
     "perceptionLimit": session.perceptionLimit,
@@ -2650,28 +2726,161 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) {
   if session.includeScreenshotData {
     mcpAttachScreenshots(to: &result, includeScreenshotData: true)
   }
+  let hadObservation = session.observation != nil
   session.sequence += 1
+  if (result["ok"] as? Bool) == false {
+    session.status = "error"
+    session.error = [
+      "phase": "observe",
+      "message": result["error"] ?? "observe failed",
+      "atMs": nowUnixTimestampMs(),
+    ]
+    session.updatedAtMs = nowUnixTimestampMs()
+    mcpClaimHiddenOverlay(session)
+    session.overlay = [
+      "mode": "target-bound",
+      "visible": false,
+      "publication": "observation-failed",
+      "reason": result["error"] ?? "observe failed",
+    ]
+    return false
+  }
   session.observation = result
   session.observation?["sequence"] = session.sequence
   session.observation?["reason"] = reason
   session.observation?["observedAtMs"] = nowUnixTimestampMs()
-  session.status = (result["ok"] as? Bool) == false ? "error" : "active"
-  session.error = (result["ok"] as? Bool) == false ? ["phase": "observe", "message": result["error"] ?? "observe failed", "atMs": nowUnixTimestampMs()] : nil
+  session.status = "active"
+  session.error = nil
   if session.targetApp == nil,
     let app = result["frontmostApp"] as? [String: Any] ?? result["activeApp"] as? [String: Any] {
     session.targetApp = app["bundleIdentifier"] as? String ?? app["name"] as? String
   }
-  if session.agentCursor == nil {
+  if !hadObservation &&
+    session.agentCursor == nil &&
+    !session.cursorEstablishedByAction {
     session.agentCursor = mcpPoint(result["systemCursor"] ?? result["cursor"])
   }
   session.updatedAtMs = nowUnixTimestampMs()
+  mcpReconcileOverlayAfterObservation(session)
+  return true
+}
+
+func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
+  guard session.cursorEstablishedByAction, var point = session.agentCursor else {
+    return
+  }
+  guard
+    let targetApp = session.observation?["targetApp"] as? [String: Any],
+    let window = targetApp["window"] as? [String: Any],
+    let windowId = number(window["windowId"] ?? window["id"]).map(Int.init),
+    let bounds = mcpWindowBounds(window),
+    let boundsX = number(bounds["x"]),
+    let boundsY = number(bounds["y"])
+  else {
+    mcpClaimHiddenOverlay(session)
+    session.agentCursor = nil
+    session.cursorEstablishedByAction = false
+    session.cursorTargetWindowId = nil
+    session.cursorWindowOffset = nil
+    session.pointerPath.removeAll()
+    return
+  }
+  if let anchoredWindowId = session.cursorTargetWindowId,
+    anchoredWindowId != windowId {
+    mcpClaimHiddenOverlay(session)
+    session.agentCursor = nil
+    session.cursorEstablishedByAction = false
+    session.cursorTargetWindowId = nil
+    session.cursorWindowOffset = nil
+    session.pointerPath.removeAll()
+    return
+  }
+  if let offset = session.cursorWindowOffset {
+    point = [
+      "x": boundsX + (offset["x"] ?? 0),
+      "y": boundsY + (offset["y"] ?? 0),
+    ]
+    session.agentCursor = point
+  }
+  let targetVisibility = session.observation?["targetVisibility"] as? String ?? "unknown"
+  if targetVisibility != "frontmost" || window["minimized"] as? Bool == true {
+    mcpClaimHiddenOverlay(session)
+    session.overlay = [
+      "mode": "target-bound",
+      "visible": false,
+      "publication": targetVisibility == "frontmost" ? "window-hidden" : "background-hidden",
+      "reason": targetVisibility == "frontmost"
+        ? "Agent cursor overlay is hidden because the resolved target window is minimized."
+        : "Agent cursor overlay is hidden because the target app is not frontmost.",
+    ]
+    return
+  }
+  _ = mcpPublishOverlay(
+    session,
+    point: point,
+    actionType: nil,
+    actionState: session.overlay["state"] as? String ?? "active",
+    method: "session-reconcile",
+    recordMovement: false
+  )
 }
 
 func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throws -> [String: Any] {
   let normalized = try normalizeMcpAction(action)
-  observeMcpSession(session, reason: "pre-action")
+  let observationSucceeded = observeMcpSession(session, reason: "pre-action")
   let beforeObservation = session.observation
   let dispatchObservation = session.observation
+  if !observationSucceeded {
+    let reason = session.error?["message"] as? String ?? "Pre-action observation failed."
+    let preActionObservationError = session.error
+    let policy = mcpPolicy(
+      kind: "observation-unavailable",
+      risk: mcpRiskLevel(normalized),
+      allowed: false,
+      reason: reason,
+      session: session
+    )
+    let evidence: [String: Any] = [
+      "ok": false,
+      "dispatchAttempted": false,
+      "dispatched": false,
+      "error": reason,
+    ]
+    session.policy = policy
+    appendMcpTrace(
+      session,
+      action: traceMcpAction(normalized),
+      policy: policy,
+      evidence: evidence,
+      status: "failed",
+      error: reason,
+      beforeObservation: beforeObservation,
+      dispatchObservation: dispatchObservation,
+      preserveSessionError: true,
+      preActionObservationError: preActionObservationError
+    )
+    return [
+      "ok": true,
+      "tool": "computer.act",
+      "sessionId": session.id,
+      "action": traceMcpAction(normalized),
+      "status": "failed",
+      "policy": policy,
+      "evidence": evidence,
+      "audit": mcpAudit(
+        session: session,
+        status: "failed",
+        evidence: evidence,
+        beforeObservation: beforeObservation,
+        dispatchObservation: dispatchObservation,
+        preActionObservationError: preActionObservationError
+      ),
+      "preActionObservationError": preActionObservationError as Any,
+      "error": reason,
+      "permissions": mcpPermissions(from: session.observation),
+      "state": session.state(),
+    ]
+  }
   let policy = mcpPolicyForAction(normalized, session: session)
   session.policy = policy
   if policy["allowed"] as? Bool != true {
@@ -2686,7 +2895,6 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
       beforeObservation: beforeObservation,
       dispatchObservation: dispatchObservation
     )
-    mcpDestroyOverlay(session)
     return [
       "ok": true,
       "tool": "computer.act",
@@ -2737,16 +2945,53 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     status = "failed"
     errorMessage = "\(error)"
   }
-  observeMcpSession(session, reason: "post-action")
+  let rawEvidenceObject = rawEvidence as? [String: Any]
+  let publicationGateFailed =
+    rawEvidenceObject?["overlayPublicationFailed"] as? Bool == true
+  let postObservationSucceeded = publicationGateFailed
+    ? true
+    : observeMcpSession(session, reason: "post-action")
+  let postObservationError = postObservationSucceeded ? nil : session.error
   var evidence = mcpActionEvidence(rawEvidence, before: dispatchObservation)
   let visualPoint = mcpVisualPoint(action: normalized, evidence: evidence)
-  if status == "completed" {
+  if publicationGateFailed {
+    evidence = mcpEvidenceWithVisualProof(
+      evidence,
+      action: normalized,
+      overlay: session.overlay,
+      proofStatus: "failed",
+      nativeDispatch: "not-attempted",
+      error: errorMessage
+    )
+  } else if !postObservationSucceeded {
+    evidence = mcpEvidenceWithVisualProof(
+      evidence,
+      action: normalized,
+      overlay: session.overlay,
+      proofStatus: status == "completed" ? "completed" : "failed",
+      nativeDispatch:
+        (evidence as? [String: Any])?["dispatched"] as? Bool == true
+          ? "completed"
+          : (evidence as? [String: Any])?["dispatchAttempted"] as? Bool == false
+            ? "not-attempted"
+            : "failed",
+      error: errorMessage
+    )
+  } else if status == "completed" {
     let overlay = mcpPublishOverlay(
       session,
       point: visualPoint,
       actionType: normalized["type"] as? String,
       actionState: "success",
-      method: (evidence as? [String: Any])?["method"] as? String
+      method: (evidence as? [String: Any])?["method"] as? String,
+      recordMovement: false
+    )
+    evidence = mcpEvidenceWithVisualProof(
+      evidence,
+      action: normalized,
+      overlay: overlay,
+      proofStatus: "completed",
+      nativeDispatch: "completed"
     )
     if session.observation?["targetVisibility"] as? String == "frontmost",
       overlay["visible"] as? Bool != true {
@@ -2757,15 +3002,28 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
       )
     }
   } else {
-    _ = mcpPublishOverlay(
+    let overlay = mcpPublishOverlay(
       session,
       point: visualPoint,
       actionType: normalized["type"] as? String,
       actionState: "failure",
       method: (evidence as? [String: Any])?["method"] as? String,
+      error: errorMessage,
+      recordMovement: false
+    )
+    evidence = mcpEvidenceWithVisualProof(
+      evidence,
+      action: normalized,
+      overlay: overlay,
+      proofStatus: "failed",
+      nativeDispatch:
+        (evidence as? [String: Any])?["dispatchAttempted"] as? Bool == false
+          ? "not-attempted"
+          : (evidence as? [String: Any])?["dispatched"] as? Bool == true
+            ? "completed"
+            : "failed",
       error: errorMessage
     )
-    mcpDestroyOverlay(session)
   }
   appendMcpTrace(
     session,
@@ -2775,7 +3033,9 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     status: status,
     error: errorMessage,
     beforeObservation: beforeObservation,
-    dispatchObservation: dispatchObservation
+    dispatchObservation: dispatchObservation,
+    preserveSessionError: !postObservationSucceeded,
+    postObservationError: postObservationError
   )
   return [
     "ok": true,
@@ -2790,12 +3050,44 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
       status: status,
       evidence: evidence,
       beforeObservation: beforeObservation,
-      dispatchObservation: dispatchObservation
+      dispatchObservation: dispatchObservation,
+      postObservationError: postObservationError
     ),
+    "postActionObservationError": postObservationError as Any,
     "error": errorMessage as Any,
     "permissions": mcpPermissions(from: session.observation),
     "state": session.state(),
   ]
+}
+
+func mcpEvidenceWithVisualProof(
+  _ evidence: Any,
+  action: [String: Any],
+  overlay: [String: Any],
+  proofStatus: String,
+  nativeDispatch: String,
+  error: String? = nil
+) -> Any {
+  var result = evidence as? [String: Any] ?? ["result": evidence]
+  let targetVisibility = result["targetVisibility"] ?? "unknown"
+  result["visualProof"] = [
+    "version": "computer-use-visual-proof-v1",
+    "visualization": "targetBound",
+    "visualAction": action["type"] ?? "action",
+    "method": "target-bound-overlay",
+    "proofStatus": proofStatus,
+    "logicalMovement": mcpVisualPoint(action: action, evidence: evidence) == nil
+      ? "unavailable"
+      : "completed",
+    "overlayPublication": overlay["publication"] ??
+      ((overlay["visible"] as? Bool == true) ? "published" : "background-hidden"),
+    "nativeDispatch": nativeDispatch,
+    "systemCursorMoved": false,
+    "targetVisibility": targetVisibility,
+    "backgroundDesktopOverlaySuppressed": (targetVisibility as? String) != "frontmost",
+    "error": error as Any,
+  ]
+  return result
 }
 
 func mcpEvidenceWithVisualProofFailure(
@@ -2810,6 +3102,9 @@ func mcpEvidenceWithVisualProofFailure(
     "visualAction": action["type"] ?? "action",
     "method": "target-bound-overlay",
     "proofStatus": "failed",
+    "logicalMovement": "completed",
+    "overlayPublication": "failed",
+    "nativeDispatch": "completed",
     "systemCursorMoved": false,
     "targetVisibility": "frontmost",
     "error": overlay["reason"] ?? "Computer Use overlay was unavailable.",
@@ -2907,13 +3202,21 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       let point = mcpPoint(match["point"]) else {
       return match
     }
-    _ = mcpPublishOverlay(
+    guard mcpMoveSemanticCursorBeforeDispatch(
       session,
       point: point,
       actionType: type,
       actionState: "press",
       method: "accessibility-press"
-    )
+    ) else {
+      return mergeDictionaries(match, [
+        "ok": false,
+        "dispatchAttempted": false,
+        "dispatched": false,
+        "overlayPublicationFailed": true,
+        "error": "Computer Use overlay could not publish the foreground cursor before dispatch.",
+      ])
+    }
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "clickText requires a target app"]
     }
@@ -2938,7 +3241,8 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       requireWritable: true
     )
     guard match["matchStatus"] as? String == "unique",
-      let candidate = (match["matches"] as? [[String: Any]])?.first else {
+      let candidate = (match["matches"] as? [[String: Any]])?.first,
+      let point = mcpPoint(match["point"]) else {
       return mergeDictionaries(match, ["ok": false, "dispatched": false])
     }
     var nativeAction: [String: Any] = [
@@ -2950,14 +3254,20 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
     }
-    if let point = mcpPoint(match["point"]) {
-      _ = mcpPublishOverlay(
-        session,
-        point: point,
-        actionType: type,
-        actionState: "text-target",
-        method: "accessibility-set-value"
-      )
+    guard mcpMoveSemanticCursorBeforeDispatch(
+      session,
+      point: point,
+      actionType: type,
+      actionState: "text-target",
+      method: "accessibility-set-value"
+    ) else {
+      return mergeDictionaries(match, [
+        "ok": false,
+        "dispatchAttempted": false,
+        "dispatched": false,
+        "overlayPublicationFailed": true,
+        "error": "Computer Use overlay could not publish the foreground cursor before dispatch.",
+      ])
     }
     return mergeDictionaries(match, runNativeHelperCommand("setText", nativeAction))
   case "pressText":
@@ -2971,18 +3281,32 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
     }
-    let match = mcpFindText(query: nativeAction["text"] as? String ?? "", maxMatches: 2, session: session)
-    if match["matchStatus"] as? String == "unique",
-      let point = mcpPoint(match["point"]) {
-      _ = mcpPublishOverlay(
-        session,
-        point: point,
-        actionType: type,
-        actionState: "press",
-        method: "accessibility-press"
-      )
+    let match = mcpFindText(
+      query: nativeAction["text"] as? String ?? "",
+      maxMatches: 2,
+      session: session,
+      requirePressable: true
+    )
+    guard match["matchStatus"] as? String == "unique",
+      let point = mcpPoint(match["point"]) else {
+      return mergeDictionaries(match, ["ok": false, "dispatched": false])
     }
-    return runNativeHelperCommand("pressText", nativeAction)
+    guard mcpMoveSemanticCursorBeforeDispatch(
+      session,
+      point: point,
+      actionType: type,
+      actionState: "press",
+      method: "accessibility-press"
+    ) else {
+      return mergeDictionaries(match, [
+        "ok": false,
+        "dispatchAttempted": false,
+        "dispatched": false,
+        "overlayPublicationFailed": true,
+        "error": "Computer Use overlay could not publish the foreground cursor before dispatch.",
+      ])
+    }
+    return mergeDictionaries(match, runNativeHelperCommand("pressText", nativeAction))
   case "confirmText":
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "confirmText requires a target app"]
@@ -2994,21 +3318,62 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
     }
-    let match = mcpFindText(query: nativeAction["query"] as? String ?? "", maxMatches: 2, session: session)
-    if match["matchStatus"] as? String == "unique",
-      let point = mcpPoint(match["point"]) {
-      _ = mcpPublishOverlay(
-        session,
-        point: point,
-        actionType: type,
-        actionState: "confirm",
-        method: "accessibility-confirm"
-      )
+    let match = mcpFindText(
+      query: nativeAction["query"] as? String ?? "",
+      maxMatches: 2,
+      session: session,
+      requireWritable: true
+    )
+    guard match["matchStatus"] as? String == "unique",
+      let point = mcpPoint(match["point"]) else {
+      return mergeDictionaries(match, ["ok": false, "dispatched": false])
     }
-    return runNativeHelperCommand("confirmText", nativeAction)
+    guard mcpMoveSemanticCursorBeforeDispatch(
+      session,
+      point: point,
+      actionType: type,
+      actionState: "confirm",
+      method: "accessibility-confirm"
+    ) else {
+      return mergeDictionaries(match, [
+        "ok": false,
+        "dispatchAttempted": false,
+        "dispatched": false,
+        "overlayPublicationFailed": true,
+        "error": "Computer Use overlay could not publish the foreground cursor before dispatch.",
+      ])
+    }
+    return mergeDictionaries(match, runNativeHelperCommand("confirmText", nativeAction))
   default:
     throw McpServerError(code: -32602, message: "Unsupported Computer Use action: \(type)")
   }
+}
+
+func mcpMoveSemanticCursorBeforeDispatch(
+  _ session: McpComputerUseSession,
+  point: [String: Double],
+  actionType: String,
+  actionState: String,
+  method: String
+) -> Bool {
+  let overlay = mcpPublishOverlay(
+    session,
+    point: point,
+    actionType: actionType,
+    actionState: actionState,
+    method: method
+  )
+  if session.observation?["targetVisibility"] as? String != "frontmost" {
+    return true
+  }
+  guard overlay["visible"] as? Bool == true else {
+    session.overlay = overlay
+    return false
+  }
+  if session.observation?["targetVisibility"] as? String == "frontmost" {
+    usleep(useconds_t(180 * 1_000))
+  }
+  return true
 }
 
 func runNativeHelperCommand(_ command: String, _ payload: [String: Any]) -> [String: Any] {
@@ -3561,7 +3926,10 @@ func appendMcpTrace(
   status: String,
   error: String?,
   beforeObservation: [String: Any]? = nil,
-  dispatchObservation: [String: Any]? = nil
+  dispatchObservation: [String: Any]? = nil,
+  preserveSessionError: Bool = false,
+  preActionObservationError: [String: Any]? = nil,
+  postObservationError: [String: Any]? = nil
 ) {
   session.sequence += 1
   let before = beforeObservation ?? session.observation
@@ -3583,7 +3951,9 @@ func appendMcpTrace(
       status: status,
       evidence: evidence,
       beforeObservation: before,
-      dispatchObservation: dispatch
+      dispatchObservation: dispatch,
+      preActionObservationError: preActionObservationError,
+      postObservationError: postObservationError
     ),
   ]
   session.trace.append(item)
@@ -3591,8 +3961,14 @@ func appendMcpTrace(
     session.trace.removeFirst(session.trace.count - 80)
   }
   session.policy = policy
-  session.status = status == "blocked" ? "active" : status == "failed" ? "error" : "active"
-  session.error = error == nil ? nil : ["phase": "action", "message": error!, "atMs": nowUnixTimestampMs()]
+  if !preserveSessionError {
+    session.status = status == "blocked" ? "active" : status == "failed" ? "error" : "active"
+    session.error = error == nil ? nil : [
+      "phase": "action",
+      "message": error!,
+      "atMs": nowUnixTimestampMs(),
+    ]
+  }
   session.updatedAtMs = nowUnixTimestampMs()
 }
 
@@ -3601,7 +3977,9 @@ func mcpAudit(
   status: String,
   evidence: Any,
   beforeObservation: [String: Any]? = nil,
-  dispatchObservation: [String: Any]? = nil
+  dispatchObservation: [String: Any]? = nil,
+  preActionObservationError: [String: Any]? = nil,
+  postObservationError: [String: Any]? = nil
 ) -> [String: Any] {
   let before = beforeObservation ?? session.observation
   let dispatch = dispatchObservation ?? before
@@ -3636,6 +4014,8 @@ func mcpAudit(
       "status": status,
       "completedAtMs": nowUnixTimestampMs(),
       "actionEvidence": evidence,
+      "preActionObservationError": preActionObservationError as Any,
+      "postObservationError": postObservationError as Any,
     ],
   ]
 }
@@ -3867,6 +4247,17 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
   if let limitation = evidence?["limitation"] as? [String: Any] {
     compact["limitation"] = mcpCompactLimitation(limitation)
   }
+  if let visualProof = evidence?["visualProof"] as? [String: Any] {
+    compact["visualProof"] = mcpCompactVisualProof(visualProof)
+  }
+  return mcpPrunedJsonObject(compact)
+}
+
+func mcpCompactVisualProof(_ proof: [String: Any]) -> [String: Any] {
+  var compact: [String: Any] = [:]
+  mcpAssign(&compact, "logicalMovement", proof["logicalMovement"])
+  mcpAssign(&compact, "overlayPublication", proof["overlayPublication"])
+  mcpAssign(&compact, "nativeDispatch", proof["nativeDispatch"])
   return mcpPrunedJsonObject(compact)
 }
 

@@ -91,7 +91,7 @@ test("computer use overlay binds a click-through transparent window directly abo
     visible: true,
     targetWindowId: 123,
   });
-  assert.match(windows[0].webContents.scripts[0], /Cursor\(null,\s*\d+\)/);
+  assert.equal(windows[0].webContents.scripts.length, 1);
   assert.match(windows[0].webContents.scripts.at(-1), /agentCursor/);
   assert.match(windows[0].webContents.scripts.at(-1), /pathSamples/);
   assert.match(windows[0].webContents.scripts.at(-1), /targetBounds/);
@@ -386,7 +386,7 @@ test("computer use overlay cleans up when the resolved target window is invalida
   assert.equal(controller.window, null);
 });
 
-test("computer use overlay destroys the exact-window host after a bounded proof lifetime", async () => {
+test("computer use overlay keeps the exact-window host until explicit destroy", async () => {
   const windows = [];
   const timers = new Map();
   let nextTimerId = 1;
@@ -419,7 +419,6 @@ test("computer use overlay destroys the exact-window host after a bounded proof 
   const controller = createComputerUseOverlayController({
     BrowserWindow: FakeBrowserWindow,
     restoreActivationPolicy: false,
-    proofLifetimeMs: 900,
     setTimeoutFn(callback, delay) {
       const id = nextTimerId++;
       timers.set(id, {
@@ -437,6 +436,7 @@ test("computer use overlay destroys the exact-window host after a bounded proof 
   });
 
   await controller.update({
+    ownerId: "session-a",
     agentCursor: { x: 40, y: 50 },
     targetBounds: { x: 10, y: 20, width: 300, height: 200 },
     targetWindowId: 123,
@@ -444,54 +444,33 @@ test("computer use overlay destroys the exact-window host after a bounded proof 
   });
 
   assert.equal(windows[0].closed, false);
-  assert.equal(timers.size, 1);
-  const [{ callback, delay }] = timers.values();
-  assert.equal(delay, 900);
-
-  callback();
-  await Promise.resolve();
-
+  assert.equal(timers.size, 0);
+  await controller.destroy({ ownerId: "session-a" });
   assert.equal(windows[0].closed, true);
   assert.equal(controller.window, null);
-  assert.equal(timers.size, 0);
 });
 
-test("computer use overlay cancels the old proof timer before an in-flight update", { timeout: 2_000 }, async (t) => {
-  const timers = new Map();
-  let nextTimerId = 1;
-  let clearCount = 0;
-  let releaseSecondClear;
-  let markSecondClearStarted;
-  const secondClear = new Promise((resolve) => {
-    releaseSecondClear = resolve;
-  });
-  const secondClearStarted = new Promise((resolve) => {
-    markSecondClearStarted = resolve;
-  });
-  t.after(() => releaseSecondClear());
+test("computer use overlay ignores stale-owner destroy after a newer owner takes over", async () => {
+  const windows = [];
   class FakeBrowserWindow {
     constructor() {
       this.closed = false;
       this.webContents = {
-        executeJavaScript(script) {
-          if (/Cursor\(null/.test(script)) {
-            clearCount += 1;
-            if (clearCount === 2) {
-              markSecondClearStarted();
-              return secondClear;
-            }
-          }
-          return Promise.resolve();
-        },
+        async executeJavaScript() {},
       };
+      windows.push(this);
     }
     setIgnoreMouseEvents() {}
     loadURL() {
       return Promise.resolve();
     }
-    setBounds() {}
+    setBounds(bounds) {
+      this.bounds = bounds;
+    }
     showInactive() {}
-    moveAbove() {}
+    moveAbove(mediaSourceId) {
+      this.movedAbove = mediaSourceId;
+    }
     isDestroyed() {
       return this.closed;
     }
@@ -502,14 +481,6 @@ test("computer use overlay cancels the old proof timer before an in-flight updat
   const controller = createComputerUseOverlayController({
     BrowserWindow: FakeBrowserWindow,
     restoreActivationPolicy: false,
-    setTimeoutFn(callback) {
-      const id = nextTimerId++;
-      timers.set(id, callback);
-      return id;
-    },
-    clearTimeoutFn(id) {
-      timers.delete(id);
-    },
   });
   const payload = {
     agentCursor: { x: 40, y: 50 },
@@ -517,23 +488,26 @@ test("computer use overlay cancels the old proof timer before an in-flight updat
     targetWindowId: 123,
     targetVisibility: "frontmost",
   };
-  await controller.update(payload);
-  const [oldTimerId] = timers.keys();
 
-  const secondUpdate = controller.update({
+  await controller.update({ ...payload, ownerId: "session-a" });
+  await controller.update({
     ...payload,
+    ownerId: "session-b",
     agentCursor: { x: 60, y: 70 },
   });
-  await secondClearStarted;
+  const currentWindow = controller.window;
+  const staleDestroy = await controller.destroy({ ownerId: "session-a" });
 
-  assert.equal(timers.has(oldTimerId), false);
-  assert.equal(controller.window.closed, false);
+  assert.equal(windows.length, 2);
+  assert.equal(windows[0].closed, true);
+  assert.equal(currentWindow.closed, false);
+  assert.equal(staleDestroy.ignored, true);
+  assert.equal(staleDestroy.ownerId, "session-b");
+  assert.equal(controller.ownerId, "session-b");
 
-  releaseSecondClear();
-  await secondUpdate;
-
-  assert.equal(controller.window.closed, false);
-  assert.equal(timers.size, 1);
+  const currentDestroy = await controller.destroy({ ownerId: "session-b" });
+  assert.equal(currentDestroy.destroyed, true);
+  assert.equal(currentWindow.closed, true);
 });
 
 test("new target owns final host when an older publish resumes later", { timeout: 2_000 }, async (t) => {
@@ -635,7 +609,7 @@ test("new target owns final host when an older publish resumes later", { timeout
       .length,
     1,
   );
-  assert.equal(timers.size, 1);
+  assert.equal(timers.size, 0);
 });
 
 test("same-target newer publish keeps ownership when the older publish resolves last", { timeout: 2_000 }, async (t) => {
@@ -727,10 +701,10 @@ test("same-target newer publish keeps ownership when the older publish resolves 
     height: 220,
   });
   assert.deepEqual([...timers.keys()], timerIdsAfterNewPublish);
-  assert.equal(timers.size, 1);
+  assert.equal(timers.size, 0);
 });
 
-for (const pendingStage of ["ready", "clear", "publish"]) {
+for (const pendingStage of ["ready", "publish"]) {
   for (const replacementTargetWindowId of [123, 456]) {
     test(`late ${pendingStage} rejection cannot clean up a newer ${replacementTargetWindowId === 123 ? "same-target" : "cross-target"} host`, { timeout: 2_000 }, async (t) => {
       const timers = new Map();
@@ -756,9 +730,8 @@ for (const pendingStage of ["ready", "clear", "publish"]) {
               this.scripts.push(script);
               if (
                 this === windows[0] &&
-                ((pendingStage === "clear" && /Cursor\(null/.test(script)) ||
-                  (pendingStage === "publish" &&
-                    /"targetWindowId":123/.test(script)))
+                pendingStage === "publish" &&
+                /"targetWindowId":123/.test(script)
               ) {
                 markOldStageStarted();
                 return oldStage;
@@ -850,30 +823,30 @@ for (const pendingStage of ["ready", "clear", "publish"]) {
         `window:${replacementTargetWindowId}:0`,
       );
       assert.deepEqual([...timers.keys()], timerIdsAfterNewPublish);
-      assert.equal(timers.size, 1);
+      assert.equal(timers.size, 0);
     });
   }
 }
 
 test("destroy invalidates an in-flight overlay update before it can publish", { timeout: 2_000 }, async (t) => {
   const timers = new Map();
-  let releaseClear;
-  let markClearStarted;
-  const blockedClear = new Promise((resolve) => {
-    releaseClear = resolve;
+  let releasePublish;
+  let markPublishStarted;
+  const blockedPublish = new Promise((resolve) => {
+    releasePublish = resolve;
   });
-  const clearStarted = new Promise((resolve) => {
-    markClearStarted = resolve;
+  const publishStarted = new Promise((resolve) => {
+    markPublishStarted = resolve;
   });
-  t.after(() => releaseClear());
+  t.after(() => releasePublish());
   class FakeBrowserWindow {
     constructor() {
       this.closed = false;
       this.webContents = {
         executeJavaScript(script) {
-          if (/Cursor\(null/.test(script)) {
-            markClearStarted();
-            return blockedClear;
+          if (/"targetWindowId":123/.test(script)) {
+            markPublishStarted();
+            return blockedPublish;
           }
           return Promise.resolve();
         },
@@ -883,15 +856,9 @@ test("destroy invalidates an in-flight overlay update before it can publish", { 
     loadURL() {
       return Promise.resolve();
     }
-    setBounds() {
-      throw new Error("stale update set bounds after destroy");
-    }
-    showInactive() {
-      throw new Error("stale update showed after destroy");
-    }
-    moveAbove() {
-      throw new Error("stale update moved above after destroy");
-    }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {}
     isDestroyed() {
       return this.closed;
     }
@@ -917,7 +884,7 @@ test("destroy invalidates an in-flight overlay update before it can publish", { 
     targetWindowId: 123,
     targetVisibility: "frontmost",
   });
-  await clearStarted;
+  await publishStarted;
 
   await controller.destroy();
   const result = await update;
@@ -990,7 +957,7 @@ test("destroy settles an overlay update with permanently pending readiness", { t
   assert.equal(timers.size, 0);
 });
 
-for (const pendingStage of ["ready", "clear", "publish"]) {
+for (const pendingStage of ["ready", "publish"]) {
   for (const termination of ["destroy", "watchdog"]) {
     for (const lateOutcome of ["resolve", "reject"]) {
       test(`${termination} settles permanently pending ${pendingStage} and ignores late ${lateOutcome}`, { timeout: 2_000 }, async (t) => {
@@ -1013,9 +980,8 @@ for (const pendingStage of ["ready", "clear", "publish"]) {
             this.webContents = {
               executeJavaScript(script) {
                 if (
-                  (pendingStage === "clear" && /Cursor\(null/.test(script)) ||
-                  (pendingStage === "publish" &&
-                    /"targetWindowId":123/.test(script))
+                  pendingStage === "publish" &&
+                  /"targetWindowId":123/.test(script)
                 ) {
                   markPendingStarted();
                   return pending;
@@ -1100,7 +1066,7 @@ for (const pendingStage of ["ready", "clear", "publish"]) {
   }
 }
 
-for (const destroyedStage of ["ready", "clear", "publish"]) {
+for (const destroyedStage of ["ready", "publish"]) {
   test(`current overlay reports a host destroyed after ${destroyedStage} resolves`, { timeout: 2_000 }, async (t) => {
     const timers = new Map();
     const activationCalls = [];
@@ -1120,9 +1086,8 @@ for (const destroyedStage of ["ready", "clear", "publish"]) {
         this.webContents = {
           executeJavaScript: (script) => {
             if (
-              (destroyedStage === "clear" && /Cursor\(null/.test(script)) ||
-              (destroyedStage === "publish" &&
-                /"targetWindowId":123/.test(script))
+              destroyedStage === "publish" &&
+              /"targetWindowId":123/.test(script)
             ) {
               markStageStarted();
               return stageGate;
@@ -1185,7 +1150,6 @@ for (const destroyedStage of ["ready", "clear", "publish"]) {
 
     const expectedFailure = {
       ready: /destroyed while becoming ready/,
-      clear: /destroyed while clearing stale proof/,
       publish: /destroyed while publishing proof/,
     }[destroyedStage];
     await assert.rejects(update, expectedFailure);
@@ -1311,7 +1275,6 @@ for (const initializationStage of [
 
 for (const rejectionStage of [
   "ready",
-  "clear",
   "setBounds",
   "showInactive",
   "show",
@@ -1332,12 +1295,6 @@ for (const rejectionStage of [
         }
         this.webContents = {
           executeJavaScript(script) {
-            if (
-              rejectionStage === "clear" &&
-              /Cursor\(null/.test(script)
-            ) {
-              return Promise.reject(new Error("clear rejected"));
-            }
             if (
               rejectionStage === "publish" &&
               /"targetWindowId":123/.test(script)
@@ -1498,7 +1455,7 @@ for (const newerTargetWindowId of [123, 456]) {
     assert.equal(newerResult.visible, true);
     assert.equal(controller.window.closed, false);
     assert.equal(controller.targetWindowId, newerTargetWindowId);
-    assert.equal(timers.size, 1);
+    assert.equal(timers.size, 0);
     if (newerTargetWindowId === 456) {
       assert.equal(windows.length, 2);
       assert.equal(windows[0].closed, true);

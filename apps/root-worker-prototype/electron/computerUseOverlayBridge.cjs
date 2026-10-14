@@ -53,9 +53,11 @@ function createComputerUseOverlayBridgeServer({
       return result ?? { available: true, visible: true };
     }
     if (message.type === "destroy") {
-      await controller?.destroy?.();
-      controller = null;
-      return { available: true, visible: false, destroyed: true };
+      const result = await controller?.destroy?.(message.payload ?? {});
+      if (result?.ignored !== true) {
+        controller = null;
+      }
+      return result ?? { available: true, visible: false, destroyed: true };
     }
     throw new Error(`Unsupported overlay bridge message: ${String(message.type)}`);
   }
@@ -96,7 +98,7 @@ function createComputerUseOverlayBridgeServer({
   }
 
   async function close() {
-    await controller?.destroy?.();
+    await controller?.destroy?.({ force: true });
     controller = null;
     if (!server) {
       return;
@@ -131,8 +133,12 @@ function createComputerUseOverlayBridgeClient({
     async update(payload) {
       return requestOverlayBridge(socketPath, { type: "update", payload }, timeoutMs);
     },
-    async destroy() {
-      return requestOverlayBridge(socketPath, { type: "destroy" }, timeoutMs);
+    async destroy(payload = {}) {
+      return requestOverlayBridge(
+        socketPath,
+        { type: "destroy", payload },
+        timeoutMs,
+      );
     },
   };
 }
