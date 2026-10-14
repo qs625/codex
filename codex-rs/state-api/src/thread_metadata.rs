@@ -242,6 +242,26 @@ impl ThreadMetadataBuilder {
 }
 
 impl ThreadMetadata {
+    /// Preserve identity fields that may exist only in current-state metadata when an older
+    /// rollout does not carry them.
+    pub fn prefer_existing_identity(&mut self, existing: &Self) {
+        if self.thread_source.is_none() {
+            self.thread_source = existing.thread_source;
+        }
+        if self.root_thread_mode.is_none() {
+            self.root_thread_mode = existing.root_thread_mode;
+        }
+        if self.agent_nickname.is_none() {
+            self.agent_nickname.clone_from(&existing.agent_nickname);
+        }
+        if self.agent_role.is_none() {
+            self.agent_role.clone_from(&existing.agent_role);
+        }
+        if self.agent_path.is_none() {
+            self.agent_path.clone_from(&existing.agent_path);
+        }
+    }
+
     /// Preserve existing non-null Git fields when rollout-derived metadata is reconciled.
     pub fn prefer_existing_git_info(&mut self, existing: &Self) {
         if existing.git_sha.is_some() {

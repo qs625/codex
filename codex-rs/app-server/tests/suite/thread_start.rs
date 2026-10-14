@@ -1753,6 +1753,8 @@ async fn legacy_chat_resume_returns_and_lists_the_migrated_identity() -> Result<
         ProtocolSessionSource::Cli,
     );
     builder.thread_source = Some(ProtocolThreadSource::User);
+    let legacy_generated_path = thread_service_api::new_chat_root_agent_path();
+    builder.agent_path = Some(legacy_generated_path.to_string());
     builder.cwd = codex_home.path().join("shared-chat-cwd");
     builder.model_provider = Some("mock_provider".to_string());
     state_db
@@ -1760,6 +1762,7 @@ async fn legacy_chat_resume_returns_and_lists_the_migrated_identity() -> Result<
         .await?;
 
     let expected_path = thread_service_api::chat_root_agent_path(parsed_thread_id);
+    assert_ne!(legacy_generated_path, expected_path);
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
     let resume_id = mcp

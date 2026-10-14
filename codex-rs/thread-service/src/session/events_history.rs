@@ -2300,19 +2300,67 @@ impl Session {
     }
 
     pub(crate) async fn persist_rollout_items(&self, items: &[RolloutItem]) {
-        if let Some(live_thread) = self.live_thread()
-            && let Err(e) = live_thread.append_items(items).await
-        {
-            error!("failed to record rollout items: {e:#}");
+        if let Some(live_thread) = self.live_thread() {
+            if let Err(e) = live_thread.append_items(items).await {
+                error!("failed to record rollout items: {e:#}");
+            } else {
+                self.refresh_chat_thread_name_from_store(live_thread).await;
+            }
         }
         self.append_display_rollout_items(items).await;
     }
 
     pub(crate) async fn persist_rollout_items_without_display(&self, items: &[RolloutItem]) {
-        if let Some(live_thread) = self.live_thread()
-            && let Err(e) = live_thread.append_items(items).await
+        if let Some(live_thread) = self.live_thread() {
+            if let Err(e) = live_thread.append_items(items).await {
+                error!("failed to record rollout items: {e:#}");
+            } else {
+                self.refresh_chat_thread_name_from_store(live_thread).await;
+            }
+        }
+    }
+
+    async fn refresh_chat_thread_name_from_store(
+        &self,
+        live_thread: &dyn thread_store_api::LiveThreadHandle,
+    ) {
+        if self.display_presentation.lock().await.name.is_some() {
+            return;
+        }
+        let is_chat = matches!(
+            self.state
+                .lock()
+                .await
+                .session_configuration
+                .root_thread_mode,
+            Some(protocol::protocol::RootThreadMode::Chat)
+        );
+        if !is_chat {
+            return;
+        }
+        let stored_thread = match live_thread
+            .read_thread(/*include_archived*/ false, /*include_history*/ false)
+            .await
         {
-            error!("failed to record rollout items: {e:#}");
+            Ok(stored_thread) => stored_thread,
+            Err(err) => {
+                warn!(
+                    "failed to refresh live Chat presentation for {}: {err}",
+                    self.conversation_id
+                );
+                return;
+            }
+        };
+        let Some(name) = stored_thread.name else {
+            return;
+        };
+
+        let mut state = self.state.lock().await;
+        let mut presentation = self.display_presentation.lock().await;
+        if presentation.name.is_none() {
+            state.session_configuration.thread_name = Some(name.clone());
+            presentation.name = Some(name);
+            presentation.updated_at = stored_thread.updated_at.timestamp();
         }
     }
 

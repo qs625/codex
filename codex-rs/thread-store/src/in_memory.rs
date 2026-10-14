@@ -135,53 +135,6 @@ mod tests {
         assert_eq!(stored.root_thread_mode, Some(RootThreadMode::Chat));
     }
 
-    #[tokio::test]
-    async fn mismatched_title_check_does_not_consume_registered_handoff() {
-        let store = InMemoryThreadStore::default();
-        let thread_id = ThreadId::default();
-        store
-            .create_thread(chat_thread_params(thread_id))
-            .await
-            .expect("create Chat thread");
-        store
-            .register_thread_title_initialization(
-                thread_id,
-                "First accepted message".to_string(),
-                1,
-            )
-            .await;
-        store
-            .update_thread_metadata(UpdateThreadMetadataParams {
-                thread_id,
-                patch: ThreadMetadataPatch {
-                    title: Some("First accepted message".to_string()),
-                    ..Default::default()
-                },
-                include_archived: false,
-            })
-            .await
-            .expect("metadata sync applies title");
-
-        let mismatched = store
-            .set_thread_title_if_absent(
-                thread_id,
-                "Stale competing title".to_string(),
-                /*include_archived*/ false,
-            )
-            .await
-            .expect("mismatched title check");
-        assert_eq!(mismatched.outcome, ThreadTitleUpdateOutcome::AlreadyNamed);
-
-        let matching = store
-            .set_thread_title_if_absent(
-                thread_id,
-                "First accepted message".to_string(),
-                /*include_archived*/ false,
-            )
-            .await
-            .expect("matching consumer should retain the handoff");
-        assert_eq!(matching.outcome, ThreadTitleUpdateOutcome::Applied);
-    }
 }
 
 fn stores_guard() -> MutexGuard<'static, HashMap<String, Arc<InMemoryThreadStore>>> {
@@ -228,7 +181,6 @@ struct InMemoryThreadStoreState {
     histories: HashMap<ThreadId, Vec<RolloutItem>>,
     metadata_updates: HashMap<ThreadId, ThreadMetadataPatch>,
     names: HashMap<ThreadId, Option<String>>,
-    pending_title_notifications: HashMap<ThreadId, (String, u64, bool)>,
     rollout_paths: HashMap<PathBuf, ThreadId>,
 }
 
@@ -427,7 +379,6 @@ impl ThreadStore for InMemoryThreadStore {
             }
             let mut patch = params.patch;
             if let Some(name) = patch.name.clone() {
-                state.pending_title_notifications.remove(&params.thread_id);
                 state.names.insert(params.thread_id, name);
             }
             if let Some(title) = patch.title.clone() {
@@ -439,13 +390,7 @@ impl ThreadStore for InMemoryThreadStore {
                 if has_name {
                     patch.title = None;
                 } else {
-                    state.names.insert(params.thread_id, Some(title.clone()));
-                    if let Some((pending_title, _, applied)) =
-                        state.pending_title_notifications.get_mut(&params.thread_id)
-                        && pending_title == &title
-                    {
-                        *applied = true;
-                    }
+                    state.names.insert(params.thread_id, Some(title));
                 }
             }
             state
@@ -472,73 +417,28 @@ impl ThreadStore for InMemoryThreadStore {
                     message: "injected metadata update failure".to_string(),
                 });
             }
+            let stored = stored_thread_from_state(&state, thread_id, /*include_history*/ false)?;
+            if stored.root_thread_mode != Some(protocol::protocol::RootThreadMode::Chat) {
+                return Ok(ThreadTitleUpdate {
+                    thread: stored,
+                    outcome: ThreadTitleUpdateOutcome::AlreadyNamed,
+                });
+            }
             let has_name = state
                 .names
                 .get(&thread_id)
                 .and_then(Option::as_deref)
                 .is_some_and(|name| !name.trim().is_empty());
             let outcome = if has_name {
-                if state
-                    .pending_title_notifications
-                    .get(&thread_id)
-                    .is_some_and(|(pending_title, _, _)| pending_title == &title)
-                {
-                    if state
-                        .pending_title_notifications
-                        .remove(&thread_id)
-                        .is_some_and(|(_, _, applied)| applied)
-                    {
-                        ThreadTitleUpdateOutcome::Applied
-                    } else {
-                        ThreadTitleUpdateOutcome::AlreadyNamed
-                    }
-                } else {
-                    ThreadTitleUpdateOutcome::AlreadyNamed
-                }
+                ThreadTitleUpdateOutcome::AlreadyNamed
             } else {
                 state.names.insert(thread_id, Some(title.clone()));
-                state.pending_title_notifications.remove(&thread_id);
                 state.metadata_updates.entry(thread_id).or_default().title = Some(title);
                 ThreadTitleUpdateOutcome::Applied
             };
             let thread =
                 stored_thread_from_state(&state, thread_id, /*include_history*/ false)?;
             Ok(ThreadTitleUpdate { thread, outcome })
-        })
-    }
-
-    fn register_thread_title_initialization(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-        initialization_id: u64,
-    ) -> ThreadStoreFuture<'_, ()> {
-        Box::pin(async move {
-            self.state
-                .lock()
-                .await
-                .pending_title_notifications
-                .insert(thread_id, (title, initialization_id, false));
-        })
-    }
-
-    fn clear_thread_title_initialization(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-        initialization_id: u64,
-    ) -> ThreadStoreFuture<'_, ()> {
-        Box::pin(async move {
-            let mut state = self.state.lock().await;
-            if state
-                .pending_title_notifications
-                .get(&thread_id)
-                .is_some_and(|(pending_title, pending_initialization_id, _)| {
-                    pending_title == &title && *pending_initialization_id == initialization_id
-                })
-            {
-                state.pending_title_notifications.remove(&thread_id);
-            }
         })
     }
 

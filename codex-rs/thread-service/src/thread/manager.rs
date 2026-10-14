@@ -166,9 +166,10 @@ static FORCE_TEST_THREAD_SERVICE_BEHAVIOR: AtomicBool = AtomicBool::new(false);
 type CapturedOps = Vec<(ThreadId, Op)>;
 type SharedCapturedOps = Arc<std::sync::Mutex<CapturedOps>>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct ExternalLiveThreadRecord {
     snapshot: LiveThreadSnapshot,
+    live_thread: Option<SharedLiveThread>,
     display_items: Vec<RolloutItem>,
     presentation: thread_service_api::LiveThreadPresentationSnapshot,
     features: codex_features::Features,
@@ -2189,6 +2190,7 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
         snapshot: LiveThreadSnapshot,
+        live_thread: Option<SharedLiveThread>,
         features: codex_features::Features,
         status: AgentStatus,
         initial_display_items: Vec<RolloutItem>,
@@ -2244,6 +2246,7 @@ impl ThreadServiceState {
             thread_id,
             ExternalLiveThreadRecord {
                 snapshot,
+                live_thread,
                 display_items: initial_display_items,
                 presentation,
                 features,
@@ -2268,6 +2271,7 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
         items: &[RolloutItem],
+        stored_thread: Option<&StoredThread>,
     ) {
         if let Some(record) = self.external_live_threads.write().await.get_mut(&thread_id) {
             record.display_items.extend_from_slice(items);
@@ -2275,6 +2279,12 @@ impl ThreadServiceState {
                 &mut record.presentation,
                 items,
             );
+            if record.presentation.name.is_none()
+                && let Some(stored_thread) = stored_thread
+                && stored_thread.name.is_some()
+            {
+                record.presentation.name.clone_from(&stored_thread.name);
+            }
             record.presentation.updated_at = Utc::now().timestamp();
         }
     }
@@ -3101,6 +3111,15 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
         include_archived: bool,
     ) -> thread_service_api::ThreadServiceFuture<'a, ThreadStoreResult<StoredThreadHistory>> {
         Box::pin(async move {
+            if let Some(live_thread) = self
+                .external_live_threads
+                .read()
+                .await
+                .get(&thread_id)
+                .and_then(|record| record.live_thread.as_ref().map(Arc::clone))
+            {
+                return live_thread.load_history(include_archived).await;
+            }
             let thread = self.get_thread(thread_id).await.map_err(|err| match err {
                 CodexErr::ThreadNotFound(thread_id) => {
                     ThreadStoreError::ThreadNotFound { thread_id }
@@ -3120,6 +3139,17 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
         include_history: bool,
     ) -> thread_service_api::ThreadServiceFuture<'a, ThreadStoreResult<StoredThread>> {
         Box::pin(async move {
+            if let Some(live_thread) = self
+                .external_live_threads
+                .read()
+                .await
+                .get(&thread_id)
+                .and_then(|record| record.live_thread.as_ref().map(Arc::clone))
+            {
+                return live_thread
+                    .read_thread(include_archived, include_history)
+                    .await;
+            }
             let thread = self.get_thread(thread_id).await.map_err(|err| match err {
                 CodexErr::ThreadNotFound(thread_id) => {
                     ThreadStoreError::ThreadNotFound { thread_id }
@@ -3828,6 +3858,7 @@ impl ThreadServiceState {
         self.register_external_live_thread_snapshot_with_features(
             thread_id,
             snapshot,
+            None,
             codex_features::Features::with_defaults(),
             status,
             Vec::new(),

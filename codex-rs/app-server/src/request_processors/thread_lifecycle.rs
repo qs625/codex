@@ -171,6 +171,47 @@ pub(super) async fn ensure_conversation_listener(
     conversation_id: ThreadId,
     connection_id: ConnectionId,
 ) -> Result<EnsureConversationListenerResult, JSONRPCErrorError> {
+    {
+        let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
+        if pending_thread_unloads.contains(&conversation_id) {
+            return Err(invalid_request(format!(
+                "thread {conversation_id} is closing; retry after the thread is closed"
+            )));
+        }
+    }
+    let session_id = match listener_task_context
+        .live_thread_inspection
+        .live_thread_snapshot(conversation_id)
+        .await
+    {
+        Ok(snapshot) => snapshot.info.session_id,
+        Err(_) => {
+            return Err(invalid_request(format!(
+                "thread not found: {conversation_id}"
+            )));
+        }
+    };
+    if let Some(thread_state) = listener_task_context
+        .thread_state_manager
+        .existing_thread_state(conversation_id)
+        .await
+        && thread_state.lock().await.listener_matches(session_id)
+    {
+        let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
+        if pending_thread_unloads.contains(&conversation_id) {
+            return Err(invalid_request(format!(
+                "thread {conversation_id} is closing; retry after the thread is closed"
+            )));
+        }
+        return match listener_task_context
+            .thread_state_manager
+            .try_ensure_connection_subscribed(conversation_id, connection_id)
+            .await
+        {
+            Some(_) => Ok(EnsureConversationListenerResult::Attached),
+            None => Ok(EnsureConversationListenerResult::ConnectionClosed),
+        };
+    }
     let conversation = match listener_task_context
         .live_thread_listener
         .live_thread_listener_handle(conversation_id)
@@ -183,21 +224,21 @@ pub(super) async fn ensure_conversation_listener(
             )));
         }
     };
-    let thread_state = {
+    let (thread_state, inserted_subscription) = {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
             return Err(invalid_request(format!(
                 "thread {conversation_id} is closing; retry after the thread is closed"
             )));
         }
-        let Some(thread_state) = listener_task_context
+        let Some(subscription) = listener_task_context
             .thread_state_manager
-            .try_ensure_connection_subscribed(conversation_id, connection_id)
+            .try_ensure_connection_subscribed_with_outcome(conversation_id, connection_id)
             .await
         else {
             return Ok(EnsureConversationListenerResult::ConnectionClosed);
         };
-        thread_state
+        subscription
     };
     if let Err(error) = ensure_listener_task_running(
         listener_task_context.clone(),
@@ -207,10 +248,12 @@ pub(super) async fn ensure_conversation_listener(
     )
     .await
     {
-        let _ = listener_task_context
-            .thread_state_manager
-            .unsubscribe_connection_from_thread(conversation_id, connection_id)
-            .await;
+        if inserted_subscription {
+            let _ = listener_task_context
+                .thread_state_manager
+                .unsubscribe_connection_from_thread(conversation_id, connection_id)
+                .await;
+        }
         return Err(error);
     }
     Ok(EnsureConversationListenerResult::Attached)
@@ -286,10 +329,31 @@ pub(super) async fn ensure_listener_task_running(
         })?
         .info
         .session_id;
+    let projected_thread_name = match listener_task_context
+        .live_thread_history
+        .read_live_thread(
+            conversation_id,
+            /*include_archived*/ false,
+            /*include_history*/ false,
+        )
+        .await
+    {
+        Ok(thread) => Some(thread.name),
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %conversation_id,
+                "failed to initialize live thread name projection: {err}"
+            );
+            None
+        }
+    };
     let (mut listener_command_rx, listener_generation) = {
         let mut thread_state = thread_state.lock().await;
         if thread_state.listener_matches(session_id) {
             return Ok(());
+        }
+        if let Some(name) = projected_thread_name {
+            thread_state.initialize_thread_name_projection(name);
         }
         thread_state.set_listener(cancel_tx, session_id, watch_registration)
     };
@@ -472,10 +536,31 @@ pub(super) async fn ensure_external_root_unload_watcher(
     };
 
     let (cancel_tx, mut cancel_rx) = oneshot::channel();
+    let projected_thread_name = match listener_task_context
+        .live_thread_history
+        .read_live_thread(
+            conversation_id,
+            /*include_archived*/ false,
+            /*include_history*/ false,
+        )
+        .await
+    {
+        Ok(thread) => Some(thread.name),
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %conversation_id,
+                "failed to initialize external thread name projection: {err}"
+            );
+            None
+        }
+    };
     let listener_generation = {
         let mut thread_state = thread_state.lock().await;
         if thread_state.listener_matches(session_id) {
             return Ok(EnsureConversationListenerResult::Attached);
+        }
+        if let Some(name) = projected_thread_name {
+            thread_state.initialize_thread_name_projection(name);
         }
         let (_listener_command_rx, listener_generation) =
             thread_state.set_listener(cancel_tx, session_id, Default::default());

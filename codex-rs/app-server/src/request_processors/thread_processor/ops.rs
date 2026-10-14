@@ -1,4 +1,5 @@
 use super::*;
+use crate::thread_state::reconcile_thread_name_projection_serialized;
 use app_server_protocol::ItemCompletedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleActiveFlag;
@@ -541,6 +542,13 @@ impl ThreadRequestProcessor {
         if connection_ids.is_empty() {
             return;
         }
+        if matches!(
+            &event,
+            EventMsg::UserMessage(_) | EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)
+        ) {
+            self.reconcile_thread_name_projection_to_connections(thread_id, connection_ids)
+                .await;
+        }
         let thread_id_string = thread_id.to_string();
         let notification = match event {
             EventMsg::TurnStarted(payload) => {
@@ -707,6 +715,45 @@ impl ThreadRequestProcessor {
         self.outgoing
             .send_server_notification_to_connections(connection_ids, notification)
             .await;
+    }
+
+    async fn reconcile_thread_name_projection_to_connections(
+        &self,
+        thread_id: ThreadId,
+        connection_ids: &[ConnectionId],
+    ) {
+        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let result = reconcile_thread_name_projection_serialized(
+            &thread_state,
+            || async {
+                self.live_thread_history
+                    .read_live_thread(
+                        thread_id,
+                        /*include_archived*/ false,
+                        /*include_history*/ false,
+                    )
+                    .await
+                    .map(|thread| thread.name)
+            },
+            |name| async move {
+                self.outgoing
+                    .send_server_notification_to_connections(
+                        connection_ids,
+                        ServerNotification::ThreadNameUpdated(ThreadNameUpdatedNotification {
+                            thread_id: thread_id.to_string(),
+                            thread_name: name,
+                        }),
+                    )
+                    .await;
+            },
+        )
+        .await;
+        if let Err(err) = result {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "failed to reconcile external thread name projection: {err}"
+            );
+        }
     }
 
     pub(crate) async fn emit_thread_status_changed_notification_to_connections(
@@ -1676,17 +1723,9 @@ impl ThreadRequestProcessor {
 
     pub(super) async fn thread_set_name_response_inner(
         &self,
-        params: ThreadSetNameParams,
-    ) -> Result<(ThreadSetNameResponse, Option<ThreadNameUpdatedNotification>), JSONRPCErrorError>
-    {
-        let ThreadSetNameParams { thread_id, name } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
-        let Some(name) = thread_service::util::normalize_thread_name(&name) else {
-            return Err(invalid_request("thread name must not be empty"));
-        };
-
-        let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
+        thread_id: ThreadId,
+        name: String,
+    ) -> Result<ThreadSetNameResponse, JSONRPCErrorError> {
         self.thread_metadata_runtime
             .update_thread_metadata(
                 thread_id,
@@ -1699,13 +1738,7 @@ impl ThreadRequestProcessor {
             .await
             .map_err(|err| core_thread_write_error("set thread name", err))?;
 
-        Ok((
-            ThreadSetNameResponse {},
-            Some(ThreadNameUpdatedNotification {
-                thread_id: thread_id.to_string(),
-                thread_name: Some(name),
-            }),
-        ))
+        Ok(ThreadSetNameResponse {})
     }
 
     pub(super) async fn thread_memory_mode_set_response_inner(

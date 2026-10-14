@@ -109,9 +109,6 @@ pub(super) async fn update_thread_metadata(
     .await;
 
     if let Some(name) = name {
-        store
-            .clear_pending_title_notification(thread_id, /*title*/ None)
-            .await;
         apply_thread_name(store, thread_id, name.unwrap_or_default()).await?;
     }
     if let Some(title) = title {
@@ -418,17 +415,22 @@ pub(super) async fn set_thread_title_if_absent(
             });
         }
     }
-    let mut outcome = apply_thread_title_if_absent(store, thread_id, title.clone()).await?;
-    if outcome == ThreadTitleUpdateOutcome::Applied {
-        store
-            .clear_pending_title_notification(thread_id, Some(&title))
-            .await;
-    } else if store
-        .take_pending_title_notification(thread_id, &title)
-        .await
-    {
-        outcome = ThreadTitleUpdateOutcome::Applied;
+    let current = read_thread::read_thread(
+        store,
+        ReadThreadParams {
+            thread_id,
+            include_archived,
+            include_history: false,
+        },
+    )
+    .await?;
+    if current.root_thread_mode != Some(protocol::protocol::RootThreadMode::Chat) {
+        return Ok(ThreadTitleUpdate {
+            thread: current,
+            outcome: ThreadTitleUpdateOutcome::AlreadyNamed,
+        });
     }
+    let outcome = apply_thread_title_if_absent(store, thread_id, title).await?;
     let thread = read_thread::read_thread(
         store,
         ReadThreadParams {
@@ -618,11 +620,6 @@ async fn apply_thread_title_if_absent(
 
     if let Some(state_db) = store.state_db().await {
         if let Some(existing_rollout_name) = existing_rollout_name.as_deref() {
-            if existing_rollout_name != title {
-                store
-                    .clear_pending_title_notification(thread_id, /*title*/ None)
-                    .await;
-            }
             state_db
                 .set_thread_title_if_absent(thread_id, existing_rollout_name)
                 .await
@@ -638,11 +635,6 @@ async fn apply_thread_title_if_absent(
             .map_err(|err| ThreadStoreError::Internal {
                 message: format!("failed to set initial thread name: {err}"),
             })?;
-        if applied {
-            store
-                .record_pending_title_notification(thread_id, title.clone())
-                .await;
-        }
         let persisted_title = state_db
             .get_thread(thread_id)
             .await
@@ -652,9 +644,6 @@ async fn apply_thread_title_if_absent(
             .map(|metadata| metadata.title)
             .filter(|name| !name.trim().is_empty());
         if persisted_title.as_deref() != Some(title.as_str()) {
-            store
-                .clear_pending_title_notification(thread_id, Some(&title))
-                .await;
             return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
         }
         if !applied {
@@ -666,11 +655,6 @@ async fn apply_thread_title_if_absent(
     }
 
     append_initial_thread_title(store, thread_id, &title, "index").await?;
-    if store.state_db().await.is_none() {
-        store
-            .record_pending_title_notification(thread_id, title)
-            .await;
-    }
     Ok(ThreadTitleUpdateOutcome::Applied)
 }
 
@@ -871,6 +855,7 @@ mod tests {
     use crate::local::LocalThreadStore;
     use crate::local::test_support::test_config;
     use crate::local::test_support::write_archived_session_file;
+    use crate::local::test_support::write_chat_session_file;
     use crate::local::test_support::write_session_file;
 
     #[tokio::test]
@@ -1694,114 +1679,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn title_handoff_survives_new_generation_register_before_old_cleanup() {
-        let home = TempDir::new().expect("temp dir");
-        let config = test_config(home.path());
-        let runtime = state::StateRuntime::init(
-            home.path().to_path_buf(),
-            config.default_model_provider_id.clone(),
-        )
-        .await
-        .expect("state db should initialize");
-        let store = LocalThreadStore::new(config, Some(runtime));
-        let uuid = Uuid::from_u128(3309);
-        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
-        write_session_file(home.path(), "2025-01-03T15-48-00", uuid).expect("session file");
-        store
-            .register_thread_title_initialization(
-                thread_id,
-                "First accepted message".to_string(),
-                1,
-            )
-            .await;
-        store
-            .register_thread_title_initialization(
-                thread_id,
-                "First accepted message".to_string(),
-                2,
-            )
-            .await;
-        store
-            .clear_thread_title_initialization(thread_id, "First accepted message".to_string(), 1)
-            .await;
-
-        store
-            .update_thread_metadata(UpdateThreadMetadataParams {
-                thread_id,
-                patch: ThreadMetadataPatch {
-                    title: Some("First accepted message".to_string()),
-                    ..Default::default()
-                },
-                include_archived: false,
-            })
-            .await
-            .expect("metadata sync applies title first");
-
-        let first = store
-            .set_thread_title_if_absent(
-                thread_id,
-                "First accepted message".to_string(),
-                /*include_archived*/ false,
-            )
-            .await
-            .expect("consume sync title outcome");
-        assert_eq!(first.outcome, ThreadTitleUpdateOutcome::Applied);
-
-        let repeated = store
-            .set_thread_title_if_absent(
-                thread_id,
-                "First accepted message".to_string(),
-                /*include_archived*/ false,
-            )
-            .await
-            .expect("repeat title update");
-        assert_eq!(repeated.outcome, ThreadTitleUpdateOutcome::AlreadyNamed);
-    }
-
-    #[tokio::test]
-    async fn metadata_sync_without_registered_consumer_leaves_no_applied_handoff() {
-        let home = TempDir::new().expect("temp dir");
-        let config = test_config(home.path());
-        let runtime = state::StateRuntime::init(
-            home.path().to_path_buf(),
-            config.default_model_provider_id.clone(),
-        )
-        .await
-        .expect("state db should initialize");
-        let store = LocalThreadStore::new(config, Some(runtime));
-        let uuid = Uuid::from_u128(3311);
-        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
-        write_session_file(home.path(), "2025-01-03T15-48-30", uuid).expect("session file");
-
-        store
-            .update_thread_metadata(UpdateThreadMetadataParams {
-                thread_id,
-                patch: ThreadMetadataPatch {
-                    title: Some("Non app-server metadata title".to_string()),
-                    ..Default::default()
-                },
-                include_archived: false,
-            })
-            .await
-            .expect("metadata sync applies title");
-
-        let later = store
-            .set_thread_title_if_absent(
-                thread_id,
-                "Non app-server metadata title".to_string(),
-                /*include_archived*/ false,
-            )
-            .await
-            .expect("later title check");
-        assert_eq!(
-            later.outcome,
-            ThreadTitleUpdateOutcome::AlreadyNamed,
-            "without a registered consumer there is no notification handoff to retain"
-        );
-    }
-
-    #[tokio::test]
-    async fn dedicated_title_update_preserves_applied_outcome_across_index_retry() {
+    async fn durable_title_winner_survives_index_failure_and_reconciliation() {
         let home = TempDir::new().expect("temp dir");
         let config = test_config(home.path());
         let runtime = state::StateRuntime::init(
@@ -1813,10 +1691,8 @@ mod tests {
         let store = LocalThreadStore::new(config, Some(runtime.clone()));
         let uuid = Uuid::from_u128(3310);
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
-        write_session_file(home.path(), "2025-01-03T15-49-00", uuid).expect("session file");
-        store
-            .register_thread_title_initialization(thread_id, "Hello from user".to_string(), 1)
-            .await;
+        write_chat_session_file(home.path(), "2025-01-03T15-49-00", uuid)
+            .expect("Chat session file");
         store.fail_next_title_index_updates(1).await;
 
         store
@@ -1859,15 +1735,17 @@ mod tests {
             "Hello from user"
         );
 
-        let retried = store
-            .set_thread_title_if_absent(
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
                 thread_id,
-                "Hello from user".to_string(),
-                /*include_archived*/ false,
-            )
+                patch: ThreadMetadataPatch {
+                    title: Some("Hello from user".to_string()),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
             .await
-            .expect("retry should repair the index");
-        assert_eq!(retried.outcome, ThreadTitleUpdateOutcome::Applied);
+            .expect("durable metadata reconciliation should repair the index");
         assert_eq!(
             rollout::find_thread_name_by_id(home.path(), &thread_id)
                 .await

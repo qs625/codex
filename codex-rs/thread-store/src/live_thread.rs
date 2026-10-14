@@ -443,7 +443,7 @@ mod tests {
     use protocol::protocol::UserMessageEvent;
 
     #[tokio::test]
-    async fn derived_metadata_failure_does_not_fail_append_and_retries_on_flush() {
+    async fn first_user_title_survives_metadata_failures_and_later_user_messages() {
         let thread_id = ThreadId::new();
         let store = Arc::new(InMemoryThreadStore::default());
         let live_thread = LiveThread::create(
@@ -468,9 +468,9 @@ mod tests {
         )
         .await
         .expect("create live thread");
-        store.fail_next_metadata_updates(1).await;
+        store.fail_next_metadata_updates(2).await;
 
-        let user_message = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+        let first_user_message = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
             message: "First accepted external message".to_string(),
             images: None,
             local_images: Vec::new(),
@@ -478,15 +478,26 @@ mod tests {
             text_elements: Vec::new(),
         }));
         live_thread
-            .append_items(std::slice::from_ref(&user_message))
+            .append_items(std::slice::from_ref(&first_user_message))
             .await
             .expect("canonical append must survive derived metadata failure");
+        let second_user_message = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: "Later competing external message".to_string(),
+            images: None,
+            local_images: Vec::new(),
+            skills: Vec::new(),
+            text_elements: Vec::new(),
+        }));
+        live_thread
+            .append_items(std::slice::from_ref(&second_user_message))
+            .await
+            .expect("later append must not replace pending first-user metadata");
 
         let history = live_thread
             .load_history(/*include_archived*/ false)
             .await
             .expect("history remains readable");
-        assert_eq!(history.items.len(), 1);
+        assert_eq!(history.items.len(), 2);
         assert!(matches!(
             history.items.first(),
             Some(RolloutItem::EventMsg(EventMsg::UserMessage(event)))
@@ -504,7 +515,7 @@ mod tests {
             stored.name.as_deref(),
             Some("First accepted external message")
         );
-        assert_eq!(store.calls().await.update_thread_metadata, 2);
+        assert_eq!(store.calls().await.update_thread_metadata, 3);
     }
 }
 

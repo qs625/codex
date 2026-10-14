@@ -183,6 +183,7 @@ async fn external_live_thread_feature_enabled_reads_registered_features() -> any
         .register_external_live_thread_snapshot_with_features(
             enabled_thread_id,
             live_thread_snapshot_for_config(&config, enabled_thread_id),
+            None,
             enabled_features,
             AgentStatus::Running,
             Vec::new(),
@@ -206,6 +207,7 @@ async fn external_live_thread_feature_enabled_reads_registered_features() -> any
         .register_external_live_thread_snapshot_with_features(
             disabled_thread_id,
             live_thread_snapshot_for_config(&config, disabled_thread_id),
+            None,
             disabled_features,
             AgentStatus::Running,
             Vec::new(),

@@ -702,6 +702,7 @@ impl AgentControl {
             .register_external_live_thread_snapshot_with_features(
                 thread_id,
                 snapshot,
+                Some(Arc::clone(&live_thread)),
                 config.features.clone(),
                 AgentStatus::Running,
                 initial_display_items,
@@ -1046,6 +1047,7 @@ impl AgentControl {
                         session_source.clone(),
                         &agent_metadata,
                     ),
+                    Some(Arc::clone(&live_thread)),
                     config.features.clone(),
                     AgentStatus::Running,
                     initial_display_items,
@@ -1525,9 +1527,20 @@ impl AgentControl {
         if let Err(err) = live_thread.flush().await {
             warn!("failed to flush external thread items for {thread_id}: {err}");
         }
+        let stored_thread = live_thread
+            .read_thread(/*include_archived*/ false, /*include_history*/ false)
+            .await
+            .map_err(|err| {
+                warn!("failed to refresh external thread presentation for {thread_id}: {err}");
+            })
+            .ok();
         if let Ok(state) = self.upgrade() {
             state
-                .append_external_live_thread_display_items(thread_id, &items)
+                .append_external_live_thread_display_items(
+                    thread_id,
+                    &items,
+                    stored_thread.as_ref(),
+                )
                 .await;
         }
         if let Some(turn_id) = turn_id {

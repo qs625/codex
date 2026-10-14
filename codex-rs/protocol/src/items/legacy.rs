@@ -29,6 +29,8 @@ use crate::user_input::ByteRange;
 use crate::user_input::TextElement;
 use crate::user_input::UserInput;
 
+const USER_MESSAGE_TEXT_SEPARATOR: &str = "\n";
+
 impl ContextCompactionItem {
     pub fn new() -> Self {
         Self {
@@ -70,23 +72,27 @@ impl UserMessageItem {
     pub fn message(&self) -> String {
         self.content
             .iter()
-            .map(|c| match c {
-                UserInput::Text { text, .. } => text.clone(),
-                _ => String::new(),
+            .filter_map(|input| match input {
+                UserInput::Text { text, .. } => Some(text.clone()),
+                _ => None,
             })
             .collect::<Vec<String>>()
-            .join("")
+            .join(USER_MESSAGE_TEXT_SEPARATOR)
     }
 
     pub fn text_elements(&self) -> Vec<TextElement> {
         let mut out = Vec::new();
         let mut offset = 0usize;
+        let mut saw_text = false;
         for input in &self.content {
             if let UserInput::Text {
                 text,
                 text_elements,
             } = input
             {
+                if saw_text {
+                    offset += USER_MESSAGE_TEXT_SEPARATOR.len();
+                }
                 for elem in text_elements {
                     let byte_range = ByteRange {
                         start: offset + elem.byte_range.start,
@@ -98,6 +104,7 @@ impl UserMessageItem {
                     ));
                 }
                 offset += text.len();
+                saw_text = true;
             }
         }
         out
@@ -319,6 +326,35 @@ impl TurnItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_message_preserves_text_part_boundaries() {
+        let item = UserMessageItem::new(&[
+            UserInput::Text {
+                text: "foo".to_string(),
+                text_elements: Vec::new(),
+            },
+            UserInput::Image {
+                image_url: "https://example.com/image.png".to_string(),
+            },
+            UserInput::Text {
+                text: "bar".to_string(),
+                text_elements: vec![TextElement::new(
+                    ByteRange { start: 0, end: 3 },
+                    None,
+                )],
+            },
+        ]);
+
+        assert_eq!(item.message(), "foo\nbar");
+        assert_eq!(
+            item.text_elements()
+                .into_iter()
+                .map(|element| element.byte_range)
+                .collect::<Vec<_>>(),
+            vec![ByteRange { start: 4, end: 7 }]
+        );
+    }
 
     #[test]
     fn event_driven_tool_item_emits_no_legacy_events() {

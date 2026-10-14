@@ -829,7 +829,7 @@ impl ThreadRequestProcessor {
                 &mut typesafe_overrides,
             )
             .await;
-        let resume_agent_metadata = resume_source_thread
+        let mut resume_agent_metadata = resume_source_thread
             .as_ref()
             .and_then(|thread| {
                 stored_thread_root_agent_metadata_with_persisted(
@@ -839,6 +839,54 @@ impl ThreadRequestProcessor {
                 .transpose()
             })
             .transpose()?;
+        let resume_is_typed_chat = resume_source_thread.as_ref().is_some_and(|thread| {
+            if thread.source.is_non_root_agent() {
+                return false;
+            }
+            let root_thread_mode = persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.root_thread_mode)
+                .or(thread.root_thread_mode);
+            matches!(
+                root_thread_mode,
+                Some(protocol::protocol::RootThreadMode::Chat)
+            )
+        });
+        let resume_is_legacy_chat = resume_source_thread.as_ref().is_some_and(|thread| {
+            if thread.source.is_non_root_agent() {
+                return false;
+            }
+            let root_thread_mode = persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.root_thread_mode)
+                .or(thread.root_thread_mode);
+            if root_thread_mode.is_some() {
+                return false;
+            }
+            let thread_source = persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.thread_source)
+                .or(thread.thread_source);
+            let has_only_generated_path = resume_agent_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.agent_path.as_ref())
+                .is_none_or(|agent_path| {
+                    thread_service_api::is_generated_chat_root_agent_path(agent_path.as_str())
+                });
+            matches!(
+                thread_source,
+                Some(protocol::protocol::ThreadSource::User)
+            ) && has_only_generated_path
+        });
+        if resume_is_legacy_chat
+            && let Some(source_thread) = resume_source_thread.as_ref()
+        {
+            let metadata = resume_agent_metadata.get_or_insert_with(AgentMetadata::default);
+            metadata.agent_path = Some(thread_service_api::chat_root_agent_path(
+                source_thread.thread_id,
+            ));
+        }
+        let resume_is_chat = resume_is_typed_chat || resume_is_legacy_chat;
         let resume_agent_role = native_agent_role_for_resume(
             resume_session_source.as_ref(),
             resume_agent_metadata.as_ref(),
@@ -850,7 +898,8 @@ impl ThreadRequestProcessor {
                 resume_source_thread
                     .as_ref()
                     .and_then(|thread| thread.root_thread_mode)
-            });
+            })
+            .or_else(|| resume_is_chat.then_some(protocol::protocol::RootThreadMode::Chat));
 
         // Derive a Config using the same logic as new conversation, honoring overrides if provided.
         let config = match load_resume_config_for_agent_role(

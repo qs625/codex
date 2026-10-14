@@ -184,26 +184,6 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
             .set_thread_title_if_absent(thread_id, title, include_archived)
     }
 
-    fn register_thread_title_initialization(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-        initialization_id: u64,
-    ) -> thread_store_api::ThreadStoreFuture<'_, ()> {
-        self.inner
-            .register_thread_title_initialization(thread_id, title, initialization_id)
-    }
-
-    fn clear_thread_title_initialization(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-        initialization_id: u64,
-    ) -> thread_store_api::ThreadStoreFuture<'_, ()> {
-        self.inner
-            .clear_thread_title_initialization(thread_id, title, initialization_id)
-    }
-
     fn archive_thread(
         &self,
         params: thread_store_api::ArchiveThreadParams,

@@ -56,7 +56,6 @@ pub struct LocalThreadStore {
     pub(super) config: LocalThreadStoreConfig,
     live_recorders: Arc<Mutex<HashMap<ThreadId, RolloutRecorder>>>,
     thread_name_locks: Arc<Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>>,
-    pending_title_notifications: Arc<Mutex<HashMap<ThreadId, (String, u64, bool)>>>,
     #[cfg(test)]
     fail_next_title_index_updates: Arc<Mutex<usize>>,
     state_db: Option<StateDbHandle>,
@@ -99,7 +98,6 @@ impl LocalThreadStore {
             config,
             live_recorders: Arc::new(Mutex::new(HashMap::new())),
             thread_name_locks: Arc::new(Mutex::new(HashMap::new())),
-            pending_title_notifications: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(test)]
             fail_next_title_index_updates: Arc::new(Mutex::new(0)),
             state_db,
@@ -168,51 +166,6 @@ impl LocalThreadStore {
             .clone();
         drop(locks);
         lock.lock_owned().await
-    }
-
-    pub(super) async fn record_pending_title_notification(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-    ) {
-        let mut pending = self.pending_title_notifications.lock().await;
-        if let Some((pending_title, _, applied)) = pending.get_mut(&thread_id)
-            && pending_title == &title
-        {
-            *applied = true;
-        }
-    }
-
-    pub(super) async fn take_pending_title_notification(
-        &self,
-        thread_id: ThreadId,
-        title: &str,
-    ) -> bool {
-        let mut pending = self.pending_title_notifications.lock().await;
-        if pending
-            .get(&thread_id)
-            .is_some_and(|(pending_title, _, _)| pending_title == title)
-        {
-            return pending
-                .remove(&thread_id)
-                .is_some_and(|(_, _, applied)| applied);
-        }
-        false
-    }
-
-    pub(super) async fn clear_pending_title_notification(
-        &self,
-        thread_id: ThreadId,
-        title: Option<&str>,
-    ) {
-        let mut pending = self.pending_title_notifications.lock().await;
-        if title.is_none()
-            || pending
-                .get(&thread_id)
-                .is_some_and(|(pending_title, _, _)| Some(pending_title.as_str()) == title)
-        {
-            pending.remove(&thread_id);
-        }
     }
 
     #[cfg(test)]
@@ -384,38 +337,6 @@ impl ThreadStore for LocalThreadStore {
                 include_archived,
             )
             .await
-        })
-    }
-
-    fn register_thread_title_initialization(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-        initialization_id: u64,
-    ) -> ThreadStoreFuture<'_, ()> {
-        Box::pin(async move {
-            self.pending_title_notifications
-                .lock()
-                .await
-                .insert(thread_id, (title, initialization_id, false));
-        })
-    }
-
-    fn clear_thread_title_initialization(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-        initialization_id: u64,
-    ) -> ThreadStoreFuture<'_, ()> {
-        Box::pin(async move {
-            let mut pending = self.pending_title_notifications.lock().await;
-            if pending.get(&thread_id).is_some_and(
-                |(pending_title, pending_initialization_id, _)| {
-                    pending_title == &title && *pending_initialization_id == initialization_id
-                },
-            ) {
-                pending.remove(&thread_id);
-            }
         })
     }
 

@@ -126,33 +126,15 @@ pub trait ThreadStore: Any + Send + Sync {
         params: UpdateThreadMetadataParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
 
-    /// Atomically establishes a derived display title only when no name exists.
+    /// Atomically establishes a derived Chat display title only when no name exists.
+    ///
+    /// Non-Chat roots are returned unchanged.
     fn set_thread_title_if_absent(
         &self,
         thread_id: ThreadId,
         title: String,
         include_archived: bool,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<ThreadTitleUpdate>>;
-
-    /// Registers the one app-server consumer allowed to receive the initial-title applied outcome.
-    ///
-    /// Registration is process-local coordination only. It must happen before accepting the input
-    /// whose metadata sync may establish the title, and must be cleared when that accepted-input
-    /// reconciliation succeeds or terminates.
-    fn register_thread_title_initialization(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-        initialization_id: u64,
-    ) -> ThreadStoreFuture<'_, ()>;
-
-    /// Clears a matching process-local initial-title consumer registration.
-    fn clear_thread_title_initialization(
-        &self,
-        thread_id: ThreadId,
-        title: String,
-        initialization_id: u64,
-    ) -> ThreadStoreFuture<'_, ()>;
 
     /// Reads the latest persisted subscription snapshot for a thread.
     ///

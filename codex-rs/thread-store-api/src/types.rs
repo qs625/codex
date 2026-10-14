@@ -569,7 +569,7 @@ impl GitInfoPatch {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ThreadTitleUpdateOutcome {
-    /// This operation, or its immediately preceding metadata-sync handoff, established the title.
+    /// This operation established the title.
     Applied,
     /// A derived or explicit name already existed, so this operation did not establish it.
     AlreadyNamed,
