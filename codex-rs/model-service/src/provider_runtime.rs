@@ -141,6 +141,7 @@ impl ModelProvider for ConfiguredModelProvider {
             || self.info.experimental_bearer_token.is_some();
         if self.provider_id.as_deref() == Some(OPENAI_PROVIDER_ID) && !provider_bearer_configured {
             ProviderCapabilities {
+                image_generation: false,
                 hosted_web_search: HostedWebSearchCapability::Unavailable,
                 web_search_content: WebSearchContentCapability::Text,
                 ..ProviderCapabilities::default()
@@ -157,8 +158,9 @@ impl ModelProvider for ConfiguredModelProvider {
         if self.provider_id.as_deref() != Some(OPENAI_PROVIDER_ID) {
             return ProviderCapabilities::default();
         }
-        let (hosted_web_search, web_search_content) = match setup.auth_source {
+        let (image_generation, hosted_web_search, web_search_content) = match setup.auth_source {
             ModelProviderRequestAuthSource::ProviderConfigured => (
+                true,
                 HostedWebSearchCapability::Available,
                 WebSearchContentCapability::TextAndImage,
             ),
@@ -166,28 +168,34 @@ impl ModelProvider for ConfiguredModelProvider {
                 Some(auth) if auth.uses_codex_backend() => {
                     // The built-in OpenAI route is served by rustponsesapi,
                     // which does not support the authorization and metering
-                    // contract for the hosted web_search tool. It still
-                    // accepts text-only web search content on non-hosted paths.
+                    // contracts for hosted web_search or image_generation.
+                    // It still accepts text-only web search content on
+                    // non-hosted paths.
                     (
+                        false,
                         HostedWebSearchCapability::Unavailable,
                         WebSearchContentCapability::Text,
                     )
                 }
                 Some(_) => (
+                    true,
                     HostedWebSearchCapability::Available,
                     WebSearchContentCapability::TextAndImage,
                 ),
                 None => (
+                    false,
                     HostedWebSearchCapability::Unavailable,
                     WebSearchContentCapability::Text,
                 ),
             },
             ModelProviderRequestAuthSource::Unauthenticated => (
+                false,
                 HostedWebSearchCapability::Unavailable,
                 WebSearchContentCapability::Text,
             ),
         };
         ProviderCapabilities {
+            image_generation,
             hosted_web_search,
             web_search_content,
             ..ProviderCapabilities::default()
@@ -380,16 +388,12 @@ mod tests {
         }
     }
 
-    async fn prepared_web_search_capability(
-        provider: &SharedModelProvider,
-    ) -> WebSearchContentCapability {
+    async fn prepared_capabilities(provider: &SharedModelProvider) -> ProviderCapabilities {
         let setup = provider
             .request_setup()
             .await
             .expect("provider request setup should resolve");
-        provider
-            .capabilities_for_request_setup(&setup)
-            .web_search_content
+        provider.capabilities_for_request_setup(&setup)
     }
 
     fn remote_model(slug: &str) -> ModelInfo {
@@ -448,6 +452,7 @@ mod tests {
             capabilities.hosted_web_search,
             HostedWebSearchCapability::Unavailable
         );
+        assert!(!capabilities.image_generation);
         assert_eq!(
             capabilities.web_search_content,
             WebSearchContentCapability::Text
@@ -473,6 +478,7 @@ mod tests {
             capabilities.hosted_web_search,
             HostedWebSearchCapability::Available
         );
+        assert!(capabilities.image_generation);
         assert_eq!(
             capabilities.web_search_content,
             WebSearchContentCapability::TextAndImage
@@ -496,6 +502,7 @@ mod tests {
             capabilities.hosted_web_search,
             HostedWebSearchCapability::Unavailable
         );
+        assert!(!capabilities.image_generation);
         assert_eq!(
             capabilities.web_search_content,
             WebSearchContentCapability::Text
@@ -525,6 +532,11 @@ mod tests {
                 .capabilities_for_request_setup(&setup)
                 .hosted_web_search,
             HostedWebSearchCapability::Available
+        );
+        assert!(
+            provider
+                .capabilities_for_request_setup(&setup)
+                .image_generation
         );
         assert_eq!(
             provider
@@ -566,6 +578,7 @@ mod tests {
             capabilities.hosted_web_search,
             HostedWebSearchCapability::Available
         );
+        assert!(capabilities.image_generation);
         assert_eq!(
             capabilities.web_search_content,
             WebSearchContentCapability::TextAndImage
@@ -583,10 +596,12 @@ mod tests {
             Some(auth_manager),
         );
 
+        let capabilities = prepared_capabilities(&provider).await;
         assert_eq!(
-            prepared_web_search_capability(&provider).await,
+            capabilities.web_search_content,
             WebSearchContentCapability::TextAndImage
         );
+        assert!(capabilities.image_generation);
     }
 
     #[tokio::test]
@@ -600,10 +615,12 @@ mod tests {
             Some(auth_manager),
         );
 
+        let capabilities = prepared_capabilities(&provider).await;
         assert_eq!(
-            prepared_web_search_capability(&provider).await,
+            capabilities.web_search_content,
             WebSearchContentCapability::Text
         );
+        assert!(!capabilities.image_generation);
     }
 
     #[tokio::test]
@@ -619,10 +636,12 @@ mod tests {
             )),
         );
 
+        let capabilities = prepared_capabilities(&provider).await;
         assert_eq!(
-            prepared_web_search_capability(&provider).await,
+            capabilities.web_search_content,
             WebSearchContentCapability::TextAndImage
         );
+        assert!(capabilities.image_generation);
     }
 
     #[test]

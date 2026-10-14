@@ -32,10 +32,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use tool_service_api::FunctionCallError;
 
-pub(super) fn image_generation_tool_auth_allowed(auth_runtime: Option<&dyn AuthRuntime>) -> bool {
-    auth_runtime.is_some_and(AuthRuntime::current_auth_uses_codex_backend)
-}
-
 pub(super) async fn prepare_model_provider_request(
     provider: &SharedModelProvider,
 ) -> PreparedModelProviderRequest {
@@ -720,9 +716,6 @@ impl TurnContext {
             available_models: &available_models,
             features: &features,
             provider_capabilities,
-            image_generation_tool_auth_allowed: image_generation_tool_auth_allowed(
-                self.auth_runtime.as_deref(),
-            ),
             web_search_mode: Some(self.config.web_search_mode.value()),
             web_search_mode_explicitly_configured: self
                 .config
@@ -1065,8 +1058,6 @@ impl Session {
             model_info.slug.as_str(),
         );
         let session_source = session_configuration.session_source.clone();
-        let image_generation_tool_auth_allowed =
-            image_generation_tool_auth_allowed(auth_runtime.as_deref());
         let provider_for_context = model_provider_factory.create_model_provider_for_id(
             &per_turn_config.model_provider_id,
             provider,
@@ -1081,7 +1072,6 @@ impl Session {
             available_models,
             features: &per_turn_config.features,
             provider_capabilities,
-            image_generation_tool_auth_allowed,
             web_search_mode: Some(per_turn_config.web_search_mode.value()),
             web_search_mode_explicitly_configured: per_turn_config
                 .web_search_mode_explicitly_configured,

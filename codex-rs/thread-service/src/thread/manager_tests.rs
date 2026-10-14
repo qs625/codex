@@ -1333,6 +1333,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
         resumed_turn.tools_config.web_search_mode, None,
         "resumed rustponsesapi thread must not restore hosted web_search"
     );
+    assert!(
+        !resumed_turn.tools_config.image_gen_tool,
+        "resumed rustponsesapi thread must not restore hosted image_generation"
+    );
 
     let fork_cwd = temp_dir.path().join("fork-project").abs();
     std::fs::create_dir_all(&fork_cwd).expect("create fork cwd");
@@ -1365,6 +1369,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
     assert_eq!(
         forked_turn.tools_config.web_search_mode, None,
         "forked rustponsesapi thread must not restore hosted web_search"
+    );
+    assert!(
+        !forked_turn.tools_config.image_gen_tool,
+        "forked rustponsesapi thread must not restore hosted image_generation"
     );
 }
 

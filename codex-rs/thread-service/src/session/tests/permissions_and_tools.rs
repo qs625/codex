@@ -51,7 +51,7 @@ async fn request_permissions_is_auto_denied_when_granular_policy_blocks_tool_req
 }
 
 #[tokio::test]
-async fn codex_backend_turn_configs_omit_hosted_web_search_and_keep_text_content_capability() {
+async fn codex_backend_turn_configs_omit_unsupported_hosted_tools() {
     let dynamic_tool_name = "project_lookup";
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::create_dummy_chatgpt_auth_for_testing(),
@@ -99,6 +99,10 @@ async fn codex_backend_turn_configs_omit_hosted_web_search_and_keep_text_content
         turn_context.tools_config.unsupported_hosted_web_search_mode, None,
         "feature-derived defaults must be filtered without blocking the turn"
     );
+    assert!(
+        !turn_context.tools_config.image_gen_tool,
+        "initial rustponsesapi turn construction must omit hosted image_generation"
+    );
 
     let switched_context = turn_context
         .with_model(
@@ -114,6 +118,10 @@ async fn codex_backend_turn_configs_omit_hosted_web_search_and_keep_text_content
     assert_eq!(
         switched_context.tools_config.web_search_mode, None,
         "per-turn rebuild must not re-inject unsupported hosted web_search"
+    );
+    assert!(
+        !switched_context.tools_config.image_gen_tool,
+        "per-turn rebuild must not re-inject unsupported hosted image_generation"
     );
     assert!(
         switched_context
@@ -134,10 +142,14 @@ async fn codex_backend_turn_configs_omit_hosted_web_search_and_keep_text_content
         resumed_context.tools_config.web_search_mode, None,
         "resume-style rebuild must not re-inject unsupported hosted web_search"
     );
+    assert!(
+        !resumed_context.tools_config.image_gen_tool,
+        "resume-style rebuild must not re-inject unsupported hosted image_generation"
+    );
 }
 
 #[tokio::test]
-async fn api_key_backend_keeps_supported_hosted_web_search() {
+async fn api_key_backend_keeps_supported_hosted_tools() {
     let (_session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::from_api_key("test-api-key"),
         Vec::new(),
@@ -157,6 +169,10 @@ async fn api_key_backend_keeps_supported_hosted_web_search() {
     assert_eq!(
         turn_context.tools_config.unsupported_hosted_web_search_mode,
         None
+    );
+    assert!(
+        turn_context.tools_config.image_gen_tool,
+        "supported API-key route must retain hosted image_generation"
     );
 }
 
