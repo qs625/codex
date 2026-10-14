@@ -722,6 +722,19 @@ test("buildBlankChatThreadDraft creates a cwd-free chat draft", () => {
   assert.deepEqual(buildBlankChatThreadDraft(), BLANK_THREAD_DRAFT);
 });
 
+test("Chat creation keeps taskName for the agent path instead of using it as the title", () => {
+  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+
+  assert.match(
+    source,
+    /if \(draft\.mode === "chat"\) \{\s*await createProjectThread\("Chat", undefined, draft\);/,
+  );
+  assert.doesNotMatch(
+    source,
+    /if \(draft\.mode === "chat"\) \{\s*await createProjectThread\(draft\.taskName/,
+  );
+});
+
 test("NewThreadPopover renders thread/start parameter fields", () => {
   const markup = renderNewThreadPopover();
 

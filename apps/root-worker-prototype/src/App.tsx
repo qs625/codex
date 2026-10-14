@@ -2094,7 +2094,7 @@ function App() {
 
   async function submitNewThreadDraft(draft: NewThreadDraft) {
     if (draft.mode === "chat") {
-      await createProjectThread(draft.taskName || "Chat", undefined, draft);
+      await createProjectThread("Chat", undefined, draft);
       return;
     }
     const projectCwd = normalizeProjectCwd(draft.projectPath);
