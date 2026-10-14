@@ -1963,8 +1963,7 @@ impl Session {
             config.model_providers = current_config.model_providers.clone();
             config.model_context_window = current_config.model_context_window;
             config.model_auto_compact_token_limit = current_config.model_auto_compact_token_limit;
-            config.model_auto_compact_soft_ratio = current_config.model_auto_compact_soft_ratio;
-            config.model_auto_compact_hard_ratio = current_config.model_auto_compact_hard_ratio;
+            config.model_auto_compact_ratio = current_config.model_auto_compact_ratio;
             config.model_reasoning_effort = current_config.model_reasoning_effort.clone();
             config.model_reasoning_summary = current_config.model_reasoning_summary.clone();
             config.model_supports_reasoning_summaries =

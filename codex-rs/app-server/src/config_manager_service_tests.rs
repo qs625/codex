@@ -696,6 +696,34 @@ async fn invalid_user_value_rejected_even_if_overridden_by_managed() {
 }
 
 #[tokio::test]
+async fn write_value_rejects_removed_auto_compact_ratio_fields() {
+    for legacy_field in [
+        "model_auto_compact_soft_ratio",
+        "model_auto_compact_hard_ratio",
+    ] {
+        let tmp = tempdir().expect("tempdir");
+        std::fs::write(config_path(&tmp), "").unwrap();
+        let service = unmanaged_service(&tmp);
+
+        let error = service
+            .write_value(config_write_params(
+                &tmp,
+                legacy_field,
+                serde_json::json!(0.8),
+            ))
+            .await
+            .expect_err("removed auto compact ratio field should be rejected");
+
+        assert_eq!(
+            error.write_error_code(),
+            Some(ConfigWriteErrorCode::ConfigValidationError)
+        );
+        assert!(error.to_string().contains("is no longer supported"));
+        assert_eq!(std::fs::read_to_string(config_path(&tmp)).unwrap(), "");
+    }
+}
+
+#[tokio::test]
 async fn reserved_builtin_provider_override_rejected() {
     let tmp = tempdir().expect("tempdir");
     std::fs::write(config_path(&tmp), "model = \"user\"\n").unwrap();

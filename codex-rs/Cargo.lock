@@ -4127,7 +4127,6 @@ dependencies = [
 name = "compact-service"
 version = "0.0.0"
 dependencies = [
- "codex-context-manager",
  "codex-utils-absolute-path",
  "codex-utils-output-truncation",
  "compact-service-api",

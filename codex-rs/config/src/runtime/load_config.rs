@@ -34,14 +34,16 @@ impl Config {
                 "`experimental_thread_store_endpoint` is no longer supported; remove it from config.toml",
             ));
         }
+        cfg.validate_removed_auto_compact_fields()
+            .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
 
         validate_model_providers(&cfg.model_providers)
             .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
-        compact_service_api::SoftCompactThresholds::resolve(
-            cfg.model_auto_compact_soft_ratio,
-            cfg.model_auto_compact_hard_ratio,
-        )
-        .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
+        let auto_compact_policy =
+            compact_service_api::AutoCompactPolicy::resolve(cfg.model_auto_compact_ratio)
+                .map_err(|message| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, message)
+                })?;
         // Ensure that every field of ConfigRequirements is applied to the final
         // Config.
         let ConfigRequirements {
@@ -1044,8 +1046,7 @@ impl Config {
             review_model,
             model_context_window: cfg.model_context_window,
             model_auto_compact_token_limit: cfg.model_auto_compact_token_limit,
-            model_auto_compact_soft_ratio: cfg.model_auto_compact_soft_ratio,
-            model_auto_compact_hard_ratio: cfg.model_auto_compact_hard_ratio,
+            model_auto_compact_ratio: auto_compact_policy.ratio(),
             model_provider_id,
             model_provider,
             model_options,

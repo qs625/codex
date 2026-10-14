@@ -168,11 +168,6 @@ impl SessionState {
         self.history.reference_context_item()
     }
 
-    pub(crate) fn compact_window_items(&self) -> Vec<ResponseItem> {
-        let start = self.compact_window_start.unwrap_or(0);
-        self.history.raw_items()[start..].to_vec()
-    }
-
     pub(crate) fn compact_replacement_history_len(&self) -> Option<usize> {
         self.compact_window_start
     }

@@ -13,7 +13,6 @@ path = "src/lib.rs"
 
 [dependencies]
 compact-service-api = { workspace = true }
-codex-context-manager = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
 protocol = { workspace = true }
@@ -22,3 +21,4 @@ tokio = { workspace = true, features = ["fs"] }
 [dev-dependencies]
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }

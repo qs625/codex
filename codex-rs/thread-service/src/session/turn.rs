@@ -71,6 +71,8 @@ use codex_turn_items::PlanModeStreamAction;
 use codex_turn_items::PlanModeStreamState;
 use codex_turn_items::raw_assistant_output_text_from_item;
 use codex_utils_output_truncation::approx_token_count;
+use compact_service_api::AutoCompactPolicy;
+use compact_service_api::AutoCompactTrigger;
 use futures::prelude::*;
 use futures::stream::FuturesOrdered;
 use hooks::PendingInputHookDisposition;
@@ -233,7 +235,10 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     }
 
     let model_info = turn_context.model_info.clone();
-    let auto_compact_limit = model_info.auto_compact_token_limit().unwrap_or(i64::MAX);
+    let auto_compact_trigger =
+        AutoCompactPolicy::resolve(Some(turn_context.config.model_auto_compact_ratio))
+            .expect("auto compact ratio is validated during config load")
+            .trigger(model_info.auto_compact_token_limit());
     let mut current_turn_input_exceeds_context_window =
         user_input_exceeds_context_window(&input, turn_context.as_ref());
     let turn_provider_id = Some(turn_context.config.model_provider_id.as_str());
@@ -279,6 +284,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 &sess,
                 &turn_context,
                 &mut *client_session,
+                auto_compact_trigger,
                 &cancellation_token,
             )
             .await
@@ -711,7 +717,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 let has_pending_input = sess.has_pending_input().await;
                 let needs_follow_up = model_needs_follow_up || has_pending_input;
                 let total_usage_tokens = sess.get_total_token_usage().await;
-                let token_limit_reached = total_usage_tokens >= auto_compact_limit;
+                let auto_compact_trigger_reached = auto_compact_trigger
+                    .is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens));
 
                 let estimated_token_count =
                     sess.get_estimated_token_count(turn_context.as_ref()).await;
@@ -720,8 +727,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     turn_id = %turn_context.sub_id,
                     total_usage_tokens,
                     estimated_token_count = ?estimated_token_count,
-                    auto_compact_limit,
-                    token_limit_reached,
+                    auto_compact_trigger = auto_compact_trigger.map(AutoCompactTrigger::token_count),
+                    auto_compact_trigger_reached,
                     model_needs_follow_up,
                     has_pending_input,
                     needs_follow_up,
@@ -729,7 +736,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 );
 
                 // as long as compaction works well in getting us way below the token limit, we shouldn't worry about being in an infinite loop.
-                if token_limit_reached && needs_follow_up {
+                if auto_compact_trigger_reached && needs_follow_up {
                     loop {
                         match run_auto_compact(
                             &sess,
@@ -1244,6 +1251,7 @@ async fn run_pre_sampling_compact(
     sess: &Arc<Session>,
     turn_context: &Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
+    auto_compact_trigger: Option<AutoCompactTrigger>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<()> {
     let total_usage_tokens_before_compaction = sess.get_total_token_usage().await;
@@ -1252,26 +1260,12 @@ async fn run_pre_sampling_compact(
         turn_context,
         client_session,
         total_usage_tokens_before_compaction,
+        auto_compact_trigger,
         cancellation_token,
     )
     .await?;
     let total_usage_tokens = sess.get_total_token_usage().await;
-    let auto_compact_limit = turn_context
-        .model_info
-        .auto_compact_token_limit()
-        .unwrap_or(i64::MAX);
-    let should_compact = if total_usage_tokens >= auto_compact_limit {
-        true
-    } else {
-        crate::compact::should_auto_compact_in_soft_window(
-            sess,
-            turn_context,
-            total_usage_tokens,
-            auto_compact_limit,
-        )
-        .await?
-    };
-    if should_compact {
+    if auto_compact_trigger.is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens)) {
         let _ = run_auto_compact(
             sess,
             turn_context,
@@ -1367,6 +1361,7 @@ async fn maybe_run_previous_model_inline_compact(
     turn_context: &Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
     total_usage_tokens: i64,
+    auto_compact_trigger: Option<AutoCompactTrigger>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<bool> {
     let Some(previous_turn_settings) = sess.previous_turn_settings().await else {
@@ -1384,11 +1379,8 @@ async fn maybe_run_previous_model_inline_compact(
     let Some(new_context_window) = turn_context.model_context_window() else {
         return Ok(false);
     };
-    let new_auto_compact_limit = turn_context
-        .model_info
-        .auto_compact_token_limit()
-        .unwrap_or(i64::MAX);
-    let should_run = total_usage_tokens > new_auto_compact_limit
+    let should_run = auto_compact_trigger
+        .is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens))
         && previous_model_turn_context.model_info.slug != turn_context.model_info.slug
         && old_context_window > new_context_window;
     if should_run {

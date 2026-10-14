@@ -18,17 +18,11 @@ use codex_analytics_api::CompactionStatus;
 use codex_analytics_api::CompactionStrategy;
 use codex_analytics_api::CompactionTrigger;
 use codex_analytics_api::now_unix_seconds;
-use codex_config_types::CompactReplacementFileRole as ConfigCompactReplacementFileRole;
 use codex_features::Feature;
 use codex_turn_items::last_assistant_message_from_turn;
 #[cfg(test)]
 use codex_turn_items::process_remote_compacted_history;
 use codex_turn_items::raw_assistant_output_text_from_item;
-use compact_service::FsCompactService;
-use compact_service_api::CompactMemoryRole;
-use compact_service_api::CompactReplacementFile;
-use compact_service_api::SoftCompactInputs;
-use compact_service_api::SoftCompactThresholds;
 use futures::StreamExt;
 use hooks::PostCompactHookOutcome;
 use hooks::PreCompactHookOutcome;
@@ -1064,94 +1058,10 @@ pub(crate) async fn process_compacted_history(
     process_remote_compacted_history(compacted_history, initial_context)
 }
 
-pub(crate) async fn should_auto_compact_in_soft_window(
-    sess: &Session,
-    turn_context: &TurnContext,
-    total_usage_tokens: i64,
-    auto_compact_limit: i64,
-) -> CodexResult<bool> {
-    if auto_compact_limit <= 0 {
-        return Ok(false);
-    }
-    let usage_ratio = total_usage_tokens as f64 / auto_compact_limit as f64;
-    let thresholds = auto_compact_thresholds(turn_context);
-    if !should_evaluate_auto_compact_decision(usage_ratio, thresholds) {
-        return Ok(false);
-    }
-
-    let compact_service = FsCompactService::new();
-    let replacement_files = compact_replacement_files(turn_context);
-    let memory_bundle = match compact_service.read_memory_bundle(&replacement_files).await {
-        Ok(bundle) => bundle,
-        Err(err) => {
-            warn!("skip soft compact because compact replacement files are unavailable: {err}");
-            return Ok(false);
-        }
-    };
-    let compact_window_items = sess.compact_window_items().await;
-    let compact_window =
-        compact_service.summarize_compact_window(&compact_window_items, SUMMARY_PREFIX);
-    let current_work_completeness = if memory_bundle.current_work_content().is_some() {
-        compact_service.current_work_completeness(&memory_bundle)
-    } else {
-        1.0
-    };
-    let decision = compact_service.evaluate_soft_compact(SoftCompactInputs {
-        usage_ratio,
-        thresholds,
-        turns_since_last_compact: compact_window.turns_since_last_compact,
-        recent_file_read_search_count: compact_window.recent_file_read_search_count,
-        recent_tool_output_bytes: compact_window.recent_tool_output_bytes,
-        current_work_completeness,
-        cooldown_turns_satisfied: compact_window.turns_since_last_compact >= 2,
-        cooldown_bytes_satisfied: compact_window.recent_tool_output_bytes >= 8_000,
-    });
-    Ok(decision.should_compact)
-}
-
 fn update_latest_compact_canonical(latest: &mut Option<String>, candidate: Option<String>) {
     if candidate.is_some() {
         *latest = candidate;
     }
-}
-
-fn auto_compact_thresholds(turn_context: &TurnContext) -> SoftCompactThresholds {
-    SoftCompactThresholds::resolve(
-        turn_context.config.model_auto_compact_soft_ratio,
-        turn_context.config.model_auto_compact_hard_ratio,
-    )
-    .expect("auto compact thresholds are validated during config load")
-}
-
-fn should_evaluate_auto_compact_decision(
-    usage_ratio: f64,
-    thresholds: SoftCompactThresholds,
-) -> bool {
-    usage_ratio >= thresholds.soft_lower_bound
-}
-
-fn compact_replacement_files(turn_context: &TurnContext) -> Vec<CompactReplacementFile> {
-    turn_context
-        .config
-        .memories
-        .compact_replacement_files
-        .iter()
-        .map(|file| CompactReplacementFile {
-            path: file.path.clone(),
-            role: match file.role {
-                ConfigCompactReplacementFileRole::CurrentWork => CompactMemoryRole::CurrentWork,
-                ConfigCompactReplacementFileRole::ProjectUnderstanding => {
-                    CompactMemoryRole::ProjectUnderstanding
-                }
-                ConfigCompactReplacementFileRole::UserPreferences => {
-                    CompactMemoryRole::UserPreferences
-                }
-                ConfigCompactReplacementFileRole::Custom => CompactMemoryRole::Custom,
-            },
-            label: file.label.clone(),
-            token_limit: file.token_limit,
-        })
-        .collect()
 }
 
 #[cfg(test)]
