@@ -823,6 +823,12 @@ test("root thread labels distinguish project roots from no-project chats", () =>
     name: "General Q&A",
     cwd: "",
   });
+  const unnamedChat = makeSidebarThread({
+    id: "unnamed-chat",
+    name: null,
+    cwd: "",
+    agentPath: "/chat_0199f26a",
+  });
   const compatChat = makeSidebarThread({
     id: "compat-chat",
     name: "查看 TAE managed agent API",
@@ -838,6 +844,7 @@ test("root thread labels distinguish project roots from no-project chats", () =>
   );
   assert.equal(getAgentRoleLabel(defaultProject), "Default Agent");
   assert.equal(getRootThreadConversationTitle(chat), "General Q&A");
+  assert.equal(getRootThreadConversationTitle(unnamedChat), "Chat");
   assert.equal(getAgentRoleLabel(chat), "Chat");
   assert.equal(
     getRootThreadConversationTitle(compatChat),

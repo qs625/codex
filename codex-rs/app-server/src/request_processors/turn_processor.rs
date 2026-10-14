@@ -117,15 +117,19 @@ impl TurnRequestProcessor {
         lock.lock_owned().await
     }
 
-    fn chat_title_from_input(input: &[V2UserInput]) -> Option<String> {
-        let message = input
+    fn plain_text_message(input: &[V2UserInput]) -> String {
+        input
             .iter()
             .filter_map(|item| match item {
                 V2UserInput::Text { text, .. } => Some(text.as_str()),
                 _ => None,
             })
-            .collect::<String>();
-        normalize_chat_thread_title(&message)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn chat_title_from_input(input: &[V2UserInput]) -> Option<String> {
+        normalize_chat_thread_title(&Self::plain_text_message(input))
     }
 
     async fn initial_chat_title_candidate(
@@ -743,10 +747,10 @@ impl TurnRequestProcessor {
             ));
         }
 
-        let mut text_parts = Vec::new();
         let mut actual_chars = 0usize;
         let mut has_non_empty_text = false;
-        for item in input {
+        let mut text_part_count = 0usize;
+        for item in &input {
             match item {
                 V2UserInput::Text {
                     text,
@@ -757,9 +761,10 @@ impl TurnRequestProcessor {
                             "external root turn/start only supports plain text input; text elements are not supported",
                         ));
                     }
-                    if !text_parts.is_empty() {
+                    if text_part_count > 0 {
                         actual_chars += 1;
                     }
+                    text_part_count += 1;
                     actual_chars += text.chars().count();
                     if actual_chars > MAX_USER_INPUT_TEXT_CHARS {
                         return Err(Self::input_too_large_error(actual_chars));
@@ -767,7 +772,6 @@ impl TurnRequestProcessor {
                     if !text.is_empty() {
                         has_non_empty_text = true;
                     }
-                    text_parts.push(text)
                 }
                 V2UserInput::Image { .. } => {
                     return Err(invalid_request(
@@ -797,8 +801,7 @@ impl TurnRequestProcessor {
                 "external root turn/start input text must not be empty",
             ));
         }
-        let message = text_parts.join("\n");
-        Ok(message)
+        Ok(Self::plain_text_message(&input))
     }
 
     fn build_in_progress_turn(turn_id: String) -> Turn {
@@ -2165,6 +2168,28 @@ fn chat_title_update_error_is_non_retryable(err: &CodexErr) -> bool {
 #[cfg(test)]
 mod chat_title_retry_tests {
     use super::*;
+
+    #[test]
+    fn native_and_external_chat_titles_preserve_multi_text_boundaries() {
+        let input = vec![
+            V2UserInput::Text {
+                text: "foo".to_string(),
+                text_elements: Vec::new(),
+            },
+            V2UserInput::Text {
+                text: "bar".to_string(),
+                text_elements: Vec::new(),
+            },
+        ];
+
+        let native_title = TurnRequestProcessor::chat_title_from_input(&input);
+        let external_message =
+            TurnRequestProcessor::external_root_turn_start_message(input).expect("valid input");
+        let external_title = normalize_chat_thread_title(&external_message);
+
+        assert_eq!(native_title.as_deref(), Some("foo bar"));
+        assert_eq!(native_title, external_title);
+    }
 
     #[test]
     fn title_reconciliation_stops_only_for_terminal_store_errors() {

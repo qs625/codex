@@ -649,7 +649,7 @@ export function getRootThreadConversationTitle(thread: Thread) {
   const projectCwd = normalizeProjectCwd(thread.cwd);
   return isProjectRootThread(thread) && projectCwd
     ? (thread.name ?? projectLabelFromCwd(projectCwd))
-    : getThreadLabel(thread);
+    : getChatThreadLabel(thread);
 }
 
 export function isProjectRootThread(thread: Thread) {
