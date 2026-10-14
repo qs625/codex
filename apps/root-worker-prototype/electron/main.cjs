@@ -147,6 +147,9 @@ const {
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
 const {
+  resolveInitialThreadName,
+} = require("./threadCreateName.cjs");
+const {
   createRuntimeRestartController,
   createRuntimeRestartIntentStore,
   recoverRuntimeRestartAfterThreadTerminal,
@@ -815,8 +818,8 @@ ipcMain.handle("codex:createThread", async (_event, payload) => {
   const params = buildCreateThreadStartParams(payload, { chatCompatCwd });
   const start = await appServerClient.request("thread/start", params);
 
-  const name = payload?.name?.trim();
-  if (payload?.name && payload.name.trim()) {
+  const name = resolveInitialThreadName(payload);
+  if (name) {
     await appServerClient.request("thread/name/set", {
       threadId: start.thread.id,
       name,
