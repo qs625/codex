@@ -1,4 +1,3 @@
-use super::turn_context::image_generation_tool_auth_allowed;
 use super::turn_context::prepare_model_provider_request;
 use super::*;
 use model_service_api::ListModelsRequest;
@@ -48,9 +47,6 @@ pub(super) async fn spawn_review_thread(
             .unwrap_or_default(),
         features: &review_features,
         provider_capabilities,
-        image_generation_tool_auth_allowed: image_generation_tool_auth_allowed(
-            parent_turn_context.auth_runtime.as_deref(),
-        ),
         web_search_mode: Some(review_web_search_mode),
         web_search_mode_explicitly_configured: false,
         session_source: parent_turn_context.session_source.clone(),

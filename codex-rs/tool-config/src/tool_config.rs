@@ -138,7 +138,6 @@ pub struct ToolsConfigParams<'a> {
     pub available_models: &'a [ModelPreset],
     pub features: &'a Features,
     pub provider_capabilities: ProviderCapabilities,
-    pub image_generation_tool_auth_allowed: bool,
     pub web_search_mode: Option<WebSearchMode>,
     pub web_search_mode_explicitly_configured: bool,
     pub session_source: SessionSource,
@@ -174,7 +173,6 @@ impl ToolsConfig {
             available_models,
             features,
             provider_capabilities,
-            image_generation_tool_auth_allowed,
             web_search_mode,
             web_search_mode_explicitly_configured,
             session_source,
@@ -191,10 +189,7 @@ impl ToolsConfig {
             && features.enabled(Feature::Apps)
             && features.enabled(Feature::Plugins);
         let include_original_image_detail = can_request_original_image_detail(model_info);
-        // API-key auth bypasses Codex backend entitlement/tool normalization, so
-        // callers must confirm ChatGPT auth before exposing the built-in tool.
         let include_image_gen_tool = provider_capabilities.image_generation
-            && *image_generation_tool_auth_allowed
             && features.enabled(Feature::ImageGeneration)
             && supports_image_generation(model_info);
         let exec_permission_approvals_enabled = features.enabled(Feature::ExecPermissionApprovals);

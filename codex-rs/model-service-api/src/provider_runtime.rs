@@ -31,6 +31,8 @@ pub type ModelProviderFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProviderCapabilities {
     pub namespace_tools: bool,
+    /// Whether the provider route supports the hosted Responses API
+    /// `image_generation` authorization and metering contract.
     pub image_generation: bool,
     pub hosted_web_search: HostedWebSearchCapability,
     pub web_search_content: WebSearchContentCapability,

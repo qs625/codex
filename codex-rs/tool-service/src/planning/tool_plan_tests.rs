@@ -29,7 +29,6 @@ fn hosted_model_tool_specs_include_web_search_and_image_generation() {
         available_models: &available_models,
         features: &features,
         provider_capabilities: ProviderCapabilities::default(),
-        image_generation_tool_auth_allowed: true,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
         session_source: SessionSource::Cli,
@@ -51,6 +50,39 @@ fn hosted_model_tool_specs_include_web_search_and_image_generation() {
                 output_format: "png".to_string(),
             },
         ]
+    );
+}
+
+#[test]
+fn unavailable_image_generation_does_not_remove_hosted_web_search() {
+    let mut features = Features::with_defaults();
+    features.enable(Feature::ImageGeneration);
+    let model_info = model_info();
+    let available_models = Vec::new();
+    let config = ToolsConfig::new(&crate::ToolsConfigParams {
+        model_info: &model_info,
+        available_models: &available_models,
+        features: &features,
+        provider_capabilities: ProviderCapabilities {
+            image_generation: false,
+            ..ProviderCapabilities::default()
+        },
+        web_search_mode: Some(WebSearchMode::Live),
+        web_search_mode_explicitly_configured: false,
+        session_source: SessionSource::Cli,
+        permission_profile: &PermissionProfile::Disabled,
+        windows_sandbox_level: WindowsSandboxLevel::Disabled,
+    });
+
+    assert_eq!(
+        hosted_model_tool_specs(&config),
+        vec![ToolSpec::WebSearch {
+            external_web_access: Some(true),
+            filters: None,
+            user_location: None,
+            search_context_size: None,
+            search_content_types: None,
+        }]
     );
 }
 
@@ -148,7 +180,6 @@ fn unavailable_hosted_web_search_does_not_remove_other_hosted_tools() {
             web_search_content: WebSearchContentCapability::Text,
             ..ProviderCapabilities::default()
         },
-        image_generation_tool_auth_allowed: true,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
         session_source: SessionSource::Cli,
@@ -182,7 +213,6 @@ fn explicit_unavailable_hosted_web_search_is_recorded_for_local_rejection() {
             web_search_content: WebSearchContentCapability::Text,
             ..ProviderCapabilities::default()
         },
-        image_generation_tool_auth_allowed: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: true,
         session_source: SessionSource::Cli,
@@ -448,7 +478,6 @@ fn tools_config_with_agent_tool_patterns(patterns: Vec<String>) -> ToolsConfig {
         available_models: &available_models,
         features: &features,
         provider_capabilities: ProviderCapabilities::default(),
-        image_generation_tool_auth_allowed: true,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
         session_source: SessionSource::Cli,
@@ -475,7 +504,6 @@ fn web_search_tools_config(
             web_search_content: provider_capability,
             ..ProviderCapabilities::default()
         },
-        image_generation_tool_auth_allowed: false,
         web_search_mode,
         web_search_mode_explicitly_configured: false,
         session_source: SessionSource::Cli,

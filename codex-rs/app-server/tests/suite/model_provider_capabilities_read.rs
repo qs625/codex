@@ -38,7 +38,7 @@ async fn read_unauthenticated_openai_provider_capabilities() -> Result<()> {
 
     let expected = ModelProviderCapabilitiesReadResponse {
         namespace_tools: true,
-        image_generation: true,
+        image_generation: false,
         web_search: false,
     };
     assert_eq!(received, expected);
@@ -83,7 +83,7 @@ async fn read_chatgpt_openai_provider_capabilities() -> Result<()> {
         received,
         ModelProviderCapabilitiesReadResponse {
             namespace_tools: true,
-            image_generation: true,
+            image_generation: false,
             web_search: false,
         }
     );
