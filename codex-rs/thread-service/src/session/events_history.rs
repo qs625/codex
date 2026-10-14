@@ -435,7 +435,14 @@ impl Session {
                 id: turn_context.sub_id.clone(),
                 msg: legacy,
             };
-            self.send_event_raw(legacy_event).await;
+            if matches!(&legacy_event.msg, EventMsg::AgentMessage(_)) {
+                // The typed AgentMessage completion owns durable and
+                // live-display history. Its legacy alias remains a realtime
+                // compatibility notification only.
+                self.deliver_event_raw(legacy_event).await;
+            } else {
+                self.send_event_raw(legacy_event).await;
+            }
         }
     }
 
@@ -2907,5 +2914,84 @@ mod retraction_tests {
             )
         }));
         assert!(!format!("{:?}", snapshot.items).contains("discard second"));
+    }
+}
+
+#[cfg(test)]
+mod legacy_delivery_tests {
+    use super::*;
+    use protocol::items::AgentMessageContent;
+    use protocol::items::AgentMessageItem;
+
+    #[tokio::test]
+    async fn derived_agent_message_alias_is_delivery_only() {
+        let (session, turn_context, rx) =
+            crate::session::tests::make_session_and_context_with_rx().await;
+        let text = "## Current Goal\n\nKeep this ordinary assistant text.";
+        for index in 1..=3 {
+            let item_id = format!("agent-message-{index}");
+            let typed = EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: session.conversation_id,
+                turn_id: turn_context.sub_id.clone(),
+                item: TurnItem::AgentMessage(AgentMessageItem {
+                    id: item_id.clone(),
+                    content: vec![AgentMessageContent::Text {
+                        text: text.to_string(),
+                    }],
+                    phase: None,
+                    memory_citation: None,
+                }),
+                completed_at_ms: index,
+            });
+
+            session.send_event(&turn_context, typed).await;
+
+            let delivered = rx.recv().await.expect("typed event").msg;
+            assert!(matches!(
+                delivered,
+                EventMsg::ItemCompleted(ref event)
+                    if event.turn_id == turn_context.sub_id
+                        && matches!(
+                            &event.item,
+                            TurnItem::AgentMessage(message) if message.id == item_id
+                        )
+            ));
+            assert!(matches!(
+                rx.recv().await.expect("legacy compatibility event").msg,
+                EventMsg::AgentMessage(ref event) if event.message == text
+            ));
+        }
+        assert!(rx.try_recv().is_err());
+
+        let snapshot = session.live_display_snapshot().await;
+        assert_eq!(
+            snapshot
+                .items
+                .iter()
+                .filter(|item| matches!(
+                    item,
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                        if matches!(
+                            &event.item,
+                            TurnItem::AgentMessage(message)
+                                if [
+                                    "agent-message-1",
+                                    "agent-message-2",
+                                    "agent-message-3",
+                                ]
+                                .contains(&message.id.as_str())
+                        )
+                ))
+                .count(),
+            3,
+            "typed messages with identical summary-like text must each remain visible once"
+        );
+        assert!(
+            snapshot
+                .items
+                .iter()
+                .all(|item| !matches!(item, RolloutItem::EventMsg(EventMsg::AgentMessage(_)))),
+            "derived legacy alias must not enter live display history"
+        );
     }
 }
