@@ -1194,4 +1194,3 @@ async fn stage1_retry_exhaustion_does_not_block_newer_watermark() {
 
     let _ = tokio::fs::remove_dir_all(codex_home).await;
 }
-

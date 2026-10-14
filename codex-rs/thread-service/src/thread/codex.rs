@@ -613,6 +613,30 @@ impl CodexThread {
         Ok(stored_thread)
     }
 
+    pub async fn set_thread_title_if_absent(
+        &self,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreResult<thread_store_api::ThreadTitleUpdate> {
+        let live_thread = self
+            .codex
+            .session
+            .live_thread_for_persistence("set thread title")
+            .map_err(|err| ThreadStoreError::Internal {
+                message: err.to_string(),
+            })?;
+        let update = live_thread
+            .set_title_if_absent(title, include_archived)
+            .await?;
+        self.codex
+            .session
+            .replace_live_thread_presentation(
+                crate::live_thread_presentation::presentation_from_stored_thread(&update.thread),
+            )
+            .await;
+        Ok(update)
+    }
+
     pub fn state_db(&self) -> Option<StateDbHandle> {
         self.codex.state_db()
     }

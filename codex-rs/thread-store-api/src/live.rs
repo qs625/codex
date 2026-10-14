@@ -12,6 +12,7 @@ use crate::StoredThreadHistory;
 use crate::ThreadMetadataPatch;
 use crate::ThreadStore;
 use crate::ThreadStoreResult;
+use crate::ThreadTitleUpdate;
 
 pub type ThreadStoreFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -58,6 +59,12 @@ pub trait LiveThreadHandle: Send + Sync {
         patch: ThreadMetadataPatch,
         include_archived: bool,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
+
+    fn set_title_if_absent(
+        &self,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<ThreadTitleUpdate>>;
 
     fn local_rollout_path(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<PathBuf>>>;
 }

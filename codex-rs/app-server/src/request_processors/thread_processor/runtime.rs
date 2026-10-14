@@ -7,6 +7,13 @@ pub(crate) trait ThreadProcessorMetadataRuntime: Send + Sync {
         patch: StoreThreadMetadataPatch,
         include_archived: bool,
     ) -> futures::future::BoxFuture<'a, CodexResult<StoredThread>>;
+
+    fn set_thread_title_if_absent<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        title: String,
+        include_archived: bool,
+    ) -> futures::future::BoxFuture<'a, CodexResult<thread_store_api::ThreadTitleUpdate>>;
 }
 
 impl ThreadProcessorMetadataRuntime for ThreadService {
@@ -20,6 +27,20 @@ impl ThreadProcessorMetadataRuntime for ThreadService {
             self,
             thread_id,
             patch,
+            include_archived,
+        ))
+    }
+
+    fn set_thread_title_if_absent<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        title: String,
+        include_archived: bool,
+    ) -> futures::future::BoxFuture<'a, CodexResult<thread_store_api::ThreadTitleUpdate>> {
+        Box::pin(ThreadService::set_thread_title_if_absent(
+            self,
+            thread_id,
+            title,
             include_archived,
         ))
     }

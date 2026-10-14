@@ -1,6 +1,9 @@
 use super::context_usage_replay::ThreadUsageSource;
 use super::*;
+use crate::request_processors::thread_processor::ops::ThreadStartAgent;
 use crate::request_processors::thread_processor::ops::parse_thread_start_agent;
+use codex_agent_runtime::AgentMetadata;
+use protocol::AgentPath;
 
 fn resolve_root_thread_provider(
     catalog_runtime: &dyn thread_service_api::ThreadProviderCatalogRuntime,
@@ -426,6 +429,8 @@ impl ThreadRequestProcessor {
     ) -> Result<(), JSONRPCErrorError> {
         let ThreadStartParams {
             thread_provider,
+            thread_mode,
+            system_thread,
             model,
             model_provider,
             reasoning_effort,
@@ -460,6 +465,27 @@ impl ThreadRequestProcessor {
             root_thread_provider_route,
             thread_service_api::RootThreadProviderRoute::External(_)
         );
+        let is_self_project = matches!(
+            system_thread,
+            Some(app_server_protocol::SystemThreadKind::SelfProject)
+        );
+        if is_self_project {
+            if !matches!(thread_mode, Some(app_server_protocol::ThreadMode::Project)) {
+                return Err(invalid_request(
+                    "systemThread `selfProject` requires threadMode `project`",
+                ));
+            }
+            if is_external_root_start {
+                return Err(invalid_request(
+                    "systemThread `selfProject` requires the native thread provider",
+                ));
+            }
+            if task_name.is_some() {
+                return Err(invalid_request(
+                    "systemThread `selfProject` cannot be combined with taskName",
+                ));
+            }
+        }
         if is_external_root_start {
             validate_external_root_start_params(
                 &approvals_reviewer,
@@ -483,11 +509,53 @@ impl ThreadRequestProcessor {
                 .await;
         }
         let environment_selections = self.parse_environment_selections(environments)?;
-        let thread_start_agent = if is_external_root_start {
-            parse_thread_start_agent(task_name.take(), None)?
+        let is_chat_thread = matches!(thread_mode, Some(app_server_protocol::ThreadMode::Chat));
+        let has_typed_root_identity = matches!(
+            thread_mode,
+            Some(app_server_protocol::ThreadMode::Chat | app_server_protocol::ThreadMode::Project)
+        );
+        let mut thread_start_agent = if is_external_root_start {
+            parse_thread_start_agent(
+                if has_typed_root_identity {
+                    None
+                } else {
+                    task_name.take()
+                },
+                None,
+            )?
         } else {
-            parse_thread_start_agent(task_name, agent_type)?
+            parse_thread_start_agent(
+                if has_typed_root_identity {
+                    None
+                } else {
+                    task_name
+                },
+                agent_type,
+            )?
         };
+        if is_chat_thread {
+            let agent_path = thread_service_api::new_chat_root_agent_path();
+            match thread_start_agent.as_mut() {
+                Some(agent) => agent.agent_path = Some(agent_path),
+                None => {
+                    thread_start_agent = Some(ThreadStartAgent {
+                        agent_path: Some(agent_path),
+                        agent_role: None,
+                    });
+                }
+            }
+        } else if is_self_project {
+            let agent_path = AgentPath::try_from("/self").expect("/self is a valid path");
+            match thread_start_agent.as_mut() {
+                Some(agent) => agent.agent_path = Some(agent_path),
+                None => {
+                    thread_start_agent = Some(ThreadStartAgent {
+                        agent_path: Some(agent_path),
+                        agent_role: None,
+                    });
+                }
+            }
+        }
         if let Some(reasoning_effort) = reasoning_effort {
             request_overrides
                 .get_or_insert_with(std::collections::HashMap::new)
@@ -558,6 +626,7 @@ impl ThreadRequestProcessor {
                 request_overrides,
                 typesafe_overrides,
                 dynamic_tools,
+                thread_mode,
                 thread_start_agent,
                 session_start_source,
                 thread_source.map(Into::into),
@@ -774,6 +843,14 @@ impl ThreadRequestProcessor {
             resume_session_source.as_ref(),
             resume_agent_metadata.as_ref(),
         );
+        let resume_root_thread_mode = persisted_metadata
+            .as_ref()
+            .and_then(|metadata| metadata.root_thread_mode)
+            .or_else(|| {
+                resume_source_thread
+                    .as_ref()
+                    .and_then(|thread| thread.root_thread_mode)
+            });
 
         // Derive a Config using the same logic as new conversation, honoring overrides if provided.
         let config = match load_resume_config_for_agent_role(
@@ -808,6 +885,7 @@ impl ThreadRequestProcessor {
                     thread_history,
                     session_source,
                     resume_agent_metadata,
+                    resume_root_thread_mode,
                     parent_trace,
                 )
                 .await
@@ -816,6 +894,7 @@ impl ThreadRequestProcessor {
                 .resume_thread_with_history(
                     config.clone(),
                     thread_history,
+                    resume_root_thread_mode,
                     /*persist_extended_history*/ false,
                     parent_trace,
                 )
@@ -880,6 +959,7 @@ impl ThreadRequestProcessor {
                     .await
                     .map_err(|err| internal_error(format!("error resuming thread: {err}")))?;
                 thread.thread_source = config_snapshot.thread_source.map(Into::into);
+                overlay_live_root_agent_metadata(&mut thread, &config_snapshot);
 
                 self.thread_watch_manager
                     .upsert_thread(thread.clone())
@@ -1309,6 +1389,10 @@ impl ThreadRequestProcessor {
                 thread_history,
                 session_source,
                 agent_metadata,
+                persisted_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.root_thread_mode)
+                    .or(stored_thread.root_thread_mode),
                 parent_trace,
             )
             .await
@@ -1749,6 +1833,22 @@ impl ThreadRequestProcessor {
             )?;
         }
         let source_thread_id = source_thread.thread_id;
+        let source_is_chat = !source_thread.source.is_non_root_agent()
+            && (matches!(
+                source_thread.root_thread_mode,
+                Some(protocol::protocol::RootThreadMode::Chat)
+            ) || (source_thread.root_thread_mode.is_none()
+                && matches!(
+                    source_thread.thread_source,
+                    Some(protocol::protocol::ThreadSource::User)
+                )
+                && source_thread
+                    .agent_path
+                    .as_deref()
+                    .is_none_or(thread_service_api::is_generated_chat_root_agent_path)));
+        let fork_root_thread_mode = source_thread
+            .root_thread_mode
+            .or_else(|| source_is_chat.then_some(protocol::protocol::RootThreadMode::Chat));
         let history_items = source_thread
             .history
             .as_ref()
@@ -1817,6 +1917,11 @@ impl ThreadRequestProcessor {
                     history: history_items.clone(),
                     rollout_path: source_thread.rollout_path.clone(),
                 }),
+                source_is_chat.then(|| AgentMetadata {
+                    agent_path: Some(thread_service_api::new_chat_root_agent_path()),
+                    ..Default::default()
+                }),
+                fork_root_thread_mode,
                 thread_source.map(Into::into),
                 /*persist_extended_history*/ false,
                 self.request_trace_context(&request_id).await,

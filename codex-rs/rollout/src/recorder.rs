@@ -84,6 +84,7 @@ pub enum RolloutRecorderParams {
         forked_from_id: Option<ThreadId>,
         source: SessionSource,
         thread_source: Option<ThreadSource>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         root_agent_role: Option<String>,
         root_agent_path: Option<String>,
         base_instructions: BaseInstructions,
@@ -161,6 +162,7 @@ impl RolloutRecorderParams {
         forked_from_id: Option<ThreadId>,
         source: SessionSource,
         thread_source: Option<ThreadSource>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         root_agent_role: Option<String>,
         root_agent_path: Option<String>,
         base_instructions: BaseInstructions,
@@ -171,6 +173,7 @@ impl RolloutRecorderParams {
             forked_from_id,
             source,
             thread_source,
+            root_thread_mode,
             root_agent_role,
             root_agent_path,
             base_instructions,
@@ -661,6 +664,7 @@ impl RolloutRecorder {
                 forked_from_id,
                 source,
                 thread_source,
+                root_thread_mode,
                 root_agent_role,
                 root_agent_path,
                 base_instructions,
@@ -691,6 +695,7 @@ impl RolloutRecorder {
                     agent_path: root_agent_path.or_else(|| source.get_agent_path().map(Into::into)),
                     source,
                     thread_source,
+                    root_thread_mode,
                     model_provider: Some(config.model_provider_id().to_string()),
                     base_instructions: Some(base_instructions),
                     dynamic_tools: if dynamic_tools.is_empty() {
@@ -1052,6 +1057,7 @@ fn fill_missing_thread_item_metadata(item: &mut ThreadItem, state_item: ThreadIt
         git_origin_url,
         source,
         thread_source,
+        root_thread_mode,
         agent_nickname,
         agent_role,
         agent_path,
@@ -1085,6 +1091,9 @@ fn fill_missing_thread_item_metadata(item: &mut ThreadItem, state_item: ThreadIt
     }
     if item.thread_source.is_none() {
         item.thread_source = thread_source;
+    }
+    if item.root_thread_mode.is_none() {
+        item.root_thread_mode = root_thread_mode;
     }
     if item.agent_nickname.is_none() {
         item.agent_nickname = agent_nickname;
@@ -2092,6 +2101,7 @@ fn thread_item_from_state_metadata(item: state_api::ThreadMetadata) -> ThreadIte
                 .unwrap_or(SessionSource::Unknown),
         ),
         thread_source: item.thread_source,
+        root_thread_mode: item.root_thread_mode,
         agent_nickname: item.agent_nickname,
         agent_role: item.agent_role,
         agent_path: item.agent_path,

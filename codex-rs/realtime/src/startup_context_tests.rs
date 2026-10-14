@@ -50,6 +50,7 @@ fn stored_thread(cwd: &str, title: &str, first_user_message: &str) -> StoredThre
         cli_version: "test".to_string(),
         source: SessionSource::Cli,
         thread_source: None,
+        root_thread_mode: None,
         agent_nickname: None,
         agent_role: None,
         agent_path: None,

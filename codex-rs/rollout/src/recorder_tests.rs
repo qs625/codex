@@ -150,6 +150,7 @@ async fn state_db_init_backfills_before_returning() -> anyhow::Result<()> {
             cli_version: "test".to_string(),
             source: SessionSource::Cli,
             thread_source: None,
+            root_thread_mode: None,
             agent_path: None,
             agent_nickname: None,
             agent_role: None,
@@ -479,6 +480,7 @@ async fn recorder_materializes_on_flush_with_pending_items() -> std::io::Result<
             /*forked_from_id*/ None,
             SessionSource::Exec,
             /*thread_source*/ None,
+            /*root_thread_mode*/ None,
             /*root_agent_role*/ None,
             /*root_agent_path*/ None,
             BaseInstructions::default(),
@@ -560,6 +562,7 @@ async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()>
             /*forked_from_id*/ None,
             SessionSource::Exec,
             /*thread_source*/ None,
+            /*root_thread_mode*/ None,
             /*root_agent_role*/ None,
             /*root_agent_path*/ None,
             BaseInstructions::default(),
@@ -736,6 +739,7 @@ async fn compact_segment_is_not_published_before_following_checkpoint_items() ->
             /*forked_from_id*/ None,
             SessionSource::Exec,
             /*thread_source*/ None,
+            /*root_thread_mode*/ None,
             /*root_agent_role*/ None,
             /*root_agent_path*/ None,
             BaseInstructions::default(),
@@ -857,6 +861,7 @@ async fn compact_boundary_failure_drains_written_checkpoint_before_retry() -> st
             /*forked_from_id*/ None,
             SessionSource::Exec,
             /*thread_source*/ None,
+            /*root_thread_mode*/ None,
             /*root_agent_role*/ None,
             /*root_agent_path*/ None,
             BaseInstructions::default(),
@@ -945,6 +950,7 @@ async fn recorder_copies_latest_session_meta_to_compact_segment() -> std::io::Re
             /*forked_from_id*/ None,
             SessionSource::Exec,
             /*thread_source*/ None,
+            /*root_thread_mode*/ None,
             /*root_agent_role*/ None,
             /*root_agent_path*/ None,
             BaseInstructions::default(),
@@ -989,6 +995,7 @@ async fn persist_reports_filesystem_error_and_retries_buffered_items() -> std::i
             /*forked_from_id*/ None,
             SessionSource::Exec,
             /*thread_source*/ None,
+            /*root_thread_mode*/ None,
             /*root_agent_role*/ None,
             /*root_agent_path*/ None,
             BaseInstructions::default(),
@@ -1792,6 +1799,7 @@ fn fill_missing_thread_item_metadata_preserves_identity_and_prefers_state_git_fi
         git_origin_url: Some("https://example.com/filesystem.git".to_string()),
         source: None,
         thread_source: None,
+        root_thread_mode: None,
         agent_nickname: None,
         agent_role: None,
         agent_path: None,
@@ -1812,6 +1820,7 @@ fn fill_missing_thread_item_metadata_preserves_identity_and_prefers_state_git_fi
         git_origin_url: Some("https://example.com/state.git".to_string()),
         source: Some(SessionSource::Exec),
         thread_source: Some(ThreadSource::User),
+        root_thread_mode: Some(protocol::protocol::RootThreadMode::Chat),
         agent_nickname: Some("state-agent".to_string()),
         agent_role: Some("state-role".to_string()),
         agent_path: Some("/root/state-agent".to_string()),
@@ -1840,6 +1849,10 @@ fn fill_missing_thread_item_metadata_preserves_identity_and_prefers_state_git_fi
     );
     assert_eq!(item.source, Some(SessionSource::Exec));
     assert_eq!(item.thread_source, Some(ThreadSource::User));
+    assert_eq!(
+        item.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Chat)
+    );
     assert_eq!(item.agent_nickname.as_deref(), Some("state-agent"));
     assert_eq!(item.agent_role.as_deref(), Some("state-role"));
     assert_eq!(item.agent_path.as_deref(), Some("/root/state-agent"));

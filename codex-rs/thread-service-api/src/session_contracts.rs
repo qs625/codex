@@ -1197,10 +1197,59 @@ pub struct ExternalRootThreadStartupConfig {
     pub max_wait_timeout_ms: i64,
 }
 
+pub fn chat_root_agent_path(thread_id: ThreadId) -> AgentPath {
+    AgentPath::derive(
+        None,
+        format!("chat_{}", thread_id.to_string().replace('-', "")).as_str(),
+    )
+    .expect("thread ids always form valid chat agent path segments")
+}
+
+pub fn new_chat_root_agent_path() -> AgentPath {
+    AgentPath::derive(
+        None,
+        format!("chat_{}", uuid::Uuid::new_v4().simple()).as_str(),
+    )
+    .expect("UUIDs always form valid chat agent path segments")
+}
+
+pub fn is_generated_chat_root_agent_path(path: &str) -> bool {
+    path.strip_prefix("/chat_").is_some_and(|suffix| {
+        suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
+pub fn project_root_agent_path_from_cwd(cwd: &Path) -> AgentPath {
+    let basename = cwd
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("project");
+    let mut sanitized = String::new();
+    let mut previous_underscore = false;
+    for ch in basename.chars().flat_map(char::to_lowercase) {
+        let is_allowed = ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_';
+        if is_allowed {
+            sanitized.push(ch);
+            previous_underscore = ch == '_';
+        } else if !previous_underscore {
+            sanitized.push('_');
+            previous_underscore = true;
+        }
+    }
+    let segment = sanitized.trim_matches('_');
+    let segment = if segment.is_empty() || segment == "root" {
+        "project"
+    } else {
+        segment
+    };
+    AgentPath::derive(None, segment).expect("sanitized cwd basenames form valid agent paths")
+}
+
 pub struct ExternalRootThreadStartRequest {
     pub startup_config: ExternalRootThreadStartupConfig,
     pub provider: ExternalRootThreadProvider,
     pub agent_metadata: Option<ExternalRootAgentMetadata>,
+    pub root_thread_mode: Option<protocol::protocol::RootThreadMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

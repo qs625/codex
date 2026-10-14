@@ -19,6 +19,7 @@ use crate::ThreadPage;
 use crate::ThreadStoreError;
 use crate::ThreadStoreFuture;
 use crate::ThreadStoreResult;
+use crate::ThreadTitleUpdate;
 use crate::TurnPage;
 use crate::UpdateThreadMetadataParams;
 
@@ -115,14 +116,43 @@ pub trait ThreadStore: Any + Send + Sync {
         })
     }
 
-    /// Applies a literal metadata patch and returns the updated thread.
+    /// Applies a metadata patch and returns the updated thread.
     ///
-    /// Implementations should apply the supplied fields directly. Policy such as deciding whether
-    /// an append-derived preview should be emitted belongs above the store.
+    /// Implementations apply ordinary fields directly; `title` retains its documented
+    /// set-if-absent semantics. Policy such as deciding whether an append-derived preview should be
+    /// emitted belongs above the store.
     fn update_thread_metadata(
         &self,
         params: UpdateThreadMetadataParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
+
+    /// Atomically establishes a derived display title only when no name exists.
+    fn set_thread_title_if_absent(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<ThreadTitleUpdate>>;
+
+    /// Registers the one app-server consumer allowed to receive the initial-title applied outcome.
+    ///
+    /// Registration is process-local coordination only. It must happen before accepting the input
+    /// whose metadata sync may establish the title, and must be cleared when that accepted-input
+    /// reconciliation succeeds or terminates.
+    fn register_thread_title_initialization(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        initialization_id: u64,
+    ) -> ThreadStoreFuture<'_, ()>;
+
+    /// Clears a matching process-local initial-title consumer registration.
+    fn clear_thread_title_initialization(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        initialization_id: u64,
+    ) -> ThreadStoreFuture<'_, ()>;
 
     /// Reads the latest persisted subscription snapshot for a thread.
     ///

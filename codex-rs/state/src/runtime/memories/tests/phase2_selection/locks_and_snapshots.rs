@@ -783,4 +783,3 @@ async fn get_phase2_input_selection_returns_regenerated_selected_rows() {
 
     let _ = tokio::fs::remove_dir_all(codex_home).await;
 }
-

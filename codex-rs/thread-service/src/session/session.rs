@@ -164,6 +164,8 @@ pub(crate) struct SessionConfiguration {
     pub(super) session_source: SessionSource,
     /// Optional analytics source classification for this thread.
     pub(super) thread_source: Option<ThreadSource>,
+    /// Product-level identity mode for root threads.
+    pub(super) root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     /// Metadata for a root-scope agent supplied at thread creation time.
     ///
     /// Root-scope agent threads are not represented as `SessionSource::SubAgent`,

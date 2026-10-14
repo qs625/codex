@@ -200,7 +200,8 @@ test("ensureSelfProjectThread creates and names a real self root when missing", 
   );
   assert.equal(requests[0].method, "thread/start");
   assert.equal(requests[0].params.cwd, selfProject.workspace);
-  assert.equal(requests[0].params.taskName, "self");
+  assert.equal(requests[0].params.taskName, undefined);
+  assert.equal(requests[0].params.systemThread, "selfProject");
   assert.equal(requests[1].method, "thread/name/set");
 });
 
@@ -364,7 +365,8 @@ test("sendSelfCommandToThread materializes without putting user text in thread s
   ]);
   assert.equal(requests[0].method, "thread/start");
   assert.equal(requests[0].params.cwd, selfProject.workspace);
-  assert.equal(requests[0].params.taskName, "self");
+  assert.equal(requests[0].params.taskName, undefined);
+  assert.equal(requests[0].params.systemThread, "selfProject");
   assert.equal(
     JSON.stringify(requests[0].params).includes("fix packaging"),
     false,

@@ -10,11 +10,14 @@ use app_server_protocol::McpServerStatusUpdatedNotification;
 use app_server_protocol::RequestId;
 use app_server_protocol::SandboxMode;
 use app_server_protocol::ServerNotification;
+use app_server_protocol::SystemThreadKind;
 use app_server_protocol::Thread;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadListParams;
 use app_server_protocol::ThreadListResponse;
+use app_server_protocol::ThreadMode;
+use app_server_protocol::ThreadNameUpdatedNotification;
 use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadResumeParams;
@@ -27,12 +30,15 @@ use app_server_protocol::ThreadStatusChangedNotification;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnEnvironmentParams;
 use app_server_protocol::TurnStartParams;
+use app_server_protocol::TurnStartResponse;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::ChatGptAuthFixture;
 use app_test_support::McpProcess;
 use app_test_support::PathBufExt;
+use app_test_support::create_fake_rollout;
 use app_test_support::create_mock_responses_server_repeating_assistant;
+use app_test_support::rollout_path;
 use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
 use codex_exec_server::LOCAL_FS;
@@ -41,14 +47,20 @@ use codex_login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use config_service::loader::project_trust_key;
 use config_service::types::AuthCredentialsStoreMode;
 use pretty_assertions::assert_eq;
+use protocol::ThreadId;
 use protocol::config_types::TrustLevel;
 use protocol::openai_models::ReasoningEffort;
+use protocol::protocol::SessionSource as ProtocolSessionSource;
+use protocol::protocol::ThreadSource as ProtocolThreadSource;
 use serde_json::Value;
 use serde_json::json;
+use state::StateRuntime;
+use state::ThreadMetadataBuilder;
 use std::path::Path;
 use std::path::PathBuf;
 use tempfile::TempDir;
 use thread_service::config::set_project_trust_level;
+use thread_store_api::normalize_chat_thread_title;
 use tokio::time::timeout;
 use wiremock::Mock;
 use wiremock::MockServer;
@@ -63,6 +75,22 @@ use super::analytics::wait_for_analytics_payload;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
+
+fn thread_list_params(use_state_db_only: bool) -> ThreadListParams {
+    ThreadListParams {
+        cursor: None,
+        limit: None,
+        sort_key: None,
+        sort_direction: None,
+        model_providers: None,
+        source_kinds: None,
+        archived: None,
+        cwd: None,
+        use_state_db_only,
+        search_term: None,
+    }
+}
+
 fn write_workflow(root: &Path, id: &str, description: &str) -> Result<()> {
     let workflow_dir = root.join(id);
     std::fs::create_dir_all(&workflow_dir)?;
@@ -573,6 +601,123 @@ async fn thread_start_external_root_ignores_role_only_agent_type_metadata() -> R
 }
 
 #[tokio::test]
+async fn thread_start_external_chat_assigns_unique_identity() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let fake_bin = TempDir::new()?;
+    write_fake_codex_cli(fake_bin.path())?;
+    let test_path = prepend_path_env(fake_bin.path())?;
+
+    let mut mcp =
+        McpProcess::new_with_env(codex_home.path(), &[("PATH", Some(test_path.as_str()))]).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let mut paths = Vec::new();
+    for _ in 0..2 {
+        let req_id = mcp
+            .send_thread_start_request(ThreadStartParams {
+                thread_provider: Some("codex_cli".to_string()),
+                thread_mode: Some(ThreadMode::Chat),
+                cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+                task_name: Some("same visible title".to_string()),
+                thread_source: Some(ThreadSource::User),
+                ..Default::default()
+            })
+            .await?;
+        let response: JSONRPCResponse = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(req_id)),
+        )
+        .await??;
+        let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+        paths.push(thread.agent_path.expect("external chat should have a path"));
+    }
+    assert!(paths.iter().all(|path| path.starts_with("/chat_")));
+    assert_ne!(paths[0], paths[1]);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_start_external_project_keeps_cwd_identity_virtual() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let fake_bin = TempDir::new()?;
+    write_fake_codex_cli(fake_bin.path())?;
+    let test_path = prepend_path_env(fake_bin.path())?;
+    let project_parent = TempDir::new()?;
+    let project_dir = project_parent.path().join("External Project");
+    std::fs::create_dir_all(&project_dir)?;
+
+    let mut mcp =
+        McpProcess::new_with_env(codex_home.path(), &[("PATH", Some(test_path.as_str()))]).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let request_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_provider: Some("codex_cli".to_string()),
+            thread_mode: Some(ThreadMode::Project),
+            cwd: Some(project_dir.to_string_lossy().into_owned()),
+            task_name: Some("ignored_external_identity".to_string()),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+    assert_eq!(thread.agent_path.as_deref(), Some("/external_project"));
+
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted = state_db
+        .get_thread(ThreadId::from_string(&thread.id)?)
+        .await?
+        .expect("external project metadata should persist");
+    assert_eq!(
+        persisted.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Project)
+    );
+    assert_eq!(persisted.agent_path, None);
+    let thread_id = ThreadId::from_string(&thread.id)?;
+    drop(mcp);
+    assert_eq!(state_db.delete_thread(thread_id).await?, 1);
+
+    let mut restarted =
+        McpProcess::new_with_env(codex_home.path(), &[("PATH", Some(test_path.as_str()))]).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let list_id = restarted
+        .send_thread_list_request(thread_list_params(false))
+        .await?;
+    let list_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(list_id)),
+    )
+    .await??;
+    let rebuilt = to_response::<ThreadListResponse>(list_response)?
+        .data
+        .into_iter()
+        .find(|candidate| candidate.id == thread.id)
+        .expect("external project should rebuild from its rollout");
+    assert_eq!(rebuilt.agent_path.as_deref(), Some("/external_project"));
+    let rebuilt_metadata = state_db
+        .get_thread(thread_id)
+        .await?
+        .expect("external project metadata should rebuild");
+    assert_eq!(
+        rebuilt_metadata.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Project)
+    );
+    assert_eq!(rebuilt_metadata.agent_path, None);
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn thread_start_external_root_accepts_common_params_and_persists_agent_path() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
@@ -1051,6 +1196,606 @@ async fn thread_start_preserves_client_supplied_root_agent_path() -> Result<()> 
         .find(|listed| listed.id == thread.id)
         .expect("resumed thread should appear in thread/list after restart");
     assert_eq!(resumed_listed.agent_path.as_deref(), Some("/owner_dev"));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_start_self_project_preserves_exact_system_identity_after_restart() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let request_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Project),
+            system_thread: Some(SystemThreadKind::SelfProject),
+            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+    assert_eq!(thread.agent_path.as_deref(), Some("/self"));
+
+    let thread_id = ThreadId::from_string(&thread.id)?;
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted = state_db
+        .get_thread(thread_id)
+        .await?
+        .expect("self project metadata should persist");
+    assert_eq!(
+        persisted.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Project)
+    );
+    assert_eq!(persisted.agent_path.as_deref(), Some("/self"));
+    drop(mcp);
+
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let resume_id = restarted
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread.id.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let resume_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(resume_id)),
+    )
+    .await??;
+    let ThreadResumeResponse {
+        thread: resumed, ..
+    } = to_response::<ThreadResumeResponse>(resume_response)?;
+    assert_eq!(resumed.agent_path.as_deref(), Some("/self"));
+
+    let list_id = restarted
+        .send_thread_list_request(thread_list_params(true))
+        .await?;
+    let list_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(list_id)),
+    )
+    .await??;
+    let listed = to_response::<ThreadListResponse>(list_response)?
+        .data
+        .into_iter()
+        .find(|candidate| candidate.id == thread.id)
+        .expect("self project should remain listed after restart");
+    assert_eq!(listed.agent_path.as_deref(), Some("/self"));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_start_chat_assigns_unique_identity_independent_of_cwd_and_task_name() -> Result<()>
+{
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let mut started_threads = Vec::new();
+    for _ in 0..2 {
+        let req_id = mcp
+            .send_thread_start_request(ThreadStartParams {
+                thread_mode: Some(ThreadMode::Chat),
+                cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+                task_name: Some("same visible title".to_string()),
+                thread_source: Some(ThreadSource::User),
+                ..Default::default()
+            })
+            .await?;
+        let response: JSONRPCResponse = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(req_id)),
+        )
+        .await??;
+        let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+        started_threads.push(thread);
+    }
+
+    let first_path = started_threads[0]
+        .agent_path
+        .as_deref()
+        .expect("first chat should have an agent path");
+    let second_path = started_threads[1]
+        .agent_path
+        .as_deref()
+        .expect("second chat should have an agent path");
+    assert!(first_path.starts_with("/chat_"));
+    assert!(second_path.starts_with("/chat_"));
+    assert_ne!(first_path, second_path);
+    assert_ne!(first_path, "/same_visible_title");
+    assert_ne!(second_path, "/same_visible_title");
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    for thread in &started_threads {
+        let persisted = state_db
+            .get_thread(ThreadId::from_string(&thread.id)?)
+            .await?
+            .expect("chat metadata should persist");
+        assert_eq!(
+            persisted.root_thread_mode,
+            Some(protocol::protocol::RootThreadMode::Chat)
+        );
+        assert_eq!(
+            persisted.agent_path.as_deref(),
+            thread.agent_path.as_deref()
+        );
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Chat),
+            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let start_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_response)?;
+    assert_eq!(thread.name, None);
+    let agent_path = thread
+        .agent_path
+        .clone()
+        .expect("typed Chat should have a durable path");
+
+    let prompt = format!(
+        "  {} \n {}  ",
+        "Explain durable Chat title behavior and why it must remain independent of agent paths.",
+        "This suffix makes the accepted text exceed the display title limit."
+    );
+    let expected_title =
+        normalize_chat_thread_title(&prompt).expect("non-empty prompt should produce a title");
+    let turn_id = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: prompt.clone(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let turn_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response(turn_response)?;
+
+    let notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("thread/name/updated"),
+    )
+    .await??;
+    let notification: ThreadNameUpdatedNotification = serde_json::from_value(
+        notification
+            .params
+            .expect("thread name notification params"),
+    )?;
+    assert_eq!(notification.thread_id, thread.id);
+    assert_eq!(
+        notification.thread_name.as_deref(),
+        Some(expected_title.as_str())
+    );
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse {
+        thread: loaded_thread,
+    } = to_response::<ThreadReadResponse>(read_response)?;
+    assert_eq!(
+        loaded_thread.name.as_deref(),
+        Some(expected_title.as_str()),
+        "the name notification must not race ahead of loaded live authority"
+    );
+
+    let repeated_turn_id = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: prompt.clone(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let repeated_turn_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(repeated_turn_id)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response(repeated_turn_response)?;
+    assert!(
+        timeout(
+            std::time::Duration::from_millis(300),
+            mcp.read_stream_until_notification_message("thread/name/updated"),
+        )
+        .await
+        .is_err(),
+        "later identical text must not emit another name notification"
+    );
+
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted = state_db
+        .get_thread(ThreadId::from_string(&thread.id)?)
+        .await?
+        .expect("Chat metadata should persist");
+    assert_eq!(persisted.title, expected_title);
+    assert_eq!(persisted.agent_path.as_deref(), Some(agent_path.as_str()));
+    drop(mcp);
+
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let list_id = restarted
+        .send_thread_list_request(thread_list_params(true))
+        .await?;
+    let list_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(list_id)),
+    )
+    .await??;
+    let listed = to_response::<ThreadListResponse>(list_response)?
+        .data
+        .into_iter()
+        .find(|candidate| candidate.id == thread.id)
+        .expect("Chat should remain discoverable after restart");
+    assert_eq!(listed.name.as_deref(), Some(expected_title.as_str()));
+    assert_eq!(listed.agent_path.as_deref(), Some(agent_path.as_str()));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_chat_turn_starts_keep_the_first_accepted_title() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Chat),
+            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let start_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_response)?;
+
+    let first_prompt = "First accepted concurrent Chat message";
+    let second_prompt = "Second competing concurrent Chat message";
+    let first_turn_id = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: first_prompt.to_string(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let second_turn_id = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: second_prompt.to_string(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+
+    let first_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(first_turn_id)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response(first_response)?;
+    let second_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(second_turn_id)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response(second_response)?;
+
+    let notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("thread/name/updated"),
+    )
+    .await??;
+    let notification: ThreadNameUpdatedNotification = serde_json::from_value(
+        notification
+            .params
+            .expect("thread name notification params"),
+    )?;
+    assert_eq!(notification.thread_id, thread.id);
+    assert_eq!(
+        notification.thread_name.as_deref(),
+        Some(first_prompt),
+        "the first request accepted by the serialized turn/start path owns the title"
+    );
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id,
+            include_turns: false,
+        })
+        .await?;
+    let read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse { thread } = to_response::<ThreadReadResponse>(read_response)?;
+    assert_eq!(thread.name.as_deref(), Some(first_prompt));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_restart() -> Result<()>
+{
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let project_dir = tempfile::Builder::new()
+        .prefix("Typed Project ")
+        .tempdir()?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let req_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Project),
+            cwd: Some(project_dir.path().to_string_lossy().into_owned()),
+            task_name: Some("ignored_project_identity".to_string()),
+            thread_source: Some(ThreadSource::User),
+            ..Default::default()
+        })
+        .await?;
+    let response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(req_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+    let project_path = thread
+        .agent_path
+        .clone()
+        .expect("typed project should expose a cwd-derived virtual path");
+    assert!(!project_path.starts_with("/chat_"));
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted = state_db
+        .get_thread(ThreadId::from_string(&thread.id)?)
+        .await?
+        .expect("typed project metadata should persist");
+    assert_eq!(
+        persisted.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Project)
+    );
+    assert_eq!(
+        persisted.agent_path, None,
+        "cwd-derived project identity must remain virtual so duplicate basenames stay representable"
+    );
+    drop(mcp);
+    let thread_id = ThreadId::from_string(&thread.id)?;
+    assert_eq!(state_db.delete_thread(thread_id).await?, 1);
+
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let resume_id = restarted
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread.id.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let resume_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(resume_id)),
+    )
+    .await??;
+    let ThreadResumeResponse {
+        thread: resumed, ..
+    } = to_response::<ThreadResumeResponse>(resume_response)?;
+    assert_eq!(resumed.agent_path.as_deref(), Some(project_path.as_str()));
+    let persisted_after_resume = state_db
+        .get_thread(thread_id)
+        .await?
+        .expect("typed project metadata should survive resume");
+    assert_eq!(
+        persisted_after_resume.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Project),
+        "resume must recover typed Project mode from the canonical rollout"
+    );
+    assert_eq!(
+        persisted_after_resume.agent_path, None,
+        "resume must not materialize or reserve the cwd-derived virtual path"
+    );
+
+    let list_id = restarted
+        .send_thread_list_request(thread_list_params(true))
+        .await?;
+    let list_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(list_id)),
+    )
+    .await??;
+    let listed = to_response::<ThreadListResponse>(list_response)?
+        .data
+        .into_iter()
+        .find(|candidate| candidate.id == thread.id)
+        .expect("typed project should remain listed after restart");
+    assert_eq!(listed.agent_path.as_deref(), Some(project_path.as_str()));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_start_projects_with_duplicate_cwd_basenames_remain_ambiguous_not_reserved()
+-> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let first_parent = TempDir::new()?;
+    let second_parent = TempDir::new()?;
+    let first_project = first_parent.path().join("Shared Project");
+    let second_project = second_parent.path().join("Shared Project");
+    std::fs::create_dir_all(&first_project)?;
+    std::fs::create_dir_all(&second_project)?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let mut threads = Vec::new();
+    for cwd in [&first_project, &second_project] {
+        let request_id = mcp
+            .send_thread_start_request(ThreadStartParams {
+                thread_mode: Some(ThreadMode::Project),
+                cwd: Some(cwd.to_string_lossy().into_owned()),
+                task_name: Some("shared_explicit_identity".to_string()),
+                thread_source: Some(ThreadSource::User),
+                ..Default::default()
+            })
+            .await?;
+        let response: JSONRPCResponse = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+        )
+        .await??;
+        threads.push(to_response::<ThreadStartResponse>(response)?.thread);
+    }
+
+    assert_ne!(threads[0].id, threads[1].id);
+    assert_eq!(threads[0].agent_path, threads[1].agent_path);
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    for thread in threads {
+        let persisted = state_db
+            .get_thread(ThreadId::from_string(&thread.id)?)
+            .await?
+            .expect("typed project metadata should persist");
+        assert_eq!(
+            persisted.root_thread_mode,
+            Some(protocol::protocol::RootThreadMode::Project)
+        );
+        assert_eq!(persisted.agent_path, None);
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_chat_resume_returns_and_lists_the_migrated_identity() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let filename_ts = "2025-01-05T12-00-00";
+    let created_at = "2025-01-05T12:00:00Z";
+    let thread_id = create_fake_rollout(
+        codex_home.path(),
+        filename_ts,
+        created_at,
+        "legacy chat",
+        Some("mock_provider"),
+        /*git_info*/ None,
+    )?;
+    let parsed_thread_id = ThreadId::from_string(&thread_id)?;
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let mut builder = ThreadMetadataBuilder::new(
+        parsed_thread_id,
+        rollout_path(codex_home.path(), filename_ts, &thread_id),
+        chrono::DateTime::parse_from_rfc3339(created_at)?.with_timezone(&chrono::Utc),
+        ProtocolSessionSource::Cli,
+    );
+    builder.thread_source = Some(ProtocolThreadSource::User);
+    builder.cwd = codex_home.path().join("shared-chat-cwd");
+    builder.model_provider = Some("mock_provider".to_string());
+    state_db
+        .upsert_thread(&builder.build("mock_provider"))
+        .await?;
+
+    let expected_path = thread_service_api::chat_root_agent_path(parsed_thread_id);
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let resume_id = mcp
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread_id.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let resume_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(resume_id)),
+    )
+    .await??;
+    let ThreadResumeResponse {
+        thread: resumed, ..
+    } = to_response::<ThreadResumeResponse>(resume_response)?;
+    assert_eq!(
+        resumed.agent_path.as_deref(),
+        Some(expected_path.as_str()),
+        "the first resume response should expose the migrated live identity"
+    );
+
+    let list_id = mcp
+        .send_thread_list_request(thread_list_params(true))
+        .await?;
+    let list_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(list_id)),
+    )
+    .await??;
+    let listed = to_response::<ThreadListResponse>(list_response)?
+        .data
+        .into_iter()
+        .find(|candidate| candidate.id == thread_id)
+        .expect("legacy chat should remain listed");
+    assert_eq!(listed.agent_path.as_deref(), Some(expected_path.as_str()));
 
     Ok(())
 }

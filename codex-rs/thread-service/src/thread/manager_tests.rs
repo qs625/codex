@@ -816,6 +816,8 @@ async fn plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it() {
                 history: vec![RolloutItem::ResponseItem(user_msg("fork me"))],
                 rollout_path: source.thread.rollout_path(),
             }),
+            /*agent_metadata*/ None,
+            /*root_thread_mode*/ None,
             /*thread_source*/ None,
             /*persist_extended_history*/ false,
             /*parent_trace*/ None,
@@ -1948,6 +1950,7 @@ fn provider_facts_metadata(
         memory_mode: ThreadMemoryMode::Disabled,
         root_agent_role: None,
         root_agent_path: None,
+        root_thread_mode: None,
     }
 }
 

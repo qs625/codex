@@ -1,6 +1,7 @@
 use super::*;
 use crate::live_thread_runtime::AppServerLiveThreadSteerRuntime;
 use crate::memory_service_wiring::MemoryServiceHost;
+use crate::request_processors::thread_processor::ThreadProcessorMetadataRuntime;
 use crate::request_processors::thread_processor::apply_stored_agent_metadata_to_loaded_thread;
 use crate::request_processors::thread_processor::build_thread_from_snapshot;
 use crate::request_processors::thread_processor::load_resume_config_for_agent_role;
@@ -12,6 +13,7 @@ use crate::request_processors::thread_processor::stored_thread_session_source_wi
 use crate::request_processors::thread_processor::thread_processor_new_thread;
 use crate::request_processors::thread_processor::thread_store_resume_read_error;
 use crate::request_processors::thread_processor::unsupported_external_root_active_op;
+use app_server_protocol::ThreadNameUpdatedNotification;
 use model_service_api::SharedModelServiceApi;
 use thread_service::NativeDetachedReviewRuntime;
 use thread_service::NativeMemoryStartupConfigRuntime;
@@ -30,6 +32,21 @@ use thread_service_api::LiveThreadSkillWatchRuntime;
 use thread_service_api::LiveThreadTurnRuntime;
 use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
+use thread_store_api::ReadThreadParams as StoreReadThreadParams;
+use thread_store_api::normalize_chat_thread_title;
+
+#[derive(Clone)]
+struct ChatTitleInitialization {
+    title: String,
+    initialization_id: u64,
+    in_flight: bool,
+}
+
+struct ChatTitleReservation {
+    title: String,
+    initialization_id: u64,
+    newly_registered: bool,
+}
 
 #[derive(Clone)]
 pub(crate) struct TurnRequestProcessor {
@@ -50,6 +67,7 @@ pub(crate) struct TurnRequestProcessor {
     live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
     live_thread_goal: Arc<dyn LiveThreadGoalRuntime>,
     external_root_thread_runtime: Arc<dyn ExternalRootThreadRuntime>,
+    thread_metadata_runtime: Arc<dyn ThreadProcessorMetadataRuntime>,
     memory_startup_host: Arc<dyn MemoryServiceHost>,
     model_service: SharedModelServiceApi,
     outgoing: Arc<OutgoingMessageSender>,
@@ -59,6 +77,10 @@ pub(crate) struct TurnRequestProcessor {
     config_manager: ConfigManager,
     thread_store: Arc<dyn ThreadStore>,
     pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
+    chat_title_acceptance_locks: Arc<Mutex<std::collections::HashMap<ThreadId, Arc<Mutex<()>>>>>,
+    chat_title_initializations:
+        Arc<Mutex<std::collections::HashMap<ThreadId, ChatTitleInitialization>>>,
+    next_chat_title_initialization_id: Arc<std::sync::atomic::AtomicU64>,
     thread_state_manager: ThreadStateManager,
     thread_watch_manager: ThreadWatchManager,
     thread_list_state_permit: Arc<Semaphore>,
@@ -81,6 +103,288 @@ fn resolve_runtime_workspace_roots(
 }
 
 impl TurnRequestProcessor {
+    async fn lock_chat_title_acceptance(
+        &self,
+        thread_id: ThreadId,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        let mut locks = self.chat_title_acceptance_locks.lock().await;
+        locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+        let lock = locks
+            .entry(thread_id)
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone();
+        drop(locks);
+        lock.lock_owned().await
+    }
+
+    fn chat_title_from_input(input: &[V2UserInput]) -> Option<String> {
+        let message = input
+            .iter()
+            .filter_map(|item| match item {
+                V2UserInput::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<String>();
+        normalize_chat_thread_title(&message)
+    }
+
+    async fn initial_chat_title_candidate(
+        &self,
+        thread_id: ThreadId,
+        title: Option<String>,
+    ) -> Option<String> {
+        if let Some(reserved_title) = self
+            .chat_title_initializations
+            .lock()
+            .await
+            .get(&thread_id)
+            .map(|initialization| initialization.title.clone())
+        {
+            return Some(reserved_title);
+        }
+        let title = title?;
+        match self
+            .thread_store
+            .read_thread(StoreReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+        {
+            Ok(stored)
+                if stored.root_thread_mode == Some(protocol::protocol::RootThreadMode::Chat)
+                    && !stored
+                        .name
+                        .as_deref()
+                        .is_some_and(|name| !name.trim().is_empty()) =>
+            {
+                Some(title)
+            }
+            Ok(_) => None,
+            Err(err) => {
+                tracing::warn!(
+                    "failed to inspect Chat title before accepting turn for {thread_id}; \
+                     preserving the candidate for background reconciliation: {err}"
+                );
+                Some(title)
+            }
+        }
+    }
+
+    async fn reserve_initial_chat_title_before_accept(
+        &self,
+        thread_id: ThreadId,
+        title: Option<String>,
+    ) -> Option<ChatTitleReservation> {
+        let title = title?;
+        let mut initializations = self.chat_title_initializations.lock().await;
+        if let Some(initialization) = initializations.get(&thread_id) {
+            return Some(ChatTitleReservation {
+                title: initialization.title.clone(),
+                initialization_id: initialization.initialization_id,
+                newly_registered: false,
+            });
+        }
+        let initialization_id = self
+            .next_chat_title_initialization_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        initializations.insert(
+            thread_id,
+            ChatTitleInitialization {
+                title: title.clone(),
+                initialization_id,
+                in_flight: false,
+            },
+        );
+        drop(initializations);
+        self.thread_store
+            .register_thread_title_initialization(thread_id, title.clone(), initialization_id)
+            .await;
+        Some(ChatTitleReservation {
+            title,
+            initialization_id,
+            newly_registered: true,
+        })
+    }
+
+    async fn release_rejected_chat_title_reservation(
+        &self,
+        thread_id: ThreadId,
+        reservation: Option<&ChatTitleReservation>,
+    ) {
+        let Some(reservation) = reservation.filter(|reservation| reservation.newly_registered)
+        else {
+            return;
+        };
+        let removed = {
+            let mut initializations = self.chat_title_initializations.lock().await;
+            if initializations
+                .get(&thread_id)
+                .is_some_and(|initialization| {
+                    initialization.initialization_id == reservation.initialization_id
+                        && !initialization.in_flight
+                })
+            {
+                initializations.remove(&thread_id);
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            self.thread_store
+                .clear_thread_title_initialization(
+                    thread_id,
+                    reservation.title.clone(),
+                    reservation.initialization_id,
+                )
+                .await;
+        }
+    }
+
+    async fn persist_initial_chat_title_after_accept(
+        &self,
+        thread_id: ThreadId,
+        reservation: Option<ChatTitleReservation>,
+    ) {
+        let Some(reservation) = reservation else {
+            return;
+        };
+        let title = reservation.title;
+        let initialization_id = reservation.initialization_id;
+        let should_spawn = {
+            let mut initializations = self.chat_title_initializations.lock().await;
+            let Some(initialization) = initializations.get_mut(&thread_id) else {
+                return;
+            };
+            if initialization.initialization_id != initialization_id || initialization.in_flight {
+                false
+            } else {
+                initialization.in_flight = true;
+                true
+            }
+        };
+        if !should_spawn {
+            return;
+        }
+        let thread_metadata_runtime = Arc::clone(&self.thread_metadata_runtime);
+        let outgoing = Arc::clone(&self.outgoing);
+        let thread_list_state_permit = Arc::clone(&self.thread_list_state_permit);
+        let thread_store = Arc::clone(&self.thread_store);
+        let initializations = Arc::clone(&self.chat_title_initializations);
+        tokio::spawn(async move {
+            let mut retry_count = 0_u64;
+            let mut retry_delay = std::time::Duration::from_millis(10);
+            loop {
+                match thread_store
+                    .read_thread(StoreReadThreadParams {
+                        thread_id,
+                        include_archived: false,
+                        include_history: false,
+                    })
+                    .await
+                {
+                    Ok(stored)
+                        if stored.root_thread_mode
+                            != Some(protocol::protocol::RootThreadMode::Chat) =>
+                    {
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(err) if chat_title_store_error_is_non_retryable(&err) => {
+                        tracing::warn!(
+                            "stopped initial Chat title reconciliation for accepted turn \
+                             {thread_id}: {err}"
+                        );
+                        break;
+                    }
+                    Err(err) => {
+                        retry_count = retry_count.saturating_add(1);
+                        if retry_count == 1 || retry_count % 100 == 0 {
+                            tracing::warn!(
+                                "failed to inspect initial Chat title for accepted turn \
+                                 {thread_id}; retrying automatically (attempt {retry_count}): {err}"
+                            );
+                        }
+                        tokio::time::sleep(retry_delay).await;
+                        retry_delay = retry_delay
+                            .saturating_mul(2)
+                            .min(std::time::Duration::from_secs(1));
+                        continue;
+                    }
+                }
+                let permit = match Arc::clone(&thread_list_state_permit).acquire_owned().await {
+                    Ok(permit) => permit,
+                    Err(err) => {
+                        tracing::warn!(
+                            "stopped retrying initial Chat title for accepted turn {thread_id} \
+                             because thread-list coordination closed: {err}"
+                        );
+                        break;
+                    }
+                };
+                let result = thread_metadata_runtime
+                    .set_thread_title_if_absent(
+                        thread_id,
+                        title.clone(),
+                        /*include_archived*/ false,
+                    )
+                    .await;
+                drop(permit);
+                match result {
+                    Ok(updated) => {
+                        if updated.outcome == thread_store_api::ThreadTitleUpdateOutcome::Applied {
+                            outgoing
+                                .send_server_notification(ServerNotification::ThreadNameUpdated(
+                                    ThreadNameUpdatedNotification {
+                                        thread_id: thread_id.to_string(),
+                                        thread_name: Some(title.clone()),
+                                    },
+                                ))
+                                .await;
+                        }
+                        break;
+                    }
+                    Err(err) if chat_title_update_error_is_non_retryable(&err) => {
+                        tracing::warn!(
+                            "stopped initial Chat title reconciliation for accepted turn \
+                             {thread_id}: {err}"
+                        );
+                        break;
+                    }
+                    Err(err) => {
+                        retry_count = retry_count.saturating_add(1);
+                        if retry_count == 1 || retry_count % 100 == 0 {
+                            tracing::warn!(
+                                "failed to persist initial Chat title for accepted turn \
+                                 {thread_id}; retrying automatically (attempt {retry_count}): {err}"
+                            );
+                        }
+                        tokio::time::sleep(retry_delay).await;
+                        retry_delay = retry_delay
+                            .saturating_mul(2)
+                            .min(std::time::Duration::from_secs(1));
+                    }
+                }
+            }
+            {
+                let mut initializations = initializations.lock().await;
+                if initializations
+                    .get(&thread_id)
+                    .is_some_and(|initialization| {
+                        initialization.initialization_id == initialization_id
+                    })
+                {
+                    initializations.remove(&thread_id);
+                }
+            }
+            thread_store
+                .clear_thread_title_initialization(thread_id, title, initialization_id)
+                .await;
+        });
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
@@ -117,6 +421,7 @@ impl TurnRequestProcessor {
             live_thread_usage: thread_service.clone(),
             live_thread_goal: thread_service.clone(),
             external_root_thread_runtime: thread_service.clone(),
+            thread_metadata_runtime: thread_service.clone(),
             memory_startup_host: thread_service,
             model_service,
             outgoing,
@@ -126,6 +431,9 @@ impl TurnRequestProcessor {
             config_manager,
             thread_store,
             pending_thread_unloads,
+            chat_title_acceptance_locks: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            chat_title_initializations: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            next_chat_title_initialization_id: Arc::new(std::sync::atomic::AtomicU64::new(1)),
             thread_state_manager,
             thread_watch_manager,
             thread_list_state_permit,
@@ -523,23 +831,41 @@ impl TurnRequestProcessor {
                 return Err(error);
             }
         };
+        let chat_title_acceptance_guard = self.lock_chat_title_acceptance(thread_id).await;
+        let initial_chat_title = self
+            .initial_chat_title_candidate(thread_id, normalize_chat_thread_title(&message))
+            .await;
+        let chat_title_reservation = self
+            .reserve_initial_chat_title_before_accept(thread_id, initial_chat_title)
+            .await;
 
-        let turn_id =
-            self.external_root_thread_runtime
-                .submit_external_root_input(thread_id, message)
-                .await
-                .map_err(|err| {
-                    let error = match err {
-                        CodexErr::ThreadNotFound(thread_id) => {
-                            invalid_request(format!("thread not found: {thread_id}"))
-                        }
-                        CodexErr::InvalidRequest(message)
-                        | CodexErr::UnsupportedOperation(message) => invalid_request(message),
-                        err => internal_error(format!("failed to start external root turn: {err}")),
-                    };
-                    self.track_error_response(request_id, &error, /*error_type*/ None);
-                    error
-                })?;
+        let turn_result = self
+            .external_root_thread_runtime
+            .submit_external_root_input(thread_id, message)
+            .await;
+        if turn_result.is_err() {
+            self.release_rejected_chat_title_reservation(
+                thread_id,
+                chat_title_reservation.as_ref(),
+            )
+            .await;
+        }
+        let turn_id = turn_result.map_err(|err| {
+            let error = match err {
+                CodexErr::ThreadNotFound(thread_id) => {
+                    invalid_request(format!("thread not found: {thread_id}"))
+                }
+                CodexErr::InvalidRequest(message) | CodexErr::UnsupportedOperation(message) => {
+                    invalid_request(message)
+                }
+                err => internal_error(format!("failed to start external root turn: {err}")),
+            };
+            self.track_error_response(request_id, &error, /*error_type*/ None);
+            error
+        })?;
+        self.persist_initial_chat_title_after_accept(thread_id, chat_title_reservation)
+            .await;
+        drop(chat_title_acceptance_guard);
 
         self.outgoing
             .record_request_turn_id(request_id, &turn_id)
@@ -599,7 +925,6 @@ impl TurnRequestProcessor {
             .inspect_err(|error| {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })?;
-
         match self
             .external_root_thread_runtime
             .external_root_thread_input_route(thread_id)
@@ -631,6 +956,7 @@ impl TurnRequestProcessor {
         .inspect_err(|error| {
             self.track_error_response(&request_id, error, /*error_type*/ None);
         })?;
+        let initial_chat_title = Self::chat_title_from_input(&params.input);
 
         self.set_app_server_client_info(
             thread_id,
@@ -845,24 +1171,41 @@ impl TurnRequestProcessor {
                 responsesapi_client_metadata: params.responsesapi_client_metadata,
             }
         };
-        let turn_id = self
+        let chat_title_acceptance_guard = self.lock_chat_title_acceptance(thread_id).await;
+        let initial_chat_title = self
+            .initial_chat_title_candidate(thread_id, initial_chat_title)
+            .await;
+        let chat_title_reservation = self
+            .reserve_initial_chat_title_before_accept(thread_id, initial_chat_title)
+            .await;
+        let turn_result = self
             .live_thread_command
             .submit_live_thread_op_with_trace(
                 thread_id,
                 turn_op,
                 self.request_trace_context(&request_id).await,
             )
-            .await
-            .map_err(|err| {
-                let error = match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
-                    }
-                    err => internal_error(format!("failed to start turn: {err}")),
-                };
-                self.track_error_response(&request_id, &error, /*error_type*/ None);
-                error
-            })?;
+            .await;
+        if turn_result.is_err() {
+            self.release_rejected_chat_title_reservation(
+                thread_id,
+                chat_title_reservation.as_ref(),
+            )
+            .await;
+        }
+        let turn_id = turn_result.map_err(|err| {
+            let error = match err {
+                CodexErr::ThreadNotFound(thread_id) => {
+                    invalid_request(format!("thread not found: {thread_id}"))
+                }
+                err => internal_error(format!("failed to start turn: {err}")),
+            };
+            self.track_error_response(&request_id, &error, /*error_type*/ None);
+            error
+        })?;
+        self.persist_initial_chat_title_after_accept(thread_id, chat_title_reservation)
+            .await;
+        drop(chat_title_acceptance_guard);
         self.thread_watch_manager
             .note_turn_started(&thread_id.to_string())
             .await;
@@ -1044,6 +1387,10 @@ impl TurnRequestProcessor {
                 thread_history,
                 session_source,
                 agent_metadata,
+                persisted_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.root_thread_mode)
+                    .or(stored_thread.root_thread_mode),
                 parent_trace,
             )
             .await
@@ -1794,6 +2141,69 @@ impl TurnRequestProcessor {
             connection_id,
         )
         .await
+    }
+}
+
+fn chat_title_store_error_is_non_retryable(err: &thread_store_api::ThreadStoreError) -> bool {
+    matches!(
+        err,
+        thread_store_api::ThreadStoreError::ThreadNotFound { .. }
+            | thread_store_api::ThreadStoreError::InvalidRequest { .. }
+            | thread_store_api::ThreadStoreError::Unsupported { .. }
+    )
+}
+
+fn chat_title_update_error_is_non_retryable(err: &CodexErr) -> bool {
+    matches!(
+        err,
+        CodexErr::ThreadNotFound(_)
+            | CodexErr::InvalidRequest(_)
+            | CodexErr::UnsupportedOperation(_)
+    )
+}
+
+#[cfg(test)]
+mod chat_title_retry_tests {
+    use super::*;
+
+    #[test]
+    fn title_reconciliation_stops_only_for_terminal_store_errors() {
+        assert!(chat_title_store_error_is_non_retryable(
+            &thread_store_api::ThreadStoreError::ThreadNotFound {
+                thread_id: ThreadId::default(),
+            }
+        ));
+        assert!(chat_title_store_error_is_non_retryable(
+            &thread_store_api::ThreadStoreError::InvalidRequest {
+                message: "archived".to_string(),
+            }
+        ));
+        assert!(chat_title_store_error_is_non_retryable(
+            &thread_store_api::ThreadStoreError::Unsupported {
+                operation: "set title",
+            }
+        ));
+        assert!(!chat_title_store_error_is_non_retryable(
+            &thread_store_api::ThreadStoreError::Internal {
+                message: "temporary read failure".to_string(),
+            }
+        ));
+    }
+
+    #[test]
+    fn title_reconciliation_stops_only_for_terminal_update_errors() {
+        assert!(chat_title_update_error_is_non_retryable(
+            &CodexErr::ThreadNotFound(ThreadId::default())
+        ));
+        assert!(chat_title_update_error_is_non_retryable(
+            &CodexErr::InvalidRequest("archived".to_string())
+        ));
+        assert!(chat_title_update_error_is_non_retryable(
+            &CodexErr::UnsupportedOperation("set title".to_string())
+        ));
+        assert!(!chat_title_update_error_is_non_retryable(&CodexErr::Fatal(
+            "temporary storage failure".to_string()
+        )));
     }
 }
 

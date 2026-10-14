@@ -10,6 +10,7 @@ use protocol::ThreadId;
 use protocol::protocol::EventMsg;
 use protocol::protocol::GitInfo;
 use protocol::protocol::RolloutItem;
+use protocol::protocol::RootThreadMode;
 use protocol::protocol::ThreadMemoryMode;
 use protocol::protocol::USER_MESSAGE_BEGIN;
 use protocol::protocol::UserMessageEvent;
@@ -18,6 +19,7 @@ use crate::CreateThreadParams;
 use crate::GitInfoPatch;
 use crate::ResumeThreadParams;
 use crate::ThreadMetadataPatch;
+use thread_store_api::normalize_chat_thread_title;
 
 const IMAGE_ONLY_USER_MESSAGE_PLACEHOLDER: &str = "[Image]";
 #[cfg(not(test))]
@@ -36,6 +38,7 @@ pub(crate) struct ThreadMetadataSync {
     preview_seen: bool,
     first_user_message_seen: bool,
     title_seen: bool,
+    root_thread_mode: Option<RootThreadMode>,
     pending_update: Option<ThreadMetadataPatch>,
     pending_update_generation: u64,
     last_touch_persisted_at: Option<Instant>,
@@ -69,6 +72,7 @@ impl ThreadMetadataSync {
             updated_at: Some(created_at),
             source: Some(params.source.clone()),
             thread_source: Some(params.thread_source),
+            root_thread_mode: params.metadata.root_thread_mode,
             agent_nickname: params.source.get_nickname().map(Some),
             agent_role: params
                 .metadata
@@ -95,6 +99,7 @@ impl ThreadMetadataSync {
             preview_seen: false,
             first_user_message_seen: false,
             title_seen: false,
+            root_thread_mode: params.metadata.root_thread_mode,
             pending_update: Some(update),
             pending_update_generation: 1,
             last_touch_persisted_at: None,
@@ -114,6 +119,7 @@ impl ThreadMetadataSync {
             preview_seen: false,
             first_user_message_seen: false,
             title_seen: false,
+            root_thread_mode: params.metadata.root_thread_mode,
             pending_update: None,
             pending_update_generation: 0,
             last_touch_persisted_at: None,
@@ -215,6 +221,10 @@ impl ThreadMetadataSync {
                     update.created_at = parse_session_timestamp(meta_line.meta.timestamp.as_str());
                     update.source = Some(meta_line.meta.source.clone());
                     update.thread_source = Some(meta_line.meta.thread_source);
+                    update.root_thread_mode = meta_line.meta.root_thread_mode;
+                    if meta_line.meta.root_thread_mode.is_some() {
+                        self.root_thread_mode = meta_line.meta.root_thread_mode;
+                    }
                     if let Some(agent_nickname) = meta_line.meta.agent_nickname.clone() {
                         update.agent_nickname = Some(Some(agent_nickname));
                     }
@@ -280,12 +290,14 @@ impl ThreadMetadataSync {
                             update.preview = Some(preview);
                         }
                     }
-                    if !self.title_seen {
-                        let title = strip_user_message_prefix(user.message.as_str());
-                        if !title.is_empty() {
-                            self.title_seen = true;
-                            update.title = Some(title.to_string());
-                        }
+                    if !self.title_seen
+                        && self.root_thread_mode == Some(RootThreadMode::Chat)
+                        && let Some(title) = normalize_chat_thread_title(strip_user_message_prefix(
+                            user.message.as_str(),
+                        ))
+                    {
+                        self.title_seen = true;
+                        update.title = Some(title);
                     }
                 }
                 RolloutItem::EventMsg(EventMsg::TokenCount(token_count)) => {
@@ -384,6 +396,7 @@ fn update_has_metadata_facts(update: &ThreadMetadataPatch) -> bool {
         || update.created_at.is_some()
         || update.source.is_some()
         || update.thread_source.is_some()
+        || update.root_thread_mode.is_some()
         || update.agent_nickname.is_some()
         || update.agent_role.is_some()
         || update.agent_path.is_some()
@@ -447,6 +460,7 @@ mod tests {
                 memory_mode: ThreadMemoryMode::Enabled,
                 root_agent_role: Some("feature-owner".to_string()),
                 root_agent_path: Some("/my_project".to_string()),
+                root_thread_mode: Some(protocol::protocol::RootThreadMode::Project),
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
         })
@@ -460,6 +474,10 @@ mod tests {
         assert_eq!(
             update.patch.agent_path,
             Some(Some("/my_project".to_string()))
+        );
+        assert_eq!(
+            update.patch.root_thread_mode,
+            Some(protocol::protocol::RootThreadMode::Project)
         );
     }
 
@@ -479,6 +497,7 @@ mod tests {
                 memory_mode: ThreadMemoryMode::Enabled,
                 root_agent_role: None,
                 root_agent_path: None,
+                root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
         })
@@ -574,13 +593,52 @@ mod tests {
     }
 
     #[test]
+    fn chat_title_normalizes_whitespace_and_truncates_to_eighty_characters() {
+        let thread_id = ThreadId::new();
+        let long_message = format!("  {} \n {}  ", "a".repeat(60), "b".repeat(40));
+        let sync = ThreadMetadataSync::for_resume(&resume_params(
+            thread_id,
+            vec![RolloutItem::EventMsg(EventMsg::UserMessage(user_message(
+                &long_message,
+            )))],
+        ));
+
+        let update = sync.take_pending_update().expect("pending metadata");
+        let title = update.patch.title.expect("chat title");
+        assert_eq!(
+            title.chars().count(),
+            thread_store_api::CHAT_THREAD_TITLE_MAX_CHARS
+        );
+        assert!(title.ends_with("..."));
+        assert!(!title.contains('\n'));
+        assert!(!title.contains("  "));
+    }
+
+    #[test]
+    fn project_user_message_does_not_emit_title() {
+        let thread_id = ThreadId::new();
+        let mut params = resume_params(
+            thread_id,
+            vec![RolloutItem::EventMsg(EventMsg::UserMessage(user_message(
+                "project prompt",
+            )))],
+        );
+        params.metadata.root_thread_mode = Some(RootThreadMode::Project);
+        let sync = ThreadMetadataSync::for_resume(&params);
+
+        let update = sync.take_pending_update().expect("pending metadata");
+        assert_eq!(update.patch.title, None);
+        assert_eq!(update.patch.preview.as_deref(), Some("project prompt"));
+    }
+
+    #[test]
     fn metadata_irrelevant_items_coalesce_updated_at_touches() {
         let thread_id = ThreadId::new();
         let mut sync = ThreadMetadataSync::for_resume(&resume_params(thread_id, Vec::new()));
         let item = RolloutItem::Compacted(CompactedItem {
             message: "compacted".to_string(),
             replacement_history: None,
-                visible_replacement_history_len: None,
+            visible_replacement_history_len: None,
         });
 
         let first = sync
@@ -710,6 +768,7 @@ mod tests {
                 memory_mode: ThreadMemoryMode::Enabled,
                 root_agent_role: None,
                 root_agent_path: None,
+                root_thread_mode: Some(RootThreadMode::Chat),
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
         }

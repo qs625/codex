@@ -50,6 +50,7 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
   return withRealtimeConversationFeature({
     ...(cwd ? { cwd } : {}),
     threadProvider: payloadObject.threadProvider || undefined,
+    threadMode: isChatThread ? "chat" : "project",
     taskName: payloadObject.taskName || undefined,
     agentType: payloadObject.agentType || undefined,
     model: payloadObject.model || undefined,
@@ -75,12 +76,14 @@ function buildSelfCommandThreadStartParams(project) {
   if (!workspace) {
     throw new Error("self command requires a source workspace path");
   }
-  return buildCreateThreadStartParams({
-    cwd: workspace,
-    threadMode: "project",
-    name: "/self",
-    taskName: "self",
-  });
+  return {
+    ...buildCreateThreadStartParams({
+      cwd: workspace,
+      threadMode: "project",
+      name: "/self",
+    }),
+    systemThread: "selfProject",
+  };
 }
 
 function buildThreadListParams(cursor = null) {

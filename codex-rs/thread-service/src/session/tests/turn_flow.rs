@@ -71,17 +71,14 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
                     protocol::protocol::RolloutItem::EventMsg(EventMsg::ItemRetracted(_))
                 )
             });
-            if contains_retraction
-                && matches!(self.failure, RetractionPersistenceFailure::Append)
-            {
+            if contains_retraction && matches!(self.failure, RetractionPersistenceFailure::Append) {
                 return Err(thread_store_api::ThreadStoreError::Internal {
                     message: "injected item retraction append failure".to_string(),
                 });
             }
             self.inner.append_items(params).await?;
             if contains_retraction {
-                self.retraction_appended
-                    .store(true, AtomicOrdering::SeqCst);
+                self.retraction_appended.store(true, AtomicOrdering::SeqCst);
             }
             Ok(())
         })
@@ -100,9 +97,7 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
     ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
         Box::pin(async move {
             if matches!(self.failure, RetractionPersistenceFailure::Flush)
-                && self
-                    .retraction_appended
-                    .swap(false, AtomicOrdering::SeqCst)
+                && self.retraction_appended.swap(false, AtomicOrdering::SeqCst)
             {
                 return Err(thread_store_api::ThreadStoreError::Internal {
                     message: "injected item retraction flush failure".to_string(),
@@ -176,6 +171,39 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
         self.inner.update_thread_metadata(params)
     }
 
+    fn set_thread_title_if_absent(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        include_archived: bool,
+    ) -> thread_store_api::ThreadStoreFuture<
+        '_,
+        thread_store_api::ThreadStoreResult<thread_store_api::ThreadTitleUpdate>,
+    > {
+        self.inner
+            .set_thread_title_if_absent(thread_id, title, include_archived)
+    }
+
+    fn register_thread_title_initialization(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        initialization_id: u64,
+    ) -> thread_store_api::ThreadStoreFuture<'_, ()> {
+        self.inner
+            .register_thread_title_initialization(thread_id, title, initialization_id)
+    }
+
+    fn clear_thread_title_initialization(
+        &self,
+        thread_id: ThreadId,
+        title: String,
+        initialization_id: u64,
+    ) -> thread_store_api::ThreadStoreFuture<'_, ()> {
+        self.inner
+            .clear_thread_title_initialization(thread_id, title, initialization_id)
+    }
+
     fn archive_thread(
         &self,
         params: thread_store_api::ArchiveThreadParams,
@@ -244,6 +272,7 @@ async fn with_thread_store(
                 memory_mode: ThreadMemoryMode::Disabled,
                 root_agent_role: None,
                 root_agent_path: None,
+                root_thread_mode: None,
             },
             event_persistence_mode: thread_store_api::ThreadEventPersistenceMode::Limited,
         },
@@ -2947,7 +2976,13 @@ impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
                 .fetch_update(
                     AtomicOrdering::SeqCst,
                     AtomicOrdering::SeqCst,
-                    |remaining| if remaining > 0 { Some(remaining - 1) } else { None },
+                    |remaining| {
+                        if remaining > 0 {
+                            Some(remaining - 1)
+                        } else {
+                            None
+                        }
+                    },
                 )
                 .is_ok()
             {
@@ -3209,8 +3244,8 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
     let turn_diff_tracker = Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new()));
     let explicitly_enabled_connectors = std::collections::HashSet::new();
 
-    let request = crate::session::turn::run_sampling_request(
-        crate::session::turn::SamplingRequest {
+    let request =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
             tool_inputs_override: Some(test_tool_inputs(
                 Arc::clone(&session),
                 Arc::clone(&turn_context),
@@ -3226,8 +3261,7 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
             skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: cancellation_for_request,
             assistant_message_display_id: None,
-        },
-    );
+        });
     let cancel_after_http_failure = async {
         loop {
             if http_request_count.load(AtomicOrdering::SeqCst) > 0 {
@@ -3238,10 +3272,9 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
         }
     };
 
-    let (result, ()) = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        async { tokio::join!(request, cancel_after_http_failure) },
-    )
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(request, cancel_after_http_failure)
+    })
     .await
     .expect("cancellation should interrupt retry backoff");
 
@@ -3841,8 +3874,7 @@ async fn assert_retraction_persistence_failure(
         "an undurable retraction must not be delivered to live clients"
     );
     assert!(
-        format!("{:?}", session.live_display_snapshot().await.items)
-            .contains("discarded text"),
+        format!("{:?}", session.live_display_snapshot().await.items).contains("discarded text"),
         "display state must remain unchanged when the durable retraction fails"
     );
 }

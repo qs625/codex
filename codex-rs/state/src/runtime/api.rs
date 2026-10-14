@@ -135,6 +135,16 @@ impl ThreadStateRuntime for StateRuntime {
         Box::pin(async move { StateRuntime::insert_thread_if_absent(self, &metadata).await })
     }
 
+    fn backfill_thread_agent_path<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        agent_path: &'a str,
+    ) -> StateApiFuture<'a, Option<String>> {
+        Box::pin(async move {
+            StateRuntime::backfill_thread_agent_path(self, thread_id, agent_path).await
+        })
+    }
+
     fn get_dynamic_tools(
         &self,
         thread_id: ThreadId,
@@ -438,6 +448,16 @@ impl ThreadStateRuntime for StateRuntime {
         title: &'a str,
     ) -> StateApiFuture<'a, bool> {
         Box::pin(async move { StateRuntime::update_thread_title(self, thread_id, title).await })
+    }
+
+    fn set_thread_title_if_absent<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        title: &'a str,
+    ) -> StateApiFuture<'a, bool> {
+        Box::pin(
+            async move { StateRuntime::set_thread_title_if_absent(self, thread_id, title).await },
+        )
     }
 
     fn update_thread_git_info<'a>(

@@ -926,8 +926,40 @@ pub(crate) fn stored_thread_root_agent_metadata_with_persisted(
             has_metadata = true;
         }
     }
+    let thread_source = persisted_metadata
+        .and_then(|metadata| metadata.thread_source)
+        .or(thread.thread_source);
+    let root_thread_mode = persisted_metadata
+        .and_then(|metadata| metadata.root_thread_mode)
+        .or(thread.root_thread_mode);
+    if metadata.agent_path.is_none()
+        && !matches!(
+            root_thread_mode,
+            Some(protocol::protocol::RootThreadMode::Project)
+        )
+        && matches!(thread_source, Some(protocol::protocol::ThreadSource::User))
+    {
+        metadata.agent_path = Some(thread_service_api::chat_root_agent_path(thread.thread_id));
+        has_metadata = true;
+    }
 
     Ok(has_metadata.then_some(metadata))
+}
+
+pub(crate) fn overlay_live_root_agent_metadata(
+    thread: &mut Thread,
+    config_snapshot: &ThreadConfigSnapshot,
+) {
+    if config_snapshot.root_agent_path.is_some() {
+        thread
+            .agent_path
+            .clone_from(&config_snapshot.root_agent_path);
+    }
+    if config_snapshot.root_agent_role.is_some() {
+        thread
+            .agent_role
+            .clone_from(&config_snapshot.root_agent_role);
+    }
 }
 
 pub(crate) fn thread_from_stored_thread(
@@ -951,6 +983,18 @@ pub(crate) fn thread_from_stored_thread(
         warn!("failed to normalize thread cwd while reading stored thread: {err}");
         fallback_cwd.clone()
     });
+    let projected_agent_path = stored_agent_path
+        .or_else(|| source.get_agent_path().map(Into::into))
+        .or_else(|| {
+            (!source.is_non_root_agent()
+                && matches!(
+                    thread.root_thread_mode,
+                    Some(protocol::protocol::RootThreadMode::Project)
+                ))
+            .then(|| {
+                thread_service_api::project_root_agent_path_from_cwd(cwd.as_path()).to_string()
+            })
+        });
     let history = thread.history;
     let thread_id = thread.thread_id.to_string();
     let mut thread = Thread {
@@ -977,7 +1021,7 @@ pub(crate) fn thread_from_stored_thread(
         cli_version: thread.cli_version,
         agent_nickname: source.get_nickname(),
         agent_role: stored_agent_role.or_else(|| source.get_agent_role()),
-        agent_path: stored_agent_path.or_else(|| source.get_agent_path().map(Into::into)),
+        agent_path: projected_agent_path,
         source: source.into(),
         thread_source: thread.thread_source.map(Into::into),
         git_info,

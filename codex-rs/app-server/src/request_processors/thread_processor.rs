@@ -23,6 +23,7 @@ mod thread_read_activity_projection;
 mod thread_turns_projection;
 
 pub(super) use self::ops::unsupported_external_root_active_op;
+pub(crate) use self::runtime::ThreadProcessorMetadataRuntime;
 pub(crate) use self::runtime::thread_processor_new_thread;
 use self::runtime::*;
 pub(crate) use self::support::apply_stored_agent_metadata_to_loaded_thread;

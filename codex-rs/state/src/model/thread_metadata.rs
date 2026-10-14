@@ -3,6 +3,7 @@ use chrono::DateTime;
 use chrono::Utc;
 use protocol::ThreadId;
 use protocol::openai_models::ReasoningEffort;
+use protocol::protocol::RootThreadMode;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::subscriptions::PersistedSubscription;
 use sqlx::Row;
@@ -26,6 +27,7 @@ pub(crate) struct ThreadRow {
     updated_at: i64,
     source: String,
     thread_source: Option<String>,
+    root_thread_mode: Option<String>,
     agent_nickname: Option<String>,
     agent_role: Option<String>,
     agent_path: Option<String>,
@@ -57,6 +59,7 @@ impl ThreadRow {
             updated_at: row.try_get("updated_at")?,
             source: row.try_get("source")?,
             thread_source: row.try_get("thread_source")?,
+            root_thread_mode: row.try_get("root_thread_mode")?,
             agent_nickname: row.try_get("agent_nickname")?,
             agent_role: row.try_get("agent_role")?,
             agent_path: row.try_get("agent_path")?,
@@ -92,6 +95,7 @@ impl TryFrom<ThreadRow> for ThreadMetadata {
             updated_at,
             source,
             thread_source,
+            root_thread_mode,
             agent_nickname,
             agent_role,
             agent_path,
@@ -117,6 +121,13 @@ impl TryFrom<ThreadRow> for ThreadMetadata {
             .map(|thread_source| thread_source.parse())
             .transpose()
             .map_err(anyhow::Error::msg)?;
+        let root_thread_mode = root_thread_mode
+            .map(|mode| match mode.as_str() {
+                "chat" => Ok(RootThreadMode::Chat),
+                "project" => Ok(RootThreadMode::Project),
+                _ => Err(anyhow::anyhow!("invalid root thread mode: {mode}")),
+            })
+            .transpose()?;
         let subscriptions = subscriptions
             .map(|subscriptions| serde_json::from_str::<Vec<PersistedSubscription>>(&subscriptions))
             .transpose()?;
@@ -130,6 +141,7 @@ impl TryFrom<ThreadRow> for ThreadMetadata {
             updated_at: epoch_millis_to_datetime(updated_at)?,
             source,
             thread_source,
+            root_thread_mode,
             agent_nickname,
             agent_role,
             agent_path,
@@ -200,6 +212,7 @@ mod tests {
             updated_at: 1_700_000_100,
             source: "cli".to_string(),
             thread_source: None,
+            root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
             agent_path: None,

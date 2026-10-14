@@ -700,10 +700,10 @@ test("buildProjectAgentSidebar places no-cwd parentless threads in Chat", () => 
   assert.equal(sidebar.chat.conversations[0]?.label, "General Q&A");
 });
 
-test("buildProjectAgentSidebar labels Chat sessions from the first user message", () => {
+test("buildProjectAgentSidebar uses the persisted Chat title instead of deriving from history", () => {
   const chat = makeSidebarThread({
     id: "chat",
-    name: "Chat",
+    name: "Explain thread status updates",
     cwd: "",
     turns: [
       makeTurn("turn-1", [
@@ -724,21 +724,24 @@ test("buildProjectAgentSidebar labels Chat sessions from the first user message"
   );
 });
 
-test("buildProjectAgentSidebar truncates long Chat session first-message labels", () => {
-  const longPrompt =
-    "This is a very long first chat message that should be normalized and bounded before it reaches the sidebar row";
+test("buildProjectAgentSidebar falls back to Chat while the persisted title is absent", () => {
   const chat = makeSidebarThread({
     id: "chat",
-    name: "Chat",
+    name: null,
     cwd: "",
-    turns: [makeTurn("turn-1", [makeUserMessage("user-1", longPrompt)])],
+    turns: [
+      makeTurn("turn-1", [
+        makeUserMessage(
+          "user-1",
+          "Client history must not become the authoritative title",
+        ),
+      ]),
+    ],
   });
 
   const sidebar = buildProjectAgentSidebar([chat]);
-  const label = sidebar.chat.conversations[0]?.label ?? "";
 
-  assert.ok(label.length <= 80);
-  assert.match(label, /\.\.\.$/);
+  assert.equal(sidebar.chat.conversations[0]?.label, "Chat");
 });
 
 test("buildProjectAgentSidebar keeps project root labels independent from user messages", () => {

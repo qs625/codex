@@ -432,6 +432,14 @@ fn provider_label(provider: SpawnAgentProvider) -> &'static str {
     }
 }
 
+fn external_root_cleanup_failure_suffix(failures: &[String]) -> String {
+    if failures.is_empty() {
+        String::new()
+    } else {
+        format!("; cleanup failed: {}", failures.join("; "))
+    }
+}
+
 fn external_root_thread_provider(
     provider: SpawnAgentProvider,
 ) -> Option<ExternalRootThreadProvider> {
@@ -540,6 +548,7 @@ impl AgentControl {
         provider: SpawnAgentProvider,
         session_source: SessionSource,
         agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     ) -> CodexResult<NewExternalRootThread> {
         if provider == SpawnAgentProvider::Native {
             return Err(CodexErr::UnsupportedOperation(
@@ -551,10 +560,16 @@ impl AgentControl {
         config.model_provider_id = provider_label(provider).to_string();
         external_session_spec(provider, config.cwd.as_path())
             .map_err(CodexErr::UnsupportedOperation)?;
+        let state = self.upgrade()?;
 
         let thread_id = ThreadId::new();
         let mut agent_metadata = agent_metadata.unwrap_or_default();
-        if agent_metadata.agent_path.is_none() {
+        if agent_metadata.agent_path.is_none()
+            && !matches!(
+                root_thread_mode,
+                Some(protocol::protocol::RootThreadMode::Project)
+            )
+        {
             agent_metadata.agent_path = root_agent_path_from_cwd(config.cwd.as_path());
         }
         let run_agent_path = agent_metadata
@@ -572,22 +587,86 @@ impl AgentControl {
         }
         let (input_tx, input_rx) = mpsc::unbounded_channel();
         let live_thread = self
-            .create_external_thread_persistence(
+            .create_external_root_thread_persistence(
                 &config,
                 thread_id,
                 session_source.clone(),
                 ThreadSource::User,
                 &agent_metadata,
+                root_thread_mode,
             )
             .await?;
-        live_thread.persist().await.map_err(|err| {
-            CodexErr::Fatal(format!(
-                "failed to persist external root thread {thread_id}: {err}"
-            ))
-        })?;
-        let rollout_path = live_thread.local_rollout_path().await.map_err(|err| {
-            CodexErr::Fatal(format!("failed to load external rollout path: {err}"))
-        })?;
+        let rollout_path = match live_thread.local_rollout_path().await {
+            Ok(path) => path,
+            Err(err) => {
+                let cleanup_failures = self
+                    .cleanup_failed_external_root_start(
+                        state.as_ref(),
+                        thread_id,
+                        live_thread.as_ref(),
+                        None,
+                    )
+                    .await;
+                return Err(CodexErr::Fatal(format!(
+                    "failed to load external rollout path: {err}{}",
+                    external_root_cleanup_failure_suffix(&cleanup_failures)
+                )));
+            }
+        };
+        if let Err(err) = live_thread.persist().await {
+            let cleanup_failures = self
+                .cleanup_failed_external_root_start(
+                    state.as_ref(),
+                    thread_id,
+                    live_thread.as_ref(),
+                    rollout_path.as_deref(),
+                )
+                .await;
+            return Err(CodexErr::Fatal(format!(
+                "failed to persist external root thread {thread_id}: {err}{}",
+                external_root_cleanup_failure_suffix(&cleanup_failures)
+            )));
+        }
+        agent_metadata.agent_id = Some(thread_id);
+        if let Some(reservation) = agent_path_reservation.take() {
+            if let Err(err) = reservation.commit(agent_metadata.clone()) {
+                let cleanup_failures = self
+                    .cleanup_failed_external_root_start(
+                        state.as_ref(),
+                        thread_id,
+                        live_thread.as_ref(),
+                        rollout_path.as_deref(),
+                    )
+                    .await;
+                return if cleanup_failures.is_empty() {
+                    Err(err)
+                } else {
+                    Err(CodexErr::Fatal(format!(
+                        "{err}{}",
+                        external_root_cleanup_failure_suffix(&cleanup_failures)
+                    )))
+                };
+            }
+        } else if agent_metadata.agent_path.is_some()
+            && let Err(err) = self.register_root_scope_agent_metadata(agent_metadata.clone())
+        {
+            let cleanup_failures = self
+                .cleanup_failed_external_root_start(
+                    state.as_ref(),
+                    thread_id,
+                    live_thread.as_ref(),
+                    rollout_path.as_deref(),
+                )
+                .await;
+            return if cleanup_failures.is_empty() {
+                Err(err)
+            } else {
+                Err(CodexErr::Fatal(format!(
+                    "{err}{}",
+                    external_root_cleanup_failure_suffix(&cleanup_failures)
+                )))
+            };
+        }
         let session_configured = SessionConfiguredEvent {
             session_id: SessionId::from(thread_id),
             thread_id,
@@ -619,7 +698,6 @@ impl AgentControl {
             .await
             .map(|history| history.items)
             .unwrap_or_default();
-        let state = self.upgrade()?;
         state
             .register_external_live_thread_snapshot_with_features(
                 thread_id,
@@ -648,12 +726,6 @@ impl AgentControl {
         self.external_agents.insert_running(run);
         self.persist_external_initialization_context(thread_id, &init_context_run)
             .await;
-        agent_metadata.agent_id = Some(thread_id);
-        if let Some(reservation) = agent_path_reservation.take() {
-            reservation.commit(agent_metadata)?;
-        } else if agent_metadata.agent_path.is_some() {
-            self.register_root_scope_agent_metadata(agent_metadata)?;
-        }
         let task_control = self.clone();
         let cwd = config.cwd.as_path().to_path_buf();
         let handle = tokio::spawn(async move {
@@ -671,6 +743,40 @@ impl AgentControl {
             thread_id,
             session_configured,
         })
+    }
+
+    async fn cleanup_failed_external_root_start(
+        &self,
+        state: &ThreadServiceState,
+        thread_id: ThreadId,
+        live_thread: &dyn thread_store_api::LiveThreadHandle,
+        rollout_path: Option<&Path>,
+    ) -> Vec<String> {
+        let mut failures = Vec::new();
+        if let Err(err) = live_thread.discard().await {
+            warn!("failed to discard external root thread {thread_id}: {err}");
+            failures.push(format!("discard: {err}"));
+        }
+        if let Some(rollout_path) = rollout_path {
+            match tokio::fs::remove_file(rollout_path).await {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => {
+                    warn!(
+                        "failed to remove external root rollout {} for {thread_id}: {err}",
+                        rollout_path.display()
+                    );
+                    failures.push(format!("remove rollout {}: {err}", rollout_path.display()));
+                }
+            }
+        }
+        if let Some(state_db) = state.thread_state_runtime() {
+            if let Err(err) = state_db.delete_thread(thread_id).await {
+                warn!("failed to delete external root thread state {thread_id}: {err}");
+                failures.push(format!("delete thread state: {err}"));
+            }
+        }
+        failures
     }
 
     pub(crate) fn has_external_root_thread(&self, thread_id: ThreadId) -> bool {
@@ -1320,6 +1426,26 @@ impl AgentControl {
         thread_source: ThreadSource,
         agent_metadata: &AgentMetadata,
     ) -> CodexResult<SharedLiveThread> {
+        self.create_external_root_thread_persistence(
+            config,
+            thread_id,
+            session_source,
+            thread_source,
+            agent_metadata,
+            None,
+        )
+        .await
+    }
+
+    async fn create_external_root_thread_persistence(
+        &self,
+        config: &ExternalSpawnConfig,
+        thread_id: ThreadId,
+        session_source: SessionSource,
+        thread_source: ThreadSource,
+        agent_metadata: &AgentMetadata,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+    ) -> CodexResult<SharedLiveThread> {
         let state = self.upgrade()?;
         state
             .create_external_thread_persistence(
@@ -1330,6 +1456,7 @@ impl AgentControl {
                 session_source,
                 thread_source,
                 agent_metadata.clone(),
+                root_thread_mode,
             )
             .await
     }
@@ -2092,16 +2219,17 @@ impl AgentControl {
             other => {
                 let agent_metadata = if let Some(state_db_ctx) = state_db_ctx.as_ref() {
                     match state_db_ctx.get_thread(thread_id).await {
-                        Ok(Some(metadata)) => self
-                            .directory_agent_metadata_from_state_metadata(
-                                &metadata,
-                                &PersistedAgentTarget {
-                                    thread_id,
-                                    parent_thread_id: None,
-                                    depth: None,
-                                },
-                            )
-                            .unwrap_or_default(),
+                        Ok(Some(mut metadata)) => {
+                            let target = PersistedAgentTarget {
+                                thread_id,
+                                parent_thread_id: None,
+                                depth: None,
+                            };
+                            self.materialize_legacy_chat_agent_path(&mut metadata, &target)
+                                .await?;
+                            self.directory_agent_metadata_from_state_metadata(&metadata, &target)
+                                .unwrap_or_default()
+                        }
                         Ok(None) | Err(_) => AgentMetadata::default(),
                     }
                 } else {
@@ -3808,7 +3936,7 @@ impl AgentControl {
                 .map_err(|err| {
                     CodexErr::Fatal(format!("failed to load persisted agent directory: {err}"))
                 })?;
-            for metadata in page.items {
+            for mut metadata in page.items {
                 if metadata.archived_at.is_some() {
                     continue;
                 }
@@ -3821,6 +3949,8 @@ impl AgentControl {
                 else {
                     continue;
                 };
+                self.materialize_legacy_chat_agent_path(&mut metadata, &target)
+                    .await?;
                 if !self.persisted_target_matches_agent_path(&metadata, &target, agent_path) {
                     continue;
                 }
@@ -3872,7 +4002,40 @@ impl AgentControl {
         if metadata.agent_path.is_some() || target.subagent_tree_facts().is_some() {
             return false;
         }
-        root_agent_path_from_cwd(metadata.cwd.as_path()).as_ref() == Some(agent_path)
+        root_thread_agent_path_from_state_metadata(metadata).as_ref() == Some(agent_path)
+    }
+
+    async fn materialize_legacy_chat_agent_path(
+        &self,
+        metadata: &mut state_api::ThreadMetadata,
+        target: &PersistedAgentTarget,
+    ) -> CodexResult<()> {
+        if metadata.agent_path.is_some()
+            || target.subagent_tree_facts().is_some()
+            || matches!(
+                metadata.root_thread_mode,
+                Some(protocol::protocol::RootThreadMode::Project)
+            )
+            || !matches!(metadata.thread_source, Some(ThreadSource::User))
+        {
+            return Ok(());
+        }
+        let state = self.upgrade()?;
+        let Some(state_db_ctx) = state.thread_state_runtime() else {
+            return Ok(());
+        };
+        let derived_path = thread_service_api::chat_root_agent_path(metadata.id);
+        let persisted_path = state_db_ctx
+            .backfill_thread_agent_path(metadata.id, derived_path.as_str())
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to persist legacy chat agent path for {}: {err}",
+                    metadata.id
+                ))
+            })?;
+        metadata.agent_path = persisted_path;
+        Ok(())
     }
 
     fn directory_agent_metadata_from_state_metadata(
@@ -4311,10 +4474,15 @@ impl AgentControl {
         fail_on_ambiguity: bool,
     ) -> CodexResult<Vec<AgentDirectoryMetadata>> {
         let mut registered_agents = Vec::new();
-        for metadata in self.state.registered_agents().into_iter().filter(|metadata| {
-            resolved_prefix
-                .is_none_or(|prefix| agent_matches_prefix(metadata.agent_path.as_ref(), prefix))
-        }) {
+        for metadata in self
+            .state
+            .registered_agents()
+            .into_iter()
+            .filter(|metadata| {
+                resolved_prefix
+                    .is_none_or(|prefix| agent_matches_prefix(metadata.agent_path.as_ref(), prefix))
+            })
+        {
             let source = self
                 .registered_agent_directory_source(metadata.agent_id)
                 .await;
@@ -4545,7 +4713,7 @@ impl AgentControl {
                 .map_err(|err| {
                     CodexErr::Fatal(format!("failed to load persisted agent directory: {err}"))
                 })?;
-            for metadata in page.items {
+            for mut metadata in page.items {
                 if metadata.archived_at.is_some() {
                     continue;
                 }
@@ -4558,6 +4726,8 @@ impl AgentControl {
                 else {
                     continue;
                 };
+                self.materialize_legacy_chat_agent_path(&mut metadata, &target)
+                    .await?;
                 let Some(agent_metadata) =
                     self.directory_agent_metadata_from_state_metadata(&metadata, &target)
                 else {
@@ -5086,7 +5256,7 @@ fn root_thread_agent_metadata_from_state_metadata(
     if metadata.archived_at.is_some() || metadata.agent_path.is_some() {
         return None;
     }
-    let agent_path = root_agent_path_from_cwd(metadata.cwd.as_path())?;
+    let agent_path = root_thread_agent_path_from_state_metadata(metadata)?;
     Some(AgentMetadata {
         agent_id: Some(thread_id),
         agent_path: Some(agent_path),
@@ -5100,35 +5270,22 @@ fn root_thread_agent_metadata_from_state_metadata(
     })
 }
 
-pub(crate) fn root_agent_path_from_cwd(cwd: &Path) -> Option<AgentPath> {
-    let basename = cwd
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("project");
-    let segment =
-        sanitize_root_agent_path_segment(basename).unwrap_or_else(|| "project".to_string());
-    AgentPath::derive(None, segment.as_str()).ok()
+fn root_thread_agent_path_from_state_metadata(
+    metadata: &state_api::ThreadMetadata,
+) -> Option<AgentPath> {
+    if matches!(
+        metadata.root_thread_mode,
+        Some(protocol::protocol::RootThreadMode::Chat)
+    ) || (metadata.root_thread_mode.is_none()
+        && matches!(metadata.thread_source, Some(ThreadSource::User)))
+    {
+        return Some(thread_service_api::chat_root_agent_path(metadata.id));
+    }
+    root_agent_path_from_cwd(metadata.cwd.as_path())
 }
 
-fn sanitize_root_agent_path_segment(value: &str) -> Option<String> {
-    let mut sanitized = String::new();
-    let mut previous_underscore = false;
-    for ch in value.chars().flat_map(char::to_lowercase) {
-        let is_allowed = ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_';
-        if is_allowed {
-            sanitized.push(ch);
-            previous_underscore = ch == '_';
-        } else if !previous_underscore {
-            sanitized.push('_');
-            previous_underscore = true;
-        }
-    }
-    let trimmed = sanitized.trim_matches('_').to_string();
-    if trimmed.is_empty() || trimmed == "root" {
-        None
-    } else {
-        Some(trimmed)
-    }
+pub(crate) fn root_agent_path_from_cwd(cwd: &Path) -> Option<AgentPath> {
+    Some(thread_service_api::project_root_agent_path_from_cwd(cwd))
 }
 
 #[cfg(test)]

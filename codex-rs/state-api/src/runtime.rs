@@ -149,6 +149,16 @@ pub trait ThreadStateRuntime: Send + Sync {
 
     fn upsert_thread<'a>(&'a self, metadata: &'a ThreadMetadata) -> StateApiFuture<'a, ()>;
 
+    /// Fill a missing root agent path without reviving a deleted thread.
+    ///
+    /// Returns the persisted path after the operation, or `None` when the
+    /// thread is unavailable or no longer exists.
+    fn backfill_thread_agent_path<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        agent_path: &'a str,
+    ) -> StateApiFuture<'a, Option<String>>;
+
     fn mark_archived<'a>(
         &'a self,
         thread_id: ThreadId,
@@ -219,6 +229,12 @@ pub trait ThreadStateRuntime: Send + Sync {
     ) -> StateApiFuture<'a, bool>;
 
     fn update_thread_title<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        title: &'a str,
+    ) -> StateApiFuture<'a, bool>;
+
+    fn set_thread_title_if_absent<'a>(
         &'a self,
         thread_id: ThreadId,
         title: &'a str,

@@ -807,4 +807,3 @@ async fn get_phase2_input_selection_prefers_recent_thread_updates_over_recent_ge
 
     let _ = tokio::fs::remove_dir_all(codex_home).await;
 }
-
