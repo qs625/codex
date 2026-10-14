@@ -67,6 +67,8 @@ use core_test_support::responses;
 use core_test_support::streaming_sse::StreamingSseChunk;
 use core_test_support::streaming_sse::start_streaming_sse_server;
 use pretty_assertions::assert_eq;
+use protocol::items::AgentMessageContent as CoreAgentMessageContent;
+use protocol::items::AgentMessageItem as CoreAgentMessageItem;
 use protocol::items::ContextCompactionItem as CoreContextCompactionItem;
 use protocol::items::TurnItem as CoreTurnItem;
 use protocol::models::BaseInstructions;
@@ -1113,6 +1115,19 @@ async fn thread_read_cold_replay_preserves_compact_identity_and_typed_summary() 
             ))
             .count(),
         1
+    );
+    assert_eq!(
+        thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter(|item| matches!(
+                item,
+                ThreadItem::AgentMessage { text, .. } if text == "durable compact summary"
+            ))
+            .count(),
+        1,
+        "cold replay must consume the historical legacy alias instead of creating a synthetic duplicate"
     );
 
     Ok(())
@@ -3557,6 +3572,19 @@ instruction_files = [
         1,
         "thread/read should project exactly one canonical compact summary message"
     );
+    assert_eq!(
+        thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter(|item| matches!(
+                item,
+                ThreadItem::AgentMessage { text, .. } if text == "LOCAL_SUMMARY"
+            ))
+            .count(),
+        1,
+        "auto compact summary must not also appear as a synthetic agent message"
+    );
 
     assert!(
         thread
@@ -4193,6 +4221,30 @@ fn append_cold_compaction_items(
     let thread_id = protocol::ThreadId::from_string(thread_id)?;
     let file_path = rollout_path(codex_home, filename_ts, &thread_id.to_string());
     let items = [
+        RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: turn_id.to_string(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        })),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: turn_id.to_string(),
+            item: CoreTurnItem::AgentMessage(CoreAgentMessageItem {
+                id: format!("{compact_id}:summary"),
+                content: vec![CoreAgentMessageContent::Text {
+                    text: summary.to_string(),
+                }],
+                phase: None,
+                memory_citation: None,
+            }),
+            completed_at_ms: 1,
+        })),
+        RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
+            message: summary.to_string(),
+            phase: None,
+            memory_citation: None,
+        })),
         RolloutItem::Compacted(CompactedItem {
             message: summary.to_string(),
             replacement_history: Some(Vec::new()),

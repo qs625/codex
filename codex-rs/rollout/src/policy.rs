@@ -227,7 +227,8 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
             // ResponseItem replay, so persist their completed payloads.
             if matches!(
                 event.item,
-                protocol::items::TurnItem::Plan(_)
+                protocol::items::TurnItem::AgentMessage(_)
+                    | protocol::items::TurnItem::Plan(_)
                     | protocol::items::TurnItem::InjectedContext(_)
                     | protocol::items::TurnItem::ConversationArtifact(_)
                     | protocol::items::TurnItem::ContextCompaction(_)
@@ -298,12 +299,15 @@ mod tests {
     use super::should_persist_event_msg;
     use crate::rollout_protocol::RolloutItem;
     use protocol::ThreadId;
+    use protocol::items::AgentMessageContent;
+    use protocol::items::AgentMessageItem;
     use protocol::items::ContextCompactionItem;
     use protocol::items::ConversationArtifactItem;
     use protocol::items::InjectedContextItem;
     use protocol::items::InjectedContextSection;
     use protocol::items::TurnItem;
     use protocol::openai_models::ReasoningEffort;
+    use protocol::protocol::AgentMessageEvent;
     use protocol::protocol::AgentStatus;
     use protocol::protocol::BuiltinToolCallDisplayEvent;
     use protocol::protocol::BuiltinToolCallStatus;
@@ -585,6 +589,43 @@ mod tests {
             should_persist_event_msg(&event, EventPersistenceMode::Limited),
             true
         );
+    }
+
+    #[test]
+    fn limited_mode_persists_typed_agent_message_completion() {
+        let event = EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+                .expect("valid thread"),
+            turn_id: "turn-1".to_string(),
+            completed_at_ms: 1_000,
+            item: TurnItem::AgentMessage(AgentMessageItem {
+                id: "agent-message-1".to_string(),
+                content: vec![AgentMessageContent::Text {
+                    text: "ordinary assistant message".to_string(),
+                }],
+                phase: None,
+                memory_citation: None,
+            }),
+        });
+
+        assert!(should_persist_event_msg(
+            &event,
+            EventPersistenceMode::Limited
+        ));
+    }
+
+    #[test]
+    fn limited_mode_keeps_direct_legacy_agent_message_compatibility() {
+        let event = EventMsg::AgentMessage(AgentMessageEvent {
+            message: "external provider reply".to_string(),
+            phase: None,
+            memory_citation: None,
+        });
+
+        assert!(should_persist_event_msg(
+            &event,
+            EventPersistenceMode::Limited
+        ));
     }
 
     #[test]

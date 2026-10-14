@@ -437,6 +437,19 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
         })
         .collect::<Vec<_>>();
     assert_eq!(summaries, ["MANUAL_COMPACT_SUMMARY"]);
+    assert_eq!(
+        thread
+            .turns
+            .iter()
+            .flat_map(|turn| &turn.items)
+            .filter(|item| matches!(
+                item,
+                ThreadItem::AgentMessage { text, .. } if text == "MANUAL_COMPACT_SUMMARY"
+            ))
+            .count(),
+        1,
+        "manual compact summary must not also appear as a synthetic agent message"
+    );
     Ok(())
 }
 
