@@ -107,13 +107,17 @@ import { maybeNotifyProjectThreadCompleted } from "./lib/systemNotification";
 import { isChatCompatCwd } from "./lib/chatCompat";
 import type { TerminalCommandFocusRequest } from "./lib/terminalCommandFocus";
 import {
+  MAX_THREAD_READ_EPOCH_RETRIES,
   decideThreadSelectionAction,
+  hasExhaustedThreadReadEpochRetries,
   isSelectedThreadLoading,
   isThreadHydratedForSelection,
   nextThreadReadRequestId,
   resolveThreadReadSnapshotDecision,
   shouldFinalizeThreadReadRequest,
   shouldRetryThreadReadAfterConversationChange,
+  shouldStartScheduledThreadReadRetry,
+  type ThreadReadEpochRetryState,
 } from "./lib/threadSelectionPolicy";
 import {
   appendAgentDelta,
@@ -247,6 +251,7 @@ const RIGHT_PANEL_MIN_RATIO = 0.22;
 const RIGHT_PANEL_MAX_RATIO = 0.46;
 const RIGHT_PANEL_COLLAPSED_WIDTH = 46;
 const THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS = 10 * 60 * 1000;
+const THREAD_READ_EPOCH_RETRY_DELAY_MS = 50;
 const SELECTED_THREAD_STORAGE_KEY = "morpheus.rootWorker.selectedThreadId";
 const EMPTY_GIT_DIFF_PREVIEW: GitDiffPreviewState = {
   loading: false,
@@ -452,6 +457,9 @@ function App() {
   const [isSending, setIsSending] = useState(false);
   const [isStoppingTurn, setIsStoppingTurn] = useState(false);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
+  const [isSelectedThreadHydrationStale, setIsSelectedThreadHydrationStale] =
+    useState(false);
+  const [threadSelectionActivation, setThreadSelectionActivation] = useState(0);
   const [isCreatingChatThread, setIsCreatingChatThread] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isSelfCommandOpen, setIsSelfCommandOpen] = useState(false);
@@ -555,6 +563,7 @@ function App() {
   const symbolBackStackRef = useRef<FileLocation[]>([]);
   const symbolForwardStackRef = useRef<FileLocation[]>([]);
   const selectedTreeRootIdRef = useRef<string | null>(null);
+  const isAppMountedRef = useRef(true);
   const filePreviewRequestTokenRef = useRef(0);
   const selectedThreadIdRef = useRef<string | null>(null);
   const selectedThreadCwdRef = useRef<string | null>(null);
@@ -577,7 +586,7 @@ function App() {
     Map<string, ReturnType<typeof setTimeout>>
   >(new Map());
   const previousSelectedThreadIdRef = useRef<string | null>(null);
-  const selectionReadThreadIdRef = useRef<string | null>(null);
+  const selectionReadGenerationRef = useRef<number | null>(null);
   const approvalRequestsByIdRef = useRef<Record<string, ApprovalRequest>>({});
   const loadingThreadIdsRef = useRef<Set<string>>(new Set());
   const loadThreadRequestIdsByThreadIdRef = useRef<Map<string, number>>(
@@ -586,8 +595,8 @@ function App() {
   const threadReadRequestCountersByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
   );
-  const threadReadEpochRetryGenerationByThreadIdRef = useRef<
-    Map<string, number>
+  const threadReadEpochRetryStateByThreadIdRef = useRef<
+    Map<string, ThreadReadEpochRetryState>
   >(new Map());
   const selectedThreadGenerationRef = useRef(0);
   const pendingThreadUpdatesRef = useRef(new Map<string, ThreadUpdate[]>());
@@ -770,11 +779,13 @@ function App() {
   }, []);
 
   function syncSelectedThreadLoading() {
+    const selectedThreadId = selectedThreadIdRef.current;
     setIsLoadingThread(
-      isSelectedThreadLoading(
-        selectedThreadIdRef.current,
-        loadingThreadIdsRef.current,
-      ),
+      isSelectedThreadLoading(selectedThreadId, loadingThreadIdsRef.current),
+    );
+    setIsSelectedThreadHydrationStale(
+      selectedThreadId !== null &&
+        staleThreadHydrationIdsRef.current.has(selectedThreadId),
     );
   }
 
@@ -817,7 +828,9 @@ function App() {
   }, [approvalRequestsById]);
 
   useEffect(() => {
+    isAppMountedRef.current = true;
     return () => {
+      isAppMountedRef.current = false;
       for (const timer of unsubscribeThreadTimersRef.current.values()) {
         clearTimeout(timer);
       }
@@ -827,11 +840,12 @@ function App() {
 
   useEffect(() => {
     if (!selectedThreadId) {
-      selectionReadThreadIdRef.current = null;
+      selectionReadGenerationRef.current = null;
       return;
     }
+    const selectionGeneration = selectedThreadGenerationRef.current;
     const selectionChanged =
-      selectionReadThreadIdRef.current !== selectedThreadId;
+      selectionReadGenerationRef.current !== selectionGeneration;
     const action = decideThreadSelectionAction({
       selectedThreadId,
       hasLocalThread: threads.some((thread) => thread.id === selectedThreadId),
@@ -846,14 +860,27 @@ function App() {
       selectionChanged,
     });
     if (selectionChanged) {
-      selectionReadThreadIdRef.current = selectedThreadId;
+      selectionReadGenerationRef.current = selectionGeneration;
     }
     if (action === "readAndSubscribe") {
-      void loadThread(selectedThreadId, selectedThreadGenerationRef.current);
+      if (
+        hasExhaustedThreadReadEpochRetries({
+          retryState:
+            threadReadEpochRetryStateByThreadIdRef.current.get(
+              selectedThreadId,
+            ),
+          selectionGeneration,
+          maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
+        })
+      ) {
+        syncSelectedThreadLoading();
+        return;
+      }
+      void loadThread(selectedThreadId, selectionGeneration);
       return;
     }
     syncSelectedThreadLoading();
-  }, [selectedThreadId, threads]);
+  }, [selectedThreadId, threadSelectionActivation, threads]);
 
   useEffect(() => {
     if (!selectedThreadId) {
@@ -1733,7 +1760,7 @@ function App() {
       loadingThreadIdsRef.current.delete(threadId);
       loadThreadRequestIdsByThreadIdRef.current.delete(threadId);
       threadReadRequestCountersByThreadIdRef.current.delete(threadId);
-      threadReadEpochRetryGenerationByThreadIdRef.current.delete(threadId);
+      threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       runConfigOverrideByThreadIdRef.current.delete(threadId);
       projectCompletionNotifiedThreadIdsRef.current.delete(threadId);
     }
@@ -1935,7 +1962,7 @@ function App() {
     loadingThreadIdsRef.current.add(threadId);
     syncSelectedThreadLoading();
     setError(null);
-    let shouldRetryAfterConversationChange = false;
+    let scheduledEpochRetryState: ThreadReadEpochRetryState | null = null;
     try {
       const payload = (await window.codexDesktop.readThread(threadId)) as {
         thread: Thread;
@@ -1955,26 +1982,36 @@ function App() {
         currentSelectionGeneration: selectedThreadGenerationRef.current,
       });
       if (snapshotDecision !== "apply") {
+        const retryState =
+          threadReadEpochRetryStateByThreadIdRef.current.get(threadId);
+        const retryCount =
+          retryState?.selectionGeneration === selectionGeneration
+            ? retryState.retryCount
+            : 0;
         if (
           shouldRetryThreadReadAfterConversationChange({
             decision: snapshotDecision,
-            lastRetrySelectionGeneration:
-              threadReadEpochRetryGenerationByThreadIdRef.current.get(
-                threadId,
-              ) ?? null,
-            selectionGeneration,
+            retryCount,
+            maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
           })
         ) {
-          threadReadEpochRetryGenerationByThreadIdRef.current.set(
-            threadId,
+          scheduledEpochRetryState = {
             selectionGeneration,
+            retryCount: retryCount + 1,
+          };
+          threadReadEpochRetryStateByThreadIdRef.current.set(
+            threadId,
+            scheduledEpochRetryState,
           );
-          shouldRetryAfterConversationChange = true;
+        } else if (snapshotDecision === "conversationChanged") {
+          setError(
+            "Could not refresh the thread while live updates were arriving. Reactivate the tab to try again.",
+          );
         }
         return;
       }
       markThreadLoaded(threadId);
-      threadReadEpochRetryGenerationByThreadIdRef.current.delete(threadId);
+      threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       setThreads((current) =>
         replaceThreadWithPending(current, payload.thread),
       );
@@ -1993,6 +2030,29 @@ function App() {
       }
       setError(message);
     } finally {
+      if (scheduledEpochRetryState) {
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, THREAD_READ_EPOCH_RETRY_DELAY_MS);
+        });
+        if (
+          shouldStartScheduledThreadReadRetry({
+            isMounted: isAppMountedRef.current,
+            threadId,
+            selectedThreadId: selectedThreadIdRef.current,
+            requestId,
+            latestRequestId:
+              loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null,
+            selectionGeneration,
+            currentSelectionGeneration: selectedThreadGenerationRef.current,
+            scheduledRetryState: scheduledEpochRetryState,
+            currentRetryState:
+              threadReadEpochRetryStateByThreadIdRef.current.get(threadId),
+            isHydrationStale: staleThreadHydrationIdsRef.current.has(threadId),
+          })
+        ) {
+          void loadThread(threadId, selectionGeneration);
+        }
+      }
       const latestRequestId =
         loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null;
       if (
@@ -2004,13 +2064,8 @@ function App() {
         loadingThreadIdsRef.current.delete(threadId);
         loadThreadRequestIdsByThreadIdRef.current.delete(threadId);
       }
-      syncSelectedThreadLoading();
-      if (
-        shouldRetryAfterConversationChange &&
-        selectedThreadIdRef.current === threadId &&
-        selectedThreadGenerationRef.current === selectionGeneration
-      ) {
-        void loadThread(threadId, selectionGeneration);
+      if (isAppMountedRef.current) {
+        syncSelectedThreadLoading();
       }
     }
   }
@@ -2846,12 +2901,22 @@ function App() {
 
   function selectThread(threadId: string) {
     openConversationWorkspaceTab(threadId);
+    prepareThreadSelectionHydration(threadId);
     setSelectedThreadId(threadId);
   }
 
   function selectProject(_projectId: string, threadId: string) {
-    openConversationWorkspaceTab(threadId);
-    setSelectedThreadId(threadId);
+    selectThread(threadId);
+  }
+
+  function prepareThreadSelectionHydration(threadId: string) {
+    selectedThreadGenerationRef.current += 1;
+    threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
+    staleThreadHydrationIdsRef.current.add(threadId);
+    loadingThreadIdsRef.current.add(threadId);
+    setIsSelectedThreadHydrationStale(true);
+    setIsLoadingThread(true);
+    setThreadSelectionActivation((current) => current + 1);
   }
 
   function upsertApprovalRequest(request: ApprovalRequest) {
@@ -4515,6 +4580,7 @@ function App() {
                 draftSkills={draftSkills}
                 focusedConversationItem={null}
                 imageInputRef={imageInputRef}
+                isHydrationStale={isSelectedThreadHydrationStale}
                 isLoadingThread={isLoadingThread}
                 isSending={isSending}
                 isStoppingTurn={isStoppingTurn}

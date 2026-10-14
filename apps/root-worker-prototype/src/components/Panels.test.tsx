@@ -232,6 +232,7 @@ function renderConversationPanel(
       goalAction={null}
       goalActionError={null}
       imageInputRef={React.createRef<HTMLInputElement>()}
+      isHydrationStale={false}
       isLoadingThread={false}
       isSending={false}
       isStoppingTurn={false}
@@ -431,6 +432,42 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(markup, /aria-label="Insert code"/);
   assert.doesNotMatch(markup, /aria-label="Open thread details"/);
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
+});
+
+test("ConversationPanel hides stale conversation cells while authoritative hydration loads", () => {
+  const options = {
+    conversationCells: [
+      {
+        id: "old-cell",
+        kind: "message",
+        entries: [
+          {
+            id: "old-entry",
+            kind: "message",
+            author: "Assistant",
+            role: "agent",
+            text: "OLD_COMPACTED_MESSAGE",
+            timestamp: "",
+            attachments: [],
+          },
+        ],
+      },
+    ],
+    isHydrationStale: true,
+  } satisfies Partial<React.ComponentProps<typeof ConversationPanel>>;
+  const loadingMarkup = renderConversationPanel({
+    ...options,
+    isLoadingThread: true,
+  });
+  const failedMarkup = renderConversationPanel({
+    ...options,
+    isLoadingThread: false,
+  });
+
+  assert.match(loadingMarkup, /Loading thread…/);
+  assert.doesNotMatch(loadingMarkup, /OLD_COMPACTED_MESSAGE/);
+  assert.match(failedMarkup, /Thread refresh required\./);
+  assert.doesNotMatch(failedMarkup, /OLD_COMPACTED_MESSAGE/);
 });
 
 test("conversation search visibly reports limited results and invalid long queries", () => {
