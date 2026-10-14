@@ -618,8 +618,12 @@ fn toml_value_to_value(value: &TomlValue) -> anyhow::Result<toml_edit::Value> {
     }
 }
 
-fn validate_config(value: &TomlValue) -> Result<(), toml::de::Error> {
-    let _: ConfigToml = value.clone().try_into()?;
+fn validate_config(value: &TomlValue) -> Result<(), String> {
+    let config: ConfigToml = value
+        .clone()
+        .try_into()
+        .map_err(|err: toml::de::Error| err.to_string())?;
+    config.validate_removed_auto_compact_fields()?;
     Ok(())
 }
 

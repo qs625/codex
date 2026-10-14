@@ -4716,13 +4716,8 @@
       "format": "int64",
       "type": "integer"
     },
-    "model_auto_compact_soft_ratio": {
-      "description": "Usage ratio at which auto-compaction may start considering soft signals.",
-      "format": "double",
-      "type": "number"
-    },
-    "model_auto_compact_hard_ratio": {
-      "description": "Usage ratio at which auto-compaction triggers regardless of soft signals.",
+    "model_auto_compact_ratio": {
+      "description": "Fraction of the effective auto-compaction token limit that triggers auto-compaction.",
       "format": "double",
       "type": "number"
     },

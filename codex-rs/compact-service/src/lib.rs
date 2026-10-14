@@ -1,6 +1,4 @@
-mod current_work;
 mod replacement_history;
-mod soft_compact;
 
 use std::io;
 
@@ -12,10 +10,7 @@ use compact_service_api::CompactMemoryBundle;
 use compact_service_api::CompactMemoryRole;
 use compact_service_api::CompactMemorySnapshot;
 use compact_service_api::CompactReplacementFile;
-use compact_service_api::CompactWindowSummary;
 use compact_service_api::ReplacementHistoryInput;
-use compact_service_api::SoftCompactDecision;
-use compact_service_api::SoftCompactInputs;
 use protocol::models::ResponseItem;
 
 #[derive(Debug, Clone, Default)]
@@ -42,22 +37,6 @@ impl FsCompactService {
             });
         }
         Ok(CompactMemoryBundle { snapshots })
-    }
-
-    pub fn summarize_compact_window(
-        &self,
-        items: &[ResponseItem],
-        summary_prefix: &str,
-    ) -> CompactWindowSummary {
-        soft_compact::summarize_compact_window(items, summary_prefix)
-    }
-
-    pub fn evaluate_soft_compact(&self, inputs: SoftCompactInputs) -> SoftCompactDecision {
-        soft_compact::evaluate_soft_compact(inputs)
-    }
-
-    pub fn current_work_completeness(&self, bundle: &CompactMemoryBundle) -> f64 {
-        current_work::current_work_completeness(bundle.current_work_content())
     }
 
     pub fn build_replacement_history(&self, input: ReplacementHistoryInput) -> Vec<ResponseItem> {

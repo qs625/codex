@@ -93,13 +93,12 @@ async fn load_config_reads_explicit_instruction_files() -> std::io::Result<()> {
 }
 
 #[tokio::test]
-async fn load_config_reads_auto_compact_ratios() -> std::io::Result<()> {
+async fn load_config_reads_auto_compact_ratio() -> std::io::Result<()> {
     let codex_home = tempdir()?;
     let cfg: ConfigToml = toml::from_str(
         r#"
 model_auto_compact_token_limit = 100000
-model_auto_compact_soft_ratio = 0.62
-model_auto_compact_hard_ratio = 0.88
+model_auto_compact_ratio = 0.62
 "#,
     )
     .expect("TOML deserialization should succeed");
@@ -112,36 +111,18 @@ model_auto_compact_hard_ratio = 0.88
     .await?;
 
     assert_eq!(config.model_auto_compact_token_limit, Some(100_000));
-    assert_eq!(config.model_auto_compact_soft_ratio, Some(0.62));
-    assert_eq!(config.model_auto_compact_hard_ratio, Some(0.88));
+    assert_eq!(config.model_auto_compact_ratio, 0.62);
     Ok(())
 }
 
 #[tokio::test]
 async fn load_config_rejects_invalid_auto_compact_ratios() -> std::io::Result<()> {
-    let cases = [
-        (
-            Some(0.0),
-            Some(0.90),
-            "model_auto_compact_soft_ratio must be in range (0.0, 1.0)",
-        ),
-        (
-            Some(0.80),
-            Some(1.1),
-            "model_auto_compact_hard_ratio must be in range (0.0, 1.0]",
-        ),
-        (
-            Some(0.90),
-            Some(0.80),
-            "model_auto_compact_hard_ratio must be greater than model_auto_compact_soft_ratio",
-        ),
-    ];
+    let cases = [0.0, -0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.1];
 
-    for (soft_ratio, hard_ratio, expected_message) in cases {
+    for ratio in cases {
         let codex_home = tempdir()?;
         let cfg = ConfigToml {
-            model_auto_compact_soft_ratio: soft_ratio,
-            model_auto_compact_hard_ratio: hard_ratio,
+            model_auto_compact_ratio: Some(ratio),
             ..Default::default()
         };
 
@@ -155,8 +136,68 @@ async fn load_config_rejects_invalid_auto_compact_ratios() -> std::io::Result<()
 
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert!(
-            err.to_string().contains(expected_message),
-            "expected {expected_message:?}, got {err}"
+            err.to_string()
+                .contains("model_auto_compact_ratio must be in range (0.0, 1.0]"),
+            "unexpected error: {err}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn load_config_accepts_auto_compact_ratio_one() -> std::io::Result<()> {
+    let codex_home = tempdir()?;
+    let cfg = ConfigToml {
+        model_auto_compact_ratio: Some(1.0),
+        ..Default::default()
+    };
+
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await?;
+
+    assert_eq!(config.model_auto_compact_ratio, 1.0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn load_config_defaults_auto_compact_ratio() -> std::io::Result<()> {
+    let codex_home = tempdir()?;
+    let config = Config::load_from_base_config_with_overrides(
+        ConfigToml::default(),
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await?;
+
+    assert_eq!(
+        config.model_auto_compact_ratio,
+        compact_service_api::DEFAULT_AUTO_COMPACT_RATIO
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn config_load_rejects_legacy_auto_compact_ratio_fields() -> std::io::Result<()> {
+    for legacy_field in [
+        "model_auto_compact_soft_ratio",
+        "model_auto_compact_hard_ratio",
+    ] {
+        let cfg = toml::from_str::<ConfigToml>(&format!("{legacy_field} = 0.8"))
+            .expect("legacy field should deserialize for a typed load error");
+        let err = Config::load_from_base_config_with_overrides(
+            cfg,
+            ConfigOverrides::default(),
+            tempdir()?.abs(),
+        )
+        .await
+        .expect_err("legacy auto compact ratio field should be rejected");
+        assert!(
+            err.to_string().contains("is no longer supported"),
+            "unexpected error for {legacy_field}: {err}"
         );
     }
     Ok(())

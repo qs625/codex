@@ -2421,11 +2421,6 @@ impl Session {
         state.replace_in_memory_history_for_compact_prefix(items);
     }
 
-    pub(crate) async fn compact_window_items(&self) -> Vec<ResponseItem> {
-        let state = self.state.lock().await;
-        state.compact_window_items()
-    }
-
     pub(crate) async fn reference_context_item(&self) -> Option<TurnContextItem> {
         let state = self.state.lock().await;
         state.reference_context_item()
