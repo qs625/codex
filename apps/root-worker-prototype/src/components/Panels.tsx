@@ -1311,6 +1311,7 @@ export function ConversationPanel({
   draftSkills,
   focusedConversationItem,
   imageInputRef,
+  isHydrationStale,
   isLoadingThread,
   isSending,
   isStoppingTurn,
@@ -1350,6 +1351,7 @@ export function ConversationPanel({
   draftSkills: DraftSkill[];
   focusedConversationItem: { itemId: string; token: number } | null;
   imageInputRef: RefObject<HTMLInputElement | null>;
+  isHydrationStale: boolean;
   isLoadingThread: boolean;
   isSending: boolean;
   isStoppingTurn: boolean;
@@ -1684,7 +1686,16 @@ export function ConversationPanel({
         className="conversation-scroll"
         onScroll={onConversationScroll}
       >
-        {selectedThread ? (
+        {isHydrationStale ? (
+          <div
+            className="conversation-empty conversation-hydration-placeholder"
+            aria-busy={isLoadingThread}
+          >
+            <p>
+              {isLoadingThread ? "Loading thread…" : "Thread refresh required."}
+            </p>
+          </div>
+        ) : selectedThread ? (
           conversationCells.length > 0 ? (
             <ConversationVirtualList
               key={selectedThreadId}
@@ -1709,9 +1720,6 @@ export function ConversationPanel({
             <p>Open a project or select a chat to begin.</p>
           </div>
         )}
-        {isLoadingThread ? (
-          <div className="inline-note is-loading">Loading thread…</div>
-        ) : null}
         {isThinking ? <ThinkingIndicator /> : null}
       </div>
 

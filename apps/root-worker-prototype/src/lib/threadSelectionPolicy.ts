@@ -23,6 +23,10 @@ export function decideThreadSelectionAction({
     return "none";
   }
 
+  if (selectionChanged) {
+    return "readAndSubscribe";
+  }
+
   if (isLoading && !selectionChanged) {
     return "none";
   }
@@ -32,10 +36,6 @@ export function decideThreadSelectionAction({
   }
 
   if (!hasLocalThread) {
-    return "readAndSubscribe";
-  }
-
-  if (selectionChanged) {
     return "readAndSubscribe";
   }
 
@@ -128,18 +128,72 @@ export function shouldFinalizeThreadReadRequest({
   return requestId === latestRequestId;
 }
 
+export const MAX_THREAD_READ_EPOCH_RETRIES = 3;
+
+export type ThreadReadEpochRetryState = {
+  selectionGeneration: number;
+  retryCount: number;
+};
+
 export function shouldRetryThreadReadAfterConversationChange({
   decision,
-  lastRetrySelectionGeneration,
-  selectionGeneration,
+  retryCount,
+  maxRetries,
 }: {
   decision: ThreadReadSnapshotDecision;
-  lastRetrySelectionGeneration: number | null;
+  retryCount: number;
+  maxRetries: number;
+}) {
+  return decision === "conversationChanged" && retryCount < maxRetries;
+}
+
+export function hasExhaustedThreadReadEpochRetries({
+  retryState,
+  selectionGeneration,
+  maxRetries,
+}: {
+  retryState: ThreadReadEpochRetryState | undefined;
   selectionGeneration: number;
+  maxRetries: number;
 }) {
   return (
-    decision === "conversationChanged" &&
-    lastRetrySelectionGeneration !== selectionGeneration
+    retryState?.selectionGeneration === selectionGeneration &&
+    retryState.retryCount >= maxRetries
+  );
+}
+
+export function shouldStartScheduledThreadReadRetry({
+  isMounted,
+  threadId,
+  selectedThreadId,
+  requestId,
+  latestRequestId,
+  selectionGeneration,
+  currentSelectionGeneration,
+  scheduledRetryState,
+  currentRetryState,
+  isHydrationStale,
+}: {
+  isMounted: boolean;
+  threadId: string;
+  selectedThreadId: string | null;
+  requestId: number;
+  latestRequestId: number | null;
+  selectionGeneration: number;
+  currentSelectionGeneration: number;
+  scheduledRetryState: ThreadReadEpochRetryState;
+  currentRetryState: ThreadReadEpochRetryState | undefined;
+  isHydrationStale: boolean;
+}) {
+  return (
+    isMounted &&
+    selectedThreadId === threadId &&
+    requestId === latestRequestId &&
+    selectionGeneration === currentSelectionGeneration &&
+    currentRetryState?.selectionGeneration ===
+      scheduledRetryState.selectionGeneration &&
+    currentRetryState.retryCount === scheduledRetryState.retryCount &&
+    isHydrationStale
   );
 }
 

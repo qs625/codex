@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  MAX_THREAD_READ_EPOCH_RETRIES,
   decideThreadSelectionAction,
+  hasExhaustedThreadReadEpochRetries,
   isSelectedThreadLoading,
   isThreadHydratedForSelection,
   nextThreadReadRequestId,
@@ -11,6 +13,7 @@ import {
   shouldApplyThreadReadSnapshot,
   shouldFinalizeThreadReadRequest,
   shouldRetryThreadReadAfterConversationChange,
+  shouldStartScheduledThreadReadRetry,
 } from "./threadSelectionPolicy";
 
 function appCaseSource(startCase: string, endCase: string) {
@@ -167,7 +170,7 @@ test("selection policy does nothing for a loaded and subscribed thread", () => {
   );
 });
 
-test("selection policy uses loaded subscribed threads as fresh on selection change", () => {
+test("selection policy refreshes loaded subscribed threads on selection change", () => {
   assert.equal(
     decideThreadSelectionAction({
       selectedThreadId: "thread-1",
@@ -178,11 +181,11 @@ test("selection policy uses loaded subscribed threads as fresh on selection chan
       hasLiveCache: false,
       selectionChanged: true,
     }),
-    "none",
+    "readAndSubscribe",
   );
 });
 
-test("selection policy trusts subscribed live cache updates when switching back", () => {
+test("selection policy refreshes subscribed live cache when switching back", () => {
   assert.equal(
     decideThreadSelectionAction({
       selectedThreadId: "thread-1",
@@ -193,7 +196,36 @@ test("selection policy trusts subscribed live cache updates when switching back"
       hasLiveCache: true,
       selectionChanged: true,
     }),
-    "none",
+    "readAndSubscribe",
+  );
+});
+
+test("thread selection marks cached hydration stale before selecting the target", () => {
+  const selectThreadSource = appFunctionSource("selectThread", "selectProject");
+  const prepareHydrationSource = appFunctionSource(
+    "prepareThreadSelectionHydration",
+    "upsertApprovalRequest",
+  );
+
+  assert.match(
+    selectThreadSource,
+    /prepareThreadSelectionHydration\(threadId\)/,
+  );
+  assert.ok(
+    selectThreadSource.indexOf("prepareThreadSelectionHydration(threadId)") <
+      selectThreadSource.indexOf("setSelectedThreadId(threadId)"),
+  );
+  assert.match(
+    prepareHydrationSource,
+    /selectedThreadGenerationRef\.current \+= 1/,
+  );
+  assert.match(
+    prepareHydrationSource,
+    /staleThreadHydrationIdsRef\.current\.add\(threadId\)/,
+  );
+  assert.match(
+    prepareHydrationSource,
+    /setThreadSelectionActivation\(\(current\) => current \+ 1\)/,
   );
 });
 
@@ -515,7 +547,7 @@ test("A/B/A replacement reads own finalization independently", () => {
   );
 });
 
-test("conversation epoch rejection retries once per selection generation", () => {
+test("conversation epoch rejection retries within a bounded budget", () => {
   const decision = resolveThreadReadSnapshotDecision({
     threadId: "thread-a",
     selectedThreadId: "thread-a",
@@ -532,16 +564,108 @@ test("conversation epoch rejection retries once per selection generation", () =>
   assert.equal(
     shouldRetryThreadReadAfterConversationChange({
       decision,
-      lastRetrySelectionGeneration: null,
-      selectionGeneration: 3,
+      retryCount: 0,
+      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
     }),
     true,
   );
   assert.equal(
     shouldRetryThreadReadAfterConversationChange({
       decision,
-      lastRetrySelectionGeneration: 3,
+      retryCount: MAX_THREAD_READ_EPOCH_RETRIES - 1,
+      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldRetryThreadReadAfterConversationChange({
+      decision,
+      retryCount: MAX_THREAD_READ_EPOCH_RETRIES,
+      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldRetryThreadReadAfterConversationChange({
+      decision: "staleSelection",
+      retryCount: 0,
+      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
+    }),
+    false,
+  );
+});
+
+test("epoch retry exhaustion is scoped to one selection generation", () => {
+  const retryState = {
+    selectionGeneration: 3,
+    retryCount: MAX_THREAD_READ_EPOCH_RETRIES,
+  };
+
+  assert.equal(
+    hasExhaustedThreadReadEpochRetries({
+      retryState,
       selectionGeneration: 3,
+      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
+    }),
+    true,
+  );
+  assert.equal(
+    hasExhaustedThreadReadEpochRetries({
+      retryState,
+      selectionGeneration: 4,
+      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
+    }),
+    false,
+  );
+});
+
+test("scheduled epoch retry remains bound to its request and retry state", () => {
+  const baseInput = {
+    isMounted: true,
+    threadId: "thread-a",
+    selectedThreadId: "thread-a",
+    requestId: 4,
+    latestRequestId: 4,
+    selectionGeneration: 3,
+    currentSelectionGeneration: 3,
+    scheduledRetryState: {
+      selectionGeneration: 3,
+      retryCount: 2,
+    },
+    currentRetryState: {
+      selectionGeneration: 3,
+      retryCount: 2,
+    },
+    isHydrationStale: true,
+  };
+
+  assert.equal(shouldStartScheduledThreadReadRetry(baseInput), true);
+  assert.equal(
+    shouldStartScheduledThreadReadRetry({
+      ...baseInput,
+      latestRequestId: 5,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldStartScheduledThreadReadRetry({
+      ...baseInput,
+      currentRetryState: undefined,
+      isHydrationStale: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldStartScheduledThreadReadRetry({
+      ...baseInput,
+      selectedThreadId: "thread-b",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldStartScheduledThreadReadRetry({
+      ...baseInput,
+      isMounted: false,
     }),
     false,
   );
