@@ -65,6 +65,82 @@ function makeThreadWithTurns(turns: Thread["turns"]): Thread {
   };
 }
 
+test("assistant speaker names use canonical agent paths and ignore thread titles", () => {
+  const message = {
+    type: "agentMessage" as const,
+    id: "assistant-1",
+    text: "done",
+  };
+  const project = {
+    ...makeThread([message]),
+    name: "Navigation title",
+    agentNickname: "Nickname",
+    agentRole: "feature-owner",
+    agentPath: "/self/owner_dev_2",
+  };
+
+  const before = buildConversationEntries(project);
+  const after = buildConversationEntries({
+    ...project,
+    name: "Changed navigation title",
+    preview: "Changed preview",
+  });
+
+  assert.equal(before.length, 1);
+  assert.equal(after.length, 1);
+  assert.equal(before[0]?.author, "/self/owner_dev_2");
+  assert.equal(after[0]?.author, "/self/owner_dev_2");
+});
+
+test("chat assistant speaker names are omitted and never fall back to titles", () => {
+  const entries = buildConversationEntries({
+    ...makeThread([
+      {
+        type: "agentMessage" as const,
+        id: "assistant-chat",
+        text: "done",
+      },
+    ]),
+    name: "Chat navigation title",
+    agentNickname: "Nickname",
+    agentRole: "assistant",
+    agentPath: "/chat_0123456789abcdef0123456789abcdef",
+  });
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.author, "");
+});
+
+test("missing agent paths omit speaker names instead of reading thread metadata", () => {
+  const entries = buildConversationEntries({
+    ...makeThread([
+      {
+        type: "agentMessage" as const,
+        id: "assistant-fallback",
+        text: "done",
+      },
+    ]),
+    name: "Polluted title",
+    agentNickname: "Nickname",
+    agentRole: "assistant",
+    agentPath: null,
+    source: {
+      subAgent: {
+        thread_spawn: {
+          parent_thread_id: "parent",
+          depth: 1,
+          agent_path: null,
+          agent_nickname: "Polluted nickname",
+          agent_role: "feature-owner",
+        },
+      },
+    },
+  });
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.author, "");
+});
+
 test("primary build does not stringify hidden compact history or a collapsed large tool payload", () => {
   let stringifyCalls = 0;
   const largeOutput = {
@@ -287,7 +363,7 @@ test("builds a conversation event for typed goal updates", () => {
     {
       id: "goal-1",
       kind: "event",
-      author: "root",
+      author: "",
       role: "system",
       text: "Goal created: Ship goal ThreadItem display",
       timestamp: formatClockTime(1),
@@ -329,7 +405,7 @@ test("builds a conversation event for typed client recovery", () => {
     {
       id: "recovery-1",
       kind: "event",
-      author: "root",
+      author: "",
       role: "system",
       text: "Runtime Capsule recovery: health check failed\nRelease: release-2\nFallback release: release-1\nActivation: activation-1",
       timestamp: formatClockTime(Date.parse("2026-09-09T08:30:00.000Z") / 1000),
@@ -362,7 +438,7 @@ test("builds a workflow progress tool entry from typed thread items", () => {
     {
       id: "workflow-1",
       kind: "tool",
-      author: "root",
+      author: "",
       role: "system",
       text: "workflow runner is executing TypeScript entry",
       timestamp: formatClockTime(1),
@@ -403,7 +479,7 @@ test("builds inline artifact entries from typed thread items", () => {
     {
       id: "artifact-1",
       kind: "artifact",
-      author: "root",
+      author: "",
       role: "agent",
       text: "Signup mock • text/html",
       timestamp: formatClockTime(1),

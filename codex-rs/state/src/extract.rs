@@ -2,6 +2,7 @@ use crate::model::ThreadMetadata;
 use protocol::models::ResponseItem;
 use protocol::protocol::EventMsg;
 use protocol::protocol::RolloutItem;
+use protocol::protocol::RootThreadMode;
 use protocol::protocol::SessionMetaLine;
 use protocol::protocol::TurnContextItem;
 use protocol::protocol::USER_MESSAGE_BEGIN;
@@ -100,7 +101,13 @@ fn apply_event_msg(metadata: &mut ThreadMetadata, event: &EventMsg) {
                 metadata.first_user_message = preview.clone();
             }
             set_preview_if_empty(metadata, preview);
-            if metadata.title.is_empty() {
+            let title_eligible = metadata.root_thread_mode == Some(RootThreadMode::Chat)
+                || (metadata.root_thread_mode.is_none()
+                    && metadata
+                        .agent_path
+                        .as_deref()
+                        .is_some_and(protocol::is_generated_chat_root_agent_path));
+            if title_eligible && metadata.title.is_empty() {
                 let title = strip_user_message_prefix(user.message.as_str());
                 if !title.is_empty() {
                     metadata.title = title.to_string();
@@ -170,6 +177,7 @@ mod tests {
     use protocol::protocol::AskForApproval;
     use protocol::protocol::EventMsg;
     use protocol::protocol::RolloutItem;
+    use protocol::protocol::RootThreadMode;
     use protocol::protocol::SandboxPolicy;
     use protocol::protocol::SessionMeta;
     use protocol::protocol::SessionMetaLine;
@@ -207,6 +215,7 @@ mod tests {
     #[test]
     fn event_msg_user_messages_set_title_and_first_user_message() {
         let mut metadata = metadata_for_test();
+        metadata.root_thread_mode = Some(RootThreadMode::Chat);
         let item = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
             message: format!("{USER_MESSAGE_BEGIN} actual user request"),
             images: Some(vec![]),
@@ -223,6 +232,46 @@ mod tests {
         );
         assert_eq!(metadata.preview.as_deref(), Some("actual user request"));
         assert_eq!(metadata.title, "actual user request");
+    }
+
+    #[test]
+    fn event_msg_user_messages_do_not_set_title_without_typed_chat_mode() {
+        let mut metadata = metadata_for_test();
+        metadata.agent_path = Some("/project".to_string());
+        let item = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: format!("{USER_MESSAGE_BEGIN} legacy project request"),
+            images: Some(vec![]),
+            local_images: vec![],
+            skills: Vec::new(),
+            text_elements: vec![],
+        }));
+
+        apply_rollout_item(&mut metadata, &item, "test-provider");
+
+        assert_eq!(
+            metadata.first_user_message.as_deref(),
+            Some("legacy project request")
+        );
+        assert_eq!(metadata.preview.as_deref(), Some("legacy project request"));
+        assert_eq!(metadata.title, "");
+    }
+
+    #[test]
+    fn event_msg_user_messages_set_title_for_legacy_generated_chat_path() {
+        let mut metadata = metadata_for_test();
+        metadata.agent_path = Some("/chat_0123456789abcdef0123456789abcdef".to_string());
+        let item = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: format!("{USER_MESSAGE_BEGIN} legacy chat request"),
+            images: Some(vec![]),
+            local_images: vec![],
+            skills: Vec::new(),
+            text_elements: vec![],
+        }));
+
+        apply_rollout_item(&mut metadata, &item, "test-provider");
+
+        assert_eq!(metadata.preview.as_deref(), Some("legacy chat request"));
+        assert_eq!(metadata.title, "legacy chat request");
     }
 
     #[test]
@@ -270,6 +319,7 @@ mod tests {
     #[test]
     fn event_msg_thread_goal_sets_preview_only_and_later_user_sets_message_title() {
         let mut metadata = metadata_for_test();
+        metadata.root_thread_mode = Some(RootThreadMode::Chat);
         let goal_item =
             RolloutItem::EventMsg(EventMsg::ThreadGoalUpdated(ThreadGoalUpdatedEvent {
                 thread_id: metadata.id,

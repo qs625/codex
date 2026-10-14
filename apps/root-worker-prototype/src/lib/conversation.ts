@@ -16,12 +16,7 @@ import {
   buildConversationCells,
   type ConversationCellBuildOptions,
 } from "./conversationCompact";
-import {
-  formatClockTime,
-  getThreadLabel,
-  trimPath,
-  trimThreadId,
-} from "./thread";
+import { formatClockTime, trimPath, trimThreadId } from "./thread";
 import { formatScheduleArgument } from "./scheduleDisplay";
 import {
   formatMillisecondsDuration,
@@ -123,7 +118,7 @@ function buildConversationStateForProjection(
     };
   }
 
-  const author = getThreadLabel(thread);
+  const author = conversationAgentPath(thread);
   const commandLookup = buildCommandLookup(thread);
   const canReusePrevious =
     previous?.threadId === thread.id && previous.author === author;
@@ -273,6 +268,17 @@ function buildConversationStateForProjection(
       options,
     ),
   };
+}
+
+function conversationAgentPath(thread: Thread): string {
+  const agentPath = thread.agentPath?.trim() ?? "";
+  if (/^\/chat_[0-9a-f]{32}$/i.test(agentPath)) {
+    return "";
+  }
+  if (agentPath) {
+    return agentPath;
+  }
+  return "";
 }
 
 function keepCompactionFlatItemPairsAdjacent(

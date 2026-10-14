@@ -78,6 +78,38 @@ test("ensureSelfProjectThread reuses an existing self root", async () => {
   assert.deepEqual(requests, []);
 });
 
+test("ensureSelfProjectThread restores the canonical name for a typed self root", async () => {
+  const requests = [];
+  const selfRoot = {
+    id: "self-root",
+    name: "polluted navigation title",
+    agentPath: "/self",
+  };
+
+  const result = await ensureSelfProjectThread(
+    {
+      async request(method, params) {
+        requests.push({ method, params });
+        assert.equal(method, "thread/name/set");
+        return {};
+      },
+    },
+    (thread) => thread,
+    null,
+    selfProject,
+    [selfRoot],
+  );
+
+  assert.equal(result.created, false);
+  assert.equal(result.thread.name, "/self");
+  assert.deepEqual(requests, [
+    {
+      method: "thread/name/set",
+      params: { threadId: "self-root", name: "/self" },
+    },
+  ]);
+});
+
 test("ensureSelfProjectThread reuses a backend-returned self thread regardless of workspace", async () => {
   const requests = [];
   const otherWorkspaceSelfRoot = {

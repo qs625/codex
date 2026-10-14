@@ -1854,7 +1854,7 @@ async fn ordinary_project_root_without_agent_path_is_listed_by_cwd_basename_inne
 }
 
 #[test]
-fn legacy_user_roots_with_shared_cwd_receive_distinct_persisted_chat_paths() {
+fn typed_chat_roots_with_shared_cwd_receive_distinct_persisted_chat_paths() {
     run_large_resume_test(legacy_user_roots_with_shared_cwd_test_body);
 }
 
@@ -1893,6 +1893,7 @@ async fn legacy_user_roots_with_shared_cwd_test_body() {
                 ThreadMetadataPatch {
                     agent_path: Some(None),
                     thread_source: Some(Some(ThreadSource::User)),
+                    root_thread_mode: Some(protocol::protocol::RootThreadMode::Chat),
                     ..Default::default()
                 },
                 /*include_archived*/ false,
@@ -1953,6 +1954,80 @@ async fn legacy_user_roots_with_shared_cwd_test_body() {
             "cold directory discovery should persist the deterministic identity"
         );
     }
+}
+
+#[test]
+fn untyped_legacy_user_root_does_not_gain_a_generated_chat_path() {
+    run_large_resume_test(untyped_legacy_user_root_does_not_gain_a_generated_chat_path_body);
+}
+
+async fn untyped_legacy_user_root_does_not_gain_a_generated_chat_path_body() {
+    let harness = AgentControlHarness::new().await;
+    let started = harness
+        .manager
+        .start_thread_with_options(crate::thread::StartThreadOptions {
+            config: harness.config.clone(),
+            initial_history: InitialHistory::New,
+            session_source: None,
+            agent_metadata: Some(AgentMetadata {
+                agent_path: Some(
+                    AgentPath::try_from("/legacy_untyped_root").expect("legacy setup path"),
+                ),
+                ..Default::default()
+            }),
+            thread_source: Some(ThreadSource::User),
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        })
+        .await
+        .expect("legacy root should start");
+    persist_thread_for_tree_resume(&started.thread, "legacy root persisted").await;
+    emit_turn_complete(&started.thread, "legacy root done").await;
+    started
+        .thread
+        .update_thread_metadata(
+            ThreadMetadataPatch {
+                agent_path: Some(None),
+                thread_source: Some(Some(ThreadSource::User)),
+                ..Default::default()
+            },
+            /*include_archived*/ false,
+        )
+        .await
+        .expect("test should remove typed Chat facts");
+    started
+        .thread
+        .codex
+        .session
+        .flush_rollout()
+        .await
+        .expect("legacy rollout should flush");
+
+    let generated_path = thread_service_api::chat_root_agent_path(started.thread_id);
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    restarted_control
+        .resolve_agent_reference(
+            started.thread_id,
+            &SessionSource::Exec,
+            Some(harness.config.clone()),
+            generated_path.as_str(),
+        )
+        .await
+        .expect_err("untyped legacy roots must not acquire generated Chat identity");
+
+    let metadata = harness
+        .state_db
+        .as_ref()
+        .expect("sqlite state db should be available")
+        .get_thread(started.thread_id)
+        .await
+        .expect("metadata should load")
+        .expect("metadata should exist");
+    assert_eq!(metadata.root_thread_mode, None);
+    assert_eq!(metadata.agent_path, None);
 }
 
 #[tokio::test]

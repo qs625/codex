@@ -4025,11 +4025,10 @@ impl AgentControl {
     ) -> CodexResult<()> {
         if metadata.agent_path.is_some()
             || target.subagent_tree_facts().is_some()
-            || matches!(
+            || !matches!(
                 metadata.root_thread_mode,
-                Some(protocol::protocol::RootThreadMode::Project)
+                Some(protocol::protocol::RootThreadMode::Chat)
             )
-            || !matches!(metadata.thread_source, Some(ThreadSource::User))
         {
             return Ok(());
         }
@@ -5289,9 +5288,7 @@ fn root_thread_agent_path_from_state_metadata(
     if matches!(
         metadata.root_thread_mode,
         Some(protocol::protocol::RootThreadMode::Chat)
-    ) || (metadata.root_thread_mode.is_none()
-        && matches!(metadata.thread_source, Some(ThreadSource::User)))
-    {
+    ) {
         return Some(thread_service_api::chat_root_agent_path(metadata.id));
     }
     root_agent_path_from_cwd(metadata.cwd.as_path())

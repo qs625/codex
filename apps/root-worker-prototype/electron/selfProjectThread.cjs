@@ -24,6 +24,13 @@ async function ensureSelfProjectThread(
     selfThreads.find((thread) => thread.id === project.systemThreadId) ??
     selfThreads[0];
   if (existing) {
+    if (existing.name !== SELF_PROJECT_THREAD_NAME) {
+      await appServerClient.request("thread/name/set", {
+        threadId: existing.id,
+        name: SELF_PROJECT_THREAD_NAME,
+      });
+      existing.name = SELF_PROJECT_THREAD_NAME;
+    }
     // Older clients could create more than one /self thread when their local
     // project record did not point at the backend-returned thread. Agent paths
     // are global, so never expose those stale roots for a later resume.

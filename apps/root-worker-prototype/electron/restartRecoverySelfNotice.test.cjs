@@ -2,8 +2,49 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const {
+  buildRuntimeRestartRecoveryRecordParams,
   notifyRecoverableRestartErrorOnSelf,
 } = require("./restartRecoverySelfNotice.cjs");
+
+test("restart recovery retries keep the same typed endpoint payload", () => {
+  const base = {
+    threadId: "origin-thread",
+    message: {
+      id: "runtime-restart-recovery:restart-1",
+      text: "中文恢复通知",
+    },
+    runtimeReleaseId: "runtime-release",
+  };
+  const first = buildRuntimeRestartRecoveryRecordParams({
+    ...base,
+    record: {
+      requestId: "restart-1",
+      createdAtMs: 1_700_000_000_000,
+      updatedAtMs: 1_700_000_001_000,
+      outcomeProof: {
+        expectedActivationId: "activation-1",
+        expectedReleaseId: "release-1",
+        fallbackReleaseId: "release-0",
+      },
+    },
+  });
+  const retry = buildRuntimeRestartRecoveryRecordParams({
+    ...base,
+    record: {
+      requestId: "restart-1",
+      createdAtMs: 1_700_000_000_000,
+      updatedAtMs: 1_700_000_099_000,
+      outcomeProof: {
+        expectedActivationId: "activation-1",
+        expectedReleaseId: "release-1",
+        fallbackReleaseId: "release-0",
+      },
+    },
+  });
+
+  assert.deepEqual(retry, first);
+  assert.equal(first.occurredAt, "2023-11-14T22:13:20.000Z");
+});
 
 test("recoverable restart errors submit a durable recovery user message on exact /self", async () => {
   const calls = [];
@@ -292,9 +333,8 @@ test("recoverable restart errors wait for submitted user message to become durab
   ]);
 });
 
-test("recoverable restart errors do not accept client recovery as durable user notice", async () => {
+test("recoverable restart errors accept the typed client recovery occurrence", async () => {
   const calls = [];
-  let submitted = false;
   const result = await notifyRecoverableRestartErrorOnSelf({
     sourceThreadId: "origin-thread",
     noticeId: "runtime-restart-recovery:restart-1",
@@ -313,36 +353,23 @@ test("recoverable restart errors do not accept client recovery as durable user n
                   id: "runtime-restart-recovery:restart-1",
                   reason: "中文恢复通知",
                 },
-                ...(submitted
-                  ? [
-                      {
-                        type: "userMessage",
-                        id: "submitted-user-message",
-                        content: [{ type: "text", text: "中文恢复通知" }],
-                      },
-                    ]
-                  : []),
               ],
             },
           ],
         },
       };
     },
-    subscribeThread: async (threadId) => calls.push(["subscribe", threadId]),
-    submitRecoveryMessage: async (thread, message) => {
-      calls.push(["submit", thread.id, message.id, message.text]);
-      submitted = true;
-      return {};
+    subscribeThread: async () => {
+      throw new Error("must not subscribe");
+    },
+    submitRecoveryMessage: async () => {
+      throw new Error("must not submit");
     },
   });
 
   assert.equal(result.selfThreadId, "origin-thread");
-  assert.deepEqual(calls, [
-    ["read", "origin-thread"],
-    ["subscribe", "origin-thread"],
-    ["submit", "origin-thread", "runtime-restart-recovery:restart-1", "中文恢复通知"],
-    ["read", "origin-thread"],
-  ]);
+  assert.equal(result.skipped, true);
+  assert.deepEqual(calls, [["read", "origin-thread"]]);
 });
 
 test("recoverable restart errors skip a legacy user-turn notice", async () => {
