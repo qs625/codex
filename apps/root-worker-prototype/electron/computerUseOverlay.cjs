@@ -213,7 +213,7 @@ class ComputerUseOverlayController {
     restoreActivationPolicy = true,
     setTimeoutFn = setTimeout,
     clearTimeoutFn = clearTimeout,
-    proofLifetimeMs = 900,
+    operationTimeoutMs = 900,
   } = {}) {
     this.BrowserWindow = BrowserWindow;
     this.hostApp = hostApp ?? null;
@@ -221,11 +221,11 @@ class ComputerUseOverlayController {
     this.restoreActivationPolicy = restoreActivationPolicy;
     this.setTimeoutFn = setTimeoutFn;
     this.clearTimeoutFn = clearTimeoutFn;
-    this.proofLifetimeMs = proofLifetimeMs;
+    this.operationTimeoutMs = operationTimeoutMs;
     this.window = null;
     this.readyPromise = null;
     this.targetWindowId = null;
-    this.destroyTimer = null;
+    this.ownerId = null;
     this.operationGeneration = 0;
     this.activeOperation = null;
   }
@@ -243,9 +243,17 @@ class ComputerUseOverlayController {
 
   async updateOperation(payload, operation) {
     const generation = operation.generation;
+    const ownerId = normalizeOwnerId(payload?.ownerId);
     const targetBounds = normalizeOverlayBounds(payload?.targetBounds);
     const targetWindowId = normalizeTargetWindowId(payload?.targetWindowId);
     const agentCursor = normalizeOverlayPoint(payload?.agentCursor);
+    if (this.ownerId !== ownerId) {
+      await this.destroyWindow();
+      if (!this.ownsOperation(generation)) {
+        return supersededOverlayResult();
+      }
+      this.ownerId = ownerId;
+    }
     if (
       !agentCursor ||
       payload?.targetVisibility !== "frontmost" ||
@@ -253,7 +261,7 @@ class ComputerUseOverlayController {
       !targetWindowId ||
       !pointInOverlayBounds(agentCursor, targetBounds)
     ) {
-      await this.destroy();
+      await this.destroyWindow();
       return {
         available: true,
         visible: false,
@@ -263,7 +271,6 @@ class ComputerUseOverlayController {
             : "Agent cursor overlay is hidden because the resolved target window is unavailable.",
       };
     }
-    this.cancelDestroyTimer();
     if (this.targetWindowId !== null && this.targetWindowId !== targetWindowId) {
       await this.destroyWindow();
       if (!this.ownsOperation(generation)) {
@@ -271,7 +278,6 @@ class ComputerUseOverlayController {
       }
     }
     const overlayWindow = this.ensureWindow();
-    this.scheduleDestroy();
     const readyPromise = this.readyPromise;
     try {
       const readyResult = await this.waitForOperation(operation, readyPromise);
@@ -291,31 +297,8 @@ class ComputerUseOverlayController {
         new Error("Computer Use overlay window was destroyed while becoming ready."),
       );
     }
-    try {
-      const clearResult = await this.waitForOperation(
-        operation,
-        overlayWindow.webContents.executeJavaScript(
-          `window.__setComputerUseCursor(null, ${generation})`,
-        ),
-      );
-      if (clearResult.cancelled) {
-        return supersededOverlayResult();
-      }
-    } catch (error) {
-      return this.handleOperationError(generation, overlayWindow, error);
-    }
-    if (!this.ownsOperation(generation, overlayWindow)) {
-      return supersededOverlayResult();
-    }
-    if (overlayWindow.isDestroyed()) {
-      return this.handleOperationError(
-        generation,
-        overlayWindow,
-        new Error("Computer Use overlay window was destroyed while clearing stale proof."),
-      );
-    }
     if (typeof overlayWindow.moveAbove !== "function") {
-      await this.destroy();
+      await this.destroy({ ownerId });
       return {
         available: false,
         visible: false,
@@ -353,6 +336,7 @@ class ComputerUseOverlayController {
       targetWindowId,
       label: payload.label ?? null,
       visualProof: payload.visualProof ?? null,
+      ownerId,
       generation,
     };
     try {
@@ -378,7 +362,6 @@ class ComputerUseOverlayController {
         new Error("Computer Use overlay window was destroyed while publishing proof."),
       );
     }
-    this.scheduleDestroy();
     return {
       available: true,
       visible: true,
@@ -386,22 +369,50 @@ class ComputerUseOverlayController {
     };
   }
 
-  async destroy() {
+  async destroy(options = {}) {
+    const ownerId = options?.ownerId ?? null;
+    const force = options?.force === true;
+    const normalizedOwnerId = normalizeOwnerId(ownerId);
+    if (
+      !force &&
+      this.ownerId !== null &&
+      normalizedOwnerId !== this.ownerId
+    ) {
+      return {
+        available: true,
+        visible: this.window !== null && !this.window.isDestroyed(),
+        ignored: true,
+        ownerId: this.ownerId,
+        reason: "Computer Use overlay destroy was ignored because another session owns the host.",
+      };
+    }
     this.cancelActiveOperation();
     this.operationGeneration += 1;
-    await this.destroyWindow();
+    const restoredActivation = await this.destroyWindow();
+    if (!restoredActivation) {
+      this.restoreRegularActivationPolicy();
+    }
+    this.ownerId = null;
+    return {
+      available: true,
+      visible: false,
+      destroyed: true,
+      ownerId: normalizedOwnerId,
+    };
   }
 
   async destroyWindow() {
-    this.cancelDestroyTimer();
     const overlayWindow = this.window;
+    const shouldRestoreActivation =
+      overlayWindow !== null && !overlayWindow.isDestroyed();
     this.window = null;
     this.readyPromise = null;
     this.targetWindowId = null;
-    if (overlayWindow && !overlayWindow.isDestroyed()) {
+    if (shouldRestoreActivation) {
       overlayWindow.close();
+      this.restoreRegularActivationPolicy();
     }
-    this.restoreRegularActivationPolicy();
+    return shouldRestoreActivation;
   }
 
   ownsOperation(generation, overlayWindow = null) {
@@ -438,13 +449,36 @@ class ComputerUseOverlayController {
   }
 
   async waitForOperation(operation, promise) {
+    let timeoutId = null;
+    const timeout = new Promise((resolve) => {
+      timeoutId = this.setTimeoutFn(
+        () => resolve({ kind: "timeout" }),
+        this.operationTimeoutMs,
+      );
+      timeoutId?.unref?.();
+    });
     const outcome = await Promise.race([
       Promise.resolve(promise).then(
         (value) => ({ kind: "value", value }),
         (error) => ({ kind: "error", error }),
       ),
       operation.cancellation.then(() => ({ kind: "cancelled" })),
+      timeout,
     ]);
+    if (timeoutId !== null) {
+      this.clearTimeoutFn(timeoutId);
+    }
+    if (outcome.kind === "timeout") {
+      if (this.activeOperation === operation) {
+        operation.cancelled = true;
+        operation.cancel();
+        this.activeOperation = null;
+        this.operationGeneration += 1;
+        await this.destroyWindow();
+        this.ownerId = null;
+      }
+      return { cancelled: true };
+    }
     if (outcome.kind === "cancelled") {
       return { cancelled: true };
     }
@@ -458,24 +492,8 @@ class ComputerUseOverlayController {
     if (!this.ownsOperation(generation, overlayWindow)) {
       return supersededOverlayResult();
     }
-    await this.destroy();
+    await this.destroy({ force: true });
     throw error;
-  }
-
-  scheduleDestroy() {
-    this.cancelDestroyTimer();
-    this.destroyTimer = this.setTimeoutFn(() => {
-      this.destroyTimer = null;
-      void this.destroy();
-    }, this.proofLifetimeMs);
-    this.destroyTimer?.unref?.();
-  }
-
-  cancelDestroyTimer() {
-    if (this.destroyTimer !== null) {
-      this.clearTimeoutFn(this.destroyTimer);
-      this.destroyTimer = null;
-    }
   }
 
   ensureWindow() {
@@ -563,6 +581,10 @@ function normalizeOverlayBounds(value) {
 function normalizeTargetWindowId(value) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function normalizeOwnerId(value) {
+  return typeof value === "string" && value.length > 0 ? value : "legacy";
 }
 
 function normalizeOverlayPoint(value) {

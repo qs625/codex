@@ -46,7 +46,7 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   assert.ok(visibleParse > ignoredBranch);
   assert.match(
     helperSource.slice(ignoredBranch, visibleParse),
-    /return session\.overlay/,
+    /"visible": false,[\s\S]*"publication": "superseded"/,
   );
   assert.doesNotMatch(
     helperSource.slice(ignoredBranch, visibleParse),
@@ -124,6 +124,93 @@ test("Swift setText reuses the observed writable AX candidate selector", () => {
   assert.doesNotMatch(
     setTextDispatchSource,
     /org\.mozilla|Firefox|Google|输入网址/,
+  );
+});
+
+test("Swift semantic MCP actions move the persistent cursor before unique target-bound dispatch", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const executeStart = helperSource.indexOf("func executeMcpAction(");
+  const executeEnd = helperSource.indexOf(
+    "func mcpMoveSemanticCursorBeforeDispatch(",
+    executeStart,
+  );
+  const executeSource = helperSource.slice(executeStart, executeEnd);
+
+  assert.match(executeSource, /case "pressText":[\s\S]*requirePressable: true/);
+  assert.match(executeSource, /case "confirmText":[\s\S]*requireWritable: true/);
+  assert.match(
+    executeSource,
+    /guard match\["matchStatus"\] as\? String == "unique"[\s\S]*guard mcpMoveSemanticCursorBeforeDispatch[\s\S]*"dispatched": false[\s\S]*runNativeHelperCommand/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpMoveSemanticCursorBeforeDispatch\([\s\S]*mcpPublishOverlay\([\s\S]*usleep\(useconds_t\(180 \* 1_000\)\)/,
+  );
+  assert.match(
+    helperSource,
+    /let publicationGateFailed =[\s\S]*let postObservationSucceeded = publicationGateFailed[\s\S]*\? true[\s\S]*: observeMcpSession\(session, reason: "post-action"\)/,
+  );
+  assert.match(
+    helperSource,
+    /if publicationGateFailed \{[\s\S]*nativeDispatch: "not-attempted"/,
+  );
+  const publicationFailureBranch = helperSource.slice(
+    helperSource.indexOf("if publicationGateFailed {"),
+    helperSource.indexOf("} else if !postObservationSucceeded {"),
+  );
+  assert.doesNotMatch(
+    publicationFailureBranch,
+    /observeMcpSession|mcpPublishOverlay|mcpClaimHiddenOverlay/,
+  );
+  assert.doesNotMatch(helperSource, /CGWarpMouseCursorPosition/);
+});
+
+test("Swift transient observation failure hides the owned host without clearing the logical cursor", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const observeStart = helperSource.indexOf("func observeMcpSession(");
+  const observeEnd = helperSource.indexOf(
+    "func mcpReconcileOverlayAfterObservation(",
+    observeStart,
+  );
+  const observeSource = helperSource.slice(observeStart, observeEnd);
+  const failureStart = observeSource.indexOf(
+    'if (result["ok"] as? Bool) == false',
+  );
+  const successAssignment = observeSource.indexOf(
+    "session.observation = result",
+  );
+
+  assert.ok(failureStart >= 0);
+  assert.ok(successAssignment > failureStart);
+  assert.match(
+    observeSource.slice(failureStart, successAssignment),
+    /mcpClaimHiddenOverlay\(session\)[\s\S]*return/,
+  );
+  assert.doesNotMatch(
+    observeSource.slice(failureStart, successAssignment),
+    /agentCursor = nil|cursorEstablishedByAction = false|cursorWindowOffset = nil/,
+  );
+  assert.match(
+    helperSource,
+    /let observationSucceeded = observeMcpSession\(session, reason: "pre-action"\)[\s\S]*if !observationSucceeded[\s\S]*"dispatchAttempted": false[\s\S]*"dispatched": false/,
+  );
+  assert.match(
+    helperSource,
+    /preserveSessionError: !postObservationSucceeded[\s\S]*"postActionObservationError": postObservationError as Any/,
+  );
+  const findTextStart = helperSource.indexOf('case "computer.find_text":');
+  const findTextEnd = helperSource.indexOf(
+    'case "computer.act":',
+    findTextStart,
+  );
+  const findTextSource = helperSource.slice(findTextStart, findTextEnd);
+  assert.match(
+    findTextSource,
+    /let observationSucceeded = observeMcpSession\(session, reason: "pre-action"\)[\s\S]*preserveSessionError: !observationSucceeded[\s\S]*preActionObservationError: preActionObservationError/,
+  );
+  assert.match(
+    helperSource,
+    /preActionObservationError: preActionObservationError[\s\S]*postObservationError: postObservationError/,
   );
 });
 
@@ -431,6 +518,12 @@ struct Probe {
         "method": "accessibility-set-value",
         "targetVisibility": "background",
         "characterCount": 12,
+        "visualProof": [
+          "logicalMovement": "completed",
+          "overlayPublication": "background-hidden",
+          "nativeDispatch": "completed",
+          "ignoredDetail": "not-compact",
+        ],
         "matchedElement": [
           "role": "AXTextField",
           "title": "Search",
@@ -724,6 +817,50 @@ struct Probe {
       status: "completed",
       error: nil,
       beforeObservation: before
+    )
+    let preservedErrorSession = McpComputerUseSession(
+      id: "preserved-error",
+      args: [:]
+    )
+    preservedErrorSession.observation = before
+    preservedErrorSession.status = "error"
+    preservedErrorSession.error = [
+      "phase": "observe",
+      "message": "post-action observe failed",
+      "atMs": 123,
+    ]
+    appendMcpTrace(
+      preservedErrorSession,
+      action: ["type": "pressText", "text": "Send"],
+      policy: ["allowed": true],
+      evidence: ["ok": true, "dispatched": true],
+      status: "completed",
+      error: nil,
+      beforeObservation: before,
+      preserveSessionError: true,
+      postObservationError: preservedErrorSession.error
+    )
+    let preActionErrorSession = McpComputerUseSession(
+      id: "pre-action-error",
+      args: [:]
+    )
+    preActionErrorSession.observation = before
+    preActionErrorSession.status = "error"
+    preActionErrorSession.error = [
+      "phase": "observe",
+      "message": "pre-action observe failed",
+      "atMs": 122,
+    ]
+    appendMcpTrace(
+      preActionErrorSession,
+      action: ["type": "findText", "text": "Send"],
+      policy: ["allowed": false],
+      evidence: NSNull(),
+      status: "blocked",
+      error: "pre-action observe failed",
+      beforeObservation: before,
+      preserveSessionError: true,
+      preActionObservationError: preActionErrorSession.error
     )
     let frontmostSession = McpComputerUseSession(
       id: "frontmost",
@@ -1060,6 +1197,10 @@ struct Probe {
       "crossFieldWritableMatch": crossFieldWritableMatch,
       "normalizedEmptyWritableMatch": normalizedEmptyWritableMatch,
       "trace": session.trace,
+      "preservedErrorState": preservedErrorSession.state(),
+      "preservedErrorTrace": preservedErrorSession.trace,
+      "preActionErrorState": preActionErrorSession.state(),
+      "preActionErrorTrace": preActionErrorSession.trace,
       "waitPolicy": waitPolicy,
       "movePolicy": movePolicy,
       "frontmostUnsupportedPolicies": frontmostUnsupportedPolicies,
@@ -1321,6 +1462,11 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.withoutImages.structuredContent.state, undefined);
   assert.equal(output.withoutImages.structuredContent.trace, undefined);
   assert.equal(output.withoutImages.structuredContent.audit, undefined);
+  assert.deepEqual(output.contractSamples.act.result.visualProof, {
+    logicalMovement: "completed",
+    overlayPublication: "background-hidden",
+    nativeDispatch: "completed",
+  });
   assert.equal(
     output.withoutImages.structuredContent.observation.target.window.category,
     "standard",
@@ -1424,6 +1570,27 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     output.trace[0].audit.after.frontmostApp.bundleIdentifier,
     "after.app",
   );
+  assert.equal(output.preservedErrorState.status, "error");
+  assert.equal(output.preservedErrorState.error.phase, "observe");
+  assert.equal(
+    output.preservedErrorTrace[0].audit.completion.postObservationError.message,
+    "post-action observe failed",
+  );
+  assert.equal(
+    output.preservedErrorTrace[0].audit.completion.preActionObservationError,
+    null,
+  );
+  assert.equal(output.preActionErrorState.status, "error");
+  assert.equal(output.preActionErrorState.error.phase, "observe");
+  assert.equal(
+    output.preActionErrorTrace[0].audit.completion.preActionObservationError
+      .message,
+    "pre-action observe failed",
+  );
+  assert.equal(
+    output.preActionErrorTrace[0].audit.completion.postObservationError,
+    null,
+  );
   assert.equal(output.waitPolicy.allowed, true);
   assert.equal(output.movePolicy.allowed, true);
   assert.deepEqual(
@@ -1466,8 +1633,8 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     /target window disappeared/,
   );
   assert.equal(output.pointlessOverlay.visible, false);
-  assert.equal(output.pointlessOverlayAgentCursor, null);
-  assert.equal(output.pointlessOverlayPathCount, 0);
+  assert.deepEqual(output.pointlessOverlayAgentCursor, { x: 10, y: 20 });
+  assert.equal(output.pointlessOverlayPathCount, 1);
   assert.equal(output.frontmostOverlayContext.targetWindowId, 123);
   assert.deepEqual(output.frontmostOverlayContext.targetBounds, {
     x: 10,

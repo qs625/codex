@@ -787,7 +787,18 @@ function compactActionResult(result) {
   if (evidence.limitation) {
     compact.limitation = compactLimitation(evidence.limitation);
   }
+  if (evidence.visualProof) {
+    compact.visualProof = compactVisualProof(evidence.visualProof);
+  }
   return pruneEmpty(compact);
+}
+
+function compactVisualProof(proof) {
+  return pruneEmpty({
+    logicalMovement: proof?.logicalMovement,
+    overlayPublication: proof?.overlayPublication,
+    nativeDispatch: proof?.nativeDispatch,
+  });
 }
 
 function compactExecution(result) {
