@@ -2173,7 +2173,7 @@ final class McpComputerUseSession {
     if let windowId = number(args["windowId"]) {
       targetWindowId = Int(windowId)
     }
-    includeScreenshotData = (args["includeScreenshotData"] as? Bool) ?? includeScreenshotData
+    includeScreenshotData = args["includeScreenshotData"] as? Bool == true
     includePerception = (args["includePerception"] as? Bool) ?? includePerception
     perceptionLimit = boundedMcpInt(args["perceptionLimit"], fallback: perceptionLimit, min: 0, max: 80)
     if let confirm = args["confirmRisk"] as? String {
@@ -4088,6 +4088,7 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   let evidence = result["evidence"] as? [String: Any]
 
   if tool == "computer.permissions_status" || tool == "computer.start_session" ||
+    tool == "computer.observe" ||
     policy?["kind"] as? String == "needs-permission" {
     compact["permissions"] = mcpCompactPermissions(result["permissions"])
   }
@@ -4109,20 +4110,17 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
       status: result["status"] as? String
     )
   case "computer.act":
-    if let action = result["action"] as? [String: Any] {
-      compact["action"] = ["type": action["type"] ?? "unknown"]
-    }
+    let action = result["action"] as? [String: Any]
+    compact["action"] = ["type": action?["type"] ?? "unknown"]
     compact["result"] = mcpCompactActionResult(result)
     compact["execution"] = mcpCompactExecution(result)
-    if let overlay = state?["overlay"] as? [String: Any] {
-      compact["overlay"] = mcpCompactOverlay(overlay)
-    }
   case "computer.start_session", "computer.stop":
     if let overlay = state?["overlay"] as? [String: Any] {
       compact["overlay"] = mcpCompactOverlay(overlay)
     }
     if tool == "computer.start_session",
-      let screenshot = observation?["screenshot"] as? [String: Any] {
+      let screenshot = observation?["screenshot"] as? [String: Any],
+      screenshot["imageContentIncluded"] as? Bool == true {
       compact["image"] = mcpCompactScreenshot(screenshot)
     }
   case "computer.permissions_status":
@@ -4134,16 +4132,18 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   }
 
   var limitations: [[String: Any]] = []
-  if let limitation = evidence?["limitation"] as? [String: Any] {
+  if tool != "computer.act",
+    let limitation = evidence?["limitation"] as? [String: Any] {
     limitations.append(limitation)
   }
   if let values = result["limitations"] as? [[String: Any]] {
     limitations.append(contentsOf: values)
-  } else if let values = observation?["limitations"] as? [[String: Any]], tool == "computer.observe" {
+  }
+  if let values = observation?["limitations"] as? [[String: Any]], tool == "computer.observe" {
     limitations.append(contentsOf: values)
   }
   if !limitations.isEmpty {
-    compact["limitations"] = Array(limitations.prefix(8)).map(mcpCompactLimitation)
+    compact["limitations"] = Array(limitations.prefix(3)).map(mcpCompactLimitation)
   }
   return mcpEnforceCompactBudget(mcpPrunedJsonObject(compact))
 }
@@ -4205,8 +4205,7 @@ func mcpCompactTarget(
   } else if let identifier = stateTarget?["app"] as? String {
     target["application"] = ["identifier": identifier]
   }
-  let window = canonicalWindowFact(targetWindow)
-  if !(window is NSNull) {
+  if let window = mcpCompactWindowFact(targetWindow) {
     target["window"] = window
   }
   mcpAssign(&target, "visibility", observation?["targetVisibility"] ?? state?["targetVisibility"])
@@ -4226,7 +4225,7 @@ func mcpCompactFindTextResult(
     "matchCount": matches.count,
   ]
   if !matches.isEmpty {
-    result["matches"] = Array(matches.prefix(20)).map(mcpCompactControlFact)
+    result["matches"] = Array(matches.prefix(8)).map(mcpCompactControlFact)
   }
   return mcpPrunedJsonObject(result)
 }
@@ -4264,13 +4263,16 @@ func mcpCompactVisualProof(_ proof: [String: Any]) -> [String: Any] {
 func mcpCompactExecution(_ result: [String: Any]) -> [String: Any] {
   let evidence = result["evidence"] as? [String: Any]
   let method = evidence?["method"] as? String ?? ""
-  var execution: [String: Any] = [:]
-  if method.hasPrefix("accessibility-") {
-    execution["dispatch"] = "target-bound"
-  } else {
-    execution["dispatch"] = "none"
-  }
-  return execution
+  let usesNativeDispatch =
+    evidence?["dispatchAttempted"] as? Bool == true ||
+    method.hasPrefix("accessibility-")
+  return [
+    "executed": (result["status"] as? String) == "completed" &&
+      (usesNativeDispatch
+        ? evidence?["dispatched"] as? Bool == true
+        : evidence?["ok"] as? Bool == true),
+    "dispatch": usesNativeDispatch ? "target-bound" : "none",
+  ]
 }
 
 func mcpCompactOverlay(_ overlay: [String: Any]) -> [String: Any] {
@@ -4289,14 +4291,12 @@ func mcpCompactHelperIdentity(_ diagnostics: [String: Any]?) -> [String: Any]? {
     return nil
   }
   var helper: [String: Any] = [:]
-  mcpAssign(&helper, "bundleIdentifier", subject["bundleIdentifier"])
-  mcpAssign(&helper, "signingIdentifier", subject["signingIdentifier"])
-  mcpAssign(&helper, "bundlePath", subject["effectiveHelperAppPath"] ?? subject["bundlePath"])
+  mcpAssign(
+    &helper,
+    "identifier",
+    subject["bundleIdentifier"] ?? subject["signingIdentifier"]
+  )
   mcpAssign(&helper, "stable", subject["stablePermissionSubject"])
-  mcpAssign(&helper, "authorizationContinuity", subject["authorizationContinuity"])
-  if let server = diagnostics?["mcpServer"] as? [String: Any] {
-    mcpAssign(&helper, "pid", server["pid"])
-  }
   return helper.isEmpty ? nil : mcpPrunedJsonObject(helper)
 }
 
@@ -4307,12 +4307,12 @@ func mcpCompactLimitation(_ limitation: [String: Any]) -> [String: Any] {
   ]
 }
 
-let mcpCompactBudgetBytes = 1_800
+let mcpCompactBudgetBytes = 1_200
 
 func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
   let firstPass = mcpBoundCompactValue(
     value,
-    stringLimit: 240,
+    stringLimit: 160,
     arrayLimit: 8
   ) as? [String: Any] ?? value
   if mcpJsonByteCount(firstPass) <= mcpCompactBudgetBytes {
@@ -4320,18 +4320,14 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
   }
   var secondPass = mcpBoundCompactValue(
     firstPass,
-    stringLimit: 120,
+    stringLimit: 100,
     arrayLimit: 1
   ) as? [String: Any] ?? firstPass
   for key in [
     "observation",
-    "recipient",
     "overlay",
     "helper",
-    "target",
-    "permissions",
     "limitations",
-    "execution",
   ] where mcpJsonByteCount(secondPass) > mcpCompactBudgetBytes {
     secondPass.removeValue(forKey: key)
   }
@@ -4344,7 +4340,17 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
     "tool": secondPass["tool"] ?? "computer.unknown",
     "status": secondPass["status"] ?? "unknown",
   ]
-  for key in ["sessionId", "sequence", "action", "policy", "result", "error"] {
+  for key in [
+    "sessionId",
+    "sequence",
+    "action",
+    "permissions",
+    "target",
+    "policy",
+    "result",
+    "execution",
+    "error",
+  ] {
     mcpAssign(&fallback, key, secondPass[key])
   }
   var boundedFallback = mcpBoundCompactValue(
@@ -4352,22 +4358,196 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
     stringLimit: 80,
     arrayLimit: 1
   ) as? [String: Any] ?? fallback
-  if mcpJsonByteCount(boundedFallback) > mcpCompactBudgetBytes {
-    boundedFallback.removeValue(forKey: "result")
+  if var result = boundedFallback["result"] as? [String: Any],
+    mcpJsonByteCount(boundedFallback) > mcpCompactBudgetBytes {
+    result.removeValue(forKey: "matches")
+    result.removeValue(forKey: "control")
+    boundedFallback["result"] = result
   }
-  if mcpJsonByteCount(boundedFallback) > mcpCompactBudgetBytes {
-    boundedFallback.removeValue(forKey: "policy")
-    boundedFallback.removeValue(forKey: "error")
+  if mcpJsonByteCount(boundedFallback) <= mcpCompactBudgetBytes {
+    return mcpPrunedJsonObject(boundedFallback)
   }
-  if mcpJsonByteCount(boundedFallback) > mcpCompactBudgetBytes {
-    return [
-      "protocol": "computer-use-facts-v1",
-      "ok": value["ok"] as? Bool == true,
-      "tool": String((value["tool"] as? String ?? "computer.unknown").prefix(80)),
-      "status": String((value["status"] as? String ?? "unknown").prefix(80)),
+  return mcpFitEssentialFactsToBudget(
+    boundedFallback,
+    budgetBytes: mcpCompactBudgetBytes
+  )
+}
+
+func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
+  let target = value["target"] as? [String: Any]
+  let application = target?["application"] as? [String: Any]
+  let window = target?["window"] as? [String: Any]
+  let policy = value["policy"] as? [String: Any]
+  let result = value["result"] as? [String: Any]
+  let limitation = result?["limitation"] as? [String: Any]
+  let execution = value["execution"] as? [String: Any]
+  var essential: [String: Any] = [
+    "protocol": value["protocol"] ?? "computer-use-facts-v1",
+    "ok": value["ok"] as? Bool == true,
+    "tool": value["tool"] ?? "computer.unknown",
+    "status": value["status"] ?? "unknown",
+  ]
+  for key in ["sessionId", "sequence", "error"] {
+    mcpAssign(&essential, key, value[key])
+  }
+  if let action = value["action"] as? [String: Any],
+    let type = action["type"] {
+    essential["action"] = ["type": type]
+  }
+  if let permissions = value["permissions"] as? [String: Any] {
+    essential["permissions"] = [
+      "accessibilityTrusted": permissions["accessibilityTrusted"] ?? "unknown",
+      "screenRecording": permissions["screenRecording"] ?? "unknown",
     ]
   }
-  return mcpPrunedJsonObject(boundedFallback)
+  if target != nil {
+    var targetFact: [String: Any] = [:]
+    if let application = application {
+      if let identifier = application["identifier"] {
+        targetFact["application"] = ["identifier": identifier]
+      } else if let name = application["name"] {
+        targetFact["application"] = ["name": name]
+      }
+    }
+    if let window = window {
+      var windowFact: [String: Any] = [:]
+      mcpAssign(&windowFact, "id", window["id"])
+      mcpAssign(&windowFact, "category", window["category"])
+      mcpAssign(&targetFact, "window", windowFact)
+    }
+    mcpAssign(&targetFact, "visibility", target?["visibility"])
+    mcpAssign(&essential, "target", targetFact)
+  }
+  if let policy = policy {
+    var policyFact: [String: Any] = [:]
+    for key in ["kind", "allowed", "reason"] {
+      mcpAssign(&policyFact, key, policy[key])
+    }
+    mcpAssign(&essential, "policy", policyFact)
+  }
+  if let result = result {
+    var resultFact: [String: Any] = [:]
+    for key in ["ok", "dispatched"] {
+      mcpAssign(&resultFact, key, result[key])
+    }
+    if let limitation = limitation {
+      resultFact["limitation"] = [
+        "code": limitation["code"] ?? "computer-use-limitation",
+        "message": limitation["message"] ??
+          "Computer Use evidence is incomplete.",
+      ]
+    }
+    mcpAssign(&essential, "result", resultFact)
+  }
+  if let execution = execution {
+    var executionFact: [String: Any] = [:]
+    for key in ["executed", "dispatch"] {
+      mcpAssign(&executionFact, key, execution[key])
+    }
+    mcpAssign(&essential, "execution", executionFact)
+  }
+  return mcpPrunedJsonObject(essential)
+}
+
+func mcpFitEssentialFactsToBudget(
+  _ value: [String: Any],
+  budgetBytes: Int
+) -> [String: Any] {
+  let essential = mcpEssentialCompactFacts(value)
+  for byteLimit in [48, 32, 24, 16, 12, 8, 4] {
+    let candidate = mcpBoundCompactUtf8Strings(
+      essential,
+      maxBytes: byteLimit
+    ) as? [String: Any] ?? essential
+    if mcpJsonByteCount(candidate) <= budgetBytes {
+      return candidate
+    }
+  }
+  var minimal = essential
+  for key in ["sessionId", "sequence", "action"] {
+    minimal.removeValue(forKey: key)
+  }
+  if var target = minimal["target"] as? [String: Any] {
+    target.removeValue(forKey: "visibility")
+    if var window = target["window"] as? [String: Any] {
+      window.removeValue(forKey: "category")
+      target["window"] = window
+    }
+    minimal["target"] = target
+  }
+  if var policy = minimal["policy"] as? [String: Any] {
+    policy.removeValue(forKey: "allowed")
+    minimal["policy"] = policy
+  }
+  if var result = minimal["result"] as? [String: Any] {
+    result.removeValue(forKey: "ok")
+    result.removeValue(forKey: "dispatched")
+    minimal["result"] = result
+  }
+  if var execution = minimal["execution"] as? [String: Any] {
+    execution.removeValue(forKey: "dispatch")
+    minimal["execution"] = execution
+  }
+  let boundedMinimal = mcpBoundCompactUtf8Strings(
+    mcpPrunedJsonObject(minimal),
+    maxBytes: 4
+  ) as? [String: Any] ?? minimal
+  if mcpJsonByteCount(boundedMinimal) <= budgetBytes {
+    return boundedMinimal
+  }
+  return [
+    "protocol": "computer-use-facts-v1",
+    "ok": value["ok"] as? Bool == true,
+    "tool": mcpTruncateUtf8(
+      value["tool"] as? String ?? "computer.unknown",
+      maxBytes: 4
+    ),
+    "status": mcpTruncateUtf8(
+      value["status"] as? String ?? "unknown",
+      maxBytes: 4
+    ),
+  ]
+}
+
+func mcpBoundCompactUtf8Strings(_ value: Any, maxBytes: Int) -> Any {
+  if let string = value as? String {
+    return mcpTruncateUtf8(string, maxBytes: maxBytes)
+  }
+  if let dictionary = value as? [String: Any] {
+    return dictionary.mapValues {
+      mcpBoundCompactUtf8Strings($0, maxBytes: maxBytes)
+    }
+  }
+  if let array = value as? [Any] {
+    return array.map {
+      mcpBoundCompactUtf8Strings($0, maxBytes: maxBytes)
+    }
+  }
+  return value
+}
+
+func mcpTruncateUtf8(_ value: String, maxBytes: Int) -> String {
+  if value.lengthOfBytes(using: .utf8) <= maxBytes {
+    return value
+  }
+  let suffix = "…"
+  let suffixBytes = suffix.lengthOfBytes(using: .utf8)
+  if maxBytes <= suffixBytes {
+    return ""
+  }
+  let contentBudget = maxBytes - suffixBytes
+  var result = ""
+  var usedBytes = 0
+  for character in value {
+    let text = String(character)
+    let characterBytes = text.lengthOfBytes(using: .utf8)
+    if usedBytes + characterBytes > contentBudget {
+      break
+    }
+    result.append(character)
+    usedBytes += characterBytes
+  }
+  return result + suffix
 }
 
 func mcpBoundCompactValue(
@@ -4424,51 +4604,54 @@ func mcpCompactPermissions(_ value: Any?) -> [String: Any] {
 }
 
 func mcpCompactPolicy(_ policy: [String: Any]) -> [String: Any] {
-  [
+  var compact: [String: Any] = [
     "kind": policy["kind"] ?? "unknown",
     "allowed": policy["allowed"] as? Bool == true,
-    "reason": policy["reason"] ?? NSNull(),
-    "riskLevel": policy["riskLevel"] ?? "unknown",
-    "requiresConfirmation": policy["requiresConfirmation"] as? Bool == true,
-    "confirmationSatisfied": policy["confirmationSatisfied"] as? Bool == true,
   ]
+  mcpAssign(&compact, "reason", policy["reason"])
+  if policy["requiresConfirmation"] as? Bool == true {
+    mcpAssign(&compact, "riskLevel", policy["riskLevel"])
+    compact["requiresConfirmation"] = true
+  }
+  if policy["confirmationSatisfied"] as? Bool == true {
+    compact["confirmationSatisfied"] = true
+  }
+  return mcpPrunedJsonObject(compact)
 }
 
 func mcpCompactObservation(
   _ state: [String: Any]?,
   observation: [String: Any]?
 ) -> [String: Any] {
-  let target = state?["target"] as? [String: Any]
   let targetApp = observation?["targetApp"] as? [String: Any] ??
     state?["targetApp"] as? [String: Any]
   let frontmostApp = observation?["frontmostApp"] as? [String: Any] ??
     state?["frontmostApp"] as? [String: Any]
-  let targetWindow = target?["window"] as? [String: Any] ??
-    targetApp?["window"] as? [String: Any]
-  var targetFact: [String: Any] = [
-    "application": canonicalAppFact(targetApp),
-    "window": canonicalWindowFact(targetWindow),
-  ]
-  if targetFact["application"] is NSNull,
-    let targetIdentifier = target?["app"] as? String {
-    targetFact["application"] = ["identifier": targetIdentifier]
+  let perception = observation?["perception"] as? [String: Any]
+  let controls = perception?["accessibilityElements"] as? [[String: Any]] ?? []
+  var compact: [String: Any] = [:]
+  if let recipient = mcpCompactRecipientProof(
+    observation?["recipientProof"]
+  ) as? [String: Any] {
+    compact["recipient"] = recipient
   }
-  var compact: [String: Any] = [
-    "sequence": observation?["sequence"] ?? NSNull(),
-    "visibility": observation?["targetVisibility"] ??
-      state?["targetVisibility"] ??
-      "unknown",
-    "target": targetFact,
-    "foregroundApplication": canonicalAppFact(frontmostApp),
-    "recipientProof": mcpCompactRecipientProof(observation?["recipientProof"]),
-    "limitations": Array(
-      (observation?["limitations"] as? [[String: Any]] ?? []).prefix(12)
-    ),
-  ]
+  let targetApplication = canonicalAppFact(targetApp) as? [String: Any]
+  let foregroundApplication = canonicalAppFact(frontmostApp) as? [String: Any]
+  if !mcpSameApplication(foregroundApplication, targetApplication),
+    let foregroundApplication = foregroundApplication {
+    compact["foregroundApplication"] = foregroundApplication
+  }
+  if !controls.isEmpty {
+    compact["controls"] = Array(controls.prefix(8)).map(mcpCompactControlFact)
+    compact["controlCount"] = controls.count
+    if controls.count > 8 {
+      compact["controlsTruncated"] = true
+    }
+  }
   if let screenshot = observation?["screenshot"] as? [String: Any] {
     compact["screenshot"] = mcpCompactScreenshot(screenshot)
   }
-  return compact
+  return mcpPrunedJsonObject(compact)
 }
 
 func mcpCompactRecipientProof(_ value: Any?) -> Any {
@@ -4476,18 +4659,62 @@ func mcpCompactRecipientProof(_ value: Any?) -> Any {
     return NSNull()
   }
   return [
-    "kind": proof["kind"] ?? "keyboard-recipient",
     "verified": proof["verified"] as? Bool == true,
     "source": proof["source"] ?? "unavailable",
-    "application": canonicalAppFact(proof["application"]),
-    "window": canonicalWindowFact(proof["window"] as? [String: Any]),
-    "verifiedBy": Array(
-      (proof["verifiedBy"] as? [String] ?? []).prefix(8)
-    ),
-    "limitations": Array(
-      (proof["limitations"] as? [[String: Any]] ?? []).prefix(8)
-    ),
   ]
+}
+
+func mcpSameApplication(
+  _ left: [String: Any]?,
+  _ right: [String: Any]?
+) -> Bool {
+  guard let left = left, let right = right else {
+    return left == nil && right == nil
+  }
+  if let leftIdentifier = left["identifier"] as? String,
+    let rightIdentifier = right["identifier"] as? String {
+    return leftIdentifier == rightIdentifier
+  }
+  return left["name"] as? String == right["name"] as? String
+}
+
+func mcpCompactWindowFact(
+  _ summary: [String: Any]?
+) -> [String: Any]? {
+  guard let summary = summary else {
+    return nil
+  }
+  var result: [String: Any] = [
+    "category": mcpCompactWindowCategory(summary),
+  ]
+  if let windowId = number(summary["id"] ?? summary["windowId"]).map(Int.init) {
+    result["id"] = windowId
+  }
+  return result
+}
+
+func mcpCompactWindowCategory(_ summary: [String: Any]) -> String {
+  if let category = summary["category"] as? String,
+    ["standard", "dialog", "transient", "unknown"].contains(category) {
+    return category
+  }
+  let size = summary["size"] as? [String: Any]
+  let bounds = summary["bounds"] as? [String: Any]
+  let width = number(size?["width"] ?? bounds?["width"]) ?? 0
+  let height = number(size?["height"] ?? bounds?["height"]) ?? 0
+  if width > 0 && height > 0 &&
+    (width < 120 || height < 80 || width * height < 20_000) {
+    return "transient"
+  }
+  if summary["subrole"] as? String == "AXStandardWindow" {
+    return "standard"
+  }
+  if ["AXDialog", "AXSystemDialog"].contains(
+    summary["subrole"] as? String ?? ""
+  ) {
+    return "dialog"
+  }
+  return "unknown"
 }
 
 func mcpCompactScreenshot(_ screenshot: [String: Any]) -> [String: Any] {
@@ -4519,14 +4746,18 @@ func mcpCompactControlFact(_ control: [String: Any]) -> [String: Any] {
   default:
     category = "unknown"
   }
-  return [
+  var compact: [String: Any] = [
     "category": category,
     "label": control["title"] ?? control["description"] ?? control["value"] ?? NSNull(),
-    "bounds": control["bounds"] ?? NSNull(),
     "point": control["point"] ?? control["center"] ?? NSNull(),
-    "writable": control["writable"] as? Bool == true,
-    "pressable": control["pressable"] as? Bool == true,
   ]
+  if control["writable"] as? Bool == true {
+    compact["writable"] = true
+  }
+  if control["pressable"] as? Bool == true {
+    compact["pressable"] = true
+  }
+  return mcpPrunedJsonObject(compact)
 }
 
 func mcpExtractImageContent(

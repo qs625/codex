@@ -42,6 +42,9 @@ function writeComputerUseHelperApp(appPath, marker = "helper", bundleId) {
     "Root Worker Computer Use",
   );
   fs.mkdirSync(path.dirname(executablePath), { recursive: true });
+  fs.mkdirSync(path.join(appPath, "Contents", "Resources"), {
+    recursive: true,
+  });
   fs.writeFileSync(
     path.join(appPath, "Contents", "Info.plist"),
     computerUseHelperInfoPlist(bundleId),
@@ -281,13 +284,26 @@ test("app-server environment self-heals missing stable Computer Use helper befor
 test("app-server environment keeps matching stable Computer Use helper without warning", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "app-server-helper-self-heal-"));
   try {
-    const { resourcesPath } = writeRuntimePayload(root);
+    const { payloadExecutable, resourcesPath } = writeRuntimePayload(root);
     const stableHelperAppPath = path.join(
       root,
       "Applications",
       "Root Worker Computer Use.app",
     );
     writeComputerUseHelperApp(stableHelperAppPath, "release-helper");
+    fs.mkdirSync(
+      path.join(stableHelperAppPath, "Contents", "Resources"),
+      { recursive: true },
+    );
+    fs.writeFileSync(
+      path.join(
+        stableHelperAppPath,
+        "Contents",
+        "Resources",
+        "payload-electron-path",
+      ),
+      `${payloadExecutable}\n`,
+    );
     const stableHelperExecutable = path.join(
       stableHelperAppPath,
       "Contents",
@@ -340,10 +356,59 @@ test("app-server environment keeps matching stable Computer Use helper without w
   }
 });
 
+test("app-server environment updates a matching stable helper bound to an old Runtime Capsule", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "app-server-helper-self-heal-"));
+  try {
+    const { payloadExecutable, resourcesPath } = writeRuntimePayload(root);
+    const stableHelperAppPath = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
+    writeComputerUseHelperApp(stableHelperAppPath, "release-helper");
+    const payloadPath = path.join(
+      stableHelperAppPath,
+      "Contents",
+      "Resources",
+      "payload-electron-path",
+    );
+    fs.mkdirSync(path.dirname(payloadPath), { recursive: true });
+    fs.writeFileSync(payloadPath, "/old/runtime/Root Worker Runtime\n");
+    const commands = [];
+
+    const env = buildAppServerEnvironment(
+      {
+        HOME: "/Users/alice",
+        PATH: "/usr/bin",
+      },
+      {
+        platform: "darwin",
+        resourcesPath,
+        runCommand(command, args) {
+          commands.push({ command, args });
+        },
+        selfHealComputerUseHelper: true,
+        stableComputerUseHelperAppPath: stableHelperAppPath,
+      },
+    );
+
+    assert.equal(
+      env.MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH,
+      stableHelperAppPath,
+    );
+    assert.equal(fs.readFileSync(payloadPath, "utf8"), `${payloadExecutable}\n`);
+    assert.equal(commands.length, 4);
+    assert.match(commands[2].command, /\.staged\/Contents\/MacOS\/Root Worker Computer Use$/);
+    assert.equal(commands[2].args[0], "service-shutdown");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("app-server environment keeps matching signed stable Computer Use helper without warning", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "app-server-helper-self-heal-"));
   try {
-    const { resourcesPath } = writeRuntimePayload(
+    const { payloadExecutable, resourcesPath } = writeRuntimePayload(
       root,
       fakeSignedMachO({
         code: "release-helper-code",
@@ -361,6 +426,19 @@ test("app-server environment keeps matching signed stable Computer Use helper wi
         code: "release-helper-code",
         signature: "stable-ad-hoc-signature",
       }),
+    );
+    fs.mkdirSync(
+      path.join(stableHelperAppPath, "Contents", "Resources"),
+      { recursive: true },
+    );
+    fs.writeFileSync(
+      path.join(
+        stableHelperAppPath,
+        "Contents",
+        "Resources",
+        "payload-electron-path",
+      ),
+      `${payloadExecutable}\n`,
     );
     const stableHelperExecutable = path.join(
       stableHelperAppPath,

@@ -1215,7 +1215,7 @@ test("materializeStableComputerUseHelperApp cleans a failed fresh installation",
   }
 });
 
-test("materializeStableComputerUseHelperApp keeps matching helper unchanged", () => {
+test("materializeStableComputerUseHelperApp updates matching helper when Runtime Capsule payload changes", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
@@ -1233,6 +1233,67 @@ test("materializeStableComputerUseHelperApp keeps matching helper unchanged", ()
       "payload-electron-path",
     );
     fs.writeFileSync(targetPayloadPath, "/old/payload\n");
+    const commands = [];
+    const result = materializeStableComputerUseHelperApp({
+      sourceAppPath: source,
+      targetAppPath: target,
+      payloadElectronPath: "/new/payload",
+      fsOps: fs,
+      runCommand(command, args) {
+        commands.push({ command, args });
+      },
+    });
+
+    assert.equal(result.status, "updated");
+    assert.equal(readHelperExecutable(target), "same");
+    assert.equal(readHelperPayloadPath(target), "/new/payload\n");
+    assert.equal(commands.length, 4);
+    assert.equal(commands[0].command, "codesign");
+    assert.deepEqual(commands[0].args.slice(0, 3), [
+      "--force",
+      "--sign",
+      "-",
+    ]);
+    assert.match(commands[0].args.at(-1), /\.staged$/);
+    assertStrictHelperIdentityVerification(
+      commands[1].command,
+      commands[1].args,
+      commands[1].args.at(-1),
+    );
+    assert.match(commands[1].args.at(-1), /\.staged$/);
+    assert.match(
+      commands[2].command,
+      /\.staged\/Contents\/MacOS\/Root Worker Computer Use$/,
+    );
+    assert.equal(commands[2].args[0], "service-shutdown");
+    assertStrictHelperIdentityVerification(
+      commands[3].command,
+      commands[3].args,
+      target,
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("materializeStableComputerUseHelperApp keeps matching helper and payload unchanged", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
+  try {
+    const source = path.join(root, "source", "Root Worker Computer Use.app");
+    const target = path.join(
+      root,
+      "Applications",
+      "Root Worker Computer Use.app",
+    );
+    writeHelperApp(source, { marker: "same", serverMarker: "same" });
+    writeHelperApp(target, { marker: "same", serverMarker: "same" });
+    const targetPayloadPath = path.join(
+      target,
+      "Contents",
+      "Resources",
+      "payload-electron-path",
+    );
+    fs.writeFileSync(targetPayloadPath, "/current/payload\n");
     const executablePath = path.join(
       target,
       "Contents",
@@ -1244,21 +1305,15 @@ test("materializeStableComputerUseHelperApp keeps matching helper unchanged", ()
     const result = materializeStableComputerUseHelperApp({
       sourceAppPath: source,
       targetAppPath: target,
-      payloadElectronPath: "/new/payload",
+      payloadElectronPath: "/current/payload",
       fsOps: fs,
       runCommand(command, args) {
         assertStrictHelperIdentityVerification(command, args, target);
       },
     });
 
-    assert.deepEqual(result, {
-      status: "unchanged",
-      reason: "stable Computer Use helper already matches packaged helper",
-      sourceAppPath: source,
-      targetAppPath: target,
-    });
-    assert.equal(readHelperExecutable(target), "same");
-    assert.equal(readHelperPayloadPath(target), "/old/payload\n");
+    assert.equal(result.status, "unchanged");
+    assert.equal(readHelperPayloadPath(target), "/current/payload\n");
     assert.equal(fs.statSync(executablePath).ino, before.ino);
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
