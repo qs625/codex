@@ -1,50 +1,15 @@
 import type { ConversationCell, ConversationEntry } from "../types";
 
-export type LoadedCompactConversationDetails = {
-  archivedCells: ConversationCell[];
-  archivedEntryCount: number;
-};
-
-export type ConversationCellBuildOptions = {
-  compactDetailsById?: Readonly<
-    Record<string, LoadedCompactConversationDetails | undefined>
-  >;
-};
-
 export function buildConversationCells(
   entries: ConversationEntry[],
   previousCells?: ConversationCell[] | null,
-  options?: ConversationCellBuildOptions,
 ): ConversationCell[] {
-  const cells = buildConversationCellsForSegment(entries, options);
+  const cells = buildConversationCellsForSegment(entries);
   return reuseConversationCells(cells, previousCells);
-}
-
-export function extractCompactConversationDetails(
-  entries: ConversationEntry[],
-  compactEntryId: string,
-): LoadedCompactConversationDetails | null {
-  const priorEntries: ConversationEntry[] = [];
-
-  for (const entry of entries) {
-    if (entry.kind === "compact" && entry.id === compactEntryId) {
-      const prefixCells = buildConversationCellsForSegment(priorEntries);
-      takeTrailingCompactSummaryCell(prefixCells, entry);
-      const archivedCells = [...prefixCells];
-      return {
-        archivedCells,
-        archivedEntryCount: countConversationEntries(archivedCells),
-      };
-    }
-    priorEntries.push(entry);
-  }
-
-  return null;
 }
 
 function buildConversationCellsForSegment(
   entries: ConversationEntry[],
-  options?: ConversationCellBuildOptions,
 ): ConversationCell[] {
   const cells: ConversationCell[] = [];
   const compactSummaryEntryIds = new Set(
@@ -62,30 +27,10 @@ function buildConversationCellsForSegment(
     }
 
     if (entry.kind === "compact") {
-      const loadedDetails = options?.compactDetailsById?.[entry.id];
-      const hydratedArchivedCells =
-        loadedDetails?.archivedCells ?? entry.archivedCells ?? [];
-      const archivedEntryCount =
-        loadedDetails?.archivedEntryCount ?? entry.archivedEntryCount;
       cells.push({
         id: entry.id,
         kind: "compact",
-        entries: [
-          loadedDetails
-            ? {
-                ...entry,
-                archivedCells: hydratedArchivedCells,
-                archivedEntryCount,
-              }
-            : hydratedArchivedCells.length > 0 ||
-                archivedEntryCount !== undefined
-              ? {
-                  ...entry,
-                  archivedCells: hydratedArchivedCells,
-                  archivedEntryCount,
-                }
-              : entry,
-        ],
+        entries: [entry],
       });
       entryIndex += 1;
       continue;
@@ -117,23 +62,6 @@ function buildConversationCellsForSegment(
   }
 
   return cells;
-}
-
-function countConversationEntries(cells: ConversationCell[]) {
-  return cells.reduce(
-    (count, cell) =>
-      count +
-      cell.entries.reduce((entryCount, entry) => {
-        if (entry.kind === "archive") {
-          return entryCount + (entry.archivedEntryCount ?? 0);
-        }
-        if (entry.kind === "compact") {
-          return entryCount + (entry.archivedEntryCount ?? 0) + 1;
-        }
-        return entryCount + 1;
-      }, 0),
-    0,
-  );
 }
 
 function reuseConversationCells(
@@ -248,41 +176,5 @@ function isStandaloneNotificationEntry(entry: ConversationEntry) {
     entry.toolCategory === "commandNotification" ||
     entry.toolCategory === "childCompletion" ||
     entry.toolCategory === "subagentNotification"
-  );
-}
-
-function takeTrailingCompactSummaryCell(
-  cells: ConversationCell[],
-  compactEntry: ConversationEntry,
-) {
-  const cell = cells.at(-1);
-  if (!cell || !isCompactSummaryResultCell(cell, compactEntry)) {
-    return null;
-  }
-  cells.pop();
-  return cell;
-}
-
-function isCompactSummaryResultCell(
-  cell: ConversationCell,
-  compactEntry: ConversationEntry,
-) {
-  return (
-    cell.kind === "message" &&
-    cell.entries.length > 0 &&
-    cell.entries.every((entry) =>
-      isCompactSummaryResultEntry(entry, compactEntry),
-    )
-  );
-}
-
-function isCompactSummaryResultEntry(
-  entry: ConversationEntry,
-  compactEntry: ConversationEntry,
-) {
-  return (
-    entry.kind === "message" &&
-    entry.role === "agent" &&
-    entry.id === `${compactEntry.id}:summary`
   );
 }

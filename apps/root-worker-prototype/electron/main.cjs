@@ -146,9 +146,7 @@ const {
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
-const {
-  resolveInitialThreadName,
-} = require("./threadCreateName.cjs");
+const { resolveInitialThreadName } = require("./threadCreateName.cjs");
 const {
   createRuntimeRestartController,
   createRuntimeRestartIntentStore,
@@ -889,12 +887,6 @@ ipcMain.handle(
     );
   },
 );
-
-ipcMain.handle("codex:readCompactHistory", async (_event, threadId) => {
-  return readThread(threadId, true, threadRuntimeById.get(threadId) ?? null, {
-    includeCompactReplacementHistory: true,
-  });
-});
 
 ipcMain.handle("codex:setThreadRunConfig", async (_event, payload) => {
   rememberThreadRuntime(payload.threadId, {
@@ -3627,17 +3619,12 @@ async function listSkills(cwd) {
   };
 }
 
-async function readThread(
-  threadId,
-  includeTurns,
-  runtime = null,
-  options = {},
-) {
+async function readThread(threadId, includeTurns, runtime = null) {
   const response = await appServerClient.request("thread/read", {
     threadId,
     includeTurns,
   });
-  return { thread: normalizeThread(response.thread, runtime, options) };
+  return { thread: normalizeThread(response.thread, runtime) };
 }
 
 async function subscribeThread(threadId) {
@@ -3807,7 +3794,7 @@ function isApprovalServerRequest(request) {
   );
 }
 
-function normalizeThread(thread, runtime = null, options = {}) {
+function normalizeThread(thread, runtime = null) {
   const tokenUsage = Object.prototype.hasOwnProperty.call(thread, "tokenUsage")
     ? thread.tokenUsage
       ? normalizeThreadTokenUsage(thread.tokenUsage)
@@ -3836,7 +3823,7 @@ function normalizeThread(thread, runtime = null, options = {}) {
     ...(Object.prototype.hasOwnProperty.call(thread, "contextUsage")
       ? { contextUsage }
       : {}),
-    turns: (thread.turns ?? []).map((turn) => normalizeTurn(turn, options)),
+    turns: (thread.turns ?? []).map(normalizeTurn),
   });
 }
 
@@ -3922,38 +3909,20 @@ function normalizeThreadGoal(goal) {
   };
 }
 
-function normalizeTurn(turn, options = {}) {
+function normalizeTurn(turn) {
   return {
     ...turn,
     status: normalizeStatusValue(turn.status),
-    items: (turn.items ?? []).map((item) => normalizeItem(item, options)),
+    items: (turn.items ?? []).map(normalizeItem),
   };
 }
 
-function normalizeItem(item, options = {}) {
+function normalizeItem(item) {
   if (!item || typeof item !== "object") {
     return item;
   }
 
   switch (item.type) {
-    case "contextCompaction": {
-      const replacementHistory = Array.isArray(item.replacementHistory)
-        ? item.replacementHistory
-        : null;
-      const hasReplacementHistory = replacementHistory !== null;
-      return {
-        ...item,
-        replacementHistory: options.includeCompactReplacementHistory
-          ? replacementHistory
-          : null,
-        replacementHistoryStatus: hasReplacementHistory
-          ? replacementHistory.length > 0
-            ? "available"
-            : "empty"
-          : "missing",
-        replacementHistoryCount: replacementHistory?.length ?? null,
-      };
-    }
     case "userMessage":
       return {
         ...item,

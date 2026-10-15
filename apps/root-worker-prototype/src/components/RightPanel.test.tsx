@@ -2337,7 +2337,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /\.workspace-tab-panel > \.conversation-panel,\s*\.conversation-panel,\s*\.conversation-scroll \{[\s\S]*border-top: 0;[\s\S]*box-shadow: none;/,
     /\.sidebar \{[\s\S]*border-right: 0;/,
     /\.conversation-scroll \{[\s\S]*background: #ffffff;[\s\S]*background-image: none;/,
-    /\.compact-row::before,\s*\.archive-row::before \{[\s\S]*display: none;/,
+    /\.compact-row::before \{[\s\S]*display: none;/,
     /\.panel-resizer \{[\s\S]*background: transparent;/,
     /\.panel-resizer::before \{[\s\S]*left: 50%;[\s\S]*width: 1px;[\s\S]*background: rgba\(16, 24, 40, 0\.08\);/,
     /\.panel-resizer:hover::before \{[\s\S]*background: rgba\(217, 119, 6, 0\.42\);/,

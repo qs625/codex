@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import {
   ApprovalRequestsPanel,
-  ArchivedHistoryRow,
   ArtifactRow,
   CompactRow,
   MessageRow,
@@ -1277,7 +1276,7 @@ test("virtual list renders backend compact summary inline", () => {
     1,
   );
   assert.match(markup, /Init Context · User Preferences/);
-  assert.doesNotMatch(markup, /Archived conversation · 1 item/);
+  assert.doesNotMatch(markup, /\bArchived\s+conversation\b/);
   assert.doesNotMatch(markup, /Previous Content/i);
   assert.doesNotMatch(markup, /previous content/i);
   assert.doesNotMatch(markup, /previous-context/i);
@@ -1297,75 +1296,6 @@ test("virtual list renders backend compact summary inline", () => {
   assert.doesNotMatch(markup, /<div class="compact-summary-body">/);
   assert.doesNotMatch(markup, /<details class="compact-summary-details"/);
   assert.doesNotMatch(markup, /View summary/);
-});
-
-test("compact rows show archived artifact evidence without inline previews", () => {
-  const markup = renderToStaticMarkup(
-    <CompactRow
-      archivedHistoryInitiallyOpen
-      showArchivedHistory
-      entry={{
-        id: "compact-with-artifact",
-        kind: "compact",
-        author: "Root",
-        role: "system",
-        text: "Conversation summarized",
-        timestamp: "09:43",
-        attachments: [],
-        archivedEntryCount: 1,
-        archivedCells: [
-          {
-            id: "archived-artifact",
-            kind: "artifact",
-            entries: [artifactEntry()],
-          },
-        ],
-      }}
-    />,
-  );
-
-  assert.match(markup, /Context compacted/);
-  assert.match(markup, /Archived conversation · 1 item/);
-  assert.match(markup, /Inline artifact/);
-  assert.match(markup, /text\/html/);
-  assert.doesNotMatch(markup, /class="artifact-row"/);
-  assert.doesNotMatch(markup, /class="artifact-card"/);
-  assert.doesNotMatch(markup, /<iframe /);
-  assert.doesNotMatch(markup, /Archived item/);
-});
-
-test("compact rows expose lazy archived-history loading and retry states", () => {
-  const entry = {
-    id: "compact-lazy",
-    kind: "compact" as const,
-    author: "Root",
-    role: "system" as const,
-    text: "Conversation summarized",
-    timestamp: "09:43",
-    attachments: [],
-  };
-  const loadingMarkup = renderToStaticMarkup(
-    <CompactRow
-      archivedHistoryInitiallyOpen
-      archivedHistoryStatus="loading"
-      showArchivedHistory
-      entry={entry}
-    />,
-  );
-  const errorMarkup = renderToStaticMarkup(
-    <CompactRow
-      archivedHistoryInitiallyOpen
-      archivedHistoryError="History read failed."
-      archivedHistoryStatus="error"
-      showArchivedHistory
-      entry={entry}
-    />,
-  );
-
-  assert.match(loadingMarkup, /Loading archived conversation/);
-  assert.doesNotMatch(loadingMarkup, /History read failed/);
-  assert.match(errorMarkup, /History read failed/);
-  assert.match(errorMarkup, />Retry</);
 });
 
 test("conversation text surfaces keep long urls inside measured cells", () => {
@@ -1420,43 +1350,6 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
       isOpen
     />,
   );
-  const compactMarkup = renderToStaticMarkup(
-    <CompactRow
-      archivedHistoryInitiallyOpen
-      showArchivedHistory
-      entry={{
-        id: "compact-long-text",
-        kind: "compact",
-        author: "Root",
-        role: "system",
-        text: "Conversation summarized",
-        timestamp: "09:43",
-        attachments: [],
-        archivedEntryCount: 1,
-        archivedCells: [
-          {
-            id: "archived-tool",
-            kind: "tool",
-            entries: [
-              {
-                id: "archived-tool-entry",
-                kind: "tool",
-                author: "root",
-                role: "system",
-                text: `archived ${longPath}`,
-                timestamp: "09:41",
-                attachments: [],
-                toolName: longMethod,
-                toolStatus: "completed",
-                toolDetails: longPath,
-                toolCategory: "external",
-              },
-            ],
-          },
-        ],
-      }}
-    />,
-  );
   const artifactMarkup = renderToStaticMarkup(
     <ArtifactRow
       entry={artifactEntry({
@@ -1501,11 +1394,6 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   assert.match(toolMarkup, new RegExp(longMethod));
   assert.match(toolMarkup, /completed_with_extremely_long_status_identifier/);
   assert.match(toolMarkup, /Session ID/);
-  assert.match(compactMarkup, /Context compacted/);
-  assert.match(compactMarkup, /Archived conversation · 1 item/);
-  assert.match(compactMarkup, /archive-tool-stack/);
-  assert.match(compactMarkup, new RegExp(longMethod));
-  assert.match(compactMarkup, new RegExp(longPath));
   assert.match(artifactMarkup, /class="artifact-card-copy"/);
   assert.match(artifactMarkup, new RegExp(longMethod));
   assert.match(approvalMarkup, /class="approval-request-metadata"/);
@@ -1513,7 +1401,7 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   assert.match(styles, /\.conversation-virtual-row[\s\S]*max-width: 100%;/);
   assert.match(
     styles,
-    /\.message-row,[\s\S]*\.archive-row \{[\s\S]*width: 100%;[\s\S]*max-width: 100%;/,
+    /\.message-row,[\s\S]*\.compact-row \{[\s\S]*width: 100%;[\s\S]*max-width: 100%;/,
   );
   assert.match(styles, /\.tool-card \{[\s\S]*flex: 1 1 auto;/);
   assert.match(styles, /\.tool-card \{[\s\S]*max-width: 100%;/);
@@ -1556,12 +1444,7 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
     styles,
     /\.tool-output-block summary[\s\S]*overflow-wrap: anywhere;/,
   );
-  assert.match(
-    styles,
-    /\.compact-card,[\s\S]*\.archive-card \{[\s\S]*flex: 1 1 auto;/,
-  );
-  assert.match(styles, /\.archive-cell \{[\s\S]*min-width: 0;/);
-  assert.match(styles, /\.compact-history-body \{[\s\S]*min-width: 0;/);
+  assert.match(styles, /\.compact-card \{[\s\S]*flex: 1 1 auto;/);
   assert.match(
     styles,
     /\.approval-request-metadata dd[\s\S]*white-space: normal;/,
@@ -2182,7 +2065,8 @@ test("compact rows render only the structural marker", () => {
   assert.doesNotMatch(markup, /View summary/);
   assert.match(markup, /09:43/);
   assert.doesNotMatch(markup, /button/);
-  assert.doesNotMatch(markup, /load the archived conversation/);
+  assert.doesNotMatch(markup, /details/);
+  assert.doesNotMatch(markup, /\bArchived\s+conversation\b/);
   assert.doesNotMatch(markup, /recent request/);
   assert.doesNotMatch(markup, /functions\/exec_command/);
 });
@@ -2256,232 +2140,4 @@ test("compact row does not render large legacy embedded summaries", () => {
   assert.doesNotMatch(markup, /\[truncated: [\d,]+ characters omitted\]/);
   assert.doesNotMatch(markup, /UNBOUNDED_COMPACT_SENTINEL/);
   assert.doesNotMatch(markup, /<details class="compact-summary-details"/);
-});
-
-test("compact rows hide archived history evidence in the main timeline", () => {
-  const collapsedMarkup = renderToStaticMarkup(
-    <CompactRow
-      entry={{
-        id: "compact-1",
-        kind: "compact",
-        author: "Root",
-        role: "system",
-        text: "Previous conversation was archived; compacted model context continues below.",
-        timestamp: "09:43",
-        attachments: [],
-        archivedEntryCount: 1,
-        archivedCells: [
-          {
-            id: "archived-message",
-            kind: "message",
-            entries: [
-              {
-                id: "archived-message",
-                kind: "message",
-                author: "You",
-                role: "user",
-                text: "old request",
-                timestamp: "09:41",
-                attachments: [],
-              },
-            ],
-          },
-        ],
-      }}
-    />,
-  );
-  assert.match(collapsedMarkup, /Context compacted/);
-  assert.doesNotMatch(collapsedMarkup, /Archived conversation · 1 item/);
-  assert.doesNotMatch(collapsedMarkup, /Previous Content/i);
-  assert.doesNotMatch(collapsedMarkup, /previous content/i);
-  assert.doesNotMatch(collapsedMarkup, /previous-context/i);
-  assert.doesNotMatch(collapsedMarkup, /old request/);
-  assert.doesNotMatch(collapsedMarkup, /Compacted context/);
-});
-
-test("compact rows can render archived evidence only when explicitly enabled", () => {
-  const expandedMarkup = renderToStaticMarkup(
-    <CompactRow
-      archivedHistoryInitiallyOpen
-      showArchivedHistory
-      entry={{
-        id: "compact-1",
-        kind: "compact",
-        author: "Root",
-        role: "system",
-        text: "Previous conversation was archived; compacted model context continues below.",
-        timestamp: "09:43",
-        attachments: [],
-        archivedEntryCount: 1,
-        archivedCells: [
-          {
-            id: "archived-message",
-            kind: "message",
-            entries: [
-              {
-                id: "archived-message",
-                kind: "message",
-                author: "You",
-                role: "user",
-                text: "old request",
-                timestamp: "09:41",
-                attachments: [],
-              },
-            ],
-          },
-        ],
-      }}
-    />,
-  );
-
-  assert.match(expandedMarkup, /Context compacted/);
-  assert.match(expandedMarkup, /Archived conversation · 1 item/);
-  assert.match(expandedMarkup, /old request/);
-  assert.doesNotMatch(expandedMarkup, /Compacted context/);
-  assert.doesNotMatch(expandedMarkup, /recent request/);
-});
-
-test("expanded compact rows do not render nested compact groups from archived history", () => {
-  const markup = renderToStaticMarkup(
-    <CompactRow
-      archivedHistoryInitiallyOpen
-      entry={{
-        id: "compact-2",
-        kind: "compact",
-        author: "Root",
-        role: "system",
-        text: "Previous conversation was archived; compacted model context continues below.",
-        timestamp: "09:43",
-        attachments: [],
-        archivedEntryCount: 3,
-        archivedCells: [
-          {
-            id: "compact-1",
-            kind: "compact",
-            entries: [
-              {
-                id: "compact-1",
-                kind: "compact",
-                author: "Root",
-                role: "system",
-                text: "Previous conversation was archived; compacted model context continues below.",
-                timestamp: "09:41",
-                attachments: [],
-                archivedEntryCount: 1,
-                archivedCells: [
-                  {
-                    id: "old-message",
-                    kind: "message",
-                    entries: [
-                      {
-                        id: "old-message",
-                        kind: "message",
-                        author: "You",
-                        role: "user",
-                        text: "old request",
-                        timestamp: "09:39",
-                        attachments: [],
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      }}
-    />,
-  );
-
-  assert.match(markup, /Context compacted/);
-  assert.doesNotMatch(markup, /first replacement/);
-  assert.doesNotMatch(markup, /old request/);
-});
-
-test("archived history rows collapse previous conversation by default", () => {
-  const markup = renderToStaticMarkup(
-    <ArchivedHistoryRow
-      entry={{
-        id: "archive-1",
-        kind: "archive",
-        author: "Root",
-        role: "system",
-        text: "Previous conversation is no longer the active model context.",
-        timestamp: "09:43",
-        attachments: [],
-        archivedEntryCount: 1,
-        archivedCells: [
-          {
-            id: "old-message",
-            kind: "message",
-            entries: [
-              {
-                id: "old-message",
-                kind: "message",
-                author: "You",
-                role: "user",
-                text: "old request",
-                timestamp: "09:41",
-                attachments: [],
-              },
-            ],
-          },
-        ],
-      }}
-    />,
-  );
-
-  assert.match(markup, /Previous conversation/);
-  assert.match(markup, /1 archived item/);
-  assert.match(markup, /<details class="archive-card">/);
-  assert.doesNotMatch(markup, /<details class="archive-card" open/);
-  assert.doesNotMatch(markup, /old request/);
-});
-
-test("archived history rows do not materialize nested tool details while collapsed", () => {
-  let formatCalls = 0;
-  const markup = renderToStaticMarkup(
-    <ArchivedHistoryRow
-      entry={{
-        id: "archive-1",
-        kind: "archive",
-        author: "Root",
-        role: "system",
-        text: "Previous conversation is no longer the active model context.",
-        timestamp: "09:43",
-        attachments: [],
-        archivedEntryCount: 1,
-        archivedCells: [
-          {
-            id: "tool-1",
-            kind: "tool",
-            entries: [
-              {
-                id: "tool-1",
-                kind: "tool",
-                author: "Root",
-                role: "system",
-                text: "pwd",
-                timestamp: "09:41",
-                attachments: [],
-                toolName: "shell",
-                toolStatus: "completed",
-                toolDetails: "Deferred command audit",
-                toolDetailsFactory: () => {
-                  formatCalls += 1;
-                  return "Command\npwd";
-                },
-                toolDetailsDeferred: true,
-                toolCategory: "command",
-              },
-            ],
-          },
-        ],
-      }}
-    />,
-  );
-
-  assert.equal(formatCalls, 0);
-  assert.doesNotMatch(markup, /archive-tool-stack/);
-  assert.doesNotMatch(markup, /Command[\s\S]*pwd/);
 });
