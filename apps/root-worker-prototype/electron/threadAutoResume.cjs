@@ -1,6 +1,9 @@
 const {
   RESTART_RECOVERY_PROMPTS,
 } = require("./restartRecoveryPrompts.cjs");
+const {
+  isDoneThreadLifecycleStatus,
+} = require("./threadLifecycleStatus.cjs");
 
 function createThreadAutoResumeCoordinator({
   readThread,
@@ -306,6 +309,7 @@ function isAutoResumeEligibleThread(thread) {
   if (!thread?.id || !isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus)) {
     return false;
   }
+  // Restart recovery can only address threads that survived as durable records.
   if (thread.ephemeral) {
     return false;
   }
@@ -366,13 +370,6 @@ function normalizeAutoResumeOccurrenceId(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function isInterruptedLifecycleStatus(status) {
-  return (
-    status?.type === "final" &&
-    (status.result?.type === "interrupted" || status.result === "interrupted")
-  );
-}
-
 function isCompletedFinalLifecycleStatus(status) {
   return status?.type === "final" && status.result?.type === "completed";
 }
@@ -382,16 +379,18 @@ function isActiveLifecycleStatus(status) {
 }
 
 function isAutoResumeTargetLifecycleStatus(status) {
-  return (
-    status?.type === "initializing" ||
-    status?.type === "active" ||
-    status?.type === "waiting" ||
-    isInterruptedLifecycleStatus(status)
-  );
-}
-
-function isRecoverableLifecycleStatus(status) {
-  return isAutoResumeTargetLifecycleStatus(status);
+  switch (status?.type) {
+    case "initializing":
+    case "active":
+    case "systemError":
+      return true;
+    case "waiting":
+    case "notLoaded":
+    case "final":
+      return !isDoneThreadLifecycleStatus(status);
+    default:
+      return false;
+  }
 }
 
 function autoResumePromptForOccurrence(occurrenceId = null) {
@@ -404,6 +403,18 @@ function autoResumePromptForOccurrence(occurrenceId = null) {
 
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function syncDirectoryBestEffort(directory, fs) {
+  let handle = null;
+  try {
+    handle = await fs.open(directory, "r");
+    await handle.sync();
+  } catch {
+    // Directory handles and directory fsync are not supported on every platform.
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }
 
 function createJsonAutoResumeStateStore(filePath, fs) {
@@ -438,14 +449,36 @@ function createJsonAutoResumeStateStore(filePath, fs) {
         const completed = await load();
         const nextCompleted = new Set(completed);
         nextCompleted.add(key);
-        await fs.mkdir(require("node:path").dirname(filePath), {
+        const directory = require("node:path").dirname(filePath);
+        await fs.mkdir(directory, {
           recursive: true,
         });
-        await fs.writeFile(
-          filePath,
-          `${JSON.stringify({ completed: [...nextCompleted].sort() }, null, 2)}\n`,
-          "utf8",
-        );
+        const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random()
+          .toString(16)
+          .slice(2)}.tmp`;
+        let tempHandle = null;
+        try {
+          tempHandle = await fs.open(tempPath, "wx");
+          await tempHandle.writeFile(
+            `${JSON.stringify({ completed: [...nextCompleted].sort() }, null, 2)}\n`,
+            "utf8",
+          );
+          await tempHandle.sync();
+          await tempHandle.close();
+          tempHandle = null;
+          await fs.rename(tempPath, filePath);
+          await syncDirectoryBestEffort(directory, fs);
+        } catch (error) {
+          if (tempHandle) {
+            await tempHandle.close().catch(() => {});
+          }
+          await fs.unlink(tempPath).catch((unlinkError) => {
+            if (unlinkError?.code !== "ENOENT") {
+              throw unlinkError;
+            }
+          });
+          throw error;
+        }
         loaded = nextCompleted;
       });
       writeQueue = operation.catch(() => {});
@@ -466,8 +499,6 @@ module.exports = {
   isCompletedFinalLifecycleStatus,
   isActiveLifecycleStatus,
   isAutoResumeEligibleThread,
-  isRecoverableLifecycleStatus,
-  isInterruptedLifecycleStatus,
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,

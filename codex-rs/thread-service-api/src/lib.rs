@@ -401,7 +401,7 @@ pub trait LiveThreadListenerRuntime: Send + Sync {
     fn live_thread_listener_handle<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Arc<dyn LiveThreadListenerHandle>>>;
+    ) -> ThreadServiceFuture<'a, CodexResult<Option<Arc<dyn LiveThreadListenerHandle>>>>;
 }
 
 /// Turn preflight surface for live threads without exposing concrete handles.

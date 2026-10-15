@@ -18,6 +18,9 @@ const {
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
+const {
+  isDoneThreadLifecycleStatus,
+} = require("./threadLifecycleStatus.cjs");
 
 function projectRootThread(overrides = {}) {
   return {
@@ -46,7 +49,7 @@ function runtimeRestartRecovery(
   };
 }
 
-test("auto-resume eligibility uses only fresh typed lifecycle and ephemeral state", () => {
+test("auto-resume eligibility uses fresh non-Done lifecycle and durable addressability", () => {
   assert.equal(isAutoResumeEligibleThread(projectRootThread()), true);
   assert.equal(
     isAutoResumeEligibleThread(
@@ -64,7 +67,7 @@ test("auto-resume eligibility uses only fresh typed lifecycle and ephemeral stat
         lifecycleStatus: { type: "final", result: { type: "interrupted" } },
       }),
     ),
-    true,
+    false,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -114,6 +117,27 @@ test("auto-resume eligibility uses only fresh typed lifecycle and ephemeral stat
   assert.equal(
     isAutoResumeEligibleThread(
       projectRootThread({
+        id: "errored",
+        lifecycleStatus: {
+          type: "final",
+          result: { type: "errored", message: "provider failed" },
+        },
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    isAutoResumeEligibleThread(
+      projectRootThread({
+        id: "system-error",
+        lifecycleStatus: { type: "systemError", message: "runtime failed" },
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    isAutoResumeEligibleThread(
+      projectRootThread({
         id: "subagent",
         threadSource: "subagent",
         agentPath: "/root/worker",
@@ -147,10 +171,6 @@ test("auto-resume eligibility uses only fresh typed lifecycle and ephemeral stat
       }),
     ),
     true,
-  );
-  assert.equal(
-    isAutoResumeEligibleThread(projectRootThread({ id: "ephemeral", ephemeral: true })),
-    false,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -187,42 +207,121 @@ test("auto-resume eligibility uses only fresh typed lifecycle and ephemeral stat
   );
 });
 
-test("auto-resume target lifecycle accepts continuing work and rejects done or failed states", () => {
-  assert.equal(
-    isAutoResumeTargetLifecycleStatus({ type: "initializing" }),
-    true,
-  );
-  assert.equal(
-    isAutoResumeTargetLifecycleStatus({ type: "active", activeFlags: [] }),
-    true,
-  );
-  assert.equal(
-    isAutoResumeTargetLifecycleStatus({ type: "waiting", reason: "command" }),
-    true,
-  );
+test("auto-resume targets exactly typed lifecycle states whose product status is not Done", () => {
+  const statuses = [
+    { type: "notLoaded" },
+    { type: "initializing" },
+    { type: "active", activeFlags: [] },
+    { type: "waiting", reason: "child" },
+    { type: "waiting", reason: "command" },
+    { type: "waiting", reason: "eventSubscription" },
+    { type: "waiting", reason: "unknown" },
+    { type: "systemError", message: "runtime failed" },
+    { type: "final", result: { type: "completed" } },
+    { type: "final", result: { type: "interrupted" } },
+    { type: "final", result: { type: "shutdown" } },
+    {
+      type: "final",
+      result: { type: "errored", message: "provider failed" },
+    },
+  ];
+
+  for (const status of statuses) {
+    assert.equal(
+      isAutoResumeTargetLifecycleStatus(status),
+      !isDoneThreadLifecycleStatus(status),
+      JSON.stringify(status),
+    );
+  }
+});
+
+test("ephemeral threads are excluded only because restart leaves no durable address", () => {
   assert.equal(
     isAutoResumeTargetLifecycleStatus({
-      type: "final",
-      result: { type: "interrupted" },
+      type: "active",
+      activeFlags: ["running"],
     }),
     true,
   );
   assert.equal(
-    isAutoResumeTargetLifecycleStatus({
-      type: "final",
-      result: { type: "completed" },
-    }),
+    isAutoResumeEligibleThread(
+      projectRootThread({ id: "ephemeral", ephemeral: true }),
+    ),
     false,
   );
-  assert.equal(isAutoResumeTargetLifecycleStatus({ type: "notLoaded" }), false);
-  assert.equal(
-    isAutoResumeTargetLifecycleStatus({
-      type: "final",
-      result: { type: "errored" },
-    }),
-    false,
+});
+
+test("fresh authoritative lifecycle sends recovery to every non-Done variant", async () => {
+  const lifecycleById = new Map([
+    ["not-loaded", { type: "notLoaded" }],
+    ["initializing", { type: "initializing" }],
+    ["active", { type: "active", activeFlags: ["running"] }],
+    ["waiting-child", { type: "waiting", reason: "child" }],
+    ["waiting-command", { type: "waiting", reason: "command" }],
+    [
+      "waiting-subscription",
+      { type: "waiting", reason: "eventSubscription" },
+    ],
+    ["waiting-unknown", { type: "waiting", reason: "unknown" }],
+    ["system-error", { type: "systemError", message: "runtime failed" }],
+    ["completed", { type: "final", result: { type: "completed" } }],
+    ["interrupted", { type: "final", result: { type: "interrupted" } }],
+    ["shutdown", { type: "final", result: { type: "shutdown" } }],
+    [
+      "errored",
+      {
+        type: "final",
+        result: { type: "errored", message: "provider failed" },
+      },
+    ],
+  ]);
+  const readThreadIds = [];
+  const subscribedThreadIds = [];
+  const sentThreadIds = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async (threadId) => {
+      readThreadIds.push(threadId);
+      return {
+        thread: projectRootThread({
+          id: threadId,
+          lifecycleStatus: lifecycleById.get(threadId),
+        }),
+      };
+    },
+    subscribeThread: async (threadId) => subscribedThreadIds.push(threadId),
+    sendResumeInput: async (thread) => sentThreadIds.push(thread.id),
+    stateStore: { has: async () => false, mark: async () => {} },
+    logger: { warn: () => {} },
+  });
+  const threads = [...lifecycleById.keys()].map((id) =>
+    projectRootThread({ id }),
   );
-  assert.equal(isAutoResumeTargetLifecycleStatus({ type: "systemError" }), false);
+
+  const result = await coordinator.runAfterRuntimeRestartRecovery({
+    threads,
+    expectedRestart: runtimeRestartRecovery(),
+  });
+
+  const expectedNonDoneIds = [
+    "initializing",
+    "active",
+    "waiting-child",
+    "waiting-command",
+    "waiting-subscription",
+    "system-error",
+    "errored",
+  ];
+  assert.deepEqual(readThreadIds, [...lifecycleById.keys()]);
+  assert.deepEqual(subscribedThreadIds, expectedNonDoneIds);
+  assert.deepEqual(sentThreadIds, expectedNonDoneIds);
+  assert.deepEqual(result.resumedThreadIds, expectedNonDoneIds);
+  assert.deepEqual(result.skippedThreadIds, [
+    "not-loaded",
+    "waiting-unknown",
+    "completed",
+    "interrupted",
+    "shutdown",
+  ]);
 });
 
 test("auto-resume candidates are newest first and unique by thread id", () => {
@@ -862,12 +961,19 @@ test("json progress store commits cache only after a successful write", async ()
     let failWrite = true;
     const store = createJsonAutoResumeStateStore(filePath, {
       ...fs,
-      async writeFile(...args) {
-        if (failWrite) {
-          failWrite = false;
-          throw new Error("injected write failure");
-        }
-        return fs.writeFile(...args);
+      async open(...args) {
+        const handle = await fs.open(...args);
+        return {
+          close: (...handleArgs) => handle.close(...handleArgs),
+          sync: (...handleArgs) => handle.sync(...handleArgs),
+          async writeFile(...handleArgs) {
+            if (failWrite) {
+              failWrite = false;
+              throw new Error("injected write failure");
+            }
+            return handle.writeFile(...handleArgs);
+          },
+        };
       },
     });
     const sends = [];
@@ -898,6 +1004,135 @@ test("json progress store commits cache only after a successful write", async ()
     assert.deepEqual(second.skippedThreadIds, ["thread-a"]);
     assert.deepEqual(sends, ["thread-a"]);
     assert.equal(await durableStore.has(key), true);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("json progress store replaces state atomically without partial target writes", async () => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "thread-auto-resume-atomic-state-"),
+  );
+  try {
+    const filePath = path.join(directory, "state.json");
+    const store = createJsonAutoResumeStateStore(filePath, fs);
+    await store.mark("restart-v2:one:thread-a");
+    await store.mark("restart-v2:one:thread-b");
+
+    assert.deepEqual(JSON.parse(await fs.readFile(filePath, "utf8")), {
+      completed: ["restart-v2:one:thread-a", "restart-v2:one:thread-b"],
+    });
+    assert.deepEqual(
+      (await fs.readdir(directory)).filter((entry) => entry.endsWith(".tmp")),
+      [],
+    );
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("json progress store preserves the previous target when atomic rename fails", async () => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "thread-auto-resume-rename-failure-"),
+  );
+  try {
+    const filePath = path.join(directory, "state.json");
+    await createJsonAutoResumeStateStore(filePath, fs).mark("old-key");
+    let failRename = true;
+    const store = createJsonAutoResumeStateStore(filePath, {
+      ...fs,
+      async rename(...args) {
+        if (failRename) {
+          failRename = false;
+          throw new Error("injected rename failure");
+        }
+        return fs.rename(...args);
+      },
+    });
+
+    await assert.rejects(store.mark("new-key"), /injected rename failure/);
+    assert.deepEqual(JSON.parse(await fs.readFile(filePath, "utf8")), {
+      completed: ["old-key"],
+    });
+    assert.deepEqual(
+      (await fs.readdir(directory)).filter((entry) => entry.endsWith(".tmp")),
+      [],
+    );
+
+    await store.mark("new-key");
+    assert.deepEqual(JSON.parse(await fs.readFile(filePath, "utf8")), {
+      completed: ["new-key", "old-key"],
+    });
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("json progress store treats directory sync as best effort after rename", async () => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "thread-auto-resume-directory-sync-"),
+  );
+  try {
+    const filePath = path.join(directory, "state.json");
+    let directoryOpenAttempts = 0;
+    const store = createJsonAutoResumeStateStore(filePath, {
+      ...fs,
+      async open(target, ...args) {
+        if (target === directory) {
+          directoryOpenAttempts += 1;
+          throw new Error("directory fsync unsupported");
+        }
+        return fs.open(target, ...args);
+      },
+    });
+
+    await store.mark("new-key");
+
+    assert.equal(directoryOpenAttempts, 1);
+    assert.equal(await store.has("new-key"), true);
+    assert.deepEqual(JSON.parse(await fs.readFile(filePath, "utf8")), {
+      completed: ["new-key"],
+    });
+    assert.deepEqual(
+      (await fs.readdir(directory)).filter((entry) => entry.endsWith(".tmp")),
+      [],
+    );
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("json progress store commits when an opened directory cannot be synced", async () => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "thread-auto-resume-directory-sync-error-"),
+  );
+  try {
+    const filePath = path.join(directory, "state.json");
+    let directoryHandleClosed = false;
+    const store = createJsonAutoResumeStateStore(filePath, {
+      ...fs,
+      async open(target, ...args) {
+        if (target === directory) {
+          return {
+            async sync() {
+              throw new Error("directory sync unsupported");
+            },
+            async close() {
+              directoryHandleClosed = true;
+            },
+          };
+        }
+        return fs.open(target, ...args);
+      },
+    });
+
+    await store.mark("new-key");
+
+    assert.equal(directoryHandleClosed, true);
+    assert.equal(await store.has("new-key"), true);
+    assert.deepEqual(JSON.parse(await fs.readFile(filePath, "utf8")), {
+      completed: ["new-key"],
+    });
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }

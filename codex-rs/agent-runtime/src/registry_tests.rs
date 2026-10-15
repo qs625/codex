@@ -19,6 +19,14 @@ fn agent_metadata(thread_id: ThreadId) -> AgentMetadata {
     }
 }
 
+fn agent_metadata_at_path(thread_id: ThreadId, path: &str) -> AgentMetadata {
+    AgentMetadata {
+        agent_id: Some(thread_id),
+        agent_path: Some(agent_path(path)),
+        ..Default::default()
+    }
+}
+
 #[test]
 fn format_agent_nickname_adds_ordinals_after_reset() {
     assert_eq!(
@@ -110,6 +118,192 @@ fn commit_holds_slot_until_release() {
         .reserve_spawn_slot(Some(1))
         .expect("slot released after thread removal");
     drop(reservation);
+}
+
+#[test]
+fn registered_uncounted_agent_can_reserve_and_commit_quota() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let metadata = agent_metadata_at_path(thread_id, "/worker");
+    registry
+        .register_agent_metadata(metadata.clone())
+        .expect("register uncounted metadata");
+
+    registry
+        .reserve_registered_agent_count(metadata, Some(1))
+        .expect("reserve registered quota")
+        .expect("uncounted metadata needs a reservation")
+        .commit();
+
+    assert!(
+        registry
+            .agent_metadata_for_thread(thread_id)
+            .is_some_and(|metadata| metadata.counted)
+    );
+    assert!(matches!(
+        registry.reserve_spawn_slot(Some(1)),
+        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+    ));
+}
+
+#[test]
+fn registered_agent_quota_failure_preserves_uncounted_metadata() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let metadata = agent_metadata_at_path(thread_id, "/worker");
+    registry
+        .register_agent_metadata(metadata.clone())
+        .expect("register uncounted metadata");
+
+    assert!(matches!(
+        registry.reserve_registered_agent_count(metadata, Some(0)),
+        Err(CodexErr::AgentLimitReached { max_threads: 0 })
+    ));
+    assert!(
+        registry
+            .agent_metadata_for_thread(thread_id)
+            .is_some_and(|metadata| !metadata.counted)
+    );
+    assert_eq!(
+        registry.agent_id_for_path(&agent_path("/worker")),
+        Some(thread_id)
+    );
+}
+
+#[test]
+fn dropped_registered_agent_reservation_rolls_back_and_can_retry() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let metadata = agent_metadata_at_path(thread_id, "/worker");
+    registry
+        .register_agent_metadata(metadata.clone())
+        .expect("register uncounted metadata");
+
+    let reservation = registry
+        .reserve_registered_agent_count(metadata.clone(), Some(1))
+        .expect("reserve registered quota")
+        .expect("uncounted metadata needs a reservation");
+    drop(reservation);
+
+    assert!(
+        registry
+            .agent_metadata_for_thread(thread_id)
+            .is_some_and(|metadata| !metadata.counted)
+    );
+    let retry = registry
+        .reserve_registered_agent_count(metadata, Some(1))
+        .expect("rolled back quota can be reserved again")
+        .expect("rolled back metadata is uncounted");
+    drop(retry);
+}
+
+#[test]
+fn dropped_registered_agent_reservation_after_release_does_not_double_decrement() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let metadata = agent_metadata_at_path(thread_id, "/worker");
+    registry
+        .register_agent_metadata(metadata.clone())
+        .expect("register uncounted metadata");
+    let reservation = registry
+        .reserve_registered_agent_count(metadata, Some(1))
+        .expect("reserve registered quota")
+        .expect("uncounted metadata needs a reservation");
+
+    registry.release_spawned_thread(thread_id);
+    drop(reservation);
+
+    let available = registry
+        .reserve_spawn_slot(Some(1))
+        .expect("release must decrement the registered slot exactly once");
+    drop(available);
+}
+
+#[test]
+fn dropped_registered_agent_reservation_rolls_back_after_same_thread_path_move() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let metadata = agent_metadata_at_path(thread_id, "/worker");
+    registry
+        .register_agent_metadata(metadata.clone())
+        .expect("register uncounted metadata");
+    let reservation = registry
+        .reserve_registered_agent_count(metadata, Some(1))
+        .expect("reserve registered quota")
+        .expect("uncounted metadata needs a reservation");
+
+    registry
+        .register_agent_metadata(agent_metadata_at_path(thread_id, "/renamed"))
+        .expect("move same-thread metadata");
+    drop(reservation);
+
+    assert!(
+        registry
+            .agent_metadata_for_thread(thread_id)
+            .is_some_and(|metadata| {
+                metadata.agent_path.as_ref() == Some(&agent_path("/renamed"))
+                    && !metadata.counted
+            })
+    );
+    let available = registry
+        .reserve_spawn_slot(Some(1))
+        .expect("rollback must find same-thread metadata after its path moves");
+    drop(available);
+}
+
+#[test]
+fn counted_registered_agent_does_not_reserve_quota_twice() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let metadata = agent_metadata_at_path(thread_id, "/worker");
+    registry
+        .register_agent_metadata(metadata.clone())
+        .expect("register uncounted metadata");
+    registry
+        .reserve_registered_agent_count(metadata.clone(), Some(1))
+        .expect("reserve registered quota")
+        .expect("uncounted metadata needs a reservation")
+        .commit();
+
+    assert!(
+        registry
+            .reserve_registered_agent_count(metadata, Some(1))
+            .expect("already counted registration is reusable")
+            .is_none()
+    );
+    assert!(matches!(
+        registry.reserve_spawn_slot(Some(1)),
+        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+    ));
+}
+
+#[test]
+fn registering_same_thread_does_not_downgrade_counted_metadata() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let metadata = agent_metadata_at_path(thread_id, "/worker");
+    registry
+        .register_agent_metadata(metadata.clone())
+        .expect("register uncounted metadata");
+    registry
+        .reserve_registered_agent_count(metadata.clone(), Some(1))
+        .expect("reserve registered quota")
+        .expect("uncounted metadata needs a reservation")
+        .commit();
+
+    registry
+        .register_agent_metadata(metadata)
+        .expect("refresh same-thread metadata");
+
+    assert!(
+        registry
+            .agent_metadata_for_thread(thread_id)
+            .is_some_and(|metadata| metadata.counted)
+    );
+    assert!(matches!(
+        registry.reserve_spawn_slot(Some(1)),
+        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+    ));
 }
 
 #[test]

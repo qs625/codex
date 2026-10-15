@@ -51,6 +51,7 @@ use tempfile::tempdir;
 use thread_service_api::PersistedThreadProviderFactsSelector;
 use thread_store_api::AppendThreadItemsParams;
 use thread_store_api::ExternalLiveRestoreEligibility;
+use thread_store_api::ReadThreadParams;
 use thread_store_api::ResumeThreadParams;
 use wiremock::MockServer;
 
@@ -1694,7 +1695,7 @@ async fn rollout_path_resume_and_fork_read_history_through_thread_store() {
 }
 
 #[tokio::test]
-async fn persisted_external_root_thread_facts_classifies_stored_threads() {
+async fn persisted_external_thread_facts_classifies_stored_threads() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1728,6 +1729,8 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
         ThreadId::from_string("00000000-0000-4000-8000-000000000704").expect("descriptor id");
     let missing_id =
         ThreadId::from_string("00000000-0000-4000-8000-000000000705").expect("missing id");
+    let external_subagent_id =
+        ThreadId::from_string("00000000-0000-4000-8000-000000000706").expect("subagent id");
     let live_native_thread = manager
         .start_thread(config.clone())
         .await
@@ -1791,6 +1794,14 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
         &config.cwd,
     )
     .await;
+    seed_external_subagent_provider_facts_thread(
+        thread_store.as_ref(),
+        external_subagent_id,
+        native_id,
+        "claude_cli",
+        &config.cwd,
+    )
+    .await;
     let descriptor_rollout_path = config.codex_home.join("descriptor-rollout.jsonl");
     thread_store
         .resume_thread(ResumeThreadParams {
@@ -1806,7 +1817,7 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
 
     assert_eq!(
         manager
-            .persisted_external_root_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
+            .persisted_external_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
                 native_id,
             ))
             .await
@@ -1815,7 +1826,7 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
     );
 
     let terminal_facts = manager
-        .persisted_external_root_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
+        .persisted_external_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
             terminal_external_id,
         ))
         .await
@@ -1828,17 +1839,17 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
     );
     assert_eq!(
         manager
-            .external_root_thread_input_route(terminal_external_id)
+            .external_thread_input_route(terminal_external_id)
             .await
             .expect("terminal external input route should load"),
-        thread_service_api::ExternalRootThreadInputRoute::UnsupportedPersistedExternalRoot {
+        thread_service_api::ExternalThreadInputRoute::PersistedExternal {
             thread_id: terminal_external_id,
             provider_id: "claude_cli".to_string(),
         }
     );
 
     let running_facts = manager
-        .persisted_external_root_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
+        .persisted_external_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
             running_external_id,
         ))
         .await
@@ -1850,7 +1861,7 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
     );
 
     let descriptor_facts = manager
-        .persisted_external_root_thread_facts(PersistedThreadProviderFactsSelector::RolloutPath(
+        .persisted_external_thread_facts(PersistedThreadProviderFactsSelector::RolloutPath(
             descriptor_rollout_path.to_path_buf(),
         ))
         .await
@@ -1863,9 +1874,28 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
         ExternalLiveRestoreEligibility::RunningDescriptorPresentRestoreDisabled { .. }
     ));
 
+    let subagent_facts = manager
+        .persisted_external_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
+            external_subagent_id,
+        ))
+        .await
+        .expect("external subagent facts should load")
+        .expect("external subagent should be classified");
+    assert_eq!(subagent_facts.provider_id, "claude_cli");
     assert_eq!(
         manager
-            .persisted_external_root_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
+            .external_thread_input_route(external_subagent_id)
+            .await
+            .expect("external subagent input route should load"),
+        thread_service_api::ExternalThreadInputRoute::PersistedExternal {
+            thread_id: external_subagent_id,
+            provider_id: "claude_cli".to_string(),
+        }
+    );
+
+    assert_eq!(
+        manager
+            .persisted_external_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
                 missing_id,
             ))
             .await
@@ -1874,18 +1904,18 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
     );
     assert_eq!(
         manager
-            .external_root_thread_input_route(native_id)
+            .external_thread_input_route(native_id)
             .await
             .expect("native input route should load"),
-        thread_service_api::ExternalRootThreadInputRoute::NativeRequired
+        thread_service_api::ExternalThreadInputRoute::NativeRequired
     );
     let calls_before_live_native_route = in_memory_store.calls().await;
     assert_eq!(
         manager
-            .external_root_thread_input_route(live_native_thread.thread_id)
+            .external_thread_input_route(live_native_thread.thread_id)
             .await
             .expect("live native input route should load"),
-        thread_service_api::ExternalRootThreadInputRoute::NativeRequired
+        thread_service_api::ExternalThreadInputRoute::NativeRequired
     );
     let calls_after_live_native_route = in_memory_store.calls().await;
     assert_eq!(
@@ -1894,10 +1924,10 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
     );
     assert_eq!(
         manager
-            .external_root_thread_input_route(missing_id)
+            .external_thread_input_route(missing_id)
             .await
             .expect("missing input route should load"),
-        thread_service_api::ExternalRootThreadInputRoute::NativeRequired
+        thread_service_api::ExternalThreadInputRoute::NativeRequired
     );
 
     live_native_thread
@@ -1906,6 +1936,70 @@ async fn persisted_external_root_thread_facts_classifies_stored_threads() {
         .await
         .expect("shutdown live native thread");
     let _ = thread_store::InMemoryThreadStore::remove_id(&store_id);
+}
+
+async fn seed_external_subagent_provider_facts_thread(
+    thread_store: &dyn ThreadStore,
+    thread_id: ThreadId,
+    parent_thread_id: ThreadId,
+    provider: &str,
+    cwd: &AbsolutePathBuf,
+) {
+    let agent_path = AgentPath::derive(None, "external_worker").expect("external agent path");
+    let agent_path_string = agent_path.to_string();
+    let mut metadata = provider_facts_metadata("openai", cwd);
+    metadata.root_agent_role = Some(provider.to_string());
+    metadata.root_agent_path = Some(agent_path_string.clone());
+    let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+        parent_thread_id,
+        depth: 1,
+        agent_path: Some(agent_path),
+        agent_nickname: Some(provider.to_string()),
+        agent_role: Some(provider.to_string()),
+    });
+    thread_store
+        .create_thread(CreateThreadParams {
+            thread_id,
+            forked_from_id: None,
+            source: source.clone(),
+            thread_source: Some(ThreadSource::Subagent),
+            base_instructions: BaseInstructions::default(),
+            dynamic_tools: Vec::new(),
+            metadata,
+            event_persistence_mode: ThreadEventPersistenceMode::default(),
+        })
+        .await
+        .expect("create external subagent provider facts thread");
+    thread_store
+        .update_thread_metadata(UpdateThreadMetadataParams {
+            thread_id,
+            patch: ThreadMetadataPatch {
+                model_provider: Some("openai".to_string()),
+                source: Some(source.clone()),
+                thread_source: Some(Some(ThreadSource::Subagent)),
+                agent_nickname: Some(Some(provider.to_string())),
+                agent_role: Some(Some(provider.to_string())),
+                agent_path: Some(Some(agent_path_string.clone())),
+                cwd: Some(cwd.to_path_buf()),
+                ..Default::default()
+            },
+            include_archived: true,
+        })
+        .await
+        .expect("materialize external subagent provider facts metadata");
+    let stored = thread_store
+        .read_thread(ReadThreadParams {
+            thread_id,
+            include_archived: true,
+            include_history: false,
+        })
+        .await
+        .expect("read external subagent provider facts thread");
+    assert_eq!(stored.model_provider, "openai");
+    assert_eq!(stored.source, source);
+    assert_eq!(stored.agent_nickname.as_deref(), Some(provider));
+    assert_eq!(stored.agent_role.as_deref(), Some(provider));
+    assert_eq!(stored.agent_path.as_deref(), Some(agent_path_string.as_str()));
 }
 
 async fn seed_provider_facts_thread(

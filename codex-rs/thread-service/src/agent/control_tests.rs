@@ -58,7 +58,7 @@ use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::AgentReferenceResolution;
 use thread_service_api::AgentReferenceResolutionRequest;
 use thread_service_api::AgentSubtreeDeleteOutcome;
-use thread_service_api::ExternalRootThreadRuntime;
+use thread_service_api::ExternalThreadRuntime;
 use thread_service_api::LiveThreadInspectionRuntime;
 use thread_service_api::ThreadRuntimeStatus;
 use thread_store::LocalThreadStore;
@@ -80,6 +80,112 @@ use tokio::time::Duration;
 use tokio::time::sleep;
 use tokio::time::timeout;
 use toml::Value as TomlValue;
+
+#[test]
+fn external_reactivation_history_context_keeps_only_completed_model_facts() {
+    let thread_id = ThreadId::new();
+    let turn_id = "turn-before-restart".to_string();
+    let history = vec![
+        RolloutItem::EventMsg(EventMsg::UserMessage(
+            protocol::protocol::UserMessageEvent {
+                message: "old wrapped provider init must not replay".to_string(),
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            },
+        )),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: turn_id.clone(),
+            item: TurnItem::UserMessage(UserMessageItem::new(&[UserInput::Text {
+                text: "durable user input".to_string(),
+                text_elements: Vec::new(),
+            }])),
+            completed_at_ms: 1,
+        })),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: turn_id.clone(),
+            item: TurnItem::InjectedContext(InjectedContextItem {
+                id: "old-init".to_string(),
+                title: "Init Context".to_string(),
+                preview: "must not replay".to_string(),
+                sections: vec![InjectedContextSection {
+                    label: "Provider input".to_string(),
+                    text: "old provider protocol must not replay".to_string(),
+                }],
+            }),
+            completed_at_ms: 2,
+        })),
+        RolloutItem::EventMsg(EventMsg::ItemStarted(ItemStartedEvent {
+            thread_id,
+            turn_id: turn_id.clone(),
+            item: TurnItem::AgentMessage(protocol::items::AgentMessageItem {
+                id: "in-flight-assistant".to_string(),
+                content: vec![protocol::items::AgentMessageContent::Text {
+                    text: "in-flight assistant output must not replay".to_string(),
+                }],
+                phase: None,
+                memory_citation: None,
+            }),
+            started_at_ms: 3,
+        })),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: turn_id.clone(),
+            item: TurnItem::AgentMessage(protocol::items::AgentMessageItem {
+                id: "completed-assistant".to_string(),
+                content: vec![
+                    protocol::items::AgentMessageContent::Text {
+                        text: "durable assistant ".to_string(),
+                    },
+                    protocol::items::AgentMessageContent::Text {
+                        text: "output".to_string(),
+                    },
+                ],
+                phase: None,
+                memory_citation: None,
+            }),
+            completed_at_ms: 4,
+        })),
+        RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
+            message: "terminal error must not replay".to_string(),
+            phase: None,
+            memory_citation: None,
+        })),
+        RolloutItem::EventMsg(EventMsg::ExternalToolCallCompleted(
+            ExternalToolCallDisplayEvent {
+                thread_id,
+                turn_id,
+                id: "tool-1".to_string(),
+                tool: "list_external_agents".to_string(),
+                arguments: serde_json::json!({}),
+                status: ExternalToolCallStatus::Completed,
+                output: Some(serde_json::json!({"agents": []})),
+                lifecycle_at_ms: 3,
+            },
+        )),
+        RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: "turn-before-restart".to_string(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        })),
+    ];
+
+    let context = external_reactivation_history_context(&history);
+
+    assert!(context.contains("durable user input"));
+    assert!(context.contains("durable assistant output"));
+    assert!(context.contains("list_external_agents"));
+    assert!(!context.contains("old wrapped provider init must not replay"));
+    assert!(!context.contains("old provider protocol must not replay"));
+    assert!(!context.contains("in-flight assistant output must not replay"));
+    assert!(!context.contains("terminal error must not replay"));
+    assert!(!context.contains("turn_complete"));
+}
 
 #[test]
 fn external_followup_message_content_rejects_image_ref_placeholder_in_message() {
@@ -3350,7 +3456,7 @@ async fn external_tool_call_poll_external_event_wakes_for_root_user_input() {
 
     let turn_id = harness
         .control
-        .send_external_root_input(external_thread_id, "continue root".to_string())
+        .send_external_input(external_thread_id, "continue root".to_string())
         .await
         .expect("send external root input");
 
@@ -3501,7 +3607,7 @@ async fn external_root_runtime_close_removes_live_root_and_persists_shutdown() {
     );
 
     let closed =
-        ExternalRootThreadRuntime::close_external_root_thread(&harness.manager, external_thread_id)
+        ExternalThreadRuntime::close_external_thread(&harness.manager, external_thread_id)
             .await
             .expect("external root close should succeed");
     assert_eq!(closed, "");
@@ -3540,7 +3646,7 @@ async fn external_root_runtime_close_removes_live_root_and_persists_shutdown() {
     )));
 
     let missing_err =
-        ExternalRootThreadRuntime::close_external_root_thread(&harness.manager, native_thread_id)
+        ExternalThreadRuntime::close_external_thread(&harness.manager, native_thread_id)
             .await
             .expect_err("native thread is not an external root");
     assert!(
@@ -3602,7 +3708,7 @@ async fn external_root_path_can_be_reused_after_close_removes_live_thread() {
     let duplicate = root_external_control.reserve_root_scope_agent_path(&agent_path);
     assert!(duplicate.is_err());
 
-    ExternalRootThreadRuntime::close_external_root_thread(&harness.manager, first_thread_id)
+    ExternalThreadRuntime::close_external_thread(&harness.manager, first_thread_id)
         .await
         .expect("external root close should succeed");
     assert!(!harness.manager.is_live_thread_loaded(first_thread_id).await);
@@ -3633,7 +3739,7 @@ async fn named_live_external_root_accepts_root_input() {
     root_external_control.external_agents.insert_running(run);
 
     let turn_id = root_external_control
-        .send_external_root_input(external_root_thread_id, "continue work".to_string())
+        .send_external_input(external_root_thread_id, "continue work".to_string())
         .await
         .expect("named external root should accept root input");
 
@@ -3652,7 +3758,7 @@ async fn named_live_external_root_accepts_root_input() {
 }
 
 #[tokio::test]
-async fn live_external_root_thread_facts_classifies_root_provider() {
+async fn live_external_thread_facts_classifies_root_and_subagent_providers() {
     let harness = AgentControlHarness::new().await;
     let (native_thread_id, _) = harness.start_thread().await;
     let external_root_thread_id = ThreadId::new();
@@ -3680,24 +3786,27 @@ async fn live_external_root_thread_facts_classifies_root_provider() {
         .insert_running(child_run);
 
     assert_eq!(
-        ExternalRootThreadRuntime::live_external_root_thread_facts(
+        ExternalThreadRuntime::live_external_thread_facts(
             &harness.manager,
             external_root_thread_id
         ),
-        Some(thread_service_api::LiveExternalRootThreadFacts {
+        Some(thread_service_api::LiveExternalThreadFacts {
             thread_id: external_root_thread_id,
             provider: thread_service_api::ExternalRootThreadProvider::Opencode,
         })
     );
     assert_eq!(
-        ExternalRootThreadRuntime::live_external_root_thread_facts(
+        ExternalThreadRuntime::live_external_thread_facts(
             &harness.manager,
             external_child_thread_id
         ),
-        None
+        Some(thread_service_api::LiveExternalThreadFacts {
+            thread_id: external_child_thread_id,
+            provider: thread_service_api::ExternalRootThreadProvider::ClaudeCli,
+        })
     );
     assert_eq!(
-        ExternalRootThreadRuntime::live_external_root_thread_facts(
+        ExternalThreadRuntime::live_external_thread_facts(
             &harness.manager,
             native_thread_id
         ),
@@ -3706,10 +3815,10 @@ async fn live_external_root_thread_facts_classifies_root_provider() {
     assert_eq!(
         harness
             .manager
-            .external_root_thread_input_route(external_root_thread_id)
+            .external_thread_input_route(external_root_thread_id)
             .await
             .expect("live external root route should load"),
-        thread_service_api::ExternalRootThreadInputRoute::LiveExternalRoot {
+        thread_service_api::ExternalThreadInputRoute::LiveExternal {
             thread_id: external_root_thread_id,
             provider: thread_service_api::ExternalRootThreadProvider::Opencode,
         }
@@ -3717,18 +3826,21 @@ async fn live_external_root_thread_facts_classifies_root_provider() {
     assert_eq!(
         harness
             .manager
-            .external_root_thread_input_route(external_child_thread_id)
+            .external_thread_input_route(external_child_thread_id)
             .await
             .expect("external child route should load"),
-        thread_service_api::ExternalRootThreadInputRoute::NativeRequired
+        thread_service_api::ExternalThreadInputRoute::LiveExternal {
+            thread_id: external_child_thread_id,
+            provider: thread_service_api::ExternalRootThreadProvider::ClaudeCli,
+        }
     );
     assert_eq!(
         harness
             .manager
-            .external_root_thread_input_route(native_thread_id)
+            .external_thread_input_route(native_thread_id)
             .await
             .expect("native route should load"),
-        thread_service_api::ExternalRootThreadInputRoute::NativeRequired
+        thread_service_api::ExternalThreadInputRoute::NativeRequired
     );
 }
 
@@ -4286,7 +4398,7 @@ async fn root_external_input_records_turn_id_and_rejects_parallel_turn() {
 
     let turn_id = harness
         .control
-        .send_external_root_input(external_thread_id, "first".to_string())
+        .send_external_input(external_thread_id, "first".to_string())
         .await
         .expect("send first root input");
     let queued = input_rx.recv().await.expect("root external input");
@@ -4295,13 +4407,13 @@ async fn root_external_input_records_turn_id_and_rejects_parallel_turn() {
 
     let error = harness
         .control
-        .send_external_root_input(external_thread_id, "second".to_string())
+        .send_external_input(external_thread_id, "second".to_string())
         .await
         .expect_err("parallel root turn rejected");
     assert!(matches!(
         error,
         CodexErr::UnsupportedOperation(message)
-            if message == "external root thread already has an active turn"
+            if message == "external thread already has an active turn"
     ));
 }
 
@@ -4504,7 +4616,7 @@ async fn external_persistence_can_store_root_metadata_without_agent_path() {
 }
 
 #[tokio::test]
-async fn external_stream_loop_persists_and_broadcasts_initial_context_prompt() {
+async fn external_stream_loop_persists_and_broadcasts_raw_initial_task() {
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, _root_thread) = harness.start_thread().await;
     let external_thread_id = ThreadId::new();
@@ -4586,21 +4698,28 @@ async fn external_stream_loop_persists_and_broadcasts_initial_context_prompt() {
             .await
             .expect("live event should arrive")
             .expect("live event");
-        if let thread_service_api::ThreadCreatedEvent::LiveEvent {
-            thread_id,
-            event: EventMsg::UserMessage(user_message),
-            ..
-        } = event
+        if let thread_service_api::ThreadCreatedEvent::LiveEvent { thread_id, event, .. } = event
+            && thread_id == external_thread_id
+            && let EventMsg::ItemCompleted(ItemCompletedEvent {
+                item: TurnItem::UserMessage(user_message),
+                ..
+            }) = event
         {
-            if thread_id == external_thread_id {
-                broadcast_user_message = Some(user_message.message);
+            broadcast_user_message = user_message.content.iter().find_map(|content| {
+                if let UserInput::Text { text, .. } = content {
+                    Some(text.clone())
+                } else {
+                    None
+                }
+            });
+            if broadcast_user_message.is_some() {
                 break;
             }
         }
     }
     assert_eq!(
         broadcast_user_message.as_deref(),
-        Some(expected_context_prompt.as_str())
+        Some(initial_task)
     );
 
     let stored = harness
@@ -4615,13 +4734,23 @@ async fn external_stream_loop_persists_and_broadcasts_initial_context_prompt() {
     let items = stored.history.expect("history").items;
     assert!(items.iter().any(|item| matches!(
         item,
-        RolloutItem::EventMsg(EventMsg::UserMessage(event))
-            if event.message == expected_context_prompt
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            item: TurnItem::UserMessage(user_message),
+            ..
+        })) if user_message.content.iter().any(|content| matches!(
+            content,
+            UserInput::Text { text, .. } if text == initial_task
+        ))
     )));
     assert!(!items.iter().any(|item| matches!(
         item,
-        RolloutItem::EventMsg(EventMsg::UserMessage(event))
-            if event.message == initial_task
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            item: TurnItem::UserMessage(user_message),
+            ..
+        })) if user_message.content.iter().any(|content| matches!(
+            content,
+            UserInput::Text { text, .. } if text == &expected_context_prompt
+        ))
     )));
 }
 
@@ -5456,8 +5585,14 @@ async fn external_stream_loop_broadcasts_provider_display_items_before_final_mes
                     && tool.tool == "read_file"
                     && tool.status == protocol::protocol::ExternalToolCallStatus::Completed;
             }
-            EventMsg::AgentMessage(message) => {
-                saw_final |= message.message == "done";
+            EventMsg::ItemCompleted(ItemCompletedEvent {
+                item: TurnItem::AgentMessage(message),
+                ..
+            }) => {
+                saw_final |= message.content.iter().any(|content| matches!(
+                    content,
+                    protocol::items::AgentMessageContent::Text { text } if text == "done"
+                ));
             }
             _ => {}
         }
@@ -5587,11 +5722,23 @@ async fn external_completed_agent_is_listed_from_persisted_thread_after_restart(
     let items = stored.history.expect("history").items;
     assert!(items.iter().any(|item| matches!(
         item,
-        RolloutItem::EventMsg(EventMsg::UserMessage(event)) if event.message == "persist me"
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            item: TurnItem::UserMessage(message),
+            ..
+        })) if message.content.iter().any(|content| matches!(
+            content,
+            UserInput::Text { text, .. } if text == "persist me"
+        ))
     )));
     assert!(items.iter().any(|item| matches!(
         item,
-        RolloutItem::EventMsg(EventMsg::AgentMessage(event)) if event.message == "persisted done"
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            item: TurnItem::AgentMessage(message),
+            ..
+        })) if message.content.iter().any(|content| matches!(
+            content,
+            protocol::items::AgentMessageContent::Text { text } if text == "persisted done"
+        ))
     )));
     assert!(items.iter().any(|item| matches!(
         item,
@@ -5916,6 +6063,80 @@ async fn external_completed_agent_path_resolves_from_persisted_thread_after_rest
             thread_id,
             agent_path,
         } if thread_id == external_thread_id && agent_path == external_agent_path.to_string()
+    );
+}
+
+#[tokio::test]
+async fn resolved_persisted_external_child_reactivation_enforces_and_rolls_back_quota() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let (external_thread_id, external_agent_path) = persist_external_child_for_restart(
+        &harness,
+        root_thread_id,
+        "/root/external_reactivation_quota",
+        AgentStatus::Errored("retry after restart".to_string()),
+    )
+    .await;
+
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let resolved_thread_id = restarted_control
+        .resolve_agent_reference(
+            root_thread_id,
+            &SessionSource::Exec,
+            Some(harness.config.clone()),
+            external_agent_path.as_str(),
+        )
+        .await
+        .expect("persisted external child should resolve read-only before reactivation");
+    assert_eq!(resolved_thread_id, external_thread_id);
+    assert!(
+        restarted_control
+            .get_agent_metadata(external_thread_id)
+            .is_some_and(|metadata| !metadata.counted),
+        "native reference resolution must pre-register the persisted child as uncounted",
+    );
+
+    let mut failed_start_config = ExternalSpawnConfig::from_config(&harness.config);
+    failed_start_config.agent_max_threads = Some(1);
+    failed_start_config.cwd = failed_start_config
+        .cwd
+        .join("missing-external-provider-cwd");
+    restarted_control
+        .reactivate_external_thread(
+            failed_start_config,
+            external_thread_id,
+            SpawnAgentProvider::ClaudeCli,
+        )
+        .await
+        .expect_err("provider start from a missing cwd must fail");
+    assert!(
+        restarted_control
+            .get_agent_metadata(external_thread_id)
+            .is_some_and(|metadata| !metadata.counted),
+        "failed materialization must roll the pre-registered child back to uncounted",
+    );
+    let available = restarted_control
+        .state
+        .reserve_spawn_slot(Some(1))
+        .expect("failed materialization must release its quota slot");
+    drop(available);
+
+    let mut exhausted_config = ExternalSpawnConfig::from_config(&harness.config);
+    exhausted_config.agent_max_threads = Some(0);
+    let err = restarted_control
+        .reactivate_external_thread(
+            exhausted_config,
+            external_thread_id,
+            SpawnAgentProvider::ClaudeCli,
+        )
+        .await
+        .expect_err("ordinary retry must enforce quota after rollback");
+    assert_matches!(err, CodexErr::AgentLimitReached { max_threads: 0 });
+    assert!(
+        restarted_control
+            .get_agent_metadata(external_thread_id)
+            .is_some_and(|metadata| !metadata.counted),
+        "quota rejection must leave the persisted child available for a later retry",
     );
 }
 

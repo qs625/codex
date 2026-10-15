@@ -23,6 +23,7 @@ mod thread_read_activity_projection;
 mod thread_turns_projection;
 
 pub(super) use self::ops::unsupported_external_root_active_op;
+pub(super) use self::ops::external_thread_startup_config;
 pub(crate) use self::runtime::ThreadProcessorMetadataRuntime;
 pub(crate) use self::runtime::thread_processor_new_thread;
 use self::runtime::*;
@@ -576,7 +577,7 @@ fn validate_dynamic_tools(tools: &[ApiDynamicToolSpec]) -> Result<(), String> {
 #[derive(Clone)]
 pub(crate) struct ThreadRequestProcessor {
     pub(super) native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
-    pub(super) external_root_thread_runtime: Arc<dyn thread_service_api::ExternalRootThreadRuntime>,
+    pub(super) external_thread_runtime: Arc<dyn thread_service_api::ExternalThreadRuntime>,
     pub(super) thread_provider_catalog: Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>,
     pub(super) environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
     pub(super) live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
@@ -630,7 +631,7 @@ impl ThreadRequestProcessor {
     ) -> Self {
         Self {
             native_thread_creation: thread_service.clone(),
-            external_root_thread_runtime: thread_service.clone(),
+            external_thread_runtime: thread_service.clone(),
             thread_provider_catalog: thread_service.clone(),
             environment_runtime: thread_service.clone(),
             live_thread_listener: thread_service.clone(),

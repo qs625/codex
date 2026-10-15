@@ -217,7 +217,8 @@ pub(super) async fn ensure_conversation_listener(
         .live_thread_listener_handle(conversation_id)
         .await
     {
-        Ok(conv) => conv,
+        Ok(Some(conversation)) => conversation,
+        Ok(None) => return Ok(EnsureConversationListenerResult::Attached),
         Err(_) => {
             return Err(invalid_request(format!(
                 "thread not found: {conversation_id}"

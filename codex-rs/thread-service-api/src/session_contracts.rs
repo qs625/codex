@@ -1015,17 +1015,17 @@ pub enum PersistedThreadProviderFactsSelector {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PersistedExternalRootThreadFacts {
+pub struct PersistedExternalThreadFacts {
     pub thread_id: ThreadId,
     pub provider_id: String,
     pub restore_eligibility: thread_store_api::ExternalLiveRestoreEligibility,
 }
 
 pub trait PersistedThreadProviderFactsRuntime: Send + Sync + 'static {
-    fn persisted_external_root_thread_facts<'a>(
+    fn persisted_external_thread_facts<'a>(
         &'a self,
         selector: PersistedThreadProviderFactsSelector,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<PersistedExternalRootThreadFacts>>>;
+    ) -> ThreadServiceFuture<'a, CodexResult<Option<PersistedExternalThreadFacts>>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1080,18 +1080,18 @@ impl ThreadProviderRootCapability {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LiveExternalRootThreadFacts {
+pub struct LiveExternalThreadFacts {
     pub thread_id: ThreadId,
     pub provider: ExternalRootThreadProvider,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExternalRootThreadInputRoute {
-    LiveExternalRoot {
+pub enum ExternalThreadInputRoute {
+    LiveExternal {
         thread_id: ThreadId,
         provider: ExternalRootThreadProvider,
     },
-    UnsupportedPersistedExternalRoot {
+    PersistedExternal {
         thread_id: ThreadId,
         provider_id: String,
     },
@@ -1250,6 +1250,12 @@ pub struct ExternalRootThreadStartRequest {
     pub root_thread_mode: Option<protocol::protocol::RootThreadMode>,
 }
 
+pub struct ExternalThreadReactivateRequest {
+    pub thread_id: ThreadId,
+    pub startup_config: ExternalRootThreadStartupConfig,
+    pub provider: ExternalRootThreadProvider,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalRootAgentMetadata {
     pub agent_path: AgentPath,
@@ -1257,35 +1263,39 @@ pub struct ExternalRootAgentMetadata {
     pub agent_role: Option<String>,
 }
 
-/// Provider-neutral external root thread runtime.
+/// Provider-neutral external thread runtime.
 ///
-/// This boundary owns external root start and root input delivery. Model-visible
+/// This boundary owns external root start plus input delivery and cold
+/// reactivation for both external roots and external subagents. Model-visible
 /// external child collaboration remains on `ThreadCollaborationRuntime`.
-pub trait ExternalRootThreadRuntime: Send + Sync + 'static {
+pub trait ExternalThreadRuntime: Send + Sync + 'static {
     fn start_external_root_thread<'a>(
         &'a self,
         request: ExternalRootThreadStartRequest,
     ) -> ThreadServiceFuture<'a, CodexResult<ExternalRootThreadStartResult>>;
 
-    fn has_external_root_thread(&self, thread_id: ThreadId) -> bool;
+    fn reactivate_external_thread<'a>(
+        &'a self,
+        request: ExternalThreadReactivateRequest,
+    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
 
-    fn live_external_root_thread_facts(
+    fn live_external_thread_facts(
         &self,
         thread_id: ThreadId,
-    ) -> Option<LiveExternalRootThreadFacts>;
+    ) -> Option<LiveExternalThreadFacts>;
 
-    fn external_root_thread_input_route<'a>(
+    fn external_thread_input_route<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<ExternalRootThreadInputRoute>>;
+    ) -> ThreadServiceFuture<'a, CodexResult<ExternalThreadInputRoute>>;
 
-    fn submit_external_root_input<'a>(
+    fn submit_external_input<'a>(
         &'a self,
         thread_id: ThreadId,
         message: String,
     ) -> ThreadServiceFuture<'a, CodexResult<String>>;
 
-    fn close_external_root_thread<'a>(
+    fn close_external_thread<'a>(
         &'a self,
         thread_id: ThreadId,
     ) -> ThreadServiceFuture<'a, CodexResult<String>>;

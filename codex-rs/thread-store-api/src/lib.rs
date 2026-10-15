@@ -52,3 +52,4 @@ pub use types::is_persisted_external_thread;
 pub use types::latest_external_reconnect_descriptor;
 pub use types::normalize_chat_thread_title;
 pub use types::persisted_external_root_provider_id;
+pub use types::persisted_external_provider_id;

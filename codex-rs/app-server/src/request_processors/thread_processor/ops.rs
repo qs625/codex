@@ -19,7 +19,7 @@ use codex_agent_runtime::AgentMetadata;
 use protocol::AgentPath;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::EventMsg;
-use thread_service_api::ExternalRootThreadInputRoute;
+use thread_service_api::ExternalThreadInputRoute;
 use thread_service_api::ThreadRuntimeStatus;
 
 pub(super) async fn send_thread_snapshot_injected_context_item_notifications(
@@ -111,28 +111,34 @@ fn external_root_thread_start_request(
     root_thread_mode: Option<protocol::protocol::RootThreadMode>,
 ) -> thread_service_api::ExternalRootThreadStartRequest {
     thread_service_api::ExternalRootThreadStartRequest {
-        startup_config: thread_service_api::ExternalRootThreadStartupConfig {
-            cwd: config.cwd,
-            workspace_roots: config.workspace_roots,
-            agent_max_threads: config.agent_max_threads,
-            agent_roles: config.agent_roles,
-            model: config.model.unwrap_or_default(),
-            model_provider_id: config.model_provider_id,
-            service_tier: config.service_tier,
-            approval_policy: config.permissions.approval_policy.value(),
-            approvals_reviewer: config.approvals_reviewer,
-            permission_profile: config.permissions.effective_permission_profile(),
-            active_permission_profile: config.permissions.active_permission_profile(),
-            reasoning_effort: config.model_reasoning_effort,
-            personality: config.personality,
-            features: config.features.get().clone(),
-            generate_memories: config.memories.generate_memories,
-            default_wait_timeout_ms: config.multi_agent_v2.default_wait_timeout_ms,
-            max_wait_timeout_ms: config.multi_agent_v2.max_wait_timeout_ms,
-        },
+        startup_config: external_thread_startup_config(config),
         provider,
         agent_metadata,
         root_thread_mode,
+    }
+}
+
+pub(in crate::request_processors) fn external_thread_startup_config(
+    config: Config,
+) -> thread_service_api::ExternalRootThreadStartupConfig {
+    thread_service_api::ExternalRootThreadStartupConfig {
+        cwd: config.cwd,
+        workspace_roots: config.workspace_roots,
+        agent_max_threads: config.agent_max_threads,
+        agent_roles: config.agent_roles,
+        model: config.model.unwrap_or_default(),
+        model_provider_id: config.model_provider_id,
+        service_tier: config.service_tier,
+        approval_policy: config.permissions.approval_policy.value(),
+        approvals_reviewer: config.approvals_reviewer,
+        permission_profile: config.permissions.effective_permission_profile(),
+        active_permission_profile: config.permissions.active_permission_profile(),
+        reasoning_effort: config.model_reasoning_effort,
+        personality: config.personality,
+        features: config.features.get().clone(),
+        generate_memories: config.memories.generate_memories,
+        default_wait_timeout_ms: config.multi_agent_v2.default_wait_timeout_ms,
+        max_wait_timeout_ms: config.multi_agent_v2.max_wait_timeout_ms,
     }
 }
 
@@ -840,18 +846,18 @@ impl ThreadRequestProcessor {
         failure_message: &str,
     ) -> Result<String, JSONRPCErrorError> {
         match self
-            .external_root_thread_runtime
-            .external_root_thread_input_route(thread_id)
+            .external_thread_runtime
+            .external_thread_input_route(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))?
         {
-            ExternalRootThreadInputRoute::LiveExternalRoot { provider, .. } => {
+            ExternalThreadInputRoute::LiveExternal { provider, .. } => {
                 return Err(unsupported_external_root_active_op(
                     method,
                     provider.provider_id(),
                 ));
             }
-            ExternalRootThreadInputRoute::UnsupportedPersistedExternalRoot {
+            ExternalThreadInputRoute::PersistedExternal {
                 provider_id, ..
             } => {
                 return Err(unsupported_external_root_active_op(
@@ -859,7 +865,7 @@ impl ThreadRequestProcessor {
                     provider_id.as_str(),
                 ));
             }
-            ExternalRootThreadInputRoute::NativeRequired => {}
+            ExternalThreadInputRoute::NativeRequired => {}
         }
 
         if !self
@@ -889,7 +895,7 @@ impl ThreadRequestProcessor {
         listener_task_context: ListenerTaskContext,
         external_root_provider: Option<thread_service_api::ExternalRootThreadProvider>,
         native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
-        external_root_thread_runtime: Arc<dyn thread_service_api::ExternalRootThreadRuntime>,
+        external_thread_runtime: Arc<dyn thread_service_api::ExternalThreadRuntime>,
         environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
         live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
         thread_store: Arc<dyn ThreadStore>,
@@ -979,7 +985,6 @@ impl ThreadRequestProcessor {
                 .await
                 .map_err(|err| config_load_error(&err))?;
         }
-        let mut thread_start_agent = thread_start_agent;
         if let Some(agent_role) = thread_start_agent
             .as_ref()
             .and_then(|agent| agent.agent_role.as_deref())
@@ -993,7 +998,7 @@ impl ThreadRequestProcessor {
             let agent_metadata = external_root_agent_metadata(thread_start_agent, provider);
             return Self::external_root_thread_start_task(
                 listener_task_context,
-                external_root_thread_runtime,
+                external_thread_runtime,
                 thread_store,
                 request_id,
                 instruction_sources,
@@ -1237,7 +1242,7 @@ impl ThreadRequestProcessor {
 
     async fn external_root_thread_start_task(
         listener_task_context: ListenerTaskContext,
-        external_root_thread_runtime: Arc<dyn thread_service_api::ExternalRootThreadRuntime>,
+        external_thread_runtime: Arc<dyn thread_service_api::ExternalThreadRuntime>,
         thread_store: Arc<dyn ThreadStore>,
         request_id: ConnectionRequestId,
         instruction_sources: Vec<AbsolutePathBuf>,
@@ -1246,7 +1251,7 @@ impl ThreadRequestProcessor {
         agent_metadata: Option<thread_service_api::ExternalRootAgentMetadata>,
         thread_mode: Option<app_server_protocol::ThreadMode>,
     ) -> Result<(), JSONRPCErrorError> {
-        let new_thread = external_root_thread_runtime
+        let new_thread = external_thread_runtime
             .start_external_root_thread(external_root_thread_start_request(
                 config,
                 provider,
