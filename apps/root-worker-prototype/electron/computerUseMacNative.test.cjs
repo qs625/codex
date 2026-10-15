@@ -588,23 +588,57 @@ struct Probe {
       "ok": false,
       "tool": "computer.act",
       "status": "blocked",
+      "permissions": [
+        "accessibilityTrusted": false,
+        "screenRecording": "denied",
+      ],
+      "target": [
+        "application": ["identifier": "target.app.\\(longText)"],
+        "window": ["id": 123, "category": "standard"],
+        "visibility": "background",
+      ],
       "policy": [
         "kind": "target-bound-action-unsupported",
         "allowed": false,
         "reason": longText,
       ],
-      "action": Dictionary(
-        uniqueKeysWithValues: (0..<100).map {
-          ("field-\\($0)", longText)
-        }
-      ),
-      "result": Dictionary(
-        uniqueKeysWithValues: (0..<100).map {
-          ("field-\\($0)", longText)
-        }
-      ),
+      "action": [
+        "type": "key",
+        "noise": Dictionary(
+          uniqueKeysWithValues: (0..<100).map {
+            ("field-\\($0)", longText)
+          }
+        ),
+      ],
+      "result": [
+        "ok": false,
+        "dispatched": false,
+        "limitation": [
+          "code": "target-bound-action-unsupported",
+          "message": longText,
+        ],
+        "noise": Dictionary(
+          uniqueKeysWithValues: (0..<100).map {
+            ("field-\\($0)", longText)
+          }
+        ),
+      ],
+      "execution": [
+        "executed": false,
+        "dispatch": "none",
+      ],
       "error": longText,
     ])
+    let screenshotOptionSession = McpComputerUseSession(
+      id: "screenshot-options",
+      args: ["includeScreenshotData": true]
+    )
+    let screenshotInitiallyEnabled = screenshotOptionSession.includeScreenshotData
+    screenshotOptionSession.updateOptions([:])
+    let screenshotOmittedAfterEnable = screenshotOptionSession.includeScreenshotData
+    screenshotOptionSession.updateOptions(["includeScreenshotData": true])
+    screenshotOptionSession.updateOptions(["includeScreenshotData": false])
+    let screenshotExplicitlyDisabled = screenshotOptionSession.includeScreenshotData
     func jsonBytes(_ value: Any) throws -> Int {
       try JSONSerialization.data(withJSONObject: mcpJsonValue(value)).count
     }
@@ -1178,6 +1212,11 @@ struct Probe {
       "longCompact": longCompact,
       "forcedFallbackBytes": try jsonBytes(forcedFallback),
       "forcedFallback": forcedFallback,
+      "screenshotOptionSequence": [
+        screenshotInitiallyEnabled,
+        screenshotOmittedAfterEnable,
+        screenshotExplicitlyDisabled,
+      ],
       "uniquePressableMatch": uniquePressableMatch,
       "ambiguousPressableMatch": ambiguousPressableMatch,
       "normalizedText": normalizedText as Any,
@@ -1468,11 +1507,27 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     nativeDispatch: "completed",
   });
   assert.equal(
-    output.withoutImages.structuredContent.observation.target.window.category,
+    output.withoutImages.structuredContent.target.window.category,
     "standard",
   );
   assert.equal(
-    output.withoutImages.structuredContent.observation.target.window.role,
+    output.withoutImages.structuredContent.target.window.bounds,
+    undefined,
+  );
+  assert.deepEqual(output.withoutImages.structuredContent.permissions, {
+    accessibilityTrusted: true,
+    screenRecording: "granted",
+  });
+  assert.deepEqual(output.withoutImages.structuredContent.observation.recipient, {
+    verified: true,
+    source: "workspace-frontmost-direct-focused-window",
+  });
+  assert.equal(
+    output.withoutImages.structuredContent.observation.target,
+    undefined,
+  );
+  assert.equal(
+    output.withoutImages.structuredContent.observation.foregroundApplication,
     undefined,
   );
   assert.equal(output.withImages.content[1].type, "image");
@@ -1493,22 +1548,29 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     "tool",
   ]);
   assert.equal(output.contractSamples.permissions.diagnostics, undefined);
+  assert.deepEqual(output.contractSamples.permissions.helper, {
+    identifier: "com.openai.root-worker-prototype.computer-use.dev",
+    stable: true,
+  });
   assert.equal(output.contractSamples.act.observation, undefined);
   assert.equal(output.contractSamples.act.permissions, undefined);
   assert.equal(output.contractSamples.act.execution.mode, undefined);
   assert.equal(output.contractSamples.act.execution.dispatch, "target-bound");
+  assert.equal(output.contractSamples.act.execution.executed, false);
   assert.equal(output.contractSamples.act.result.control.category, "text-input");
+  assert.equal(output.contractSamples.act.result.control.bounds, undefined);
   assert.equal(
     output.contractSamples.failure.policy.kind,
     "target-bound-action-unsupported",
   );
   assert.equal(output.contractSamples.failure.execution.dispatch, "none");
+  assert.equal(output.contractSamples.failure.execution.executed, false);
   assert.equal(output.contractSamples.failure.result.dispatched, false);
   assert.equal(output.contractSamples.failure.recipient, undefined);
   for (const [name, bytes] of Object.entries(output.contractBytes)) {
     assert.ok(
-      bytes <= 1800,
-      `${name} default result must stay within the 1800-byte production budget`,
+      bytes <= 1200,
+      `${name} default result must stay within the 1200-byte production budget`,
     );
     assert.doesNotMatch(
       JSON.stringify(output.contractSamples[name]),
@@ -1516,15 +1578,30 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
       `${name} default result must omit null fields`,
     );
   }
-  assert.ok(output.longCompactBytes <= 1800);
+  assert.ok(output.longCompactBytes <= 1200);
   assert.doesNotMatch(JSON.stringify(output.longCompact), /:null/);
-  assert.ok(output.forcedFallbackBytes <= 1800);
-  assert.deepEqual(Object.keys(output.forcedFallback).sort(), [
-    "ok",
-    "protocol",
-    "status",
-    "tool",
-  ]);
+  assert.ok(output.forcedFallbackBytes <= 1200);
+  assert.equal(
+    output.forcedFallback.policy.kind,
+    "target-bound-action-unsupported",
+  );
+  assert.ok(output.forcedFallback.policy.reason);
+  assert.ok(output.forcedFallback.error);
+  assert.deepEqual(output.forcedFallback.permissions, {
+    accessibilityTrusted: false,
+    screenRecording: "denied",
+  });
+  assert.match(
+    output.forcedFallback.target.application.identifier,
+    /^target\.app\./,
+  );
+  assert.equal(output.forcedFallback.target.window.id, 123);
+  assert.equal(
+    output.forcedFallback.result.limitation.code,
+    "target-bound-action-unsupported",
+  );
+  assert.equal(output.forcedFallback.execution.executed, false);
+  assert.deepEqual(output.screenshotOptionSequence, [true, false, false]);
   assert.equal(output.uniquePressableMatch.matchStatus, "unique");
   assert.equal(output.uniquePressableMatch.matches.length, 1);
   assert.equal(output.uniquePressableMatch.matches[0].pressable, true);

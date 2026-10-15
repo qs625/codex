@@ -703,6 +703,11 @@ function materializeStableComputerUseHelperApp({
   if (
     targetExists &&
     computerUseHelperAppsEquivalent(sourceAppPath, targetAppPath, fsOps) &&
+    computerUseHelperPayloadMatches(
+      targetAppPath,
+      payloadElectronPath,
+      fsOps,
+    ) &&
     isStrictValidComputerUseHelperBundle(targetAppPath, runCommand)
   ) {
     return {
@@ -832,6 +837,31 @@ function materializeStableComputerUseHelperApp({
       throw combinedError;
     }
     throw error;
+  }
+}
+
+function computerUseHelperPayloadMatches(
+  targetAppPath,
+  payloadElectronPath,
+  fsOps,
+) {
+  if (!payloadElectronPath) {
+    return true;
+  }
+  try {
+    return (
+      fsOps
+        .readFileSync(
+          path.join(
+            targetAppPath,
+            COMPUTER_USE_HELPER_PAYLOAD_PATH_INSIDE_APP,
+          ),
+          "utf8",
+        )
+        .trim() === payloadElectronPath
+    );
+  } catch {
+    return false;
   }
 }
 
