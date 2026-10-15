@@ -215,9 +215,11 @@ test("computer use overlay never shows when exact-window moveAbove is unavailabl
   assert.equal(controller.window, null);
 });
 
-test("computer use overlay stays completely hidden for background targets", async () => {
+test("computer use overlay stays bound to the exact target window while the target is background", async () => {
   const windows = [];
   const activationCalls = [];
+  const workspaceSubscriptions = [];
+  const workspaceUnsubscriptions = [];
   class FakeBrowserWindow {
     constructor(options) {
       this.options = options;
@@ -240,6 +242,13 @@ test("computer use overlay stays completely hidden for background targets", asyn
     setBounds(bounds) {
       this.bounds = bounds;
     }
+    showInactive() {
+      this.shownInactive = true;
+    }
+    moveAbove(mediaSourceId) {
+      this.movedAbove ??= [];
+      this.movedAbove.push(mediaSourceId);
+    }
     isDestroyed() {
       return this.closed;
     }
@@ -260,6 +269,15 @@ test("computer use overlay stays completely hidden for background targets", asyn
       },
     },
     restoreActivationPolicy: false,
+    systemPreferences: {
+      subscribeWorkspaceNotification(name, callback) {
+        workspaceSubscriptions.push({ name, callback });
+        return 17;
+      },
+      unsubscribeWorkspaceNotification(id) {
+        workspaceUnsubscriptions.push(id);
+      },
+    },
   });
 
   const result = await controller.update({
@@ -268,11 +286,60 @@ test("computer use overlay stays completely hidden for background targets", asyn
     targetWindowId: 123,
     targetVisibility: "background",
   });
+  assert.equal(windows.length, 1);
+  assert.equal(result.visible, true);
+  assert.equal(windows[0].shownInactive, true);
+  assert.deepEqual(windows[0].movedAbove, ["window:123:0"]);
+  assert.equal(windows[0].webContents.scripts.length, 1);
+  assert.deepEqual(workspaceSubscriptions.map(({ name }) => name), [
+    "NSWorkspaceDidActivateApplicationNotification",
+  ]);
+
+  workspaceSubscriptions[0].callback();
+  workspaceSubscriptions[0].callback();
+  assert.equal(windows.length, 1);
+  assert.deepEqual(windows[0].movedAbove, [
+    "window:123:0",
+    "window:123:0",
+    "window:123:0",
+  ]);
+  assert.equal(
+    windows[0].webContents.scripts.length,
+    1,
+    "activation reorders the existing host without publishing a new cursor action",
+  );
+
+  const oldActivationCallback = workspaceSubscriptions[0].callback;
+  const switched = await controller.update({
+    agentCursor: { x: 260, y: 240 },
+    targetBounds: { x: 0, y: 0, width: 500, height: 400 },
+    targetWindowId: 456,
+    targetVisibility: "background",
+  });
+  assert.equal(switched.visible, true);
+  assert.equal(windows.length, 2);
+  assert.equal(windows[0].closed, true);
+  assert.deepEqual(workspaceUnsubscriptions, [17]);
+  assert.equal(workspaceSubscriptions.length, 2);
+  assert.deepEqual(windows[1].movedAbove, ["window:456:0"]);
+  oldActivationCallback();
+  assert.deepEqual(
+    windows[1].movedAbove,
+    ["window:456:0"],
+    "a queued callback from the old target must not reorder the replacement host",
+  );
+  workspaceSubscriptions[1].callback();
+  assert.deepEqual(windows[1].movedAbove, [
+    "window:456:0",
+    "window:456:0",
+  ]);
+
   await controller.destroy();
 
-  assert.equal(windows.length, 0);
-  assert.equal(result.visible, false);
-  assert.match(result.reason, /not frontmost/);
+  assert.equal(windows[1].closed, true);
+  assert.deepEqual(workspaceUnsubscriptions, [17, 17]);
+  workspaceSubscriptions[1].callback();
+  assert.equal(windows[1].movedAbove.length, 2);
   assert.deepEqual(activationCalls, []);
 });
 

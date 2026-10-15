@@ -520,7 +520,7 @@ struct Probe {
         "characterCount": 12,
         "visualProof": [
           "logicalMovement": "completed",
-          "overlayPublication": "background-hidden",
+          "overlayPublication": "window-bound",
           "nativeDispatch": "completed",
           "ignoredDetail": "not-compact",
         ],
@@ -1503,7 +1503,7 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.withoutImages.structuredContent.audit, undefined);
   assert.deepEqual(output.contractSamples.act.result.visualProof, {
     logicalMovement: "completed",
-    overlayPublication: "background-hidden",
+    overlayPublication: "window-bound",
     nativeDispatch: "completed",
   });
   assert.equal(
@@ -1719,7 +1719,13 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     width: 300,
     height: 200,
   });
-  assert.equal(output.backgroundOverlayContext, null);
+  assert.equal(output.backgroundOverlayContext.targetWindowId, 123);
+  assert.deepEqual(output.backgroundOverlayContext.targetBounds, {
+    x: 10,
+    y: 20,
+    width: 300,
+    height: 200,
+  });
   assert.equal(output.minimizedOverlayContext, null);
   assert.equal(output.socketDeadline.trickleTimedOut, true);
   assert.ok(output.socketDeadline.trickleElapsedMs < 750);

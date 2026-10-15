@@ -207,6 +207,7 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
     createComputerUseOverlayController({
       BrowserWindow,
       hostApp: app,
+      systemPreferences,
       logger: console,
     }),
   beforeUpdate: () => app.whenReady(),
