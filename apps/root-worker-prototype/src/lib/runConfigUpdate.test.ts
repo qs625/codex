@@ -1,0 +1,190 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  applyRunConfigUpdate,
+  RunConfigUpdateGate,
+  snapshotThreadRunConfig,
+} from "./runConfigUpdate";
+import {
+  applyRunConfigOverride,
+  applyRunConfigSelectionToThread,
+  buildSendMessagePayload,
+} from "./sendMessagePayload";
+import type { RunConfigSelection } from "./runConfig";
+import type { Thread } from "../types";
+
+function makeThread(serviceTier: string | null | undefined): Thread {
+  return {
+    id: "thread-1",
+    sessionId: "session-1",
+    forkedFromId: null,
+    preview: "",
+    ephemeral: false,
+    modelProvider: "openai",
+    model: "gpt-5",
+    reasoningEffort: "medium",
+    ...(serviceTier !== undefined ? { serviceTier } : {}),
+    createdAt: 1,
+    updatedAt: 1,
+    lifecycleStatus: { type: "final", result: { type: "completed" } },
+    path: null,
+    cwd: "/tmp",
+    cliVersion: "test",
+    source: "appServer",
+    threadSource: null,
+    agentNickname: null,
+    agentRole: null,
+    gitInfo: null,
+    name: null,
+    skills: [],
+    turns: [],
+  };
+}
+
+const nextSelection: RunConfigSelection = {
+  model: "gpt-5.6",
+  modelProvider: "openai",
+  reasoningEffort: "high",
+  serviceTier: "priority",
+  contextWindow: null,
+  maxContextWindow: null,
+  autoCompactTokenLimit: null,
+};
+
+async function rejectUpdate({
+  previousOverride,
+  thread,
+}: {
+  previousOverride: RunConfigSelection | undefined;
+  thread: Thread;
+}) {
+  let currentThread = thread;
+  let currentOverride = previousOverride;
+
+  await assert.rejects(
+    applyRunConfigUpdate({
+      persist: async () => {
+        throw new Error("ipc failed");
+      },
+      previousOverride,
+      previousThreadSelection: snapshotThreadRunConfig(thread),
+      selection: nextSelection,
+      setOverride: (selection) => {
+        currentOverride = selection;
+      },
+      setThreadSelection: (selection) => {
+        currentThread = applyRunConfigSelectionToThread(
+          currentThread,
+          selection,
+        );
+      },
+    }),
+    /ipc failed/,
+  );
+
+  return { currentOverride, currentThread };
+}
+
+test("rejected Apply restores an unknown tier and omits it from the next turn", async () => {
+  const { currentOverride, currentThread } = await rejectUpdate({
+    previousOverride: undefined,
+    thread: makeThread(undefined),
+  });
+
+  assert.equal(Object.hasOwn(currentThread, "serviceTier"), false);
+  assert.equal(currentOverride, undefined);
+  assert.equal(
+    Object.hasOwn(
+      buildSendMessagePayload({
+        draft: { text: "next", skills: [], images: [] },
+        thread: applyRunConfigOverride(currentThread, currentOverride ?? null),
+        threadId: currentThread.id,
+      }),
+      "serviceTier",
+    ),
+    false,
+  );
+});
+
+test("rejected Apply restores the exact previous pending override", async () => {
+  const previousOverride = {
+    ...nextSelection,
+    model: "gpt-5",
+    serviceTier: "batch",
+  };
+  const { currentOverride } = await rejectUpdate({
+    previousOverride,
+    thread: makeThread("batch"),
+  });
+
+  assert.equal(currentOverride, previousOverride);
+});
+
+test("rejected Apply restores an explicit standard tier", async () => {
+  const { currentThread } = await rejectUpdate({
+    previousOverride: undefined,
+    thread: makeThread(null),
+  });
+
+  assert.equal(Object.hasOwn(currentThread, "serviceTier"), true);
+  assert.equal(currentThread.serviceTier, null);
+});
+
+test("rejected Apply restores an explicit non-default tier", async () => {
+  const { currentThread } = await rejectUpdate({
+    previousOverride: undefined,
+    thread: makeThread("batch"),
+  });
+
+  assert.equal(currentThread.serviceTier, "batch");
+});
+
+test("the update gate prevents overlapping Apply operations on one thread", async () => {
+  const gate = new RunConfigUpdateGate();
+  let rejectFirst = (_error: Error) => {};
+  let secondRan = false;
+  const first = gate.run(
+    "thread-1",
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        rejectFirst = reject;
+      }),
+  );
+
+  assert.equal(gate.isPending("thread-1"), true);
+  assert.equal(
+    await gate.run("thread-1", async () => {
+      secondRan = true;
+    }),
+    false,
+  );
+  assert.equal(secondRan, false);
+
+  rejectFirst(new Error("first failed"));
+  await assert.rejects(first, /first failed/);
+  assert.equal(gate.isPending("thread-1"), false);
+  assert.equal(
+    await gate.run("thread-1", async () => {
+      secondRan = true;
+    }),
+    true,
+  );
+  assert.equal(secondRan, true);
+});
+
+test("the update gate allows different threads to update independently", async () => {
+  const gate = new RunConfigUpdateGate();
+  let resolveFirst = () => {};
+  const first = gate.run(
+    "thread-1",
+    () =>
+      new Promise<void>((resolve) => {
+        resolveFirst = resolve;
+      }),
+  );
+
+  assert.equal(await gate.run("thread-2", async () => {}), true);
+  resolveFirst();
+  assert.equal(await first, true);
+});

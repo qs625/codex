@@ -822,6 +822,7 @@ ipcMain.handle("codex:createThread", async (_event, payload) => {
     model: start.model ?? null,
     modelProvider: start.modelProvider ?? null,
     reasoningEffort: start.reasoningEffort ?? null,
+    serviceTier: start.serviceTier ?? null,
   };
   rememberThreadRuntime(start.thread.id, runtime);
   return {
@@ -893,6 +894,7 @@ ipcMain.handle("codex:setThreadRunConfig", async (_event, payload) => {
     model: payload.model ?? null,
     modelProvider: payload.modelProvider ?? null,
     reasoningEffort: payload.reasoningEffort ?? null,
+    serviceTier: payload.serviceTier ?? null,
     localOverride: true,
   });
   return { ok: true };
@@ -3573,6 +3575,9 @@ async function sendAutoResumeInput(thread, text) {
     model: thread?.model ?? null,
     modelProvider: thread?.modelProvider ?? null,
     effort: thread?.reasoningEffort ?? null,
+    ...(Object.prototype.hasOwnProperty.call(thread ?? {}, "serviceTier")
+      ? { serviceTier: thread.serviceTier ?? null }
+      : {}),
     text,
     skills: [],
     images: [],

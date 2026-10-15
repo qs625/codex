@@ -234,6 +234,7 @@ function renderConversationPanel(
       imageInputRef={React.createRef<HTMLInputElement>()}
       isHydrationStale={false}
       isLoadingThread={false}
+      isApplyingRunConfig={false}
       isSending={false}
       isStoppingTurn={false}
       onAddDraftSkill={() => {}}

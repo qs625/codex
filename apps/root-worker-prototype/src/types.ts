@@ -44,108 +44,108 @@ export type InterAgentDisplayContentPart =
 export type ThreadItem = ThreadItemTimestamps &
   (
     | {
-      type: "userMessage";
-      id: string;
-      content: Array<{
-        type: string;
-        text?: string;
-        image_url?: string;
-        name?: string;
-        path?: string;
-        text_elements?: unknown[];
-      }>;
-    }
-  | {
-      type: "agentMessage";
-      id: string;
-      text: string;
-      phase: string | null;
-      memoryCitation: unknown | null;
-    }
-  | {
-      type: "injectedContext";
-      id: string;
-      title: string;
-      preview: string;
-      sections: Array<{
-        label: string;
+        type: "userMessage";
+        id: string;
+        content: Array<{
+          type: string;
+          text?: string;
+          image_url?: string;
+          name?: string;
+          path?: string;
+          text_elements?: unknown[];
+        }>;
+      }
+    | {
+        type: "agentMessage";
+        id: string;
         text: string;
-      }>;
-    }
-  | {
-      type: "plan";
-      id: string;
-      text: string;
-    }
-  | {
-      type: "reasoning";
-      id: string;
-      summary: string[];
-      content: string[];
-    }
-  | {
-      type: "commandExecution";
-      id: string;
-      command: string;
-      cwd: string;
-      processId?: string | null;
-      source?: string | null;
-      status: string;
-      initialWaitMs?: number | null;
-      notifyOn?: "output" | "exit" | string | null;
-      aggregatedOutput: string | null;
-      exitCode: number | null;
-      durationMs: number | null;
-    }
-  | {
-      type: "commandExecutionNotification";
-      id: string;
-      commandItemId: string;
-      kind: "output" | "exit" | string;
-      message: string;
-      output: string | null;
-      exitCode: number | null;
-      createdAtMs: number;
-    }
-  | {
-      type: "commandWait";
-      id: string;
-      commandId: string;
-      status: "running" | "completed" | string;
-      notification: "output" | "exit" | string | null;
-      exitCode: number | null;
-      wallTimeSeconds: number;
-      waitTimeoutMs: number;
-      createdAtMs: number;
-    }
-  | {
-      type: "commandWriteStdin";
-      id: string;
-      commandId: string;
-      bytesWritten: number;
-      containsNewline: boolean;
-      createdAtMs: number;
-    }
-  | {
-      type: "fileChange";
-      id: string;
-      changes: Array<{ path: string; kind: string }>;
-      status: string;
-    }
-  | {
-      type: "collabAgentToolCall";
-      id: string;
-      tool: string;
-      status: string;
-      senderThreadId: string;
-      senderPath: string;
-      receiverThreadIds: string[];
-      receiverPaths: string[];
-      timeoutMs?: number | null;
-      prompt: string | null;
-      contentParts?: InterAgentDisplayContentPart[];
-      model: string | null;
-      reasoningEffort: string | null;
+        phase: string | null;
+        memoryCitation: unknown | null;
+      }
+    | {
+        type: "injectedContext";
+        id: string;
+        title: string;
+        preview: string;
+        sections: Array<{
+          label: string;
+          text: string;
+        }>;
+      }
+    | {
+        type: "plan";
+        id: string;
+        text: string;
+      }
+    | {
+        type: "reasoning";
+        id: string;
+        summary: string[];
+        content: string[];
+      }
+    | {
+        type: "commandExecution";
+        id: string;
+        command: string;
+        cwd: string;
+        processId?: string | null;
+        source?: string | null;
+        status: string;
+        initialWaitMs?: number | null;
+        notifyOn?: "output" | "exit" | string | null;
+        aggregatedOutput: string | null;
+        exitCode: number | null;
+        durationMs: number | null;
+      }
+    | {
+        type: "commandExecutionNotification";
+        id: string;
+        commandItemId: string;
+        kind: "output" | "exit" | string;
+        message: string;
+        output: string | null;
+        exitCode: number | null;
+        createdAtMs: number;
+      }
+    | {
+        type: "commandWait";
+        id: string;
+        commandId: string;
+        status: "running" | "completed" | string;
+        notification: "output" | "exit" | string | null;
+        exitCode: number | null;
+        wallTimeSeconds: number;
+        waitTimeoutMs: number;
+        createdAtMs: number;
+      }
+    | {
+        type: "commandWriteStdin";
+        id: string;
+        commandId: string;
+        bytesWritten: number;
+        containsNewline: boolean;
+        createdAtMs: number;
+      }
+    | {
+        type: "fileChange";
+        id: string;
+        changes: Array<{ path: string; kind: string }>;
+        status: string;
+      }
+    | {
+        type: "collabAgentToolCall";
+        id: string;
+        tool: string;
+        status: string;
+        senderThreadId: string;
+        senderPath: string;
+        receiverThreadIds: string[];
+        receiverPaths: string[];
+        timeoutMs?: number | null;
+        prompt: string | null;
+        contentParts?: InterAgentDisplayContentPart[];
+        model: string | null;
+        reasoningEffort: string | null;
         agentsStates: Record<
           string,
           {
@@ -156,176 +156,174 @@ export type ThreadItem = ThreadItemTimestamps &
             message?: string | null;
           }
         >;
-    }
-  | {
-      type: "collabAgentMessage";
-      id: string;
-      operation: string;
-      senderThreadId: string | null;
-      senderPath: string;
-      recipientThreadId: string | null;
-      recipientPath: string;
-      otherRecipientPaths: string[];
-      content: string;
-      contentParts?: InterAgentDisplayContentPart[];
-      triggerTurn: boolean;
-    }
-  | {
-      type: "conversationArtifact";
-      id: string;
-      title: string;
-      source?: ConversationArtifactSource | null;
-      mimeType: string;
-      content: string;
-      language?: string | null;
-      truncated?: boolean;
-    }
-  | {
-      type: "clientRecovery";
-      id: string;
-      activationId: string;
-      releaseId: string;
-      reason: string;
-      occurredAt: string;
-      fallbackReleaseId?: string | null;
-    }
-  | {
-      type: "modelStreamRecovery";
-      id: string;
-      committedItemCount: number;
-      reason:
-        | "streamDisconnected"
-        | "responseCompletedBeforeItemDone";
-      occurredAtMs: number;
-    }
-  | {
-      type: "collabAgentStatusUpdate";
-      id: string;
-      senderThreadId: string | null;
-      senderPath: string;
-      recipientThreadId: string | null;
-      recipientPath: string;
-      lifecycleStatus: {
-        path?: string | null;
-        agentNickname?: string | null;
-        agentRole?: string | null;
-        lifecycleStatus: ThreadLifecycleStatus;
-        message?: string | null;
-      };
-    }
-  | {
-      type: "dynamicToolCall";
-      id: string;
-      namespace: string | null;
-      tool: string;
-      arguments: unknown;
-      status: string;
-      contentItems: unknown[] | null;
-      success: boolean | null;
-      durationMs: number | null;
-    }
-  | {
-      type: "builtinToolCall";
-      id: string;
-      tool: string;
-      arguments: unknown;
-      status: string;
-      output: unknown | null;
-    }
-  | {
-      type: "eventDrivenToolCall";
-      id: string;
-      tool: string;
-      arguments: unknown;
-      status: string;
-      output: unknown | null;
-    }
-  | {
-      type: "eventDrivenTool";
-      id: string;
-      tool: string;
-      title: string;
-      text: string;
-    }
-  | {
-      type: "eventCommandCall";
-      id: string;
-      subscriptionId: string;
-      command: string;
-      cwd: string | null;
-      label: string | null;
-      status: string;
-      output: unknown | null;
-    }
-  | {
-      type: "eventCommandEvent";
-      id: string;
-      subscriptionId: string;
-      kind: string;
-      label: string | null;
-      command: string;
-      cwd: string | null;
-      line: string | null;
-      sequence: number | null;
-      exitCode: number | null;
-      signal: string | null;
-      message: string | null;
-      truncated: boolean;
-      createdAt: number;
-    }
-  | {
-      type: "workflowRunProgress";
-      id: string;
-      event: ThreadWorkflowRunProgressEvent;
-    }
-  | {
-      type: "mcpToolCall";
-      id: string;
-      server: string;
-      tool: string;
-      status: string;
-      arguments: unknown;
-      result: unknown | null;
-      error: unknown | null;
-      durationMs: number | null;
-    }
-  | {
-      type: "webSearch";
-      id: string;
-      query: string;
-      action: string | null;
-    }
-  | {
-      type: "enteredReviewMode" | "exitedReviewMode";
-      id: string;
-      review: string;
-    }
-  | {
-      type: "imageView";
-      id: string;
-      path: string | null;
-    }
-  | {
-      type: "imageGeneration";
-      id: string;
-      status: string | null;
-      revisedPrompt: string | null;
-      result: string | null;
-      savedPath: string | null;
-    }
-  | {
-      type: "threadGoalUpdate";
-      id: string;
-      goal: ThreadGoal;
-      action: ThreadGoalUpdateAction;
-      source: ThreadGoalUpdateSource;
-      previousStatus: ThreadGoalStatus | null;
-    }
-  | {
-      type: "contextCompaction";
-      id: string;
+      }
+    | {
+        type: "collabAgentMessage";
+        id: string;
+        operation: string;
+        senderThreadId: string | null;
+        senderPath: string;
+        recipientThreadId: string | null;
+        recipientPath: string;
+        otherRecipientPaths: string[];
+        content: string;
+        contentParts?: InterAgentDisplayContentPart[];
+        triggerTurn: boolean;
+      }
+    | {
+        type: "conversationArtifact";
+        id: string;
+        title: string;
+        source?: ConversationArtifactSource | null;
+        mimeType: string;
+        content: string;
+        language?: string | null;
+        truncated?: boolean;
+      }
+    | {
+        type: "clientRecovery";
+        id: string;
+        activationId: string;
+        releaseId: string;
+        reason: string;
+        occurredAt: string;
+        fallbackReleaseId?: string | null;
+      }
+    | {
+        type: "modelStreamRecovery";
+        id: string;
+        committedItemCount: number;
+        reason: "streamDisconnected" | "responseCompletedBeforeItemDone";
+        occurredAtMs: number;
+      }
+    | {
+        type: "collabAgentStatusUpdate";
+        id: string;
+        senderThreadId: string | null;
+        senderPath: string;
+        recipientThreadId: string | null;
+        recipientPath: string;
+        lifecycleStatus: {
+          path?: string | null;
+          agentNickname?: string | null;
+          agentRole?: string | null;
+          lifecycleStatus: ThreadLifecycleStatus;
+          message?: string | null;
+        };
+      }
+    | {
+        type: "dynamicToolCall";
+        id: string;
+        namespace: string | null;
+        tool: string;
+        arguments: unknown;
+        status: string;
+        contentItems: unknown[] | null;
+        success: boolean | null;
+        durationMs: number | null;
+      }
+    | {
+        type: "builtinToolCall";
+        id: string;
+        tool: string;
+        arguments: unknown;
+        status: string;
+        output: unknown | null;
+      }
+    | {
+        type: "eventDrivenToolCall";
+        id: string;
+        tool: string;
+        arguments: unknown;
+        status: string;
+        output: unknown | null;
+      }
+    | {
+        type: "eventDrivenTool";
+        id: string;
+        tool: string;
+        title: string;
+        text: string;
+      }
+    | {
+        type: "eventCommandCall";
+        id: string;
+        subscriptionId: string;
+        command: string;
+        cwd: string | null;
+        label: string | null;
+        status: string;
+        output: unknown | null;
+      }
+    | {
+        type: "eventCommandEvent";
+        id: string;
+        subscriptionId: string;
+        kind: string;
+        label: string | null;
+        command: string;
+        cwd: string | null;
+        line: string | null;
+        sequence: number | null;
+        exitCode: number | null;
+        signal: string | null;
+        message: string | null;
+        truncated: boolean;
+        createdAt: number;
+      }
+    | {
+        type: "workflowRunProgress";
+        id: string;
+        event: ThreadWorkflowRunProgressEvent;
+      }
+    | {
+        type: "mcpToolCall";
+        id: string;
+        server: string;
+        tool: string;
+        status: string;
+        arguments: unknown;
+        result: unknown | null;
+        error: unknown | null;
+        durationMs: number | null;
+      }
+    | {
+        type: "webSearch";
+        id: string;
+        query: string;
+        action: string | null;
+      }
+    | {
+        type: "enteredReviewMode" | "exitedReviewMode";
+        id: string;
+        review: string;
+      }
+    | {
+        type: "imageView";
+        id: string;
+        path: string | null;
+      }
+    | {
+        type: "imageGeneration";
+        id: string;
+        status: string | null;
+        revisedPrompt: string | null;
+        result: string | null;
+        savedPath: string | null;
+      }
+    | {
+        type: "threadGoalUpdate";
+        id: string;
+        goal: ThreadGoal;
+        action: ThreadGoalUpdateAction;
+        source: ThreadGoalUpdateSource;
+        previousStatus: ThreadGoalStatus | null;
+      }
+    | {
+        type: "contextCompaction";
+        id: string;
         summary?: string | null;
-    }
+      }
   );
 
 export type ConversationArtifactSource =
@@ -567,6 +565,7 @@ export type Thread = {
   modelProvider: string;
   model: string | null;
   reasoningEffort: string | null;
+  serviceTier?: string | null;
   createdAt: number;
   updatedAt: number;
   lifecycleStatus: ThreadLifecycleStatus;
@@ -656,6 +655,12 @@ export type RunReasoningEffortOption = {
   description: string;
 };
 
+export type RunModelServiceTier = {
+  id: string;
+  name: string;
+  description: string;
+};
+
 export type RunModel = {
   id: string;
   model: string;
@@ -670,6 +675,7 @@ export type RunModel = {
   contextWindow?: number | null;
   maxContextWindow?: number | null;
   autoCompactTokenLimit?: number | null;
+  serviceTiers?: RunModelServiceTier[];
   isDefault: boolean;
 };
 

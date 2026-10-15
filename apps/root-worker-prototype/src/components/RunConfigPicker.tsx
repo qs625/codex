@@ -3,12 +3,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon } from "./icons";
 import {
   ensureCurrentModelVisible,
+  getModelServiceTiers,
   getRunModelLabel,
   getRunModelKey,
   getSupportedReasoningEfforts,
   isSameRunModel,
   normalizeModelListResponse,
   resolveRunConfigDisplaySummary,
+  resolveServiceTierForModel,
   resolveSelectionForModel,
 } from "../lib/runConfig";
 import { toErrorMessage } from "../lib/shared";
@@ -18,11 +20,13 @@ import type { RunModel, RunModelListResponse, Thread } from "../types";
 export function RunConfigPicker({
   disabled,
   initialModelsForTest = [],
+  isApplying = false,
   onApply,
   selectedThread,
 }: {
   disabled: boolean;
   initialModelsForTest?: RunModel[];
+  isApplying?: boolean;
   onApply: (selection: RunConfigSelection) => void;
   selectedThread: Thread | null;
 }) {
@@ -40,6 +44,7 @@ export function RunConfigPicker({
   const [draftReasoningEffort, setDraftReasoningEffort] = useState<
     string | null
   >(null);
+  const [draftServiceTier, setDraftServiceTier] = useState<string | null>(null);
   const [fallbackMessage, setFallbackMessage] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -51,6 +56,7 @@ export function RunConfigPicker({
   );
   const activeModelLabel = activeSummary.modelLabel;
   const activeReasoningLabel = activeSummary.reasoningLabel;
+  const activeSpeedLabel = activeSummary.speedLabel;
   const activeSelection = activeSummary.selection;
   const selectedModel = useMemo(
     () =>
@@ -62,9 +68,11 @@ export function RunConfigPicker({
   const supportedEfforts = selectedModel
     ? getSupportedReasoningEfforts(selectedModel)
     : [];
+  const serviceTiers = selectedModel ? getModelServiceTiers(selectedModel) : [];
   const canApply = isRunConfigApplyEnabled({
-    disabled,
+    disabled: disabled || isApplying,
     draftReasoningEffort,
+    draftServiceTier,
     selectedModel,
     selectedThread,
   });
@@ -79,25 +87,27 @@ export function RunConfigPicker({
       draftReasoningEffort !==
         (activeSelection
           ? activeSelection.reasoningEffort
-          : selectedThread.reasoningEffort));
+          : selectedThread.reasoningEffort) ||
+      draftServiceTier !== (selectedThread.serviceTier ?? null));
 
   useEffect(() => {
     if (!isOpen) {
       return;
     }
     openThreadIdRef.current = selectedThread?.id ?? null;
-    setFallbackMessage(null);
-    setDraftModel(activeSelection?.model ?? selectedThread?.model ?? null);
-    setDraftModelProvider(
-      activeSelection
-        ? activeSelection.modelProvider
-        : (selectedThread?.modelProvider ?? null),
-    );
-    setDraftReasoningEffort(
-      activeSelection?.reasoningEffort ??
-        selectedThread?.reasoningEffort ??
-        null,
-    );
+    if (activeSelection) {
+      syncDraftForSelection(
+        activeSelection,
+        selectedThread?.reasoningEffort ?? null,
+        selectedThread?.serviceTier ?? null,
+      );
+    } else {
+      setFallbackMessage(null);
+      setDraftModel(selectedThread?.model ?? null);
+      setDraftModelProvider(selectedThread?.modelProvider ?? null);
+      setDraftReasoningEffort(selectedThread?.reasoningEffort ?? null);
+      setDraftServiceTier(selectedThread?.serviceTier ?? null);
+    }
   }, [isOpen]);
 
   useEffect(() => {
@@ -115,16 +125,19 @@ export function RunConfigPicker({
     syncDraftForSelection(
       activeSelection,
       selectedThread?.reasoningEffort ?? null,
+      selectedThread?.serviceTier ?? null,
     );
   }, [
     activeSelection?.model,
     activeSelection?.modelProvider,
     activeSelection?.reasoningEffort,
+    activeSelection?.serviceTier,
     draftModel,
     draftReasoningEffort,
     isOpen,
     selectedThread?.model,
     selectedThread?.reasoningEffort,
+    selectedThread?.serviceTier,
   ]);
 
   useEffect(() => {
@@ -226,6 +239,7 @@ export function RunConfigPicker({
         syncDraftForSelection(
           resolvedSummary.selection,
           selectedThread?.reasoningEffort ?? null,
+          selectedThread?.serviceTier ?? null,
         );
       }
     } catch (error) {
@@ -240,23 +254,36 @@ export function RunConfigPicker({
     triggerRef.current?.focus();
   }
 
-  function syncDraftForModel(model: RunModel, currentEffort: string | null) {
-    const selection = resolveSelectionForModel(model, currentEffort);
-    syncDraftForSelection(selection, currentEffort);
+  function syncDraftForModel(
+    model: RunModel,
+    currentEffort: string | null,
+    currentTier: string | null,
+  ) {
+    const selection = resolveSelectionForModel(
+      model,
+      currentEffort,
+      currentTier,
+    );
+    syncDraftForSelection(selection, currentEffort, currentTier);
   }
 
   function syncDraftForSelection(
     selection: RunConfigSelection,
     currentEffort: string | null,
+    currentTier: string | null,
   ) {
     setDraftModel(selection.model);
     setDraftModelProvider(selection.modelProvider);
     setDraftReasoningEffort(selection.reasoningEffort);
-    setFallbackMessage(
-      currentEffort && currentEffort !== selection.reasoningEffort
-        ? "已回退到该模型默认 reasoning"
-        : null,
-    );
+    setDraftServiceTier(selection.serviceTier);
+    const fallbackMessages: string[] = [];
+    if (currentEffort && currentEffort !== selection.reasoningEffort) {
+      fallbackMessages.push("已回退到该模型默认 reasoning");
+    }
+    if (currentTier && currentTier !== selection.serviceTier) {
+      fallbackMessages.push("输出速度已回退到标准");
+    }
+    setFallbackMessage(fallbackMessages.join("；") || null);
   }
 
   function selectModel(model: RunModel) {
@@ -264,10 +291,11 @@ export function RunConfigPicker({
       setDraftModel(model.model);
       setDraftModelProvider(model.modelProvider ?? null);
       setDraftReasoningEffort(selectedThread?.reasoningEffort ?? null);
+      setDraftServiceTier(selectedThread?.serviceTier ?? null);
       setFallbackMessage(null);
       return;
     }
-    syncDraftForModel(model, draftReasoningEffort);
+    syncDraftForModel(model, draftReasoningEffort, draftServiceTier);
   }
 
   function applySelection() {
@@ -283,6 +311,7 @@ export function RunConfigPicker({
       model: draftModel,
       modelProvider: draftModelProvider,
       reasoningEffort: draftReasoningEffort,
+      serviceTier: draftServiceTier,
       contextWindow: selectedModel.contextWindow ?? null,
       maxContextWindow: selectedModel.maxContextWindow ?? null,
       autoCompactTokenLimit: selectedModel.autoCompactTokenLimit ?? null,
@@ -296,10 +325,13 @@ export function RunConfigPicker({
         ref={triggerRef}
         type="button"
         className="run-config-trigger"
-        aria-label={`运行配置，当前模型 ${activeModelLabel}，reasoning ${activeReasoningLabel}`}
+        aria-label={`运行配置，当前模型 ${activeModelLabel}，reasoning ${activeReasoningLabel}${
+          activeSpeedLabel ? `，输出速度 ${activeSpeedLabel}` : ""
+        }${isApplying ? "，应用中" : ""}`}
+        aria-busy={isApplying}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        disabled={!selectedThread}
+        disabled={!selectedThread || isApplying}
         onClick={(event) => {
           event.stopPropagation();
           setIsOpen((current) => !current);
@@ -308,6 +340,8 @@ export function RunConfigPicker({
         <span className="run-config-trigger-title">运行配置</span>
         <span className="run-config-trigger-meta">
           {activeModelLabel} · {activeReasoningLabel}
+          {activeSpeedLabel ? ` · ${activeSpeedLabel}` : ""}
+          {isApplying ? " · 应用中" : ""}
         </span>
         <ChevronDownIcon />
       </button>
@@ -327,8 +361,10 @@ export function RunConfigPicker({
             draftModel={draftModel}
             draftModelProvider={draftModelProvider}
             draftReasoningEffort={draftReasoningEffort}
+            draftServiceTier={draftServiceTier}
             fallbackMessage={fallbackMessage}
             hasChanged={hasChanged}
+            isApplying={isApplying}
             isLoading={isLoading}
             loadError={loadError}
             models={models}
@@ -337,6 +373,8 @@ export function RunConfigPicker({
             onRetry={() => void loadModels()}
             onSelectModel={selectModel}
             onSelectReasoningEffort={setDraftReasoningEffort}
+            onSelectServiceTier={setDraftServiceTier}
+            serviceTiers={serviceTiers}
             supportedEfforts={supportedEfforts}
           />
         </div>
@@ -348,11 +386,13 @@ export function RunConfigPicker({
 export function isRunConfigApplyEnabled({
   disabled,
   draftReasoningEffort,
+  draftServiceTier,
   selectedModel,
   selectedThread,
 }: {
   disabled: boolean;
   draftReasoningEffort: string | null;
+  draftServiceTier: string | null;
   selectedModel: RunModel | null;
   selectedThread: Thread | null;
 }) {
@@ -361,6 +401,8 @@ export function isRunConfigApplyEnabled({
     selectedModel != null &&
     !selectedModel.current &&
     draftReasoningEffort != null &&
+    resolveServiceTierForModel(selectedModel, draftServiceTier) ===
+      draftServiceTier &&
     !disabled
   );
 }
@@ -371,8 +413,10 @@ export function RunConfigPopoverContent({
   draftModel,
   draftModelProvider,
   draftReasoningEffort,
+  draftServiceTier,
   fallbackMessage,
   hasChanged,
+  isApplying = false,
   isLoading,
   loadError,
   models,
@@ -381,6 +425,8 @@ export function RunConfigPopoverContent({
   onRetry,
   onSelectModel,
   onSelectReasoningEffort,
+  onSelectServiceTier,
+  serviceTiers,
   supportedEfforts,
 }: {
   canApply: boolean;
@@ -388,8 +434,10 @@ export function RunConfigPopoverContent({
   draftModel: string | null;
   draftModelProvider: string | null;
   draftReasoningEffort: string | null;
+  draftServiceTier: string | null;
   fallbackMessage: string | null;
   hasChanged: boolean;
+  isApplying?: boolean;
   isLoading: boolean;
   loadError: string | null;
   models: RunModel[];
@@ -398,6 +446,8 @@ export function RunConfigPopoverContent({
   onRetry: () => void;
   onSelectModel: (model: RunModel) => void;
   onSelectReasoningEffort: (effort: string) => void;
+  onSelectServiceTier: (tier: string | null) => void;
+  serviceTiers: ReturnType<typeof getModelServiceTiers>;
   supportedEfforts: string[];
 }) {
   return (
@@ -498,13 +548,54 @@ export function RunConfigPopoverContent({
             </div>
           </div>
 
+          {serviceTiers.length > 0 ? (
+            <div className="run-config-field">
+              <div className="run-config-label-row">
+                <span>输出速度</span>
+                <small>随所选模型支持项变化</small>
+              </div>
+              <div
+                className="run-config-speed-tiers"
+                role="radiogroup"
+                aria-label="输出速度"
+              >
+                <button
+                  type="button"
+                  className={draftServiceTier == null ? "selected" : ""}
+                  role="radio"
+                  aria-checked={draftServiceTier == null}
+                  onClick={() => onSelectServiceTier(null)}
+                >
+                  <span>标准</span>
+                  <small>使用服务商默认速度</small>
+                </button>
+                {serviceTiers.map((tier) => (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    className={tier.id === draftServiceTier ? "selected" : ""}
+                    role="radio"
+                    aria-checked={tier.id === draftServiceTier}
+                    aria-label={`${tier.name}：${tier.description}`}
+                    onClick={() => onSelectServiceTier(tier.id)}
+                  >
+                    <span>{tier.name}</span>
+                    <small>{tier.description}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {fallbackMessage ? (
             <div className="run-config-state">{fallbackMessage}</div>
           ) : null}
         </>
       ) : null}
 
-      {disabled ? (
+      {isApplying ? (
+        <div className="run-config-state">正在应用运行配置...</div>
+      ) : disabled ? (
         <div className="run-config-state">正在发送消息，稍后可应用切换</div>
       ) : null}
 

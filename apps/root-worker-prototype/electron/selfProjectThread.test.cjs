@@ -201,6 +201,7 @@ test("ensureSelfProjectThread creates and names a real self root when missing", 
           model: "gpt-5",
           modelProvider: "openai",
           reasoningEffort: null,
+          serviceTier: null,
         };
       }
       assert.equal(method, "thread/name/set");
@@ -225,6 +226,7 @@ test("ensureSelfProjectThread creates and names a real self root when missing", 
     model: "gpt-5",
     modelProvider: "openai",
     reasoningEffort: null,
+    serviceTier: null,
   });
   assert.deepEqual(
     result.threads.map((thread) => thread.id),
@@ -250,7 +252,10 @@ test("isSelfProjectThread recognizes backend-returned self threads without local
     true,
   );
   assert.equal(
-    isSelfProjectThread({ ...baseThread, parentThreadId: "parent" }, selfProject),
+    isSelfProjectThread(
+      { ...baseThread, parentThreadId: "parent" },
+      selfProject,
+    ),
     true,
   );
   assert.equal(
@@ -298,6 +303,7 @@ test("sendSelfCommandToThread reuses an existing self root and starts a turn", a
         model: "gpt-5.5",
         modelProvider: "modelhub-gpt",
         reasoningEffort: "high",
+        serviceTier: "priority",
       };
     },
     normalizeThread: (thread) => thread,
@@ -318,6 +324,7 @@ test("sendSelfCommandToThread reuses an existing self root and starts a turn", a
   assert.equal(result.thread.model, "gpt-5.5");
   assert.equal(result.thread.modelProvider, "modelhub-gpt");
   assert.equal(result.thread.reasoningEffort, "high");
+  assert.equal(result.thread.serviceTier, "priority");
   assert.equal(result.turn.id, "turn-1");
   assert.deepEqual(requests, []);
   assert.deepEqual(rememberedRuntime, []);
@@ -328,6 +335,7 @@ test("sendSelfCommandToThread reuses an existing self root and starts a turn", a
         model: "gpt-5.5",
         modelProvider: "modelhub-gpt",
         effort: "high",
+        serviceTier: "priority",
         text: "fix packaging",
         skills: [],
         images: [],
@@ -355,6 +363,7 @@ test("sendSelfCommandToThread materializes without putting user text in thread s
           model: "gpt-5",
           modelProvider: "openai",
           reasoningEffort: null,
+          serviceTier: null,
         };
       }
       assert.equal(method, "thread/name/set");
@@ -392,6 +401,7 @@ test("sendSelfCommandToThread materializes without putting user text in thread s
         model: "gpt-5",
         modelProvider: "openai",
         reasoningEffort: null,
+        serviceTier: null,
       },
     },
   ]);

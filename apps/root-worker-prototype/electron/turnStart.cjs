@@ -5,27 +5,48 @@ function buildTurnStartParams(payload, input) {
     model: payload.model ?? undefined,
     modelProvider: payload.modelProvider ?? undefined,
     effort: payload.effort ?? undefined,
+    ...(Object.prototype.hasOwnProperty.call(payload, "serviceTier")
+      ? { serviceTier: payload.serviceTier }
+      : {}),
   };
 }
 
 function mergeRuntimeOverride(previousRuntime, payload) {
-  return {
+  const runtime = {
     model: payload.model ?? previousRuntime?.model ?? null,
     modelProvider:
       payload.modelProvider ?? previousRuntime?.modelProvider ?? null,
     reasoningEffort: payload.effort ?? previousRuntime?.reasoningEffort ?? null,
   };
+  if (Object.prototype.hasOwnProperty.call(payload, "serviceTier")) {
+    return { ...runtime, serviceTier: payload.serviceTier ?? null };
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(previousRuntime ?? {}, "serviceTier")
+  ) {
+    return { ...runtime, serviceTier: previousRuntime.serviceTier ?? null };
+  }
+  return runtime;
 }
 
 function resolveRuntimeForResume(existingRuntime, resume) {
   if (existingRuntime?.localOverride) {
     return existingRuntime;
   }
-  return {
+  const runtime = {
     model: resume.model ?? null,
     modelProvider: resume.modelProvider ?? null,
     reasoningEffort: resume.reasoningEffort ?? null,
   };
+  if (Object.prototype.hasOwnProperty.call(resume, "serviceTier")) {
+    return { ...runtime, serviceTier: resume.serviceTier ?? null };
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(existingRuntime ?? {}, "serviceTier")
+  ) {
+    return { ...runtime, serviceTier: existingRuntime.serviceTier ?? null };
+  }
+  return runtime;
 }
 
 function applyThreadRuntimeOverlay(thread, runtime) {
@@ -38,7 +59,24 @@ function applyThreadRuntimeOverlay(thread, runtime) {
       thread,
       "reasoningEffort",
     ),
+    ...resolveServiceTierOverlay(runtime, thread),
   };
+}
+
+function resolveServiceTierOverlay(runtime, thread) {
+  if (
+    runtime?.localOverride &&
+    Object.prototype.hasOwnProperty.call(runtime, "serviceTier")
+  ) {
+    return { serviceTier: runtime.serviceTier ?? null };
+  }
+  if (Object.prototype.hasOwnProperty.call(thread, "serviceTier")) {
+    return { serviceTier: thread.serviceTier ?? null };
+  }
+  if (Object.prototype.hasOwnProperty.call(runtime ?? {}, "serviceTier")) {
+    return { serviceTier: runtime.serviceTier ?? null };
+  }
+  return {};
 }
 
 function resolveRuntimeOverlayField(runtime, thread, field) {

@@ -1313,6 +1313,7 @@ export function ConversationPanel({
   imageInputRef,
   isHydrationStale,
   isLoadingThread,
+  isApplyingRunConfig,
   isSending,
   isStoppingTurn,
   goal,
@@ -1353,6 +1354,7 @@ export function ConversationPanel({
   imageInputRef: RefObject<HTMLInputElement | null>;
   isHydrationStale: boolean;
   isLoadingThread: boolean;
+  isApplyingRunConfig: boolean;
   isSending: boolean;
   isStoppingTurn: boolean;
   goal: ThreadGoal | null;
@@ -1730,6 +1732,7 @@ export function ConversationPanel({
             <div className="composer-thread-meta">
               <RunConfigPicker
                 disabled={isSending}
+                isApplying={isApplyingRunConfig}
                 onApply={onUpdateRunConfig}
                 selectedThread={selectedThread}
               />

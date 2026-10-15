@@ -93,6 +93,11 @@ import {
 } from "./lib/runtimeRestartProgress";
 import type { RunConfigSelection } from "./lib/runConfig";
 import {
+  applyRunConfigUpdate,
+  RunConfigUpdateGate,
+  snapshotThreadRunConfig,
+} from "./lib/runConfigUpdate";
+import {
   applyRunConfigOverride,
   applyRunConfigSelectionToThread,
 } from "./lib/sendMessagePayload";
@@ -455,6 +460,9 @@ function App() {
   const [composerDraftsByThreadId, setComposerDraftsByThreadId] =
     useState<ComposerDraftsByThreadId>({});
   const [isSending, setIsSending] = useState(false);
+  const [applyingRunConfigThreadIds, setApplyingRunConfigThreadIds] = useState<
+    Set<string>
+  >(() => new Set());
   const [isStoppingTurn, setIsStoppingTurn] = useState(false);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [isSelectedThreadHydrationStale, setIsSelectedThreadHydrationStale] =
@@ -576,6 +584,7 @@ function App() {
   const runConfigOverrideByThreadIdRef = useRef<
     Map<string, RunConfigSelection>
   >(new Map());
+  const runConfigUpdateGateRef = useRef(new RunConfigUpdateGate());
   const loadedThreadIdsRef = useRef<Set<string>>(new Set());
   const staleThreadHydrationIdsRef = useRef<Set<string>>(new Set());
   const subscribedThreadIdsRef = useRef<Set<string>>(new Set());
@@ -1829,21 +1838,12 @@ function App() {
       model: string | null;
       modelProvider: string | null;
       reasoningEffort: string | null;
+      serviceTier?: string | null;
     },
   ) {
-    const existingThread =
-      threads.find((thread) => thread.id === threadId) ?? null;
-    const previousSelection = existingThread
-      ? {
-          model: existingThread.model,
-          modelProvider: existingThread.modelProvider,
-          reasoningEffort: existingThread.reasoningEffort,
-        }
-      : null;
     updateThreadLocally(threadId, (thread) =>
       applyRunConfigSelectionToThread(thread, selection),
     );
-    return previousSelection;
   }
 
   async function updateSelectedThreadRunConfig(selection: RunConfigSelection) {
@@ -1851,39 +1851,58 @@ function App() {
     if (!threadId) {
       return;
     }
-    setError(null);
-    runConfigOverrideByThreadIdRef.current.set(threadId, selection);
-    const previousSelection = updateThreadRunConfigLocally(threadId, selection);
-    try {
-      await window.codexDesktop.setThreadRunConfig({
-        threadId,
-        model: selection.model,
-        modelProvider: selection.modelProvider,
-        reasoningEffort: selection.reasoningEffort,
+    await runConfigUpdateGateRef.current.run(threadId, async () => {
+      setApplyingRunConfigThreadIds((current) => {
+        const next = new Set(current);
+        next.add(threadId);
+        return next;
       });
-    } catch (runConfigError) {
-      if (previousSelection) {
-        updateThreadRunConfigLocally(threadId, previousSelection);
-        if (
-          previousSelection.model != null &&
-          previousSelection.reasoningEffort != null
-        ) {
-          runConfigOverrideByThreadIdRef.current.set(threadId, {
-            model: previousSelection.model,
-            modelProvider: previousSelection.modelProvider,
-            reasoningEffort: previousSelection.reasoningEffort,
-            contextWindow: null,
-            maxContextWindow: null,
-            autoCompactTokenLimit: null,
-          });
-        } else {
-          runConfigOverrideByThreadIdRef.current.delete(threadId);
-        }
-      } else {
-        runConfigOverrideByThreadIdRef.current.delete(threadId);
+      setError(null);
+      const existingThread =
+        threadsRef.current.find((thread) => thread.id === threadId) ?? null;
+      const previousThreadSelection = existingThread
+        ? snapshotThreadRunConfig(existingThread)
+        : null;
+      const previousOverride =
+        runConfigOverrideByThreadIdRef.current.get(threadId);
+      try {
+        await applyRunConfigUpdate({
+          persist: async (nextSelection) => {
+            await window.codexDesktop.setThreadRunConfig({
+              threadId,
+              model: nextSelection.model,
+              modelProvider: nextSelection.modelProvider,
+              reasoningEffort: nextSelection.reasoningEffort,
+              serviceTier: nextSelection.serviceTier,
+            });
+          },
+          previousOverride,
+          previousThreadSelection,
+          selection,
+          setOverride: (nextOverride) => {
+            if (nextOverride) {
+              runConfigOverrideByThreadIdRef.current.set(
+                threadId,
+                nextOverride,
+              );
+            } else {
+              runConfigOverrideByThreadIdRef.current.delete(threadId);
+            }
+          },
+          setThreadSelection: (nextSelection) => {
+            updateThreadRunConfigLocally(threadId, nextSelection);
+          },
+        });
+      } catch (runConfigError) {
+        setError(toErrorMessage(runConfigError));
+      } finally {
+        setApplyingRunConfigThreadIds((current) => {
+          const next = new Set(current);
+          next.delete(threadId);
+          return next;
+        });
       }
-      setError(toErrorMessage(runConfigError));
-    }
+    });
   }
 
   function updateThreadSkillsLocally(threadId: string, skills: ThreadSkill[]) {
@@ -4608,6 +4627,10 @@ function App() {
                 imageInputRef={imageInputRef}
                 isHydrationStale={isSelectedThreadHydrationStale}
                 isLoadingThread={isLoadingThread}
+                isApplyingRunConfig={
+                  selectedThreadId != null &&
+                  applyingRunConfigThreadIds.has(selectedThreadId)
+                }
                 isSending={isSending}
                 isStoppingTurn={isStoppingTurn}
                 goal={selectedThreadGoal}

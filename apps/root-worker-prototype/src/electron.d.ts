@@ -265,6 +265,7 @@ declare global {
         model: string;
         modelProvider: string | null;
         reasoningEffort: string;
+        serviceTier: string | null;
       }) => Promise<{ ok: boolean }>;
       subscribeThread: (
         threadId: string,
@@ -585,7 +586,9 @@ declare global {
       sendMessage: (payload: {
         threadId: string;
         model?: string | null;
+        modelProvider?: string | null;
         effort?: string | null;
+        serviceTier?: string | null;
         text: string;
         skills?: Array<{
           name: string;

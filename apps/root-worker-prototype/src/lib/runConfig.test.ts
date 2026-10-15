@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 
 import {
   ensureCurrentModelVisible,
+  getModelServiceTiers,
   getRunModelLabel,
   normalizeModelListResponse,
   resolveRunConfigDisplaySummary,
+  resolveServiceTierForModel,
   resolveSelectionForModel,
 } from "./runConfig";
 import type { RunModel, Thread } from "../types";
@@ -114,6 +116,29 @@ test("normalizeModelListResponse keeps configured models near the top", () => {
   assert.equal(models[1]?.configured, true);
 });
 
+test("normalizeModelListResponse uses serviceTiers without mixing deprecated speed tiers", () => {
+  const model = makeModel({
+    serviceTiers: [
+      {
+        id: "priority",
+        name: "快速",
+        description: "更快返回输出",
+      },
+    ],
+  }) as RunModel & { additionalSpeedTiers: string[] };
+  model.additionalSpeedTiers = ["legacy-fast"];
+
+  const [normalized] = normalizeModelListResponse({ data: [model] });
+
+  assert.deepEqual(getModelServiceTiers(normalized!), [
+    {
+      id: "priority",
+      name: "快速",
+      description: "更快返回输出",
+    },
+  ]);
+});
+
 test("ensureCurrentModelVisible keeps an unknown current model selected", () => {
   const models = ensureCurrentModelVisible(
     normalizeModelListResponse({
@@ -144,6 +169,7 @@ test("ensureCurrentModelVisible keeps an unknown current model selected", () => 
     hidden: false,
     supportedReasoningEfforts: [{ reasoningEffort: "high", description: "" }],
     defaultReasoningEffort: "high",
+    serviceTiers: [],
     isDefault: false,
     current: true,
   });
@@ -178,6 +204,7 @@ test("ensureCurrentModelVisible keeps missing reasoning unselectable", () => {
       hidden: false,
       supportedReasoningEfforts: [],
       defaultReasoningEffort: "unknown",
+      serviceTiers: [],
       isDefault: false,
       current: true,
     },
@@ -191,6 +218,7 @@ test("resolveSelectionForModel keeps supported current effort", () => {
       model: "model-a",
       modelProvider: "provider-a",
       reasoningEffort: "low",
+      serviceTier: null,
       contextWindow: null,
       maxContextWindow: null,
       autoCompactTokenLimit: null,
@@ -203,6 +231,7 @@ test("resolveSelectionForModel falls back to model default effort", () => {
     model: "model-a",
     modelProvider: null,
     reasoningEffort: "medium",
+    serviceTier: null,
     contextWindow: null,
     maxContextWindow: null,
     autoCompactTokenLimit: null,
@@ -225,6 +254,7 @@ test("resolveSelectionForModel falls back to first supported effort when default
       model: "model-a",
       modelProvider: null,
       reasoningEffort: "low",
+      serviceTier: null,
       contextWindow: null,
       maxContextWindow: null,
       autoCompactTokenLimit: null,
@@ -246,6 +276,7 @@ test("resolveSelectionForModel carries model context metadata", () => {
       model: "model-a",
       modelProvider: null,
       reasoningEffort: "medium",
+      serviceTier: null,
       contextWindow: 128000,
       maxContextWindow: 256000,
       autoCompactTokenLimit: 90000,
@@ -271,10 +302,12 @@ test("resolveRunConfigDisplaySummary resolves inherited provider default from ca
     {
       modelLabel: "GPT-5.6 · openai",
       reasoningLabel: "high",
+      speedLabel: null,
       selection: {
         model: "gpt-5.6",
         modelProvider: "openai",
         reasoningEffort: "high",
+        serviceTier: null,
         contextWindow: null,
         maxContextWindow: null,
         autoCompactTokenLimit: null,
@@ -297,6 +330,7 @@ test("resolveRunConfigDisplaySummary keeps explicit current-only model concrete"
     {
       modelLabel: "thread-model · provider-a",
       reasoningLabel: "unresolved reasoning",
+      speedLabel: null,
       selection: null,
       provenance: "explicit",
     },
@@ -307,6 +341,7 @@ test("resolveRunConfigDisplaySummary reports inherited provider default", () => 
   assert.deepEqual(resolveRunConfigDisplaySummary(makeThread(), []), {
     modelLabel: "openai",
     reasoningLabel: "default",
+    speedLabel: null,
     selection: null,
     provenance: "inherited",
   });
@@ -325,9 +360,58 @@ test("resolveRunConfigDisplaySummary does not use another provider default", () 
     {
       modelLabel: "openai",
       reasoningLabel: "default",
+      speedLabel: null,
       selection: null,
       provenance: "inherited",
     },
+  );
+});
+
+test("resolveSelectionForModel preserves only supported service tiers", () => {
+  const model = makeModel({
+    serviceTiers: [
+      {
+        id: "priority",
+        name: "快速",
+        description: "更快返回输出",
+      },
+    ],
+  });
+
+  assert.equal(resolveServiceTierForModel(model, "priority"), "priority");
+  assert.equal(resolveServiceTierForModel(model, "unsupported"), null);
+  assert.equal(
+    resolveSelectionForModel(model, "medium", "priority").serviceTier,
+    "priority",
+  );
+  assert.equal(
+    resolveSelectionForModel(model, "medium", "unsupported").serviceTier,
+    null,
+  );
+});
+
+test("resolveRunConfigDisplaySummary uses the server tier name", () => {
+  const model = makeModel({
+    model: "gpt-5.6",
+    modelProvider: "openai",
+    serviceTiers: [
+      {
+        id: "priority",
+        name: "快速",
+        description: "更快返回输出",
+      },
+    ],
+  });
+
+  assert.equal(
+    resolveRunConfigDisplaySummary(
+      makeThread({
+        model: "gpt-5.6",
+        serviceTier: "priority",
+      }),
+      [model],
+    ).speedLabel,
+    "快速",
   );
 });
 

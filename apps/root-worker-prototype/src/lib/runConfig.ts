@@ -4,6 +4,7 @@ export type RunConfigSelection = {
   model: string;
   modelProvider: string | null;
   reasoningEffort: string;
+  serviceTier: string | null;
   contextWindow: number | null;
   maxContextWindow: number | null;
   autoCompactTokenLimit: number | null;
@@ -12,6 +13,7 @@ export type RunConfigSelection = {
 export type RunConfigDisplaySummary = {
   modelLabel: string;
   reasoningLabel: string;
+  speedLabel: string | null;
   selection: RunConfigSelection | null;
   provenance: "explicit" | "inherited" | "unresolved";
 };
@@ -82,6 +84,7 @@ function makeCurrentModel(
       ? [{ reasoningEffort: currentReasoningEffort, description: "" }]
       : [],
     defaultReasoningEffort: reasoningEffort,
+    serviceTiers: [],
     isDefault: false,
     current: true,
   };
@@ -98,14 +101,33 @@ export function resolveReasoningEffortForModel(
   return RunModelEffortOptions.fromModel(model).resolve(currentEffort);
 }
 
+export function getModelServiceTiers(model: RunModel) {
+  return model.serviceTiers ?? [];
+}
+
+export function resolveServiceTierForModel(
+  model: RunModel,
+  currentTier: string | null,
+) {
+  if (
+    currentTier &&
+    getModelServiceTiers(model).some((tier) => tier.id === currentTier)
+  ) {
+    return currentTier;
+  }
+  return null;
+}
+
 export function resolveSelectionForModel(
   model: RunModel,
   currentEffort: string | null,
+  currentTier: string | null = null,
 ): RunConfigSelection {
   return {
     model: model.model,
     modelProvider: model.modelProvider ?? null,
     reasoningEffort: resolveReasoningEffortForModel(model, currentEffort),
+    serviceTier: resolveServiceTierForModel(model, currentTier),
     contextWindow: model.contextWindow ?? null,
     maxContextWindow: model.maxContextWindow ?? null,
     autoCompactTokenLimit: model.autoCompactTokenLimit ?? null,
@@ -120,6 +142,7 @@ export function resolveRunConfigDisplaySummary(
     return {
       modelLabel: "unresolved model",
       reasoningLabel: "unresolved reasoning",
+      speedLabel: null,
       selection: null,
       provenance: "unresolved",
     };
@@ -133,7 +156,15 @@ export function resolveRunConfigDisplaySummary(
         matchedModel,
         thread.reasoningEffort,
       ),
-      selection: resolveSelectionForModel(matchedModel, thread.reasoningEffort),
+      speedLabel: resolveServiceTierLabel(
+        matchedModel,
+        thread.serviceTier ?? null,
+      ),
+      selection: resolveSelectionForModel(
+        matchedModel,
+        thread.reasoningEffort,
+        thread.serviceTier ?? null,
+      ),
       provenance: thread.model ? "explicit" : "inherited",
     };
   }
@@ -142,6 +173,7 @@ export function resolveRunConfigDisplaySummary(
     return {
       modelLabel: thread.modelProvider ?? "provider default",
       reasoningLabel: thread.reasoningEffort ?? "default",
+      speedLabel: thread.serviceTier ?? null,
       selection: null,
       provenance: "inherited",
     };
@@ -153,6 +185,7 @@ export function resolveRunConfigDisplaySummary(
         ? `${thread.model} · ${thread.modelProvider}`
         : thread.model,
       reasoningLabel: thread.reasoningEffort ?? "unresolved reasoning",
+      speedLabel: thread.serviceTier ?? null,
       selection: null,
       provenance: "explicit",
     };
@@ -161,9 +194,20 @@ export function resolveRunConfigDisplaySummary(
   return {
     modelLabel: "provider default",
     reasoningLabel: "default",
+    speedLabel: thread.serviceTier ?? null,
     selection: null,
     provenance: "unresolved",
   };
+}
+
+function resolveServiceTierLabel(model: RunModel, serviceTier: string | null) {
+  if (!serviceTier) {
+    return null;
+  }
+  return (
+    getModelServiceTiers(model).find((tier) => tier.id === serviceTier)?.name ??
+    serviceTier
+  );
 }
 
 export function isSameRunModel(
@@ -237,6 +281,7 @@ class RunModelCatalog {
         .map((model) => ({
           ...model,
           configured: model.configured ?? isConfiguredModel(model),
+          serviceTiers: model.serviceTiers ?? [],
         }))
         .filter((model) => !model.hidden),
     ).sorted();
