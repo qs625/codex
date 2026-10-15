@@ -80,6 +80,9 @@ pub struct ThreadHistoryBuilder {
     schedule_activities: HashMap<String, ScheduleSubscriptionActivity>,
     command_activities: HashMap<String, CommandExecutionActivity>,
     rolled_back_turn_ids: HashSet<String>,
+    superseded_item_ids_by_turn: HashMap<String, HashSet<String>>,
+    latest_committed_compaction_boundary: Option<(String, String)>,
+    pending_context_compaction: Option<(String, String)>,
 }
 
 impl Default for ThreadHistoryBuilder {
@@ -105,6 +108,9 @@ impl ThreadHistoryBuilder {
             schedule_activities: HashMap::new(),
             command_activities: HashMap::new(),
             rolled_back_turn_ids: HashSet::new(),
+            superseded_item_ids_by_turn: HashMap::new(),
+            latest_committed_compaction_boundary: None,
+            pending_context_compaction: None,
         }
     }
 
@@ -223,6 +229,7 @@ impl ThreadHistoryBuilder {
             EventMsg::ItemStarted(payload) => self.handle_item_started(payload),
             EventMsg::ItemCompleted(payload) => self.handle_item_completed(payload),
             EventMsg::ItemRetracted(payload) => {
+                self.retract_pending_context_compaction(&payload.turn_id, &payload.item_ids);
                 self.retract_items_from_turn(&payload.turn_id, &payload.item_ids);
             }
             EventMsg::ResponseItemCompleted(_) if project_event_msg_item(event).is_some() => {

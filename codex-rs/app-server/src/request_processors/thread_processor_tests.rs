@@ -695,6 +695,25 @@ mod thread_processor_behavior_tests {
         })
     }
 
+    fn injected_context(turn_id: &str, id: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::new(),
+            turn_id: turn_id.to_string(),
+            item: protocol::items::TurnItem::InjectedContext(
+                protocol::items::InjectedContextItem {
+                    id: id.to_string(),
+                    title: "Init Context".to_string(),
+                    preview: "Init Context".to_string(),
+                    sections: vec![protocol::items::InjectedContextSection {
+                        label: "User Preferences".to_string(),
+                        text: "# User Preferences\n\nProject body".to_string(),
+                    }],
+                },
+            ),
+            completed_at_ms: 4,
+        }))
+    }
+
     fn command_execution_item(
         id: &str,
         command: &str,
@@ -1062,6 +1081,12 @@ mod thread_processor_behavior_tests {
             "turn-1",
             vec![
                 context_compaction_item("item-1"),
+                ThreadItem::InjectedContext {
+                    id: "ctx-1".to_string(),
+                    title: "Init Context".to_string(),
+                    preview: "Environment".to_string(),
+                    sections: Vec::new(),
+                },
                 agent_message_item("item-2", "live agent suffix"),
             ],
         );
@@ -1073,7 +1098,7 @@ mod thread_processor_behavior_tests {
         assert_eq!(thread.turns[0].status, TurnStatus::InProgress);
         assert_eq!(
             turn_item_ids(&thread.turns[0]),
-            vec!["item-1", "item-1:summary", "live-item-1"]
+            vec!["item-1", "item-1:summary", "ctx-1", "live-item-1"]
         );
         assert!(matches!(
             &thread.turns[0].items[0],
@@ -1086,10 +1111,33 @@ mod thread_processor_behavior_tests {
                 if id == "item-1:summary" && text == "summary"
         ));
         assert!(matches!(
-            &thread.turns[0].items[2],
+            &thread.turns[0].items[3],
             ThreadItem::AgentMessage { id, text, .. }
                 if id == "live-item-1" && text == "live agent suffix"
         ));
+    }
+
+    #[test]
+    fn populate_thread_turns_from_history_drops_unproven_live_compaction_tail() {
+        let mut thread = completed_thread();
+        let persisted_items = vec![
+            turn_started("turn-1"),
+            user_message("trigger compact"),
+            compacted("summary"),
+        ];
+        let active_turn = in_progress_turn(
+            "turn-1",
+            vec![agent_message_item("late-live-item", "stale hydration tail")],
+        );
+
+        populate_thread_turns_from_history(&mut thread, &persisted_items, Some(&active_turn));
+
+        assert_eq!(thread.turns.len(), 1);
+        assert_eq!(
+            turn_item_ids(&thread.turns[0]),
+            vec!["item-2", "item-2:summary"]
+        );
+        assert_eq!(thread.turns[0].status, TurnStatus::InProgress);
     }
 
     #[test]
@@ -1130,6 +1178,10 @@ mod thread_processor_behavior_tests {
         ));
         assert!(matches!(
             &turns[0].items[2],
+            ThreadItem::InjectedContext { id, .. } if id == "ctx-1"
+        ));
+        assert!(matches!(
+            &turns[0].items[3],
             ThreadItem::AgentMessage { id, text, .. }
                 if id == "live-item-1" && text == "live agent suffix"
         ));
@@ -1226,6 +1278,12 @@ mod thread_processor_behavior_tests {
                     id: "item-1".to_string(),
                     summary: None,
                 },
+                ThreadItem::InjectedContext {
+                    id: "ctx-1".to_string(),
+                    title: "Init Context".to_string(),
+                    preview: "Environment".to_string(),
+                    sections: Vec::new(),
+                },
                 ThreadItem::AgentMessage {
                     id: "item-2".to_string(),
                     text: "live agent suffix".to_string(),
@@ -1257,7 +1315,7 @@ mod thread_processor_behavior_tests {
                 .iter()
                 .map(ThreadItem::id)
                 .collect::<Vec<_>>(),
-            vec!["item-1", "item-1:summary", "live-item-1"]
+            vec!["item-1", "item-1:summary", "ctx-1", "live-item-1"]
         );
         assert!(matches!(
             &turns[0].items[0],
@@ -1271,6 +1329,10 @@ mod thread_processor_behavior_tests {
         ));
         assert!(matches!(
             &turns[0].items[2],
+            ThreadItem::InjectedContext { id, .. } if id == "ctx-1"
+        ));
+        assert!(matches!(
+            &turns[0].items[3],
             ThreadItem::AgentMessage { id, text, .. }
                 if id == "live-item-1" && text == "live agent suffix"
         ));
@@ -1284,6 +1346,7 @@ mod thread_processor_behavior_tests {
             turn_started_at("compact-turn", 3),
             agent_message("pre compact"),
             compacted("summary"),
+            injected_context("compact-turn", "ctx-1"),
             agent_message("after compact suffix"),
             turn_complete("compact-turn", 4),
             turn_started_at("new-turn", 5),
@@ -1298,27 +1361,7 @@ mod thread_processor_behavior_tests {
     }
 
     fn compacted_flat_context_display_history_items() -> Vec<RolloutItem> {
-        let mut items = compacted_display_history_items();
-        items.insert(
-            6,
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
-                thread_id: ThreadId::new(),
-                turn_id: "compact-turn".to_string(),
-                item: protocol::items::TurnItem::InjectedContext(
-                    protocol::items::InjectedContextItem {
-                        id: "ctx-1".to_string(),
-                        title: "Init Context".to_string(),
-                        preview: "Init Context".to_string(),
-                        sections: vec![protocol::items::InjectedContextSection {
-                            label: "User Preferences".to_string(),
-                            text: "# User Preferences\n\nProject body".to_string(),
-                        }],
-                    },
-                ),
-                completed_at_ms: 4,
-            })),
-        );
-        items
+        compacted_display_history_items()
     }
 
     fn assert_flat_compaction_display_items(items: &[ThreadItem]) {
@@ -1361,7 +1404,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(
             all_turn_item_ids(&thread.turns),
-            vec!["item-3", "item-3:summary", "item-4", "item-5"]
+            vec!["item-3", "item-3:summary", "ctx-1", "item-4", "item-5"]
         );
         assert!(matches!(
             &thread.turns[0].items[0],
@@ -1380,6 +1423,7 @@ mod thread_processor_behavior_tests {
             turn_started("turn-compact"),
             user_message("trigger compact"),
             compacted("summary"),
+            injected_context("turn-compact", "ctx-1"),
             agent_message("visible after compact"),
             RolloutItem::EventMsg(EventMsg::ExecCommandEnd(
                 protocol::protocol::ExecCommandEndEvent {
@@ -1416,14 +1460,20 @@ mod thread_processor_behavior_tests {
         assert_eq!(thread.turns.len(), 1);
         assert_eq!(
             turn_item_ids(&thread.turns[0]),
-            vec!["item-2", "item-2:summary", "item-3", "exec-after-compact"]
+            vec![
+                "item-2",
+                "item-2:summary",
+                "ctx-1",
+                "item-3",
+                "exec-after-compact"
+            ]
         );
         assert!(matches!(
-            &thread.turns[0].items[2],
+            &thread.turns[0].items[3],
             ThreadItem::AgentMessage { text, .. } if text == "visible after compact"
         ));
         assert!(matches!(
-            &thread.turns[0].items[3],
+            &thread.turns[0].items[4],
             ThreadItem::CommandExecution { id, .. } if id == "exec-after-compact"
         ));
     }
@@ -1470,7 +1520,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(
             turn_item_ids(&thread.turns[0]),
-            vec!["item-3", "item-3:summary", "item-4"]
+            vec!["item-3", "item-3:summary", "ctx-1", "item-4"]
         );
         assert!(
             thread
@@ -1510,7 +1560,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(
             all_turn_item_ids(&thread.turns),
-            vec!["item-3", "item-3:summary", "item-4", "item-5"]
+            vec!["item-3", "item-3:summary", "ctx-1", "item-4", "item-5"]
         );
     }
 

@@ -6,10 +6,124 @@ use app_server_protocol::Turn;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
 use protocol::protocol::UserMessageEvent;
+use std::collections::HashSet;
 use tracing::warn;
 use uuid::Uuid;
 
 impl ThreadHistoryBuilder {
+    pub(super) fn item_was_superseded_by_compaction(
+        &self,
+        turn_id: &str,
+        item_id: &str,
+    ) -> bool {
+        self.superseded_item_ids_by_turn
+            .get(turn_id)
+            .is_some_and(|item_ids| item_ids.contains(item_id))
+    }
+
+    pub(super) fn record_compaction_boundary(
+        &mut self,
+        turn_id: String,
+        compaction_id: String,
+        superseded_item_ids: impl IntoIterator<Item = String>,
+        extends_committed_boundary: bool,
+    ) {
+        let mut item_ids = superseded_item_ids.into_iter().collect::<HashSet<_>>();
+        if extends_committed_boundary {
+            self.superseded_item_ids_by_turn
+                .entry(turn_id.clone())
+                .or_default()
+                .extend(item_ids);
+            self.latest_committed_compaction_boundary = Some((turn_id, compaction_id));
+            return;
+        }
+
+        if self
+            .latest_committed_compaction_boundary
+            .as_ref()
+            .is_some_and(|(committed_turn_id, _)| committed_turn_id == &turn_id)
+            && let Some(existing_item_ids) =
+                self.superseded_item_ids_by_turn.remove(&turn_id)
+        {
+            item_ids.extend(existing_item_ids);
+        }
+        self.superseded_item_ids_by_turn.clear();
+        if !item_ids.is_empty() {
+            self.superseded_item_ids_by_turn
+                .insert(turn_id.clone(), item_ids);
+        }
+        self.latest_committed_compaction_boundary = Some((turn_id, compaction_id));
+    }
+
+    pub(super) fn committed_compaction_id_for_turn(&self, turn_id: &str) -> Option<&str> {
+        self.latest_committed_compaction_boundary
+            .as_ref()
+            .filter(|(committed_turn_id, _)| committed_turn_id == turn_id)
+            .map(|(_, compaction_id)| compaction_id.as_str())
+    }
+
+    pub(super) fn can_update_latest_compaction_boundary(&self, turn_id: &str) -> bool {
+        self.latest_committed_compaction_boundary
+            .as_ref()
+            .is_none_or(|(committed_turn_id, _)| committed_turn_id == turn_id)
+    }
+
+    pub(super) fn rebind_compaction_state(&mut self, previous_turn_id: &str, turn_id: &str) {
+        if previous_turn_id == turn_id {
+            return;
+        }
+        if let Some(item_ids) = self
+            .superseded_item_ids_by_turn
+            .remove(previous_turn_id)
+        {
+            self.superseded_item_ids_by_turn
+                .entry(turn_id.to_string())
+                .or_default()
+                .extend(item_ids);
+        }
+        if let Some((committed_turn_id, _)) =
+            self.latest_committed_compaction_boundary.as_mut()
+            && committed_turn_id.as_str() == previous_turn_id
+        {
+            *committed_turn_id = turn_id.to_string();
+        }
+        if let Some((pending_turn_id, _)) = self.pending_context_compaction.as_mut()
+            && pending_turn_id.as_str() == previous_turn_id
+        {
+            *pending_turn_id = turn_id.to_string();
+        }
+    }
+
+    pub(super) fn take_pending_context_compaction_id(&mut self, turn_id: &str) -> Option<String> {
+        if self
+            .pending_context_compaction
+            .as_ref()
+            .is_some_and(|(pending_turn_id, _)| pending_turn_id == turn_id)
+        {
+            return self
+                .pending_context_compaction
+                .take()
+                .map(|(_, item_id)| item_id);
+        }
+        None
+    }
+
+    pub(super) fn retract_pending_context_compaction(
+        &mut self,
+        turn_id: &str,
+        item_ids: &[String],
+    ) {
+        if self
+            .pending_context_compaction
+            .as_ref()
+            .is_some_and(|(pending_turn_id, pending_item_id)| {
+                pending_turn_id == turn_id && item_ids.contains(pending_item_id)
+            })
+        {
+            self.pending_context_compaction = None;
+        }
+    }
+
     pub(super) fn finish_current_turn(&mut self) {
         self.pending_agent_message_responses.clear();
         if let Some(turn) = self.current_turn.take() {
@@ -78,6 +192,9 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn upsert_item_in_turn_id(&mut self, turn_id: &str, item: ThreadItem) {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return;
+        }
         if let Some(turn) = self.current_turn.as_mut()
             && turn.id == turn_id
         {
@@ -101,6 +218,9 @@ impl ThreadHistoryBuilder {
         turn_id: &str,
         item: ThreadItem,
     ) {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return;
+        }
         if turn_id.is_empty() {
             self.upsert_item_in_current_turn(item);
             return;
@@ -135,6 +255,9 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn upsert_item_in_turn_id_or_create(&mut self, turn_id: &str, item: ThreadItem) {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return;
+        }
         if let Some(turn) = self.current_turn.as_mut()
             && turn.id == turn_id
         {
@@ -162,6 +285,16 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn upsert_item_in_current_turn(&mut self, item: ThreadItem) {
+        let turn_id = self
+            .current_turn
+            .as_ref()
+            .map(|turn| turn.id.clone());
+        if turn_id
+            .as_deref()
+            .is_some_and(|turn_id| self.item_was_superseded_by_compaction(turn_id, item.id()))
+        {
+            return;
+        }
         let turn = self.ensure_turn();
         upsert_turn_item(&mut turn.items, item);
     }
@@ -171,6 +304,9 @@ impl ThreadHistoryBuilder {
         turn_id: &str,
         item: ThreadItem,
     ) {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return;
+        }
         let legacy_ids = &self.legacy_user_message_item_ids;
         let reconcile = |items: &mut Vec<ThreadItem>| {
             if let Some(existing) = items

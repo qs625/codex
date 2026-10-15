@@ -661,12 +661,43 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
         };
         let mut retained_prefix = retain_compaction_display_pairs(&turn.items[..prefix_end]);
         if index == turn_index {
-            retained_prefix.extend_from_slice(&turn.items[item_index..]);
+            retained_prefix.extend(retain_committed_compaction_head_and_continuation(
+                &turn.items,
+                item_index,
+            ));
         }
         turn.items = retained_prefix;
     }
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
+}
+
+fn retain_committed_compaction_head_and_continuation(
+    items: &[ThreadItem],
+    marker_index: usize,
+) -> Vec<ThreadItem> {
+    let Some(ThreadItem::ContextCompaction { id, .. }) = items.get(marker_index) else {
+        return Vec::new();
+    };
+    let summary_id = format!("{id}:summary");
+    let pair_end = if matches!(
+        items.get(marker_index + 1),
+        Some(ThreadItem::AgentMessage { id, .. }) if id == &summary_id
+    ) {
+        marker_index + 2
+    } else {
+        marker_index + 1
+    };
+    let continuation_index = items[pair_end..]
+        .iter()
+        .position(|item| matches!(item, ThreadItem::InjectedContext { .. }))
+        .map(|index| pair_end + index);
+
+    let mut retained = items[marker_index..pair_end].to_vec();
+    if let Some(continuation_index) = continuation_index {
+        retained.extend_from_slice(&items[continuation_index..]);
+    }
+    retained
 }
 
 fn dedupe_compaction_display_pairs(turns: &mut [Turn]) {
@@ -944,6 +975,15 @@ mod build_api_turns_from_rollout_items_tests {
         ]
     }
 
+    fn injected_context(id: &str) -> ThreadItem {
+        ThreadItem::InjectedContext {
+            id: id.into(),
+            title: "Init Context".into(),
+            preview: "Environment".into(),
+            sections: Vec::new(),
+        }
+    }
+
     fn compacted_rollout_item() -> RolloutItem {
         RolloutItem::Compacted(protocol::protocol::CompactedItem {
             message: String::new(),
@@ -995,6 +1035,7 @@ mod build_api_turns_from_rollout_items_tests {
                 vec![
                     agent_message("pre-compact", "pre compact"),
                     context_compaction("compact-1"),
+                    injected_context("ctx-1"),
                     agent_message("suffix-agent", "after compact suffix"),
                 ],
             ),
@@ -1015,13 +1056,13 @@ mod build_api_turns_from_rollout_items_tests {
                 .iter()
                 .flat_map(|turn| turn.items.iter().map(ThreadItem::id))
                 .collect::<Vec<_>>(),
-            vec!["compact-1", "suffix-agent", "new-agent"]
+            vec!["compact-1", "ctx-1", "suffix-agent", "new-agent"]
         );
         assert_eq!(turns[0].items[0], context_compaction("compact-1"));
     }
 
     #[test]
-    fn pruning_normalizes_legacy_compaction_summary_into_an_atomic_pair() {
+    fn pruning_normalizes_legacy_compaction_summary_and_drops_unproven_suffix() {
         let mut turns = vec![completed_turn(
             "compact-turn",
             vec![
@@ -1035,14 +1076,7 @@ mod build_api_turns_from_rollout_items_tests {
 
         prune_turns_to_latest_compaction_boundary(&mut turns);
 
-        assert_eq!(
-            turns[0].items,
-            [
-                compaction_pair("compact-1", "legacy summary"),
-                vec![agent_message("after-agent", "after")],
-            ]
-            .concat()
-        );
+        assert_eq!(turns[0].items, compaction_pair("compact-1", "legacy summary"));
     }
 
     #[test]
@@ -1399,6 +1433,7 @@ mod build_api_turns_from_rollout_items_tests {
                 agent_message("compact-old:summary", "old summary"),
                 context_compaction("compact-new"),
                 agent_message("compact-new:summary", "new summary"),
+                injected_context("ctx-new"),
                 agent_message("after", "after"),
             ],
         )];
@@ -1416,6 +1451,7 @@ mod build_api_turns_from_rollout_items_tests {
                 "compact-old:summary",
                 "compact-new",
                 "compact-new:summary",
+                "ctx-new",
                 "after"
             ]
         );
@@ -1436,6 +1472,7 @@ mod build_api_turns_from_rollout_items_tests {
                 vec![
                     context_compaction("compact-1"),
                     agent_message("compact-1:summary", "complete persisted"),
+                    injected_context("ctx-1"),
                     agent_message("live-after", "live suffix"),
                 ],
             ),
@@ -1449,7 +1486,10 @@ mod build_api_turns_from_rollout_items_tests {
             turns[0].items,
             [
                 compaction_pair("compact-1", "complete persisted compact summary"),
-                vec![agent_message("live-after", "live suffix")],
+                vec![
+                    injected_context("ctx-1"),
+                    agent_message("live-after", "live suffix"),
+                ],
             ]
             .concat()
         );

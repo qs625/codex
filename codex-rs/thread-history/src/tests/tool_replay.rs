@@ -350,7 +350,7 @@ use super::*;
             .iter()
             .map(ThreadItem::id)
             .collect::<Vec<_>>(),
-        vec!["item-1", "item-2", "item-3", "exec-after-compact",]
+        vec!["item-2", "item-2:summary", "item-3", "exec-after-compact",]
         );
         assert!(matches!(
             &turns[0].items[2],
