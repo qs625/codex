@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Release `sha256:dee6b41d0a0adfe79590509e172df8b0a4a7b4a410fd73feeefcecac466d7d31` from canonical `d136ac2fddeb7cbf356b646e9c671c6122139f2e` is installed and running. Startup metadata/lifecycle and Run Config output-speed are installed-effective; Compact archived-history UI is absent. Installed acceptance proved the Computer Use `computer-use-facts-v1` JS projection is not authoritative: the running `/Applications/Root Worker Computer Use.app` Swift MCP server still returns the old broad structure. Current work is the Swift projection plus safe stable-helper delivery/selection fix; after merge, build one new complete Capsule, restart once, and verify the real installed MCP results.
+Release `sha256:749288c3f55e561dedcf0f0fa09e1ef696252f1099b8d61a4eeb6cf0e150e5ef` from canonical `6e2bc33f999c3c0ed4976bb9779f77f8f788fcf0` is installed and running. Startup metadata/lifecycle, Run Config output-speed, Compact archive removal and the authoritative Swift Computer Use `computer-use-facts-v1` projection are installed-effective. The remaining interactive acceptance is the persistent cursor foreground visual matrix, which requires the user to place Firefox in front.
 
 ## Active Work
 
@@ -23,17 +23,17 @@ Release `sha256:dee6b41d0a0adfe79590509e172df8b0a4a7b4a410fd73feeefcecac466d7d31
   depends_on: canonical `396b1f38a15638e8e6a8b45662d3f255375f5afa`; existing typed `model/list.serviceTiers`, thread/session `serviceTier` and provider request path
   files: Root Worker RunConfigPicker, run-config model normalization/types, current-thread runtime overlay/apply path, focused frontend/Electron tests; no new backend field
   base_commit: `396b1f38a15638e8e6a8b45662d3f255375f5afa`
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   product_contract: The existing Run Config picker lets the user choose output speed only when the selected model's `model/list.serviceTiers` advertises supported tiers. Each option uses server-provided name/description and applies to the current thread's subsequent turns. Models without tiers show no speed control.
   design_intent: Extend the existing model+reasoning picker and existing typed service-tier transport end to end. Treat `serviceTiers` as authoritative; deprecated `additionalSpeedTiers` may be accepted only as bounded compatibility input if needed, never as the primary UI contract. Do not hard-code provider-specific tier names.
   interaction_contract: Entry remains the Run Config trigger. Opening loads model/list; selecting a model updates reasoning and output-speed options. Preserve the current tier only when supported by the new model, otherwise fall back to standard/default (`null`) with concise feedback. Apply is one atomic model/reasoning/speed change, disabled while sending; cancel leaves runtime unchanged; load/apply errors preserve the prior selection. Trigger summary should expose the active tier when non-default.
   invariants: Explicit thread model/reasoning/tier overrides remain scoped to later turns; default/null tier remains representable; switching unsupported models never sends an invalid tier; model provider identity stays part of selection; current model fallback remains usable; new-thread serviceTier path is unchanged; backend/provider validation remains authoritative.
   prohibited_paths: No hard-coded `priority`/speed catalog; no new page or duplicate model picker; no use of deprecated `additionalSpeedTiers` when typed `serviceTiers` is present; no silent retention of an unsupported tier; no backend schema expansion; no global config mutation when applying to one thread.
   regression_matrix: model with multiple service tiers; model with none; server-provided name/description; current supported tier preserved; switch to unsupported tier resets to null with feedback; apply payload/runtime overlay/next turn includes tier; cancel/error rollback; current model missing from catalog; keyboard/ARIA; model/reasoning existing behavior.
-  next_action: Include canonical merge in the next complete Capsule and verify server tier names, standard/null, Apply rollback and subsequent turn payload through installed self-debug.
+  next_action: none for installed UI; optional real Apply/turn remains intentionally unsent to avoid mutating an unrelated thread
   validation: Owner commit uses typed `serviceTiers`, preserves unknown/null/non-null semantics, atomically applies model/provider/reasoning/tier with exact rollback, gates same-thread concurrent Apply, and passes focused TS/React, 35 Electron tests, Prettier, production build and diff check. Fixed reviewer found and owner repaired rollback and stale-failure concurrency bugs; final P0/P1/P2/P3=0. PM design acceptance passed and Git merge was conflict-free. Canonical combined validation: Electron 88/88, frontend 358/358, production build and diff check pass.
   commit: owner `06251b60fa9d75a927f87428d1b265eedbb6c52f`; canonical merge `d86882946`
-  pending_capsule_delivery: batch with startup/lifecycle fix
+  pending_capsule_delivery: none; installed in `749288c3...`
 
 - id: startup-thread-list-blocked-by-restart-recovery-fanout
   owner: /self/owner_dev_3
@@ -44,17 +44,17 @@ Release `sha256:dee6b41d0a0adfe79590509e172df8b0a4a7b4a410fd73feeefcecac466d7d31
   depends_on: canonical archive-removal merge `396b1f38a15638e8e6a8b45662d3f255375f5afa`; installed release `sha256:6518804c58b6695240db6461ec9898104a028acd11c554600f1a49770ec8b22f`; preserve durable restart recovery liveness and occurrence dedupe
   files: Electron bootstrap orchestration, restart recovery fanout scheduling/status delivery, backend-owned semantic thread/list lifecycle projection and focused Electron/frontend/Rust tests
   base_commit: `396b1f38a15638e8e6a8b45662d3f255375f5afa`
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   product_contract: Project/thread metadata must render promptly after app-server readiness and must not wait for full `thread/read` recovery scans. Restart recovery remains durable, automatic, observable and capable of focusing/resuming the eligible thread after the list is visible. A thread with authoritative unfinished work before restart must not be projected as Done merely because the new runtime has not loaded/recovered it yet. `thread/list` must never expose `NotLoaded`; load/cold/live selection is a backend implementation detail.
   design_intent: Keep `thread/list(useStateDbOnly=true)` as the lightweight first-paint authority and move expensive recovery reconciliation off the renderer bootstrap critical path. Make backend list projection return only semantic lifecycle state derived from durable facts plus live overlay, while thread read/resume transparently owns loading. Reuse the existing occurrence/state-store dedupe, persisted lifecycle facts and background retry machinery; do not invent a second recovery state machine. Preserve unfinished Active/Waiting/recovery-pending semantics across restart until recovery or an authoritative terminal transition.
   problem_model: Installed self-debug after restart `call_8b0b13388c2b413ca01549619a89bc8c` held the renderer at `0 projects · 0 chats` for roughly two minutes. Electron `codex:bootstrap` obtains an initial metadata list but then synchronously awaits loaded-only fanout, listed-thread fanout, a second list and another fanout. Each fanout can serially invoke `thread/read(includeTurns=true)` across candidates before returning the list to React. The user also observed that threads which were not Done before restart were projected as Done afterward, indicating that restart-loss of live runtime / `notLoaded` fallback is incorrectly erasing durable unfinished-work semantics before recovery.
   invariants: Metadata list remains state-DB-only plus live lifecycle overlay and emits zero `NotLoaded`; recovery occurrence is delivered at most once per eligible thread; retryable restart recovery is not dropped or converted to terminal/manual retry; completed/Done threads are not resumed; restart-pending unfinished threads do not become Done solely because backend has not loaded them; recovery focus/selection cannot overwrite a newer explicit user selection; current thread/read live authority remains unchanged; load/cold/live selection stays backend-owned.
   prohibited_paths: No weakening/removing restart recovery; no client-side persisted/live merge; no full-history work before first metadata paint; no arbitrary fixed sleep; no CSS/loading/status-text workaround; no frontend normalization that merely renames `NotLoaded`; no blanket mapping of all legacy NotLoaded threads to Active; no duplicate recovery prompts; no new broad schema/state machine without evidence.
   regression_matrix: cold normal launch without pending recovery; restart with Active and Waiting(command/child/event) threads plus many truly Done threads; loaded thread absent from persisted list; recovery read slow/failing while metadata list still appears and unfinished status remains non-Done; occurrence dedupe across immediate/background retries; user selects another thread before recovery focus arrives; systemError/retryable and user-cancelled threads; root/subagent lifecycle; legacy persisted missing/NotLoaded input compatibility with zero NotLoaded output; second list/refresh does not flash unfinished threads back to Done; app-server unavailable/error; installed self-debug timing/status sequence and console.
-  next_action: Include canonical merge in the next complete Capsule, time first metadata paint after full restart, assert zero product NotLoaded and verify unfinished Active/Waiting does not flash Done while background recovery continues.
+  next_action: none
   validation: Owner moved recovery off the bootstrap critical path, projects cold list/read to semantic lifecycle with no product NotLoaded, preserves durable Active/Waiting/SystemError across graceful restart, and skips Done recovery reads while retaining occurrence dedupe and retry. Focused Rust, Electron and 341 frontend tests, debug app-server build, production frontend build and diff check pass. Fixed reviewer final P0/P1/P2=0. PM design acceptance passed and Git merge auto-resolved the shared main/types files without conflict. Canonical combined validation: Electron 88/88, frontend 358/358, four targeted Rust lifecycle/list/restart tests, debug app-server build, production build and diff check pass. Broad `thread_list` has two unrelated pre-existing assumption failures (external root agent_path and retrying mock response exhaustion); the modified pagination and lifecycle cases pass individually.
   commit: owner `b2168ee1d49828ea86f92e5132528e4259627311`; canonical merge `09db17038`
-  pending_capsule_delivery: required after fix merge
+  pending_capsule_delivery: none; installed in `749288c3...`
 
 - id: computer-use-facts-default-result-too-verbose
   owner: /self/owner_dev_2
@@ -65,16 +65,16 @@ Release `sha256:dee6b41d0a0adfe79590509e172df8b0a4a7b4a410fd73feeefcecac466d7d31
   depends_on: canonical `396b1f38a15638e8e6a8b45662d3f255375f5afa`; preserve installed target-bound action, safety, audit and persistent-cursor semantics
   files: existing JS projection plus `apps/root-worker-prototype/electron/computerUseMacNative.swift`, native/helper tests, and the existing stable-helper installation/selection boundary
   base_commit: initial JS slice `396b1f38a15638e8e6a8b45662d3f255375f5afa`; Swift installed-path follow-up `d136ac2fddeb7cbf356b646e9c671c6122139f2e`
-  status: owner_complete_reviewer_approved_pending_pm_merge
+  status: installed_effective
   product_contract: Default `computer-use-facts-v1` results contain only the typed facts needed to understand and continue the operation. Full observation, helper, overlay and audit internals appear only with explicit `includeDiagnostics=true`; screenshot data remains explicit opt-in.
   design_intent: Make the default structured payload itself concise by tool kind instead of constructing a broad evidence tree and relying on an 1800-byte emergency trimmer. Keep one authoritative facts protocol and a small hard budget only as a final guard.
   invariants: Preserve actionable permission/policy/error reasons, target identity, bounded find matches, act execution/recipient proof, image opt-in, safety gates, background target behavior, internal audit and persistent cursor.
   prohibited_paths: No UI/CSS-only folding, no default fullResult, no removal of structuredContent, no action-semantics change, and no random byte trimming as the primary projection.
   regression_matrix: permissions/start/observe/find/act/stop; success/blocked/error/background; zero/one/many matches; diagnostics false/true; screenshot false/true; no duplicate app/window/rect/proof in default results; default byte-size assertions.
-  next_action: PM design acceptance and canonical Git merge of the Swift/helper follow-up, followed by a new complete Capsule and installed MCP verification.
-  validation: The JS owner slice replaced the broad evidence tree with tool-specific whitelist projections and retained a 1200-byte UTF-8-aware emergency cap; canonical JS MCP 35/35 passed. Installed release `dee6b41d...` then disproved end-to-end effectiveness because app-server launches the stable Swift helper. Follow-up owner commit adds six tool-specific Swift projections, strict per-call screenshot opt-in, UTF-8-aware 1200-byte fallback, and makes helper equivalence include the current Capsule payload path so existing verified staging/signing/shutdown/atomic replacement/rollback runs when the stable helper still points at an old release. Fixed reviewer closed screenshot-state leakage, production-sequence fixture and fallback preservation/budget issues, then approved with no blockers. Owner reports native helper 9/9, artifact update 40/40, app-server environment 58/58, debug app-server build and diff check pass; worktree clean.
-  commit: initial owner `9cc89921c7`; canonical JS merge `c994a6553`; Swift/helper follow-up owner `9c1bca1999`
-  pending_capsule_delivery: new Capsule required after Swift/helper follow-up merge
+  next_action: none for concise facts; persistent cursor foreground visual acceptance remains tracked separately
+  validation: The JS owner slice replaced the broad evidence tree with tool-specific whitelist projections and retained a 1200-byte UTF-8-aware emergency cap; canonical JS MCP 35/35 passed. Installed release `dee6b41d...` then disproved end-to-end effectiveness because app-server launches the stable Swift helper. Follow-up owner commit adds six tool-specific Swift projections, strict per-call screenshot opt-in, UTF-8-aware 1200-byte fallback, and makes helper equivalence include the current Capsule payload path so existing verified staging/signing/shutdown/atomic replacement/rollback runs when the stable helper still points at an old release. Fixed reviewer closed screenshot-state leakage, production-sequence fixture and fallback preservation/budget issues, then approved with no blockers. Owner and canonical runs pass native helper 9/9, artifact update 40/40 and app-server environment 58/58; debug app-server build and diff check pass. PM merged as canonical `6e2bc33f9`. Installed release `749288c3...` refreshed the stable helper without changing its bundle identifier; its payload marker points to the new Capsule and its MCP process is a child of the new app-server. Real default permissions/start/observe/find/act/stop results omit helper paths/PID/signing details/window bounds; diagnostics true exposes fullResult; screenshot true emits image and the next omitted/false call emits none; Accessibility remains trusted and Screen Recording granted.
+  commit: initial owner `9cc89921c7`; canonical JS merge `c994a6553`; Swift/helper follow-up owner `9c1bca1999`; canonical merge `6e2bc33f9`
+  pending_capsule_delivery: none; installed in `749288c3...`
 
 - id: compact-client-memory-bounded-after-commit
   owner: /self/owner_dev_3
@@ -737,25 +737,25 @@ Release `sha256:dee6b41d0a0adfe79590509e172df8b0a4a7b4a410fd73feeefcecac466d7d31
 
 ## Installed Runtime Slice
 
-- id: canonical-d136ac2f-installed-delivery
+- id: canonical-6e2bc33f-installed-delivery
   owner: /self
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: complete_runtime_capsule_delivery_and_installed_startup_service_tier_computer_use_verification
   depends_on: startup metadata/recovery decoupling, semantic lifecycle projection, Run Config service tier, Compact archive removal and Computer Use compact facts
   files: complete external Runtime Capsule, Launcher control state, installed Electron renderer, app-server payload and stable Computer Use helper
-  base_commit: `d136ac2fddeb7cbf356b646e9c671c6122139f2e`
-  status: installed_effective_with_computer_use_swift_followup_required
-  capsule_evidence: Release `sha256:dee6b41d0a0adfe79590509e172df8b0a4a7b4a410fd73feeefcecac466d7d31`; 293 manifest entries; sourceCommit `d136ac2fddeb7cbf356b646e9c671c6122139f2e`; arm64 app-server; nested Runtime App strict/deep codesign passed.
-  restart_evidence: Completed request `runtime-restart:call_2e1f6110c71e4c5ba5abc761aeb93a09`; do not repeat it for the same build.
-  control_evidence: Selected/externalCurrent/activeLaunch point to `dee6b41d...`; externalPrevious is `6518804c...`; phase running with payload PID 55560; pending selection null.
-  renderer_evidence: Installed renderer URL points inside `dee6b41d...`; Electron 37.10.3; console 0 errors/0 warnings. Metadata appeared in about 128 ms as `4 projects · 0 chats`; no `NotLoaded`, `Inactive` or `Idle` labels; `/self` remained Active after restart. Compact archive DOM contains zero details/archive rows.
-  service_tier_evidence: Installed Run Config renders server-provided `Fast` and `1.5x speed, increased usage` plus standard/null. A real Apply/turn was intentionally not sent on an unrelated thread; transport remains covered by canonical tests.
-  computer_use_finding: Real installed MCP processes are new children of the installed app-server but execute `/Applications/Root Worker Computer Use.app`. Their Swift server still emits the old broad result despite the JS compact projection: permissions leaks helper bundle/signing/process fields and start includes window bounds. Capsule nested helper and stable helper have different CDHashes, so this slice is not installed-effective.
-  next_action: Merge Swift/helper follow-up, build a new complete Capsule, request a new restart and directly verify default/diagnostics MCP calls.
-  validation: startup/lifecycle, service tier and Compact presentation passed; Computer Use compact facts failed on the authoritative installed path.
-  commit: canonical `d136ac2fddeb7cbf356b646e9c671c6122139f2e`
-  pending_capsule_delivery: required after Swift/helper follow-up merge
+  base_commit: `6e2bc33f999c3c0ed4976bb9779f77f8f788fcf0`
+  status: installed_effective
+  capsule_evidence: Release `sha256:749288c3f55e561dedcf0f0fa09e1ef696252f1099b8d61a4eeb6cf0e150e5ef`; schema 2; 293 manifest entries; sourceCommit `6e2bc33f999c3c0ed4976bb9779f77f8f788fcf0`; arm64 app-server and Swift helper; Runtime and nested helper strict/deep codesign passed.
+  restart_evidence: Completed request `runtime-restart:call_3b4f9973cc7a49299a447da52d28dca8`; do not repeat it for this build.
+  control_evidence: Revision 247403; selected/externalCurrent/activeLaunch point to `749288c3...`; externalPrevious is `dee6b41d...`; active phase running with payload PID 61323; pending selection null; last failure null.
+  renderer_evidence: Installed renderer URL points inside `749288c3...`; Electron 37.10.3; ready complete; console 0 errors/0 warnings; tree indicators are one doing plus three done with no product NotLoaded/Inactive/Idle states. Compact archive DOM, alerts and error boundaries are all zero.
+  service_tier_evidence: Installed Run Config renders standard/null and server-provided `Fast: 1.5x speed, increased usage`. Cancel closed without mutation; a real Apply/turn was intentionally not sent.
+  computer_use_evidence: Stable helper bundle identifier remains `com.openai.root-worker-prototype.computer-use.dev`, strict signature is valid, payload marker points to `749288c3...`, and MCP PID 61434 is a child of new app-server PID 61332. Accessibility is trusted and Screen Recording granted. Default permissions/start/observe/find/act/stop are concise; diagnostics true retains fullResult; screenshot opt-in resets on the following omitted/false call; Firefox stayed background and overlay hidden.
+  next_action: user places Firefox foreground for the separate persistent-cursor visual matrix
+  validation: passed for startup/lifecycle, Run Config display, Compact archive removal and authoritative Computer Use concise facts
+  commit: canonical `6e2bc33f999c3c0ed4976bb9779f77f8f788fcf0`
+  pending_capsule_delivery: none
 
 - id: canonical-6a8ed206-installed-delivery
   owner: /self
