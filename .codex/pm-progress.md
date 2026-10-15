@@ -10,9 +10,30 @@
 
 ## Current Goal
 
-Release `sha256:749288c3f55e561dedcf0f0fa09e1ef696252f1099b8d61a4eeb6cf0e150e5ef` from canonical `6e2bc33f999c3c0ed4976bb9779f77f8f788fcf0` is installed and running. Startup metadata/lifecycle, Run Config output-speed, Compact archive removal and the authoritative Swift Computer Use `computer-use-facts-v1` projection are installed-effective. The remaining interactive acceptance is the persistent cursor foreground visual matrix, which requires the user to place Firefox in front.
+Release `sha256:749288c3f55e561dedcf0f0fa09e1ef696252f1099b8d61a4eeb6cf0e150e5ef` from canonical `6e2bc33f999c3c0ed4976bb9779f77f8f788fcf0` is installed and running. Startup metadata/lifecycle, Run Config output-speed, Compact archive removal and the authoritative Swift Computer Use `computer-use-facts-v1` projection are installed-effective. Two user-visible fixes are active: persistent cursor publication must remain bound immediately above its exact target window without a frontmost gate, and Compact must not leave a pre-Compact item below the new summary.
 
 ## Active Work
+
+- id: compact-post-summary-stale-previous-turn-item
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/compact-post-summary-stale-item`
+  task_type: high_priority_compact_boundary_semantics_bugfix
+  depends_on: canonical `9fee37b9fe`; preserve installed latest-Compact primary projection, stable marker/summary identity and bounded client memory
+  files: Compact typed event/turn ownership and root-worker thread/conversation boundary projection; focused Rust/frontend live/reload tests
+  base_commit: `9fee37b9fe`
+  status: dispatched
+  evidence: User observed one item from the previous logical turn remaining directly below the new Compact summary. Current frontend `latestContextCompactionBoundary` and `pruneThreadToLatestCommittedCompaction` slice the marker-owning turn at the marker index and retain every later item. App-server `prune_turns_to_latest_compaction_boundary` does the same, and the regression `compact marker keeps same-turn and later-turn entries after the boundary` explicitly encodes this broad retention. Therefore an old item that real-time delivery or hydration merges after the marker is misclassified as post-Compact content.
+  product_contract: A completed Compact replaces all content belonging to the pre-Compact logical history. The primary Conversation starts with exactly the latest marker and canonical summary, followed only by items definitively created by the post-Compact continuation or later user turns. No prior-turn message/tool/notification may remain below the summary merely because it shares the marker-owning turn or arrived later.
+  design_intent: Repair logical boundary ownership at the narrowest typed runtime/projection layer. Prefer correcting authoritative ordering/provenance with existing turn/item facts so clients can slice deterministically; only add a typed fact if owner proves current facts cannot distinguish old late delivery from true post-Compact output. Live and reload must converge.
+  invariants: Stable `<compact-id>` and `<compact-id>:summary` adjacency; provisional Compact rollback; bounded client state; true post-Compact tool/message output; active command tail; loaded live authority and cold persisted authority; provider parity; durable audit/model history remain intact.
+  prohibited_paths: No CSS/DOM hiding; no text/hash/timestamp/index guess; no blanket removal of all same-turn suffix items; no deletion/mutation of durable history; no client merge of persisted and live truth; no new schema/state machine without evidence; do not conflate this with the already identified legacy duplicate-summary alias.
+  regression_matrix: prior-turn assistant/tool item delivered before marker, late-delivered after marker and hydration-reordered after marker; true post-Compact assistant/tool item in the owning turn; later user turn; provisional start/multi-delta/completion/failure/retraction; live second Compact; reload/cold read; active command tail; repeated Compact; provider-neutral native/external paths.
+  next_action: Owner to prove the exact ordering/provenance cause, implement the simplest sufficient typed fix, reuse the fixed reviewer, and deliver focused validation plus a commit. Fixed owner_dev_3 could not be restored and its persisted path could not be recreated, so the clean synchronized owner_dev checkout was selected.
+  validation: Read-only PM inspection and installed self-debug confirm this is a data/projection boundary issue rather than CSS. Existing tests currently bless the overly broad same-turn retention rule.
+  commit: pending
+  pending_capsule_delivery: required after merge because this is an installed user-visible Compact regression
 
 - id: run-config-output-speed-service-tier
   owner: /self/owner_dev
