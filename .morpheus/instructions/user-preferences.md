@@ -1,6 +1,8 @@
 # User Preferences
 
 ## Stable Preferences
+- 自动 Compact 的正常阈值优先使用模型服务端或显式模型配置返回的正数 `auto_compact_token_limit`，该字段本身就是绝对触发 token 数，不再额外乘比例；字段缺失时才使用 `ceil(model context_window × model_auto_compact_ratio)`，默认比例为 90%。manual Compact 与真正的 context-window exceeded recovery 仍是独立安全路径。
+- Computer Use 的 persistent virtual cursor overlay 应持续绑定并发布在 exact target window 的紧邻上层，不以目标 app/window 是否 frontmost 为绘制门槛；后台时由 macOS 正常窗口层级自然遮挡，用户切回目标 app/window 后无需新 action 自动看到最后逻辑位置。不得自动 activate/raise、使用全局置顶 overlay、移动真实系统鼠标或走坐标 fallback。
 - Morpheus 自身源码的主 checkout 固定为 `~/.morpheus/source_workspace`；普通开发 worktree 固定使用相邻的 `source_workspace-dev`、`source_workspace-dev-2`、`source_workspace-dev-3`，后续构建也从这套 checkout 执行，不再使用 `~/Projects/my-codex*`。
 - 产品改动要选择合适的构建重启时机：重大 bugfix、重大 feature、Launcher/runtime/安装恢复链路改动，或需要真实安装态验收的修改，应从 `~/.morpheus/source_workspace` 立即构建 Launcher 期望的完整 Runtime Capsule并 full restart；低风险小修复不必每次单独重启，可以记录后与后续改动批量交付。必须区分“已 merge”和“已安装生效”，并持续记录待交付 commit 与当前 installed release。纯文档/协作规则修改无需构建重启。
 - 普通 dev checkout 的 owner 阶段不要求 release 构建；涉及 Rust/app-server/backend 启动路径时，owner 只需跑相关 focused tests 和 debug 后端编译（例如 `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`）。release build、完整 Runtime Capsule 构建、full restart 和安装态 self-debug 验证由 PM 在合并 canonical main 后负责。

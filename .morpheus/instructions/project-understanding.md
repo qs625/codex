@@ -14,6 +14,8 @@
 - 代码 crate、模块、变量名默认使用语义名，除非明确表达产品本身语义，否则不要带 Morpheus/Codex 等产品名。
 
 ## System Model
+- 自动 Compact 的正常触发 contract 是：若模型服务端或显式模型配置提供正数 `auto_compact_token_limit`，直接把它作为绝对触发 token 数；否则回退到 `ceil(model context_window × model_auto_compact_ratio)`，默认 ratio 为 `0.90`。不得对 `auto_compact_token_limit` 再乘 ratio。manual Compact、模型切换安全处理和 provider 返回的 context-window exceeded recovery 保持独立。
+- Computer Use persistent virtual cursor 的 overlay host 是 exact-window-scoped、click-through 且始终以正常窗口层级放在目标窗口紧邻上方；目标 app 在后台时不主动销毁或 frontmost-gate publication，而由 WindowServer 的真实 z-order/occlusion 隐藏。workspace activation 只可重新绑定既有 host，不能激活/raise 目标、设为跨 app 全局置顶、移动系统鼠标或绕过 target-bound Accessibility。
 - 这个项目的核心不是单一 CLI，而是一套围绕 thread、agent、tool call、event replay 和客户端展示组织起来的运行时系统。
 - Morpheus runtime 的首要活性不变量是模型应持续运行：所有 retryable transport failure、临时 provider failure、可恢复 lifecycle interruption 和 restart/reload 边界都应进入 durable、可取消、可观察的自动恢复，而不是结束 turn 或依赖用户手工重发。重试次数只能控制 backoff、fallback 和 telemetry，不能把 retryable failure 转成 terminal failure。只有用户取消、typed non-retryable auth/policy/protocol/input error，或缺少 idempotency/reconciliation 证据的 ambiguous external side effect 才能阻止自动推进；此时必须进入 durable blocked/reconciliation 状态并提供继续或接管路径，不能静默终止。
 - 断链恢复采用最小充分语义：保留 durable completed items 和已确认工具结果，未完成且不能可靠证明的数据直接 retract/drop，然后从 durable model history 新建请求；除非安装重启恢复确有必要，不为恢复短暂中间态扩展复杂持久化状态机。
