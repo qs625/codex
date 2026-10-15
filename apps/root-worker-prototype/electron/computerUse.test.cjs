@@ -562,16 +562,15 @@ test("clickText requires a unique pressable accessibility match before AXPress",
         method: "target-bound-overlay",
         proofStatus: "completed",
         logicalMovement: "completed",
-        overlayPublication: "background-hidden",
+        overlayPublication: "window-bound",
         nativeDispatch: "completed",
         systemCursorMoved: false,
-        backgroundDesktopOverlaySuppressed: true,
+        backgroundDesktopOverlaySuppressed: false,
       },
     },
     afterObservationSequence: 3,
   });
   assert.equal(state.overlay.visible, true);
-  assertHiddenOverlayClaim(overlayController, state.id);
   assert.equal(overlayController.destroyed, 0);
 });
 
@@ -601,7 +600,7 @@ for (const transitionCase of [
     nativeType: "confirmText",
   },
 ]) {
-  test(`${transitionCase.type} suppresses overlay when native visibility changes to background`, async () => {
+  test(`${transitionCase.type} keeps the overlay bound when native visibility changes to background`, async () => {
     const nativeClient = fakeNativeClient({
       nativeActionTargetVisibility: "background",
       observations: [
@@ -630,7 +629,7 @@ for (const transitionCase of [
     assert.equal(trace.visualProof.targetVisibility, "background");
     assert.equal(
       trace.visualProof.backgroundDesktopOverlaySuppressed,
-      true,
+      false,
     );
     assert.equal(trace.visualProof.proofStatus, "completed");
     assert.equal(
@@ -644,10 +643,9 @@ for (const transitionCase of [
     assert.equal(
       trace.audit.completion.actionEvidence.visualProof
         .backgroundDesktopOverlaySuppressed,
-      true,
+      false,
     );
     assert.equal(state.overlay.visible, true);
-    assertHiddenOverlayClaim(overlayController, state.id);
     assert.equal(overlayController.destroyed, 0);
     assert.deepEqual(
       nativeClient.actions.map((action) => action.type),
@@ -711,7 +709,7 @@ for (const transitionCase of [
     assert.equal(trace.visualProof.targetVisibility, "background");
     assert.equal(
       trace.visualProof.backgroundDesktopOverlaySuppressed,
-      true,
+      false,
     );
     assert.equal(trace.visualProof.proofStatus, "completed");
     assert.equal(
@@ -721,11 +719,9 @@ for (const transitionCase of [
     assert.equal(
       trace.audit.completion.actionEvidence.visualProof
         .backgroundDesktopOverlaySuppressed,
-      true,
+      false,
     );
-    assert.equal(state.overlay.visible, false);
-    assert.match(state.overlay.reason, /not frontmost/);
-    assertHiddenOverlayClaim(overlayController, state.id);
+    assert.equal(state.overlay.visible, true);
     assert.equal(overlayController.destroyed, 0);
     assert.deepEqual(
       nativeClient.actions.map((action) => action.type),
@@ -888,7 +884,10 @@ test("foreground semantic action publishes cursor movement before target-bound A
   assert.equal(state.trace.at(-1).status, "completed");
   assert.deepEqual(events.slice(0, 2), ["overlay-publish", "native-dispatch"]);
   assert.equal(state.trace.at(-1).visualProof.logicalMovement, "completed");
-  assert.equal(state.trace.at(-1).visualProof.overlayPublication, "published");
+  assert.equal(
+    state.trace.at(-1).visualProof.overlayPublication,
+    "window-bound",
+  );
   assert.equal(state.trace.at(-1).visualProof.nativeDispatch, "completed");
 });
 
@@ -959,7 +958,7 @@ test("background setText writes one unique writable AX element without activatio
   );
   assert.equal(
     state.trace.at(-1).evidence.visualProof.backgroundDesktopOverlaySuppressed,
-    true,
+    false,
   );
   assert.equal(
     state.trace.at(-1).evidence.visualProof.logicalMovement,
@@ -967,7 +966,7 @@ test("background setText writes one unique writable AX element without activatio
   );
   assert.equal(
     state.trace.at(-1).evidence.visualProof.overlayPublication,
-    "background-hidden",
+    "window-bound",
   );
   assert.equal(
     state.trace.at(-1).evidence.visualProof.nativeDispatch,
@@ -989,10 +988,9 @@ test("background setText writes one unique writable AX element without activatio
       .nativeExecution,
     "targetBoundAX",
   );
-  assert.equal(state.overlay.visible, false);
+  assert.equal(state.overlay.visible, true);
   assert.deepEqual(state.agentCursor, { x: 180, y: 105 });
   assert.equal(state.cursorEstablishedByAction, true);
-  assertHiddenOverlayClaim(overlayController, state.id);
   assert.equal(overlayController.destroyed, 0);
 });
 
@@ -1065,8 +1063,7 @@ test("background setText matches a writable AXComboBox by description only", asy
   );
   assert.equal(state.trace.at(-1).evidence.targetVisibility, "background");
   assert.equal(state.trace.at(-1).evidence.visualProof.systemCursorMoved, false);
-  assert.equal(state.overlay.visible, false);
-  assertHiddenOverlayClaim(overlayController, state.id);
+  assert.equal(state.overlay.visible, true);
   assert.equal(overlayController.destroyed, 0);
 });
 
@@ -1219,7 +1216,7 @@ test("background pressText presses one unique pressable AX element without activ
   );
   assert.equal(
     state.trace.at(-1).evidence.visualProof.backgroundDesktopOverlaySuppressed,
-    true,
+    false,
   );
   assert.equal(
     state.trace.at(-1).visualProof.method,
@@ -1232,12 +1229,11 @@ test("background pressText presses one unique pressable AX element without activ
     state.trace.at(-1).audit.completion.actionEvidence.method,
     "accessibility-press",
   );
-  assert.equal(state.overlay.visible, false);
-  assertHiddenOverlayClaim(overlayController, state.id);
+  assert.equal(state.overlay.visible, true);
   assert.equal(overlayController.destroyed, 0);
 });
 
-test("background-to-frontmost transition restores the persistent cursor without replaying trails", async () => {
+test("background-to-frontmost transition preserves the already-bound cursor without replaying trails", async () => {
   const observation = (targetVisibility) => ({
     activeApp: {
       name: targetVisibility === "frontmost" ? "Firefox" : "Finder",
@@ -1284,24 +1280,18 @@ test("background-to-frontmost transition restores the persistent cursor without 
 
   const background = await manager.act({ type: "pressText", text: "Send" });
   assert.equal(background.trace.at(-1).status, "completed");
-  assert.equal(background.overlay.visible, false);
+  assert.equal(background.overlay.visible, true);
   assert.deepEqual(background.agentCursor, { x: 120, y: 105 });
-  assertHiddenOverlayClaim(overlayController, background.id);
   const backgroundUpdateCount = overlayController.updates.length;
 
   const frontmostObservation = await manager.observe("visibility-change");
   assert.equal(frontmostObservation.targetVisibility, "frontmost");
-  assert.equal(overlayController.updates.length, backgroundUpdateCount + 1);
-  assert.deepEqual(overlayController.updates.at(-1).agentCursor, {
-    x: 120,
-    y: 105,
-  });
-  assert.deepEqual(overlayController.updates.at(-1).pathSamples, []);
+  assert.equal(overlayController.updates.length, backgroundUpdateCount);
 
   const frontmost = await manager.act({ type: "pressText", text: "Send" });
   assert.equal(frontmost.trace.at(-1).status, "completed");
   assert.equal(frontmost.overlay.visible, true);
-  assert.equal(overlayController.updates.length, backgroundUpdateCount + 3);
+  assert.equal(overlayController.updates.length, backgroundUpdateCount + 2);
   assert.equal(overlayController.updates.at(-1).targetWindowId, 123);
   assert.deepEqual(frontmost.agentCursor, { x: 120, y: 105 });
   assert.deepEqual(
@@ -1468,12 +1458,11 @@ test("pre-action background transition keeps the logical cursor and completes ta
   const trace = state.trace.at(-1);
 
   assert.equal(trace.status, "completed");
-  assert.equal(trace.visualProof.backgroundDesktopOverlaySuppressed, true);
+  assert.equal(trace.visualProof.backgroundDesktopOverlaySuppressed, false);
   assert.equal(trace.visualProof.nativeDispatch, "completed");
   assert.deepEqual(state.agentCursor, { x: 120, y: 105 });
   assert.equal(state.cursorEstablishedByAction, true);
-  assert.equal(state.overlay.visible, false);
-  assert.match(state.overlay.reason, /not frontmost/);
+  assert.equal(state.overlay.visible, true);
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
     ["pressText", "pressText"],
@@ -1558,7 +1547,7 @@ test("background confirmText uses AXConfirm without activation", async () => {
   assert.equal(state.trace.at(-1).evidence.dispatched, true);
 });
 
-test("unsupported AXConfirm hides the host but preserves the persistent logical cursor", async () => {
+test("unsupported AXConfirm keeps the host bound and preserves the persistent logical cursor", async () => {
   const nativeClient = fakeNativeClient({
     confirmUnsupported: true,
     nativeActionTargetVisibility: "background",
@@ -1595,7 +1584,7 @@ test("unsupported AXConfirm hides the host but preserves the persistent logical 
   assert.equal(trace.visualProof.targetVisibility, "background");
   assert.equal(
     trace.visualProof.backgroundDesktopOverlaySuppressed,
-    true,
+    false,
   );
   assert.match(trace.visualProof.error, /does not expose AXConfirm/);
   assert.equal(trace.evidence.visualProof.proofStatus, "failed");
@@ -1627,18 +1616,16 @@ test("unsupported AXConfirm hides the host but preserves the persistent logical 
         method: "target-bound-overlay",
         proofStatus: "failed",
         logicalMovement: "completed",
-        overlayPublication: "background-hidden",
+        overlayPublication: "window-bound",
         nativeDispatch: "failed",
         systemCursorMoved: false,
-        backgroundDesktopOverlaySuppressed: true,
+        backgroundDesktopOverlaySuppressed: false,
       },
     },
     afterObservationSequence: 2,
   });
-  assertHiddenOverlayClaim(overlayController, state.id);
   assert.equal(overlayController.destroyed, 0);
-  assert.equal(state.overlay.visible, false);
-  assert.match(state.overlay.reason, /not frontmost/);
+  assert.equal(state.overlay.visible, true);
   assert.deepEqual(state.agentCursor, { x: 180, y: 105 });
   assert.equal(state.cursorEstablishedByAction, true);
 });
@@ -1809,6 +1796,100 @@ test("semantic foreground dispatch is blocked when overlay publication throws", 
   assert.deepEqual(state.agentCursor, { x: 120, y: 105 });
   assert.ok(state.pointerPath.length >= 2);
   assert.equal(destroyed, 0);
+});
+
+test("semantic background dispatch continues when overlay publication throws", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        targetVisibility: "background",
+        perception: {
+          accessibilityElements: [axPressableButton("Send")],
+        },
+      },
+    ],
+  });
+  const overlayController = {
+    async update() {
+      throw new Error("overlay unavailable");
+    },
+    async destroy() {},
+  };
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+  await manager.startSession({ app: "Firefox" });
+
+  const state = await manager.act({ type: "pressText", text: "Send" });
+  const trace = state.trace.at(-1);
+
+  assert.equal(trace.status, "completed");
+  assert.equal(trace.evidence.dispatchAttempted, true);
+  assert.equal(trace.evidence.dispatched, true);
+  assert.equal(trace.visualProof.targetVisibility, "background");
+  assert.equal(trace.visualProof.overlayPublication, "failed");
+  assert.equal(trace.visualProof.nativeDispatch, "completed");
+  assert.match(trace.visualProof.error, /overlay unavailable/);
+  assert.match(trace.visualProof.reason, /overlay unavailable/);
+  assert.match(trace.evidence.visualProof.reason, /overlay unavailable/);
+  assert.match(
+    trace.audit.completion.actionEvidence.visualProof.reason,
+    /overlay unavailable/,
+  );
+  assert.deepEqual(
+    nativeClient.actions.map((action) => action.type),
+    ["pressText"],
+  );
+  assert.equal(state.overlay.visible, false);
+  assert.equal(state.overlay.publication, "failed");
+});
+
+test("completed dispatch records a failed proof when post-dispatch publication throws", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        targetVisibility: "frontmost",
+        perception: {
+          accessibilityElements: [axPressableButton("Send")],
+        },
+      },
+    ],
+  });
+  let updateCount = 0;
+  const overlayController = {
+    async update() {
+      updateCount += 1;
+      if (updateCount === 2) {
+        throw new Error("final proof unavailable");
+      }
+      return { available: true, visible: true };
+    },
+    async destroy() {},
+  };
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+  await manager.startSession({ app: "Firefox" });
+
+  const state = await manager.act({ type: "pressText", text: "Send" });
+  const trace = state.trace.at(-1);
+
+  assert.equal(trace.status, "completed");
+  assert.equal(trace.evidence.dispatchAttempted, true);
+  assert.equal(trace.evidence.dispatched, true);
+  assert.equal(trace.visualProof.proofStatus, "failed");
+  assert.equal(trace.visualProof.overlayPublication, "failed");
+  assert.match(trace.visualProof.reason, /final proof unavailable/);
+  assert.equal(trace.evidence.visualProof.overlayPublication, "failed");
+  assert.match(trace.evidence.visualProof.reason, /final proof unavailable/);
+  assert.equal(
+    trace.audit.completion.actionEvidence.visualProof.overlayPublication,
+    "failed",
+  );
+  assert.match(
+    trace.audit.completion.actionEvidence.visualProof.reason,
+    /final proof unavailable/,
+  );
+  assert.deepEqual(
+    nativeClient.actions.map((action) => action.type),
+    ["pressText"],
+  );
 });
 
 test("semantic foreground dispatch is blocked when overlay declines visibility", async () => {
@@ -3855,7 +3936,7 @@ test("post-action observation failure preserves completed action evidence", asyn
         method: "target-bound-overlay",
         proofStatus: "completed",
         logicalMovement: "completed",
-        overlayPublication: "published",
+        overlayPublication: "window-bound",
         nativeDispatch: "completed",
         systemCursorMoved: false,
         backgroundDesktopOverlaySuppressed: false,
@@ -3957,7 +4038,7 @@ for (const failureCase of [
         method: "target-bound-overlay",
         proofStatus: "failed",
         logicalMovement: "completed",
-        overlayPublication: "published",
+        overlayPublication: "window-bound",
         nativeDispatch: "failed",
         systemCursorMoved: false,
         backgroundDesktopOverlaySuppressed: false,
@@ -3987,7 +4068,7 @@ for (const failureCase of [
         method: "target-bound-overlay",
         proofStatus: "failed",
         logicalMovement: "completed",
-        overlayPublication: "published",
+        overlayPublication: "window-bound",
         nativeDispatch: "failed",
         systemCursorMoved: false,
         backgroundDesktopOverlaySuppressed: false,
@@ -4016,7 +4097,7 @@ for (const failureCase of [
         method: "target-bound-overlay",
         proofStatus: "failed",
         logicalMovement: "completed",
-        overlayPublication: "published",
+        overlayPublication: "window-bound",
         nativeDispatch: "failed",
         systemCursorMoved: false,
         backgroundDesktopOverlaySuppressed: false,
@@ -4077,7 +4158,7 @@ for (const failureCase of [
     assert.ok(state.pointerPath.length >= 2);
     assert.equal(state.lastVisualProof.proofStatus, "failed");
     assert.equal(state.lastVisualProof.logicalMovement, "completed");
-    assert.equal(state.lastVisualProof.overlayPublication, "published");
+    assert.equal(state.lastVisualProof.overlayPublication, "window-bound");
     assert.equal(state.lastVisualProof.nativeDispatch, "failed");
     assert.match(state.lastVisualProof.error, /native dispatch failed/);
     assert.equal(overlayController.destroyed, 0);
@@ -4146,7 +4227,7 @@ test("action failure replaces the current proof while preserving the cursor", as
         method: "target-bound-overlay",
         proofStatus: "failed",
         logicalMovement: "completed",
-        overlayPublication: "published",
+        overlayPublication: "window-bound",
         nativeDispatch: "failed",
         systemCursorMoved: false,
         backgroundDesktopOverlaySuppressed: false,
@@ -4164,7 +4245,7 @@ test("action failure replaces the current proof while preserving the cursor", as
   assert.ok(failed.pointerPath.length >= 2);
   assert.equal(failed.lastVisualProof.proofStatus, "failed");
   assert.equal(failed.lastVisualProof.logicalMovement, "completed");
-  assert.equal(failed.lastVisualProof.overlayPublication, "published");
+  assert.equal(failed.lastVisualProof.overlayPublication, "window-bound");
   assert.equal(failed.lastVisualProof.nativeDispatch, "failed");
   assert.match(failed.lastVisualProof.error, /Native confirmText failed/);
   assertCompletedTracePreserved(failed, completedTrace);

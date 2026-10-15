@@ -892,11 +892,10 @@ class ComputerUseManager {
       method: "target-bound-overlay",
       proofStatus: "targeted",
       logicalMovement: point ? "completed" : "unavailable",
-      overlayPublication:
-        targetVisibility === "frontmost" ? "pending" : "background-hidden",
+      overlayPublication: "pending",
       nativeDispatch: "pending",
       systemCursorMoved: false,
-      backgroundDesktopOverlaySuppressed: targetVisibility !== "frontmost",
+      backgroundDesktopOverlaySuppressed: false,
       point,
     };
     traceItem.visualProof = proof;
@@ -919,12 +918,7 @@ class ComputerUseManager {
     }
     traceItem.visualProof = {
       ...traceItem.visualProof,
-      overlayPublication:
-        targetVisibility === "frontmost"
-          ? visible
-            ? "published"
-            : "failed"
-          : "background-hidden",
+      overlayPublication: visible ? "window-bound" : "failed",
       pathSamples: traceItem.agentCursorPath ?? [],
     };
     this.session.lastVisualProof = traceItem.visualProof;
@@ -978,12 +972,9 @@ class ComputerUseManager {
         "target-bound-overlay",
       proofStatus,
       logicalMovement: point ? "completed" : "unavailable",
-      overlayPublication:
-        targetVisibility === "frontmost"
-          ? this.session.overlay?.visible
-            ? "published"
-            : "failed"
-          : "background-hidden",
+      overlayPublication: this.session.overlay?.visible
+        ? "window-bound"
+        : "failed",
       nativeDispatch:
         traceItem.evidence?.dispatched === true
           ? "completed"
@@ -991,12 +982,10 @@ class ComputerUseManager {
             ? "failed"
             : "not-attempted",
       systemCursorMoved: false,
-      backgroundDesktopOverlaySuppressed: targetVisibility !== "frontmost",
+      backgroundDesktopOverlaySuppressed: false,
       reason:
         error ??
-        (targetVisibility === "frontmost"
-          ? "Target-bound proxy cursor can be drawn over the frontmost target window."
-          : "Target-bound action completed while the proxy cursor remained hidden for the background target."),
+        "Target-bound proxy cursor is attached directly above the resolved target window.",
       error,
       point,
       targetWindowBounds: targetWindow,
@@ -1039,14 +1028,20 @@ class ComputerUseManager {
           };
           return;
         }
-        if (
-          targetVisibility === "frontmost" &&
-          overlayVisible === false
-        ) {
-          throw new Error(
+        if (overlayVisible === false) {
+          const overlayError =
             this.session.overlay?.reason ||
-              "Computer Use overlay was unavailable for visual proof.",
-          );
+            "Computer Use overlay was unavailable for visual proof.";
+          traceItem.visualProof = {
+            ...traceItem.visualProof,
+            proofStatus: "failed",
+            overlayPublication: "failed",
+            reason: overlayError,
+            error: overlayError,
+          };
+          if (targetVisibility === "frontmost") {
+            throw new Error(overlayError);
+          }
         }
       } catch (error) {
         if (visualGeneration !== this.visualGeneration) {
@@ -1060,6 +1055,8 @@ class ComputerUseManager {
         traceItem.visualProof = {
           ...traceItem.visualProof,
           proofStatus: "failed",
+          overlayPublication: "failed",
+          reason: errorMessage(error),
           error: errorMessage(error),
         };
       }
@@ -1114,17 +1111,6 @@ class ComputerUseManager {
       targetVisibilityOverride === "background"
         ? "background"
         : observedTargetVisibility;
-    if (this.session && targetVisibility !== "frontmost") {
-      this.session.overlay = {
-        mode: "target-bound",
-        visible: false,
-        publication: "background-hidden",
-        reason:
-          "Agent cursor overlay is hidden because the target app is not frontmost.",
-      };
-      await this.claimHiddenOverlay();
-      return false;
-    }
     if (!this.overlayController || !this.session?.agentCursor) {
       if (this.session) {
         this.session.overlay = {
@@ -1212,6 +1198,9 @@ class ComputerUseManager {
         reason: `Computer Use overlay failed: ${errorMessage(error)}`,
       };
       await this.claimHiddenOverlay();
+      if (targetVisibility !== "frontmost") {
+        return false;
+      }
       throw error;
     }
     if (
@@ -1241,7 +1230,7 @@ class ComputerUseManager {
     this.session.overlay = {
       mode: "target-bound",
       visible: true,
-      publication: "published",
+      publication: "window-bound",
       reason: null,
       targetWindowId,
       targetBounds: { ...targetBounds },
@@ -1277,20 +1266,14 @@ class ComputerUseManager {
     const previousWindowId = Number(this.session.overlay?.targetWindowId);
     this.repositionCursorFromAnchor(targetBounds, targetWindowId);
     if (
-      this.session.targetVisibility !== "frontmost" ||
       targetWindow?.minimized === true
     ) {
       this.session.overlay = {
         mode: "target-bound",
         visible: false,
-        publication:
-          this.session.targetVisibility === "frontmost"
-            ? "window-hidden"
-            : "background-hidden",
+        publication: "window-hidden",
         reason:
-          this.session.targetVisibility === "frontmost"
-            ? "Agent cursor overlay is hidden because the resolved target window is minimized."
-            : "Agent cursor overlay is hidden because the target app is not frontmost.",
+          "Agent cursor overlay is hidden because the resolved target window is minimized.",
       };
       await this.claimHiddenOverlay();
       return ownsObservation();
@@ -2603,6 +2586,9 @@ function visualProofSummary(proof) {
     systemCursorMoved: proof.systemCursorMoved === true,
     backgroundDesktopOverlaySuppressed:
       proof.backgroundDesktopOverlaySuppressed === true,
+    ...(proof.overlayPublication === "failed"
+      ? { reason: proof.reason ?? proof.error ?? null }
+      : {}),
   };
 }
 

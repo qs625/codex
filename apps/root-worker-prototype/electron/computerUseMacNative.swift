@@ -2323,8 +2323,7 @@ func mcpTargetWindowBounds(_ observation: [String: Any]?) -> [String: Any]? {
 func mcpTargetWindowOverlayContext(
   _ observation: [String: Any]?
 ) -> [String: Any]? {
-  guard observation?["targetVisibility"] as? String == "frontmost",
-    let targetApp = observation?["targetApp"] as? [String: Any],
+  guard let targetApp = observation?["targetApp"] as? [String: Any],
     let window = targetApp["window"] as? [String: Any],
     window["minimized"] as? Bool != true,
     let windowId = number(window["windowId"] ?? window["id"]).map(Int.init),
@@ -2400,8 +2399,8 @@ func mcpPublishOverlay(
       "mode": "target-bound",
       "visible": false,
       "state": actionState,
-      "publication": "background-hidden",
-      "reason": "Agent cursor overlay is hidden because the target app is not frontmost or the resolved target window is unavailable.",
+      "publication": "window-hidden",
+      "reason": "Agent cursor overlay is hidden because the resolved target window is unavailable or minimized.",
     ]
     mcpClaimHiddenOverlay(session)
     return session.overlay
@@ -2413,7 +2412,7 @@ func mcpPublishOverlay(
     "method": method as Any,
     "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
     "logicalMovement": "completed",
-    "overlayPublication": "published",
+    "overlayPublication": "window-bound",
     "nativeDispatch": actionState == "target" || actionState == "press" ||
       actionState == "text-target" || actionState == "confirm"
       ? "pending"
@@ -2454,7 +2453,7 @@ func mcpPublishOverlay(
     "mode": "target-bound",
     "visible": visible,
     "state": actionState,
-    "publication": visible ? "published" : "failed",
+    "publication": visible ? "window-bound" : "failed",
     "ownerId": session.id,
     "reason": visible ? NSNull() : response["reason"] ?? "Overlay update was unavailable.",
   ]
@@ -2802,16 +2801,13 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
     ]
     session.agentCursor = point
   }
-  let targetVisibility = session.observation?["targetVisibility"] as? String ?? "unknown"
-  if targetVisibility != "frontmost" || window["minimized"] as? Bool == true {
+  if window["minimized"] as? Bool == true {
     mcpClaimHiddenOverlay(session)
     session.overlay = [
       "mode": "target-bound",
       "visible": false,
-      "publication": targetVisibility == "frontmost" ? "window-hidden" : "background-hidden",
-      "reason": targetVisibility == "frontmost"
-        ? "Agent cursor overlay is hidden because the resolved target window is minimized."
-        : "Agent cursor overlay is hidden because the target app is not frontmost.",
+      "publication": "window-hidden",
+      "reason": "Agent cursor overlay is hidden because the resolved target window is minimized.",
     ]
     return
   }
@@ -3080,11 +3076,11 @@ func mcpEvidenceWithVisualProof(
       ? "unavailable"
       : "completed",
     "overlayPublication": overlay["publication"] ??
-      ((overlay["visible"] as? Bool == true) ? "published" : "background-hidden"),
+      ((overlay["visible"] as? Bool == true) ? "window-bound" : "failed"),
     "nativeDispatch": nativeDispatch,
     "systemCursorMoved": false,
     "targetVisibility": targetVisibility,
-    "backgroundDesktopOverlaySuppressed": (targetVisibility as? String) != "frontmost",
+    "backgroundDesktopOverlaySuppressed": false,
     "error": error as Any,
   ]
   return result

@@ -209,6 +209,7 @@ class ComputerUseOverlayController {
   constructor({
     BrowserWindow,
     hostApp,
+    systemPreferences,
     logger = console,
     restoreActivationPolicy = true,
     setTimeoutFn = setTimeout,
@@ -217,6 +218,7 @@ class ComputerUseOverlayController {
   } = {}) {
     this.BrowserWindow = BrowserWindow;
     this.hostApp = hostApp ?? null;
+    this.systemPreferences = systemPreferences ?? null;
     this.logger = logger;
     this.restoreActivationPolicy = restoreActivationPolicy;
     this.setTimeoutFn = setTimeoutFn;
@@ -228,6 +230,8 @@ class ComputerUseOverlayController {
     this.ownerId = null;
     this.operationGeneration = 0;
     this.activeOperation = null;
+    this.workspaceActivationSubscriptionId = null;
+    this.workspaceActivationSubscriptionToken = null;
   }
 
   async update(payload) {
@@ -256,7 +260,6 @@ class ComputerUseOverlayController {
     }
     if (
       !agentCursor ||
-      payload?.targetVisibility !== "frontmost" ||
       !targetBounds ||
       !targetWindowId ||
       !pointInOverlayBounds(agentCursor, targetBounds)
@@ -266,9 +269,7 @@ class ComputerUseOverlayController {
         available: true,
         visible: false,
         reason:
-          payload?.targetVisibility !== "frontmost"
-            ? "Agent cursor overlay is hidden because the target app is not frontmost."
-            : "Agent cursor overlay is hidden because the resolved target window is unavailable.",
+          "Agent cursor overlay is hidden because the resolved target window is unavailable.",
       };
     }
     if (this.targetWindowId !== null && this.targetWindowId !== targetWindowId) {
@@ -312,13 +313,13 @@ class ComputerUseOverlayController {
       } else {
         overlayWindow.show();
       }
+      this.targetWindowId = targetWindowId;
       // Keep the overlay immediately above the resolved target window, not at a
       // global level. Any other window above the target therefore occludes it.
-      overlayWindow.moveAbove(`window:${targetWindowId}:0`);
+      this.moveAboveTargetWindow(overlayWindow, targetWindowId);
     } catch (error) {
       return this.handleOperationError(generation, overlayWindow, error);
     }
-    this.targetWindowId = targetWindowId;
     this.restoreRegularActivationPolicy();
     const overlayPayload = {
       agentCursor,
@@ -408,6 +409,7 @@ class ComputerUseOverlayController {
     this.window = null;
     this.readyPromise = null;
     this.targetWindowId = null;
+    this.unsubscribeFromWorkspaceActivation();
     if (shouldRestoreActivation) {
       overlayWindow.close();
       this.restoreRegularActivationPolicy();
@@ -526,6 +528,7 @@ class ComputerUseOverlayController {
       this.window = overlayWindow;
       overlayWindow.setIgnoreMouseEvents(true);
       this.restoreRegularActivationPolicy();
+      this.subscribeToWorkspaceActivation();
       this.readyPromise = Promise.resolve(
         overlayWindow.loadURL(
           `data:text/html;charset=utf-8,${encodeURIComponent(OVERLAY_HTML)}`,
@@ -540,6 +543,7 @@ class ComputerUseOverlayController {
         this.window = null;
         this.readyPromise = null;
         this.targetWindowId = null;
+        this.unsubscribeFromWorkspaceActivation();
       }
       try {
         if (overlayWindow && !overlayWindow.isDestroyed()) {
@@ -553,6 +557,93 @@ class ComputerUseOverlayController {
       }
       this.restoreRegularActivationPolicy();
       throw error;
+    }
+  }
+
+  moveAboveTargetWindow(
+    overlayWindow = this.window,
+    targetWindowId = this.targetWindowId,
+  ) {
+    if (
+      !overlayWindow ||
+      overlayWindow !== this.window ||
+      overlayWindow.isDestroyed() ||
+      !targetWindowId ||
+      targetWindowId !== this.targetWindowId
+    ) {
+      return false;
+    }
+    overlayWindow.moveAbove(`window:${targetWindowId}:0`);
+    return true;
+  }
+
+  subscribeToWorkspaceActivation() {
+    if (
+      this.workspaceActivationSubscriptionId !== null ||
+      typeof this.systemPreferences?.subscribeWorkspaceNotification !==
+        "function"
+    ) {
+      return;
+    }
+    const subscriptionToken = {};
+    this.workspaceActivationSubscriptionToken = subscriptionToken;
+    try {
+      this.workspaceActivationSubscriptionId =
+        this.systemPreferences.subscribeWorkspaceNotification(
+          "NSWorkspaceDidActivateApplicationNotification",
+          () => {
+            if (
+              this.workspaceActivationSubscriptionToken !== subscriptionToken
+            ) {
+              return;
+            }
+            const overlayWindow = this.window;
+            const targetWindowId = this.targetWindowId;
+            if (!overlayWindow || !targetWindowId) {
+              return;
+            }
+            try {
+              this.moveAboveTargetWindow(overlayWindow, targetWindowId);
+            } catch (error) {
+              this.logger.warn?.(
+                "Computer Use overlay failed to rebind after workspace activation",
+                error,
+              );
+              if (
+                this.window === overlayWindow &&
+                this.targetWindowId === targetWindowId
+              ) {
+                void this.destroy({ force: true });
+              }
+            }
+          },
+        );
+    } catch (error) {
+      if (this.workspaceActivationSubscriptionToken === subscriptionToken) {
+        this.workspaceActivationSubscriptionToken = null;
+      }
+      throw error;
+    }
+  }
+
+  unsubscribeFromWorkspaceActivation() {
+    const subscriptionId = this.workspaceActivationSubscriptionId;
+    this.workspaceActivationSubscriptionId = null;
+    this.workspaceActivationSubscriptionToken = null;
+    if (
+      subscriptionId === null ||
+      typeof this.systemPreferences?.unsubscribeWorkspaceNotification !==
+        "function"
+    ) {
+      return;
+    }
+    try {
+      this.systemPreferences.unsubscribeWorkspaceNotification(subscriptionId);
+    } catch (error) {
+      this.logger.warn?.(
+        "Computer Use overlay failed to unsubscribe from workspace activation",
+        error,
+      );
     }
   }
 
