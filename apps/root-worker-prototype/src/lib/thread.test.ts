@@ -402,6 +402,18 @@ function makeInitContextItem(
   };
 }
 
+function makeEmptyInitContextItem(
+  id: string,
+): Extract<ThreadItem, { type: "injectedContext" }> {
+  return {
+    type: "injectedContext",
+    id,
+    title: "Init Context",
+    preview: "Environment",
+    sections: [],
+  };
+}
+
 function makeSidebarThread(overrides: Partial<Thread>): Thread {
   return {
     ...makeThread(),
@@ -3383,7 +3395,7 @@ test("mergeThreadSnapshot preserves same-content items with different ids", () =
   assert.deepEqual(merged.turns, thread.turns);
 });
 
-test("mergeThreadSnapshot preserves same-turn history without compact completion evidence", () => {
+test("mergeThreadSnapshot keeps same-turn continuation with compact context evidence", () => {
   const firstPrompt =
     "editor支持一下diff editor吧然后从 git panel点击变化的文件能直接跳转editor的diff view";
   const followupPrompt = "等下刚才发送的user message没显示";
@@ -3409,6 +3421,7 @@ test("mergeThreadSnapshot preserves same-turn history without compact completion
             type: "contextCompaction" as const,
             id: "compact-1",
           },
+          makeEmptyInitContextItem("ctx-1"),
           makeUserMessage("item-16", followupPrompt),
         ]),
         status: "running" as const,
@@ -3435,10 +3448,7 @@ test("mergeThreadSnapshot preserves same-turn history without compact completion
           : [],
       ),
     ),
-    [
-      ["item-12", firstPrompt],
-      ["item-16", followupPrompt],
-    ],
+    [["item-16", followupPrompt]],
   );
   assert.deepEqual(
     buildConversationEntries(merged)
@@ -3752,6 +3762,7 @@ test("upsertThread accepts source-proven compact snapshots", () => {
         ]),
         makeTurn("turn-compact", [
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
         ]),
       ],
@@ -3760,11 +3771,11 @@ test("upsertThread accepts source-proven compact snapshots", () => {
 
   assert.deepEqual(
     thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
   assert.deepEqual(
     buildConversationState(thread).cells.map((cell) => cell.id),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1:section:0", "ctx-1:section:1", "after-compact"],
   );
 });
 
@@ -3783,6 +3794,7 @@ test("upsertThread preserves active subscriptions from source-proven compact sna
           makeTurn("active-subscriptions", [scheduleMonitor]),
           makeTurn("turn-compact", [
             makeCompactItem("compact-1"),
+            makeInitContextItem("ctx-1"),
             makeAgentMessage("after-compact", "continued"),
           ]),
         ],
@@ -3793,7 +3805,7 @@ test("upsertThread preserves active subscriptions from source-proven compact sna
 
   assert.deepEqual(
     thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
   assert.deepEqual(
     thread.activeSubscriptionItems?.map((item) => item.id),
@@ -3840,6 +3852,7 @@ test("upsertThread preserves active commands in source-proven compact snapshots"
           makeTurn("active-commands", [command]),
           makeTurn("turn-compact", [
             makeCompactItem("compact-1"),
+            makeInitContextItem("ctx-1"),
             makeAgentMessage("after-compact", "continued"),
           ]),
         ],
@@ -3849,7 +3862,7 @@ test("upsertThread preserves active commands in source-proven compact snapshots"
 
   assert.deepEqual(
     thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
   assert.deepEqual(thread.activeCommandItems, [command]);
 });
@@ -3865,6 +3878,7 @@ test("upsertThread does not revive pre-compact subscriptions after compact clean
         makeTurn("active-subscriptions", [scheduleMonitor]),
         makeTurn("turn-compact", [
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
         ]),
         makeTurn("active-subscriptions", [scheduleCleanup]),
@@ -3875,7 +3889,7 @@ test("upsertThread does not revive pre-compact subscriptions after compact clean
 
   assert.deepEqual(
     thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
   assert.deepEqual(
     thread.activeSubscriptionItems?.map((item) => item.id),
@@ -3898,6 +3912,7 @@ test("upsertThread does not revive pre-compact subscriptions after empty compact
         makeTurn("active-subscriptions", [scheduleMonitor]),
         makeTurn("turn-compact", [
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
         ]),
         makeTurn("active-subscriptions", []),
@@ -3908,7 +3923,7 @@ test("upsertThread does not revive pre-compact subscriptions after empty compact
 
   assert.deepEqual(
     thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
   assert.deepEqual(thread.activeSubscriptionItems, []);
   assert.deepEqual(
@@ -3927,6 +3942,7 @@ test("upsertThread normalizes source-proven compact snapshots at the marker", ()
         makeTurn("turn-compact", [
           makeAgentMessage("compact-summary", "summarizing old context"),
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
         ]),
       ],
@@ -3935,11 +3951,11 @@ test("upsertThread normalizes source-proven compact snapshots at the marker", ()
 
   assert.deepEqual(
     thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
   assert.deepEqual(
     buildConversationState(thread).cells.map((cell) => cell.id),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1:section:0", "ctx-1:section:1", "after-compact"],
   );
 });
 
@@ -3952,6 +3968,7 @@ test("upsertThread normalizes display pairs in source-proven compact snapshots",
         makeTurn("turn-compact", [
           makeAgentMessage("old-agent", "old ordinary assistant output"),
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
           makeAgentMessage("compact-1:summary", "summarizing old context"),
         ]),
@@ -3961,7 +3978,7 @@ test("upsertThread normalizes display pairs in source-proven compact snapshots",
 
   assert.deepEqual(
     thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "compact-1:summary", "after-compact"],
+    ["compact-1", "compact-1:summary", "ctx-1", "after-compact"],
   );
   assert.equal(
     thread.turns[0]?.items[0]?.type === "contextCompaction"
@@ -3986,6 +4003,7 @@ test("mergeThreadSnapshot accepts source-proven same-turn compact history", () =
         makeTurn("turn-compact", [
           makeUserMessage("user-compact", "trigger compact"),
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
           makeAgentMessage("assistant-after-compact", "visible after compact"),
           makeCommandExecution({
             id: "cmd-after-compact",
@@ -4016,6 +4034,7 @@ test("mergeThreadSnapshot accepts source-proven same-turn compact history", () =
         "turn-compact",
         [
           "compact-1",
+          "ctx-1",
           "assistant-after-compact",
           "cmd-after-compact",
           "cmd-after-compact:notification:exit",
@@ -4028,6 +4047,8 @@ test("mergeThreadSnapshot accepts source-proven same-turn compact history", () =
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
+      ["ctx-1:section:0", "tool"],
+      ["ctx-1:section:1", "tool"],
       ["assistant-after-compact", "message"],
       ["cmd-after-compact", "tool"],
       ["user-followup", "message"],
@@ -4080,6 +4101,7 @@ test("mergeThreadSnapshot deduplicates the same compact id into the latest turn"
       ]),
       makeTurn("live-compact", [
         makeCompactItem("compact-1"),
+        makeInitContextItem("ctx-1"),
         makeAgentMessage("live-after", "live suffix"),
       ]),
     ],
@@ -4087,7 +4109,12 @@ test("mergeThreadSnapshot deduplicates the same compact id into the latest turn"
 
   assert.deepEqual(
     merged.turns.map((turn) => [turn.id, turn.items.map((item) => item.id)]),
-    [["live-compact", ["compact-1", "compact-1:summary", "live-after"]]],
+    [
+      [
+        "live-compact",
+        ["compact-1", "compact-1:summary", "ctx-1", "live-after"],
+      ],
+    ],
   );
 });
 
@@ -4113,6 +4140,7 @@ test("mergeThreadSnapshot keeps the complete summary when the latest duplicate i
       makeTurn("live-compact", [
         makeCompactItem("compact-1"),
         liveSummary,
+        makeInitContextItem("ctx-1"),
         makeAgentMessage("live-after", "live suffix"),
       ]),
     ],
@@ -4132,6 +4160,7 @@ test("mergeThreadSnapshot keeps the complete summary when the latest duplicate i
         [
           ["compact-1", null],
           ["compact-1:summary", "complete persisted compact summary"],
+          ["ctx-1", null],
           ["live-after", "live suffix"],
         ],
       ],
@@ -4412,6 +4441,10 @@ test("typed compact notifications prune only at item completion", () => {
     started.turns.flatMap((turn) => turn.items.map((item) => item.id)),
     ["old-user", "old-agent", "compact-1"],
   );
+  assert.deepEqual(
+    buildConversationState(started).cells.map((cell) => cell.id),
+    ["old-user", "old-agent"],
+  );
 
   const retracted = retractThreadItems(started, "turn-compact", ["compact-1"]);
   assert.deepEqual(
@@ -4431,6 +4464,50 @@ test("typed compact notifications prune only at item completion", () => {
     ["compact-1", "compact-1:summary"],
   );
   assert.equal(completed.stats?.compactionCount, 1);
+});
+
+test("later provisional compact does not replace committed continuation before completion", () => {
+  const committed = {
+    ...makeThread(),
+    turns: [
+      makeTurn("turn-compact", [
+        { ...makeCompactItem("compact-a"), completedAtMs: 1_000 },
+        makeAgentMessage("compact-a:summary", "summary a"),
+        makeInitContextItem("context-a"),
+        makeAgentMessage("agent-a", "output a"),
+      ]),
+    ],
+  } satisfies Thread;
+  const started = updateThreadItemNotification(
+    committed,
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-b"),
+    { startedAtMs: 2_000 },
+  );
+
+  assert.deepEqual(
+    buildConversationState(started).cells.map((cell) => cell.id),
+    [
+      "compact-a",
+      "compact-a:summary",
+      "context-a:section:0",
+      "context-a:section:1",
+      "agent-a",
+    ],
+  );
+
+  const retracted = retractThreadItems(started, "turn-compact", ["compact-b"]);
+  assert.deepEqual(
+    buildConversationState(retracted).cells.map((cell) => cell.id),
+    [
+      "compact-a",
+      "compact-a:summary",
+      "context-a:section:0",
+      "context-a:section:1",
+      "agent-a",
+    ],
+  );
 });
 
 test("retracted provisional compact retries count only the committed attempt", () => {
@@ -4704,6 +4781,7 @@ test("three committed compactions keep primary turn cardinality bounded", () => 
               ...turn,
               items: [
                 ...turn.items,
+                makeInitContextItem(`ctx-${index}`),
                 makeAgentMessage(`after-${index}`, `after ${index}`),
               ],
             }
@@ -4715,7 +4793,7 @@ test("three committed compactions keep primary turn cardinality bounded", () => 
   assert.equal(thread.turns.length, 1);
   assert.deepEqual(
     thread.turns[0]?.items.map((item) => item.id),
-    ["compact-3", "compact-3:summary", "after-3"],
+    ["compact-3", "compact-3:summary", "ctx-3", "after-3"],
   );
   assert.equal(thread.stats?.compactionCount, 3);
 });
@@ -4736,6 +4814,7 @@ test("generic compact snapshots preserve pre-boundary payloads without typed com
       makeTurn("turn-compact", [
         makeAgentMessage("same-turn-old", "old"),
         makeCompactItem("compact-large", "summary"),
+        makeInitContextItem("ctx-large"),
         makeAgentMessage("after-large", "after"),
       ]),
     ],
@@ -4744,14 +4823,20 @@ test("generic compact snapshots preserve pre-boundary payloads without typed com
   assert.equal(normalized.turns.length, 251);
   assert.deepEqual(
     normalized.turns.at(-1)?.items.map((item) => item.id),
-    ["same-turn-old", "compact-large", "compact-large:summary", "after-large"],
+    [
+      "same-turn-old",
+      "compact-large",
+      "compact-large:summary",
+      "ctx-large",
+      "after-large",
+    ],
   );
 
   const completed = pruneThreadToLatestCommittedCompaction(normalized);
   assert.equal(completed.turns.length, 1);
   assert.deepEqual(
     completed.turns[0]?.items.map((item) => item.id),
-    ["compact-large", "compact-large:summary", "after-large"],
+    ["compact-large", "compact-large:summary", "ctx-large", "after-large"],
   );
 });
 
@@ -4803,6 +4888,7 @@ test("rapid live snapshot hydration preserves provisional compact rollback data"
     "item/started",
     "turn-compact",
     makeCompactItem("compact-provisional"),
+    { startedAtMs: 1_000 },
   );
   const liveReadDuringStreaming = {
     ...started,
@@ -4825,6 +4911,11 @@ test("rapid live snapshot hydration preserves provisional compact rollback data"
 
   const normalized = normalizeThreadSnapshot(liveReadDuringStreaming);
   const hydrated = mergeThreadSnapshot(started, normalized);
+  const hydratedMarker = hydrated.turns
+    .flatMap((turn) => turn.items)
+    .find((item) => item.id === "compact-provisional");
+  assert.equal(hydratedMarker?.startedAtMs, 1_000);
+  assert.equal(hydratedMarker?.completedAtMs, undefined);
   assert.deepEqual(
     hydrated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
     [
@@ -4833,6 +4924,10 @@ test("rapid live snapshot hydration preserves provisional compact rollback data"
       "compact-provisional",
       "compact-provisional:summary",
     ],
+  );
+  assert.deepEqual(
+    buildConversationState(hydrated).cells.map((cell) => cell.id),
+    ["old-user", "old-agent"],
   );
 
   const retracted = retractThreadItems(hydrated, "turn-compact", [
@@ -4855,6 +4950,7 @@ test("source-proven completed compact snapshots remain bounded after normalizati
       ]),
       makeTurn("turn-compact", [
         makeCompactItem("compact-committed", "summary"),
+        makeInitContextItem("ctx-committed"),
         makeAgentMessage("after-compact", "new"),
       ]),
     ],
@@ -4863,7 +4959,368 @@ test("source-proven completed compact snapshots remain bounded after normalizati
   const normalized = normalizeThreadSnapshot(completedAtSource);
   assert.deepEqual(
     normalized.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-committed", "compact-committed:summary", "after-compact"],
+    [
+      "compact-committed",
+      "compact-committed:summary",
+      "ctx-committed",
+      "after-compact",
+    ],
+  );
+});
+
+test("timestamp-free server snapshot commits a matching local provisional compact", () => {
+  const original = {
+    ...makeThread(),
+    turns: [
+      makeTurn("turn-old", [
+        makeUserMessage("old-user", "old request"),
+        makeAgentMessage("old-agent", "old answer"),
+      ]),
+      makeTurn("turn-compact", []),
+    ],
+  } satisfies Thread;
+  const started = updateThreadItemNotification(
+    original,
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { startedAtMs: 1_000 },
+  );
+  const authoritative = {
+    ...makeThread(),
+    turns: [
+      makeTurn("turn-compact", [
+        makeCompactItem("compact-1"),
+        makeAgentMessage("compact-1:summary", "summary"),
+        makeInitContextItem("ctx-1"),
+        makeAgentMessage("after-compact", "continued"),
+      ]),
+    ],
+  } satisfies Thread;
+
+  const hydrated = mergeThreadSnapshot(started, authoritative);
+  const marker = hydrated.turns
+    .flatMap((turn) => turn.items)
+    .find((item) => item.id === "compact-1");
+  assert.equal(marker?.startedAtMs, undefined);
+  assert.equal(marker?.completedAtMs, undefined);
+  assert.deepEqual(
+    buildConversationState(hydrated).cells.map((cell) => cell.id),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "ctx-1:section:0",
+      "ctx-1:section:1",
+      "after-compact",
+    ],
+  );
+  assert.deepEqual(
+    pruneThreadToLatestCommittedCompaction(hydrated).turns.flatMap((turn) =>
+      turn.items.map((item) => item.id),
+    ),
+    ["compact-1", "compact-1:summary", "ctx-1", "after-compact"],
+  );
+});
+
+test("stale compact snapshot keeps a position-proven untimed post-compact turn", () => {
+  const compactTurn = makeTurn("turn-compact", [
+    makeCompactItem("compact-1"),
+    makeEmptyInitContextItem("ctx-1"),
+  ]);
+  const existing = {
+    ...makeThread(),
+    turns: [
+      compactTurn,
+      {
+        ...makeTurn("turn-post", [makeUserMessage("user-post", "continue")]),
+        status: "running" as const,
+        startedAt: null,
+        completedAt: null,
+      },
+    ],
+  } satisfies Thread;
+  const next = { ...makeThread(), turns: [compactTurn] } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.map((turn) => [turn.id, turn.items.map((item) => item.id)]),
+    [
+      ["turn-compact", ["compact-1", "ctx-1"]],
+      ["turn-post", ["user-post"]],
+    ],
+  );
+});
+
+test("compact position rejects a pre-boundary turn newer than the compact turn start", () => {
+  const existing = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-pre", [makeAgentMessage("agent-pre", "old")]),
+        startedAt: 5,
+        completedAt: 5,
+      },
+      {
+        ...makeTurn("turn-compact", [
+          makeCompactItem("compact-1"),
+          makeEmptyInitContextItem("ctx-1"),
+        ]),
+        status: "running" as const,
+        startedAt: 1,
+        completedAt: null,
+      },
+    ],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [
+      {
+        ...existing.turns[1]!,
+        items: [
+          makeCompactItem("compact-1"),
+          makeEmptyInitContextItem("ctx-1"),
+        ],
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1", "ctx-1"],
+  );
+});
+
+test("compact snapshot drops a later-timestamp unmatched turn without boundary proof", () => {
+  const existing = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-unmatched", [
+          makeAgentMessage("agent-unmatched", "stale hydration tail"),
+        ]),
+        startedAt: 5,
+        completedAt: 5,
+      },
+    ],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          { ...makeCompactItem("compact-1"), completedAtMs: 2_000 },
+          makeEmptyInitContextItem("ctx-1"),
+        ]),
+        startedAt: 1,
+        completedAt: 2,
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.map((turn) => [turn.id, turn.items.map((item) => item.id)]),
+    [["turn-compact", ["compact-1", "ctx-1"]]],
+  );
+});
+
+test("compact snapshot drops a prior same-turn boundary without matching-id proof", () => {
+  const existing = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          { ...makeCompactItem("compact-a"), completedAtMs: 3_000 },
+          makeAgentMessage("compact-a:summary", "summary a"),
+          makeInitContextItem("context-a"),
+          makeAgentMessage("agent-a", "output a"),
+        ]),
+        status: "running" as const,
+        completedAt: null,
+      },
+    ],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          makeCompactItem("compact-b"),
+          makeAgentMessage("compact-b:summary", "summary b"),
+        ]),
+        status: "running" as const,
+        completedAt: null,
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-b", "compact-b:summary"],
+  );
+});
+
+test("compact position keeps a same-second post-boundary turn", () => {
+  const compactTurn = {
+    ...makeTurn("turn-compact", [
+      { ...makeCompactItem("compact-1"), completedAtMs: 2_000 },
+      makeEmptyInitContextItem("ctx-1"),
+    ]),
+    startedAt: 1,
+    completedAt: 2,
+  } satisfies Turn;
+  const postTurn = {
+    ...makeTurn("turn-post", [makeUserMessage("user-post", "continue")]),
+    startedAt: 2,
+    completedAt: null,
+    status: "running" as const,
+  } satisfies Turn;
+  const existing = {
+    ...makeThread(),
+    turns: [compactTurn, postTurn],
+  } satisfies Thread;
+  const next = { ...makeThread(), turns: [compactTurn] } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.map((turn) => turn.id),
+    ["turn-compact", "turn-post"],
+  );
+});
+
+test("compact position keeps an earlier-timestamp post turn across turn-id rebind", () => {
+  const existing = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("generated-compact-turn", [
+          makeCompactItem("compact-1"),
+          makeEmptyInitContextItem("ctx-1"),
+        ]),
+        startedAt: 10,
+        completedAt: null,
+        status: "running" as const,
+      },
+      {
+        ...makeTurn("turn-post", [makeUserMessage("user-post", "continue")]),
+        startedAt: 5,
+        completedAt: null,
+        status: "running" as const,
+      },
+    ],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("canonical-compact-turn", [
+          makeCompactItem("compact-1"),
+          makeEmptyInitContextItem("ctx-1"),
+        ]),
+        startedAt: 10,
+        completedAt: null,
+        status: "running" as const,
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.map((turn) => turn.id),
+    ["canonical-compact-turn", "turn-post"],
+  );
+});
+
+test("compact position inserts an unmatched turn after its retained predecessor", () => {
+  const compactTurn = makeTurn("turn-compact", [
+    makeCompactItem("compact-1"),
+    makeEmptyInitContextItem("ctx-1"),
+  ]);
+  const turnA = makeTurn("turn-a", [makeUserMessage("user-a", "first")]);
+  const turnB = makeTurn("turn-b", [makeAgentMessage("agent-b", "second")]);
+  const existing = {
+    ...makeThread(),
+    turns: [compactTurn, turnA, turnB],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [compactTurn, turnA],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.map((turn) => turn.id),
+    ["turn-compact", "turn-a", "turn-b"],
+  );
+});
+
+test("compact position keeps an unmatched turn before its retained successor", () => {
+  const compactTurn = makeTurn("turn-compact", [
+    makeCompactItem("compact-1"),
+    makeEmptyInitContextItem("ctx-1"),
+  ]);
+  const turnA = makeTurn("turn-a", [makeUserMessage("user-a", "later")]);
+  const turnB = makeTurn("turn-b", [makeAgentMessage("agent-b", "earlier")]);
+  const existing = {
+    ...makeThread(),
+    turns: [compactTurn, turnB, turnA],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [compactTurn, turnA],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.map((turn) => turn.id),
+    ["turn-compact", "turn-b", "turn-a"],
+  );
+});
+
+test("compact position keeps unmatched scan order across reversed next anchors", () => {
+  const compactTurn = makeTurn("turn-compact", [
+    makeCompactItem("compact-1"),
+    makeEmptyInitContextItem("ctx-1"),
+  ]);
+  const turn = (id: string) =>
+    makeTurn(id, [makeAgentMessage(`agent-${id}`, id)]);
+  const existing = {
+    ...makeThread(),
+    turns: [
+      compactTurn,
+      turn("u1"),
+      turn("a"),
+      turn("u2"),
+      turn("c"),
+      turn("u3"),
+    ],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [compactTurn, turn("c"), turn("a")],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.map((candidate) => candidate.id),
+    ["turn-compact", "u1", "c", "a", "u2", "u3"],
+  );
+  assert.deepEqual(
+    merged.turns
+      .filter((candidate) => candidate.id.startsWith("u"))
+      .map((candidate) => candidate.id),
+    ["u1", "u2", "u3"],
   );
 });
 
@@ -4875,6 +5332,7 @@ test("completed turn snapshots cannot restore same-turn items before a committed
         makeUserMessage("compact-user", "compact"),
         makeAgentMessage("before-compact", "old"),
         makeCompactItem("compact-1"),
+        makeInitContextItem("ctx-1"),
         makeAgentMessage("after-compact", "new"),
       ]),
     ],
@@ -4887,13 +5345,14 @@ test("completed turn snapshots cannot restore same-turn items before a committed
       makeUserMessage("compact-user", "compact"),
       makeAgentMessage("before-compact", "old"),
       makeCompactItem("compact-1"),
+      makeInitContextItem("ctx-1"),
       makeAgentMessage("after-compact", "new"),
     ]),
   );
 
   assert.deepEqual(
     merged.turns[0]?.items.map((item) => item.id),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
 });
 
@@ -4965,6 +5424,7 @@ test("compact-triggering turn keeps same-turn output after compact even when thr
         ...makeTurn("turn-compact", [
           makeUserMessage("user-compact", "trigger compact"),
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
         ]),
         status: "running" as const,
         completedAt: null,
@@ -5004,6 +5464,7 @@ test("compact-triggering turn keeps same-turn output after compact even when thr
     [
       "user-compact",
       "compact-1",
+      "ctx-1",
       "assistant-after-compact",
       "cmd-after-compact",
       "cmd-after-compact:notification:exit",
@@ -5013,6 +5474,8 @@ test("compact-triggering turn keeps same-turn output after compact even when thr
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
+      ["ctx-1:section:0", "tool"],
+      ["ctx-1:section:1", "tool"],
       ["assistant-after-compact", "message"],
       ["cmd-after-compact", "tool"],
     ],
@@ -5854,6 +6317,7 @@ test("recovered compact running turn keeps live assistant after post-compact use
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
+          makeEmptyInitContextItem("ctx-1"),
           makeUserMessage("user-after-compact", "continue after restart"),
         ]),
         status: "running" as const,
@@ -5874,12 +6338,13 @@ test("recovered compact running turn keeps live assistant after post-compact use
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "user-after-compact", "assistant-live"],
+    ["compact-1", "ctx-1", "user-after-compact", "assistant-live"],
   );
   assert.deepEqual(
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
+      ["ctx-1", "tool"],
       ["user-after-compact", "message"],
       ["assistant-live", "message"],
     ],
@@ -5896,6 +6361,7 @@ test("recovered compact running turn keeps live tool output after post-compact u
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
+          makeEmptyInitContextItem("ctx-1"),
           makeUserMessage("user-after-compact", "continue after restart"),
         ]),
         status: "running" as const,
@@ -5918,12 +6384,13 @@ test("recovered compact running turn keeps live tool output after post-compact u
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-1", "user-after-compact", "tool-live"],
+    ["compact-1", "ctx-1", "user-after-compact", "tool-live"],
   );
   assert.deepEqual(
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
+      ["ctx-1", "tool"],
       ["user-after-compact", "message"],
       ["tool-live", "tool"],
     ],
@@ -5941,6 +6408,7 @@ test("recovered compact running turn keeps later live visible items after post-c
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
+          makeEmptyInitContextItem("ctx-1"),
           makeUserMessage("user-after-compact", "continue after restart"),
         ]),
         status: "running" as const,
@@ -5985,6 +6453,7 @@ test("recovered compact running turn keeps later live visible items after post-c
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
     [
       "compact-1",
+      "ctx-1",
       "user-after-compact",
       "agent-after-compact",
       "cmd-live:notification:exit",
@@ -5996,6 +6465,7 @@ test("recovered compact running turn keeps later live visible items after post-c
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
+      ["ctx-1", "tool"],
       ["user-after-compact", "message"],
       ["agent-after-compact", "message"],
       ["cmd-live:notification:exit", "tool"],
@@ -6054,6 +6524,7 @@ test("recovered compact thread keeps snapshotted second live user turn and later
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
+          makeEmptyInitContextItem("ctx-1"),
           makeUserMessage("user-recovery", "recover after restart"),
         ]),
         status: "running" as const,
@@ -6093,7 +6564,7 @@ test("recovered compact thread keeps snapshotted second live user turn and later
   assert.deepEqual(
     updated.turns.map((turn) => [turn.id, turn.items.map((item) => item.id)]),
     [
-      ["turn-recovered", ["compact-1", "user-recovery"]],
+      ["turn-recovered", ["compact-1", "ctx-1", "user-recovery"]],
       ["turn-second-user", ["user-second", "assistant-second", "tool-second"]],
     ],
   );
@@ -6101,6 +6572,7 @@ test("recovered compact thread keeps snapshotted second live user turn and later
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
+      ["ctx-1", "tool"],
       ["user-recovery", "message"],
       ["user-second", "message"],
       ["assistant-second", "message"],
@@ -6127,6 +6599,7 @@ test("recovered compact thread accepts second live user turn snapshot", () => {
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
+          makeEmptyInitContextItem("ctx-1"),
           makeUserMessage("user-recovery", "recover after restart"),
         ]),
         status: "running" as const,
@@ -6153,7 +6626,7 @@ test("recovered compact thread accepts second live user turn snapshot", () => {
   assert.deepEqual(
     updated.turns.map((turn) => [turn.id, turn.items.map((item) => item.id)]),
     [
-      ["turn-recovered", ["compact-1", "user-recovery"]],
+      ["turn-recovered", ["compact-1", "ctx-1", "user-recovery"]],
       ["turn-second-user", ["user-second"]],
     ],
   );
@@ -6161,6 +6634,7 @@ test("recovered compact thread accepts second live user turn snapshot", () => {
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
+      ["ctx-1", "tool"],
       ["user-recovery", "message"],
       ["user-second", "message"],
     ],
@@ -6818,6 +7292,7 @@ test("compact threads reject notifications timestamped before the boundary", () 
         makeTurn("turn-old", [makeAgentMessage("old-agent", "old answer")]),
         makeTurn("turn-compact", [
           { ...makeCompactItem("compact-1"), completedAtMs: 2_000 },
+          makeInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
         ]),
       ],
@@ -6833,7 +7308,7 @@ test("compact threads reject notifications timestamped before the boundary", () 
     lateOldTurnThread.turns.flatMap((turn) =>
       turn.items.map((item) => item.id),
     ),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
 });
 
@@ -6855,6 +7330,7 @@ test("pending old-turn updates do not diverge from a fresh compact reload", () =
     turns: [
       makeTurn("turn-compact", [
         { ...makeCompactItem("compact-1"), completedAtMs: 2_000 },
+        makeInitContextItem("ctx-1"),
         makeAgentMessage("after-compact", "continued"),
       ]),
     ],
@@ -6875,6 +7351,7 @@ test("compact threads treat non-matching compact-summary ids as ordinary output"
       turns: [
         makeTurn("turn-compact", [
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
         ]),
       ],
@@ -6897,13 +7374,13 @@ test("compact threads treat non-matching compact-summary ids as ordinary output"
     lateLegacySummaryThread.turns.flatMap((turn) =>
       turn.items.map((item) => item.id),
     ),
-    ["compact-1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
   assert.deepEqual(
     lateTimestampedLegacySummaryThread.turns.flatMap((turn) =>
       turn.items.map((item) => item.id),
     ),
-    ["compact-1", "after-compact", "compact-summary"],
+    ["compact-1", "ctx-1", "after-compact", "compact-summary"],
   );
 });
 
@@ -7057,6 +7534,7 @@ test("conversation and right-panel analysis project only the active compact segm
             status: "completed",
           },
           makeCompactItem("compact-1"),
+          makeInitContextItem("ctx-1"),
           {
             type: "fileChange" as const,
             id: "same-turn-post-compact-file",
@@ -7083,12 +7561,19 @@ test("conversation and right-panel analysis project only the active compact segm
   assert.equal(thread.turns.length, 2);
   assert.deepEqual(
     thread.turns[0]?.items.map((item) => item.id),
-    ["compact-1", "same-turn-post-compact-file"],
+    ["compact-1", "ctx-1", "same-turn-post-compact-file"],
   );
-  assert.equal(conversation.flatItems.length, 4);
+  assert.equal(conversation.flatItems.length, 5);
   assert.deepEqual(
     conversation.cells.map((cell) => cell.id),
-    ["compact-1", "same-turn-post-compact-file", "active-user", "active-file"],
+    [
+      "compact-1",
+      "ctx-1:section:0",
+      "ctx-1:section:1",
+      "same-turn-post-compact-file",
+      "active-user",
+      "active-file",
+    ],
   );
   assert.deepEqual(
     analysis.changedFiles.map((file) => file.path),

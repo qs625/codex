@@ -119,6 +119,24 @@ pub(super) fn merge_turn_history_with_active_turn(turns: &mut Vec<Turn>, active_
     persisted_turn.duration_ms = active_turn.duration_ms;
     persisted_turn.items_view = active_turn.items_view;
 
+    let persisted_has_compaction = persisted_turn
+        .items
+        .iter()
+        .any(|item| matches!(item, ThreadItem::ContextCompaction { .. }));
+    let active_has_compaction = active_turn
+        .items
+        .iter()
+        .any(|item| matches!(item, ThreadItem::ContextCompaction { .. }));
+    if persisted_has_compaction {
+        if !active_has_compaction {
+            // A live fragment without the committed boundary cannot prove that its
+            // items belong to the post-compaction continuation. Keep the durable
+            // marker/summary authoritative instead of appending a hydration tail.
+            return;
+        }
+        persisted_turn.items = retain_compaction_display_pairs(&persisted_turn.items);
+    }
+
     for active_item in active_turn.items {
         if let Some(existing_item) = persisted_turn
             .items

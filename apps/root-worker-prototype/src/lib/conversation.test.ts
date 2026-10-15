@@ -65,6 +65,16 @@ function makeThreadWithTurns(turns: Thread["turns"]): Thread {
   };
 }
 
+function makeInitContext(id: string): Thread["turns"][number]["items"][number] {
+  return {
+    type: "injectedContext",
+    id,
+    title: "Init Context",
+    preview: "Environment",
+    sections: [],
+  };
+}
+
 test("assistant speaker names use canonical agent paths and ignore thread titles", () => {
   const message = {
     type: "agentMessage" as const,
@@ -195,6 +205,7 @@ test("primary build does not stringify hidden compact history or a collapsed lar
         phase: null,
         memoryCitation: null,
       },
+      makeInitContext("ctx-latest"),
       {
         type: "builtinToolCall",
         id: "large-tool",
@@ -218,7 +229,7 @@ test("primary build does not stringify hidden compact history or a collapsed lar
   assert.equal(stringifyCalls, 0);
   assert.deepEqual(
     state.entries.map((entry) => entry.id),
-    ["compact-latest", "compact-latest:summary", "large-tool"],
+    ["compact-latest", "compact-latest:summary", "ctx-latest", "large-tool"],
   );
   assert.equal(state.entries.at(-1)?.toolDetailsDeferred, true);
 });
@@ -1259,6 +1270,7 @@ test("renders live active command current state as compact command anchors", () 
         type: "contextCompaction",
         id: "compact-1",
       },
+      makeInitContext("ctx-1"),
       {
         type: "commandExecution",
         id: "exec-existing",
@@ -1355,6 +1367,7 @@ test("renders live active command current state as compact command anchors", () 
     ]),
     [
       ["compact-1", "compact", undefined, "turn-1", false, undefined],
+      ["ctx-1", "tool", "Init Context", "turn-1", false, "completed"],
       ["exec-existing", "tool", "pnpm lint", "turn-1", false, "running"],
       [
         "exec-1",
@@ -1377,6 +1390,11 @@ test("renders live active command current state as compact command anchors", () 
         id: "compact-1",
         kind: "compact",
         entries: ["compact-1"],
+      },
+      {
+        id: "ctx-1",
+        kind: "tool",
+        entries: ["ctx-1"],
       },
       {
         id: "exec-existing",
@@ -3426,6 +3444,7 @@ test("keeps the compact marker separate from its typed summary message", () => {
               phase: null,
               memoryCitation: null,
             },
+            makeInitContext("ctx-1"),
             {
               type: "agentMessage",
               id: "after-compact",
@@ -3445,6 +3464,7 @@ test("keeps the compact marker separate from its typed summary message", () => {
     [
       ["compact-1", "compact"],
       ["compact-1:summary", "message"],
+      ["ctx-1", "tool"],
       ["after-compact", "message"],
     ],
   );
@@ -3683,6 +3703,7 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
               type: "contextCompaction",
               id: "compact-1",
             },
+            makeInitContext("ctx-1"),
             {
               type: "userMessage",
               id: "item-16",
@@ -3721,6 +3742,7 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
     state.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
+      ["ctx-1", "tool"],
       ["item-16", "message"],
     ],
   );
@@ -3807,6 +3829,13 @@ test("primary conversation starts at the latest compact pair", () => {
           memoryCitation: null,
         },
         {
+          type: "injectedContext",
+          id: "ctx-3",
+          title: "Init Context",
+          preview: "Project",
+          sections: [{ label: "Project", text: "fresh context" }],
+        },
+        {
           type: "agentMessage",
           id: "ordinary:summary",
           text: "ordinary suffix-like evidence",
@@ -3836,6 +3865,7 @@ test("primary conversation starts at the latest compact pair", () => {
     [
       "compact-3",
       "compact-3:summary",
+      "ctx-3",
       "ordinary:summary",
       "after-third-compact",
     ],
@@ -3845,17 +3875,18 @@ test("primary conversation starts at the latest compact pair", () => {
     [
       ["compact-3", "compact"],
       ["compact-3:summary", "message"],
+      ["ctx-3:section:0", "tool"],
       ["ordinary:summary", "message"],
     ],
   );
   assert.equal(state.cells[0]?.entries[0]?.compactSummary, null);
   assert.equal(state.cells[1]?.entries[0]?.text, "summary after third compact");
   assert.equal(
-    state.cells[2]?.entries[0]?.text,
+    state.cells[3]?.entries[0]?.text,
     "ordinary suffix-like evidence",
   );
   assert.deepEqual(
-    state.cells[2]?.entries.map((entry) => entry.id),
+    state.cells[3]?.entries.map((entry) => entry.id),
     ["ordinary:summary", "after-third-compact"],
   );
   assert.deepEqual(
@@ -3894,6 +3925,13 @@ test("live second compact atomically replaces the first primary pair and matches
             memoryCitation: null,
           },
           {
+            type: "injectedContext",
+            id: "ctx-1",
+            title: "Init Context",
+            preview: "Project",
+            sections: [{ label: "Project", text: "fresh context" }],
+          },
+          {
             type: "agentMessage",
             id: "after-first",
             text: "after first",
@@ -3922,6 +3960,13 @@ test("live second compact atomically replaces the first primary pair and matches
               text: "second summary",
               phase: null,
               memoryCitation: null,
+            },
+            {
+              type: "injectedContext",
+              id: "ctx-2",
+              title: "Init Context",
+              preview: "Project",
+              sections: [{ label: "Project", text: "fresh context" }],
             },
             {
               type: "commandExecution",
@@ -3963,6 +4008,7 @@ test("live second compact atomically replaces the first primary pair and matches
     [
       ["compact-2", "compact"],
       ["compact-2:summary", "message"],
+      ["ctx-2:section:0", "tool"],
       ["after-second-tool", "tool"],
     ],
   );
@@ -3972,7 +4018,7 @@ test("live second compact atomically replaces the first primary pair and matches
   );
   assert.deepEqual(
     secondThread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["compact-2", "compact-2:summary", "after-second-tool"],
+    ["compact-2", "compact-2:summary", "ctx-2", "after-second-tool"],
   );
 });
 
@@ -3995,6 +4041,13 @@ test("compact marker keeps same-turn and later-turn entries after the boundary",
               type: "agentMessage",
               id: "compact-1:summary",
               text: "summary",
+              phase: null,
+              memoryCitation: null,
+            },
+            {
+              type: "agentMessage",
+              id: "stale-hydration-tail",
+              text: "belongs to the pre-compact phase",
               phase: null,
               memoryCitation: null,
             },

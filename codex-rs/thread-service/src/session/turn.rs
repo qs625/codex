@@ -238,7 +238,10 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     let auto_compact_trigger =
         AutoCompactPolicy::resolve(Some(turn_context.config.model_auto_compact_ratio))
             .expect("auto compact ratio is validated during config load")
-            .trigger(model_info.auto_compact_token_limit());
+            .trigger(
+                model_info.auto_compact_token_limit(),
+                model_info.resolved_context_window(),
+            );
     let mut current_turn_input_exceeds_context_window =
         user_input_exceeds_context_window(&input, turn_context.as_ref());
     let turn_provider_id = Some(turn_context.config.model_provider_id.as_str());

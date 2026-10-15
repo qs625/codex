@@ -13,7 +13,13 @@ import {
 } from "./conversationActiveCommands";
 import { selectRunningActiveCommandItems } from "./activeCommands";
 import { buildConversationCells } from "./conversationCompact";
-import { formatClockTime, trimPath, trimThreadId } from "./thread";
+import {
+  formatClockTime,
+  isCommittedContextCompactionItem,
+  retainCommittedCompactionHeadAndContinuation,
+  trimPath,
+  trimThreadId,
+} from "./thread";
 import { formatScheduleArgument } from "./scheduleDisplay";
 import {
   formatMillisecondsDuration,
@@ -105,6 +111,16 @@ export function buildConversationState(
   const latestCompactBoundary = latestContextCompactionBoundary(thread);
   const latestCompactItemId = latestCompactBoundary?.id ?? null;
   const supersededCompactSummaryIds = new Set<string>();
+  const provisionalCompactSummaryIds = new Set(
+    thread.turns.flatMap((turn) =>
+      turn.items.flatMap((item) =>
+        item.type === "contextCompaction" &&
+        !isCommittedContextCompactionItem(item)
+          ? [`${item.id}:summary`]
+          : [],
+      ),
+    ),
+  );
   if (latestCompactItemId) {
     for (const turn of thread.turns) {
       for (const item of turn.items) {
@@ -134,8 +150,27 @@ export function buildConversationState(
       latestCompactBoundary && turnIndex === latestCompactBoundary.turnIndex
         ? latestCompactBoundary.itemIndex
         : 0;
+    const turnItems =
+      latestCompactBoundary && turnIndex === latestCompactBoundary.turnIndex
+        ? retainCommittedCompactionHeadAndContinuation(
+            turn.items,
+            firstItemIndex,
+          )
+        : turn.items.slice(firstItemIndex);
 
-    for (const item of turn.items.slice(firstItemIndex)) {
+    for (const item of turnItems) {
+      if (
+        item.type === "contextCompaction" &&
+        !isCommittedContextCompactionItem(item)
+      ) {
+        continue;
+      }
+      if (
+        item.type === "agentMessage" &&
+        provisionalCompactSummaryIds.has(item.id)
+      ) {
+        continue;
+      }
       if (
         latestCompactItemId &&
         ((item.type === "contextCompaction" &&
@@ -338,7 +373,7 @@ function latestContextCompactionBoundary(thread: Thread) {
 
     for (let itemIndex = 0; itemIndex < turn.items.length; itemIndex += 1) {
       const item = turn.items[itemIndex]!;
-      if (item.type === "contextCompaction") {
+      if (isCommittedContextCompactionItem(item)) {
         const orderKeyMs = itemOrderKeyMs(item) ?? turnOrderKeyMs ?? sequence;
         if (
           latest === null ||

@@ -1094,16 +1094,14 @@ function canMergeTurnSnapshotItems(_thread: Thread, nextTurn: Turn) {
 function hasMatchingThreadItem(items: ThreadItem[], nextItem: ThreadItem) {
   return items.some(
     (item) =>
-      item.id === nextItem.id ||
-      isEquivalentInitContextItem(item, nextItem),
+      item.id === nextItem.id || isEquivalentInitContextItem(item, nextItem),
   );
 }
 
 function appendOrMergeThreadItem(items: ThreadItem[], nextItem: ThreadItem) {
   const existingItemIndex = items.findIndex(
     (item) =>
-      item.id === nextItem.id ||
-      isEquivalentInitContextItem(item, nextItem),
+      item.id === nextItem.id || isEquivalentInitContextItem(item, nextItem),
   );
   return existingItemIndex === -1
     ? [...items, nextItem]
@@ -1316,7 +1314,16 @@ function threadHasCompactItem(thread: Thread) {
 }
 
 function turnHasCompactItem(turn: Turn) {
-  return turn.items.some((item) => item.type === "contextCompaction");
+  return turn.items.some(isCommittedContextCompactionItem);
+}
+
+export function isCommittedContextCompactionItem(
+  item: ThreadItem,
+): item is Extract<ThreadItem, { type: "contextCompaction" }> {
+  return (
+    item.type === "contextCompaction" &&
+    (item.completedAtMs != null || item.startedAtMs == null)
+  );
 }
 
 function isTurnSnapshotAfterLatestCompact(thread: Thread, turn: Turn) {
@@ -1553,10 +1560,8 @@ function mergeTurnItemsFromSnapshot(
       if (
         latestNextCompact &&
         !shouldRetainExistingItemAfterSnapshotCompact(
-          item,
           itemIndex,
           matchingExistingCompactIndex,
-          latestNextCompact,
         )
       ) {
         continue;
@@ -1571,31 +1576,12 @@ function mergeTurnItemsFromSnapshot(
 }
 
 function shouldRetainExistingItemAfterSnapshotCompact(
-  item: ThreadItem,
   itemIndex: number,
   matchingExistingCompactIndex: number,
-  latestNextCompact: NonNullable<
-    ReturnType<typeof findLatestCompactItemPosition>
-  >,
 ) {
-  if (
+  return (
     matchingExistingCompactIndex !== -1 &&
     itemIndex >= matchingExistingCompactIndex
-  ) {
-    return true;
-  }
-  if (
-    (item.type === "agentMessage" &&
-      item.id === `${latestNextCompact.id}:summary`) ||
-    initContextItemKey(item) !== null
-  ) {
-    return true;
-  }
-  const itemTimestampMs = threadItemOrderTimestampMs(item);
-  return (
-    itemTimestampMs !== null &&
-    latestNextCompact.timestampMs !== null &&
-    itemTimestampMs > latestNextCompact.timestampMs
   );
 }
 
@@ -1696,6 +1682,13 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
   }
 
   const nextTurnIds = new Set(normalizedNext.turns.map((turn) => turn.id));
+  const nextHasCommittedCompaction = threadHasCompactItem(normalizedNext);
+  const nextCompactBoundary = findLatestCompactItemPosition(
+    normalizedNext.turns,
+  );
+  const existingCompactBoundary = nextCompactBoundary
+    ? findContextCompactionPosition(existing.turns, nextCompactBoundary.id)
+    : null;
   const turns = normalizedNext.turns.map((turn) => {
     const existingTurn = existing.turns.find(
       (candidate) => candidate.id === turn.id,
@@ -1705,14 +1698,46 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
   const nextItemsMatcher = createTurnItemMatcher(
     buildTurnItemIndex(turns.map((turn) => ({ turn, items: turn.items }))),
   );
+  let positionProvenInsertIndex = nextCompactBoundary
+    ? nextCompactBoundary.turnIndex + 1
+    : turns.length;
 
-  for (const turn of existing.turns) {
-    if (!nextTurnIds.has(turn.id)) {
+  for (const [existingTurnIndex, turn] of existing.turns.entries()) {
+    if (nextTurnIds.has(turn.id)) {
+      if (
+        existingCompactBoundary &&
+        existingTurnIndex > existingCompactBoundary.turnIndex
+      ) {
+        const anchorIndex = turns.findIndex(
+          (candidate) => candidate.id === turn.id,
+        );
+        if (anchorIndex >= 0) {
+          positionProvenInsertIndex = Math.max(
+            positionProvenInsertIndex,
+            anchorIndex + 1,
+          );
+        }
+      }
+      continue;
+    }
+    const compactProof = nextHasCommittedCompaction
+      ? unmatchedTurnAfterSnapshotCompactProof(
+          existingTurnIndex,
+          nextCompactBoundary,
+          existingCompactBoundary,
+        )
+      : "none";
+    if (!nextHasCommittedCompaction || compactProof !== null) {
       for (const retainedTurn of getRetainedUnmatchedTurn(
         turn,
         nextItemsMatcher,
       )) {
-        insertTurnByTimestamp(turns, retainedTurn);
+        if (compactProof === "position") {
+          turns.splice(positionProvenInsertIndex, 0, retainedTurn);
+          positionProvenInsertIndex += 1;
+        } else {
+          insertTurnByTimestamp(turns, retainedTurn);
+        }
       }
     }
   }
@@ -1737,7 +1762,7 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
         contextUsage,
       });
 
-  return dropDuplicateInitContextItems(
+  const merged = dropDuplicateInitContextItems(
     normalizeThreadCompactionState({
       ...existing,
       ...normalizedNext,
@@ -1756,6 +1781,38 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
       ),
     }),
   );
+  return nextHasCommittedCompaction
+    ? pruneThreadToLatestCommittedCompaction(merged)
+    : merged;
+}
+
+function findContextCompactionPosition(turns: Turn[], compactionId: string) {
+  for (let turnIndex = turns.length - 1; turnIndex >= 0; turnIndex -= 1) {
+    const items = turns[turnIndex]?.items ?? [];
+    for (let itemIndex = items.length - 1; itemIndex >= 0; itemIndex -= 1) {
+      const item = items[itemIndex];
+      if (item?.type === "contextCompaction" && item.id === compactionId) {
+        return { turnIndex, itemIndex };
+      }
+    }
+  }
+  return null;
+}
+
+function unmatchedTurnAfterSnapshotCompactProof(
+  existingTurnIndex: number,
+  nextBoundary: ReturnType<typeof findLatestCompactItemPosition>,
+  existingBoundary: ReturnType<typeof findContextCompactionPosition>,
+) {
+  if (!nextBoundary) {
+    return "none" as const;
+  }
+  if (existingBoundary) {
+    return existingTurnIndex > existingBoundary.turnIndex
+      ? ("position" as const)
+      : null;
+  }
+  return null;
 }
 
 function mergeActiveCommandItemsForSnapshot(
@@ -1984,7 +2041,10 @@ export function pruneThreadToLatestCommittedCompaction(thread: Thread): Thread {
   if (!compactTurn) {
     return thread;
   }
-  const compactItems = compactTurn.items.slice(latestCompact.itemIndex);
+  const compactItems = retainCommittedCompactionHeadAndContinuation(
+    compactTurn.items,
+    latestCompact.itemIndex,
+  );
   const turns = [
     compactItems.length === compactTurn.items.length
       ? compactTurn
@@ -1998,6 +2058,31 @@ export function pruneThreadToLatestCommittedCompaction(thread: Thread): Thread {
     return thread;
   }
   return { ...thread, turns };
+}
+
+export function retainCommittedCompactionHeadAndContinuation(
+  items: ThreadItem[],
+  markerIndex: number,
+) {
+  const marker = items[markerIndex];
+  if (!marker || marker.type !== "contextCompaction") {
+    return [];
+  }
+  const summaryId = `${marker.id}:summary`;
+  const pairEnd =
+    items[markerIndex + 1]?.type === "agentMessage" &&
+    items[markerIndex + 1]?.id === summaryId
+      ? markerIndex + 2
+      : markerIndex + 1;
+  const continuationOffset = items
+    .slice(pairEnd)
+    .findIndex((item) => item.type === "injectedContext");
+  return [
+    ...items.slice(markerIndex, pairEnd),
+    ...(continuationOffset < 0
+      ? []
+      : items.slice(pairEnd + continuationOffset)),
+  ];
 }
 
 function threadItemsArrayEqual(left: ThreadItem[], right: ThreadItem[]) {
@@ -2199,7 +2284,7 @@ function findLatestCompactItemPosition(turns: Turn[]) {
       itemIndex -= 1
     ) {
       const item = turn.items[itemIndex];
-      if (item?.type === "contextCompaction") {
+      if (item && isCommittedContextCompactionItem(item)) {
         return {
           id: item.id,
           turnIndex,
@@ -2512,10 +2597,7 @@ export function getInterruptibleTurn(thread: Thread | null) {
 }
 
 function isTerminalThreadLifecycle(status: ThreadLifecycleStatus) {
-  return (
-    status.type === "final" ||
-    status.type === "systemError"
-  );
+  return status.type === "final" || status.type === "systemError";
 }
 
 function pickLatestStartedTurn(turns: Turn[]) {
@@ -2587,10 +2669,14 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
     existing.type === "contextCompaction" &&
     next.type === "contextCompaction"
   ) {
+    const contextCompactionTimestamps =
+      next.startedAtMs == null && next.completedAtMs == null
+        ? { startedAtMs: undefined, completedAtMs: undefined }
+        : timestamps;
     return {
       ...existing,
       ...next,
-      ...timestamps,
+      ...contextCompactionTimestamps,
       summary: next.summary ?? existing.summary ?? null,
     };
   }

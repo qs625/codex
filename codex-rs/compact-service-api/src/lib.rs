@@ -41,11 +41,20 @@ impl AutoCompactPolicy {
         self.ratio
     }
 
-    pub fn trigger(self, auto_compact_token_limit: Option<i64>) -> Option<AutoCompactTrigger> {
-        let limit = auto_compact_token_limit.filter(|limit| *limit > 0)?;
-        Some(AutoCompactTrigger {
-            token_count: ((limit as f64) * self.ratio).ceil() as i64,
-        })
+    pub fn trigger(
+        self,
+        auto_compact_token_limit: Option<i64>,
+        context_window: Option<i64>,
+    ) -> Option<AutoCompactTrigger> {
+        let token_count = match auto_compact_token_limit {
+            Some(limit) if limit > 0 => limit,
+            Some(_) => return None,
+            None => {
+                let context_window = context_window.filter(|limit| *limit > 0)?;
+                ((context_window as f64) * self.ratio).ceil() as i64
+            }
+        };
+        Some(AutoCompactTrigger { token_count })
     }
 }
 
@@ -119,42 +128,55 @@ mod tests {
     }
 
     #[test]
-    fn auto_compact_trigger_rounds_up_once() {
-        let policy = AutoCompactPolicy::resolve(Some(0.90)).unwrap();
-        assert_eq!(policy.trigger(Some(100)).unwrap().token_count(), 90);
-        assert_eq!(policy.trigger(Some(101)).unwrap().token_count(), 91);
-        assert_eq!(policy.trigger(None), None);
-        assert_eq!(policy.trigger(Some(0)), None);
+    fn auto_compact_trigger_uses_explicit_limit_as_absolute_threshold() {
+        let policy = AutoCompactPolicy::resolve(Some(0.50)).unwrap();
+        let trigger = policy.trigger(Some(200_000), Some(272_000)).unwrap();
+
+        assert_eq!(trigger.token_count(), 200_000);
+        assert!(!trigger.is_reached_by(199_999));
+        assert!(trigger.is_reached_by(200_000));
     }
 
     #[test]
-    fn auto_compact_trigger_uses_exact_boundary() {
-        let trigger = AutoCompactPolicy::resolve(Some(0.90))
+    fn auto_compact_trigger_derives_default_ratio_from_context_window() {
+        let trigger = AutoCompactPolicy::resolve(None)
             .unwrap()
-            .trigger(Some(101))
+            .trigger(None, Some(272_000))
             .unwrap();
 
-        assert!(!trigger.is_reached_by(90));
-        assert!(trigger.is_reached_by(91));
+        assert_eq!(trigger.token_count(), 244_800);
+        assert!(!trigger.is_reached_by(244_799));
+        assert!(trigger.is_reached_by(244_800));
     }
 
     #[test]
-    fn auto_compact_trigger_uses_custom_lower_and_higher_ratios() {
+    fn auto_compact_trigger_uses_ratio_only_for_context_fallback() {
         assert_eq!(
             AutoCompactPolicy::resolve(Some(0.50))
                 .unwrap()
-                .trigger(Some(1_000))
+                .trigger(None, Some(1_001))
                 .unwrap()
                 .token_count(),
-            500
+            501
         );
         assert_eq!(
             AutoCompactPolicy::resolve(Some(1.0))
                 .unwrap()
-                .trigger(Some(1_000))
+                .trigger(None, Some(1_000))
                 .unwrap()
                 .token_count(),
             1_000
         );
+    }
+
+    #[test]
+    fn auto_compact_trigger_requires_a_positive_limit_or_context_window() {
+        let policy = AutoCompactPolicy::default();
+
+        assert_eq!(policy.trigger(None, None), None);
+        assert_eq!(policy.trigger(Some(0), Some(1_000)), None);
+        assert_eq!(policy.trigger(Some(-1), Some(1_000)), None);
+        assert_eq!(policy.trigger(None, Some(0)), None);
+        assert_eq!(policy.trigger(None, Some(-1)), None);
     }
 }

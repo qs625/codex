@@ -73,21 +73,31 @@ impl ThreadHistoryBuilder {
 
     pub(super) fn handle_context_compacted(&mut self, _payload: &ContextCompactedEvent) {
         self.pending_checkpoint_compaction = None;
+        let turn_id = self.ensure_turn().id.clone();
+        let committed_compaction_id = self
+            .committed_compaction_id_for_turn(&turn_id)
+            .map(str::to_string);
+        let pending_id = self.take_pending_context_compaction_id(&turn_id);
+        let starts_new_boundary = pending_id
+            .as_deref()
+            .is_some_and(|id| committed_compaction_id.as_deref() != Some(id));
+        let existing_id = self.ensure_turn().items.iter().rev().find_map(|item| {
+            matches!(item, ThreadItem::ContextCompaction { .. }).then(|| item.id().to_string())
+        });
+        let id = pending_id
+            .or(existing_id)
+            .unwrap_or_else(|| self.next_item_id());
         let turn = self.ensure_turn();
+        let superseded_item_ids = commit_compaction_display_pair(
+            &mut turn.items,
+            id.clone(),
+            /*summary*/ None,
+            committed_compaction_id.as_deref(),
+            starts_new_boundary,
+        );
         turn.saw_compaction = true;
         turn.saw_context_compacted_event = true;
-        if turn
-            .items
-            .iter()
-            .any(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
-        {
-            return;
-        }
-
-        let id = self.next_item_id();
-        self.ensure_turn()
-            .items
-            .push(ThreadItem::ContextCompaction { id, summary: None });
+        self.record_compaction_boundary(turn_id, id, superseded_item_ids);
     }
 
     pub(super) fn handle_entered_review_mode(
@@ -232,15 +242,21 @@ impl ThreadHistoryBuilder {
             return;
         }
 
-        if let Some(turn) = self.current_turn.as_mut()
-            && !turn.opened_explicitly
-            && (turn.items.is_empty()
-                || turn.has_only_injected_context()
-                || (!turn.saw_context_compacted_event && turn.has_only_compaction_display_items()))
-        {
-            turn.id = turn_id.clone();
-            turn.turn_id_bound = true;
-            turn.rollout_start_index = self.current_rollout_index;
+        if self.current_turn.as_ref().is_some_and(|turn| {
+            !turn.opened_explicitly
+                && (turn.items.is_empty()
+                    || turn.has_only_injected_context()
+                    || (!turn.saw_context_compacted_event
+                        && turn.has_only_compaction_display_items()))
+        }) {
+            let previous_turn_id = {
+                let turn = self.current_turn.as_mut().expect("current turn exists");
+                let previous_turn_id = std::mem::replace(&mut turn.id, turn_id.clone());
+                turn.turn_id_bound = true;
+                turn.rollout_start_index = self.current_rollout_index;
+                previous_turn_id
+            };
+            self.rebind_compaction_state(&previous_turn_id, turn_id);
             self.bind_pending_checkpoint_compaction_to_turn(turn_id);
             return;
         }
@@ -300,40 +316,51 @@ impl ThreadHistoryBuilder {
         self.pending_checkpoint_compaction = None;
         self.pending_compact_summary_echo = compact_summary_response_item(payload);
         let summary = compact_summary(payload);
-        {
-            let turn = self.ensure_turn();
-            turn.saw_compaction = true;
-
-            if let Some(compaction_index) = turn
-                .items
-                .iter()
-                .rposition(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
-            {
-                let compact_id = turn.items[compaction_index].id().to_string();
-                upsert_compaction_display_pair(
-                    &mut turn.items,
-                    compaction_index,
-                    compact_id,
-                    summary,
-                );
-                return;
-            }
-        }
-
-        let id = self.next_item_id();
-        let turn = self.ensure_turn();
-        let compaction_index = turn.items.len();
-        turn.items.push(ThreadItem::ContextCompaction {
-            id: id.clone(),
-            summary: None,
+        let turn_id = self.ensure_turn().id.clone();
+        let committed_compaction_id = self
+            .committed_compaction_id_for_turn(&turn_id)
+            .map(str::to_string);
+        let pending_id = self.take_pending_context_compaction_id(&turn_id);
+        let starts_new_boundary = pending_id
+            .as_deref()
+            .is_some_and(|id| committed_compaction_id.as_deref() != Some(id));
+        let existing_id = self.ensure_turn().items.iter().rev().find_map(|item| {
+            matches!(item, ThreadItem::ContextCompaction { .. }).then(|| item.id().to_string())
         });
-        upsert_compaction_display_pair(&mut turn.items, compaction_index, id, summary);
+        let id = pending_id
+            .or(existing_id)
+            .unwrap_or_else(|| self.next_item_id());
+        let turn = self.ensure_turn();
+        let superseded_item_ids = commit_compaction_display_pair(
+            &mut turn.items,
+            id.clone(),
+            summary,
+            committed_compaction_id.as_deref(),
+            starts_new_boundary,
+        );
+        turn.saw_compaction = true;
+        self.record_compaction_boundary(turn_id, id, superseded_item_ids);
     }
 
     pub(super) fn handle_context_compaction_completed(&mut self, payload: &ItemCompletedEvent) {
         let protocol::items::TurnItem::ContextCompaction(compaction) = &payload.item else {
             return;
         };
+        if self.item_was_superseded_by_compaction(&payload.turn_id, &compaction.id) {
+            tracing::warn!(
+                turn_id = payload.turn_id,
+                item_id = compaction.id,
+                "dropping superseded compaction completion"
+            );
+            return;
+        }
+        let completes_pending_attempt = self
+            .pending_context_compaction
+            .as_ref()
+            .is_some_and(|(turn_id, id)| turn_id == &payload.turn_id && id == &compaction.id);
+        if completes_pending_attempt {
+            self.pending_context_compaction = None;
+        }
         if self.rolled_back_turn_ids.contains(&payload.turn_id) {
             tracing::warn!(
                 turn_id = payload.turn_id,
@@ -347,66 +374,92 @@ impl ThreadHistoryBuilder {
             .as_ref()
             .is_some_and(|turn| turn.id == payload.turn_id)
         {
-            if let Some(turn) = self.current_turn.as_mut()
-                && replace_latest_context_compaction(
-                    &mut turn.items,
-                    compaction.id.clone(),
-                    compaction.summary.clone(),
-                )
-            {
-                return;
-            }
-            self.upsert_item_in_turn_id_or_create_strict(
-                &payload.turn_id,
-                ThreadItem::ContextCompaction {
-                    id: compaction.id.clone(),
-                    summary: None,
-                },
+            let committed_compaction_id = self
+                .committed_compaction_id_for_turn(&payload.turn_id)
+                .map(str::to_string);
+            let starts_new_boundary = completes_pending_attempt
+                && committed_compaction_id.as_deref() != Some(compaction.id.as_str());
+            let turn = self
+                .current_turn
+                .as_mut()
+                .expect("matching current turn exists");
+            let superseded_item_ids = commit_compaction_display_pair(
+                &mut turn.items,
+                compaction.id.clone(),
+                compaction.summary.clone(),
+                committed_compaction_id.as_deref(),
+                starts_new_boundary,
             );
-            if let Some(summary) = compaction.summary.clone() {
-                self.upsert_item_in_turn_id_or_create_strict(
-                    &payload.turn_id,
-                    compaction_summary_item(&compaction.id, summary),
-                );
-            }
+            turn.saw_compaction = true;
+            turn.saw_context_compacted_event = true;
+            self.record_compaction_boundary(
+                payload.turn_id.clone(),
+                compaction.id.clone(),
+                superseded_item_ids,
+            );
             return;
         }
 
-        if let Some(turn) = self
+        if let Some(turn_index) = self
             .turns
-            .iter_mut()
-            .find(|turn| turn.id == payload.turn_id)
+            .iter()
+            .position(|turn| turn.id == payload.turn_id)
         {
-            if !replace_latest_context_compaction(
+            let can_update_latest_boundary =
+                self.can_update_latest_compaction_boundary(&payload.turn_id);
+            let committed_compaction_id = self
+                .committed_compaction_id_for_turn(&payload.turn_id)
+                .map(str::to_string);
+            let starts_new_boundary = completes_pending_attempt
+                && committed_compaction_id.as_deref() != Some(compaction.id.as_str());
+            let turn = &mut self.turns[turn_index];
+            let superseded_item_ids = commit_compaction_display_pair(
                 &mut turn.items,
                 compaction.id.clone(),
                 compaction.summary.clone(),
-            ) {
-                append_compaction_display_pair(
-                    &mut turn.items,
+                committed_compaction_id.as_deref(),
+                starts_new_boundary,
+            );
+            if can_update_latest_boundary {
+                self.record_compaction_boundary(
+                    payload.turn_id.clone(),
                     compaction.id.clone(),
-                    compaction.summary.clone(),
+                    superseded_item_ids,
                 );
             }
             return;
         }
 
-        if let Some(turn) = self.current_turn.as_mut()
-            && !turn.opened_explicitly
-            && !turn.turn_id_bound
-            && turn.saw_compaction
-            && turn.has_only_compaction_display_items()
-        {
-            turn.id = payload.turn_id.clone();
-            turn.turn_id_bound = true;
-            let replaced = replace_latest_context_compaction(
+        if self.current_turn.as_ref().is_some_and(|turn| {
+            !turn.opened_explicitly
+                && !turn.turn_id_bound
+                && turn.saw_compaction
+                && turn.has_only_compaction_display_items()
+        }) {
+            let previous_turn_id = {
+                let turn = self.current_turn.as_mut().expect("current turn exists");
+                let previous_turn_id = std::mem::replace(&mut turn.id, payload.turn_id.clone());
+                turn.turn_id_bound = true;
+                previous_turn_id
+            };
+            self.rebind_compaction_state(&previous_turn_id, &payload.turn_id);
+            let committed_compaction_id = self
+                .committed_compaction_id_for_turn(&payload.turn_id)
+                .map(str::to_string);
+            let starts_new_boundary = completes_pending_attempt
+                && committed_compaction_id.as_deref() != Some(compaction.id.as_str());
+            let turn = self.current_turn.as_mut().expect("current turn exists");
+            let superseded_item_ids = commit_compaction_display_pair(
                 &mut turn.items,
                 compaction.id.clone(),
                 compaction.summary.clone(),
+                committed_compaction_id.as_deref(),
+                starts_new_boundary,
             );
-            debug_assert!(
-                replaced,
-                "compaction-only placeholder must contain a marker"
+            self.record_compaction_boundary(
+                payload.turn_id.clone(),
+                compaction.id.clone(),
+                superseded_item_ids,
             );
             return;
         }
@@ -427,19 +480,28 @@ impl ThreadHistoryBuilder {
             return;
         }
 
-        self.upsert_item_in_turn_id_or_create_strict(
-            &payload.turn_id,
+        let target_turn_id = if payload.turn_id.is_empty() {
+            self.ensure_turn().id.clone()
+        } else {
+            payload.turn_id.clone()
+        };
+        let inserted = self.upsert_item_in_turn_id_or_create_strict(
+            &target_turn_id,
             ThreadItem::ContextCompaction {
                 id: compaction.id.clone(),
                 summary: None,
             },
         );
+        if !inserted {
+            return;
+        }
         if let Some(summary) = compaction.summary.clone() {
             self.upsert_item_in_turn_id_or_create_strict(
-                &payload.turn_id,
+                &target_turn_id,
                 compaction_summary_item(&compaction.id, summary),
             );
         }
+        self.record_compaction_boundary(target_turn_id, compaction.id.clone(), std::iter::empty());
     }
 
     pub(super) fn handle_thread_rollback(&mut self, payload: &ThreadRolledBackEvent) {
@@ -482,6 +544,66 @@ fn append_compaction_display_pair(
         summary: None,
     });
     upsert_compaction_display_pair(items, compaction_index, compaction_id, summary);
+}
+
+fn commit_compaction_display_pair(
+    items: &mut Vec<ThreadItem>,
+    compaction_id: String,
+    summary: Option<String>,
+    committed_compaction_id: Option<&str>,
+    starts_new_boundary: bool,
+) -> Vec<String> {
+    let latest_compaction_index = items
+        .iter()
+        .rposition(|item| matches!(item, ThreadItem::ContextCompaction { .. }));
+    let extends_committed_boundary = !starts_new_boundary
+        && latest_compaction_index == Some(0)
+        && matches!(
+            (items.first(), committed_compaction_id),
+            (
+                Some(ThreadItem::ContextCompaction { id, .. }),
+                Some(committed_compaction_id)
+            ) if id == committed_compaction_id
+        );
+    let superseded_item_ids = items
+        .iter()
+        .filter(|item| item.id() != compaction_id)
+        .map(|item| item.id().to_string())
+        .collect::<Vec<_>>();
+
+    if !replace_latest_context_compaction(items, compaction_id.clone(), summary.clone()) {
+        append_compaction_display_pair(items, compaction_id.clone(), summary);
+    }
+    if extends_committed_boundary {
+        return Vec::new();
+    }
+
+    let summary_id = format!("{compaction_id}:summary");
+    let marker = items
+        .iter()
+        .rfind(|item| {
+            matches!(
+                item,
+                ThreadItem::ContextCompaction { id, .. } if id == &compaction_id
+            )
+        })
+        .cloned()
+        .expect("committed compaction marker exists");
+    let summary = items
+        .iter()
+        .find(|item| {
+            matches!(
+                item,
+                ThreadItem::AgentMessage { id, .. } if id == &summary_id
+            )
+        })
+        .cloned();
+    items.clear();
+    items.push(marker);
+    if let Some(summary) = summary {
+        items.push(summary);
+    }
+    superseded_item_ids
 }
 
 fn compaction_summary_item(compaction_id: &str, summary: String) -> ThreadItem {

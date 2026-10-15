@@ -6,10 +6,95 @@ use app_server_protocol::Turn;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
 use protocol::protocol::UserMessageEvent;
+use std::collections::HashSet;
 use tracing::warn;
 use uuid::Uuid;
 
 impl ThreadHistoryBuilder {
+    pub(super) fn item_was_superseded_by_compaction(&self, turn_id: &str, item_id: &str) -> bool {
+        self.committed_compaction_boundary
+            .as_ref()
+            .is_some_and(|boundary| {
+                boundary.turn_id == turn_id && boundary.tombstoned_item_ids.contains(item_id)
+            })
+    }
+
+    pub(super) fn record_compaction_boundary(
+        &mut self,
+        turn_id: String,
+        compaction_id: String,
+        superseded_item_ids: impl IntoIterator<Item = String>,
+    ) {
+        let mut item_ids = superseded_item_ids.into_iter().collect::<HashSet<_>>();
+        if let Some(existing_boundary) = self.committed_compaction_boundary.take()
+            && existing_boundary.turn_id == turn_id
+        {
+            item_ids.extend(existing_boundary.tombstoned_item_ids);
+        }
+        self.committed_compaction_boundary = Some(super::CommittedCompactionBoundary {
+            turn_id,
+            compaction_id,
+            tombstoned_item_ids: item_ids,
+        });
+    }
+
+    pub(super) fn committed_compaction_id_for_turn(&self, turn_id: &str) -> Option<&str> {
+        self.committed_compaction_boundary
+            .as_ref()
+            .filter(|boundary| boundary.turn_id == turn_id)
+            .map(|boundary| boundary.compaction_id.as_str())
+    }
+
+    pub(super) fn can_update_latest_compaction_boundary(&self, turn_id: &str) -> bool {
+        self.committed_compaction_boundary
+            .as_ref()
+            .is_none_or(|boundary| boundary.turn_id == turn_id)
+    }
+
+    pub(super) fn rebind_compaction_state(&mut self, previous_turn_id: &str, turn_id: &str) {
+        if previous_turn_id == turn_id {
+            return;
+        }
+        if let Some(boundary) = self.committed_compaction_boundary.as_mut()
+            && boundary.turn_id == previous_turn_id
+        {
+            boundary.turn_id = turn_id.to_string();
+        }
+        if let Some((pending_turn_id, _)) = self.pending_context_compaction.as_mut()
+            && pending_turn_id.as_str() == previous_turn_id
+        {
+            *pending_turn_id = turn_id.to_string();
+        }
+    }
+
+    pub(super) fn take_pending_context_compaction_id(&mut self, turn_id: &str) -> Option<String> {
+        if self
+            .pending_context_compaction
+            .as_ref()
+            .is_some_and(|(pending_turn_id, _)| pending_turn_id == turn_id)
+        {
+            return self
+                .pending_context_compaction
+                .take()
+                .map(|(_, item_id)| item_id);
+        }
+        None
+    }
+
+    pub(super) fn retract_pending_context_compaction(
+        &mut self,
+        turn_id: &str,
+        item_ids: &[String],
+    ) {
+        if self.pending_context_compaction.as_ref().is_some_and(
+            |(pending_turn_id, pending_item_id)| {
+                pending_turn_id == turn_id && item_ids.contains(pending_item_id)
+            },
+        ) {
+            self.pending_context_compaction = None;
+        }
+    }
+
     pub(super) fn finish_current_turn(&mut self) {
         self.pending_agent_message_responses.clear();
         if let Some(turn) = self.current_turn.take() {
@@ -78,6 +163,9 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn upsert_item_in_turn_id(&mut self, turn_id: &str, item: ThreadItem) {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return;
+        }
         if let Some(turn) = self.current_turn.as_mut()
             && turn.id == turn_id
         {
@@ -100,22 +188,29 @@ impl ThreadHistoryBuilder {
         &mut self,
         turn_id: &str,
         item: ThreadItem,
-    ) {
+    ) -> bool {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return false;
+        }
         if turn_id.is_empty() {
-            self.upsert_item_in_current_turn(item);
-            return;
+            let actual_turn_id = self.ensure_turn().id.clone();
+            if self.item_was_superseded_by_compaction(&actual_turn_id, item.id()) {
+                return false;
+            }
+            upsert_turn_item(&mut self.ensure_turn().items, item);
+            return true;
         }
 
         if let Some(turn) = self.current_turn.as_mut()
             && turn.id == turn_id
         {
             upsert_turn_item(&mut turn.items, item);
-            return;
+            return true;
         }
 
         if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == turn_id) {
             upsert_turn_item(&mut turn.items, item);
-            return;
+            return true;
         }
 
         if self.current_turn.as_ref().is_some_and(|turn| {
@@ -125,16 +220,20 @@ impl ThreadHistoryBuilder {
                 item_id = item.id(),
                 "dropping turn-scoped item for unknown turn id `{turn_id}` while another turn is active"
             );
-            return;
+            return false;
         }
 
         self.finish_current_turn();
         let mut turn = self.new_turn(Some(turn_id.to_string()));
         upsert_turn_item(&mut turn.items, item);
         self.current_turn = Some(turn);
+        true
     }
 
     pub(super) fn upsert_item_in_turn_id_or_create(&mut self, turn_id: &str, item: ThreadItem) {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return;
+        }
         if let Some(turn) = self.current_turn.as_mut()
             && turn.id == turn_id
         {
@@ -162,21 +261,24 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn upsert_item_in_current_turn(&mut self, item: ThreadItem) {
+        let turn_id = self.current_turn.as_ref().map(|turn| turn.id.clone());
+        if turn_id
+            .as_deref()
+            .is_some_and(|turn_id| self.item_was_superseded_by_compaction(turn_id, item.id()))
+        {
+            return;
+        }
         let turn = self.ensure_turn();
         upsert_turn_item(&mut turn.items, item);
     }
 
-    pub(super) fn reconcile_typed_user_message(
-        &mut self,
-        turn_id: &str,
-        item: ThreadItem,
-    ) {
+    pub(super) fn reconcile_typed_user_message(&mut self, turn_id: &str, item: ThreadItem) {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return;
+        }
         let legacy_ids = &self.legacy_user_message_item_ids;
         let reconcile = |items: &mut Vec<ThreadItem>| {
-            if let Some(existing) = items
-                .iter_mut()
-                .find(|existing| existing.id() == item.id())
-            {
+            if let Some(existing) = items.iter_mut().find(|existing| existing.id() == item.id()) {
                 *existing = item.clone();
                 return None;
             }

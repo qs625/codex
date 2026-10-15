@@ -193,6 +193,10 @@ impl ThreadHistoryBuilder {
                 }
                 self.handle_projected_event_item(&EventMsg::ItemStarted(payload.clone()));
             }
+            protocol::items::TurnItem::ContextCompaction(compaction) => {
+                self.pending_context_compaction =
+                    Some((payload.turn_id.clone(), compaction.id.clone()));
+            }
             protocol::items::TurnItem::UserMessage(_)
             | protocol::items::TurnItem::HookPrompt(_)
             | protocol::items::TurnItem::InjectedContext(_)
@@ -206,8 +210,7 @@ impl ThreadHistoryBuilder {
             | protocol::items::TurnItem::ImageView(_)
             | protocol::items::TurnItem::ImageGeneration(_)
             | protocol::items::TurnItem::FileChange(_)
-            | protocol::items::TurnItem::McpToolCall(_)
-            | protocol::items::TurnItem::ContextCompaction(_) => {}
+            | protocol::items::TurnItem::McpToolCall(_) => {}
         }
     }
 
