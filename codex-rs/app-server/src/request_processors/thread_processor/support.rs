@@ -289,23 +289,23 @@ pub(super) fn should_project_persisted_terminal_lifecycle_status(
     true
 }
 
-pub(in crate::request_processors) fn should_preserve_persisted_lifecycle_status_for_not_loaded_overlay(
-    thread: &Thread,
-) -> bool {
-    match &thread.lifecycle_status {
-        // A NotLoaded live overlay means there is no loaded runtime that can
-        // authoritatively sustain Active or Waiting. Preserve only durable
-        // terminal/error facts; cold Active/Waiting metadata must collapse to
-        // NotLoaded unless persisted history projected a terminal outcome.
-        ThreadLifecycleStatus::SystemError { .. } => true,
-        ThreadLifecycleStatus::Final {
-            result:
-                app_server_protocol::ThreadLifecycleFinalStatus::Shutdown
-                | app_server_protocol::ThreadLifecycleFinalStatus::Interrupted
-                | app_server_protocol::ThreadLifecycleFinalStatus::Completed { .. }
-                | app_server_protocol::ThreadLifecycleFinalStatus::Errored { .. },
-        } => true,
-        _ => false,
+pub(in crate::request_processors) fn cold_thread_lifecycle_status(
+    persisted_status: &ThreadLifecycleStatus,
+) -> ThreadLifecycleStatus {
+    match persisted_status {
+        // Loaded/unloaded is a backend implementation detail. Persisted
+        // semantic lifecycle is authoritative across a runtime restart until
+        // recovery or a newer authoritative transition replaces it.
+        status @ (ThreadLifecycleStatus::Active { .. }
+        | ThreadLifecycleStatus::Waiting { .. }
+        | ThreadLifecycleStatus::SystemError { .. }
+        | ThreadLifecycleStatus::Final { .. }) => status.clone(),
+        // Initializing is a live-only transition and NotLoaded is retained only
+        // as a legacy persisted/wire input. A cold thread without a durable
+        // unfinished or failure fact has no current work.
+        ThreadLifecycleStatus::Initializing | ThreadLifecycleStatus::NotLoaded => {
+            ThreadLifecycleStatus::completed(None)
+        }
     }
 }
 
@@ -662,8 +662,20 @@ mod persisted_lifecycle_status_tests {
     }
 
     #[test]
-    fn not_loaded_overlay_only_preserves_terminal_or_error_facts() {
+    fn cold_projection_preserves_all_durable_semantic_statuses() {
         let preserved_statuses = [
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
+            },
+            ThreadLifecycleStatus::Waiting {
+                reason: app_server_protocol::ThreadLifecycleWaitReason::Command,
+            },
+            ThreadLifecycleStatus::Waiting {
+                reason: app_server_protocol::ThreadLifecycleWaitReason::Child,
+            },
+            ThreadLifecycleStatus::Waiting {
+                reason: app_server_protocol::ThreadLifecycleWaitReason::EventSubscription,
+            },
             ThreadLifecycleStatus::completed(Some("done".to_string())),
             ThreadLifecycleStatus::errored(Some("failed".to_string())),
             ThreadLifecycleStatus::Final {
@@ -676,54 +688,26 @@ mod persisted_lifecycle_status_tests {
         ];
 
         for status in preserved_statuses {
-            let mut thread = external_root_thread();
-            thread.model_provider = "mock_provider".to_string();
-            thread.lifecycle_status = status;
-
-            assert!(
-                should_preserve_persisted_lifecycle_status_for_not_loaded_overlay(&thread),
-                "status should be preserved: {:?}",
-                thread.lifecycle_status
-            );
-        }
-
-        let stale_loaded_statuses = [
-            ThreadLifecycleStatus::Active {
-                active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
-            },
-            ThreadLifecycleStatus::Waiting {
-                reason: app_server_protocol::ThreadLifecycleWaitReason::Command,
-            },
-        ];
-        for status in stale_loaded_statuses {
-            let mut thread = external_root_thread();
-            thread.model_provider = "mock_provider".to_string();
-            thread.lifecycle_status = status;
-
-            assert!(
-                !should_preserve_persisted_lifecycle_status_for_not_loaded_overlay(&thread),
-                "cold loaded-only status should not be preserved: {:?}",
-                thread.lifecycle_status
+            assert_eq!(
+                cold_thread_lifecycle_status(&status),
+                status,
+                "semantic lifecycle should survive a cold backend projection"
             );
         }
     }
 
     #[test]
-    fn not_loaded_overlay_does_not_preserve_missing_or_initializing_lifecycle() {
-        let skipped_statuses = [
+    fn cold_projection_maps_backend_only_statuses_to_completed() {
+        let backend_only_statuses = [
             ThreadLifecycleStatus::NotLoaded,
             ThreadLifecycleStatus::Initializing,
         ];
 
-        for status in skipped_statuses {
-            let mut thread = external_root_thread();
-            thread.model_provider = "mock_provider".to_string();
-            thread.lifecycle_status = status;
-
-            assert!(
-                !should_preserve_persisted_lifecycle_status_for_not_loaded_overlay(&thread),
-                "status should not be preserved: {:?}",
-                thread.lifecycle_status
+        for status in backend_only_statuses {
+            assert_eq!(
+                cold_thread_lifecycle_status(&status),
+                ThreadLifecycleStatus::completed(None),
+                "backend-only status must not escape through product lifecycle"
             );
         }
     }

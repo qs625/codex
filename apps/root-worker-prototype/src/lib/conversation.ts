@@ -2157,8 +2157,6 @@ function formatAgentMention(path: string) {
 
 function formatLifecycleStatus(status: ThreadLifecycleStatus) {
   switch (status.type) {
-    case "notLoaded":
-      return "notLoaded";
     case "initializing":
       return "initializing";
     case "active":
@@ -2179,6 +2177,7 @@ function lifecycleStatusFromUnknown(
   const type = stringOrNull(record?.type);
   switch (type) {
     case "notLoaded":
+      return { type: "final", result: { type: "completed" } };
     case "initializing":
       return { type };
     case "active":

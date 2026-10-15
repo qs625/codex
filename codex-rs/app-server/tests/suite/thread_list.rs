@@ -683,7 +683,10 @@ async fn thread_list_pagination_next_cursor_none_on_last_page() -> Result<()> {
         assert_eq!(thread.cli_version, "0.0.0");
         assert_eq!(thread.source, SessionSource::Cli);
         assert_eq!(thread.git_info, None);
-        assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::NotLoaded);
+        assert_eq!(
+            thread.lifecycle_status,
+            ThreadLifecycleStatus::completed(None)
+        );
     }
     let cursor1 = cursor1.expect("expected nextCursor on first page");
 
@@ -711,7 +714,10 @@ async fn thread_list_pagination_next_cursor_none_on_last_page() -> Result<()> {
         assert_eq!(thread.cli_version, "0.0.0");
         assert_eq!(thread.source, SessionSource::Cli);
         assert_eq!(thread.git_info, None);
-        assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::NotLoaded);
+        assert_eq!(
+            thread.lifecycle_status,
+            ThreadLifecycleStatus::completed(None)
+        );
     }
     assert_eq!(cursor2, None, "expected nextCursor to be null on last page");
 

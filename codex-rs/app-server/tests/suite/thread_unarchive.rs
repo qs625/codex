@@ -173,7 +173,7 @@ async fn thread_unarchive_moves_rollout_back_into_sessions_directory() -> Result
     );
     assert_eq!(
         unarchived_thread.lifecycle_status,
-        ThreadLifecycleStatus::NotLoaded
+        ThreadLifecycleStatus::completed(None)
     );
 
     // Wire contract: thread title field is `name`, serialized as null when unset.

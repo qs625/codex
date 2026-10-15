@@ -1,6 +1,10 @@
 use anyhow::Context;
 use anyhow::Result;
 use app_server_protocol::ClientInfo;
+use app_server_protocol::ClientLifecycleRegisterParams;
+use app_server_protocol::ClientLifecycleRegisterResponse;
+use app_server_protocol::ClientLifecycleShutdownParams;
+use app_server_protocol::ClientLifecycleShutdownResponse;
 use app_server_protocol::DynamicToolCallStatus;
 use app_server_protocol::InitializeCapabilities;
 use app_server_protocol::JSONRPCMessage;
@@ -655,10 +659,32 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
 
     let thread_id = {
         let mut first_mcp = McpProcess::new(codex_home.path()).await?;
-        timeout(DEFAULT_READ_TIMEOUT, first_mcp.initialize())
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            first_mcp.initialize_with_client_info(ClientInfo {
+                name: "root_worker_prototype_electron".to_string(),
+                title: None,
+                version: "test".to_string(),
+            }),
+        )
             .await
             .context("timed out waiting for first app-server initialize")?
             .context("first app-server initialize failed")?;
+        let register_id = first_mcp
+            .send_client_lifecycle_register_request(ClientLifecycleRegisterParams {
+                host_id: "startup-restore-test-host".to_string(),
+            })
+            .await?;
+        let registered: ClientLifecycleRegisterResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                first_mcp.read_stream_until_response_message(RequestId::Integer(register_id)),
+            )
+            .await
+            .context("timed out waiting for host lifecycle registration")?
+            .context("host lifecycle registration read failed")?,
+        )?;
+        assert!(registered.registered);
 
         let thread_start_id = first_mcp
             .send_thread_start_request(ThreadStartParams {
@@ -736,6 +762,22 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
             "first app-server should expose a persisted active subscription snapshot before restart"
         );
 
+        let shutdown_id = first_mcp
+            .send_client_lifecycle_shutdown_request(ClientLifecycleShutdownParams {
+                reason: Some("runtime restart test".to_string()),
+            })
+            .await?;
+        let shutdown: ClientLifecycleShutdownResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                first_mcp.read_stream_until_response_message(RequestId::Integer(shutdown_id)),
+            )
+            .await
+            .context("timed out waiting for graceful lifecycle shutdown")?
+            .context("graceful lifecycle shutdown response read failed")?,
+        )?;
+        assert!(shutdown.shutdown);
+
         thread.id
     };
 
@@ -744,6 +786,43 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
         .await
         .context("timed out waiting for second app-server initialize")?
         .context("second app-server initialize failed")?;
+
+    let initial_list_id = second_mcp
+        .send_thread_list_request(ThreadListParams {
+            cursor: None,
+            limit: Some(10),
+            sort_key: None,
+            sort_direction: None,
+            model_providers: Some(Vec::new()),
+            source_kinds: None,
+            archived: None,
+            cwd: None,
+            use_state_db_only: true,
+            search_term: None,
+        })
+        .await?;
+    let initial_list_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        second_mcp.read_stream_until_response_message(RequestId::Integer(initial_list_id)),
+    )
+    .await
+    .context("timed out waiting for initial restarted thread/list response")?
+    .context("initial restarted thread/list response read failed")?;
+    let ThreadListResponse {
+        data: initial_threads,
+        ..
+    } = to_response(initial_list_resp)?;
+    let initial_lifecycle = initial_threads
+        .into_iter()
+        .find(|thread| thread.id == thread_id)
+        .map(|thread| thread.lifecycle_status);
+    assert_eq!(
+        initial_lifecycle,
+        Some(ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::EventSubscription,
+        }),
+        "restart metadata list must preserve unfinished lifecycle before recovery/load"
+    );
 
     let deadline = tokio::time::Instant::now() + DEFAULT_READ_TIMEOUT;
     loop {

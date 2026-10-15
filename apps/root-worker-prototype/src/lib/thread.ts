@@ -716,7 +716,10 @@ export function getThreadPresenceLabel(thread: Thread | null) {
 
 export function threadDisplayStatusClass(thread: Thread | null) {
   if (!thread) {
-    return threadStatusClass({ type: "notLoaded" });
+    return threadStatusClass({
+      type: "final",
+      result: { type: "completed" },
+    });
   }
   return threadStatusClass(thread.lifecycleStatus);
 }
@@ -2511,7 +2514,6 @@ export function getInterruptibleTurn(thread: Thread | null) {
 function isTerminalThreadLifecycle(status: ThreadLifecycleStatus) {
   return (
     status.type === "final" ||
-    status.type === "notLoaded" ||
     status.type === "systemError"
   );
 }
@@ -3339,9 +3341,6 @@ function canonicalProjectRootPriority(lifecycleStatus: ThreadLifecycleStatus) {
   }
   if (lifecycleStatus.type === "waiting") {
     return 2;
-  }
-  if (lifecycleStatus.type === "notLoaded") {
-    return 1;
   }
   return 0;
 }

@@ -29,7 +29,7 @@ pub(crate) use self::runtime::thread_processor_new_thread;
 use self::runtime::*;
 pub(crate) use self::support::apply_stored_agent_metadata_to_loaded_thread;
 pub(crate) use self::support::build_thread_from_snapshot;
-pub(super) use self::support::should_preserve_persisted_lifecycle_status_for_not_loaded_overlay;
+pub(super) use self::support::cold_thread_lifecycle_status;
 pub(crate) use self::support::stored_thread_root_agent_metadata_with_persisted;
 pub(crate) use self::support::stored_thread_session_source_with_agent_metadata;
 pub(crate) use self::support::thread_from_stored_thread;

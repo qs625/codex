@@ -375,7 +375,10 @@ function collabAgentLifecycleState(
           }
         : status === "shutdown"
           ? { type: "final" as const, result: { type: "shutdown" as const } }
-          : { type: "notLoaded" as const };
+          : {
+              type: "final" as const,
+              result: { type: "completed" as const },
+            };
 
   return {
     path,
@@ -2141,7 +2144,10 @@ test("status notification updates a non-selected local thread without synthesizi
   const existing = {
     ...makeThread(),
     id: "thread-background",
-    lifecycleStatus: { type: "notLoaded" as const },
+    lifecycleStatus: {
+      type: "final" as const,
+      result: { type: "completed" as const },
+    },
     turns: [],
   };
   const next = {
@@ -2201,7 +2207,6 @@ test("project aggregates count only current activity, waits, and authoritative f
     lifecycleStatus: { type: "final", result: { type: "completed" } },
   });
   const statuses: Thread["lifecycleStatus"][] = [
-    { type: "notLoaded" },
     { type: "final", result: { type: "completed" } },
     { type: "final", result: { type: "interrupted" } },
     { type: "final", result: { type: "shutdown" } },
@@ -2255,10 +2260,10 @@ test("authoritative lifecycle updates replace stale strong terminal lifecycle", 
   assert.deepEqual(
     mergeThreadLifecycleStatus(
       shutdown,
-      { type: "notLoaded" as const },
+      { type: "final" as const, result: { type: "completed" as const } },
       { authoritative: true },
     ),
-    { type: "notLoaded" },
+    { type: "final", result: { type: "completed" } },
   );
   assert.deepEqual(
     mergeThreadLifecycleStatus(
@@ -10560,7 +10565,6 @@ test("tree lifecycle projection separates runtime activity from durable outcome"
       string,
     ]
   > = [
-    [{ type: "notLoaded" }, "done", "Done"],
     [{ type: "initializing" }, "doing", "Active"],
     [{ type: "active", activeFlags: [] }, "doing", "Active"],
     [
@@ -11061,7 +11065,6 @@ test("getPresenceLabel surfaces canonical thread lifecycle status", () => {
     }),
     "Done",
   );
-  assert.equal(getPresenceLabel({ type: "notLoaded" }), "Done");
   assert.equal(getPresenceLabel({ type: "initializing" }), "Active");
   assert.equal(
     getPresenceLabel({

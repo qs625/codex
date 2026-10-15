@@ -487,7 +487,6 @@ export type ThreadLifecycleFinalStatus =
   | { type: "shutdown" };
 
 export type ThreadLifecycleStatus =
-  | { type: "notLoaded" }
   | { type: "initializing" }
   | { type: "waiting"; reason: ThreadLifecycleWaitReason }
   | { type: "final"; result: ThreadLifecycleFinalStatus }

@@ -142,10 +142,14 @@ const {
 const {
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
+  hasDurableRuntimeRestartRecovery,
   mergeAutoResumeResults,
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
+const {
+  createBootstrapRuntimeRecovery,
+} = require("./bootstrapRuntimeRecovery.cjs");
 const { resolveInitialThreadName } = require("./threadCreateName.cjs");
 const {
   createRuntimeRestartController,
@@ -295,6 +299,7 @@ let browserPanelTabCounter = 0;
 const threadRuntimeById = new Map();
 const localFilePreviewTargetsByToken = new Map();
 let autoResumeCoordinator = null;
+let bootstrapRuntimeRecovery = null;
 let runtimeRestartController = null;
 let runtimeRestartIntentStore = null;
 let quittingAfterAppServerStop = false;
@@ -685,46 +690,19 @@ ipcMain.handle("codex:openRendererSafeEntry", async (event) => {
 
 ipcMain.handle("codex:bootstrap", async () => {
   await ensureDefaultWorkspace();
-  // Refresh the global candidate list before typed restart recovery evaluates
-  // every candidate from a fresh thread/read lifecycle snapshot.
-  const initialListResult = await listThreads(defaultWorkspace);
-  const expectedRestart = await getRuntimeRestartController().recoverPending();
-  const recoveryOccurrenceId =
-    expectedRestart.recoveryOccurrenceId ??
-    startupRuntimeRecovery.recoveryOccurrenceId;
-  const runRecoveryFanout = (listedThreads) =>
-    runRuntimeRecoveryFanout({
-      autoResumeCoordinator: getAutoResumeCoordinator(),
-      expectedRestart,
-      hasDurableRestartRecovery:
-        startupRuntimeRecovery.hasDurableRestartRecovery,
-      listedThreads,
-      listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
-      readThread: (threadId, includeTurns) =>
-        readThread(threadId, includeTurns),
-      recoveryOccurrenceId,
-      logger: console,
-    });
-  const loadedAutoResume = await runRecoveryFanout([]);
-  scheduleRuntimeRecoveryFanoutRetries({
-    delaysMs: [1_000, 5_000],
-    runFanout: () => runRecoveryFanout([]),
-    logger: console,
-  });
-  const initialAutoResume = await runRecoveryFanout(initialListResult.threads);
-  const listResult = await listThreads(defaultWorkspace);
-  const lateAutoResume = await runRecoveryFanout(listResult.threads);
-  const autoResume = mergeAutoResumeResults(
-    loadedAutoResume,
-    initialAutoResume,
-    lateAutoResume,
-  );
+  const listResult = await getBootstrapRuntimeRecovery().loadMetadata();
   return {
     workspace: defaultWorkspace,
     threads: listResult.threads,
     materializedSelfThreadId: listResult.materializedSelfThreadId,
-    autoResume,
-    expectedRestart,
+    autoResume: {
+      resumedThreadIds: [],
+      skippedThreadIds: [],
+      failedThreadIds: [],
+      errors: [],
+      focusThreadId: null,
+    },
+    expectedRestart: null,
     appServer: appServerClient.status,
   };
 });
@@ -3492,6 +3470,56 @@ function getAutoResumeCoordinator() {
     });
   }
   return autoResumeCoordinator;
+}
+
+function getBootstrapRuntimeRecovery() {
+  if (!bootstrapRuntimeRecovery) {
+    const runFanout = ({ expectedRestart, listedThreads }) => {
+      const recoveryOccurrenceId =
+        expectedRestart?.recoveryOccurrenceId ??
+        startupRuntimeRecovery.recoveryOccurrenceId;
+      return runRuntimeRecoveryFanout({
+        autoResumeCoordinator: getAutoResumeCoordinator(),
+        expectedRestart,
+        hasDurableRestartRecovery:
+          startupRuntimeRecovery.hasDurableRestartRecovery,
+        listedThreads,
+        listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
+        readThread: (threadId, includeTurns) =>
+          readThread(threadId, includeTurns),
+        recoveryOccurrenceId,
+        logger: console,
+      });
+    };
+    bootstrapRuntimeRecovery = createBootstrapRuntimeRecovery({
+      listThreads: () => listThreads(defaultWorkspace),
+      recoverPending: () => getRuntimeRestartController().recoverPending(),
+      runRecoveryFanout: runFanout,
+      scheduleRecoveryRetries: ({ expectedRestart, runFanout }) => {
+        const recoveryOccurrenceId =
+          expectedRestart?.recoveryOccurrenceId ??
+          startupRuntimeRecovery.recoveryOccurrenceId;
+        if (
+          !hasDurableRuntimeRestartRecovery({
+            expectedRestart,
+            hasDurableRestartRecovery:
+              startupRuntimeRecovery.hasDurableRestartRecovery,
+            recoveryOccurrenceId,
+          })
+        ) {
+          return [];
+        }
+        return scheduleRuntimeRecoveryFanoutRetries({
+          delaysMs: [1_000, 5_000],
+          runFanout,
+          logger: console,
+        });
+      },
+      mergeRecoveryResults: mergeAutoResumeResults,
+      logger: console,
+    });
+  }
+  return bootstrapRuntimeRecovery;
 }
 
 function getRuntimeRestartIntentStore() {

@@ -212,7 +212,6 @@ test("AgentTreeNode lifecycle text and status dot share the typed status label",
     [{ type: "final", result: { type: "completed" } }, "done", "Done"],
     [{ type: "final", result: { type: "interrupted" } }, "done", "Done"],
     [{ type: "final", result: { type: "shutdown" } }, "done", "Done"],
-    [{ type: "notLoaded" }, "done", "Done"],
   ];
 
   for (const [lifecycleStatus, statusClass, statusLabel] of cases) {

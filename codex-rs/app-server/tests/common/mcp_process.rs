@@ -16,6 +16,7 @@ use app_server_protocol::AppsListParams;
 use app_server_protocol::CancelLoginAccountParams;
 use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientLifecycleRegisterParams;
+use app_server_protocol::ClientLifecycleShutdownParams;
 use app_server_protocol::ClientNotification;
 use app_server_protocol::CollaborationModeListParams;
 use app_server_protocol::CommandExecParams;
@@ -758,6 +759,14 @@ impl McpProcess {
         params: ClientLifecycleRegisterParams,
     ) -> anyhow::Result<i64> {
         self.send_params_request("client/lifecycle/register", params)
+            .await
+    }
+
+    pub async fn send_client_lifecycle_shutdown_request(
+        &mut self,
+        params: ClientLifecycleShutdownParams,
+    ) -> anyhow::Result<i64> {
+        self.send_params_request("client/lifecycle/shutdown", params)
             .await
     }
 
