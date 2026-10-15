@@ -752,7 +752,7 @@ export function updateThreadTurn(thread: Thread, turn: Turn) {
     );
     return updateStatsForNewLiveCompactions(
       thread,
-      pruneThreadSnapshotToLatestCompact({ ...thread, turns }),
+      normalizeThreadCompactionState({ ...thread, turns }),
       compactItemIds,
     );
   }
@@ -778,7 +778,7 @@ export function updateThreadTurn(thread: Thread, turn: Turn) {
   }
   return updateStatsForNewLiveCompactions(
     thread,
-    pruneThreadSnapshotToLatestCompact({ ...thread, turns }),
+    normalizeThreadCompactionState({ ...thread, turns }),
     compactItemIds,
   );
 }
@@ -817,7 +817,7 @@ export function updateThreadTurnLifecycle(thread: Thread, turn: Turn) {
         ? mergeTurnLifecycle(existing, normalizedTurn)
         : existing,
     );
-    return pruneThreadSnapshotToLatestCompact({ ...thread, turns });
+    return normalizeThreadCompactionState({ ...thread, turns });
   }
 
   if (
@@ -828,7 +828,7 @@ export function updateThreadTurnLifecycle(thread: Thread, turn: Turn) {
     return thread;
   }
 
-  return pruneThreadSnapshotToLatestCompact({
+  return normalizeThreadCompactionState({
     ...thread,
     turns: [...thread.turns, { ...normalizedTurn, items: [] }],
   });
@@ -923,7 +923,7 @@ export function updateThreadItem(
     return finalize(
       updateStatsForNewLiveCompactions(
         thread,
-        pruneThreadSnapshotToLatestCompact({
+        normalizeThreadCompactionState({
           ...thread,
           turns: updatedTurns,
         }),
@@ -946,7 +946,7 @@ export function updateThreadItem(
       return finalize(
         updateStatsForNewLiveCompactions(
           thread,
-          pruneThreadSnapshotToLatestCompact({ ...thread, turns }),
+          normalizeThreadCompactionState({ ...thread, turns }),
           existingCompactItemIds,
         ),
       );
@@ -966,7 +966,7 @@ export function updateThreadItem(
     return finalize(
       updateStatsForNewLiveCompactions(
         thread,
-        pruneThreadSnapshotToLatestCompact({
+        normalizeThreadCompactionState({
           ...thread,
           turns,
         }),
@@ -982,7 +982,7 @@ export function updateThreadItem(
   return finalize(
     updateStatsForNewLiveCompactions(
       thread,
-      pruneThreadSnapshotToLatestCompact({
+      normalizeThreadCompactionState({
         ...thread,
         turns: [
           ...thread.turns,
@@ -1223,7 +1223,7 @@ export function appendAgentDelta(
           durationMs: null,
         } satisfies Turn,
       ];
-  return pruneThreadSnapshotToLatestCompact({ ...thread, turns });
+  return normalizeThreadCompactionState({ ...thread, turns });
 }
 
 function compactionTurnIdForItem(thread: Thread, item: ThreadItem) {
@@ -1353,7 +1353,7 @@ export function appendCommandExecutionDelta(
       ),
     };
   });
-  const updated = pruneThreadSnapshotToLatestCompact({ ...thread, turns });
+  const updated = normalizeThreadCompactionState({ ...thread, turns });
   return shouldUpdateActiveCommandItems
     ? appendActiveCommandExecutionDelta(updated, itemId, delta)
     : updated;
@@ -1683,7 +1683,7 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
       });
 
   return dropDuplicateInitContextItems(
-    pruneThreadSnapshotToLatestCompact({
+    normalizeThreadCompactionState({
       ...existing,
       ...normalizedNext,
       lifecycleStatus: authoritativeLifecycleStatusFromSnapshot(
@@ -1913,7 +1913,7 @@ export function normalizeThreadSnapshot(thread: Thread): Thread {
         };
   return dropDuplicateInitContextItems(
     reconcileThreadCommandExecutionExitNotifications(
-      pruneThreadSnapshotToLatestCompact(normalizedThread),
+      normalizeThreadCompactionState(normalizedThread),
     ),
   );
 }
@@ -1980,7 +1980,7 @@ function allocationSafeValuesEqual(left: unknown, right: unknown): boolean {
   return true;
 }
 
-export function pruneThreadSnapshotToLatestCompact(thread: Thread): Thread {
+export function normalizeThreadCompactionState(thread: Thread): Thread {
   const latestActiveSubscriptionTurn = thread.turns
     .filter(isActiveSubscriptionsTurn)
     .at(-1);
@@ -2002,31 +2002,8 @@ export function pruneThreadSnapshotToLatestCompact(thread: Thread): Thread {
       return items === turn.items ? turn : { ...turn, items };
     });
   turns = dedupeCompactionDisplayPairsAcrossTurns(turns);
-  const latestCompact = findLatestCompactItemPosition(turns);
-  if (latestCompact) {
-    turns = turns
-      .map((turn, turnIndex) => {
-        if (turnIndex > latestCompact.turnIndex) {
-          return turn;
-        }
-        const items =
-          turnIndex === latestCompact.turnIndex
-            ? [
-                ...retainCompactionDisplayPairs(
-                  turn.items.slice(0, latestCompact.itemIndex),
-                ),
-                ...turn.items.slice(latestCompact.itemIndex),
-              ]
-            : retainCompactionDisplayPairs(turn.items);
-        return threadItemsArrayEqual(items, turn.items)
-          ? turn
-          : { ...turn, items };
-      })
-      .filter((turn) => turn.items.length > 0 || turn.status === "running");
-  }
 
   if (
-    latestCompact === null &&
     turns.length === thread.turns.length &&
     turns.every((turn, index) => turn === thread.turns[index]) &&
     activeSubscriptionItems === thread.activeSubscriptionItems &&
@@ -2109,26 +2086,6 @@ function dedupeCompactionDisplayPairsAcrossTurns(turns: Turn[]) {
   });
 
   return changed ? dedupedTurns : turns;
-}
-
-function retainCompactionDisplayPairs(items: ThreadItem[]) {
-  const retained: ThreadItem[] = [];
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
-    if (item?.type !== "contextCompaction") {
-      continue;
-    }
-    retained.push(item);
-    const summaryItem = items[index + 1];
-    if (
-      summaryItem?.type === "agentMessage" &&
-      summaryItem.id === `${item.id}:summary`
-    ) {
-      retained.push(summaryItem);
-      index += 1;
-    }
-  }
-  return retained;
 }
 
 function isActiveSubscriptionsTurn(turn: Turn) {

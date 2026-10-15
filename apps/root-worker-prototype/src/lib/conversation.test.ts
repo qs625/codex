@@ -3983,10 +3983,13 @@ test("primary conversation starts at the latest compact pair while audit history
       turn.items.map((item) => item.id),
     ),
     [
+      "old-user",
       "compact-1",
       "compact-1:summary",
+      "after-first-compact",
       "compact-2",
       "compact-2:summary",
+      "after-second-compact",
       "compact-3",
       "compact-3:summary",
       "ordinary:summary",
@@ -4036,10 +4039,13 @@ test("primary conversation starts at the latest compact pair while audit history
   assert.deepEqual(
     latestDetails?.archivedCells.map((cell) => [cell.id, cell.kind]),
     [
+      ["old-user", "message"],
       ["compact-1", "compact"],
       ["compact-1:summary", "message"],
+      ["after-first-compact", "message"],
       ["compact-2", "compact"],
       ["compact-2:summary", "message"],
+      ["after-second-compact", "message"],
     ],
   );
 });
@@ -4140,6 +4146,7 @@ test("live second compact atomically replaces the first primary pair and matches
     [
       "compact-1",
       "compact-1:summary",
+      "after-first",
       "compact-2",
       "compact-2:summary",
       "after-second-tool",

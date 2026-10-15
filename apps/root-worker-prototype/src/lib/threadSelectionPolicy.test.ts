@@ -51,6 +51,43 @@ test("conversation thread idle unsubscribe is scheduled after ten minutes", () =
   );
 });
 
+test("idle unsubscribe becomes non-fresh before its request can race reselection", () => {
+  const unsubscribeSource = appFunctionSource(
+    "scheduleThreadIdleUnsubscribe",
+    "ensureThreadSubscribed",
+  );
+
+  assert.ok(
+    unsubscribeSource.indexOf(
+      "subscribedThreadIdsRef.current.delete(threadId)",
+    ) < unsubscribeSource.indexOf(".unsubscribeThread(threadId)"),
+  );
+  assert.match(
+    unsubscribeSource,
+    /\.then\(\(\) => \{[\s\S]*selectedThreadIdRef\.current === threadId[\s\S]*prepareThreadSelectionHydration\(threadId\)/,
+  );
+  assert.match(
+    unsubscribeSource,
+    /\.catch\(\(unsubscribeError\) => \{[\s\S]*ensureThreadSubscribed\(threadId\)/,
+  );
+});
+
+test("bootstrap existing-thread recovery prepares hydration before selection", () => {
+  const bootstrapSource = appFunctionSource(
+    "loadBootstrap",
+    "markThreadLoaded",
+  );
+
+  assert.match(
+    bootstrapSource,
+    /prepareThreadSelectionHydration\(rendererRetryThread\.id\);[\s\S]*setSelectedThreadId\(rendererRetryThread\.id\)/,
+  );
+  assert.match(
+    bootstrapSource,
+    /prepareThreadSelectionHydration\(preferredProjectThread\.id\);[\s\S]*setSelectedThreadId\(preferredProjectThread\.id\)/,
+  );
+});
+
 test("running plan updates do not start read hydration that can race live deltas", () => {
   const planUpdateSource = appCaseSource(
     'case "turn/plan/updated": {',
@@ -146,10 +183,11 @@ test("rejected thread reads remain stale even when the subscription succeeds", (
     decideThreadSelectionAction({
       selectedThreadId: "thread-a",
       hasLocalThread: true,
-      isLoaded: false,
+      isLoaded: true,
       isSubscribed: true,
       isLoading: false,
       hasLiveCache: true,
+      isHydrationStale: true,
       selectionChanged: true,
     }),
     "readAndSubscribe",
@@ -164,13 +202,13 @@ test("selection policy does nothing for a loaded and subscribed thread", () => {
       isLoaded: true,
       isSubscribed: true,
       isLoading: false,
-      hasLiveCache: false,
+      hasLiveCache: true,
     }),
     "none",
   );
 });
 
-test("selection policy refreshes loaded subscribed threads on selection change", () => {
+test("selection policy reads loaded subscribed threads without live cache", () => {
   assert.equal(
     decideThreadSelectionAction({
       selectedThreadId: "thread-1",
@@ -185,7 +223,7 @@ test("selection policy refreshes loaded subscribed threads on selection change",
   );
 });
 
-test("selection policy refreshes subscribed live cache when switching back", () => {
+test("selection policy reuses subscribed live cache when switching back", () => {
   assert.equal(
     decideThreadSelectionAction({
       selectedThreadId: "thread-1",
@@ -196,11 +234,11 @@ test("selection policy refreshes subscribed live cache when switching back", () 
       hasLiveCache: true,
       selectionChanged: true,
     }),
-    "readAndSubscribe",
+    "none",
   );
 });
 
-test("thread selection marks cached hydration stale before selecting the target", () => {
+test("thread selection withholds cached cells only when policy requires hydration", () => {
   const selectThreadSource = appFunctionSource("selectThread", "selectProject");
   const prepareHydrationSource = appFunctionSource(
     "prepareThreadSelectionHydration",
@@ -219,9 +257,15 @@ test("thread selection marks cached hydration stale before selecting the target"
     prepareHydrationSource,
     /selectedThreadGenerationRef\.current \+= 1/,
   );
+  assert.match(prepareHydrationSource, /decideThreadSelectionAction\(\{/);
+  assert.match(prepareHydrationSource, /isHydrationStale:/);
   assert.match(
     prepareHydrationSource,
-    /staleThreadHydrationIdsRef\.current\.add\(threadId\)/,
+    /if \(requiresHydration\) \{[\s\S]*staleThreadHydrationIdsRef\.current\.add\(threadId\)/,
+  );
+  assert.match(
+    prepareHydrationSource,
+    /setIsSelectedThreadHydrationStale\(requiresHydration\)/,
   );
   assert.match(
     prepareHydrationSource,

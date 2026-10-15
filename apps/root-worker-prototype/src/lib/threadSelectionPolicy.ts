@@ -7,6 +7,7 @@ type ThreadSelectionPolicyInput = {
   isSubscribed: boolean;
   isLoading: boolean;
   hasLiveCache: boolean;
+  isHydrationStale?: boolean;
   selectionChanged?: boolean;
 };
 
@@ -17,41 +18,28 @@ export function decideThreadSelectionAction({
   isSubscribed,
   isLoading,
   hasLiveCache,
+  isHydrationStale = false,
   selectionChanged = false,
 }: ThreadSelectionPolicyInput): ThreadSelectionAction {
   if (!selectedThreadId) {
     return "none";
   }
 
-  if (selectionChanged) {
+  if (selectionChanged && isLoading) {
     return "readAndSubscribe";
   }
 
-  if (isLoading && !selectionChanged) {
+  if (isLoading) {
     return "none";
   }
 
-  if (hasLocalThread && isLoaded && isSubscribed) {
-    return "none";
-  }
-
-  if (!hasLocalThread) {
-    return "readAndSubscribe";
-  }
-
-  if (!isLoaded && !isSubscribed) {
-    return "readAndSubscribe";
-  }
-
-  if (!isLoaded) {
-    return "readAndSubscribe";
-  }
-
-  if (hasLiveCache) {
-    return isSubscribed ? "none" : "readAndSubscribe";
-  }
-
-  if (!isSubscribed) {
+  if (
+    isHydrationStale ||
+    !hasLocalThread ||
+    !isLoaded ||
+    !isSubscribed ||
+    !hasLiveCache
+  ) {
     return "readAndSubscribe";
   }
 

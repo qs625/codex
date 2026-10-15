@@ -138,6 +138,7 @@ struct VisibleCompactFailures {
     errors: Vec<String>,
     warnings: Vec<String>,
     stream_errors: Vec<String>,
+    retracted_item_ids: Vec<Vec<String>>,
 }
 
 fn drain_visible_compact_failures(rx: &async_channel::Receiver<Event>) -> VisibleCompactFailures {
@@ -147,10 +148,22 @@ fn drain_visible_compact_failures(rx: &async_channel::Receiver<Event>) -> Visibl
             EventMsg::Error(error) => failures.errors.push(error.message),
             EventMsg::Warning(warning) => failures.warnings.push(warning.message),
             EventMsg::StreamError(error) => failures.stream_errors.push(error.message),
+            EventMsg::ItemRetracted(retraction) => {
+                failures.retracted_item_ids.push(retraction.item_ids);
+            }
             _ => {}
         }
     }
     failures
+}
+
+fn assert_single_compaction_retraction(failures: &VisibleCompactFailures) {
+    assert_eq!(failures.retracted_item_ids.len(), 1);
+    assert_eq!(failures.retracted_item_ids[0].len(), 2);
+    assert_eq!(
+        failures.retracted_item_ids[0][1],
+        format!("{}:summary", failures.retracted_item_ids[0][0])
+    );
 }
 
 fn compact_fallback_client(
@@ -249,7 +262,7 @@ async fn run_test_compact_with_cancellation(
     mut client: CompactFallbackTurnClient,
     cancellation_token: tokio_util::sync::CancellationToken,
 ) -> CodexResult<String> {
-    run_compact_task_inner_impl(
+    run_compact_task_with_identity(
         session,
         turn_context,
         &mut client,
@@ -266,6 +279,48 @@ async fn run_test_compact_with_cancellation(
     .await
 }
 
+async fn compact_test_session_with_rx() -> (
+    Arc<Session>,
+    Arc<TurnContext>,
+    async_channel::Receiver<protocol::protocol::Event>,
+) {
+    let (session, turn_context, rx) =
+        crate::session::tests::make_session_and_context_with_rx().await;
+    let mut session = Arc::into_inner(session).expect("test session should have one owner");
+    let mut turn_context =
+        Arc::into_inner(turn_context).expect("test turn context should have one owner");
+    let config = session.get_config().await;
+    let thread_store: Arc<dyn thread_store_api::ThreadStore> =
+        Arc::new(thread_store::InMemoryThreadStore::default());
+    let live_thread = thread_store::LiveThread::create(
+        Arc::clone(&thread_store),
+        thread_store_api::CreateThreadParams {
+            thread_id: session.conversation_id,
+            forked_from_id: None,
+            source: protocol::protocol::SessionSource::Exec,
+            thread_source: None,
+            base_instructions: protocol::models::BaseInstructions::default(),
+            dynamic_tools: Vec::new(),
+            metadata: thread_store_api::ThreadPersistenceMetadata {
+                cwd: Some(config.cwd.to_path_buf()),
+                model_provider: config.model_provider_id.clone(),
+                memory_mode: protocol::protocol::ThreadMemoryMode::Disabled,
+                root_agent_role: None,
+                root_agent_path: None,
+                root_thread_mode: None,
+            },
+            event_persistence_mode: thread_store_api::ThreadEventPersistenceMode::Limited,
+        },
+    )
+    .await
+    .expect("create compact test persistence");
+    session.services.thread_store = thread_store;
+    session.services.live_thread = Some(Arc::new(live_thread));
+    let session = Arc::new(session);
+    turn_context.session = Arc::downgrade(&session);
+    (session, Arc::new(turn_context), rx)
+}
+
 #[tokio::test]
 async fn compact_hidden_http_fallback_failure_retries_http_until_success() {
     for (trigger, retained_suffix) in [
@@ -275,8 +330,7 @@ async fn compact_hidden_http_fallback_failure_retries_http_until_success() {
             vec![user_message("protected current request")],
         ),
     ] {
-        let (session, turn_context, rx) =
-            crate::session::tests::make_session_and_context_with_rx().await;
+        let (session, turn_context, rx) = compact_test_session_with_rx().await;
         let (mut client, request_count, http_request_count, fallback_activations) =
             compact_fallback_client(/*http_failures*/ 1, /*invalid_model_input*/ false);
         client.implicit_fallback_on_first_request = true;
@@ -299,13 +353,13 @@ async fn compact_hidden_http_fallback_failure_retries_http_until_success() {
         assert_eq!(failures.warnings.len(), 1);
         assert!(failures.warnings[0].contains("Long threads and multiple compactions"));
         assert!(failures.stream_errors.is_empty());
+        assert!(failures.retracted_item_ids.is_empty());
     }
 }
 
 #[tokio::test]
 async fn ordinary_compact_retries_websocket_once_then_uses_http() {
-    let (session, turn_context, rx) =
-        crate::session::tests::make_session_and_context_with_rx().await;
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) =
         compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
 
@@ -327,12 +381,12 @@ async fn ordinary_compact_retries_websocket_once_then_uses_http() {
     assert_eq!(failures.warnings.len(), 1);
     assert!(failures.warnings[0].contains("Long threads and multiple compactions"));
     assert!(failures.stream_errors.is_empty());
+    assert!(failures.retracted_item_ids.is_empty());
 }
 
 #[tokio::test]
 async fn ordinary_compact_keeps_retrying_http_until_success() {
-    let (session, turn_context, rx) =
-        crate::session::tests::make_session_and_context_with_rx().await;
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) =
         compact_fallback_client(/*http_failures*/ 2, /*invalid_model_input*/ false);
 
@@ -354,12 +408,12 @@ async fn ordinary_compact_keeps_retrying_http_until_success() {
     assert_eq!(failures.warnings.len(), 1);
     assert!(failures.warnings[0].contains("Long threads and multiple compactions"));
     assert!(failures.stream_errors.is_empty());
+    assert!(failures.retracted_item_ids.is_empty());
 }
 
 #[tokio::test]
 async fn staged_compact_keeps_retrying_http_until_success_without_emitting_errors() {
-    let (session, turn_context, rx) =
-        crate::session::tests::make_session_and_context_with_rx().await;
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) =
         compact_fallback_client(/*http_failures*/ 2, /*invalid_model_input*/ false);
 
@@ -381,12 +435,12 @@ async fn staged_compact_keeps_retrying_http_until_success_without_emitting_error
     assert_eq!(failures.warnings.len(), 1);
     assert!(failures.warnings[0].contains("Long threads and multiple compactions"));
     assert!(failures.stream_errors.is_empty());
+    assert!(failures.retracted_item_ids.is_empty());
 }
 
 #[tokio::test]
 async fn ordinary_compact_cancellation_interrupts_http_retry_backoff() {
-    let (session, turn_context, rx) =
-        crate::session::tests::make_session_and_context_with_rx().await;
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
         /*http_failures*/ usize::MAX,
         /*invalid_model_input*/ false,
@@ -427,12 +481,12 @@ async fn ordinary_compact_cancellation_interrupts_http_retry_backoff() {
     assert!(failures.errors.is_empty());
     assert!(failures.warnings.is_empty());
     assert!(failures.stream_errors.is_empty());
+    assert_single_compaction_retraction(&failures);
 }
 
 #[tokio::test]
 async fn staged_compact_cancellation_interrupts_http_retry_backoff() {
-    let (session, turn_context, rx) =
-        crate::session::tests::make_session_and_context_with_rx().await;
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) = compact_fallback_client(
         /*http_failures*/ usize::MAX,
         /*invalid_model_input*/ false,
@@ -473,12 +527,12 @@ async fn staged_compact_cancellation_interrupts_http_retry_backoff() {
     assert!(failures.errors.is_empty());
     assert!(failures.warnings.is_empty());
     assert!(failures.stream_errors.is_empty());
+    assert_single_compaction_retraction(&failures);
 }
 
 #[tokio::test]
 async fn standalone_compact_emits_unrecoverable_invalid_model_input_once() {
-    let (session, turn_context, rx) =
-        crate::session::tests::make_session_and_context_with_rx().await;
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) =
         compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ true);
 
@@ -500,6 +554,53 @@ async fn standalone_compact_emits_unrecoverable_invalid_model_input_once() {
     assert!(failures.errors[0].contains("invalid compact input"));
     assert!(failures.warnings.is_empty());
     assert!(failures.stream_errors.is_empty());
+    assert_single_compaction_retraction(&failures);
+}
+
+#[tokio::test]
+async fn compact_retraction_retries_transient_durability_failures() {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts_for_retraction = Arc::clone(&attempts);
+    let result = retract_failed_compaction(
+        move || {
+            let attempt = attempts_for_retraction.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if attempt < 2 {
+                    Err(CodexErr::DurableCheckpointFailed(format!(
+                        "transient retraction failure {attempt}"
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+        },
+        &CodexErr::TurnAborted,
+    )
+    .await;
+
+    assert!(result.is_ok());
+    assert_eq!(attempts.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn compact_retraction_exhaustion_preserves_source_and_durability_errors() {
+    let result = retract_failed_compaction(
+        || async {
+            Err(CodexErr::DurableCheckpointFailed(
+                "injected retraction failure".to_string(),
+            ))
+        },
+        &CodexErr::TurnAborted,
+    )
+    .await;
+
+    assert!(matches!(
+        result,
+        Err(CodexErr::DurableCheckpointFailed(message))
+            if message.contains("turn aborted")
+                && message.contains("injected retraction failure")
+                && message.contains("after 3 attempts")
+    ));
 }
 
 #[tokio::test]
