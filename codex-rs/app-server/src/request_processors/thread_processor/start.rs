@@ -1813,9 +1813,8 @@ impl ThreadRequestProcessor {
             .await
             && let Some(title) = stored_thread.name.as_deref().map(str::trim)
             && !title.is_empty()
-            && stored_thread.preview.trim() != title
         {
-            set_thread_name_from_title(thread, title.to_string());
+            thread.name = Some(title.to_string());
         }
     }
 

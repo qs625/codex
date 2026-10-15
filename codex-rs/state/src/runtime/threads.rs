@@ -32,6 +32,7 @@ SELECT
     threads.cwd,
     threads.cli_version,
     threads.title,
+    threads.title_initialized,
     threads.preview,
     threads.sandbox_policy,
     threads.approval_mode,
@@ -1541,6 +1542,7 @@ SELECT
     threads.cwd,
     threads.cli_version,
     threads.title,
+    threads.title_initialized,
     threads.preview,
     threads.sandbox_policy,
     threads.approval_mode,
@@ -1930,15 +1932,20 @@ mod tests {
                 .await
                 .expect("persisted title should remain stable")
         );
-        assert_eq!(
-            runtime
-                .get_thread(thread_id)
-                .await
-                .expect("thread lookup should succeed")
-                .expect("thread should exist")
-                .title,
-            "First accepted message"
-        );
+        metadata.title = "Later rollout fallback".to_string();
+        metadata.preview = Some("Later rollout fallback".to_string());
+        metadata.first_user_message = Some("Later rollout fallback".to_string());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("rollout reconciliation should preserve initialized title");
+        let persisted = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("thread lookup should succeed")
+            .expect("thread should exist");
+        assert_eq!(persisted.title, "First accepted message");
+        assert!(persisted.title_initialized);
     }
 
     #[tokio::test]

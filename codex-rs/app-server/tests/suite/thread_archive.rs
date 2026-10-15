@@ -220,6 +220,7 @@ async fn thread_archive_missing_rollout_file_with_metadata_is_idempotent_success
             cwd: codex_home.path().to_path_buf(),
             cli_version: "test".to_string(),
             title: "stale local thread".to_string(),
+            title_initialized: false,
             preview: Some("stale local thread".to_string()),
             sandbox_policy: "read-only".to_string(),
             approval_mode: "on-request".to_string(),

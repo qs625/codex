@@ -95,6 +95,8 @@ pub struct ThreadMetadata {
     pub cli_version: String,
     /// A best-effort thread title.
     pub title: String,
+    /// Whether the title has been durably initialized as the user-facing thread name.
+    pub title_initialized: bool,
     /// Best available user-facing preview for discovery and list display.
     pub preview: Option<String>,
     /// The sandbox policy (stringified enum).
@@ -226,6 +228,7 @@ impl ThreadMetadataBuilder {
             cwd: self.cwd.clone(),
             cli_version: self.cli_version.clone().unwrap_or_default(),
             title: String::new(),
+            title_initialized: false,
             preview: None,
             sandbox_policy,
             approval_mode,

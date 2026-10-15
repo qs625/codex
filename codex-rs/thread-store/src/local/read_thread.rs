@@ -832,6 +832,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn read_thread_projects_initialized_title_equal_to_preview() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(225);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let rollout_path =
+            write_session_file(home.path(), "2025-01-03T12-01-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let title = "Hello from user";
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, rollout_path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        builder.root_thread_mode = Some(protocol::protocol::RootThreadMode::Chat);
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.title = title.to_string();
+        metadata.preview = Some(title.to_string());
+        metadata.first_user_message = Some(title.to_string());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("state db upsert should succeed");
+        assert!(
+            runtime
+                .set_thread_title_if_absent(thread_id, title)
+                .await
+                .expect("initial title should be durably initialized")
+        );
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread");
+
+        assert_eq!(thread.preview, title);
+        assert_eq!(thread.name.as_deref(), Some(title));
+    }
+
+    #[tokio::test]
     async fn read_thread_preserves_rollout_cwd_when_sqlite_metadata_exists() {
         let home = TempDir::new().expect("temp dir");
         let config = test_config(home.path());

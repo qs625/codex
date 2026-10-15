@@ -359,11 +359,22 @@ mod tests {
         builder.model_provider = Some(config.default_model_provider_id.clone());
         builder.cwd = home.path().to_path_buf();
         builder.cli_version = Some("test_version".to_string());
-        let metadata = builder.build(config.default_model_provider_id.as_str());
+        builder.root_thread_mode = Some(protocol::protocol::RootThreadMode::Chat);
+        let title = "First accepted Chat message";
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.title = title.to_string();
+        metadata.preview = Some(title.to_string());
+        metadata.first_user_message = Some(title.to_string());
         runtime
             .upsert_thread(&metadata)
             .await
             .expect("state db upsert should succeed");
+        assert!(
+            runtime
+                .set_thread_title_if_absent(thread_id, title)
+                .await
+                .expect("initial title should be durably initialized")
+        );
 
         store
             .archive_thread(ArchiveThreadParams { thread_id })
@@ -381,5 +392,23 @@ mod tests {
             .expect("thread metadata should exist");
         assert_eq!(updated.rollout_path, archived_path);
         assert!(updated.archived_at.is_some());
+
+        let archived = store
+            .list_threads(ListThreadsParams {
+                page_size: 10,
+                cursor: None,
+                sort_key: ThreadSortKey::CreatedAt,
+                sort_direction: crate::SortDirection::Desc,
+                allowed_sources: Vec::new(),
+                model_providers: None,
+                cwd_filters: None,
+                archived: true,
+                search_term: None,
+                use_state_db_only: false,
+            })
+            .await
+            .expect("archived listing");
+        assert_eq!(archived.items.len(), 1);
+        assert_eq!(archived.items[0].name.as_deref(), Some(title));
     }
 }

@@ -104,13 +104,13 @@ async fn apply_listing_metadata_overlays(
             metadata_overlays.insert(thread_id, ThreadMetadataOverlay::from_metadata(&metadata));
         }
     }
-    if metadata_overlays.len() < thread_ids.len()
-        && let Ok(legacy_names) =
-            find_thread_names_by_ids(store.config.codex_home.as_path(), &thread_ids).await
+    if let Ok(legacy_names) =
+        find_thread_names_by_ids(store.config.codex_home.as_path(), &thread_ids).await
     {
         for (thread_id, title) in legacy_names {
             metadata_overlays
                 .entry(thread_id)
+                .and_modify(|overlay| overlay.fill_legacy_title_if_absent(title.clone()))
                 .or_insert_with(|| ThreadMetadataOverlay::legacy_title(title));
         }
     }
@@ -458,6 +458,118 @@ mod tests {
             page.items[0].first_user_message.as_deref(),
             Some("plain preview")
         );
+    }
+
+    #[tokio::test]
+    async fn list_threads_projects_only_durably_initialized_titles() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        runtime
+            .mark_backfill_complete(/*last_watermark*/ None)
+            .await
+            .expect("backfill should be complete");
+
+        let title = "First accepted Chat message";
+        let initialized_id =
+            ThreadId::from_string(&Uuid::from_u128(104).to_string()).expect("valid thread id");
+        let uninitialized_id =
+            ThreadId::from_string(&Uuid::from_u128(105).to_string()).expect("valid thread id");
+
+        for (thread_id, filename) in [
+            (initialized_id, "rollout-initialized-title.jsonl"),
+            (uninitialized_id, "rollout-legacy-preview-title.jsonl"),
+        ] {
+            let rollout_path = home.path().join(filename);
+            fs::write(&rollout_path, "").expect("placeholder rollout file");
+            let mut builder = state::ThreadMetadataBuilder::new(
+                thread_id,
+                rollout_path,
+                Utc::now(),
+                SessionSource::Cli,
+            );
+            builder.model_provider = Some(config.default_model_provider_id.clone());
+            builder.cwd = home.path().to_path_buf();
+            builder.cli_version = Some("test_version".to_string());
+            builder.root_thread_mode = Some(protocol::protocol::RootThreadMode::Chat);
+            let mut metadata = builder.build(config.default_model_provider_id.as_str());
+            metadata.title = title.to_string();
+            metadata.first_user_message = Some(title.to_string());
+            metadata.preview = metadata.first_user_message.clone();
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("state db upsert should succeed");
+        }
+        assert!(
+            runtime
+                .set_thread_title_if_absent(initialized_id, title)
+                .await
+                .expect("initial title should be durably initialized")
+        );
+
+        let page = store
+            .list_threads(ListThreadsParams {
+                page_size: 10,
+                cursor: None,
+                sort_key: ThreadSortKey::CreatedAt,
+                sort_direction: SortDirection::Desc,
+                allowed_sources: Vec::new(),
+                model_providers: None,
+                cwd_filters: None,
+                archived: false,
+                search_term: None,
+                use_state_db_only: true,
+            })
+            .await
+            .expect("thread listing");
+
+        let initialized = page
+            .items
+            .iter()
+            .find(|thread| thread.thread_id == initialized_id)
+            .expect("initialized thread");
+        assert_eq!(initialized.preview, title);
+        assert_eq!(initialized.name.as_deref(), Some(title));
+
+        let legacy_uninitialized = page
+            .items
+            .iter()
+            .find(|thread| thread.thread_id == uninitialized_id)
+            .expect("legacy uninitialized thread");
+        assert_eq!(legacy_uninitialized.preview, title);
+        assert_eq!(legacy_uninitialized.name, None);
+
+        rollout::append_thread_name(home.path(), uninitialized_id, title)
+            .await
+            .expect("append explicit legacy name");
+        let page = store
+            .list_threads(ListThreadsParams {
+                page_size: 10,
+                cursor: None,
+                sort_key: ThreadSortKey::CreatedAt,
+                sort_direction: SortDirection::Desc,
+                allowed_sources: Vec::new(),
+                model_providers: None,
+                cwd_filters: None,
+                archived: false,
+                search_term: None,
+                use_state_db_only: true,
+            })
+            .await
+            .expect("thread listing with legacy name");
+        let legacy_named = page
+            .items
+            .iter()
+            .find(|thread| thread.thread_id == uninitialized_id)
+            .expect("legacy named thread");
+        assert_eq!(legacy_named.name.as_deref(), Some(title));
     }
 
     #[tokio::test]
