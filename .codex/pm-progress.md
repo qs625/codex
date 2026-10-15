@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Release `sha256:6518804c58b6695240db6461ec9898104a028acd11c554600f1a49770ec8b22f` from canonical `396b1f38a15638e8e6a8b45662d3f255375f5afa` is installed and running. Compact archived-history UI removal and persistent Computer Use cursor code are installed. Current delivery batch contains the completed startup/lifecycle fix and Run Config output-speed feature, plus a new Computer Use `computer-use-facts-v1` default-result compaction fix. After merge, build one complete Capsule, restart once, and self-debug all three slices plus Compact primary presentation.
+Release `sha256:dee6b41d0a0adfe79590509e172df8b0a4a7b4a410fd73feeefcecac466d7d31` from canonical `d136ac2fddeb7cbf356b646e9c671c6122139f2e` is installed and running. Startup metadata/lifecycle and Run Config output-speed are installed-effective; Compact archived-history UI is absent. Installed acceptance proved the Computer Use `computer-use-facts-v1` JS projection is not authoritative: the running `/Applications/Root Worker Computer Use.app` Swift MCP server still returns the old broad structure. Current work is the Swift projection plus safe stable-helper delivery/selection fix; after merge, build one new complete Capsule, restart once, and verify the real installed MCP results.
 
 ## Active Work
 
@@ -63,18 +63,18 @@ Release `sha256:6518804c58b6695240db6461ec9898104a028acd11c554600f1a49770ec8b22f
   branch: `fix/computer-use-facts-default-compact`
   task_type: computer_use_user_visible_protocol_bugfix
   depends_on: canonical `396b1f38a15638e8e6a8b45662d3f255375f5afa`; preserve installed target-bound action, safety, audit and persistent-cursor semantics
-  files: `scripts/morpheus-computer-use-mcp.mjs` and focused tests; Electron Computer Use only if evidence requires
-  base_commit: `396b1f38a15638e8e6a8b45662d3f255375f5afa`
-  status: merged_pending_capsule_delivery
+  files: existing JS projection plus `apps/root-worker-prototype/electron/computerUseMacNative.swift`, native/helper tests, and the existing stable-helper installation/selection boundary
+  base_commit: initial JS slice `396b1f38a15638e8e6a8b45662d3f255375f5afa`; Swift installed-path follow-up `d136ac2fddeb7cbf356b646e9c671c6122139f2e`
+  status: installed_partial_swift_authoritative_path_in_progress
   product_contract: Default `computer-use-facts-v1` results contain only the typed facts needed to understand and continue the operation. Full observation, helper, overlay and audit internals appear only with explicit `includeDiagnostics=true`; screenshot data remains explicit opt-in.
   design_intent: Make the default structured payload itself concise by tool kind instead of constructing a broad evidence tree and relying on an 1800-byte emergency trimmer. Keep one authoritative facts protocol and a small hard budget only as a final guard.
   invariants: Preserve actionable permission/policy/error reasons, target identity, bounded find matches, act execution/recipient proof, image opt-in, safety gates, background target behavior, internal audit and persistent cursor.
   prohibited_paths: No UI/CSS-only folding, no default fullResult, no removal of structuredContent, no action-semantics change, and no random byte trimming as the primary projection.
   regression_matrix: permissions/start/observe/find/act/stop; success/blocked/error/background; zero/one/many matches; diagnostics false/true; screenshot false/true; no duplicate app/window/rect/proof in default results; default byte-size assertions.
-  next_action: Include canonical merge in the next complete Capsule and inspect real MCP results with diagnostics disabled and enabled.
-  validation: Owner replaced the broad evidence tree with tool-specific whitelist projections, removed repeated identity/rectangle/proof fields, made action execution explicit, and retained a 1200-byte UTF-8-aware emergency cap. Representative defaults are 338–723 bytes and text summaries 69–86 bytes. Fixed reviewer completed five rounds; final no blocking findings. PM design acceptance confirmed default structuredContent itself is concise while permission/policy/error/target/action facts, image opt-in and diagnostics fullResult remain. Canonical Computer Use MCP 35/35, Electron/native focused tests, Prettier and diff check pass.
+  next_action: Owner must implement Swift parity and repair the existing verified stable-helper upgrade/selection path without changing the permission subject identity; reviewer then verifies the full default/diagnostics/screenshot and helper-upgrade matrix before canonical merge.
+  validation: The JS owner slice replaced the broad evidence tree with tool-specific whitelist projections, removed repeated identity/rectangle/proof fields, made action execution explicit, and retained a 1200-byte UTF-8-aware emergency cap. Representative JS defaults are 338–723 bytes and text summaries 69–86 bytes; canonical JS MCP 35/35 and focused Electron/native tests passed. Installed release `dee6b41d...` then disproved end-to-end effectiveness: real permissions still returned helper bundlePath/pid/signingIdentifier and start returned window.bounds because app-server launches the stable Swift helper. The new owner brief therefore treats Swift projection and safe helper delivery as one required slice.
   commit: owner `9cc89921c7`; canonical merge `c994a6553`
-  pending_capsule_delivery: batch with current major delivery
+  pending_capsule_delivery: new Capsule required after Swift/helper follow-up merge
 
 - id: compact-client-memory-bounded-after-commit
   owner: /self/owner_dev_3
@@ -736,6 +736,26 @@ Release `sha256:6518804c58b6695240db6461ec9898104a028acd11c554600f1a49770ec8b22f
   pending_capsule_delivery: none
 
 ## Installed Runtime Slice
+
+- id: canonical-d136ac2f-installed-delivery
+  owner: /self
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: complete_runtime_capsule_delivery_and_installed_startup_service_tier_computer_use_verification
+  depends_on: startup metadata/recovery decoupling, semantic lifecycle projection, Run Config service tier, Compact archive removal and Computer Use compact facts
+  files: complete external Runtime Capsule, Launcher control state, installed Electron renderer, app-server payload and stable Computer Use helper
+  base_commit: `d136ac2fddeb7cbf356b646e9c671c6122139f2e`
+  status: installed_effective_with_computer_use_swift_followup_required
+  capsule_evidence: Release `sha256:dee6b41d0a0adfe79590509e172df8b0a4a7b4a410fd73feeefcecac466d7d31`; 293 manifest entries; sourceCommit `d136ac2fddeb7cbf356b646e9c671c6122139f2e`; arm64 app-server; nested Runtime App strict/deep codesign passed.
+  restart_evidence: Completed request `runtime-restart:call_2e1f6110c71e4c5ba5abc761aeb93a09`; do not repeat it for the same build.
+  control_evidence: Selected/externalCurrent/activeLaunch point to `dee6b41d...`; externalPrevious is `6518804c...`; phase running with payload PID 55560; pending selection null.
+  renderer_evidence: Installed renderer URL points inside `dee6b41d...`; Electron 37.10.3; console 0 errors/0 warnings. Metadata appeared in about 128 ms as `4 projects · 0 chats`; no `NotLoaded`, `Inactive` or `Idle` labels; `/self` remained Active after restart. Compact archive DOM contains zero details/archive rows.
+  service_tier_evidence: Installed Run Config renders server-provided `Fast` and `1.5x speed, increased usage` plus standard/null. A real Apply/turn was intentionally not sent on an unrelated thread; transport remains covered by canonical tests.
+  computer_use_finding: Real installed MCP processes are new children of the installed app-server but execute `/Applications/Root Worker Computer Use.app`. Their Swift server still emits the old broad result despite the JS compact projection: permissions leaks helper bundle/signing/process fields and start includes window bounds. Capsule nested helper and stable helper have different CDHashes, so this slice is not installed-effective.
+  next_action: Merge Swift/helper follow-up, build a new complete Capsule, request a new restart and directly verify default/diagnostics MCP calls.
+  validation: startup/lifecycle, service tier and Compact presentation passed; Computer Use compact facts failed on the authoritative installed path.
+  commit: canonical `d136ac2fddeb7cbf356b646e9c671c6122139f2e`
+  pending_capsule_delivery: required after Swift/helper follow-up merge
 
 - id: canonical-6a8ed206-installed-delivery
   owner: /self
