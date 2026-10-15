@@ -80,9 +80,14 @@ pub struct ThreadHistoryBuilder {
     schedule_activities: HashMap<String, ScheduleSubscriptionActivity>,
     command_activities: HashMap<String, CommandExecutionActivity>,
     rolled_back_turn_ids: HashSet<String>,
-    superseded_item_ids_by_turn: HashMap<String, HashSet<String>>,
-    latest_committed_compaction_boundary: Option<(String, String)>,
+    committed_compaction_boundary: Option<CommittedCompactionBoundary>,
     pending_context_compaction: Option<(String, String)>,
+}
+
+struct CommittedCompactionBoundary {
+    turn_id: String,
+    compaction_id: String,
+    tombstoned_item_ids: HashSet<String>,
 }
 
 impl Default for ThreadHistoryBuilder {
@@ -108,8 +113,7 @@ impl ThreadHistoryBuilder {
             schedule_activities: HashMap::new(),
             command_activities: HashMap::new(),
             rolled_back_turn_ids: HashSet::new(),
-            superseded_item_ids_by_turn: HashMap::new(),
-            latest_committed_compaction_boundary: None,
+            committed_compaction_boundary: None,
             pending_context_compaction: None,
         }
     }

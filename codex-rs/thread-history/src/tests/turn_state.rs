@@ -801,10 +801,7 @@ fn compact_tombstone_blocks_late_typed_user_legacy_alias_reconciliation() {
 
     let turns = build_turns_from_rollout_items(&items);
 
-    assert_eq!(
-        turns[0].items,
-        compaction_pair("compact-id", "summary")
-    );
+    assert_eq!(turns[0].items, compaction_pair("compact-id", "summary"));
 }
 
 #[test]
@@ -1032,6 +1029,137 @@ fn repeated_compaction_commit_keeps_continuation_and_prior_tombstones() {
 }
 
 #[test]
+fn unknown_turn_compaction_commit_keeps_continuation_on_duplicate_completion() {
+    let thread_id =
+        ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread id");
+    let compact_completed = || {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: "turn-compact".into(),
+            item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+                id: "compact-id".into(),
+                summary: Some("summary".into()),
+                replacement_history: Vec::new(),
+            }),
+            completed_at_ms: 1,
+        }))
+    };
+    let items = vec![
+        compact_completed(),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: "turn-compact".into(),
+            item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
+                id: "post-compact-context".into(),
+                title: "Context".into(),
+                preview: "fresh".into(),
+                sections: Vec::new(),
+            }),
+            completed_at_ms: 2,
+        })),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: "turn-compact".into(),
+            item: CoreTurnItem::AgentMessage(CoreAgentMessageItem {
+                id: "new-agent".into(),
+                content: vec![CoreAgentMessageContent::Text {
+                    text: "new output".into(),
+                }],
+                phase: Some(CoreMessagePhase::Commentary),
+                memory_citation: None,
+            }),
+            completed_at_ms: 3,
+        })),
+        compact_completed(),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(
+        turns[0]
+            .items
+            .iter()
+            .map(ThreadItem::id)
+            .collect::<Vec<_>>(),
+        vec![
+            "compact-id",
+            "compact-id:summary",
+            "post-compact-context",
+            "new-agent",
+        ]
+    );
+}
+
+#[test]
+fn empty_turn_id_compaction_boundary_rebinds_to_canonical_turn() {
+    let thread_id =
+        ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread id");
+    let compaction_item = || {
+        CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+            id: "compact-id".into(),
+            summary: Some("summary".into()),
+            replacement_history: Vec::new(),
+        })
+    };
+    let items = vec![
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: String::new(),
+            item: compaction_item(),
+            completed_at_ms: 1,
+        })),
+        RolloutItem::TurnContext(turn_context_item_with_id("canonical-turn")),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: "canonical-turn".into(),
+            item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
+                id: "post-compact-context".into(),
+                title: "Context".into(),
+                preview: "fresh".into(),
+                sections: Vec::new(),
+            }),
+            completed_at_ms: 2,
+        })),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: "canonical-turn".into(),
+            item: CoreTurnItem::AgentMessage(CoreAgentMessageItem {
+                id: "new-agent".into(),
+                content: vec![CoreAgentMessageContent::Text {
+                    text: "new output".into(),
+                }],
+                phase: Some(CoreMessagePhase::Commentary),
+                memory_citation: None,
+            }),
+            completed_at_ms: 3,
+        })),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: "canonical-turn".into(),
+            item: compaction_item(),
+            completed_at_ms: 4,
+        })),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(turns[0].id, "canonical-turn");
+    assert_eq!(
+        turns[0]
+            .items
+            .iter()
+            .map(ThreadItem::id)
+            .collect::<Vec<_>>(),
+        vec![
+            "compact-id",
+            "compact-id:summary",
+            "post-compact-context",
+            "new-agent",
+        ]
+    );
+}
+
+#[test]
 fn later_same_turn_compaction_replaces_prior_continuation_and_tombstones_it() {
     let thread_id =
         ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread id");
@@ -1200,12 +1328,7 @@ fn retracted_later_compaction_keeps_prior_committed_continuation() {
             .iter()
             .map(ThreadItem::id)
             .collect::<Vec<_>>(),
-        vec![
-            "compact-a",
-            "compact-a:summary",
-            "context-a",
-            "agent-a",
-        ]
+        vec!["compact-a", "compact-a:summary", "context-a", "agent-a",]
     );
 
     builder.handle_event(&EventMsg::ItemRetracted(
@@ -1224,12 +1347,7 @@ fn retracted_later_compaction_keeps_prior_committed_continuation() {
             .iter()
             .map(ThreadItem::id)
             .collect::<Vec<_>>(),
-        vec![
-            "compact-a",
-            "compact-a:summary",
-            "context-a",
-            "agent-a",
-        ]
+        vec!["compact-a", "compact-a:summary", "context-a", "agent-a",]
     );
 }
 

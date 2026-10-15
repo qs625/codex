@@ -5093,6 +5093,79 @@ test("compact position rejects a pre-boundary turn newer than the compact turn s
   );
 });
 
+test("compact snapshot drops a later-timestamp unmatched turn without boundary proof", () => {
+  const existing = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-unmatched", [
+          makeAgentMessage("agent-unmatched", "stale hydration tail"),
+        ]),
+        startedAt: 5,
+        completedAt: 5,
+      },
+    ],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          { ...makeCompactItem("compact-1"), completedAtMs: 2_000 },
+          makeEmptyInitContextItem("ctx-1"),
+        ]),
+        startedAt: 1,
+        completedAt: 2,
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.map((turn) => [turn.id, turn.items.map((item) => item.id)]),
+    [["turn-compact", ["compact-1", "ctx-1"]]],
+  );
+});
+
+test("compact snapshot drops a prior same-turn boundary without matching-id proof", () => {
+  const existing = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          { ...makeCompactItem("compact-a"), completedAtMs: 3_000 },
+          makeAgentMessage("compact-a:summary", "summary a"),
+          makeInitContextItem("context-a"),
+          makeAgentMessage("agent-a", "output a"),
+        ]),
+        status: "running" as const,
+        completedAt: null,
+      },
+    ],
+  } satisfies Thread;
+  const next = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          makeCompactItem("compact-b"),
+          makeAgentMessage("compact-b:summary", "summary b"),
+        ]),
+        status: "running" as const,
+        completedAt: null,
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, next);
+
+  assert.deepEqual(
+    merged.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-b", "compact-b:summary"],
+  );
+});
+
 test("compact position keeps a same-second post-boundary turn", () => {
   const compactTurn = {
     ...makeTurn("turn-compact", [

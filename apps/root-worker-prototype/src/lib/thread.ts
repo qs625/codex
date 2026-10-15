@@ -1560,10 +1560,8 @@ function mergeTurnItemsFromSnapshot(
       if (
         latestNextCompact &&
         !shouldRetainExistingItemAfterSnapshotCompact(
-          item,
           itemIndex,
           matchingExistingCompactIndex,
-          latestNextCompact,
         )
       ) {
         continue;
@@ -1578,31 +1576,12 @@ function mergeTurnItemsFromSnapshot(
 }
 
 function shouldRetainExistingItemAfterSnapshotCompact(
-  item: ThreadItem,
   itemIndex: number,
   matchingExistingCompactIndex: number,
-  latestNextCompact: NonNullable<
-    ReturnType<typeof findLatestCompactItemPosition>
-  >,
 ) {
-  if (
+  return (
     matchingExistingCompactIndex !== -1 &&
     itemIndex >= matchingExistingCompactIndex
-  ) {
-    return true;
-  }
-  if (
-    (item.type === "agentMessage" &&
-      item.id === `${latestNextCompact.id}:summary`) ||
-    initContextItemKey(item) !== null
-  ) {
-    return true;
-  }
-  const itemTimestampMs = threadItemOrderTimestampMs(item);
-  return (
-    itemTimestampMs !== null &&
-    latestNextCompact.timestampMs !== null &&
-    itemTimestampMs > latestNextCompact.timestampMs
   );
 }
 
@@ -1743,8 +1722,6 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
     }
     const compactProof = nextHasCommittedCompaction
       ? unmatchedTurnAfterSnapshotCompactProof(
-          normalizedNext,
-          turn,
           existingTurnIndex,
           nextCompactBoundary,
           existingCompactBoundary,
@@ -1823,8 +1800,6 @@ function findContextCompactionPosition(turns: Turn[], compactionId: string) {
 }
 
 function unmatchedTurnAfterSnapshotCompactProof(
-  next: Thread,
-  turn: Turn,
   existingTurnIndex: number,
   nextBoundary: ReturnType<typeof findLatestCompactItemPosition>,
   existingBoundary: ReturnType<typeof findContextCompactionPosition>,
@@ -1837,18 +1812,7 @@ function unmatchedTurnAfterSnapshotCompactProof(
       ? ("position" as const)
       : null;
   }
-  const marker =
-    next.turns[nextBoundary.turnIndex]?.items[nextBoundary.itemIndex];
-  const boundaryTimestampMs =
-    marker?.type === "contextCompaction"
-      ? (marker.completedAtMs ?? marker.startedAtMs)
-      : null;
-  const turnTimestampMs = turnOrderTimestampMs(turn);
-  return boundaryTimestampMs != null &&
-    turnTimestampMs != null &&
-    turnTimestampMs > boundaryTimestampMs
-    ? ("timestamp" as const)
-    : null;
+  return null;
 }
 
 function mergeActiveCommandItemsForSnapshot(
