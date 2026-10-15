@@ -300,9 +300,8 @@ pub struct ModelInfo {
     /// Maximum context window allowed for config overrides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_context_window: Option<i64>,
-    /// Token threshold for automatic compaction. When omitted, core derives it
-    /// from `context_window` (90%). When provided, core clamps it to 90% of the
-    /// context window when available.
+    /// Absolute token threshold for automatic compaction. When omitted, core
+    /// derives the threshold from `context_window` and the configured ratio.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_compact_token_limit: Option<i64>,
     /// Percentage of the context window considered usable for inputs, after
@@ -328,16 +327,7 @@ impl ModelInfo {
     }
 
     pub fn auto_compact_token_limit(&self) -> Option<i64> {
-        let context_limit = self
-            .resolved_context_window()
-            .map(|context_window| (context_window * 9) / 10);
-        let config_limit = self.auto_compact_token_limit;
-        if let Some(context_limit) = context_limit {
-            return Some(
-                config_limit.map_or(context_limit, |limit| std::cmp::min(limit, context_limit)),
-            );
-        }
-        config_limit
+        self.auto_compact_token_limit
     }
 
     pub fn supports_personality(&self) -> bool {
@@ -908,7 +898,7 @@ mod tests {
         };
 
         assert_eq!(model.resolved_context_window(), Some(400_000));
-        assert_eq!(model.auto_compact_token_limit(), Some(360_000));
+        assert_eq!(model.auto_compact_token_limit(), None);
     }
 
     #[test]

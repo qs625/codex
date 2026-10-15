@@ -44,6 +44,15 @@ impl Config {
                 .map_err(|message| {
                     std::io::Error::new(std::io::ErrorKind::InvalidInput, message)
                 })?;
+        if cfg
+            .model_auto_compact_token_limit
+            .is_some_and(|limit| limit <= 0)
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "model_auto_compact_token_limit must be positive",
+            ));
+        }
         // Ensure that every field of ConfigRequirements is applied to the final
         // Config.
         let ConfigRequirements {

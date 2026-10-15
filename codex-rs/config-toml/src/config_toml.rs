@@ -104,7 +104,7 @@ pub struct ConfigToml {
     /// Token usage threshold triggering auto-compaction of conversation history.
     pub model_auto_compact_token_limit: Option<i64>,
 
-    /// Fraction of the effective auto-compaction token limit that triggers auto-compaction.
+    /// Fraction of the context window used when deriving a missing auto-compaction limit.
     pub model_auto_compact_ratio: Option<f64>,
 
     /// Removed: use `model_auto_compact_ratio`.
