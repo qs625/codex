@@ -160,6 +160,55 @@ test("thread read snapshots replace the display baseline before pending live rep
   );
 });
 
+test("an applied authoritative read establishes a reusable live cache baseline", () => {
+  const markThreadLoadedSource = appFunctionSource(
+    "markThreadLoaded",
+    "markThreadSubscribed",
+  );
+  const loadThreadSource = appFunctionSource(
+    "loadThread",
+    "openWorkspaceProject",
+  );
+
+  assert.match(
+    markThreadLoadedSource,
+    /loadedThreadIdsRef\.current\.add\(threadId\);[\s\S]*markThreadLive\(threadId\);[\s\S]*staleThreadHydrationIdsRef\.current\.delete\(threadId\)/,
+  );
+  assert.ok(
+    loadThreadSource.indexOf("markThreadLoaded(threadId)") <
+      loadThreadSource.indexOf(
+        "replaceThreadWithPending(current, payload.thread)",
+      ),
+  );
+
+  assert.equal(
+    decideThreadSelectionAction({
+      selectedThreadId: "thread-a",
+      hasLocalThread: true,
+      isLoaded: false,
+      isSubscribed: false,
+      isLoading: false,
+      hasLiveCache: false,
+      isHydrationStale: true,
+      selectionChanged: true,
+    }),
+    "readAndSubscribe",
+  );
+  assert.equal(
+    decideThreadSelectionAction({
+      selectedThreadId: "thread-a",
+      hasLocalThread: true,
+      isLoaded: true,
+      isSubscribed: true,
+      isLoading: false,
+      hasLiveCache: true,
+      isHydrationStale: false,
+      selectionChanged: false,
+    }),
+    "none",
+  );
+});
+
 test("thread read hydration does not create an implicit compact history focus", () => {
   const appSource = readFileSync(
     new URL("../App.tsx", import.meta.url),

@@ -1495,6 +1495,8 @@ function App() {
 
   function markThreadLoaded(threadId: string) {
     loadedThreadIdsRef.current.add(threadId);
+    // An applied thread/read snapshot is the authoritative cache baseline.
+    markThreadLive(threadId);
     staleThreadHydrationIdsRef.current.delete(threadId);
   }
 
