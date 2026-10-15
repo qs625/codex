@@ -7,9 +7,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const {
-  createComputerUseManager,
-} = require(resolveComputerUseManagerModule());
+const { createComputerUseManager } = require(resolveComputerUseManagerModule());
 const {
   COMPUTER_USE_OVERLAY_SOCKET_ENV,
   createComputerUseOverlayBridgeClient,
@@ -28,9 +26,7 @@ const SIDE_EFFECT_TOOLS = new Set(["computer.act"]);
 const NATIVE_HELPER_EXECUTABLE_FILE = "Root Worker Computer Use";
 const LEGACY_NATIVE_HELPER_EXECUTABLE_FILE = "morpheus-computer-use-native";
 const MCP_TRANSPORT_ENV = "MORPHEUS_COMPUTER_USE_MCP_TRANSPORT";
-const TEXT_ACTION_TOOLS = new Map([
-  ["computer.find_text", "findText"],
-]);
+const TEXT_ACTION_TOOLS = new Map([["computer.find_text", "findText"]]);
 
 const TOOL_DEFINITIONS = [
   {
@@ -76,7 +72,9 @@ const TOOL_DEFINITIONS = [
       "Observe the current Computer Use target and return screenshot, target, permission, and perception evidence.",
     inputSchema: objectSchema({
       sessionId: stringSchema("Session id returned by computer.start_session."),
-      app: stringSchema("Optional app target if the session must be created first."),
+      app: stringSchema(
+        "Optional app target if the session must be created first.",
+      ),
       windowId: integerSchema(
         "Optional explicit target window id. Explicit targets bypass default main-window ranking.",
         1,
@@ -105,8 +103,14 @@ const TOOL_DEFINITIONS = [
     inputSchema: objectSchema(
       {
         text: stringSchema("Visible text to find."),
-        maxMatches: integerSchema("Maximum matches to return, from 1 to 20.", 1, 20),
-        sessionId: stringSchema("Session id returned by computer.start_session."),
+        maxMatches: integerSchema(
+          "Maximum matches to return, from 1 to 20.",
+          1,
+          20,
+        ),
+        sessionId: stringSchema(
+          "Session id returned by computer.start_session.",
+        ),
         includeScreenshotData: booleanSchema(
           "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
         ),
@@ -129,7 +133,9 @@ const TOOL_DEFINITIONS = [
             "Computer Use action. pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Key, hotkey, type, coordinate, and unsupported confirm actions return the same typed capability result regardless of target visibility.",
           additionalProperties: true,
         },
-        sessionId: stringSchema("Session id returned by computer.start_session."),
+        sessionId: stringSchema(
+          "Session id returned by computer.start_session.",
+        ),
         includeScreenshotData: booleanSchema(
           "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
         ),
@@ -159,7 +165,9 @@ const TOOL_DEFINITIONS = [
     description:
       "Report the Computer Use MCP helper permission subject and optional read-only observation status.",
     inputSchema: objectSchema({
-      app: stringSchema("Optional app target to use for the diagnostic observation."),
+      app: stringSchema(
+        "Optional app target to use for the diagnostic observation.",
+      ),
       includeObservation: booleanSchema(
         "Run an explicit observation after the non-prompting permission preflight. Defaults to false.",
       ),
@@ -196,20 +204,27 @@ export function createComputerUseMcpServer(options = {}) {
     }
 
     if (name === "computer.start_session") {
-      const session = await createOrReplaceSession(args, managerFactory, sessions);
+      const session = await createOrReplaceSession(
+        args,
+        managerFactory,
+        sessions,
+      );
       const state = await session.manager.startSession({
         app: args.app ?? undefined,
         windowId: args.windowId,
         includeScreenshotData: args.includeScreenshotData === true,
       });
-      return formatToolResult({
-        ok: true,
-        tool: name,
-        sessionId: session.id,
-        status: "completed",
-        permissions: permissionsFromState(state),
-        state: sanitizeState(state, args),
-      }, args);
+      return formatToolResult(
+        {
+          ok: true,
+          tool: name,
+          sessionId: session.id,
+          status: "completed",
+          permissions: permissionsFromState(state),
+          state: sanitizeState(state, args),
+        },
+        args,
+      );
     }
 
     if (name === "computer.observe") {
@@ -218,14 +233,17 @@ export function createComputerUseMcpServer(options = {}) {
         includeScreenshotData: args.includeScreenshotData === true,
       });
       const state = await session.manager.observe("mcp");
-      return formatToolResult({
-        ok: true,
-        tool: name,
-        sessionId: session.id,
-        status: "completed",
-        permissions: permissionsFromState(state),
-        state: sanitizeState(state, args),
-      }, args);
+      return formatToolResult(
+        {
+          ok: true,
+          tool: name,
+          sessionId: session.id,
+          status: "completed",
+          permissions: permissionsFromState(state),
+          state: sanitizeState(state, args),
+        },
+        args,
+      );
     }
 
     if (TEXT_ACTION_TOOLS.has(name)) {
@@ -258,25 +276,31 @@ export function createComputerUseMcpServer(options = {}) {
       const id = sessionIdFromArgs(args);
       const session = sessions.get(id);
       if (!session) {
-        return formatToolResult({
-          ok: true,
-          tool: name,
-          sessionId: id,
-          status: "skipped",
-          state: null,
-        }, args);
+        return formatToolResult(
+          {
+            ok: true,
+            tool: name,
+            sessionId: id,
+            status: "skipped",
+            state: null,
+          },
+          args,
+        );
       }
       const state = await session.manager.stopSession();
       await session.manager.cleanup?.();
       sessions.delete(id);
-      return formatToolResult({
-        ok: true,
-        tool: name,
-        sessionId: id,
-        status: "completed",
-        permissions: permissionsFromState(state),
-        state: sanitizeState(state, args),
-      }, args);
+      return formatToolResult(
+        {
+          ok: true,
+          tool: name,
+          sessionId: id,
+          status: "completed",
+          permissions: permissionsFromState(state),
+          state: sanitizeState(state, args),
+        },
+        args,
+      );
     }
 
     throw new Error(`Unsupported Computer Use MCP tool: ${name}`);
@@ -324,8 +348,9 @@ export async function runComputerUseMcpServer({
   server = createComputerUseMcpServer(),
   transportMode = resolveTransportMode(),
 } = {}) {
-  const writeMessage =
-    isContentLengthTransportMode(transportMode) ? writeJsonRpcFrame : writeJson;
+  const writeMessage = isContentLengthTransportMode(transportMode)
+    ? writeJsonRpcFrame
+    : writeJson;
   try {
     for await (const item of readJsonRpcMessages(input, transportMode)) {
       if (item.error) {
@@ -608,20 +633,25 @@ function formatToolResult(result, args = {}) {
 function compactComputerUseResult(result) {
   const state = result?.state ?? null;
   const observation = state?.observation ?? null;
+  const tool = result?.tool ?? "";
   const compact = {
     protocol: "computer-use-facts-v1",
     ok: result?.ok === true,
-    tool: result?.tool ?? "computer.unknown",
+    tool: tool || "computer.unknown",
     status: result?.status ?? "unknown",
   };
   assignIfPresent(compact, "sessionId", result?.sessionId);
-  assignIfPresent(compact, "sequence", observation?.sequence ?? state?.sequence);
+  assignIfPresent(
+    compact,
+    "sequence",
+    observation?.sequence ?? state?.sequence,
+  );
   assignIfPresent(compact, "error", result?.error);
-  const tool = result?.tool ?? "";
   const policyKind = result?.policy?.kind;
   if (
     tool === "computer.permissions_status" ||
     tool === "computer.start_session" ||
+    tool === "computer.observe" ||
     policyKind === "needs-permission"
   ) {
     compact.permissions = compactPermissions(result?.permissions);
@@ -646,9 +676,6 @@ function compactComputerUseResult(result) {
     compact.action = { type: result?.action?.type ?? "unknown" };
     compact.result = compactActionResult(result);
     compact.execution = compactExecution(result);
-    if (state?.overlay) {
-      compact.overlay = compactOverlay(state.overlay);
-    }
   }
   if (
     (tool === "computer.start_session" || tool === "computer.stop") &&
@@ -669,14 +696,16 @@ function compactComputerUseResult(result) {
     }
   }
   const limitations = [
-    ...(result?.evidence?.limitation ? [result.evidence.limitation] : []),
+    ...(tool !== "computer.act" && result?.evidence?.limitation
+      ? [result.evidence.limitation]
+      : []),
     ...(Array.isArray(result?.limitations) ? result.limitations : []),
     ...(tool === "computer.observe" && Array.isArray(observation?.limitations)
       ? observation.limitations
       : []),
   ];
   if (limitations.length > 0) {
-    compact.limitations = limitations.slice(0, 8).map(compactLimitation);
+    compact.limitations = limitations.slice(0, 3).map(compactLimitation);
   }
   return enforceCompactBudget(pruneEmpty(compact));
 }
@@ -762,7 +791,7 @@ function compactFindTextResult(evidence, status) {
     matchCount: matches.length,
   };
   if (matches.length > 0) {
-    result.matches = matches.slice(0, 20).map(compactControl);
+    result.matches = matches.slice(0, 8).map(compactControl);
   }
   return pruneEmpty(result);
 }
@@ -804,11 +833,16 @@ function compactVisualProof(proof) {
 function compactExecution(result) {
   const evidence = result?.evidence ?? {};
   const method = evidence.method ?? "";
-  return {
-    dispatch: method.startsWith("accessibility-")
-      ? "target-bound"
-      : "none",
-  };
+  const usesNativeDispatch =
+    evidence.dispatchAttempted === true || method.startsWith("accessibility-");
+  return pruneEmpty({
+    executed:
+      result?.status === "completed" &&
+      (usesNativeDispatch
+        ? evidence.dispatched === true
+        : evidence.ok === true),
+    dispatch: usesNativeDispatch ? "target-bound" : "none",
+  });
 }
 
 function compactOverlay(overlay) {
@@ -825,12 +859,8 @@ function compactHelperIdentity(diagnostics) {
     return null;
   }
   return pruneEmpty({
-    bundleIdentifier: subject.bundleIdentifier,
-    signingIdentifier: subject.signingIdentifier,
-    bundlePath: subject.effectiveHelperAppPath ?? subject.bundlePath,
+    identifier: subject.bundleIdentifier ?? subject.signingIdentifier,
     stable: subject.stablePermissionSubject,
-    authorizationContinuity: subject.authorizationContinuity,
-    pid: diagnostics?.mcpServer?.pid,
   });
 }
 
@@ -842,42 +872,55 @@ function compactPermissions(permissions) {
 }
 
 function compactPolicy(policy) {
-  return {
+  return pruneEmpty({
     kind: policy?.kind ?? "unknown",
     allowed: policy?.allowed === true,
-    reason: policy?.reason ?? null,
-    riskLevel: policy?.riskLevel ?? "unknown",
-    requiresConfirmation: policy?.requiresConfirmation === true,
-    confirmationSatisfied: policy?.confirmationSatisfied === true,
-  };
+    reason: policy?.reason,
+    riskLevel:
+      policy?.requiresConfirmation === true ? policy?.riskLevel : undefined,
+    requiresConfirmation:
+      policy?.requiresConfirmation === true ? true : undefined,
+    confirmationSatisfied:
+      policy?.confirmationSatisfied === true ? true : undefined,
+  });
 }
 
 function compactObservation(state, observation) {
   const targetApp = observation?.targetApp ?? state?.targetApp ?? null;
-  const targetWindow = state?.target?.window ?? targetApp?.window ?? null;
-  const target = {
-    application:
-      compactApplication(targetApp) ??
-      (state?.target?.app ? { identifier: state.target.app } : null),
-    window: compactWindow(targetWindow),
-  };
+  const foregroundApp = compactApplication(
+    observation?.frontmostApp ?? state?.frontmostApp,
+  );
+  const perception = observation?.perception ?? null;
+  const controls = Array.isArray(perception?.accessibilityElements)
+    ? perception.accessibilityElements
+    : [];
   const compact = {
-    sequence: observation?.sequence ?? null,
-    visibility:
-      observation?.targetVisibility ?? state?.targetVisibility ?? "unknown",
-    target,
-    foregroundApplication: compactApplication(
-      observation?.frontmostApp ?? state?.frontmostApp,
-    ),
-    recipientProof: compactRecipientProof(observation?.recipientProof),
-    limitations: Array.isArray(observation?.limitations)
-      ? observation.limitations.slice(0, 12).map(compactLimitation)
-      : [],
+    recipient: compactRecipientProof(observation?.recipientProof),
   };
+  if (!sameApplication(foregroundApp, compactApplication(targetApp))) {
+    compact.foregroundApplication = foregroundApp;
+  }
+  if (controls.length > 0) {
+    compact.controls = controls.slice(0, 8).map(compactControl);
+    compact.controlCount = controls.length;
+    if (controls.length > compact.controls.length) {
+      compact.controlsTruncated = true;
+    }
+  }
   if (observation?.screenshot) {
     compact.screenshot = compactScreenshot(observation.screenshot);
   }
-  return compact;
+  return pruneEmpty(compact);
+}
+
+function sameApplication(left, right) {
+  if (!left || !right) {
+    return left === right;
+  }
+  if (left.identifier && right.identifier) {
+    return left.identifier === right.identifier;
+  }
+  return left.name === right.name;
 }
 
 function compactApplication(app) {
@@ -911,26 +954,13 @@ function compactWindow(window) {
   if (Number.isSafeInteger(id)) {
     result.id = id;
   }
-  const bounds =
-    compactRect(window.bounds) ??
-    compactRect(
-      window.position && window.size
-        ? {
-            x: window.position.x,
-            y: window.position.y,
-            width: window.size.width,
-            height: window.size.height,
-          }
-        : null,
-    );
-  if (bounds) {
-    result.bounds = bounds;
-  }
   return result;
 }
 
 function compactWindowCategory(window) {
-  if (["standard", "dialog", "transient", "unknown"].includes(window?.category)) {
+  if (
+    ["standard", "dialog", "transient", "unknown"].includes(window?.category)
+  ) {
     return window.category;
   }
   const width = Number(window?.size?.width ?? window?.bounds?.width ?? 0);
@@ -955,36 +985,13 @@ function compactWindowCategory(window) {
   return "unknown";
 }
 
-function compactRect(rect) {
-  if (!rect || typeof rect !== "object") {
-    return null;
-  }
-  const x = Number(rect.x);
-  const y = Number(rect.y);
-  const width = Number(rect.width);
-  const height = Number(rect.height);
-  if (![x, y, width, height].every(Number.isFinite)) {
-    return null;
-  }
-  return { x, y, width, height };
-}
-
 function compactRecipientProof(proof) {
   if (!proof || typeof proof !== "object") {
     return null;
   }
   return {
-    kind: "keyboard-recipient",
     verified: proof.verified === true,
     source: typeof proof.source === "string" ? proof.source : "unavailable",
-    application: compactApplication(proof.application),
-    window: compactWindow(proof.window),
-    verifiedBy: Array.isArray(proof.verifiedBy)
-      ? proof.verifiedBy.filter((value) => typeof value === "string").slice(0, 8)
-      : [],
-    limitations: Array.isArray(proof.limitations)
-      ? proof.limitations.slice(0, 8).map(compactLimitation)
-      : [],
   };
 }
 
@@ -1020,14 +1027,13 @@ function compactControl(control) {
         return "unknown";
     }
   })();
-  return {
+  return pruneEmpty({
     category,
     label: control?.title ?? control?.description ?? control?.value ?? null,
-    bounds: compactRect(control?.bounds),
     point: control?.point ?? control?.center ?? null,
-    writable: control?.writable === true,
-    pressable: control?.pressable === true,
-  };
+    writable: control?.writable === true ? true : undefined,
+    pressable: control?.pressable === true ? true : undefined,
+  });
 }
 
 function compactLimitation(limitation) {
@@ -1043,8 +1049,8 @@ function compactLimitation(limitation) {
   };
 }
 
-const DEFAULT_COMPACT_RESULT_BUDGET_BYTES = 1_800;
-const DEFAULT_COMPACT_STRING_LIMIT = 240;
+const DEFAULT_COMPACT_RESULT_BUDGET_BYTES = 1_200;
+const DEFAULT_COMPACT_STRING_LIMIT = 160;
 
 export function enforceCompactBudget(
   value,
@@ -1054,22 +1060,17 @@ export function enforceCompactBudget(
   if (compactByteLength(bounded) <= budgetBytes) {
     return bounded;
   }
-  while (compactByteLength(bounded) > budgetBytes && trimLargestArray(bounded)) {
+  while (
+    compactByteLength(bounded) > budgetBytes &&
+    trimLargestArray(bounded)
+  ) {
     // Prefer retaining at least one item from every evidence array.
   }
   if (compactByteLength(bounded) <= budgetBytes) {
     return bounded;
   }
-  bounded = boundCompactStrings(bounded, 120);
-  for (const key of [
-    "observation",
-    "overlay",
-    "helper",
-    "target",
-    "permissions",
-    "limitations",
-    "execution",
-  ]) {
+  bounded = boundCompactStrings(bounded, 100);
+  for (const key of ["observation", "overlay", "helper", "limitations"]) {
     if (compactByteLength(bounded) <= budgetBytes) {
       break;
     }
@@ -1078,34 +1079,188 @@ export function enforceCompactBudget(
   if (compactByteLength(bounded) <= budgetBytes) {
     return pruneEmpty(bounded);
   }
-  const fallback = {
+  const fallback = pruneEmpty({
     protocol: bounded.protocol ?? "computer-use-facts-v1",
     ok: bounded.ok === true,
     tool: bounded.tool ?? "computer.unknown",
     status: bounded.status ?? "unknown",
-  };
-  assignIfPresent(fallback, "sessionId", bounded.sessionId);
-  assignIfPresent(fallback, "sequence", bounded.sequence);
-  assignIfPresent(fallback, "action", bounded.action);
-  assignIfPresent(fallback, "policy", bounded.policy);
-  assignIfPresent(fallback, "result", bounded.result);
-  assignIfPresent(fallback, "error", bounded.error);
+    sessionId: bounded.sessionId,
+    sequence: bounded.sequence,
+    action: bounded.action?.type ? { type: bounded.action.type } : undefined,
+    permissions: bounded.permissions,
+    target: bounded.target,
+    policy: bounded.policy ? compactPolicy(bounded.policy) : undefined,
+    result: compactFallbackResult(bounded.result),
+    execution: bounded.execution,
+    error: bounded.error,
+  });
   const boundedFallback = boundCompactStrings(pruneEmpty(fallback), 80);
   if (compactByteLength(boundedFallback) <= budgetBytes) {
     return boundedFallback;
   }
-  delete boundedFallback.result;
-  delete boundedFallback.policy;
-  delete boundedFallback.error;
+  if (boundedFallback.result) {
+    delete boundedFallback.result.matches;
+    delete boundedFallback.result.control;
+  }
   if (compactByteLength(boundedFallback) <= budgetBytes) {
     return pruneEmpty(boundedFallback);
   }
-  return {
-    protocol: "computer-use-facts-v1",
+  return fitEssentialFactsToBudget(boundedFallback, budgetBytes);
+}
+
+function compactFallbackResult(result) {
+  if (!result || typeof result !== "object") {
+    return result;
+  }
+  return pruneEmpty({
+    ok: result.ok,
+    method: result.method,
+    matchStatus: result.matchStatus,
+    matchCount: result.matchCount,
+    dispatched: result.dispatched,
+    limitation: result.limitation,
+    matches: Array.isArray(result.matches)
+      ? result.matches.slice(0, 1)
+      : undefined,
+  });
+}
+
+function essentialCompactFacts(value) {
+  const application = value?.target?.application;
+  const window = value?.target?.window;
+  const limitation = value?.result?.limitation;
+  return pruneEmpty({
+    protocol: value?.protocol ?? "computer-use-facts-v1",
     ok: value?.ok === true,
-    tool: boundCompactStrings(value?.tool ?? "computer.unknown", 80),
-    status: boundCompactStrings(value?.status ?? "unknown", 80),
-  };
+    tool: value?.tool ?? "computer.unknown",
+    status: value?.status ?? "unknown",
+    sessionId: value?.sessionId,
+    sequence: value?.sequence,
+    action: value?.action?.type ? { type: value.action.type } : undefined,
+    permissions: value?.permissions
+      ? {
+          accessibilityTrusted: value.permissions.accessibilityTrusted,
+          screenRecording: value.permissions.screenRecording,
+        }
+      : undefined,
+    target: value?.target
+      ? {
+          application: application
+            ? application.identifier
+              ? { identifier: application.identifier }
+              : { name: application.name }
+            : undefined,
+          window: window
+            ? {
+                id: window.id,
+                category: window.category,
+              }
+            : undefined,
+          visibility: value.target.visibility,
+        }
+      : undefined,
+    policy: value?.policy
+      ? {
+          kind: value.policy.kind,
+          allowed: value.policy.allowed,
+          reason: value.policy.reason,
+        }
+      : undefined,
+    result: value?.result
+      ? {
+          ok: value.result.ok,
+          dispatched: value.result.dispatched,
+          limitation: limitation
+            ? { code: limitation.code, message: limitation.message }
+            : undefined,
+        }
+      : undefined,
+    execution: value?.execution
+      ? {
+          executed: value.execution.executed,
+          dispatch: value.execution.dispatch,
+        }
+      : undefined,
+    error: value?.error,
+  });
+}
+
+function fitEssentialFactsToBudget(value, budgetBytes) {
+  const essential = essentialCompactFacts(value);
+  for (const stringBudgetBytes of [48, 32, 24, 16, 12, 8, 4]) {
+    const candidate = boundCompactUtf8Strings(essential, stringBudgetBytes);
+    if (compactByteLength(candidate) <= budgetBytes) {
+      return candidate;
+    }
+  }
+  const minimal = JSON.parse(JSON.stringify(essential));
+  delete minimal.sessionId;
+  delete minimal.sequence;
+  delete minimal.action;
+  if (minimal.target) {
+    delete minimal.target.visibility;
+    if (minimal.target.window) {
+      delete minimal.target.window.category;
+    }
+  }
+  if (minimal.policy) {
+    delete minimal.policy.allowed;
+  }
+  if (minimal.result) {
+    delete minimal.result.ok;
+    delete minimal.result.dispatched;
+  }
+  if (minimal.execution) {
+    delete minimal.execution.dispatch;
+  }
+  const boundedMinimal = boundCompactUtf8Strings(pruneEmpty(minimal), 4);
+  if (compactByteLength(boundedMinimal) <= budgetBytes) {
+    return boundedMinimal;
+  }
+  throw new RangeError(
+    `Computer Use essential facts exceed the ${budgetBytes}-byte budget`,
+  );
+}
+
+function boundCompactUtf8Strings(value, maxBytes) {
+  if (typeof value === "string") {
+    return truncateUtf8(value, maxBytes);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => boundCompactUtf8Strings(item, maxBytes));
+  }
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      boundCompactUtf8Strings(item, maxBytes),
+    ]),
+  );
+}
+
+function truncateUtf8(value, maxBytes) {
+  if (Buffer.byteLength(value, "utf8") <= maxBytes) {
+    return value;
+  }
+  const suffix = "…";
+  const suffixBytes = Buffer.byteLength(suffix, "utf8");
+  if (maxBytes <= suffixBytes) {
+    return "";
+  }
+  let result = "";
+  let usedBytes = 0;
+  const contentBudget = maxBytes - suffixBytes;
+  for (const character of value) {
+    const characterBytes = Buffer.byteLength(character, "utf8");
+    if (usedBytes + characterBytes > contentBudget) {
+      break;
+    }
+    result += character;
+    usedBytes += characterBytes;
+  }
+  return `${result}${suffix}`;
 }
 
 function boundCompactStrings(value, limit) {
@@ -1137,7 +1292,10 @@ function trimLargestArray(value) {
   let largest = null;
   const visit = (candidate) => {
     if (Array.isArray(candidate)) {
-      if (candidate.length > 1 && (!largest || candidate.length > largest.length)) {
+      if (
+        candidate.length > 1 &&
+        (!largest || candidate.length > largest.length)
+      ) {
         largest = candidate;
       }
       for (const item of candidate) {
@@ -1162,11 +1320,7 @@ function trimLargestArray(value) {
 
 function extractImageContent(result) {
   const images = [];
-  takeImageContent(
-    result?.state?.observation?.screenshot,
-    "desktop",
-    images,
-  );
+  takeImageContent(result?.state?.observation?.screenshot, "desktop", images);
   takeImageContent(
     result?.state?.observation?.perception?.windowCrop?.screenshot,
     "target-window",
@@ -1206,7 +1360,8 @@ function permissionsFromState(state) {
       typeof observation?.accessibilityTrusted === "boolean"
         ? observation.accessibilityTrusted
         : "unknown",
-    targetVisibility: state?.targetVisibility ?? observation?.targetVisibility ?? "unknown",
+    targetVisibility:
+      state?.targetVisibility ?? observation?.targetVisibility ?? "unknown",
   };
 }
 
@@ -1226,7 +1381,9 @@ function defaultPermissionDiagnostics() {
     process.env.MORPHEUS_COMPUTER_USE_NATIVE_INVOCATION_MODE ?? "direct-exec";
   const serviceSocketPath =
     process.env.MORPHEUS_COMPUTER_USE_SERVICE_SOCKET_PATH ?? null;
-  const packagedHelperBundle = Boolean(helperBundleIdentifier && helperBundlePath);
+  const packagedHelperBundle = Boolean(
+    helperBundleIdentifier && helperBundlePath,
+  );
   const usesStableHelperApp =
     packagedHelperBundle && pathsEqual(helperBundlePath, stableHelperAppPath);
   const resolvedNativeHelperExecutable = resolveNativeHelperExecutable({
@@ -1239,17 +1396,21 @@ function defaultPermissionDiagnostics() {
   const nativeHelperIsBundleExecutable = Boolean(
     packagedNativeHelperExecutable &&
       helperBundlePath &&
-      isBundleMainExecutablePath(helperBundlePath, resolvedNativeHelperExecutable),
+      isBundleMainExecutablePath(
+        helperBundlePath,
+        resolvedNativeHelperExecutable,
+      ),
   );
   const stablePermissionSubject = Boolean(
-      packagedNativeHelperExecutable &&
+    packagedNativeHelperExecutable &&
       usesStableHelperApp &&
       nativeHelperIsBundleExecutable &&
       nativeInvocationMode === "launchservices-service-socket",
   );
   return {
     contract: "helper-as-mcp-server",
-    helperMode: process.env.MORPHEUS_COMPUTER_USE_HELPER_MODE ?? "repo-local-mcp-server",
+    helperMode:
+      process.env.MORPHEUS_COMPUTER_USE_HELPER_MODE ?? "repo-local-mcp-server",
     mcpServer: {
       entrypoint: __filename,
       cwd: process.cwd(),
@@ -1262,11 +1423,14 @@ function defaultPermissionDiagnostics() {
     },
     permissionSubject: {
       bundleIdentifier:
-        helperBundleIdentifier ?? process.env.MORPHEUS_RUNTIME_BUNDLE_ID ?? null,
-      bundlePath: helperBundlePath ?? process.env.MORPHEUS_RUNTIME_BUNDLE_PATH ?? null,
+        helperBundleIdentifier ??
+        process.env.MORPHEUS_RUNTIME_BUNDLE_ID ??
+        null,
+      bundlePath:
+        helperBundlePath ?? process.env.MORPHEUS_RUNTIME_BUNDLE_PATH ?? null,
       executablePath: packagedNativeHelperExecutable
         ? resolvedNativeHelperExecutable
-        : helperExecutable ?? process.execPath,
+        : (helperExecutable ?? process.execPath),
       helperExecutablePath: helperExecutable ?? null,
       nativeHelperExecutablePath:
         resolvedNativeHelperExecutable ?? configuredNativeHelperExecutable,
@@ -1286,9 +1450,9 @@ function defaultPermissionDiagnostics() {
             ? nativeInvocationMode === "launchservices-app-host"
               ? "stable-launchservices-app-host-file-ipc"
               : "stable-direct-exec-native-helper-executable"
-          : usesStableHelperApp
-            ? "stable-nested-native-helper-executable"
-          : "release-local-packaged-native-helper-executable"
+            : usesStableHelperApp
+              ? "stable-nested-native-helper-executable"
+              : "release-local-packaged-native-helper-executable"
         : packagedHelperBundle
           ? "delegated-swift-script-and-screencapture"
           : "repo-local-node-process",
@@ -1299,9 +1463,9 @@ function defaultPermissionDiagnostics() {
             ? nativeInvocationMode === "launchservices-app-host"
               ? "The stable Computer Use helper app bundle executable is configured, but native desktop control is still invoked through per-call LaunchServices file IPC instead of the stable service socket."
               : "The stable Computer Use helper app bundle executable is configured, but native desktop control is still invoked by direct exec instead of a LaunchServices app service, so macOS Accessibility authorization for the visible app may not apply."
-          : usesStableHelperApp
-            ? "The stable Computer Use helper app is used, but native desktop control is executed by a nested helper executable instead of the app bundle executable, so macOS Accessibility authorization for the visible app may not apply."
-          : "This packaged Computer Use helper is release-local, so macOS authorization may not remain stable across Runtime Capsule releases. Native desktop control and screenshots are executed by the packaged native helper executable inside this helper app bundle."
+            : usesStableHelperApp
+              ? "The stable Computer Use helper app is used, but native desktop control is executed by a nested helper executable instead of the app bundle executable, so macOS Accessibility authorization for the visible app may not apply."
+              : "This packaged Computer Use helper is release-local, so macOS authorization may not remain stable across Runtime Capsule releases. Native desktop control and screenshots are executed by the packaged native helper executable inside this helper app bundle."
         : "Authorize the process macOS presents for Screen Recording and Accessibility. The packaged helper bundle is the intended MCP server identity, but native desktop calls are delegated in this mode, so the stable TCC permission subject is not proven.",
     },
   };
@@ -1353,9 +1517,8 @@ function readBundleExecutable(helperBundlePath) {
       `${helperBundlePath}/Contents/Info.plist`,
       "utf8",
     );
-    const match = /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(
-      plist,
-    );
+    const match =
+      /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(plist);
     return match?.[1] ?? null;
   } catch {
     return null;
@@ -1403,19 +1566,21 @@ function permissionLimitations(diagnostics) {
         "This process is running as a repo-local MCP server without a packaged Computer Use helper bundle.",
     });
   }
-  if (subject.packagedHelperBundle && subject.stablePermissionSubject !== true) {
+  if (
+    subject.packagedHelperBundle &&
+    subject.stablePermissionSubject !== true
+  ) {
     limitations.push({
       code: "native-permission-subject-not-contained",
-      message:
-        subject.packagedNativeHelperExecutable
-          ? subject.usesStableHelperApp
-            ? subject.nativeHelperIsBundleExecutable
-              ? subject.nativeInvocationMode === "launchservices-app-host"
-                ? "The stable helper app bundle executable is configured, but native desktop control uses per-call LaunchServices file IPC instead of the stable service socket."
-                : "The stable helper app bundle executable is configured, but native desktop control is invoked by direct exec instead of a LaunchServices app service, so macOS may not apply Accessibility authorization for the visible app."
-              : "The stable helper app bundle is used, but native desktop control is not executed by the app bundle executable, so macOS may not apply Accessibility authorization for the visible app."
-            : "The helper app bundle is release-local instead of the configured stable Computer Use helper app path; macOS may require authorization again after a Runtime Capsule release changes."
-          : "The packaged helper bundle starts the MCP server, but this mode has no packaged native helper executable, so native desktop control may still delegate to Swift and screencapture and macOS may require authorization for that delegated process.",
+      message: subject.packagedNativeHelperExecutable
+        ? subject.usesStableHelperApp
+          ? subject.nativeHelperIsBundleExecutable
+            ? subject.nativeInvocationMode === "launchservices-app-host"
+              ? "The stable helper app bundle executable is configured, but native desktop control uses per-call LaunchServices file IPC instead of the stable service socket."
+              : "The stable helper app bundle executable is configured, but native desktop control is invoked by direct exec instead of a LaunchServices app service, so macOS may not apply Accessibility authorization for the visible app."
+            : "The stable helper app bundle is used, but native desktop control is not executed by the app bundle executable, so macOS may not apply Accessibility authorization for the visible app."
+          : "The helper app bundle is release-local instead of the configured stable Computer Use helper app path; macOS may require authorization again after a Runtime Capsule release changes."
+        : "The packaged helper bundle starts the MCP server, but this mode has no packaged native helper executable, so native desktop control may still delegate to Swift and screencapture and macOS may require authorization for that delegated process.",
     });
   }
   return limitations;
@@ -1427,7 +1592,10 @@ function sanitizeState(state, args = {}) {
     return copy;
   }
   stripScreenshotData(copy.observation?.screenshot, args);
-  stripScreenshotData(copy.observation?.perception?.windowCrop?.screenshot, args);
+  stripScreenshotData(
+    copy.observation?.perception?.windowCrop?.screenshot,
+    args,
+  );
   for (const item of copy.trace ?? []) {
     stripScreenshotData(item.screenshot, args);
   }
@@ -1443,7 +1611,10 @@ function stripScreenshotData(screenshot, args = {}) {
     screenshot.pathOmitted =
       "Temporary screenshot file remains helper-owned and is omitted from MCP output.";
   }
-  if (args.includeScreenshotData !== true && Object.hasOwn(screenshot, "dataUrl")) {
+  if (
+    args.includeScreenshotData !== true &&
+    Object.hasOwn(screenshot, "dataUrl")
+  ) {
     delete screenshot.dataUrl;
     screenshot.dataUrlOmitted = true;
   }
@@ -1470,7 +1641,8 @@ function newTraceItemForAction(state, action, traceCursor) {
   const newTrace = Number.isFinite(traceCursor?.lastSequence)
     ? trace.filter(
         (item) =>
-          Number.isFinite(item?.sequence) && item.sequence > traceCursor.lastSequence,
+          Number.isFinite(item?.sequence) &&
+          item.sequence > traceCursor.lastSequence,
       )
     : trace.slice(traceCursor?.length ?? 0);
   const traceItem =
