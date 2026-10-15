@@ -5,7 +5,6 @@ import { MarkdownContent } from "../lib/markdown";
 import type {
   ApprovalDecision,
   ApprovalRequest,
-  ConversationCell,
   ConversationEntry,
 } from "../types";
 import {
@@ -44,20 +43,6 @@ type ArtifactRowProps = {
 
 type CompactRowProps = {
   entry: ConversationEntry;
-  onOpenLocalFile?: (target: string) => void;
-  onOpenArtifactUrl?: (url: string) => void;
-  showArchivedHistory?: boolean;
-  archivedHistoryInitiallyOpen?: boolean;
-  archivedHistoryStatus?: "idle" | "loading" | "loaded" | "error";
-  archivedHistoryError?: string | null;
-  onArchivedHistoryOpenChange?: (open: boolean) => void;
-  onRetryArchivedHistory?: () => void;
-};
-
-type ArchivedHistoryRowProps = {
-  entry: ConversationEntry;
-  onOpenLocalFile?: (target: string) => void;
-  onOpenArtifactUrl?: (url: string) => void;
 };
 
 type ApprovalRequestsPanelProps = {
@@ -2023,28 +2008,7 @@ function formatProgressDuration(totalMilliseconds: number) {
   return `${roundedSeconds}s`;
 }
 
-export const CompactRow = memo(function CompactRow({
-  entry,
-  onOpenLocalFile,
-  onOpenArtifactUrl,
-  showArchivedHistory = false,
-  archivedHistoryInitiallyOpen = false,
-  archivedHistoryStatus = "idle",
-  archivedHistoryError = null,
-  onArchivedHistoryOpenChange,
-  onRetryArchivedHistory,
-}: CompactRowProps) {
-  const archivedCells = entry.archivedCells ?? [];
-  const archivedEntryCount = entry.archivedEntryCount ?? archivedCells.length;
-  const effectiveArchivedHistoryStatus =
-    archivedHistoryStatus === "idle" &&
-    (archivedCells.length > 0 || entry.archivedEntryCount !== undefined)
-      ? "loaded"
-      : archivedHistoryStatus;
-  const [isArchivedHistoryOpen, setIsArchivedHistoryOpen] = useState(
-    archivedHistoryInitiallyOpen,
-  );
-
+export const CompactRow = memo(function CompactRow({ entry }: CompactRowProps) {
   return (
     <section
       className="compact-row"
@@ -2063,200 +2027,10 @@ export const CompactRow = memo(function CompactRow({
             <time>{entry.timestamp}</time>
           </div>
         </div>
-        {showArchivedHistory ? (
-          <details
-            className="compact-history-details"
-            open={isArchivedHistoryOpen}
-            onToggle={(event) => {
-              const open = event.currentTarget.open;
-              setIsArchivedHistoryOpen(open);
-              onArchivedHistoryOpenChange?.(open);
-            }}
-          >
-            <summary>
-              Archived conversation
-              {effectiveArchivedHistoryStatus === "loaded"
-                ? ` · ${archivedEntryCount} item${archivedEntryCount === 1 ? "" : "s"}`
-                : ""}
-            </summary>
-            {isArchivedHistoryOpen ? (
-              <div className="compact-history-body">
-                {effectiveArchivedHistoryStatus === "loading" ? (
-                  <div className="compact-history-status" role="status">
-                    Loading archived conversation…
-                  </div>
-                ) : effectiveArchivedHistoryStatus === "error" ? (
-                  <div className="compact-history-status" role="alert">
-                    <span>
-                      {archivedHistoryError ??
-                        "Archived conversation could not be loaded."}
-                    </span>
-                    <button type="button" onClick={onRetryArchivedHistory}>
-                      Retry
-                    </button>
-                  </div>
-                ) : (
-                  archivedCells.map((cell) => (
-                    <div
-                      key={cell.id}
-                      className={`archive-cell archive-cell-${cell.kind}`}
-                    >
-                      {renderArchivedConversationCell(
-                        cell,
-                        onOpenLocalFile,
-                        onOpenArtifactUrl,
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            ) : null}
-          </details>
-        ) : null}
       </div>
     </section>
   );
 }, areCompactRowPropsEqual);
-
-export const ArchivedHistoryRow = memo(function ArchivedHistoryRow({
-  entry,
-  onOpenLocalFile,
-  onOpenArtifactUrl,
-}: ArchivedHistoryRowProps) {
-  const archivedCells = entry.archivedCells ?? [];
-  const archivedEntryCount = entry.archivedEntryCount ?? 0;
-  const [isOpen, setIsOpen] = useState(false);
-
-  return (
-    <section className="archive-row" aria-label="Previous conversation">
-      <div className="event-icon archive-icon">
-        <DocumentIcon />
-      </div>
-      <details
-        className="archive-card"
-        open={isOpen}
-        onToggle={(event) => setIsOpen(event.currentTarget.open)}
-      >
-        <summary className="archive-summary">
-          <div className="archive-copy">
-            <strong>Previous conversation</strong>
-            <span>{entry.text}</span>
-          </div>
-          <div className="archive-meta">
-            <span>
-              {archivedEntryCount} archived item
-              {archivedEntryCount === 1 ? "" : "s"}
-            </span>
-            <time>{entry.timestamp}</time>
-          </div>
-        </summary>
-        {isOpen ? (
-          <div className="archive-body">
-            {archivedCells.map((cell) => (
-              <div
-                key={cell.id}
-                className={`archive-cell archive-cell-${cell.kind}`}
-              >
-                {renderArchivedConversationCell(
-                  cell,
-                  onOpenLocalFile,
-                  onOpenArtifactUrl,
-                )}
-              </div>
-            ))}
-          </div>
-        ) : null}
-      </details>
-    </section>
-  );
-}, areArchivedHistoryRowPropsEqual);
-
-function renderArchivedConversationCell(
-  cell: ConversationCell,
-  onOpenLocalFile?: (target: string) => void,
-  onOpenArtifactUrl?: (url: string) => void,
-) {
-  return renderNestedConversationCell(cell, onOpenLocalFile, onOpenArtifactUrl);
-}
-
-function renderNestedConversationCell(
-  cell: ConversationCell,
-  onOpenLocalFile?: (target: string) => void,
-  onOpenArtifactUrl?: (url: string) => void,
-) {
-  if (cell.kind === "message") {
-    return (
-      <MessageRow entries={cell.entries} onOpenLocalFile={onOpenLocalFile} />
-    );
-  }
-  if (cell.kind === "tool") {
-    return (
-      <div className="archive-tool-stack">
-        {cell.entries.map((entry) => (
-          <NestedToolRow key={entry.id} entry={entry} />
-        ))}
-      </div>
-    );
-  }
-  if (cell.kind === "event") {
-    return <EventRow entry={cell.entries[0]} />;
-  }
-  if (cell.kind === "artifact") {
-    const entry = cell.entries[0];
-    const artifact = entry?.artifact;
-    const title = artifact?.title?.trim() || entry?.text || "Artifact";
-    const mimeType = normalizeArtifactMimeType(
-      artifact?.source?.mimeType ?? artifact?.mimeType,
-    );
-    const artifactUrl =
-      artifact?.source?.type === "url" ? artifact.source.url : null;
-    return (
-      <div className="compact-nested-item">
-        <strong>{title}</strong>
-        <span>{mimeType}</span>
-        {artifactUrl ? (
-          <button
-            type="button"
-            className="artifact-action"
-            onClick={() => onOpenArtifactUrl?.(artifactUrl)}
-          >
-            Open
-          </button>
-        ) : null}
-      </div>
-    );
-  }
-  if (cell.kind === "compact") {
-    return (
-      <CompactRow
-        entry={cell.entries[0]}
-        onOpenLocalFile={onOpenLocalFile}
-        onOpenArtifactUrl={onOpenArtifactUrl}
-        showArchivedHistory={false}
-      />
-    );
-  }
-  if (cell.kind === "archive") {
-    return (
-      <ArchivedHistoryRow
-        entry={cell.entries[0]}
-        onOpenLocalFile={onOpenLocalFile}
-        onOpenArtifactUrl={onOpenArtifactUrl}
-      />
-    );
-  }
-  return (
-    <div className="compact-nested-item">
-      <strong>Archived item</strong>
-      <span>{cell.entries[0]?.text ?? "Archived conversation item."}</span>
-    </div>
-  );
-}
-
-function NestedToolRow({ entry }: { entry: ConversationEntry }) {
-  const [isOpen, setIsOpen] = useState(false);
-  return <ToolRow entries={[entry]} isOpen={isOpen} onToggleOpen={setIsOpen} />;
-}
 
 function areMessageRowPropsEqual(
   previous: Readonly<MessageRowProps>,
@@ -2287,29 +2061,7 @@ function areCompactRowPropsEqual(
   previous: Readonly<CompactRowProps>,
   next: Readonly<CompactRowProps>,
 ) {
-  return (
-    previous.entry === next.entry &&
-    previous.onOpenLocalFile === next.onOpenLocalFile &&
-    previous.onOpenArtifactUrl === next.onOpenArtifactUrl &&
-    previous.showArchivedHistory === next.showArchivedHistory &&
-    previous.archivedHistoryInitiallyOpen ===
-      next.archivedHistoryInitiallyOpen &&
-    previous.archivedHistoryStatus === next.archivedHistoryStatus &&
-    previous.archivedHistoryError === next.archivedHistoryError &&
-    previous.onArchivedHistoryOpenChange === next.onArchivedHistoryOpenChange &&
-    previous.onRetryArchivedHistory === next.onRetryArchivedHistory
-  );
-}
-
-function areArchivedHistoryRowPropsEqual(
-  previous: Readonly<ArchivedHistoryRowProps>,
-  next: Readonly<ArchivedHistoryRowProps>,
-) {
-  return (
-    previous.entry === next.entry &&
-    previous.onOpenLocalFile === next.onOpenLocalFile &&
-    previous.onOpenArtifactUrl === next.onOpenArtifactUrl
-  );
+  return previous.entry === next.entry;
 }
 
 function areArtifactRowPropsEqual(

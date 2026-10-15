@@ -546,20 +546,6 @@ function* collectEntrySearchSources(
     yield* textSource(`${prefix}-url`, "Attachment URL", attachment.url);
     yield* textSource(`${prefix}-path`, "Attachment Path", attachment.path);
   }
-
-  if (entry.kind !== "compact") {
-    for (const [cellIndex, cell] of (entry.archivedCells ?? []).entries()) {
-      for (const [entryIndex, archivedEntry] of cell.entries.entries()) {
-        for (const source of collectEntrySearchSources(archivedEntry)) {
-          yield {
-            ...source,
-            key: `archive-${cellIndex}-${entryIndex}-${source.key}`,
-            label: `Archive ${source.label}`,
-          };
-        }
-      }
-    }
-  }
 }
 
 function* textSource(

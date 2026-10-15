@@ -12,10 +12,7 @@ import {
   type ConversationFlatItemState,
 } from "./conversationActiveCommands";
 import { selectRunningActiveCommandItems } from "./activeCommands";
-import {
-  buildConversationCells,
-  type ConversationCellBuildOptions,
-} from "./conversationCompact";
+import { buildConversationCells } from "./conversationCompact";
 import { formatClockTime, trimPath, trimThreadId } from "./thread";
 import { formatScheduleArgument } from "./scheduleDisplay";
 import {
@@ -73,40 +70,13 @@ type CollabAgentStateView = {
 
 export function buildConversationEntries(
   thread: Thread | null,
-  options?: ConversationCellBuildOptions,
 ): ConversationEntry[] {
-  return buildConversationState(thread, undefined, options).entries;
-}
-
-export function buildAuditConversationEntries(
-  thread: Thread | null,
-): ConversationEntry[] {
-  return buildConversationStateForProjection(
-    thread,
-    undefined,
-    undefined,
-    "audit",
-  ).entries;
+  return buildConversationState(thread).entries;
 }
 
 export function buildConversationState(
   thread: Thread | null,
   previous?: ConversationBuildState | null,
-  options?: ConversationCellBuildOptions,
-): ConversationBuildState {
-  return buildConversationStateForProjection(
-    thread,
-    previous,
-    options,
-    "primary",
-  );
-}
-
-function buildConversationStateForProjection(
-  thread: Thread | null,
-  previous: ConversationBuildState | null | undefined,
-  options: ConversationCellBuildOptions | undefined,
-  projection: "primary" | "audit",
 ): ConversationBuildState {
   if (!thread) {
     return {
@@ -135,7 +105,7 @@ function buildConversationStateForProjection(
   const latestCompactBoundary = latestContextCompactionBoundary(thread);
   const latestCompactItemId = latestCompactBoundary?.id ?? null;
   const supersededCompactSummaryIds = new Set<string>();
-  if (projection === "primary" && latestCompactItemId) {
+  if (latestCompactItemId) {
     for (const turn of thread.turns) {
       for (const item of turn.items) {
         if (
@@ -149,10 +119,7 @@ function buildConversationStateForProjection(
   }
 
   for (
-    let turnIndex =
-      projection === "primary" && latestCompactBoundary
-        ? latestCompactBoundary.turnIndex
-        : 0;
+    let turnIndex = latestCompactBoundary ? latestCompactBoundary.turnIndex : 0;
     turnIndex < thread.turns.length;
     turnIndex += 1
   ) {
@@ -164,15 +131,12 @@ function buildConversationStateForProjection(
       turnTimestampSeconds ?? thread.updatedAt,
     );
     const firstItemIndex =
-      projection === "primary" &&
-      latestCompactBoundary &&
-      turnIndex === latestCompactBoundary.turnIndex
+      latestCompactBoundary && turnIndex === latestCompactBoundary.turnIndex
         ? latestCompactBoundary.itemIndex
         : 0;
 
     for (const item of turn.items.slice(firstItemIndex)) {
       if (
-        projection === "primary" &&
         latestCompactItemId &&
         ((item.type === "contextCompaction" &&
           item.id !== latestCompactItemId) ||
@@ -200,9 +164,6 @@ function buildConversationStateForProjection(
               author,
               timestamp,
               commandLookup,
-              showCompactionDetails:
-                displayItem.type !== "contextCompaction" ||
-                displayItem.id === latestCompactItemId,
             }).map((entry) => ({
               ...entry,
               turnId: turn.id,
@@ -265,7 +226,6 @@ function buildConversationStateForProjection(
     cells: buildConversationCells(
       entries,
       canReusePrevious ? previous?.cells : null,
-      options,
     ),
   };
 }
@@ -452,12 +412,10 @@ function buildConversationItemEntries(
     author,
     timestamp,
     commandLookup,
-    showCompactionDetails = true,
   }: {
     author: string;
     timestamp: string;
     commandLookup: Map<string, string>;
-    showCompactionDetails?: boolean;
   },
 ): ConversationEntry[] {
   if (item.type === "userMessage") {

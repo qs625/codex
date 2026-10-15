@@ -459,31 +459,6 @@ test("keeps same text in different thread item entries as separate results", () 
   );
 });
 
-test("does not search hidden archived compact body text", () => {
-  const archivedEntry = makeEntry("archived-1", "archived needle");
-  const cells = [
-    makeCell(
-      "compact-1",
-      [
-        makeEntry("compact-entry", "current", {
-          kind: "compact",
-          archivedCells: [makeCell("archived-cell", [archivedEntry])],
-        }),
-      ],
-      "compact",
-    ),
-  ];
-
-  assert.deepEqual(search(cells, "needle"), []);
-  assert.deepEqual(
-    search(cells, "current").map((result) => ({
-      entryId: result.entryId,
-      source: result.source,
-    })),
-    [{ entryId: "compact-entry", source: "text" }],
-  );
-});
-
 test("search follows the backend-projected compact timeline", () => {
   const cells = buildConversationCells([
     makeEntry("compact-1", "Conversation summarized", {

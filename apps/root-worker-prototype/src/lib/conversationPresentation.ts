@@ -1,23 +1,12 @@
-import type { ConversationCell, ConversationEntry } from "../types";
+import type { ConversationCell } from "../types";
 
 export function filterConversationCellsForDisplay(
   cells: ConversationCell[],
 ): ConversationCell[] {
   return cells.flatMap((cell) => {
-    const entries = cell.entries
-      .filter((entry) => entry.toolCategory !== "commandNotification")
-      .map(filterConversationEntryForDisplay);
+    const entries = cell.entries.filter(
+      (entry) => entry.toolCategory !== "commandNotification",
+    );
     return entries.length > 0 ? [{ ...cell, entries }] : [];
   });
-}
-
-function filterConversationEntryForDisplay(
-  entry: ConversationEntry,
-): ConversationEntry {
-  return {
-    ...entry,
-    ...(entry.archivedCells
-      ? { archivedCells: filterConversationCellsForDisplay(entry.archivedCells) }
-      : {}),
-  };
 }

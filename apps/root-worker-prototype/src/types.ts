@@ -976,7 +976,7 @@ export type TodoCardItem = {
 export type ConversationEntry = {
   id: string;
   turnId?: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact" | "archive";
+  kind: "message" | "event" | "tool" | "artifact" | "compact";
   author: string;
   role: "user" | "agent" | "system";
   text: string;
@@ -1035,13 +1035,11 @@ export type ConversationEntry = {
     | "external"
     | "context";
   compactSummary?: string | null;
-  archivedCells?: ConversationCell[];
-  archivedEntryCount?: number;
 };
 
 export type ConversationCell = {
   id: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact" | "archive";
+  kind: "message" | "event" | "tool" | "artifact" | "compact";
   entries: ConversationEntry[];
 };
 
