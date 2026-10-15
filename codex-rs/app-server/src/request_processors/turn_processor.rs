@@ -3,6 +3,7 @@ use crate::live_thread_runtime::AppServerLiveThreadSteerRuntime;
 use crate::memory_service_wiring::MemoryServiceHost;
 use crate::request_processors::thread_processor::apply_stored_agent_metadata_to_loaded_thread;
 use crate::request_processors::thread_processor::build_thread_from_snapshot;
+use crate::request_processors::thread_processor::external_thread_startup_config;
 use crate::request_processors::thread_processor::load_resume_config_for_agent_role;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata;
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
@@ -18,8 +19,8 @@ use thread_service::NativeMemoryStartupConfigRuntime;
 use thread_service::NativeThreadCreationRuntime;
 use thread_service::NativeThreadEnvironmentRuntime;
 use thread_service_api::AppServerClientInfo;
-use thread_service_api::ExternalRootThreadInputRoute;
-use thread_service_api::ExternalRootThreadRuntime;
+use thread_service_api::ExternalThreadInputRoute;
+use thread_service_api::ExternalThreadRuntime;
 use thread_service_api::LiveThreadClientRecoveryRuntime;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadGoalRuntime;
@@ -49,7 +50,7 @@ pub(crate) struct TurnRequestProcessor {
     live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
     live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
     live_thread_goal: Arc<dyn LiveThreadGoalRuntime>,
-    external_root_thread_runtime: Arc<dyn ExternalRootThreadRuntime>,
+    external_thread_runtime: Arc<dyn ExternalThreadRuntime>,
     memory_startup_host: Arc<dyn MemoryServiceHost>,
     model_service: SharedModelServiceApi,
     outgoing: Arc<OutgoingMessageSender>,
@@ -127,7 +128,7 @@ impl TurnRequestProcessor {
             live_thread_listener: thread_service.clone(),
             live_thread_usage: thread_service.clone(),
             live_thread_goal: thread_service.clone(),
-            external_root_thread_runtime: thread_service.clone(),
+            external_thread_runtime: thread_service.clone(),
             memory_startup_host: thread_service,
             model_service,
             outgoing,
@@ -438,7 +439,7 @@ impl TurnRequestProcessor {
     }
 
     fn external_root_turn_start_message(
-        input: Vec<V2UserInput>,
+        input: &[V2UserInput],
     ) -> Result<String, JSONRPCErrorError> {
         if input.is_empty() {
             return Err(invalid_request(
@@ -449,7 +450,7 @@ impl TurnRequestProcessor {
         let mut actual_chars = 0usize;
         let mut has_non_empty_text = false;
         let mut text_part_count = 0usize;
-        for item in &input {
+        for item in input {
             match item {
                 V2UserInput::Text {
                     text,
@@ -500,7 +501,7 @@ impl TurnRequestProcessor {
                 "external root turn/start input text must not be empty",
             ));
         }
-        Ok(Self::plain_text_message(&input))
+        Ok(Self::plain_text_message(input))
     }
 
     fn build_in_progress_turn(turn_id: String) -> Turn {
@@ -526,7 +527,7 @@ impl TurnRequestProcessor {
             self.track_error_response(request_id, &error, /*error_type*/ None);
             return Err(error);
         }
-        let message = match Self::external_root_turn_start_message(params.input) {
+        let message = match Self::external_root_turn_start_message(&params.input) {
             Ok(message) => message,
             Err(error) => {
                 self.track_error_response(request_id, &error, /*error_type*/ None);
@@ -534,8 +535,8 @@ impl TurnRequestProcessor {
             }
         };
         let turn_id = self
-            .external_root_thread_runtime
-            .submit_external_root_input(thread_id, message)
+            .external_thread_runtime
+            .submit_external_input(thread_id, message)
             .await
             .map_err(|err| {
                 let error = match err {
@@ -565,18 +566,18 @@ impl TurnRequestProcessor {
         method: &'static str,
     ) -> Result<(), JSONRPCErrorError> {
         let route = self
-            .external_root_thread_runtime
-            .external_root_thread_input_route(thread_id)
+            .external_thread_runtime
+            .external_thread_input_route(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))?;
         let provider = match route {
-            ExternalRootThreadInputRoute::LiveExternalRoot { provider, .. } => {
+            ExternalThreadInputRoute::LiveExternal { provider, .. } => {
                 Some(provider.provider_id().to_string())
             }
-            ExternalRootThreadInputRoute::UnsupportedPersistedExternalRoot {
+            ExternalThreadInputRoute::PersistedExternal {
                 provider_id, ..
             } => Some(provider_id),
-            ExternalRootThreadInputRoute::NativeRequired => None,
+            ExternalThreadInputRoute::NativeRequired => None,
         };
         if let Some(provider) = provider {
             let error = unsupported_external_root_active_op(method, provider.as_str());
@@ -609,26 +610,37 @@ impl TurnRequestProcessor {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })?;
         match self
-            .external_root_thread_runtime
-            .external_root_thread_input_route(thread_id)
+            .external_thread_runtime
+            .external_thread_input_route(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))
             .inspect_err(|error| {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })? {
-            ExternalRootThreadInputRoute::LiveExternalRoot { .. } => {
+            ExternalThreadInputRoute::LiveExternal { .. } => {
                 return self
                     .external_root_turn_start_inner(&request_id, thread_id, params)
                     .await;
             }
-            ExternalRootThreadInputRoute::UnsupportedPersistedExternalRoot {
-                provider_id, ..
-            } => {
-                let error = unsupported_external_root_active_op("turn/start", provider_id.as_str());
-                self.track_error_response(&request_id, &error, /*error_type*/ None);
-                return Err(error);
+            ExternalThreadInputRoute::PersistedExternal { provider_id, .. } => {
+                if let Err(error) = Self::validate_external_root_turn_start_params(&params)
+                    .and_then(|_| {
+                        Self::external_root_turn_start_message(&params.input).map(|_| ())
+                    })
+                {
+                    self.track_error_response(&request_id, &error, /*error_type*/ None);
+                    return Err(error);
+                }
+                self.ensure_persisted_external_thread_loaded(thread_id, provider_id.as_str())
+                    .await
+                    .inspect_err(|error| {
+                        self.track_error_response(&request_id, error, /*error_type*/ None);
+                    })?;
+                return self
+                    .external_root_turn_start_inner(&request_id, thread_id, params)
+                    .await;
             }
-            ExternalRootThreadInputRoute::NativeRequired => {}
+            ExternalThreadInputRoute::NativeRequired => {}
         }
 
         self.ensure_persisted_native_thread_loaded(
@@ -1092,6 +1104,107 @@ impl TurnRequestProcessor {
                 stored_thread.thread_status.clone(),
             )
             .await;
+        Ok(())
+    }
+
+    async fn ensure_persisted_external_thread_loaded(
+        &self,
+        thread_id: ThreadId,
+        provider_id: &str,
+    ) -> Result<(), JSONRPCErrorError> {
+        if self
+            .pending_thread_unloads
+            .lock()
+            .await
+            .contains(&thread_id)
+        {
+            return Err(invalid_request(format!(
+                "thread {thread_id} is closing; retry after the thread is closed"
+            )));
+        }
+        let provider = thread_service_api::ExternalRootThreadProvider::from_provider_id(provider_id)
+            .ok_or_else(|| {
+                invalid_request(format!(
+                    "persisted external thread {thread_id} has unsupported provider '{provider_id}'"
+                ))
+            })?;
+        let stored_thread = self
+            .thread_store
+            .read_thread(StoreReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await
+            .map_err(thread_store_resume_read_error)?;
+        if stored_thread.archived_at.is_some() {
+            return Err(invalid_request(format!("thread {thread_id} is archived")));
+        }
+        let persisted_metadata = match self.state_db.as_ref() {
+            Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
+            None => None,
+        };
+        let thread_history = InitialHistory::Resumed(ResumedHistory {
+            conversation_id: thread_id,
+            history: stored_thread
+                .history
+                .as_ref()
+                .map(|history| history.items.clone())
+                .ok_or_else(|| {
+                    internal_error(format!(
+                        "thread {thread_id} did not include persisted history"
+                    ))
+                })?,
+            rollout_path: stored_thread.rollout_path.clone(),
+        });
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        if let Some(persisted_metadata) = persisted_metadata.as_ref() {
+            merge_persisted_resume_metadata(
+                &mut request_overrides,
+                &mut typesafe_overrides,
+                persisted_metadata,
+            );
+        }
+        // The external CLI provider is selected by the runtime request below,
+        // not by the native model-provider registry used while loading config.
+        typesafe_overrides.model_provider = None;
+        let config = load_resume_config_for_agent_role(
+            &self.config_manager,
+            request_overrides,
+            typesafe_overrides,
+            &thread_history,
+            persisted_metadata.as_ref(),
+            Some(stored_thread.cwd.clone()),
+            /*resume_agent_role*/ None,
+            /*prefer_persisted_cwd*/ true,
+        )
+        .await?;
+        let mut startup_config = external_thread_startup_config(config);
+        startup_config.model_provider_id = provider.provider_id().to_string();
+        if let Some(model) = stored_thread.model {
+            startup_config.model = model;
+        }
+        startup_config.reasoning_effort = stored_thread.reasoning_effort;
+
+        self.external_thread_runtime
+            .reactivate_external_thread(thread_service_api::ExternalThreadReactivateRequest {
+                thread_id,
+                startup_config,
+                provider,
+            })
+            .await
+            .map_err(|err| match err {
+                CodexErr::ThreadNotFound(thread_id) => {
+                    invalid_request(format!("thread not found: {thread_id}"))
+                }
+                CodexErr::InvalidRequest(message) | CodexErr::UnsupportedOperation(message) => {
+                    invalid_request(message)
+                }
+                err => internal_error(format!(
+                    "failed to reactivate persisted external thread {thread_id}: {err}"
+                )),
+            })?;
         Ok(())
     }
 

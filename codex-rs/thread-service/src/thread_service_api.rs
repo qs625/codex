@@ -14,16 +14,17 @@ use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::AgentDirectoryListResult;
 use thread_service_api::AgentReferenceResolution;
 use thread_service_api::AgentReferenceResolutionRequest;
-use thread_service_api::ExternalRootThreadInputRoute;
+use thread_service_api::ExternalThreadInputRoute;
+use thread_service_api::ExternalThreadReactivateRequest;
 use thread_service_api::ExternalRootThreadProvider;
-use thread_service_api::ExternalRootThreadRuntime;
+use thread_service_api::ExternalThreadRuntime;
 use thread_service_api::ExternalRootThreadStartRequest;
 use thread_service_api::ExternalRootThreadStartResult;
 use thread_service_api::ExternalRootThreadStartupConfig;
-use thread_service_api::LiveExternalRootThreadFacts;
+use thread_service_api::LiveExternalThreadFacts;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
-use thread_service_api::PersistedExternalRootThreadFacts;
+use thread_service_api::PersistedExternalThreadFacts;
 use thread_service_api::PersistedThreadProviderFactsRuntime;
 use thread_service_api::PersistedThreadProviderFactsSelector;
 use thread_service_api::RootThreadProviderResolutionError;
@@ -653,17 +654,17 @@ impl ThreadAgentDeletionRuntime for ThreadService {
 }
 
 impl PersistedThreadProviderFactsRuntime for ThreadService {
-    fn persisted_external_root_thread_facts<'a>(
+    fn persisted_external_thread_facts<'a>(
         &'a self,
         selector: PersistedThreadProviderFactsSelector,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<PersistedExternalRootThreadFacts>>> {
+    ) -> ThreadServiceFuture<'a, CodexResult<Option<PersistedExternalThreadFacts>>> {
         Box::pin(async move {
-            ThreadService::persisted_external_root_thread_facts(self, selector).await
+            ThreadService::persisted_external_thread_facts(self, selector).await
         })
     }
 }
 
-impl ExternalRootThreadRuntime for ThreadService {
+impl ExternalThreadRuntime for ThreadService {
     fn start_external_root_thread<'a>(
         &'a self,
         request: ExternalRootThreadStartRequest,
@@ -686,41 +687,52 @@ impl ExternalRootThreadRuntime for ThreadService {
         })
     }
 
-    fn has_external_root_thread(&self, thread_id: protocol::ThreadId) -> bool {
-        ThreadService::has_external_root_thread(self, thread_id)
+    fn reactivate_external_thread<'a>(
+        &'a self,
+        request: ExternalThreadReactivateRequest,
+    ) -> ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
+            self.agent_control()
+                .reactivate_external_thread(
+                    to_external_spawn_config(request.startup_config),
+                    request.thread_id,
+                    to_runtime_external_root_provider(request.provider),
+                )
+                .await
+        })
     }
 
-    fn live_external_root_thread_facts(
+    fn live_external_thread_facts(
         &self,
         thread_id: protocol::ThreadId,
-    ) -> Option<LiveExternalRootThreadFacts> {
-        ThreadService::live_external_root_thread_facts(self, thread_id)
+    ) -> Option<LiveExternalThreadFacts> {
+        ThreadService::live_external_thread_facts(self, thread_id)
     }
 
-    fn external_root_thread_input_route<'a>(
+    fn external_thread_input_route<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<ExternalRootThreadInputRoute>> {
+    ) -> ThreadServiceFuture<'a, CodexResult<ExternalThreadInputRoute>> {
         Box::pin(
-            async move { ThreadService::external_root_thread_input_route(self, thread_id).await },
+            async move { ThreadService::external_thread_input_route(self, thread_id).await },
         )
     }
 
-    fn submit_external_root_input<'a>(
+    fn submit_external_input<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
         message: String,
     ) -> ThreadServiceFuture<'a, CodexResult<String>> {
-        Box::pin(ThreadService::submit_external_root_input(
+        Box::pin(ThreadService::submit_external_input(
             self, thread_id, message,
         ))
     }
 
-    fn close_external_root_thread<'a>(
+    fn close_external_thread<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
     ) -> ThreadServiceFuture<'a, CodexResult<String>> {
-        Box::pin(ThreadService::close_external_root_thread(self, thread_id))
+        Box::pin(ThreadService::close_external_thread(self, thread_id))
     }
 }
 
@@ -816,7 +828,7 @@ mod tests {
             + ThreadCollaborationRuntime
             + ThreadProviderCatalogRuntime
             + ThreadAgentDirectoryRuntime
-            + ExternalRootThreadRuntime
+            + ExternalThreadRuntime
             + NativeTurnEventRuntime,
     {
     }

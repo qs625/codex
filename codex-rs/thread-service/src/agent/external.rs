@@ -183,7 +183,7 @@ impl ExternalAgentRegistry {
         }
     }
 
-    pub(crate) fn begin_root_turn(
+    pub(crate) fn begin_turn(
         &self,
         thread_id: ThreadId,
         turn_id: String,
@@ -194,20 +194,17 @@ impl ExternalAgentRegistry {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let run = runs
             .get_mut(&thread_id)
-            .ok_or_else(|| "external root thread not found".to_string())?;
-        if !run.is_root_run() {
-            return Err("external thread is not a root thread".to_string());
-        }
+            .ok_or_else(|| "external thread not found".to_string())?;
         if !matches!(run.status, AgentStatus::PendingInit | AgentStatus::Running) {
-            return Err("external root thread is no longer accepting input".to_string());
+            return Err("external thread is no longer accepting input".to_string());
         }
         if run.active_turn_id.is_some() {
-            return Err("external root thread already has an active turn".to_string());
+            return Err("external thread already has an active turn".to_string());
         }
         let input_sink = run
             .input_sink
             .clone()
-            .ok_or_else(|| "external root thread cannot receive input".to_string())?;
+            .ok_or_else(|| "external thread cannot receive input".to_string())?;
         run.active_turn_id = Some(turn_id);
         Ok(input_sink)
     }

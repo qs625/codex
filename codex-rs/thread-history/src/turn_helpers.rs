@@ -14,6 +14,13 @@ impl ThreadHistoryBuilder {
         self.pending_agent_message_responses.clear();
         if let Some(turn) = self.current_turn.take() {
             if self
+                .pending_typed_user_legacy_alias_turn_id
+                .as_deref()
+                .is_some_and(|turn_id| turn_id == turn.id)
+            {
+                self.pending_typed_user_legacy_alias_turn_id = None;
+            }
+            if self
                 .pending_checkpoint_compaction
                 .as_ref()
                 .is_some_and(|pending| {
@@ -157,6 +164,69 @@ impl ThreadHistoryBuilder {
     pub(super) fn upsert_item_in_current_turn(&mut self, item: ThreadItem) {
         let turn = self.ensure_turn();
         upsert_turn_item(&mut turn.items, item);
+    }
+
+    pub(super) fn reconcile_typed_user_message(
+        &mut self,
+        turn_id: &str,
+        item: ThreadItem,
+    ) {
+        let legacy_ids = &self.legacy_user_message_item_ids;
+        let reconcile = |items: &mut Vec<ThreadItem>| {
+            if let Some(existing) = items
+                .iter_mut()
+                .find(|existing| existing.id() == item.id())
+            {
+                *existing = item.clone();
+                return None;
+            }
+            if let Some(index) = items.iter().rposition(|existing| {
+                matches!(existing, ThreadItem::UserMessage { .. })
+                    && legacy_ids.contains(existing.id())
+            }) {
+                let replaced_id = items[index].id().to_string();
+                items[index] = item.clone();
+                return Some(replaced_id);
+            }
+            upsert_turn_item(items, item.clone());
+            None
+        };
+
+        let replaced_id = if let Some(turn) = self.current_turn.as_mut()
+            && turn.id == turn_id
+        {
+            reconcile(&mut turn.items)
+        } else if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == turn_id) {
+            reconcile(&mut turn.items)
+        } else {
+            self.upsert_item_in_turn_id_or_create_strict(turn_id, item);
+            None
+        };
+        if let Some(replaced_id) = replaced_id {
+            self.legacy_user_message_item_ids.remove(&replaced_id);
+        }
+    }
+
+    pub(super) fn turn_has_legacy_user_message(&self, turn_id: &str) -> bool {
+        self.current_turn
+            .as_ref()
+            .filter(|turn| turn.id == turn_id)
+            .is_some_and(|turn| {
+                turn.items.iter().any(|item| {
+                    matches!(item, ThreadItem::UserMessage { .. })
+                        && self.legacy_user_message_item_ids.contains(item.id())
+                })
+            })
+            || self
+                .turns
+                .iter()
+                .filter(|turn| turn.id == turn_id)
+                .any(|turn| {
+                    turn.items.iter().any(|item| {
+                        matches!(item, ThreadItem::UserMessage { .. })
+                            && self.legacy_user_message_item_ids.contains(item.id())
+                    })
+                })
     }
 
     pub(super) fn retract_items_from_turn(&mut self, turn_id: &str, item_ids: &[String]) {

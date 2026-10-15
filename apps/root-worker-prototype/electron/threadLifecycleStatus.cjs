@@ -29,8 +29,7 @@ function normalizeThreadLifecycleStatus(status) {
     if (status.type === "waiting") {
       return {
         type: "waiting",
-        reason:
-          typeof status.reason === "string" ? status.reason : "eventSubscription",
+        reason: typeof status.reason === "string" ? status.reason : "unknown",
       };
     }
     if (status.type === "final") {
@@ -43,13 +42,23 @@ function normalizeThreadLifecycleStatus(status) {
     if (status.type === "initializing" || status.type === "notLoaded") {
       return { type: status.type };
     }
-    return { type: "systemError", message: null };
+    return { type: "notLoaded" };
   }
 
   if (typeof status === "string") {
-    return status === "idle" || status === "complete"
-      ? { type: "final", result: { type: "completed" } }
-      : { type: status };
+    if (status === "idle" || status === "complete") {
+      return { type: "final", result: { type: "completed" } };
+    }
+    if (status === "active") {
+      return { type: "active", activeFlags: [] };
+    }
+    if (status === "systemError") {
+      return { type: "systemError", message: null };
+    }
+    if (status === "initializing" || status === "notLoaded") {
+      return { type: status };
+    }
+    return { type: "notLoaded" };
   }
 
   return { type: "notLoaded" };
@@ -76,6 +85,27 @@ function normalizeThreadLifecycleFinalStatus(result) {
   return { type: "completed" };
 }
 
+function isDoneThreadLifecycleStatus(status) {
+  if (status?.type === "notLoaded") {
+    return true;
+  }
+  if (status?.type === "waiting") {
+    return !["child", "command", "eventSubscription"].includes(status.reason);
+  }
+  if (status?.type === "final") {
+    return status.result?.type !== "errored";
+  }
+  if (
+    status?.type === "initializing" ||
+    status?.type === "active" ||
+    status?.type === "systemError"
+  ) {
+    return false;
+  }
+  return true;
+}
+
 module.exports = {
+  isDoneThreadLifecycleStatus,
   normalizeThreadLifecycleStatus,
 };

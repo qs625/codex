@@ -112,7 +112,7 @@ test("keeps command entries inside archived display cells", () => {
   ]);
 });
 
-test("filters duplicate restart recovery user rows across compact details", () => {
+test("does not hide distinct restart recovery user rows across compact details", () => {
   const prompt =
     "Morpheus 已恢复预期的 Runtime Capsule 重启请求 call_LJpiSNwSkFu41mOsORr1Lv3S；该请求已完成。";
   const cells = [
@@ -155,7 +155,11 @@ test("filters duplicate restart recovery user rows across compact details", () =
         ),
       ]),
     ),
-    ["item-34", "compact-entry"],
+    [
+      "item-34",
+      "compact-entry",
+      "runtime-restart-recovery:call_LJpiSNwSkFu41mOsORr1Lv3S",
+    ],
   );
 });
 
@@ -202,11 +206,15 @@ test("keeps top-level restart recovery row when compact details appear first", (
         ),
       ]),
     ),
-    ["compact-entry", "item-34"],
+    [
+      "compact-entry",
+      "runtime-restart-recovery:call_LJpiSNwSkFu41mOsORr1Lv3S",
+      "item-34",
+    ],
   );
 });
 
-test("filters duplicate restart recovery marker rows across archived compact details", () => {
+test("does not hide same-text restart recovery marker rows with distinct ids", () => {
   const prompt =
     "Morpheus 已恢复预期的 Runtime Capsule 重启请求。\n\n恢复标识：runtime-restart:call_NgZHVF9C4uSemUFbNHpzSuWG";
   const cells = [
@@ -247,7 +255,11 @@ test("filters duplicate restart recovery marker rows across archived compact det
         ),
       ]),
     ),
-    ["item-26", "compact-entry"],
+    [
+      "item-26",
+      "compact-entry",
+      "runtime-restart-recovery:call_NgZHVF9C4uSemUFbNHpzSuWG",
+    ],
   );
 });
 
@@ -285,7 +297,7 @@ test("keeps top-level init context and flat post-compact init context", () => {
   );
 });
 
-test("prefers durable restart recovery user row over typed client recovery event", () => {
+test("does not use presentation filtering to reconcile typed recovery facts", () => {
   const prompt =
     "Morpheus 已恢复预期的 Runtime Capsule 重启请求。\n\n恢复标识：runtime-restart:call_same";
   const cells = [
@@ -310,7 +322,7 @@ test("prefers durable restart recovery user row over typed client recovery event
     filterConversationCellsForDisplay(cells).flatMap((cell) =>
       cell.entries.map((entry) => entry.id),
     ),
-    ["item-26"],
+    ["runtime-restart:call_same", "item-26"],
   );
 });
 

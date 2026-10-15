@@ -6913,7 +6913,7 @@ test("mergeThreadSnapshot preserves distinct in-flight items with matching conte
   assert.deepEqual(merged.turns, [readTurn, liveTurn]);
 });
 
-test("mergeThreadSnapshot drops live restart recovery notice restored by thread read", () => {
+test("mergeThreadSnapshot reconciles live and read user messages by stable item id", () => {
   const prompt =
     "Morpheus 已恢复预期的 Runtime Capsule 重启请求 restart-1；该请求已完成。";
   const liveTurn = {
@@ -6921,7 +6921,7 @@ test("mergeThreadSnapshot drops live restart recovery notice restored by thread 
     items: [
       {
         type: "userMessage" as const,
-        id: "runtime-restart-recovery:restart-1",
+        id: "backend-user-message",
         content: [{ type: "text" as const, text: prompt }],
       },
     ],
@@ -6976,7 +6976,7 @@ test("mergeThreadSnapshot drops live restart recovery notice restored by thread 
   );
 });
 
-test("mergeThreadSnapshot drops completed restart recovery notice restored by thread read", () => {
+test("mergeThreadSnapshot preserves same-text user messages with distinct ids", () => {
   const prompt =
     "Morpheus 已恢复预期的 Runtime Capsule 重启请求 call_same；该请求已完成。";
   const existingRecoveryTurn = {
@@ -7041,7 +7041,7 @@ test("mergeThreadSnapshot drops completed restart recovery notice restored by th
         item.type === "userMessage" ? [item.id] : [],
       ),
     ),
-    ["backend-user-message"],
+    ["backend-user-message", "runtime-restart-recovery:call_same"],
   );
   assert.deepEqual(
     merged.turns.flatMap((turn) =>
@@ -7055,7 +7055,7 @@ test("mergeThreadSnapshot drops completed restart recovery notice restored by th
     buildConversationEntries(merged)
       .filter((entry) => entry.kind === "message" && entry.role === "user")
       .map((entry) => entry.text),
-    [prompt],
+    [prompt, prompt],
   );
 });
 
@@ -9437,7 +9437,7 @@ test("pending thread updates preserve same-content items with different ids", ()
   ]);
 });
 
-test("pending restart recovery notice merges with durable same-text user message", () => {
+test("pending user message is not merged with a same-text durable message by presentation heuristics", () => {
   const pendingUpdates = new Map<string, Array<(thread: Thread) => Thread>>();
   const prompt =
     "Morpheus 已恢复预期的 Runtime Capsule 重启请求 restart-1；该请求已完成。";
@@ -9492,13 +9492,13 @@ test("pending restart recovery notice merges with durable same-text user message
         item.type === "userMessage" ? [item.id] : [],
       ),
     ),
-    ["backend-user-message"],
+    ["backend-user-message", "runtime-restart-recovery:restart-1"],
   );
   assert.deepEqual(
     entries
       .filter((entry) => entry.kind === "message" && entry.role === "user")
       .map((entry) => entry.text),
-    [prompt],
+    [prompt, prompt],
   );
   assert.equal(
     entries.some(

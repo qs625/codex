@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  isDoneThreadLifecycleStatus,
   normalizeThreadLifecycleStatus,
 } = require("./threadLifecycleStatus.cjs");
 
@@ -35,4 +36,58 @@ test("normalizeThreadLifecycleStatus maps legacy thread status shapes", () => {
     type: "final",
     result: { type: "completed" },
   });
+  assert.deepEqual(normalizeThreadLifecycleStatus("active"), {
+    type: "active",
+    activeFlags: [],
+  });
+  assert.deepEqual(normalizeThreadLifecycleStatus("systemError"), {
+    type: "systemError",
+    message: null,
+  });
+});
+
+test("Done mapping covers every typed thread lifecycle variant", () => {
+  const cases = [
+    [{ type: "notLoaded" }, true],
+    [{ type: "initializing" }, false],
+    [{ type: "active", activeFlags: [] }, false],
+    [{ type: "waiting", reason: "child" }, false],
+    [{ type: "waiting", reason: "command" }, false],
+    [{ type: "waiting", reason: "eventSubscription" }, false],
+    [{ type: "waiting", reason: "unknown" }, true],
+    [{ type: "futureLifecycle" }, true],
+    [{ type: "systemError", message: "runtime failed" }, false],
+    [{ type: "final", result: { type: "completed" } }, true],
+    [{ type: "final", result: { type: "interrupted" } }, true],
+    [{ type: "final", result: { type: "shutdown" } }, true],
+    [
+      {
+        type: "final",
+        result: { type: "errored", message: "provider failed" },
+      },
+      false,
+    ],
+  ];
+
+  for (const [status, expectedDone] of cases) {
+    assert.equal(
+      isDoneThreadLifecycleStatus(status),
+      expectedDone,
+      JSON.stringify(status),
+    );
+  }
+});
+
+test("invalid lifecycle shapes normalize to the Done boundary", () => {
+  const cases = [
+    { type: "waiting" },
+    { type: "waiting", reason: 42 },
+    { type: "futureLifecycle" },
+    "futureLifecycle",
+  ];
+
+  for (const status of cases) {
+    const normalized = normalizeThreadLifecycleStatus(status);
+    assert.equal(isDoneThreadLifecycleStatus(normalized), true, JSON.stringify(status));
+  }
 });

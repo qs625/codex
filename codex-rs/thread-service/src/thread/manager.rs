@@ -122,10 +122,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use thread_service_api::ActiveEventSubscriptionTracker;
-use thread_service_api::ExternalRootThreadInputRoute;
-use thread_service_api::ExternalRootThreadRuntime;
+use thread_service_api::ExternalThreadInputRoute;
+use thread_service_api::ExternalThreadRuntime;
 use thread_service_api::LiveThreadSnapshot;
-use thread_service_api::PersistedExternalRootThreadFacts;
+use thread_service_api::PersistedExternalThreadFacts;
 use thread_service_api::PersistedThreadProviderFactsSelector;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadShutdownReport;
@@ -138,6 +138,7 @@ use thread_store_api::CreateThreadParams;
 use thread_store_api::LiveThreadFactory;
 use thread_store_api::ReadThreadByRolloutPathParams;
 use thread_store_api::ReadThreadParams;
+use thread_store_api::ResumeThreadParams;
 use thread_store_api::SharedLiveThread;
 use thread_store_api::StoredThread;
 use thread_store_api::StoredThreadHistory;
@@ -149,7 +150,7 @@ use thread_store_api::ThreadStoreError;
 use thread_store_api::ThreadStoreResult;
 use thread_store_api::UpdateThreadMetadataParams;
 use thread_store_api::external_live_restore_eligibility;
-use thread_store_api::persisted_external_root_provider_id;
+use thread_store_api::persisted_external_provider_id;
 use tokio::sync::RwLock;
 use tokio::sync::broadcast;
 use tracing::warn;
@@ -341,7 +342,7 @@ pub(crate) struct ThreadServiceState {
     #[cfg(test)]
     resume_before_claim_hook: std::sync::Mutex<Option<Arc<ResumeBeforeClaimHook>>>,
     external_live_threads: Arc<RwLock<HashMap<ThreadId, ExternalLiveThreadRecord>>>,
-    external_root_agents: SharedExternalAgentRegistry,
+    external_agents: SharedExternalAgentRegistry,
     thread_created_tx: broadcast::Sender<ThreadCreatedEvent>,
     auth_runtime: SharedAuthRuntime,
     provider_auth_manager: Option<SharedModelProviderAuthManager>,
@@ -570,7 +571,7 @@ impl ThreadService {
                 #[cfg(test)]
                 resume_before_claim_hook: std::sync::Mutex::new(None),
                 external_live_threads: Arc::new(RwLock::new(HashMap::new())),
-                external_root_agents: SharedExternalAgentRegistry::default(),
+                external_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
                 model_service,
                 model_transport_state,
@@ -749,7 +750,7 @@ impl ThreadService {
                 #[cfg(test)]
                 resume_before_claim_hook: std::sync::Mutex::new(None),
                 external_live_threads: Arc::new(RwLock::new(HashMap::new())),
-                external_root_agents: SharedExternalAgentRegistry::default(),
+                external_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
                 model_service,
                 model_transport_state,
@@ -1061,12 +1062,12 @@ impl ThreadService {
             })
     }
 
-    pub async fn persisted_external_root_thread_facts(
+    pub async fn persisted_external_thread_facts(
         &self,
         selector: PersistedThreadProviderFactsSelector,
-    ) -> CodexResult<Option<PersistedExternalRootThreadFacts>> {
+    ) -> CodexResult<Option<PersistedExternalThreadFacts>> {
         self.state
-            .persisted_external_root_thread_facts(selector)
+            .persisted_external_thread_facts(selector)
             .await
     }
 
@@ -1608,8 +1609,8 @@ impl ThreadService {
     }
 
     pub async fn shutdown_live_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
-        if self.has_external_root_thread(thread_id) {
-            return ExternalRootThreadRuntime::close_external_root_thread(self, thread_id).await;
+        if self.live_external_thread_facts(thread_id).is_some() {
+            return ExternalThreadRuntime::close_external_thread(self, thread_id).await;
         }
         self.state.shutdown_live_thread(thread_id).await
     }
@@ -1642,13 +1643,13 @@ impl ThreadService {
             .await
     }
 
-    pub async fn submit_external_root_input(
+    pub async fn submit_external_input(
         &self,
         thread_id: ThreadId,
         message: String,
     ) -> CodexResult<String> {
-        self.root_external_agent_control()
-            .send_external_root_input(thread_id, message)
+        self.agent_control()
+            .send_external_input(thread_id, message)
             .await
     }
 
@@ -1657,20 +1658,19 @@ impl ThreadService {
             .has_external_root_thread(thread_id)
     }
 
-    pub fn live_external_root_thread_facts(
+    pub fn live_external_thread_facts(
         &self,
         thread_id: ThreadId,
-    ) -> Option<thread_service_api::LiveExternalRootThreadFacts> {
-        self.root_external_agent_control()
-            .live_external_root_thread_facts(thread_id)
+    ) -> Option<thread_service_api::LiveExternalThreadFacts> {
+        self.agent_control().live_external_thread_facts(thread_id)
     }
 
-    pub async fn external_root_thread_input_route(
+    pub async fn external_thread_input_route(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<ExternalRootThreadInputRoute> {
-        if let Some(facts) = self.live_external_root_thread_facts(thread_id) {
-            return Ok(ExternalRootThreadInputRoute::LiveExternalRoot {
+    ) -> CodexResult<ExternalThreadInputRoute> {
+        if let Some(facts) = self.live_external_thread_facts(thread_id) {
+            return Ok(ExternalThreadInputRoute::LiveExternal {
                 thread_id: facts.thread_id,
                 provider: facts.provider,
             });
@@ -1678,27 +1678,25 @@ impl ThreadService {
         if thread_service_api::LiveThreadInspectionRuntime::is_live_thread_loaded(self, thread_id)
             .await
         {
-            return Ok(ExternalRootThreadInputRoute::NativeRequired);
+            return Ok(ExternalThreadInputRoute::NativeRequired);
         }
         if let Some(facts) = self
-            .persisted_external_root_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
+            .persisted_external_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
                 thread_id,
             ))
             .await?
         {
-            return Ok(
-                ExternalRootThreadInputRoute::UnsupportedPersistedExternalRoot {
-                    thread_id: facts.thread_id,
-                    provider_id: facts.provider_id,
-                },
-            );
+            return Ok(ExternalThreadInputRoute::PersistedExternal {
+                thread_id: facts.thread_id,
+                provider_id: facts.provider_id,
+            });
         }
-        Ok(ExternalRootThreadInputRoute::NativeRequired)
+        Ok(ExternalThreadInputRoute::NativeRequired)
     }
 
-    pub async fn close_external_root_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
-        self.root_external_agent_control()
-            .close_external_root_thread(thread_id)
+    pub async fn close_external_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
+        self.agent_control()
+            .close_external_thread(thread_id)
             .await
     }
 
@@ -1863,18 +1861,15 @@ impl ThreadService {
     }
 
     pub(crate) fn agent_control(&self) -> AgentControl {
-        AgentControl::new_with_registry(
+        AgentControl::new_with_external_registry(
             Arc::downgrade(&self.state),
             Arc::clone(&self.state.root_agent_registry),
+            self.state.external_agents.clone(),
         )
     }
 
     fn root_external_agent_control(&self) -> AgentControl {
-        AgentControl::new_with_external_registry(
-            Arc::downgrade(&self.state),
-            Arc::clone(&self.state.root_agent_registry),
-            self.state.external_root_agents.clone(),
-        )
+        self.agent_control()
     }
 
     #[cfg(test)]
@@ -2089,10 +2084,10 @@ impl ThreadServiceState {
             })
     }
 
-    pub(crate) async fn persisted_external_root_thread_facts(
+    pub(crate) async fn persisted_external_thread_facts(
         &self,
         selector: PersistedThreadProviderFactsSelector,
-    ) -> CodexResult<Option<PersistedExternalRootThreadFacts>> {
+    ) -> CodexResult<Option<PersistedExternalThreadFacts>> {
         let stored_thread = match selector {
             PersistedThreadProviderFactsSelector::ThreadId(thread_id) => match self
                 .thread_store
@@ -2127,10 +2122,10 @@ impl ThreadServiceState {
             },
         };
 
-        let Some(provider_id) = persisted_external_root_provider_id(&stored_thread) else {
+        let Some(provider_id) = persisted_external_provider_id(&stored_thread) else {
             return Ok(None);
         };
-        Ok(Some(PersistedExternalRootThreadFacts {
+        Ok(Some(PersistedExternalThreadFacts {
             thread_id: stored_thread.thread_id,
             provider_id: provider_id.to_string(),
             restore_eligibility: external_live_restore_eligibility(&stored_thread),
@@ -2182,6 +2177,53 @@ impl ThreadServiceState {
             .map_err(|err| {
                 CodexErr::Fatal(format!(
                     "failed to create persisted external thread {thread_id}: {err}"
+                ))
+            })
+    }
+
+    pub(crate) async fn resume_external_thread_persistence(
+        &self,
+        config: &crate::agent::external::ExternalSpawnConfig,
+        stored_thread: &StoredThread,
+    ) -> CodexResult<SharedLiveThread> {
+        let history = stored_thread
+            .history
+            .as_ref()
+            .map(|history| history.items.clone())
+            .ok_or_else(|| {
+                CodexErr::Fatal(format!(
+                    "persisted external thread {} did not include history",
+                    stored_thread.thread_id
+                ))
+            })?;
+        self.live_thread_factory
+            .resume(
+                Arc::clone(&self.thread_store),
+                ResumeThreadParams {
+                    thread_id: stored_thread.thread_id,
+                    rollout_path: stored_thread.rollout_path.clone(),
+                    history: Some(history),
+                    include_archived: false,
+                    metadata: ThreadPersistenceMetadata {
+                        cwd: Some(config.cwd.to_path_buf()),
+                        model_provider: stored_thread.model_provider.clone(),
+                        memory_mode: if config.generate_memories {
+                            ThreadMemoryMode::Enabled
+                        } else {
+                            ThreadMemoryMode::Disabled
+                        },
+                        root_agent_role: stored_thread.agent_role.clone(),
+                        root_agent_path: stored_thread.agent_path.clone(),
+                        root_thread_mode: stored_thread.root_thread_mode,
+                    },
+                    event_persistence_mode: ThreadEventPersistenceMode::Limited,
+                },
+            )
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to reopen persisted external thread {}: {err}",
+                    stored_thread.thread_id
                 ))
             })
     }
@@ -3169,12 +3211,20 @@ impl thread_service_api::LiveThreadListenerRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
+        CodexResult<Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>>,
     > {
         Box::pin(async move {
+            if self
+                .external_live_threads
+                .read()
+                .await
+                .contains_key(&thread_id)
+            {
+                return Ok(None);
+            }
             let thread = self.get_thread(thread_id).await?;
             let listener: Arc<dyn thread_service_api::LiveThreadListenerHandle> = thread;
-            Ok(listener)
+            Ok(Some(listener))
         })
     }
 }
@@ -3641,7 +3691,7 @@ impl thread_service_api::LiveThreadListenerRuntime for ThreadService {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
+        CodexResult<Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>>,
     > {
         thread_service_api::LiveThreadListenerRuntime::live_thread_listener_handle(
             self.state.as_ref(),

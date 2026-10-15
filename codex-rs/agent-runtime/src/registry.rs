@@ -327,7 +327,10 @@ impl AgentRegistry {
         }
     }
 
-    fn register_agent_metadata_with_outcome(&self, agent_metadata: AgentMetadata) -> Result<bool> {
+    fn register_agent_metadata_with_outcome(
+        &self,
+        mut agent_metadata: AgentMetadata,
+    ) -> Result<bool> {
         let Some(thread_id) = agent_metadata.agent_id else {
             return Ok(false);
         };
@@ -348,21 +351,23 @@ impl AgentRegistry {
                 "agent path `{key}` already exists"
             )));
         }
-        if let Some(existing) = active_agents.agent_tree.get(key.as_str())
-            && existing.agent_id != Some(thread_id)
-        {
-            return Err(CodexErr::UnsupportedOperation(format!(
-                "agent path `{key}` already exists"
-            )));
+        if let Some(existing) = active_agents.agent_tree.get(key.as_str()) {
+            if existing.agent_id != Some(thread_id) {
+                return Err(CodexErr::UnsupportedOperation(format!(
+                    "agent path `{key}` already exists"
+                )));
+            }
+            agent_metadata.counted |= existing.counted;
         }
-        let previous_key = active_agents
+        let previous_entry = active_agents
             .agent_tree
             .iter()
             .find_map(|(candidate_key, metadata)| {
                 (metadata.agent_id == Some(thread_id) && candidate_key != &key)
-                    .then_some(candidate_key.clone())
+                    .then_some((candidate_key.clone(), metadata.counted))
             });
-        if let Some(previous_key) = previous_key {
+        if let Some((previous_key, previous_counted)) = previous_entry {
+            agent_metadata.counted |= previous_counted;
             active_agents.agent_tree.remove(previous_key.as_str());
         }
         if let Some(agent_nickname) = agent_metadata.agent_nickname.clone() {
@@ -426,6 +431,69 @@ impl AgentRegistry {
     pub fn register_agent_metadata(&self, agent_metadata: AgentMetadata) -> Result<()> {
         self.register_agent_metadata_with_outcome(agent_metadata)
             .map(|_| ())
+    }
+
+    pub fn reserve_registered_agent_count(
+        self: &Arc<Self>,
+        mut agent_metadata: AgentMetadata,
+        max_threads: Option<usize>,
+    ) -> Result<Option<RegisteredAgentCountReservation>> {
+        let Some(thread_id) = agent_metadata.agent_id else {
+            return Err(CodexErr::UnsupportedOperation(
+                "counted agent registration requires a thread id".to_string(),
+            ));
+        };
+        let Some(agent_path) = agent_metadata.agent_path.clone() else {
+            return Err(CodexErr::UnsupportedOperation(
+                "counted agent registration requires an agent path".to_string(),
+            ));
+        };
+        let mut active_agents = self
+            .active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let key = agent_path.to_string();
+        if active_agents.agent_is_unavailable(thread_id) {
+            return Err(CodexErr::ThreadNotFound(thread_id));
+        }
+        if active_agents.path_reservations.contains_key(key.as_str()) {
+            return Err(CodexErr::UnsupportedOperation(format!(
+                "agent path `{agent_path}` already has an active reservation"
+            )));
+        }
+        let existing = active_agents
+            .agent_tree
+            .get(key.as_str())
+            .ok_or_else(|| {
+                CodexErr::UnsupportedOperation(format!(
+                    "agent path `{agent_path}` is not registered"
+                ))
+            })?;
+        if existing.agent_id != Some(thread_id) {
+            return Err(CodexErr::UnsupportedOperation(format!(
+                "agent path `{agent_path}` already exists"
+            )));
+        }
+        if existing.counted {
+            return Ok(None);
+        }
+        if let Some(max_threads) = max_threads {
+            if !self.try_increment_spawned(max_threads) {
+                return Err(CodexErr::AgentLimitReached { max_threads });
+            }
+        } else {
+            self.total_count.fetch_add(1, Ordering::AcqRel);
+        }
+        agent_metadata.counted = true;
+        if let Some(agent_nickname) = agent_metadata.agent_nickname.clone() {
+            active_agents.used_agent_nicknames.insert(agent_nickname);
+        }
+        active_agents.agent_tree.insert(key, agent_metadata);
+        Ok(Some(RegisteredAgentCountReservation {
+            state: Arc::clone(self),
+            thread_id,
+            active: true,
+        }))
     }
 
     fn reserve_agent_nickname(&self, names: &[&str], preferred: Option<&str>) -> Option<String> {
@@ -553,6 +621,44 @@ pub struct AgentPathReservation {
     active: bool,
     reserved_agent_path: Option<AgentPath>,
     reservation_id: u64,
+}
+
+pub struct RegisteredAgentCountReservation {
+    state: Arc<AgentRegistry>,
+    thread_id: ThreadId,
+    active: bool,
+}
+
+impl RegisteredAgentCountReservation {
+    pub fn commit(mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for RegisteredAgentCountReservation {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        let demoted = {
+            let mut active_agents = self
+                .state
+                .active_agents
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            active_agents
+                .agent_tree
+                .values_mut()
+                .find(|metadata| metadata.agent_id == Some(self.thread_id) && metadata.counted)
+                .is_some_and(|metadata| {
+                    metadata.counted = false;
+                    true
+                })
+        };
+        if demoted {
+            self.state.total_count.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
 }
 
 impl AgentPathReservation {

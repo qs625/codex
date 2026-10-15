@@ -11,12 +11,6 @@ const {
   MAX_REQUEST_ID_BYTES,
   recoverRuntimeRestartAfterThreadTerminal,
 } = require("./runtimeRestartIntent.cjs");
-const {
-  expectedRuntimeRestartRecoveryPrompt,
-} = require("./restartRecoveryPrompts.cjs");
-const {
-  notifyRecoverableRestartErrorOnSelf,
-} = require("./restartRecoverySelfNotice.cjs");
 
 async function withStore(run, initialState = null) {
   const directory = await fs.mkdtemp(
@@ -452,79 +446,26 @@ test("completed restart is recoverable only from a new Host instance", async () 
   });
 });
 
-test("completed restart recovery consumes only after durable /self notice recording", async () => {
+test("completed restart recovery consumes only after generic fanout succeeds", async () => {
   await withStore(
     async (store) => {
-      const selfThread = {
-        id: "self-thread",
-        name: "/self",
-        turns: [],
-      };
-      const calls = [];
+      const recovered = [];
       const controller = createRuntimeRestartController({
         store,
         execute: async () => {
           throw new Error("recovery must not execute another restart");
         },
-        recover: (record) =>
-          notifyRecoverableRestartErrorOnSelf({
-            sourceThreadId: record.requestedByThreadId,
-            noticeId: `runtime-restart-recovery:${record.requestId}`,
-            prompt: expectedRuntimeRestartRecoveryPrompt(record),
-            listThreads: async () => {
-              throw new Error("source /self should be used directly");
-            },
-            readThread: async (threadId) => {
-              calls.push(["read", threadId]);
-              return { thread: selfThread };
-            },
-            subscribeThread: async (threadId) => {
-              calls.push(["subscribe", threadId]);
-            },
-            submitRecoveryMessage: async (thread, message) => {
-              calls.push(["submit", thread.id, message.id, message.text]);
-              thread.turns.push({
-                items: [
-                  {
-                    type: "userMessage",
-                    id: message.id,
-                    content: [{ type: "text", text: message.text }],
-                  },
-                ],
-              });
-              return {};
-            },
-          }),
+        recover: async (record) => recovered.push(record.requestId),
         hostInstanceId: "host-new",
         logger: { error: () => {}, warn: () => {} },
       });
 
       const result = await controller.recoverPending();
 
+      assert.deepEqual(recovered, ["restart-1"]);
       assert.deepEqual(result.recoveredThreadIds, ["self-thread"]);
       assert.deepEqual(result.failedThreadIds, []);
       assert.deepEqual(await store.recoverable(), []);
-      assert.deepEqual(
-        calls.map((call) => call.slice(0, 3)),
-        [
-          ["read", "self-thread"],
-          ["subscribe", "self-thread"],
-          ["submit", "self-thread", "runtime-restart-recovery:restart-1"],
-          ["read", "self-thread"],
-        ],
-      );
-      assert.match(
-        selfThread.turns[0].items[0].content[0].text,
-        /Morpheus 已恢复预期的 Runtime Capsule 重启请求 restart-1/,
-      );
-
-      const duplicate = await store.accept(
-        notification("restart-1", "self-thread"),
-      );
-      assert.equal(duplicate.kind, "duplicate");
-      assert.equal(duplicate.record.phase, "consumed");
-      assert.equal(duplicate.record.outcomePhase, "proof_unavailable");
-      assert.equal(duplicate.record.outcomeProof.kind, "proof_unavailable");
     },
     {
       version: 2,
@@ -543,7 +484,7 @@ test("completed restart recovery consumes only after durable /self notice record
   );
 });
 
-test("completed restart recovery releases claim when submitted notice is not durable", async () => {
+test("completed restart recovery releases its claim when generic fanout fails", async () => {
   await withStore(
     async (store) => {
       const controller = createRuntimeRestartController({
@@ -551,21 +492,9 @@ test("completed restart recovery releases claim when submitted notice is not dur
         execute: async () => {
           throw new Error("recovery must not execute another restart");
         },
-        recover: (record) =>
-          notifyRecoverableRestartErrorOnSelf({
-            sourceThreadId: record.requestedByThreadId,
-            noticeId: `runtime-restart-recovery:${record.requestId}`,
-            prompt: expectedRuntimeRestartRecoveryPrompt(record),
-            listThreads: async () => {
-              throw new Error("source /self should be used directly");
-            },
-            readThread: async (threadId) => ({
-              thread: { id: threadId, name: "/self", turns: [] },
-            }),
-            subscribeThread: async () => {},
-            submitRecoveryMessage: async () => ({}),
-            verifyAttempts: 1,
-          }),
+        recover: async () => {
+          throw new Error("fanout partial failure");
+        },
         hostInstanceId: "host-new",
         logger: { error: () => {}, warn: () => {} },
       });
@@ -577,336 +506,6 @@ test("completed restart recovery releases claim when submitted notice is not dur
       assert.deepEqual(result.failedThreadIds, ["self-thread"]);
       assert.equal(record.requestId, "restart-1");
       assert.equal(record.phase, "completed");
-
-      const duplicate = await store.accept(
-        notification("restart-1", "self-thread"),
-      );
-      assert.notEqual(duplicate.record.phase, "consumed");
-    },
-    {
-      version: 2,
-      records: [
-        {
-          requestId: "restart-1",
-          requestedByThreadId: "self-thread",
-          reason: "runtime update",
-          phase: "completed",
-          completedByHostInstanceId: "host-old",
-          createdAtMs: 1,
-          updatedAtMs: 2,
-        },
-      ],
-    },
-  );
-});
-
-test("completed restart recovery retry consumes an already-submitted user notice", async () => {
-  await withStore(
-    async (store) => {
-      let readCount = 0;
-      let submitCount = 0;
-      let submittedItem = null;
-      const controller = createRuntimeRestartController({
-        store,
-        execute: async () => {
-          throw new Error("recovery must not execute another restart");
-        },
-        recover: (record) =>
-          notifyRecoverableRestartErrorOnSelf({
-            sourceThreadId: record.requestedByThreadId,
-            noticeId: `runtime-restart-recovery:${record.requestId}`,
-            prompt: expectedRuntimeRestartRecoveryPrompt(record),
-            listThreads: async () => {
-              throw new Error("source /self should be used directly");
-            },
-            readThread: async (threadId) => {
-              readCount += 1;
-              return {
-                thread: {
-                  id: threadId,
-                  name: "/self",
-                  turns:
-                    submittedItem && readCount >= 3
-                      ? [{ items: [submittedItem] }]
-                      : [],
-                },
-              };
-            },
-            subscribeThread: async () => {},
-            submitRecoveryMessage: async (_thread, message) => {
-              submitCount += 1;
-              submittedItem = {
-                type: "userMessage",
-                id: message.id,
-                content: [{ type: "text", text: message.text }],
-              };
-              return { submitted: true };
-            },
-            verifyAttempts: 1,
-          }),
-        hostInstanceId: "host-new",
-        logger: { error: () => {}, warn: () => {} },
-      });
-
-      const first = await controller.recoverPending();
-      const second = await controller.recoverPending();
-
-      assert.deepEqual(first.recoveredThreadIds, []);
-      assert.deepEqual(first.failedThreadIds, ["self-thread"]);
-      assert.deepEqual(second.recoveredThreadIds, ["self-thread"]);
-      assert.deepEqual(second.failedThreadIds, []);
-      assert.equal(submitCount, 1);
-      assert.deepEqual(await store.recoverable(), []);
-    },
-    {
-      version: 2,
-      records: [
-        {
-          requestId: "restart-1",
-          requestedByThreadId: "self-thread",
-          reason: "runtime update",
-          phase: "completed",
-          completedByHostInstanceId: "host-old",
-          createdAtMs: 1,
-          updatedAtMs: 2,
-        },
-      ],
-    },
-  );
-});
-
-test("completed restart recovery consumes an existing typed client recovery occurrence", async () => {
-  await withStore(
-    async (store) => {
-      const calls = [];
-      const controller = createRuntimeRestartController({
-        store,
-        execute: async () => {
-          throw new Error("recovery must not execute another restart");
-        },
-        recover: (record) =>
-          notifyRecoverableRestartErrorOnSelf({
-            sourceThreadId: record.requestedByThreadId,
-            noticeId: `runtime-restart-recovery:${record.requestId}`,
-            prompt: expectedRuntimeRestartRecoveryPrompt(record),
-            readThread: async (threadId) => ({
-              thread: {
-                id: threadId,
-                name: "/self",
-                turns: [
-                  {
-                    items: [
-                      {
-                        type: "clientRecovery",
-                        id: `runtime-restart-recovery:${record.requestId}`,
-                        reason: expectedRuntimeRestartRecoveryPrompt(record),
-                      },
-                    ],
-                  },
-                ],
-              },
-            }),
-            subscribeThread: async (threadId) =>
-              calls.push(["subscribe", threadId]),
-            submitRecoveryMessage: async () => {
-              throw new Error("must not submit");
-            },
-          }),
-        hostInstanceId: "host-new",
-        logger: { error: () => {}, warn: () => {} },
-      });
-
-      const result = await controller.recoverPending();
-
-      assert.deepEqual(result.recoveredThreadIds, ["self-thread"]);
-      assert.deepEqual(result.failedThreadIds, []);
-      assert.deepEqual(calls, []);
-      assert.deepEqual(await store.recoverable(), []);
-    },
-    {
-      version: 2,
-      records: [
-        {
-          requestId: "restart-1",
-          requestedByThreadId: "self-thread",
-          reason: "runtime update",
-          phase: "completed",
-          completedByHostInstanceId: "host-old",
-          createdAtMs: 1,
-          updatedAtMs: 2,
-        },
-      ],
-    },
-  );
-});
-
-test("completed restart recovery releases claim when durable notice submission fails", async () => {
-  await withStore(
-    async (store) => {
-      const controller = createRuntimeRestartController({
-        store,
-        execute: async () => {
-          throw new Error("recovery must not execute another restart");
-        },
-        recover: (record) =>
-          notifyRecoverableRestartErrorOnSelf({
-            sourceThreadId: record.requestedByThreadId,
-            noticeId: `runtime-restart-recovery:${record.requestId}`,
-            prompt: expectedRuntimeRestartRecoveryPrompt(record),
-            listThreads: async () => {
-              throw new Error("source /self should be used directly");
-            },
-            readThread: async (threadId) => ({
-              thread: { id: threadId, name: "/self", turns: [] },
-            }),
-            subscribeThread: async () => {},
-            submitRecoveryMessage: async () => {
-              throw new Error("durable submission unavailable");
-            },
-          }),
-        hostInstanceId: "host-new",
-        logger: { error: () => {}, warn: () => {} },
-      });
-
-      const result = await controller.recoverPending();
-      const [record] = await store.recoverable();
-
-      assert.deepEqual(result.recoveredThreadIds, []);
-      assert.deepEqual(result.failedThreadIds, ["self-thread"]);
-      assert.equal(record.requestId, "restart-1");
-      assert.equal(record.phase, "completed");
-      assert.equal(record.completedByHostInstanceId, "host-old");
-    },
-    {
-      version: 2,
-      records: [
-        {
-          requestId: "restart-1",
-          requestedByThreadId: "self-thread",
-          reason: "runtime update",
-          phase: "completed",
-          completedByHostInstanceId: "host-old",
-          createdAtMs: 1,
-          updatedAtMs: 2,
-        },
-      ],
-    },
-  );
-});
-
-test("completed restart recovery releases claim when source /self read mismatches", async () => {
-  await withStore(
-    async (store) => {
-      const controller = createRuntimeRestartController({
-        store,
-        execute: async () => {
-          throw new Error("recovery must not execute another restart");
-        },
-        recover: (record) =>
-          notifyRecoverableRestartErrorOnSelf({
-            sourceThreadId: record.requestedByThreadId,
-            noticeId: `runtime-restart-recovery:${record.requestId}`,
-            prompt: expectedRuntimeRestartRecoveryPrompt(record),
-            listThreads: async () => ({ selfProjectThreadId: "self-thread" }),
-            readThread: async (threadId) => ({
-              thread:
-                threadId === "self-thread"
-                  ? { id: "another-thread", name: "/self", turns: [] }
-                  : { id: threadId, name: "/self", turns: [] },
-            }),
-            subscribeThread: async () => {
-              throw new Error("must not subscribe");
-            },
-            submitRecoveryMessage: async () => {
-              throw new Error("must not submit");
-            },
-          }),
-        hostInstanceId: "host-new",
-        logger: { error: () => {}, warn: () => {} },
-      });
-
-      const result = await controller.recoverPending();
-      const [record] = await store.recoverable();
-
-      assert.deepEqual(result.recoveredThreadIds, []);
-      assert.deepEqual(result.failedThreadIds, ["self-thread"]);
-      assert.equal(record.requestId, "restart-1");
-      assert.equal(record.phase, "completed");
-    },
-    {
-      version: 2,
-      records: [
-        {
-          requestId: "restart-1",
-          requestedByThreadId: "self-thread",
-          reason: "runtime update",
-          phase: "completed",
-          completedByHostInstanceId: "host-old",
-          createdAtMs: 1,
-          updatedAtMs: 2,
-        },
-      ],
-    },
-  );
-});
-
-test("completed restart recovery consumes when the durable notice already exists", async () => {
-  await withStore(
-    async (store) => {
-      const controller = createRuntimeRestartController({
-        store,
-        execute: async () => {
-          throw new Error("recovery must not execute another restart");
-        },
-        recover: (record) =>
-          notifyRecoverableRestartErrorOnSelf({
-            sourceThreadId: record.requestedByThreadId,
-            noticeId: `runtime-restart-recovery:${record.requestId}`,
-            prompt: expectedRuntimeRestartRecoveryPrompt(record),
-            listThreads: async () => {
-              throw new Error("source /self should be used directly");
-            },
-            readThread: async (threadId) => ({
-              thread: {
-                id: threadId,
-                name: "/self",
-                turns: [
-                  {
-                    items: [
-                      {
-                        type: "userMessage",
-                        id: "runtime-restart-recovery:restart-1",
-                        content: [
-                          {
-                            type: "text",
-                            text: expectedRuntimeRestartRecoveryPrompt(record),
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-            }),
-            subscribeThread: async () => {
-              throw new Error("must not subscribe");
-            },
-            submitRecoveryMessage: async () => {
-              throw new Error("must not submit");
-            },
-          }),
-        hostInstanceId: "host-new",
-        logger: { error: () => {}, warn: () => {} },
-      });
-
-      const result = await controller.recoverPending();
-
-      assert.deepEqual(result.recoveredThreadIds, ["self-thread"]);
-      assert.deepEqual(await store.recoverable(), []);
-      const duplicate = await store.accept(
-        notification("restart-1", "self-thread"),
-      );
-      assert.equal(duplicate.record.phase, "consumed");
     },
     {
       version: 2,
@@ -1025,11 +624,6 @@ test("failed execution is durable and recovery prompt prevents duplicate same-re
     assert.equal(record.phase, "failed");
     assert.equal(record.error, "build failed");
     assert.equal(recovered.length, 1);
-    const prompt = expectedRuntimeRestartRecoveryPrompt(record);
-    assert.match(prompt, /预期的 Runtime Capsule 重启请求/);
-    assert.match(prompt, /请勿为了同一个请求连续调用/);
-    assert.match(prompt, /新的代码修改/);
-    assert.doesNotMatch(prompt, /\(hot\)|\(full\)/);
     assert.equal(recovered[0].requestId, "restart-1");
     assert.deepEqual(await store.recoverable(), []);
   });

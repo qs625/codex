@@ -600,7 +600,7 @@ impl ThreadRequestProcessor {
         let request_trace = request_context.request_trace();
         let config_manager = self.config_manager.clone();
         let native_thread_creation = Arc::clone(&self.native_thread_creation);
-        let external_root_thread_runtime = Arc::clone(&self.external_root_thread_runtime);
+        let external_thread_runtime = Arc::clone(&self.external_thread_runtime);
         let environment_runtime = Arc::clone(&self.environment_runtime);
         let live_thread_command = Arc::clone(&self.live_thread_command);
         let thread_store = Arc::clone(&self.thread_store);
@@ -615,7 +615,7 @@ impl ThreadRequestProcessor {
                 listener_task_context,
                 external_root_provider,
                 native_thread_creation,
-                external_root_thread_runtime,
+                external_thread_runtime,
                 environment_runtime,
                 live_thread_command,
                 thread_store,
@@ -1582,7 +1582,7 @@ impl ThreadRequestProcessor {
         &self,
         stored_thread: &StoredThread,
         path: Option<&PathBuf>,
-    ) -> Result<Option<thread_service_api::PersistedExternalRootThreadFacts>, JSONRPCErrorError>
+    ) -> Result<Option<thread_service_api::PersistedExternalThreadFacts>, JSONRPCErrorError>
     {
         let selector = match path {
             Some(path) => {
@@ -1593,7 +1593,7 @@ impl ThreadRequestProcessor {
             ),
         };
         self.persisted_thread_provider_facts_runtime
-            .persisted_external_root_thread_facts(selector)
+            .persisted_external_thread_facts(selector)
             .await
             .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))
     }

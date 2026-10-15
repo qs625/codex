@@ -485,6 +485,19 @@ pub fn persisted_external_root_provider_id(thread: &StoredThread) -> Option<&str
     None
 }
 
+pub fn persisted_external_provider_id(thread: &StoredThread) -> Option<&str> {
+    if is_persisted_external_root_thread(thread) {
+        return Some(thread.model_provider.as_str());
+    }
+    if is_persisted_external_subagent_thread(thread) {
+        return thread
+            .agent_role
+            .as_deref()
+            .or(thread.agent_nickname.as_deref());
+    }
+    None
+}
+
 pub fn latest_external_reconnect_descriptor(
     items: &[RolloutItem],
 ) -> Option<&ExternalReconnectDescriptor> {
@@ -1089,6 +1102,7 @@ mod tests {
                     && !plan.restore_enabled
         ));
         assert_eq!(persisted_external_root_provider_id(&thread), None);
+        assert_eq!(persisted_external_provider_id(&thread), Some("opencode"));
     }
 
     #[test]
@@ -1114,6 +1128,7 @@ mod tests {
             persisted_external_root_provider_id(&thread),
             Some("opencode")
         );
+        assert_eq!(persisted_external_provider_id(&thread), Some("opencode"));
     }
 
     #[test]
@@ -1139,6 +1154,7 @@ mod tests {
             persisted_external_root_provider_id(&thread),
             Some("codex_cli")
         );
+        assert_eq!(persisted_external_provider_id(&thread), Some("codex_cli"));
     }
 
     fn external_subagent_source() -> SessionSource {

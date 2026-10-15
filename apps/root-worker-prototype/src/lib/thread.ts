@@ -1042,8 +1042,7 @@ function hasMatchingThreadItem(items: ThreadItem[], nextItem: ThreadItem) {
   return items.some(
     (item) =>
       item.id === nextItem.id ||
-      isEquivalentInitContextItem(item, nextItem) ||
-      isEquivalentRestartRecoveryNoticeItem(item, nextItem),
+      isEquivalentInitContextItem(item, nextItem),
   );
 }
 
@@ -1051,8 +1050,7 @@ function appendOrMergeThreadItem(items: ThreadItem[], nextItem: ThreadItem) {
   const existingItemIndex = items.findIndex(
     (item) =>
       item.id === nextItem.id ||
-      isEquivalentInitContextItem(item, nextItem) ||
-      isEquivalentRestartRecoveryNoticeItem(item, nextItem),
+      isEquivalentInitContextItem(item, nextItem),
   );
   return existingItemIndex === -1
     ? [...items, nextItem]
@@ -2340,12 +2338,9 @@ export function applyPendingThreadUpdates(
     return thread;
   }
   pendingUpdates.delete(thread.id);
-  const updated = dropDuplicatePendingRestartRecoveryNotices(
+  const updated = dropDuplicatePendingAgentTurns(
     thread,
-    dropDuplicatePendingAgentTurns(
-      thread,
-      updates.reduce((updated, update) => update(updated), thread),
-    ),
+    updates.reduce((updated, update) => update(updated), thread),
   );
   return dropDuplicatePendingReasoningItems(thread, updated);
 }
@@ -2742,9 +2737,6 @@ type TurnItemIndex = {
   itemsById: Map<string, ThreadItem>;
   initContextKeys: Set<string>;
   reasoningFragments: Map<string, number>;
-  restartRecoveryNoticeIds: Set<string>;
-  restartRecoveryNoticeTexts: Map<string, number>;
-  untypedUserMessageTexts: Map<string, number>;
 };
 
 type TurnItemMatcher = {
@@ -2764,27 +2756,11 @@ function buildTurnItemIndex(
   const itemsById = new Map<string, ThreadItem>();
   const initContextKeys = new Set<string>();
   const reasoningFragments = new Map<string, number>();
-  const restartRecoveryNoticeIds = new Set<string>();
-  const restartRecoveryNoticeTexts = new Map<string, number>();
-  const untypedUserMessageTexts = new Map<string, number>();
 
   for (const { items } of entries) {
     for (const item of items) {
       ids.add(item.id);
       itemsById.set(item.id, item);
-      const restartRecoveryId = restartRecoveryNoticeId(item);
-      if (restartRecoveryId) {
-        restartRecoveryNoticeIds.add(restartRecoveryId);
-        const userText = userMessageTextKey(item);
-        if (userText) {
-          incrementMapCount(restartRecoveryNoticeTexts, userText);
-        }
-      } else {
-        const userText = userMessageTextKey(item);
-        if (userText) {
-          incrementMapCount(untypedUserMessageTexts, userText);
-        }
-      }
       const key = initContextItemKey(item);
       if (key) {
         initContextKeys.add(key);
@@ -2800,9 +2776,6 @@ function buildTurnItemIndex(
     itemsById,
     initContextKeys,
     reasoningFragments,
-    restartRecoveryNoticeIds,
-    restartRecoveryNoticeTexts,
-    untypedUserMessageTexts,
   };
 }
 
@@ -2819,8 +2792,7 @@ function consumeMatchingTurnItem(
   }
   return (
     hasMatchingInitContextItem(matcher, item) ||
-    consumeMatchingReasoningItem(matcher, item) ||
-    consumeMatchingRestartRecoveryNoticeItem(matcher, item)
+    consumeMatchingReasoningItem(matcher, item)
   );
 }
 
@@ -2841,8 +2813,7 @@ function getRetainedUnmatchedTurn(
     !normalizedItems.some(
       (item) =>
         hasMatchingInitContextItem(matcher, item) ||
-        hasMatchingReasoningItem(matcher, item) ||
-        hasMatchingRestartRecoveryNoticeItem(matcher, item),
+        hasMatchingReasoningItem(matcher, item),
     )
   ) {
     return [normalizedTurn];
@@ -2895,46 +2866,6 @@ function dropDuplicatePendingAgentTurns(snapshot: Thread, updated: Thread) {
     ];
   });
   return { ...updated, turns };
-}
-
-function dropDuplicatePendingRestartRecoveryNotices(
-  snapshot: Thread,
-  updated: Thread,
-) {
-  const snapshotTurnsById = new Map(
-    snapshot.turns.map((turn) => [turn.id, normalizeTurnSnapshot(turn)]),
-  );
-  const matcher = createTurnItemMatcher(
-    buildTurnItemIndex(
-      [...snapshotTurnsById.values()].map((turn) => ({
-        turn,
-        items: turn.items,
-      })),
-    ),
-  );
-  let changed = false;
-  const turns = updated.turns.flatMap((turn) => {
-    const snapshotTurn = snapshotTurnsById.get(turn.id);
-    const snapshotItemIds = new Set(
-      snapshotTurn?.items.map((item) => item.id) ?? [],
-    );
-    const items = turn.items.filter((item) => {
-      if (snapshotItemIds.has(item.id)) {
-        return true;
-      }
-      const keep = !consumeMatchingRestartRecoveryNoticeItem(matcher, item);
-      if (!keep) {
-        changed = true;
-      }
-      return keep;
-    });
-    if (items.length === 0 && turn.items.length > 0) {
-      changed = true;
-      return [];
-    }
-    return items.length === turn.items.length ? [turn] : [{ ...turn, items }];
-  });
-  return changed ? { ...updated, turns } : updated;
 }
 
 function dropDuplicatePendingReasoningItems(snapshot: Thread, updated: Thread) {
@@ -3062,100 +2993,6 @@ function decrementMapCount(
 function isEquivalentInitContextItem(left: ThreadItem, right: ThreadItem) {
   const leftKey = initContextItemKey(left);
   return leftKey !== null && leftKey === initContextItemKey(right);
-}
-
-const RESTART_RECOVERY_NOTICE_ID_PREFIX = "runtime-restart-recovery:";
-
-function isEquivalentRestartRecoveryNoticeItem(
-  left: ThreadItem,
-  right: ThreadItem,
-) {
-  const leftId = restartRecoveryNoticeId(left);
-  const rightId = restartRecoveryNoticeId(right);
-  if (!leftId && !rightId) {
-    return false;
-  }
-  if (leftId && rightId) {
-    return leftId === rightId;
-  }
-  const leftText = userMessageTextKey(left);
-  return leftText !== null && leftText === userMessageTextKey(right);
-}
-
-function consumeMatchingRestartRecoveryNoticeItem(
-  matcher: TurnItemMatcher,
-  item: ThreadItem,
-) {
-  const noticeId = restartRecoveryNoticeId(item);
-  const text = userMessageTextKey(item);
-  if (noticeId) {
-    if (matcher.index.restartRecoveryNoticeIds.has(noticeId)) {
-      matcher.index.restartRecoveryNoticeIds.delete(noticeId);
-      if (text) {
-        decrementMapCount(matcher.index.restartRecoveryNoticeTexts, text, 1);
-      }
-      return true;
-    }
-    if (!text) {
-      return false;
-    }
-    const available = matcher.index.untypedUserMessageTexts.get(text) ?? 0;
-    if (available <= 0) {
-      return false;
-    }
-    decrementMapCount(matcher.index.untypedUserMessageTexts, text, 1);
-    return true;
-  }
-
-  if (!text) {
-    return false;
-  }
-  const available = matcher.index.restartRecoveryNoticeTexts.get(text) ?? 0;
-  if (available <= 0) {
-    return false;
-  }
-  decrementMapCount(matcher.index.restartRecoveryNoticeTexts, text, 1);
-  return true;
-}
-
-function hasMatchingRestartRecoveryNoticeItem(
-  matcher: TurnItemMatcher,
-  item: ThreadItem,
-) {
-  const noticeId = restartRecoveryNoticeId(item);
-  const text = userMessageTextKey(item);
-  if (noticeId) {
-    if (matcher.index.restartRecoveryNoticeIds.has(noticeId)) {
-      return true;
-    }
-    return text
-      ? (matcher.index.untypedUserMessageTexts.get(text) ?? 0) > 0
-      : false;
-  }
-  return text
-    ? (matcher.index.restartRecoveryNoticeTexts.get(text) ?? 0) > 0
-    : false;
-}
-
-function restartRecoveryNoticeId(item: ThreadItem) {
-  if (
-    item.type !== "userMessage" ||
-    !item.id.startsWith(RESTART_RECOVERY_NOTICE_ID_PREFIX)
-  ) {
-    return null;
-  }
-  return item.id;
-}
-
-function userMessageTextKey(item: ThreadItem) {
-  if (item.type !== "userMessage") {
-    return null;
-  }
-  const text = item.content
-    .map((content) => ("text" in content ? content.text : ""))
-    .join("\n")
-    .trim();
-  return text.length > 0 ? text : null;
 }
 
 function initContextItemKey(item: ThreadItem) {
