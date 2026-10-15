@@ -114,6 +114,25 @@ test("live turn and compact item notifications do not start read hydration", () 
   assert.doesNotMatch(itemNotificationSource, /loadThread\(/);
 });
 
+test("item completion and deltas advance the conversation epoch during initial hydration", () => {
+  const itemNotificationSource = appCaseSource(
+    'case "item/started":',
+    'case "item/retracted":',
+  );
+  const agentDeltaSource = appCaseSource(
+    'case "item/agentMessage/delta":',
+    'case "item/commandExecution/outputDelta":',
+  );
+  const commandDeltaSource = appCaseSource(
+    'case "item/commandExecution/outputDelta":',
+    'case "thread/realtime/started":',
+  );
+
+  assert.match(itemNotificationSource, /updateInitializedThreadLocally/);
+  assert.match(agentDeltaSource, /updateInitializedThreadLocally/);
+  assert.match(commandDeltaSource, /updateInitializedThreadLocally/);
+});
+
 test("read snapshot epochs track conversation updates instead of metadata updates", () => {
   const metadataUpdateSource = appFunctionSource(
     "updateThreadLocally",
@@ -136,7 +155,7 @@ test("read snapshot epochs track conversation updates instead of metadata update
   assert.match(conversationUpdateSource, /bumpThreadConversationEpoch/);
   assert.match(
     readReplaceSource,
-    /applyQueuedThreadUpdates\(\s*normalizeThreadSnapshot\(thread\),?\s*\)/,
+    /acceptAuthoritativeThreadSnapshot\(\s*thread,\s*pendingThreadUpdatesRef\.current,?\s*\)/,
   );
   assert.doesNotMatch(readReplaceSource, /upsertThread\(/);
   assert.doesNotMatch(readReplaceSource, /mergeThreadSnapshot/);
@@ -144,7 +163,7 @@ test("read snapshot epochs track conversation updates instead of metadata update
   assert.doesNotMatch(markThreadLiveSource, /bumpThreadConversationEpoch/);
 });
 
-test("thread read snapshots replace the display baseline before pending live replay", () => {
+test("thread read snapshots replace the display baseline and discard covered pending updates", () => {
   const loadThreadSource = appFunctionSource(
     "loadThread",
     "openWorkspaceProject",
@@ -456,11 +475,10 @@ test("thread read snapshots apply only to the current latest request", () => {
       latestRequestId: 2,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 1,
     }),
-    true,
+    false,
   );
 
   assert.equal(
@@ -471,7 +489,6 @@ test("thread read snapshots apply only to the current latest request", () => {
       latestRequestId: 2,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
@@ -486,7 +503,6 @@ test("thread read snapshots apply only to the current latest request", () => {
       latestRequestId: 2,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
@@ -501,7 +517,6 @@ test("thread read snapshots apply only to the current latest request", () => {
       latestRequestId: 2,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      wasLoadedAtRequestStart: true,
       conversationEpochAtRequestStart: 4,
       currentConversationEpoch: 4,
     }),
@@ -509,7 +524,7 @@ test("thread read snapshots apply only to the current latest request", () => {
   );
 });
 
-test("loaded thread read snapshots do not overwrite newer live facts", () => {
+test("thread read snapshots never overwrite newer live facts", () => {
   assert.equal(
     shouldApplyThreadReadSnapshot({
       threadId: "thread-a",
@@ -518,7 +533,6 @@ test("loaded thread read snapshots do not overwrite newer live facts", () => {
       latestRequestId: 2,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      wasLoadedAtRequestStart: true,
       conversationEpochAtRequestStart: 4,
       currentConversationEpoch: 5,
     }),
@@ -550,7 +564,6 @@ test("thread read request ids are scoped per thread for switch away and back", (
       latestRequestId: requestIdsByThreadId.get("thread-a") ?? null,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
@@ -567,7 +580,6 @@ test("thread read snapshots reject stale A/B/A selection generations", () => {
       latestRequestId: 1,
       selectionGeneration: 1,
       currentSelectionGeneration: 3,
-      wasLoadedAtRequestStart: false,
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
@@ -599,7 +611,6 @@ test("A/B/A replacement reads own finalization independently", () => {
       latestRequestId: activeRequestIdsByThreadId.get("thread-a") ?? null,
       selectionGeneration: 1,
       currentSelectionGeneration: 3,
-      wasLoadedAtRequestStart: true,
       conversationEpochAtRequestStart: 4,
       currentConversationEpoch: 4,
     }),
@@ -640,7 +651,7 @@ test("A/B/A replacement reads own finalization independently", () => {
   );
 });
 
-test("conversation epoch rejection retries within a bounded budget", () => {
+test("initial hydration epoch rejection retries within a bounded budget", () => {
   const decision = resolveThreadReadSnapshotDecision({
     threadId: "thread-a",
     selectedThreadId: "thread-a",
@@ -648,9 +659,8 @@ test("conversation epoch rejection retries within a bounded budget", () => {
     latestRequestId: 2,
     selectionGeneration: 3,
     currentSelectionGeneration: 3,
-    wasLoadedAtRequestStart: true,
-    conversationEpochAtRequestStart: 4,
-    currentConversationEpoch: 5,
+    conversationEpochAtRequestStart: 0,
+    currentConversationEpoch: 1,
   });
 
   assert.equal(decision, "conversationChanged");

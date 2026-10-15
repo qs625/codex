@@ -121,6 +121,7 @@ import {
 import {
   appendAgentDelta,
   appendCommandExecutionDelta,
+  acceptAuthoritativeThreadSnapshot,
   applyOrQueueInitializedThreadUpdate,
   applyPendingThreadUpdates,
   buildCurrentThreadTodoItems,
@@ -156,7 +157,7 @@ import {
   rootAgentPathFromTaskName,
   threadSidebarSelectionReveal,
   threadDisplayStatusClass,
-  updateThreadItem,
+  updateThreadItemNotification,
   updateThreadLifecycleStatusFromNotification,
   updateThreadSkills,
   updateThreadTurnLifecycle,
@@ -1646,8 +1647,9 @@ function App() {
   }
 
   function replaceThreadWithPending(current: Thread[], thread: Thread) {
-    const nextThread = applyQueuedThreadUpdates(
-      normalizeThreadSnapshot(thread),
+    const nextThread = acceptAuthoritativeThreadSnapshot(
+      thread,
+      pendingThreadUpdatesRef.current,
     );
     const foundThread = current.some((candidate) => candidate.id === thread.id);
     return foundThread
@@ -1963,7 +1965,6 @@ function App() {
     threadId: string,
     selectionGeneration = selectedThreadGenerationRef.current,
   ) {
-    const wasLoadedAtRequestStart = loadedThreadIdsRef.current.has(threadId);
     const conversationEpochAtRequestStart =
       conversationEpochsByThreadIdRef.current.get(threadId) ?? 0;
     const requestId = nextThreadReadRequestId(
@@ -1988,7 +1989,6 @@ function App() {
         requestId,
         latestRequestId:
           loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null,
-        wasLoadedAtRequestStart,
         conversationEpochAtRequestStart,
         currentConversationEpoch:
           conversationEpochsByThreadIdRef.current.get(threadId) ?? 0,
@@ -3281,12 +3281,10 @@ function App() {
             notification.item,
           )) {
             markThreadLive(threadId);
-            updateInitializedThreadLocally(threadId, (thread) =>
-              updateThreadItem(
-                method === "item/started" &&
-                  notification.item.type === "commandExecution"
-                  ? markThreadCommandExecutionRunning(thread)
-                  : thread,
+            updateInitializedThreadLocally(threadId, (thread) => {
+              return updateThreadItemNotification(
+                thread,
+                method,
                 notification.turnId,
                 notification.item,
                 {
@@ -3298,8 +3296,8 @@ function App() {
                       notification.item,
                     ),
                 },
-              ),
-            );
+              );
+            });
           }
           break;
         }

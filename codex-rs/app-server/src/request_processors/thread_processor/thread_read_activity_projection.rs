@@ -660,6 +660,7 @@ mod restore_persisted_injected_context_turns_tests {
     use protocol::protocol::ErrorEvent;
     use protocol::protocol::EventMsg;
     use protocol::protocol::ItemCompletedEvent;
+    use protocol::protocol::ItemStartedEvent;
     use protocol::protocol::RolloutItem;
     use protocol::protocol::TurnCompleteEvent;
     use protocol::protocol::TurnStartedEvent;
@@ -734,6 +735,58 @@ mod restore_persisted_injected_context_turns_tests {
             context_compaction_item(id),
             agent_message_item(&format!("{id}:summary"), summary),
         ]
+    }
+
+    #[test]
+    fn live_display_projection_ignores_provisional_compaction_started_marker() {
+        let thread_id = ThreadId::new();
+        let rollout_items = vec![
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "turn-compact".to_string(),
+                started_at: Some(1),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id,
+                turn_id: "turn-compact".to_string(),
+                item: protocol::items::TurnItem::AgentMessage(protocol::items::AgentMessageItem {
+                    id: "old-agent".to_string(),
+                    content: vec![protocol::items::AgentMessageContent::Text {
+                        text: "old answer".to_string(),
+                    }],
+                    phase: None,
+                    memory_citation: None,
+                }),
+                completed_at_ms: 2,
+            })),
+            RolloutItem::EventMsg(EventMsg::ItemStarted(ItemStartedEvent {
+                thread_id,
+                turn_id: "turn-compact".to_string(),
+                item: protocol::items::TurnItem::ContextCompaction(
+                    protocol::items::ContextCompactionItem {
+                        id: "compact-provisional".to_string(),
+                        summary: None,
+                        replacement_history: Vec::new(),
+                    },
+                ),
+                started_at_ms: 3,
+            })),
+        ];
+
+        let turns = build_display_turns_from_rollout_items(&rollout_items);
+
+        assert_eq!(turns.len(), 1);
+        assert_eq!(
+            turns[0].items,
+            vec![agent_message_item("old-agent", "old answer")]
+        );
+        assert!(
+            turns[0]
+                .items
+                .iter()
+                .all(|item| !matches!(item, ThreadItem::ContextCompaction { .. }))
+        );
     }
 
     #[test]

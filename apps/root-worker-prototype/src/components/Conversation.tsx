@@ -48,6 +48,10 @@ type CompactRowProps = {
   onOpenArtifactUrl?: (url: string) => void;
   showArchivedHistory?: boolean;
   archivedHistoryInitiallyOpen?: boolean;
+  archivedHistoryStatus?: "idle" | "loading" | "loaded" | "error";
+  archivedHistoryError?: string | null;
+  onArchivedHistoryOpenChange?: (open: boolean) => void;
+  onRetryArchivedHistory?: () => void;
 };
 
 type ArchivedHistoryRowProps = {
@@ -2025,11 +2029,18 @@ export const CompactRow = memo(function CompactRow({
   onOpenArtifactUrl,
   showArchivedHistory = false,
   archivedHistoryInitiallyOpen = false,
+  archivedHistoryStatus = "idle",
+  archivedHistoryError = null,
+  onArchivedHistoryOpenChange,
+  onRetryArchivedHistory,
 }: CompactRowProps) {
   const archivedCells = entry.archivedCells ?? [];
   const archivedEntryCount = entry.archivedEntryCount ?? archivedCells.length;
-  const hasArchivedHistory =
-    showArchivedHistory && (archivedCells.length > 0 || archivedEntryCount > 0);
+  const effectiveArchivedHistoryStatus =
+    archivedHistoryStatus === "idle" &&
+    (archivedCells.length > 0 || entry.archivedEntryCount !== undefined)
+      ? "loaded"
+      : archivedHistoryStatus;
   const [isArchivedHistoryOpen, setIsArchivedHistoryOpen] = useState(
     archivedHistoryInitiallyOpen,
   );
@@ -2052,32 +2063,52 @@ export const CompactRow = memo(function CompactRow({
             <time>{entry.timestamp}</time>
           </div>
         </div>
-        {hasArchivedHistory ? (
+        {showArchivedHistory ? (
           <details
             className="compact-history-details"
             open={isArchivedHistoryOpen}
-            onToggle={(event) =>
-              setIsArchivedHistoryOpen(event.currentTarget.open)
-            }
+            onToggle={(event) => {
+              const open = event.currentTarget.open;
+              setIsArchivedHistoryOpen(open);
+              onArchivedHistoryOpenChange?.(open);
+            }}
           >
             <summary>
-              Archived conversation · {archivedEntryCount} item
-              {archivedEntryCount === 1 ? "" : "s"}
+              Archived conversation
+              {effectiveArchivedHistoryStatus === "loaded"
+                ? ` · ${archivedEntryCount} item${archivedEntryCount === 1 ? "" : "s"}`
+                : ""}
             </summary>
             {isArchivedHistoryOpen ? (
               <div className="compact-history-body">
-                {archivedCells.map((cell) => (
-                  <div
-                    key={cell.id}
-                    className={`archive-cell archive-cell-${cell.kind}`}
-                  >
-                    {renderArchivedConversationCell(
-                      cell,
-                      onOpenLocalFile,
-                      onOpenArtifactUrl,
-                    )}
+                {effectiveArchivedHistoryStatus === "loading" ? (
+                  <div className="compact-history-status" role="status">
+                    Loading archived conversation…
                   </div>
-                ))}
+                ) : effectiveArchivedHistoryStatus === "error" ? (
+                  <div className="compact-history-status" role="alert">
+                    <span>
+                      {archivedHistoryError ??
+                        "Archived conversation could not be loaded."}
+                    </span>
+                    <button type="button" onClick={onRetryArchivedHistory}>
+                      Retry
+                    </button>
+                  </div>
+                ) : (
+                  archivedCells.map((cell) => (
+                    <div
+                      key={cell.id}
+                      className={`archive-cell archive-cell-${cell.kind}`}
+                    >
+                      {renderArchivedConversationCell(
+                        cell,
+                        onOpenLocalFile,
+                        onOpenArtifactUrl,
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
             ) : null}
           </details>
@@ -2261,7 +2292,12 @@ function areCompactRowPropsEqual(
     previous.onOpenLocalFile === next.onOpenLocalFile &&
     previous.onOpenArtifactUrl === next.onOpenArtifactUrl &&
     previous.showArchivedHistory === next.showArchivedHistory &&
-    previous.archivedHistoryInitiallyOpen === next.archivedHistoryInitiallyOpen
+    previous.archivedHistoryInitiallyOpen ===
+      next.archivedHistoryInitiallyOpen &&
+    previous.archivedHistoryStatus === next.archivedHistoryStatus &&
+    previous.archivedHistoryError === next.archivedHistoryError &&
+    previous.onArchivedHistoryOpenChange === next.onArchivedHistoryOpenChange &&
+    previous.onRetryArchivedHistory === next.onRetryArchivedHistory
   );
 }
 

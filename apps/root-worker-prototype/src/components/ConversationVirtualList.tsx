@@ -27,15 +27,27 @@ import {
   planConversationHeightChangeScroll,
   updateConversationBottomFollow,
 } from "../lib/conversationScroll";
+import { isCompactHistoryViewForConversation } from "../lib/compactHistoryRequest";
 import type { ConversationCell } from "../types";
+
+export type CompactHistoryViewState = {
+  threadId: string;
+  compactId: string;
+  status: "loading" | "loaded" | "error";
+  archivedCells: ConversationCell[];
+  archivedEntryCount: number;
+  error: string | null;
+};
 
 type ConversationVirtualListProps = {
   cells: ConversationCell[];
+  compactHistory?: CompactHistoryViewState | null;
   conversationKey?: string | null;
   containerRef: RefObject<HTMLDivElement | null>;
   focusedItem: { itemId: string; token: number } | null;
   onOpenLocalFile: (target: string) => void;
   onOpenArtifactUrl: (url: string) => void;
+  onCompactHistoryOpenChange?: (compactId: string, open: boolean) => void;
   searchCurrentCellId: string | null;
   searchMatchCellIds: Set<string>;
 };
@@ -52,6 +64,7 @@ type PendingFocusRequest = FocusedItemRequest & {
 };
 
 export const MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS = 3;
+const ignoreCompactHistoryOpenChange = () => {};
 
 export function shouldHandleFocusedItemRequest({
   focusedItem,
@@ -126,11 +139,13 @@ export function planConversationCellMeasurement({
 
 export function ConversationVirtualList({
   cells,
+  compactHistory = null,
   conversationKey = null,
   containerRef,
   focusedItem,
   onOpenLocalFile,
   onOpenArtifactUrl,
+  onCompactHistoryOpenChange = ignoreCompactHistoryOpenChange,
   searchCurrentCellId,
   searchMatchCellIds,
 }: ConversationVirtualListProps) {
@@ -606,6 +621,9 @@ export function ConversationVirtualList({
                 selectedToolEntryIds.get(cell.id) ?? null,
                 onOpenLocalFile,
                 onOpenArtifactUrl,
+                compactHistory,
+                conversationKey,
+                onCompactHistoryOpenChange,
                 handleToolOpenChange,
                 handleToolEntrySelection,
               )}
@@ -650,6 +668,9 @@ function renderConversationCell(
   selectedToolEntryId: string | null,
   onOpenLocalFile: (target: string) => void,
   onOpenArtifactUrl: (url: string) => void,
+  compactHistory: CompactHistoryViewState | null,
+  conversationKey: string | null,
+  onCompactHistoryOpenChange: (compactId: string, open: boolean) => void,
   onToolOpenChange: (cellId: string, isOpen: boolean) => void,
   onToolEntrySelection: (cellId: string, entryId: string | null) => void,
 ) {
@@ -669,11 +690,36 @@ function renderConversationCell(
 
   if (cell.kind === "compact") {
     const entry = cell.entries[0];
+    const loadedHistory = isCompactHistoryViewForConversation(
+      compactHistory?.threadId,
+      compactHistory?.compactId,
+      conversationKey,
+      entry.id,
+    )
+      ? compactHistory
+      : null;
     return (
       <CompactRow
-        entry={entry}
+        entry={
+          loadedHistory?.status === "loaded"
+            ? {
+                ...entry,
+                archivedCells: loadedHistory.archivedCells,
+                archivedEntryCount: loadedHistory.archivedEntryCount,
+              }
+            : entry
+        }
         onOpenLocalFile={onOpenLocalFile}
         onOpenArtifactUrl={onOpenArtifactUrl}
+        showArchivedHistory
+        archivedHistoryStatus={loadedHistory?.status ?? "idle"}
+        archivedHistoryError={loadedHistory?.error}
+        onArchivedHistoryOpenChange={(open) =>
+          onCompactHistoryOpenChange(entry.id, open)
+        }
+        onRetryArchivedHistory={() =>
+          onCompactHistoryOpenChange(entry.id, true)
+        }
       />
     );
   }
