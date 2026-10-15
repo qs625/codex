@@ -1334,6 +1334,40 @@ test("compact rows show archived artifact evidence without inline previews", () 
   assert.doesNotMatch(markup, /Archived item/);
 });
 
+test("compact rows expose lazy archived-history loading and retry states", () => {
+  const entry = {
+    id: "compact-lazy",
+    kind: "compact" as const,
+    author: "Root",
+    role: "system" as const,
+    text: "Conversation summarized",
+    timestamp: "09:43",
+    attachments: [],
+  };
+  const loadingMarkup = renderToStaticMarkup(
+    <CompactRow
+      archivedHistoryInitiallyOpen
+      archivedHistoryStatus="loading"
+      showArchivedHistory
+      entry={entry}
+    />,
+  );
+  const errorMarkup = renderToStaticMarkup(
+    <CompactRow
+      archivedHistoryInitiallyOpen
+      archivedHistoryError="History read failed."
+      archivedHistoryStatus="error"
+      showArchivedHistory
+      entry={entry}
+    />,
+  );
+
+  assert.match(loadingMarkup, /Loading archived conversation/);
+  assert.doesNotMatch(loadingMarkup, /History read failed/);
+  assert.match(errorMarkup, /History read failed/);
+  assert.match(errorMarkup, />Retry</);
+});
+
 test("conversation text surfaces keep long urls inside measured cells", () => {
   const longUrl =
     "https://example.com/search?q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

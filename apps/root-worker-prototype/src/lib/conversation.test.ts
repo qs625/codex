@@ -3886,96 +3886,95 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
 });
 
 test("primary conversation starts at the latest compact pair while audit history keeps prior pairs", () => {
-  const authoritativeThread = normalizeThreadSnapshot(
-    makeThreadWithTurns([
-      makeTurn(
-        [
-          {
-            type: "userMessage",
-            id: "old-user",
-            content: [{ type: "text", text: "old request" }],
-          },
-        ],
-        { id: "turn-1" },
-      ),
-      makeTurn(
-        [
-          {
-            type: "contextCompaction",
-            id: "compact-1",
-          },
-          {
-            type: "agentMessage",
-            id: "compact-1:summary",
-            text: "summary after first compact",
-            phase: null,
-            memoryCitation: null,
-          },
-          {
-            type: "agentMessage",
-            id: "after-first-compact",
-            text: "continued after first compact",
-            phase: null,
-            memoryCitation: null,
-          },
-        ],
-        { id: "turn-2", startedAt: 2, completedAt: 2 },
-      ),
-      makeTurn(
-        [
-          {
-            type: "contextCompaction",
-            id: "compact-2",
-          },
-          {
-            type: "agentMessage",
-            id: "compact-2:summary",
-            text: "summary after second compact",
-            phase: null,
-            memoryCitation: null,
-          },
-          {
-            type: "agentMessage",
-            id: "after-second-compact",
-            text: "continued after second compact",
-            phase: null,
-            memoryCitation: null,
-          },
-        ],
-        { id: "turn-3", startedAt: 3, completedAt: 3 },
-      ),
-      makeTurn(
-        [
-          {
-            type: "contextCompaction",
-            id: "compact-3",
-          },
-          {
-            type: "agentMessage",
-            id: "compact-3:summary",
-            text: "summary after third compact",
-            phase: null,
-            memoryCitation: null,
-          },
-          {
-            type: "agentMessage",
-            id: "ordinary:summary",
-            text: "ordinary suffix-like evidence",
-            phase: null,
-            memoryCitation: null,
-          },
-          {
-            type: "agentMessage",
-            id: "after-third-compact",
-            text: "continued after third compact",
-            phase: null,
-            memoryCitation: null,
-          },
-        ],
-        { id: "turn-4", startedAt: 4, completedAt: 4 },
-      ),
-    ]),
-  );
+  const durableThread = makeThreadWithTurns([
+    makeTurn(
+      [
+        {
+          type: "userMessage",
+          id: "old-user",
+          content: [{ type: "text", text: "old request" }],
+        },
+      ],
+      { id: "turn-1" },
+    ),
+    makeTurn(
+      [
+        {
+          type: "contextCompaction",
+          id: "compact-1",
+        },
+        {
+          type: "agentMessage",
+          id: "compact-1:summary",
+          text: "summary after first compact",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "agentMessage",
+          id: "after-first-compact",
+          text: "continued after first compact",
+          phase: null,
+          memoryCitation: null,
+        },
+      ],
+      { id: "turn-2", startedAt: 2, completedAt: 2 },
+    ),
+    makeTurn(
+      [
+        {
+          type: "contextCompaction",
+          id: "compact-2",
+        },
+        {
+          type: "agentMessage",
+          id: "compact-2:summary",
+          text: "summary after second compact",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "agentMessage",
+          id: "after-second-compact",
+          text: "continued after second compact",
+          phase: null,
+          memoryCitation: null,
+        },
+      ],
+      { id: "turn-3", startedAt: 3, completedAt: 3 },
+    ),
+    makeTurn(
+      [
+        {
+          type: "contextCompaction",
+          id: "compact-3",
+        },
+        {
+          type: "agentMessage",
+          id: "compact-3:summary",
+          text: "summary after third compact",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "agentMessage",
+          id: "ordinary:summary",
+          text: "ordinary suffix-like evidence",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "agentMessage",
+          id: "after-third-compact",
+          text: "continued after third compact",
+          phase: null,
+          memoryCitation: null,
+        },
+      ],
+      { id: "turn-4", startedAt: 4, completedAt: 4 },
+    ),
+  ]);
+  const authoritativeThread = normalizeThreadSnapshot(durableThread);
   const state = buildConversationState(authoritativeThread);
 
   assert.deepEqual(
@@ -3983,13 +3982,6 @@ test("primary conversation starts at the latest compact pair while audit history
       turn.items.map((item) => item.id),
     ),
     [
-      "old-user",
-      "compact-1",
-      "compact-1:summary",
-      "after-first-compact",
-      "compact-2",
-      "compact-2:summary",
-      "after-second-compact",
       "compact-3",
       "compact-3:summary",
       "ordinary:summary",
@@ -4033,7 +4025,7 @@ test("primary conversation starts at the latest compact pair while audit history
   );
 
   const latestDetails = extractCompactConversationDetails(
-    buildAuditConversationEntries(authoritativeThread),
+    buildAuditConversationEntries(durableThread),
     "compact-3",
   );
   assert.deepEqual(
@@ -4143,14 +4135,7 @@ test("live second compact atomically replaces the first primary pair and matches
   );
   assert.deepEqual(
     secondThread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    [
-      "compact-1",
-      "compact-1:summary",
-      "after-first",
-      "compact-2",
-      "compact-2:summary",
-      "after-second-tool",
-    ],
+    ["compact-2", "compact-2:summary", "after-second-tool"],
   );
 });
 

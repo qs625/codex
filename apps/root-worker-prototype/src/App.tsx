@@ -156,7 +156,7 @@ import {
   rootAgentPathFromTaskName,
   threadSidebarSelectionReveal,
   threadDisplayStatusClass,
-  updateThreadItem,
+  updateThreadItemNotification,
   updateThreadLifecycleStatusFromNotification,
   updateThreadSkills,
   updateThreadTurnLifecycle,
@@ -3281,12 +3281,10 @@ function App() {
             notification.item,
           )) {
             markThreadLive(threadId);
-            updateInitializedThreadLocally(threadId, (thread) =>
-              updateThreadItem(
-                method === "item/started" &&
-                  notification.item.type === "commandExecution"
-                  ? markThreadCommandExecutionRunning(thread)
-                  : thread,
+            updateInitializedThreadLocally(threadId, (thread) => {
+              return updateThreadItemNotification(
+                thread,
+                method,
                 notification.turnId,
                 notification.item,
                 {
@@ -3298,8 +3296,8 @@ function App() {
                       notification.item,
                     ),
                 },
-              ),
-            );
+              );
+            });
           }
           break;
         }

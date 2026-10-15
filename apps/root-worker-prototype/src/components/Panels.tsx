@@ -16,7 +16,10 @@ import { createPortal } from "react-dom";
 
 import { AgentTreeNode } from "./AgentTree";
 import { ApprovalRequestsPanel, ThinkingIndicator } from "./Conversation";
-import { ConversationVirtualList } from "./ConversationVirtualList";
+import {
+  ConversationVirtualList,
+  type CompactHistoryViewState,
+} from "./ConversationVirtualList";
 import { RunConfigPicker } from "./RunConfigPicker";
 import {
   getRunModelLabel,
@@ -25,6 +28,9 @@ import {
   type RunConfigSelection,
 } from "../lib/runConfig";
 import { toErrorMessage } from "../lib/shared";
+import { buildAuditConversationEntries } from "../lib/conversation";
+import { extractCompactConversationDetails } from "../lib/conversationCompact";
+import { readCurrentCompactHistory } from "../lib/compactHistoryRequest";
 import {
   ChevronDownIcon,
   GearIcon,
@@ -1406,6 +1412,11 @@ export function ConversationPanel({
   const [conversationFocusSource, setConversationFocusSource] = useState<
     "external" | "search"
   >("external");
+  const [compactHistory, setCompactHistory] =
+    useState<CompactHistoryViewState | null>(null);
+  const compactHistoryRequestTokenRef = useRef(0);
+  const selectedCompactHistoryThreadIdRef = useRef(selectedThreadId);
+  selectedCompactHistoryThreadIdRef.current = selectedThreadId;
   const selectedSlashOptionRef = useRef<HTMLButtonElement | null>(null);
   const conversationSearchInputRef = useRef<HTMLInputElement | null>(null);
   const slashQuery = getActiveComposerSlashQuery(draft);
@@ -1433,6 +1444,92 @@ export function ConversationPanel({
       : 0;
   const activeSearchResult =
     conversationSearchMatches[safeActiveSearchIndex] ?? null;
+
+  useEffect(() => {
+    setCompactHistory((current) => {
+      if (
+        current === null ||
+        (selectedThreadId === current.threadId &&
+          conversationCells.some(
+            (cell) => cell.kind === "compact" && cell.id === current.compactId,
+          ))
+      ) {
+        return current;
+      }
+      compactHistoryRequestTokenRef.current += 1;
+      return null;
+    });
+  }, [conversationCells, selectedThreadId]);
+
+  const handleCompactHistoryOpenChange = useCallback(
+    (compactId: string, open: boolean) => {
+      if (!selectedThreadId) {
+        return;
+      }
+      const threadId = selectedThreadId;
+      compactHistoryRequestTokenRef.current += 1;
+      const requestToken = compactHistoryRequestTokenRef.current;
+
+      if (!open) {
+        setCompactHistory((current) =>
+          current?.compactId === compactId ? null : current,
+        );
+        return;
+      }
+
+      setCompactHistory({
+        threadId,
+        compactId,
+        status: "loading",
+        archivedCells: [],
+        archivedEntryCount: 0,
+        error: null,
+      });
+      void readCurrentCompactHistory(
+        () => window.codexDesktop.readCompactHistory(threadId),
+        () =>
+          compactHistoryRequestTokenRef.current === requestToken &&
+          selectedCompactHistoryThreadIdRef.current === threadId,
+      )
+        .then((result) => {
+          if (result.status === "stale") {
+            return;
+          }
+          const details = extractCompactConversationDetails(
+            buildAuditConversationEntries(result.value.thread as Thread),
+            compactId,
+          );
+          if (!details) {
+            throw new Error("Archived conversation is no longer available.");
+          }
+          setCompactHistory({
+            threadId,
+            compactId,
+            status: "loaded",
+            archivedCells: details.archivedCells,
+            archivedEntryCount: details.archivedEntryCount,
+            error: null,
+          });
+        })
+        .catch((loadError: unknown) => {
+          if (
+            compactHistoryRequestTokenRef.current !== requestToken ||
+            selectedCompactHistoryThreadIdRef.current !== threadId
+          ) {
+            return;
+          }
+          setCompactHistory({
+            threadId,
+            compactId,
+            status: "error",
+            archivedCells: [],
+            archivedEntryCount: 0,
+            error: toErrorMessage(loadError),
+          });
+        });
+    },
+    [selectedThreadId],
+  );
   const conversationSearchMatchingCellIds = useMemo(
     () => new Set(conversationSearchMatches.map((result) => result.cellId)),
     [conversationSearchMatches],
@@ -1700,11 +1797,13 @@ export function ConversationPanel({
             <ConversationVirtualList
               key={selectedThreadId}
               cells={conversationCells}
+              compactHistory={compactHistory}
               conversationKey={selectedThreadId}
               containerRef={conversationScrollRef}
               focusedItem={focusedConversationListItem}
               onOpenLocalFile={onOpenLocalFile}
               onOpenArtifactUrl={onOpenArtifactUrl}
+              onCompactHistoryOpenChange={handleCompactHistoryOpenChange}
               searchCurrentCellId={activeSearchResult?.cellId ?? null}
               searchMatchCellIds={conversationSearchMatchingCellIds}
             />
