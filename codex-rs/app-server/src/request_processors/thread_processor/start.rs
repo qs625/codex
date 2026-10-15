@@ -1,4 +1,5 @@
 use super::context_usage_replay::ThreadUsageSource;
+use super::listing::project_thread_from_runtime_snapshots;
 use super::*;
 use crate::request_processors::thread_processor::ops::ThreadStartAgent;
 use crate::request_processors::thread_processor::ops::parse_thread_start_agent;
@@ -1121,7 +1122,7 @@ impl ThreadRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<bool, JSONRPCErrorError> {
-        let running_thread = if params.history.is_some() {
+        let running_thread_id = if params.history.is_some() {
             if let Ok(existing_thread_id) = ThreadId::from_string(&params.thread_id)
                 && self
                     .live_thread_inspection
@@ -1157,7 +1158,7 @@ impl ThreadRequestProcessor {
                         active_path.display()
                     )));
                 }
-                Some((existing_thread_id, source_thread))
+                Some(existing_thread_id)
             } else {
                 None
             }
@@ -1167,29 +1168,35 @@ impl ThreadRequestProcessor {
                 .is_live_thread_loaded(existing_thread_id)
                 .await
         {
-            let source_thread = self
-                .read_stored_thread_for_resume(
-                    &params.thread_id,
-                    /*path*/ None,
-                    /*include_history*/ true,
-                )
-                .await?;
-            if source_thread.thread_id != existing_thread_id {
-                return Err(invalid_request(format!(
-                    "cannot resume running thread {existing_thread_id} from source thread {}",
-                    source_thread.thread_id
-                )));
-            }
-            Some((existing_thread_id, source_thread))
+            Some(existing_thread_id)
         } else {
             None
         };
 
-        if let Some((existing_thread_id, source_thread)) = running_thread {
-            match self
-                .ensure_conversation_listener(existing_thread_id, request_id.connection_id)
+        if let Some(existing_thread_id) = running_thread_id {
+            let running_external = matches!(
+                self.external_thread_runtime
+                    .external_thread_input_route(existing_thread_id)
+                    .await
+                    .map_err(|err| {
+                        internal_error(format!(
+                            "failed to inspect running thread provider: {err}"
+                        ))
+                    })?,
+                thread_service_api::ExternalThreadInputRoute::LiveExternal { .. }
+            );
+            let listener_result = if running_external {
+                super::thread_lifecycle::ensure_external_root_unload_watcher(
+                    self.listener_task_context(),
+                    existing_thread_id,
+                    request_id.connection_id,
+                )
                 .await?
-            {
+            } else {
+                self.ensure_conversation_listener(existing_thread_id, request_id.connection_id)
+                    .await?
+            };
+            match listener_result {
                 EnsureConversationListenerResult::Attached => {}
                 EnsureConversationListenerResult::ConnectionClosed => {
                     return Ok(true);
@@ -1209,28 +1216,20 @@ impl ThreadRequestProcessor {
                 })?;
             let redact_resume_payloads =
                 should_redact_thread_resume_payloads(app_server_client_name.as_deref());
-            let history_items = source_thread
-                .history
-                .as_ref()
-                .map(|history| history.items.clone())
-                .ok_or_else(|| {
-                    internal_error(format!(
-                        "thread {existing_thread_id} did not include persisted history"
-                    ))
+            let display_snapshot = self
+                .live_thread_history
+                .live_thread_display_snapshot(existing_thread_id)
+                .await
+                .map_err(|err| match err {
+                    CodexErr::ThreadNotFound(thread_id) => {
+                        invalid_request(format!("thread not found: {thread_id}"))
+                    }
+                    err => internal_error(format!(
+                        "failed to read authoritative live thread history for resume \
+                         {existing_thread_id}: {err}"
+                    )),
                 })?;
-
-            let thread_state = self
-                .thread_state_manager
-                .thread_state(existing_thread_id)
-                .await;
-            self.set_app_server_client_info(
-                existing_thread_id,
-                app_server_client_name,
-                app_server_client_version,
-            )
-            .await?;
-
-            let config_snapshot = live_snapshot.config_snapshot;
+            let config_snapshot = live_snapshot.config_snapshot.clone();
             let mismatch_details = collect_resume_override_mismatches(params, &config_snapshot);
             if !mismatch_details.is_empty() {
                 tracing::warn!(
@@ -1239,19 +1238,122 @@ impl ThreadRequestProcessor {
                     mismatch_details.join("; ")
                 );
             }
-            let mut summary_source_thread = source_thread;
-            summary_source_thread.history = None;
-            let mut thread_summary = self.stored_thread_to_api_thread(
-                summary_source_thread,
-                config_snapshot.model_provider_id.as_str(),
+            let instruction_sources = self
+                .instruction_sources_for_live_thread(existing_thread_id)
+                .await;
+            if running_external {
+                let include_turns = !params.exclude_turns;
+                let mut thread = project_thread_from_runtime_snapshots(
+                    existing_thread_id,
+                    &live_snapshot,
+                    &display_snapshot,
+                    include_turns,
+                );
+                let has_live_in_progress_turn = match self
+                    .thread_lifecycle_runtime
+                    .live_thread_agent_status(existing_thread_id)
+                    .await
+                {
+                    Ok(status) => matches!(status, AgentStatus::Running),
+                    Err(err) => {
+                        tracing::warn!(
+                            thread_id = %existing_thread_id,
+                            "failed to read external live thread agent status while composing resume response: {err}"
+                        );
+                        false
+                    }
+                };
+                let thread_status = self
+                    .thread_watch_manager
+                    .loaded_status_for_thread(&thread.id)
+                    .await;
+                set_thread_status_and_interrupt_stale_turns(
+                    &mut thread,
+                    thread_status,
+                    has_live_in_progress_turn,
+                );
+                thread.session_id = live_snapshot.info.session_id.to_string();
+                if redact_resume_payloads {
+                    redact_thread_resume_payloads(&mut thread);
+                }
+
+                let ThreadConfigSnapshot {
+                    model,
+                    model_provider_id,
+                    service_tier,
+                    approval_policy,
+                    approvals_reviewer,
+                    permission_profile,
+                    active_permission_profile,
+                    cwd,
+                    workspace_roots,
+                    reasoning_effort,
+                    ..
+                } = config_snapshot;
+                let sandbox =
+                    thread_response_sandbox_policy(&permission_profile, cwd.as_path());
+                let active_permission_profile =
+                    thread_response_active_permission_profile(active_permission_profile);
+                let response = ThreadResumeResponse {
+                    thread,
+                    model,
+                    model_provider: model_provider_id,
+                    service_tier,
+                    cwd,
+                    runtime_workspace_roots: workspace_roots,
+                    instruction_sources,
+                    approval_policy: approval_policy.into(),
+                    approvals_reviewer: approvals_reviewer.into(),
+                    sandbox,
+                    permission_profile: Some(permission_profile.into()),
+                    active_permission_profile,
+                    reasoning_effort,
+                };
+                let connection_id = request_id.connection_id;
+                self.outgoing
+                    .send_response(request_id.clone(), response)
+                    .await;
+                self.outgoing
+                    .replay_requests_to_connection_for_thread(
+                        connection_id,
+                        existing_thread_id,
+                    )
+                    .await;
+                return Ok(true);
+            }
+
+            self.set_app_server_client_info(
+                existing_thread_id,
+                app_server_client_name,
+                app_server_client_version,
+            )
+            .await?;
+            let thread_state = self
+                .thread_state_manager
+                .thread_state(existing_thread_id)
+                .await;
+            let history_items = display_snapshot.items.clone();
+            let mut thread_summary = project_thread_from_runtime_snapshots(
+                existing_thread_id,
+                &live_snapshot,
+                &display_snapshot,
                 /*include_turns*/ false,
             );
             thread_summary.session_id = live_snapshot.info.session_id.to_string();
-            let mut config_for_instruction_sources = self.config.as_ref().clone();
-            config_for_instruction_sources.cwd = config_snapshot.cwd.clone();
-            let instruction_sources =
-                Self::instruction_sources_from_config(&config_for_instruction_sources).await;
-
+            let (emit_thread_goal_update, thread_goal_state_db) =
+                self.thread_goal_processor.pending_resume_goal_state().await;
+            let pending = crate::thread_state::PendingThreadResumeRequest {
+                request_id: request_id.clone(),
+                session_id: live_snapshot.info.session_id,
+                history_items,
+                config_snapshot,
+                instruction_sources,
+                thread_summary,
+                emit_thread_goal_update,
+                thread_goal_state_db,
+                include_turns: !params.exclude_turns,
+                redact_resume_payloads,
+            };
             let listener_command_tx = {
                 let thread_state = thread_state.lock().await;
                 thread_state.listener_command_tx()
@@ -1261,22 +1363,8 @@ impl ThreadRequestProcessor {
                     "failed to enqueue running thread resume for thread {existing_thread_id}: thread listener is not running"
                 )));
             };
-
-            let (emit_thread_goal_update, thread_goal_state_db) =
-                self.thread_goal_processor.pending_resume_goal_state().await;
-
             let command = crate::thread_state::ThreadListenerCommand::SendThreadResumeResponse(
-                Box::new(crate::thread_state::PendingThreadResumeRequest {
-                    request_id: request_id.clone(),
-                    history_items,
-                    config_snapshot,
-                    instruction_sources,
-                    thread_summary,
-                    emit_thread_goal_update,
-                    thread_goal_state_db,
-                    include_turns: !params.exclude_turns,
-                    redact_resume_payloads,
-                }),
+                Box::new(pending),
             );
             if listener_command_tx.send(command).is_err() {
                 return Err(internal_error(format!(
@@ -1662,7 +1750,7 @@ impl ThreadRequestProcessor {
                 thread.cwd.as_path(),
             );
         let sandbox = thread_response_sandbox_policy(&permission_profile, thread.cwd.as_path());
-        let instruction_sources = Self::instruction_sources_from_config(&self.config).await;
+        let instruction_sources = self.instruction_sources_for_cwd(&thread.cwd).await;
         if redact_resume_payloads {
             redact_thread_resume_payloads(&mut thread);
         }

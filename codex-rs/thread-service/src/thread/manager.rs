@@ -170,6 +170,7 @@ type SharedCapturedOps = Arc<std::sync::Mutex<CapturedOps>>;
 #[derive(Clone)]
 struct ExternalLiveThreadRecord {
     snapshot: LiveThreadSnapshot,
+    session_layers: Vec<config_service::ConfigLayerEntry>,
     live_thread: Option<SharedLiveThread>,
     display_items: Vec<RolloutItem>,
     presentation: thread_service_api::LiveThreadPresentationSnapshot,
@@ -2232,6 +2233,7 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
         snapshot: LiveThreadSnapshot,
+        session_layers: Vec<config_service::ConfigLayerEntry>,
         live_thread: Option<SharedLiveThread>,
         features: codex_features::Features,
         status: AgentStatus,
@@ -2288,6 +2290,7 @@ impl ThreadServiceState {
             thread_id,
             ExternalLiveThreadRecord {
                 snapshot,
+                session_layers,
                 live_thread,
                 display_items: initial_display_items,
                 presentation,
@@ -3375,7 +3378,7 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
             if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
                 return Ok(thread_service_api::LiveThreadConfigRefreshSnapshot {
                     cwd: record.snapshot.config_snapshot.cwd.clone(),
-                    session_layers: Vec::new(),
+                    session_layers: record.session_layers.clone(),
                 });
             }
             let thread = self.get_thread(thread_id).await?;
@@ -3908,6 +3911,7 @@ impl ThreadServiceState {
         self.register_external_live_thread_snapshot_with_features(
             thread_id,
             snapshot,
+            Vec::new(),
             None,
             codex_features::Features::with_defaults(),
             status,

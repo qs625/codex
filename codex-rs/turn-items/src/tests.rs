@@ -754,7 +754,7 @@ fn skips_user_instructions_and_env() {
                 id: None,
                 role: "user".to_string(),
                 content: vec![ContentItem::InputText {
-                    text: "# AGENTS.md instructions for test_directory\n\n<INSTRUCTIONS>\ntest_text\n</INSTRUCTIONS>".to_string(),
+                    text: "# Instructions for test_directory\n\n<INSTRUCTIONS>\ntest_text\n</INSTRUCTIONS>".to_string(),
                 }],
             phase: None,
             },
@@ -909,7 +909,7 @@ fn injected_context_preserves_agents_and_environment_labels() {
     let items = vec![
         context_message(
             "developer",
-            "# AGENTS.md instructions for /repo\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>",
+            "# Instructions for /repo\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>",
         ),
         context_message(
             "user",
@@ -928,9 +928,41 @@ fn injected_context_preserves_agents_and_environment_labels() {
             .iter()
             .map(|section| section.label.as_str())
             .collect::<Vec<_>>(),
-        vec!["AGENTS.md", "Environment"],
+        vec!["Instructions", "Environment"],
     );
-    assert_eq!(item.preview, "AGENTS.md • Environment");
+    assert_eq!(item.preview, "Instructions • Environment");
+}
+
+#[test]
+fn injected_context_preserves_legacy_agents_label() {
+    let items = vec![context_message(
+        "user",
+        "# AGENTS.md instructions for /repo\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>",
+    )];
+
+    let TurnItem::InjectedContext(item) =
+        injected_context_item_from_response_items(&items).expect("injected context")
+    else {
+        panic!("expected injected context item");
+    };
+
+    assert_eq!(item.sections[0].label, "AGENTS.md");
+}
+
+#[test]
+fn agent_role_with_instructions_subheading_keeps_agent_role_label() {
+    let items = vec![context_message(
+        "developer",
+        "# Agent Role: reviewer\n\n# Instructions for contributors\nReview carefully.",
+    )];
+
+    let TurnItem::InjectedContext(item) =
+        injected_context_item_from_response_items(&items).expect("injected context")
+    else {
+        panic!("expected injected context item");
+    };
+
+    assert_eq!(item.sections[0].label, "Agent Role");
 }
 
 #[test]

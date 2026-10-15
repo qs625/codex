@@ -1180,6 +1180,7 @@ pub struct ExternalRootThreadStartResult {
 pub struct ExternalRootThreadStartupConfig {
     pub cwd: AbsolutePathBuf,
     pub workspace_roots: Vec<AbsolutePathBuf>,
+    pub session_layers: Vec<codex_config_state::ConfigLayerEntry>,
     pub agent_max_threads: Option<usize>,
     pub agent_roles: BTreeMap<String, AgentRoleConfig>,
     pub model: String,

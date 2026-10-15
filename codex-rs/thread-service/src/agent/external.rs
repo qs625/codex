@@ -86,6 +86,7 @@ impl ExternalAgentRun {
 pub(crate) struct ExternalSpawnConfig {
     pub(crate) cwd: AbsolutePathBuf,
     pub(crate) workspace_roots: Vec<AbsolutePathBuf>,
+    pub(crate) session_layers: Vec<config_service::ConfigLayerEntry>,
     pub(crate) agent_max_threads: Option<usize>,
     pub(crate) agent_roles: BTreeMap<String, AgentRoleConfig>,
     pub(crate) model: String,
@@ -105,9 +106,25 @@ pub(crate) struct ExternalSpawnConfig {
 
 impl ExternalSpawnConfig {
     pub(crate) fn from_config(config: &Config) -> Self {
+        let session_layers = config
+            .config_layer_stack
+            .get_layers(
+                config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+                /*include_disabled*/ true,
+            )
+            .into_iter()
+            .filter(|layer| {
+                matches!(
+                    layer.name,
+                    codex_config_types::ConfigLayerSource::SessionFlags
+                )
+            })
+            .cloned()
+            .collect();
         Self {
             cwd: config.cwd.clone(),
             workspace_roots: config.workspace_roots.clone(),
+            session_layers,
             agent_max_threads: config.agent_max_threads,
             agent_roles: config.agent_roles.clone(),
             model: config.model.clone().unwrap_or_default(),

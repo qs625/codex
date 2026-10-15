@@ -80,7 +80,7 @@ fn collect_compaction_user_messages_filters_context_entries() {
             id: None,
             role: "user".to_string(),
             content: vec![ContentItem::InputText {
-                text: r#"# AGENTS.md instructions for project
+                text: r#"# Instructions for project
 
 <INSTRUCTIONS>
 do things

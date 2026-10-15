@@ -99,7 +99,7 @@ pub fn format_response_items_snapshot(items: &[Value], options: &ContextSnapshot
                                         }
                                         if options.strip_agents_md_user_context
                                             && role == "user"
-                                            && text.starts_with("# AGENTS.md instructions for ")
+                                            && is_instruction_context_text(text)
                                         {
                                             return None;
                                         }
@@ -379,7 +379,7 @@ fn canonicalize_snapshot_text(text: &str) -> String {
     if text.starts_with(PLUGINS_INSTRUCTIONS_OPEN_TAG) {
         return "<PLUGINS_INSTRUCTIONS>".to_string();
     }
-    if text.starts_with("# AGENTS.md instructions for ") {
+    if is_instruction_context_text(text) {
         return "<AGENTS_MD>".to_string();
     }
     if text.starts_with("<environment_context>") {
@@ -415,6 +415,25 @@ fn canonicalize_snapshot_text(text: &str) -> String {
         return format!("<COMPACTION_SUMMARY>\n{summary}");
     }
     normalize_dynamic_snapshot_paths(text)
+}
+
+fn is_instruction_context_text(text: &str) -> bool {
+    ["# Instructions for ", "# AGENTS.md instructions for "]
+        .iter()
+        .any(|start_marker| {
+            let trimmed = text.trim();
+            let lines = trimmed.lines().collect::<Vec<_>>();
+            lines.len() >= 4
+                && lines[1].is_empty()
+                && lines[2].eq_ignore_ascii_case("<INSTRUCTIONS>")
+                && lines
+                    .last()
+                    .is_some_and(|line| line.eq_ignore_ascii_case("</INSTRUCTIONS>"))
+                && lines[0]
+                    .get(..start_marker.len())
+                    .is_some_and(|candidate| candidate.eq_ignore_ascii_case(start_marker))
+                && !lines[0][start_marker.len()..].trim().is_empty()
+        })
 }
 
 fn is_capability_instruction_text(text: &str) -> bool {
@@ -501,7 +520,45 @@ mod tests {
             "role": "user",
             "content": [{
                 "type": "input_text",
-                "text": "# AGENTS.md instructions for /tmp/example\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>"
+                "text": "# Instructions for /tmp/example\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>"
+            }]
+        })];
+
+        let rendered = format_response_items_snapshot(
+            &items,
+            &ContextSnapshotOptions::default().render_mode(ContextSnapshotRenderMode::RedactedText),
+        );
+
+        assert_eq!(rendered, "00:message/user:<AGENTS_MD>");
+    }
+
+    #[test]
+    fn redacted_text_mode_preserves_marker_like_user_text() {
+        let items = vec![json!({
+            "type": "message",
+            "role": "user",
+            "content": [{
+                "type": "input_text",
+                "text": "# Instructions for contributors\nPlease add tests.</INSTRUCTIONS>"
+            }]
+        })];
+
+        let rendered = format_response_items_snapshot(
+            &items,
+            &ContextSnapshotOptions::default().render_mode(ContextSnapshotRenderMode::RedactedText),
+        );
+
+        assert_ne!(rendered, "00:message/user:<AGENTS_MD>");
+    }
+
+    #[test]
+    fn redacted_text_mode_classifies_instruction_envelopes_case_insensitively() {
+        let items = vec![json!({
+            "type": "message",
+            "role": "user",
+            "content": [{
+                "type": "input_text",
+                "text": "# instructions FOR /tmp/example\n\n<instructions>\nbody\n</instructions>"
             }]
         })];
 

@@ -121,9 +121,25 @@ fn external_root_thread_start_request(
 pub(in crate::request_processors) fn external_thread_startup_config(
     config: Config,
 ) -> thread_service_api::ExternalRootThreadStartupConfig {
+    let session_layers = config
+        .config_layer_stack
+        .get_layers(
+            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ true,
+        )
+        .into_iter()
+        .filter(|layer| {
+            matches!(
+                layer.name,
+                codex_config_types::ConfigLayerSource::SessionFlags
+            )
+        })
+        .cloned()
+        .collect();
     thread_service_api::ExternalRootThreadStartupConfig {
         cwd: config.cwd,
         workspace_roots: config.workspace_roots,
+        session_layers,
         agent_max_threads: config.agent_max_threads,
         agent_roles: config.agent_roles,
         model: config.model.unwrap_or_default(),
@@ -269,6 +285,72 @@ impl ThreadRequestProcessor {
         thread_service::AgentsMdManager::new(config)
             .instruction_sources(LOCAL_FS.as_ref())
             .await
+    }
+
+    pub(super) async fn instruction_sources_for_cwd(
+        &self,
+        cwd: &AbsolutePathBuf,
+    ) -> Vec<AbsolutePathBuf> {
+        let config = match self
+            .config_manager
+            .load_for_cwd(
+                /*request_overrides*/ None,
+                ConfigOverrides {
+                    cwd: Some(cwd.to_path_buf()),
+                    ..Default::default()
+                },
+                Some(cwd.to_path_buf()),
+            )
+            .await
+        {
+            Ok(config) => config,
+            Err(err) => {
+                tracing::warn!(
+                    cwd = %cwd.display(),
+                    error = %err,
+                    "failed to reload config for instruction source projection"
+                );
+                return Vec::new();
+            }
+        };
+        Self::instruction_sources_from_config(&config).await
+    }
+
+    pub(super) async fn instruction_sources_for_live_thread(
+        &self,
+        thread_id: ThreadId,
+    ) -> Vec<AbsolutePathBuf> {
+        let refresh_snapshot = match self
+            .live_thread_inspection
+            .live_thread_config_refresh_snapshot(thread_id)
+            .await
+        {
+            Ok(snapshot) => snapshot,
+            Err(err) => {
+                tracing::warn!(
+                    %thread_id,
+                    error = %err,
+                    "failed to read live config context for instruction source projection"
+                );
+                return Vec::new();
+            }
+        };
+        let config = match self
+            .config_manager
+            .load_latest_config_for_thread_refresh_snapshot(&refresh_snapshot)
+            .await
+        {
+            Ok(config) => config,
+            Err(err) => {
+                tracing::warn!(
+                    %thread_id,
+                    error = %err,
+                    "failed to rebuild live config for instruction source projection"
+                );
+                return Vec::new();
+            }
+        };
+        Self::instruction_sources_from_config(&config).await
     }
 
     pub(super) async fn acquire_thread_list_state_permit(
@@ -734,9 +816,7 @@ impl ThreadRequestProcessor {
             || async {
                 self.live_thread_history
                     .read_live_thread(
-                        thread_id,
-                        /*include_archived*/ false,
-                        /*include_history*/ false,
+                        thread_id, /*include_archived*/ false, /*include_history*/ false,
                     )
                     .await
                     .map(|thread| thread.name)
@@ -857,9 +937,7 @@ impl ThreadRequestProcessor {
                     provider.provider_id(),
                 ));
             }
-            ExternalThreadInputRoute::PersistedExternal {
-                provider_id, ..
-            } => {
+            ExternalThreadInputRoute::PersistedExternal { provider_id, .. } => {
                 return Err(unsupported_external_root_active_op(
                     method,
                     provider_id.as_str(),

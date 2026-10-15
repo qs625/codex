@@ -21,6 +21,10 @@ fn thread_unloading_delay() -> Duration {
         .unwrap_or(THREAD_UNLOADING_DELAY)
 }
 
+fn external_agent_is_running(status: &AgentStatus) -> bool {
+    matches!(status, AgentStatus::Running)
+}
+
 #[derive(Clone)]
 pub(super) struct ListenerTaskContext {
     pub(super) live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
@@ -501,40 +505,77 @@ pub(super) async fn ensure_listener_task_running(
     Ok(())
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "external listener subscription must be serialized against pending unloads"
+)]
 pub(super) async fn ensure_external_root_unload_watcher(
     listener_task_context: ListenerTaskContext,
     conversation_id: ThreadId,
     connection_id: ConnectionId,
 ) -> Result<EnsureConversationListenerResult, JSONRPCErrorError> {
-    let Some(thread_state) = listener_task_context
-        .thread_state_manager
-        .try_ensure_connection_subscribed(conversation_id, connection_id)
-        .await
-    else {
-        return Ok(EnsureConversationListenerResult::ConnectionClosed);
-    };
-
     let session_id = SessionId::from(conversation_id);
+    if let Some(thread_state) = listener_task_context
+        .thread_state_manager
+        .existing_thread_state(conversation_id)
+        .await
+        && thread_state.lock().await.listener_matches(session_id)
     {
-        let thread_state = thread_state.lock().await;
-        if thread_state.listener_matches(session_id) {
-            return Ok(EnsureConversationListenerResult::Attached);
+        let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
+        if pending_thread_unloads.contains(&conversation_id) {
+            return Err(invalid_request(format!(
+                "thread {conversation_id} is closing; retry after the thread is closed"
+            )));
         }
+        return match listener_task_context
+            .thread_state_manager
+            .try_ensure_connection_subscribed(conversation_id, connection_id)
+            .await
+        {
+            Some(_) => Ok(EnsureConversationListenerResult::Attached),
+            None => Ok(EnsureConversationListenerResult::ConnectionClosed),
+        };
     }
+
+    let (thread_state, inserted_subscription) = {
+        let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
+        if pending_thread_unloads.contains(&conversation_id) {
+            return Err(invalid_request(format!(
+                "thread {conversation_id} is closing; retry after the thread is closed"
+            )));
+        }
+        let Some(subscription) = listener_task_context
+            .thread_state_manager
+            .try_ensure_connection_subscribed_with_outcome(conversation_id, connection_id)
+            .await
+        else {
+            return Ok(EnsureConversationListenerResult::ConnectionClosed);
+        };
+        subscription
+    };
 
     let Some(mut has_subscribers_rx) = listener_task_context
         .thread_state_manager
         .subscribe_to_has_connections(conversation_id)
         .await
     else {
-        let _ = listener_task_context
-            .thread_state_manager
-            .unsubscribe_connection_from_thread(conversation_id, connection_id)
-            .await;
+        if inserted_subscription {
+            let _ = listener_task_context
+                .thread_state_manager
+                .unsubscribe_connection_from_thread(conversation_id, connection_id)
+                .await;
+        }
         return Err(invalid_request(format!(
             "thread {conversation_id} is closing; retry after the thread is closed"
         )));
     };
+
+    {
+        let thread_state = thread_state.lock().await;
+        if thread_state.listener_matches(session_id) {
+            return Ok(EnsureConversationListenerResult::Attached);
+        }
+    }
 
     let (cancel_tx, mut cancel_rx) = oneshot::channel();
     let projected_thread_name = match listener_task_context
@@ -602,9 +643,31 @@ pub(super) async fn ensure_external_root_unload_watcher(
                                 has_subscribers = (true, Instant::now());
                                 continue;
                             }
+                            match thread_lifecycle_runtime
+                                .live_thread_agent_status(conversation_id)
+                                .await
+                            {
+                                Ok(status) if external_agent_is_running(&status) => {
+                                    has_subscribers = (false, Instant::now());
+                                    continue;
+                                }
+                                Ok(_) => {}
+                                Err(err) => {
+                                    tracing::warn!(
+                                        thread_id = %conversation_id,
+                                        "failed to read external live thread agent status before idle unload: {err}"
+                                    );
+                                    has_subscribers = (false, Instant::now());
+                                    continue;
+                                }
+                            }
                             {
                                 let mut pending_thread_unloads = pending_thread_unloads.lock().await;
                                 if pending_thread_unloads.contains(&conversation_id) {
+                                    continue;
+                                }
+                                if *has_subscribers_rx.borrow() {
+                                    has_subscribers = (true, Instant::now());
                                     continue;
                                 }
                                 pending_thread_unloads.insert(conversation_id);
@@ -829,7 +892,7 @@ pub(super) async fn handle_pending_thread_resume_request(
     thread_watch_manager: &ThreadWatchManager,
     outgoing: &Arc<OutgoingMessageSender>,
     pending_thread_unloads: &Arc<Mutex<HashSet<ThreadId>>>,
-    live_thread_inspection: &Arc<dyn LiveThreadInspectionRuntime>,
+    _live_thread_inspection: &Arc<dyn LiveThreadInspectionRuntime>,
     thread_lifecycle_runtime: &Arc<dyn ThreadLifecycleRuntime>,
     live_thread_usage: &Arc<dyn LiveThreadUsageRuntime>,
     live_thread_goal: &Arc<dyn LiveThreadGoalRuntime>,
@@ -894,24 +957,6 @@ pub(super) async fn handle_pending_thread_resume_request(
         redact_thread_resume_payloads(&mut thread);
     }
 
-    let live_thread_snapshot = match live_thread_inspection
-        .live_thread_snapshot(conversation_id)
-        .await
-    {
-        Ok(snapshot) => snapshot,
-        Err(err) => {
-            outgoing
-                .send_error(
-                    request_id,
-                    internal_error(format!(
-                        "failed to read live thread snapshot for resume {conversation_id}: {err}"
-                    )),
-                )
-                .await;
-            return;
-        }
-    };
-
     {
         let pending_thread_unloads = pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
@@ -964,7 +1009,7 @@ pub(super) async fn handle_pending_thread_resume_request(
     let sandbox = thread_response_sandbox_policy(&permission_profile, cwd.as_path());
     let active_permission_profile =
         thread_response_active_permission_profile(active_permission_profile);
-    thread.session_id = live_thread_snapshot.info.session_id.to_string();
+    thread.session_id = pending.session_id.to_string();
 
     let response = ThreadResumeResponse {
         thread,
@@ -1151,5 +1196,11 @@ mod tests {
                 active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
             }
         );
+    }
+
+    #[test]
+    fn running_external_agent_blocks_idle_unload() {
+        assert!(external_agent_is_running(&AgentStatus::Running));
+        assert!(!external_agent_is_running(&AgentStatus::Shutdown));
     }
 }

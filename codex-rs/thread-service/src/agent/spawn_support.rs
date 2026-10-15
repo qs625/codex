@@ -369,7 +369,7 @@ mod tests {
         let parent_instruction = parent_cwd.join("parent.md");
         let child_cwd = temp.path().join("child");
         let child_dot_codex = child_cwd.join(".morpheus");
-        let child_instruction = child_dot_codex.join("memory/project.md");
+        let child_instruction = child_dot_codex.join("instructions/project.md");
         let role_config = child_dot_codex.join("agents/project-pm.toml");
         std::fs::create_dir_all(&codex_home).expect("create codex home");
         std::fs::create_dir_all(&parent_cwd).expect("create parent cwd");
@@ -399,7 +399,6 @@ mod tests {
             concat!(
                 "model = \"child-project-model\"\n",
                 "project_doc_max_bytes = 4321\n",
-                "instruction_files = [\"memory/project.md\"]\n",
             ),
         )
         .expect("write child project config");
@@ -456,13 +455,7 @@ mod tests {
                     .expect("absolute child config directory")
             ]
         );
-        assert_eq!(
-            config.instruction_files,
-            vec![
-                AbsolutePathBuf::from_absolute_path(child_instruction)
-                    .expect("absolute instruction")
-            ]
-        );
+        assert_eq!(config.instruction_files, Vec::<AbsolutePathBuf>::new());
         let user_instructions = AgentsMdManager::new(&config)
             .user_instructions_with_fs(LOCAL_FS.as_ref())
             .await

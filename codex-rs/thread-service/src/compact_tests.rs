@@ -964,6 +964,9 @@ async fn process_compacted_history_reinjects_model_switch_message() {
 async fn process_compacted_history_reinjects_user_instructions_into_initial_context() {
     let (session, mut turn_context) = crate::session::tests::make_session_and_context().await;
     turn_context.user_instructions = Some("Loaded from instruction_files".to_string());
+    let mut config = turn_context.config.as_ref().clone();
+    config.user_instructions = Some("Loaded from instruction_files".to_string());
+    turn_context.config = Arc::new(config);
     session
         .set_user_instructions_for_test(Some("Loaded from instruction_files".to_string()))
         .await;

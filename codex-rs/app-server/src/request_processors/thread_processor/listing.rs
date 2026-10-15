@@ -720,43 +720,12 @@ impl ThreadRequestProcessor {
                     "failed to read authoritative live thread display snapshot: {err}"
                 ))
             })?;
-        let mut thread = build_thread_from_live_snapshot(thread_id, &live_snapshot);
-        let presentation = &display_snapshot.presentation;
-        thread.forked_from_id = presentation.forked_from_id.map(|id| id.to_string());
-        thread.preview.clone_from(&presentation.preview);
-        thread.name.clone_from(&presentation.name);
-        thread.created_at = presentation.created_at;
-        thread.updated_at = presentation.updated_at;
-        thread.cli_version.clone_from(&presentation.cli_version);
-        thread.git_info = presentation.git_info.clone().map(|info| ApiGitInfo {
-            sha: info.commit_hash.map(|sha| sha.0),
-            branch: info.branch,
-            origin_url: info.repository_url,
-        });
-        thread.skills = presentation
-            .skills
-            .iter()
-            .cloned()
-            .map(Into::into)
-            .collect();
-        apply_thread_stats_from_rollout_items(&mut thread, &display_snapshot.items);
-        populate_projected_display_turns_from_rollout_items(&mut thread, &display_snapshot.items);
-        thread.active_subscription_items = Some(active_subscription_items_from_rollout_items(
-            &display_snapshot.active_subscriptions,
-            display_snapshot
-                .items
-                .get(display_snapshot.active_subscription_events_start..)
-                .unwrap_or_default(),
-        ));
-        apply_active_command_items_from_rollout_items(&mut thread, &display_snapshot.items);
-        if let Some(token_usage) = display_snapshot.token_usage.map(Into::into) {
-            thread.token_usage = Some(token_usage);
-        }
-        thread.context_usage = display_snapshot.context_usage.map(Into::into);
-        if !include_turns {
-            thread.turns.clear();
-        }
-        Ok(Some(thread))
+        Ok(Some(project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot,
+            &display_snapshot,
+            include_turns,
+        )))
     }
 
     async fn reconcile_persisted_lifecycle_status(
@@ -1007,6 +976,51 @@ impl ThreadRequestProcessor {
             | Some(ThreadRuntimeStatus::Complete) => None,
         }
     }
+}
+
+pub(super) fn project_thread_from_runtime_snapshots(
+    thread_id: ThreadId,
+    live_snapshot: &thread_service_api::LiveThreadSnapshot,
+    display_snapshot: &thread_service_api::LiveThreadDisplaySnapshot,
+    include_turns: bool,
+) -> Thread {
+    let mut thread = build_thread_from_live_snapshot(thread_id, live_snapshot);
+    let presentation = &display_snapshot.presentation;
+    thread.forked_from_id = presentation.forked_from_id.map(|id| id.to_string());
+    thread.preview.clone_from(&presentation.preview);
+    thread.name.clone_from(&presentation.name);
+    thread.created_at = presentation.created_at;
+    thread.updated_at = presentation.updated_at;
+    thread.cli_version.clone_from(&presentation.cli_version);
+    thread.git_info = presentation.git_info.clone().map(|info| ApiGitInfo {
+        sha: info.commit_hash.map(|sha| sha.0),
+        branch: info.branch,
+        origin_url: info.repository_url,
+    });
+    thread.skills = presentation
+        .skills
+        .iter()
+        .cloned()
+        .map(Into::into)
+        .collect();
+    apply_thread_stats_from_rollout_items(&mut thread, &display_snapshot.items);
+    populate_projected_display_turns_from_rollout_items(&mut thread, &display_snapshot.items);
+    thread.active_subscription_items = Some(active_subscription_items_from_rollout_items(
+        &display_snapshot.active_subscriptions,
+        display_snapshot
+            .items
+            .get(display_snapshot.active_subscription_events_start..)
+            .unwrap_or_default(),
+    ));
+    apply_active_command_items_from_rollout_items(&mut thread, &display_snapshot.items);
+    if let Some(token_usage) = display_snapshot.token_usage.clone().map(Into::into) {
+        thread.token_usage = Some(token_usage);
+    }
+    thread.context_usage = display_snapshot.context_usage.clone().map(Into::into);
+    if !include_turns {
+        thread.turns.clear();
+    }
+    thread
 }
 
 fn is_unknown_agent_type_resume_error(err: &JSONRPCErrorError) -> bool {
