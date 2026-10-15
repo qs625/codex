@@ -462,8 +462,28 @@ mod job {
             return false;
         };
 
-        matches_marked_fragment(text, "# AGENTS.md instructions for ", "</INSTRUCTIONS>")
+        matches_instruction_context_marker(text, "# Instructions for ")
+            || matches_instruction_context_marker(text, "# AGENTS.md instructions for ")
             || matches_marked_fragment(text, "<skill>", "</skill>")
+    }
+
+    fn matches_instruction_context_marker(text: &str, start_marker: &str) -> bool {
+        let trimmed = text.trim();
+        let lines = trimmed.lines().collect::<Vec<_>>();
+        if lines.len() < 4
+            || !lines[1].is_empty()
+            || !lines[2].eq_ignore_ascii_case("<INSTRUCTIONS>")
+            || !lines
+                .last()
+                .is_some_and(|line| line.eq_ignore_ascii_case("</INSTRUCTIONS>"))
+        {
+            return false;
+        }
+
+        lines[0]
+            .get(..start_marker.len())
+            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(start_marker))
+            && !lines[0][start_marker.len()..].trim().is_empty()
     }
 
     fn matches_marked_fragment(text: &str, start_marker: &str, end_marker: &str) -> bool {
@@ -486,8 +506,16 @@ mod job {
         fn classifies_memory_excluded_fragments() {
             let cases = [
                 (
+                    "# Instructions for /tmp\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>",
+                    true,
+                ),
+                (
                     "# AGENTS.md instructions for /tmp\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>",
                     true,
+                ),
+                (
+                    "# Instructions for contributors\nbody</INSTRUCTIONS>",
+                    false,
                 ),
                 (
                     "<skill>\n<name>demo</name>\n<path>skills/demo/SKILL.md</path>\nbody\n</skill>",

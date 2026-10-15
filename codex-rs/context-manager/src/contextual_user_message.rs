@@ -7,7 +7,6 @@ use protocol::protocol::ENVIRONMENT_CONTEXT_OPEN_TAG;
 use protocol::protocol::REALTIME_CONVERSATION_OPEN_TAG;
 
 const CONTEXTUAL_USER_MARKERS: &[(&str, &str)] = &[
-    ("# AGENTS.md instructions for ", "</INSTRUCTIONS>"),
     ("<agents_instructions>", "</agents_instructions>"),
     (ENVIRONMENT_CONTEXT_OPEN_TAG, ENVIRONMENT_CONTEXT_CLOSE_TAG),
     ("<multiagent_context>", "</multiagent_context>"),
@@ -53,11 +52,36 @@ fn matches_contextual_prefix(text: &str, prefix: &str) -> bool {
 }
 
 fn is_standard_contextual_user_text(text: &str) -> bool {
-    CONTEXTUAL_USER_MARKERS
-        .iter()
-        .any(|(start_marker, end_marker)| {
-            matches_contextual_markers(text, start_marker, end_marker)
-        })
+    is_instruction_context_text(text)
+        || CONTEXTUAL_USER_MARKERS
+            .iter()
+            .any(|(start_marker, end_marker)| {
+                matches_contextual_markers(text, start_marker, end_marker)
+            })
+}
+
+pub fn is_instruction_context_text(text: &str) -> bool {
+    matches_instruction_context_marker(text, "# Instructions for ")
+        || matches_instruction_context_marker(text, "# AGENTS.md instructions for ")
+}
+
+fn matches_instruction_context_marker(text: &str, start_marker: &str) -> bool {
+    let trimmed = text.trim();
+    let lines = trimmed.lines().collect::<Vec<_>>();
+    if lines.len() < 4
+        || !lines[1].is_empty()
+        || !lines[2].eq_ignore_ascii_case("<INSTRUCTIONS>")
+        || !lines
+            .last()
+            .is_some_and(|line| line.eq_ignore_ascii_case("</INSTRUCTIONS>"))
+    {
+        return false;
+    }
+
+    lines[0]
+        .get(..start_marker.len())
+        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(start_marker))
+        && lines[0][start_marker.len()..].trim().len() > 0
 }
 
 pub fn is_contextual_user_fragment(content_item: &ContentItem) -> bool {
@@ -166,6 +190,20 @@ mod tests {
         assert!(is_contextual_user_fragment(&ContentItem::InputText {
             text: "# AGENTS.md instructions for /tmp\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>"
                 .to_string(),
+        }));
+    }
+
+    #[test]
+    fn detects_generic_instructions_fragment() {
+        assert!(is_contextual_user_fragment(&ContentItem::InputText {
+            text: "# Instructions for /tmp\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>".to_string(),
+        }));
+    }
+
+    #[test]
+    fn marker_like_user_text_is_not_contextual() {
+        assert!(!is_contextual_user_fragment(&ContentItem::InputText {
+            text: "# Instructions for contributors\nPlease add tests.</INSTRUCTIONS>".to_string(),
         }));
     }
 

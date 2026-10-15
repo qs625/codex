@@ -179,11 +179,16 @@ async fn external_live_thread_feature_enabled_reads_registered_features() -> any
     let enabled_thread_id = ThreadId::new();
     let mut enabled_features = codex_features::Features::with_defaults();
     enabled_features.enable(Feature::Apps);
+    let session_layer = config_service::ConfigLayerEntry::new(
+        codex_config_types::ConfigLayerSource::SessionFlags,
+        toml::from_str(r#"instruction_files = ["/tmp/external-role.md"]"#).expect("session config"),
+    );
     manager
         .state
         .register_external_live_thread_snapshot_with_features(
             enabled_thread_id,
             live_thread_snapshot_for_config(&config, enabled_thread_id),
+            vec![session_layer.clone()],
             None,
             enabled_features,
             AgentStatus::Running,
@@ -199,6 +204,13 @@ async fn external_live_thread_feature_enabled_reads_registered_features() -> any
         )
         .await?
     );
+    let refresh_snapshot =
+        thread_service_api::LiveThreadInspectionRuntime::live_thread_config_refresh_snapshot(
+            manager.state.as_ref(),
+            enabled_thread_id,
+        )
+        .await?;
+    assert_eq!(refresh_snapshot.session_layers, vec![session_layer]);
 
     let disabled_thread_id = ThreadId::new();
     let mut disabled_features = codex_features::Features::with_defaults();
@@ -208,6 +220,7 @@ async fn external_live_thread_feature_enabled_reads_registered_features() -> any
         .register_external_live_thread_snapshot_with_features(
             disabled_thread_id,
             live_thread_snapshot_for_config(&config, disabled_thread_id),
+            Vec::new(),
             None,
             disabled_features,
             AgentStatus::Running,
@@ -1999,7 +2012,10 @@ async fn seed_external_subagent_provider_facts_thread(
     assert_eq!(stored.source, source);
     assert_eq!(stored.agent_nickname.as_deref(), Some(provider));
     assert_eq!(stored.agent_role.as_deref(), Some(provider));
-    assert_eq!(stored.agent_path.as_deref(), Some(agent_path_string.as_str()));
+    assert_eq!(
+        stored.agent_path.as_deref(),
+        Some(agent_path_string.as_str())
+    );
 }
 
 async fn seed_provider_facts_thread(

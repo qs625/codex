@@ -252,6 +252,7 @@ fn to_external_spawn_config(config: ExternalRootThreadStartupConfig) -> External
     ExternalSpawnConfig {
         cwd: config.cwd,
         workspace_roots: config.workspace_roots,
+        session_layers: config.session_layers,
         agent_max_threads: config.agent_max_threads,
         agent_roles: config.agent_roles,
         model: config.model,

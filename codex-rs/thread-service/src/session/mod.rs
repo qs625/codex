@@ -2192,7 +2192,7 @@ impl Session {
 
     async fn reload_project_config_for_cwd(current_config: &Config) -> std::io::Result<Config> {
         let loader = LocalConfigLayerLoader::default();
-        let config_layer_stack = loader
+        let reloaded_layer_stack = loader
             .load(ConfigLayerLoadRequest {
                 codex_home: current_config.codex_home.clone(),
                 cwd: Some(current_config.cwd.clone()),
@@ -2202,11 +2202,14 @@ impl Session {
                 thread_config_loader: Arc::new(NoopThreadConfigLoader),
             })
             .await?;
+        let config_layer_stack = current_config
+            .config_layer_stack
+            .with_project_layers_from(&reloaded_layer_stack);
         let cfg: ConfigToml = config_layer_stack
             .effective_config()
             .try_into()
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-        let reloaded_config = Config::load_config_with_layer_stack(
+        let refreshed_config = Config::load_config_with_layer_stack(
             LOCAL_FS.as_ref(),
             cfg,
             ConfigOverrides {
@@ -2222,18 +2225,41 @@ impl Session {
         )
         .await?;
 
+        let current_layer_config: ConfigToml = current_config
+            .config_layer_stack
+            .effective_config()
+            .clone()
+            .try_into()
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+        let current_layer_instruction_files = current_layer_config
+            .instruction_files
+            .unwrap_or_default()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let runtime_instruction_files = current_config
+            .instruction_files
+            .iter()
+            .cloned()
+            .filter(|path| !current_layer_instruction_files.contains(path))
+            .collect::<Vec<_>>();
+
         let mut merged_config = current_config.clone();
+        merged_config.instruction_files = refreshed_config.instruction_files;
         let mut seen = merged_config
             .instruction_files
             .iter()
             .cloned()
             .collect::<std::collections::BTreeSet<_>>();
-        for instruction_file in reloaded_config.instruction_files {
+        for instruction_file in runtime_instruction_files {
             if seen.insert(instruction_file.clone()) {
                 merged_config.instruction_files.push(instruction_file);
             }
         }
-        merged_config.config_layer_stack = reloaded_config.config_layer_stack;
+        merged_config.project_doc_max_bytes = refreshed_config.project_doc_max_bytes;
+        merged_config.project_doc_fallback_filenames =
+            refreshed_config.project_doc_fallback_filenames;
+        merged_config.startup_warnings = refreshed_config.startup_warnings;
+        merged_config.config_layer_stack = refreshed_config.config_layer_stack;
         Ok(merged_config)
     }
 

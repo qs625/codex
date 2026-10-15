@@ -365,6 +365,48 @@ impl ConfigLayerStack {
         }
     }
 
+    /// Returns a new stack with all project layers copied from `other`, while
+    /// preserving every non-project layer already present in this stack.
+    pub fn with_project_layers_from(&self, other: &Self) -> Self {
+        let project_layers = other
+            .layers
+            .iter()
+            .filter(|layer| matches!(layer.name, ConfigLayerSource::Project { .. }))
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut layers = self
+            .layers
+            .iter()
+            .filter(|layer| !matches!(layer.name, ConfigLayerSource::Project { .. }))
+            .cloned()
+            .collect::<Vec<_>>();
+        let insertion_index = project_layers
+            .first()
+            .and_then(|project_layer| {
+                layers
+                    .iter()
+                    .position(|layer| layer.name.precedence() > project_layer.name.precedence())
+            })
+            .unwrap_or(layers.len());
+        layers.splice(insertion_index..insertion_index, project_layers);
+        let user_layer_index = layers.iter().enumerate().rev().find_map(|(index, layer)| {
+            if matches!(layer.name, ConfigLayerSource::User { .. }) {
+                Some(index)
+            } else {
+                None
+            }
+        });
+        Self {
+            layers,
+            user_layer_index,
+            requirements: self.requirements.clone(),
+            requirements_toml: self.requirements_toml.clone(),
+            ignore_user_and_project_exec_policy_rules: self
+                .ignore_user_and_project_exec_policy_rules,
+            startup_warnings: other.startup_warnings.clone(),
+        }
+    }
+
     /// Returns the merged config-layer view.
     ///
     /// This only merges ordinary config layers and does not apply requirements

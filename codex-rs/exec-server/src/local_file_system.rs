@@ -78,6 +78,17 @@ impl LocalFileSystem {
 }
 
 impl ExecutorFileSystem for LocalFileSystem {
+    fn canonicalize_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, AbsolutePathBuf> {
+        Box::pin(async move {
+            let (file_system, sandbox) = self.file_system_for(sandbox)?;
+            file_system.canonicalize_identity(path, sandbox).await
+        })
+    }
+
     fn read_file<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,
@@ -164,6 +175,19 @@ impl ExecutorFileSystem for LocalFileSystem {
 }
 
 impl ExecutorFileSystem for UnsandboxedFileSystem {
+    fn canonicalize_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, AbsolutePathBuf> {
+        Box::pin(async move {
+            reject_platform_sandbox_context(sandbox)?;
+            self.file_system
+                .canonicalize_identity(path, /*sandbox*/ None)
+                .await
+        })
+    }
+
     fn read_file<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,
@@ -263,6 +287,17 @@ impl ExecutorFileSystem for UnsandboxedFileSystem {
 }
 
 impl ExecutorFileSystem for DirectFileSystem {
+    fn canonicalize_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, AbsolutePathBuf> {
+        Box::pin(async move {
+            reject_sandbox_context(sandbox)?;
+            AbsolutePathBuf::try_from(tokio::fs::canonicalize(path.as_path()).await?)
+        })
+    }
+
     fn read_file<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,

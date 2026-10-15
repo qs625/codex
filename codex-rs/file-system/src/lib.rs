@@ -144,6 +144,19 @@ pub type FileSystemFuture<'a, T> = Pin<Box<dyn Future<Output = FileSystemResult<
 /// Abstract filesystem access used by components that may operate locally or via
 /// a remote executor.
 pub trait ExecutorFileSystem: Send + Sync {
+    /// Returns a stable identity for deduplicating paths on this filesystem.
+    ///
+    /// Remote implementations may keep the original path when their protocol
+    /// does not expose canonicalization. Callers must continue using the
+    /// original path for I/O.
+    fn canonicalize_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, AbsolutePathBuf> {
+        Box::pin(async move { Ok(path.clone()) })
+    }
+
     fn read_file<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,
@@ -210,6 +223,17 @@ pub trait ExecutorFileSystem: Send + Sync {
 pub struct LocalFileSystem;
 
 impl ExecutorFileSystem for LocalFileSystem {
+    fn canonicalize_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, AbsolutePathBuf> {
+        Box::pin(async move {
+            reject_sandbox_context(sandbox)?;
+            AbsolutePathBuf::try_from(std::fs::canonicalize(path.as_path())?)
+        })
+    }
+
     fn read_file<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,

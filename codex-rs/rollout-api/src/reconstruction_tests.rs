@@ -376,7 +376,7 @@ fn legacy_compaction_without_replacement_history_filters_context_and_warning_mes
     let rollout_items = vec![
         RolloutItem::ResponseItem(user_message("real user message")),
         RolloutItem::ResponseItem(user_message(
-            "# AGENTS.md instructions for project\n\n<INSTRUCTIONS>\ndo things\n</INSTRUCTIONS>",
+            "# Instructions for project\n\n<INSTRUCTIONS>\ndo things\n</INSTRUCTIONS>",
         )),
         RolloutItem::ResponseItem(user_message(
             "<ENVIRONMENT_CONTEXT>cwd=/tmp</ENVIRONMENT_CONTEXT>",

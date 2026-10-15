@@ -139,3 +139,134 @@ fn with_user_config_updates_matching_user_layer_without_replacing_active_profile
         Some("on-failure")
     );
 }
+
+#[test]
+fn with_project_layers_from_replaces_all_project_layers_and_preserves_other_layers() {
+    let temp_dir = TempDir::new().expect("tempdir");
+    let user_file = test_user_config_path(&temp_dir, "config.toml");
+    let old_project_folder = test_user_config_path(&temp_dir, "old/.morpheus");
+    let new_root_project_folder = test_user_config_path(&temp_dir, "new/.morpheus");
+    let new_nested_project_folder = test_user_config_path(&temp_dir, "new/nested/.morpheus");
+    let current = ConfigLayerStack::new(
+        vec![
+            ConfigLayerEntry::new(
+                ConfigLayerSource::User {
+                    file: user_file.clone(),
+                    profile: None,
+                },
+                toml::from_str(r#"model = "user""#).expect("user config"),
+            ),
+            ConfigLayerEntry::new(
+                ConfigLayerSource::Project {
+                    dot_codex_folder: old_project_folder,
+                },
+                toml::from_str(r#"model = "old-project""#).expect("old project config"),
+            ),
+            ConfigLayerEntry::new(
+                ConfigLayerSource::SessionFlags,
+                toml::from_str(r#"model = "session""#).expect("session config"),
+            ),
+        ],
+        ConfigRequirements::default(),
+        ConfigRequirementsToml::default(),
+    )
+    .expect("current stack")
+    .with_startup_warnings(vec!["stale project warning".to_string()]);
+    let fresh = ConfigLayerStack::new(
+        vec![
+            ConfigLayerEntry::new(
+                ConfigLayerSource::User {
+                    file: user_file,
+                    profile: None,
+                },
+                toml::from_str(r#"model = "fresh-user""#).expect("fresh user config"),
+            ),
+            ConfigLayerEntry::new(
+                ConfigLayerSource::Project {
+                    dot_codex_folder: new_root_project_folder.clone(),
+                },
+                toml::from_str(r#"model = "root-project""#).expect("root project config"),
+            ),
+            ConfigLayerEntry::new_disabled(
+                ConfigLayerSource::Project {
+                    dot_codex_folder: new_nested_project_folder.clone(),
+                },
+                toml::from_str(r#"model = "nested-project""#).expect("nested project config"),
+                "untrusted",
+            ),
+        ],
+        ConfigRequirements::default(),
+        ConfigRequirementsToml::default(),
+    )
+    .expect("fresh stack")
+    .with_startup_warnings(vec!["fresh project warning".to_string()]);
+
+    let replaced = current.with_project_layers_from(&fresh);
+    let layers = replaced.get_layers(
+        ConfigLayerStackOrdering::LowestPrecedenceFirst,
+        /*include_disabled*/ true,
+    );
+
+    assert!(matches!(&layers[0].name, ConfigLayerSource::User { .. }));
+    assert!(matches!(
+        &layers[1].name,
+        ConfigLayerSource::Project { dot_codex_folder }
+            if dot_codex_folder == &new_root_project_folder
+    ));
+    assert!(matches!(
+        &layers[2].name,
+        ConfigLayerSource::Project { dot_codex_folder }
+            if dot_codex_folder == &new_nested_project_folder
+    ));
+    assert!(layers[2].is_disabled());
+    assert!(matches!(&layers[3].name, ConfigLayerSource::SessionFlags));
+    assert_eq!(
+        replaced
+            .effective_config()
+            .get("model")
+            .and_then(toml::Value::as_str),
+        Some("session")
+    );
+    assert_eq!(
+        replaced.startup_warnings(),
+        Some(["fresh project warning".to_string()].as_slice())
+    );
+}
+
+#[test]
+fn with_project_layers_from_removes_old_projects_when_fresh_stack_has_none() {
+    let temp_dir = TempDir::new().expect("tempdir");
+    let project_folder = test_user_config_path(&temp_dir, "project/.morpheus");
+    let current = ConfigLayerStack::new(
+        vec![
+            ConfigLayerEntry::new(
+                ConfigLayerSource::Project {
+                    dot_codex_folder: project_folder,
+                },
+                toml::from_str(r#"model = "project""#).expect("project config"),
+            ),
+            ConfigLayerEntry::new(
+                ConfigLayerSource::SessionFlags,
+                toml::from_str(r#"model = "session""#).expect("session config"),
+            ),
+        ],
+        ConfigRequirements::default(),
+        ConfigRequirementsToml::default(),
+    )
+    .expect("current stack");
+    let fresh = ConfigLayerStack::new(
+        Vec::new(),
+        ConfigRequirements::default(),
+        ConfigRequirementsToml::default(),
+    )
+    .expect("fresh stack");
+
+    let replaced = current.with_project_layers_from(&fresh);
+    let layers = replaced.get_layers(
+        ConfigLayerStackOrdering::LowestPrecedenceFirst,
+        /*include_disabled*/ true,
+    );
+
+    assert_eq!(layers.len(), 1);
+    assert!(matches!(&layers[0].name, ConfigLayerSource::SessionFlags));
+}

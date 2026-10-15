@@ -799,6 +799,7 @@ impl AgentControl {
             .register_external_live_thread_snapshot_with_features(
                 thread_id,
                 snapshot,
+                config.session_layers.clone(),
                 Some(Arc::clone(&live_thread)),
                 config.features.clone(),
                 AgentStatus::Running,
@@ -1015,6 +1016,7 @@ impl AgentControl {
                         }),
                     &agent_metadata,
                 ),
+                config.session_layers.clone(),
                 Some(Arc::clone(&live_thread)),
                 config.features.clone(),
                 AgentStatus::Running,
@@ -1367,6 +1369,7 @@ impl AgentControl {
                         session_source.clone(),
                         &agent_metadata,
                     ),
+                    config.session_layers.clone(),
                     Some(Arc::clone(&live_thread)),
                     config.features.clone(),
                     AgentStatus::Running,

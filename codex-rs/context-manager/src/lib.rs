@@ -18,6 +18,7 @@ pub use contextual_user_message::has_non_contextual_dev_message_content;
 pub use contextual_user_message::is_contextual_dev_message_content;
 pub use contextual_user_message::is_contextual_user_fragment;
 pub use contextual_user_message::is_contextual_user_message_content;
+pub use contextual_user_message::is_instruction_context_text;
 pub use contextual_user_message::parse_visible_hook_prompt_message;
 pub use fragment::ContextualUserFragment;
 pub use history::ContextManager;

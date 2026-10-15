@@ -495,6 +495,10 @@ instruction_files = [
 
     let initial_context_text = response_input_text(&snapshot.response_items);
     assert!(
+        initial_context_text.contains("# Instructions for "),
+        "{initial_context_text}"
+    );
+    assert!(
         initial_context_text.contains("Home compact instruction body."),
         "{initial_context_text}"
     );
@@ -585,6 +589,162 @@ instruction_files = [
     let installed_text = response_input_text(installed_history.raw_items());
     assert!(installed_text.contains("Project compact preference body."));
     assert!(installed_text.contains("Project compact understanding body."));
+}
+
+#[tokio::test]
+async fn project_config_reload_replaces_removed_or_disabled_files_and_keeps_runtime_files() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let codex_home = temp.path().join("home");
+    let project_root = temp.path().join("project");
+    let project_config_dir = project_root.join(".morpheus");
+    let project_instruction_path = temp.path().join("outside-project.md");
+    let runtime_instruction_path = temp.path().join("runtime.md");
+    let stale_fallback_path = project_root.join("PROJECT.md");
+    std::fs::create_dir_all(&project_config_dir).expect("project config dir");
+    std::fs::create_dir_all(&codex_home).expect("codex home");
+    std::fs::write(project_root.join(".git"), "gitdir: here").expect("git marker");
+    std::fs::write(&project_instruction_path, "project").expect("project instruction");
+    std::fs::write(&runtime_instruction_path, "runtime").expect("runtime instruction");
+    std::fs::write(&stale_fallback_path, "stale fallback").expect("fallback instruction");
+    std::fs::write(
+        project_config_dir.join(CONFIG_TOML_FILE),
+        format!(
+            "instruction_files = [\"{}\"]\nproject_doc_max_bytes = 0\nproject_doc_fallback_filenames = [\"PROJECT.md\"]\n",
+            project_instruction_path.display()
+        ),
+    )
+    .expect("project config");
+    write_project_trust_config(&codex_home, &[(&project_root, TrustLevel::Trusted)])
+        .await
+        .expect("trusted project");
+
+    let mut config = ConfigBuilder::default()
+        .codex_home(codex_home.clone())
+        .fallback_cwd(Some(project_root.clone()))
+        .build()
+        .await
+        .expect("config");
+    let project_instruction = project_instruction_path.abs();
+    let runtime_instruction = runtime_instruction_path.abs();
+    assert_eq!(config.instruction_files, vec![project_instruction.clone()]);
+    config.instruction_files.push(runtime_instruction.clone());
+    config.startup_warnings = vec!["stale project warning".to_string()];
+    config.config_layer_stack = config
+        .config_layer_stack
+        .clone()
+        .with_startup_warnings(vec!["stale project warning".to_string()]);
+
+    std::fs::write(project_config_dir.join(CONFIG_TOML_FILE), "").expect("remove project source");
+    let reloaded = Session::reload_project_config_for_cwd(&config)
+        .await
+        .expect("reload after removal");
+    assert_eq!(
+        reloaded.instruction_files,
+        vec![runtime_instruction.clone()]
+    );
+    assert!(reloaded.project_doc_max_bytes > 0);
+    assert!(reloaded.project_doc_fallback_filenames.is_empty());
+    assert!(
+        !reloaded
+            .startup_warnings
+            .iter()
+            .any(|warning| warning == "stale project warning")
+    );
+    assert!(
+        !reloaded
+            .config_layer_stack
+            .startup_warnings()
+            .unwrap_or_default()
+            .iter()
+            .any(|warning| warning == "stale project warning")
+    );
+    let sources = AgentsMdManager::new(&reloaded)
+        .instruction_sources(LOCAL_FS.as_ref())
+        .await;
+    assert!(!sources.contains(&stale_fallback_path.abs()));
+
+    std::fs::write(
+        project_config_dir.join(CONFIG_TOML_FILE),
+        format!(
+            "instruction_files = [\"{}\"]\n",
+            project_instruction.display()
+        ),
+    )
+    .expect("restore project config");
+    write_project_trust_config(&codex_home, &[(&project_root, TrustLevel::Untrusted)])
+        .await
+        .expect("disable project");
+    let reloaded = Session::reload_project_config_for_cwd(&config)
+        .await
+        .expect("reload disabled project");
+    assert_eq!(reloaded.instruction_files, vec![runtime_instruction]);
+    let sources = AgentsMdManager::new(&reloaded)
+        .instruction_sources(LOCAL_FS.as_ref())
+        .await;
+    assert!(!sources.contains(&project_instruction));
+    assert!(reloaded.project_doc_max_bytes > 0);
+    assert!(reloaded.project_doc_fallback_filenames.is_empty());
+}
+
+#[tokio::test]
+async fn project_config_reload_preserves_session_layer_instruction_files() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let codex_home = temp.path().join("home");
+    let project_root = temp.path().join("project");
+    let project_config_dir = project_root.join(".morpheus");
+    let role_instruction_path = temp.path().join("role.md");
+    std::fs::create_dir_all(&project_config_dir).expect("project config dir");
+    std::fs::create_dir_all(&codex_home).expect("codex home");
+    std::fs::write(project_root.join(".git"), "gitdir: here").expect("git marker");
+    std::fs::write(project_config_dir.join(CONFIG_TOML_FILE), "").expect("project config");
+    std::fs::write(&role_instruction_path, "role instruction").expect("role instruction");
+    write_project_trust_config(&codex_home, &[(&project_root, TrustLevel::Trusted)])
+        .await
+        .expect("trusted project");
+
+    let mut config = ConfigBuilder::default()
+        .codex_home(codex_home)
+        .fallback_cwd(Some(project_root))
+        .build()
+        .await
+        .expect("config");
+    let role_instruction = role_instruction_path.abs();
+    let mut layers = config
+        .config_layer_stack
+        .get_layers(
+            ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ true,
+        )
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    layers.push(config_service::ConfigLayerEntry::new(
+        codex_config_types::ConfigLayerSource::SessionFlags,
+        toml::Value::try_from(ConfigToml {
+            instruction_files: Some(vec![role_instruction.clone()]),
+            ..Default::default()
+        })
+        .expect("session layer config"),
+    ));
+    config.config_layer_stack = ConfigLayerStack::new(
+        layers,
+        config.config_layer_stack.requirements().clone(),
+        config.config_layer_stack.requirements_toml().clone(),
+    )
+    .expect("config layer stack");
+    config.instruction_files = vec![role_instruction.clone()];
+
+    let reloaded = Session::reload_project_config_for_cwd(&config)
+        .await
+        .expect("reload project config");
+
+    assert_eq!(reloaded.instruction_files, vec![role_instruction.clone()]);
+    assert_eq!(
+        AgentsMdManager::new(&reloaded)
+            .instruction_sources(LOCAL_FS.as_ref())
+            .await,
+        vec![role_instruction]
+    );
 }
 
 #[tokio::test]

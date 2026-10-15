@@ -44,6 +44,7 @@ use app_test_support::write_chatgpt_auth;
 use codex_exec_server::LOCAL_FS;
 use codex_git_info::resolve_root_git_project_for_trust;
 use codex_login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
+use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::loader::project_trust_key;
 use config_service::types::AuthCredentialsStoreMode;
 use pretty_assertions::assert_eq;
@@ -122,7 +123,7 @@ fn write_fake_claude_cli(bin_dir: &Path) -> Result<()> {
     let fake_claude = bin_dir.join("claude");
     std::fs::write(
         &fake_claude,
-        "#!/bin/sh\n# Test double for hidden external root start wiring.\nsleep 30\n",
+        "#!/bin/sh\n# Test double for hidden external root start wiring.\nwhile true; do sleep 0.1; done\n",
     )?;
     #[cfg(unix)]
     {
@@ -542,6 +543,80 @@ async fn thread_start_accepts_hidden_external_root_provider_and_emits_started() 
         "claude_cli",
         "startup item/completed notification",
     );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_start_external_root_preserves_session_instruction_sources_on_running_resume(
+) -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let fake_bin = TempDir::new()?;
+    write_fake_claude_cli(fake_bin.path())?;
+    let test_path = prepend_path_env(fake_bin.path())?;
+    let session_instruction = codex_home.path().join("external-session.md");
+    std::fs::write(&session_instruction, "external session instructions")?;
+    let mut request_config = std::collections::HashMap::new();
+    request_config.insert(
+        "instruction_files".to_string(),
+        serde_json::json!([session_instruction]),
+    );
+
+    let mut mcp =
+        McpProcess::new_with_env(codex_home.path(), &[("PATH", Some(test_path.as_str()))]).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let req_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_provider: Some("claude_cli".to_string()),
+            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+            config: Some(request_config),
+            ..Default::default()
+        })
+        .await?;
+    let response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(req_id)),
+    )
+    .await??;
+    let ThreadStartResponse {
+        thread,
+        instruction_sources,
+        ..
+    } = to_response::<ThreadStartResponse>(response)?;
+    let expected_sources = vec![AbsolutePathBuf::try_from(session_instruction)?];
+    assert_eq!(instruction_sources, expected_sources);
+    let expected_session_id = thread.session_id.clone();
+    let expected_model_provider = thread.model_provider.clone();
+    let expected_cwd = thread.cwd.clone();
+    let expected_token_usage = thread.token_usage.clone();
+    let expected_context_usage = thread.context_usage.clone();
+
+    let resume_req_id = mcp
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread.id,
+            ..Default::default()
+        })
+        .await?;
+    let resume_response = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(resume_req_id)),
+    )
+    .await??;
+    let ThreadResumeResponse {
+        thread: resumed_thread,
+        instruction_sources: resumed_sources,
+        ..
+    } = to_response::<ThreadResumeResponse>(resume_response)?;
+    assert_eq!(resumed_sources, expected_sources);
+    assert_eq!(resumed_thread.session_id, expected_session_id);
+    assert_eq!(resumed_thread.model_provider, expected_model_provider);
+    assert_eq!(resumed_thread.cwd, expected_cwd);
+    assert_eq!(resumed_thread.token_usage, expected_token_usage);
+    assert_eq!(resumed_thread.context_usage, expected_context_usage);
+    assert!(!resumed_thread.turns.is_empty());
 
     Ok(())
 }
@@ -2102,24 +2177,24 @@ async fn thread_start_response_includes_loaded_instruction_sources() -> Result<(
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let home_instruction_dir = codex_home.path().join("instructions");
+    std::fs::create_dir_all(&home_instruction_dir)?;
+    let home_instruction_path = home_instruction_dir.join("user-preferences.md");
+    std::fs::write(&home_instruction_path, "home instructions")?;
     let workspace = TempDir::new()?;
     let project_config_dir = workspace.path().join(".morpheus");
-    std::fs::create_dir_all(&project_config_dir)?;
-    let instruction_dir = workspace.path().join("instructions");
+    let instruction_dir = project_config_dir.join("instructions");
     std::fs::create_dir_all(&instruction_dir)?;
     let project_instruction_path = instruction_dir.join("project-understanding.md");
     let user_instruction_path = instruction_dir.join("user-preferences.md");
     std::fs::write(&project_instruction_path, "project instructions")?;
     std::fs::write(&user_instruction_path, "user instructions")?;
-    std::fs::write(
-        project_config_dir.join("config.toml"),
-        r#"
-instruction_files = [
-  "instructions/project-understanding.md",
-  "instructions/user-preferences.md",
-]
-"#,
-    )?;
+    std::fs::write(project_config_dir.join("config.toml"), "")?;
+    let config_path = codex_home.path().join("config.toml");
+    let mut config = std::fs::read_to_string(&config_path)?.parse::<toml_edit::DocumentMut>()?;
+    let workspace_key = workspace.path().to_string_lossy().into_owned();
+    config["projects"][workspace_key.as_str()]["trust_level"] = toml_edit::value("trusted");
+    std::fs::write(config_path, config.to_string())?;
 
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
@@ -2145,8 +2220,9 @@ instruction_files = [
         .map(normalize_path_for_comparison)
         .collect::<Vec<_>>();
     let expected_instruction_sources = vec![
-        std::fs::canonicalize(project_instruction_path)?,
-        std::fs::canonicalize(user_instruction_path)?,
+        std::fs::canonicalize(home_instruction_path)?,
+        project_instruction_path,
+        user_instruction_path,
     ]
     .into_iter()
     .map(normalize_path_for_comparison)

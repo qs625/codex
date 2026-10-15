@@ -501,20 +501,71 @@ pub(super) async fn ensure_listener_task_running(
     Ok(())
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "external listener subscription must be serialized against pending unloads"
+)]
 pub(super) async fn ensure_external_root_unload_watcher(
     listener_task_context: ListenerTaskContext,
     conversation_id: ThreadId,
     connection_id: ConnectionId,
 ) -> Result<EnsureConversationListenerResult, JSONRPCErrorError> {
-    let Some(thread_state) = listener_task_context
+    let session_id = SessionId::from(conversation_id);
+    if let Some(thread_state) = listener_task_context
         .thread_state_manager
-        .try_ensure_connection_subscribed(conversation_id, connection_id)
+        .existing_thread_state(conversation_id)
         .await
-    else {
-        return Ok(EnsureConversationListenerResult::ConnectionClosed);
+        && thread_state.lock().await.listener_matches(session_id)
+    {
+        let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
+        if pending_thread_unloads.contains(&conversation_id) {
+            return Err(invalid_request(format!(
+                "thread {conversation_id} is closing; retry after the thread is closed"
+            )));
+        }
+        return match listener_task_context
+            .thread_state_manager
+            .try_ensure_connection_subscribed(conversation_id, connection_id)
+            .await
+        {
+            Some(_) => Ok(EnsureConversationListenerResult::Attached),
+            None => Ok(EnsureConversationListenerResult::ConnectionClosed),
+        };
+    }
+
+    let (thread_state, inserted_subscription) = {
+        let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
+        if pending_thread_unloads.contains(&conversation_id) {
+            return Err(invalid_request(format!(
+                "thread {conversation_id} is closing; retry after the thread is closed"
+            )));
+        }
+        let Some(subscription) = listener_task_context
+            .thread_state_manager
+            .try_ensure_connection_subscribed_with_outcome(conversation_id, connection_id)
+            .await
+        else {
+            return Ok(EnsureConversationListenerResult::ConnectionClosed);
+        };
+        subscription
     };
 
-    let session_id = SessionId::from(conversation_id);
+    let Some(has_subscribers_rx) = listener_task_context
+        .thread_state_manager
+        .subscribe_to_has_connections(conversation_id)
+        .await
+    else {
+        if inserted_subscription {
+            let _ = listener_task_context
+                .thread_state_manager
+                .unsubscribe_connection_from_thread(conversation_id, connection_id)
+                .await;
+        }
+        return Err(invalid_request(format!(
+            "thread {conversation_id} is closing; retry after the thread is closed"
+        )));
+    };
+
     {
         let thread_state = thread_state.lock().await;
         if thread_state.listener_matches(session_id) {
@@ -522,21 +573,7 @@ pub(super) async fn ensure_external_root_unload_watcher(
         }
     }
 
-    let Some(mut has_subscribers_rx) = listener_task_context
-        .thread_state_manager
-        .subscribe_to_has_connections(conversation_id)
-        .await
-    else {
-        let _ = listener_task_context
-            .thread_state_manager
-            .unsubscribe_connection_from_thread(conversation_id, connection_id)
-            .await;
-        return Err(invalid_request(format!(
-            "thread {conversation_id} is closing; retry after the thread is closed"
-        )));
-    };
-
-    let (cancel_tx, mut cancel_rx) = oneshot::channel();
+    let (cancel_tx, cancel_rx) = oneshot::channel();
     let projected_thread_name = match listener_task_context
         .live_thread_history
         .read_live_thread(
@@ -568,7 +605,6 @@ pub(super) async fn ensure_external_root_unload_watcher(
         listener_generation
     };
     let delay = thread_unloading_delay();
-    let mut has_subscribers = (*has_subscribers_rx.borrow(), Instant::now());
 
     let ListenerTaskContext {
         outgoing,
@@ -578,69 +614,44 @@ pub(super) async fn ensure_external_root_unload_watcher(
         thread_watch_manager,
         ..
     } = listener_task_context;
+    let unload_attempt_has_subscribers_rx = has_subscribers_rx.clone();
 
     tokio::spawn(async move {
-        loop {
-            let unload_at = (!has_subscribers.0).then_some(has_subscribers.1 + delay);
-            match unload_at {
-                Some(unload_at) => {
-                    tokio::select! {
-                        _ = &mut cancel_rx => {
-                            break;
-                        }
-                        changed = has_subscribers_rx.changed() => {
-                            if changed.is_err() {
-                                break;
-                            }
-                            let current = *has_subscribers_rx.borrow();
-                            if has_subscribers.0 != current {
-                                has_subscribers = (current, Instant::now());
-                            }
-                        }
-                        _ = tokio::time::sleep_until(unload_at.into()) => {
-                            if *has_subscribers_rx.borrow() {
-                                has_subscribers = (true, Instant::now());
-                                continue;
-                            }
-                            {
-                                let mut pending_thread_unloads = pending_thread_unloads.lock().await;
-                                if pending_thread_unloads.contains(&conversation_id) {
-                                    continue;
-                                }
-                                pending_thread_unloads.insert(conversation_id);
-                            }
+        run_external_idle_unload_watcher(
+            has_subscribers_rx,
+            cancel_rx,
+            delay,
+            move || {
+                let thread_lifecycle_runtime = thread_lifecycle_runtime.clone();
+                let pending_thread_unloads = pending_thread_unloads.clone();
+                let unload_pending_thread_unloads = pending_thread_unloads.clone();
+                let has_subscribers_rx = unload_attempt_has_subscribers_rx.clone();
+                let outgoing = outgoing.clone();
+                let thread_state_manager = thread_state_manager.clone();
+                let thread_watch_manager = thread_watch_manager.clone();
+                async move {
+                    attempt_external_idle_unload(
+                        &thread_lifecycle_runtime,
+                        &pending_thread_unloads,
+                        &has_subscribers_rx,
+                        conversation_id,
+                        || {
                             unload_thread_without_subscribers(
                                 thread_lifecycle_runtime.clone(),
-                                outgoing.clone(),
-                                pending_thread_unloads.clone(),
-                                thread_state_manager.clone(),
-                                thread_watch_manager.clone(),
+                                outgoing,
+                                unload_pending_thread_unloads,
+                                thread_state_manager,
+                                thread_watch_manager,
                                 conversation_id,
                                 /*notify_if_already_removed*/ true,
                             )
-                            .await;
-                            break;
-                        }
-                    }
+                        },
+                    )
+                    .await
                 }
-                None => {
-                    tokio::select! {
-                        _ = &mut cancel_rx => {
-                            break;
-                        }
-                        changed = has_subscribers_rx.changed() => {
-                            if changed.is_err() {
-                                break;
-                            }
-                            let current = *has_subscribers_rx.borrow();
-                            if has_subscribers.0 != current {
-                                has_subscribers = (current, Instant::now());
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            },
+        )
+        .await;
 
         let mut thread_state = thread_state.lock().await;
         if thread_state.listener_generation == listener_generation {
@@ -649,6 +660,108 @@ pub(super) async fn ensure_external_root_unload_watcher(
     });
 
     Ok(EnsureConversationListenerResult::Attached)
+}
+
+async fn run_external_idle_unload_watcher<Attempt, AttemptFuture>(
+    mut has_subscribers_rx: watch::Receiver<bool>,
+    mut cancel_rx: oneshot::Receiver<()>,
+    delay: Duration,
+    mut attempt_unload: Attempt,
+) where
+    Attempt: FnMut() -> AttemptFuture,
+    AttemptFuture: std::future::Future<Output = bool>,
+{
+    let mut has_subscribers = (
+        *has_subscribers_rx.borrow(),
+        tokio::time::Instant::now(),
+    );
+    loop {
+        let unload_at = (!has_subscribers.0).then_some(has_subscribers.1 + delay);
+        match unload_at {
+            Some(unload_at) => {
+                tokio::select! {
+                    _ = &mut cancel_rx => {
+                        break;
+                    }
+                    changed = has_subscribers_rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let current = *has_subscribers_rx.borrow();
+                        if has_subscribers.0 != current {
+                            has_subscribers = (current, tokio::time::Instant::now());
+                        }
+                    }
+                    _ = tokio::time::sleep_until(unload_at) => {
+                        if attempt_unload().await {
+                            break;
+                        }
+                        has_subscribers = (
+                            *has_subscribers_rx.borrow(),
+                            tokio::time::Instant::now(),
+                        );
+                    }
+                }
+            }
+            None => {
+                tokio::select! {
+                    _ = &mut cancel_rx => {
+                        break;
+                    }
+                    changed = has_subscribers_rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let current = *has_subscribers_rx.borrow();
+                        if has_subscribers.0 != current {
+                            has_subscribers = (current, tokio::time::Instant::now());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn attempt_external_idle_unload<Unload, UnloadFuture>(
+    thread_lifecycle_runtime: &Arc<dyn ThreadLifecycleRuntime>,
+    pending_thread_unloads: &Arc<Mutex<HashSet<ThreadId>>>,
+    has_subscribers_rx: &watch::Receiver<bool>,
+    conversation_id: ThreadId,
+    unload: Unload,
+) -> bool
+where
+    Unload: FnOnce() -> UnloadFuture,
+    UnloadFuture: std::future::Future<Output = ()>,
+{
+    if *has_subscribers_rx.borrow() {
+        return false;
+    }
+    match thread_lifecycle_runtime
+        .live_thread_agent_status(conversation_id)
+        .await
+    {
+        Ok(AgentStatus::Running) => return false,
+        Ok(_) => {}
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %conversation_id,
+                "failed to read external live thread agent status before idle unload: {err}"
+            );
+            return false;
+        }
+    }
+    {
+        let mut pending_thread_unloads = pending_thread_unloads.lock().await;
+        if pending_thread_unloads.contains(&conversation_id)
+            || *has_subscribers_rx.borrow()
+        {
+            return false;
+        }
+        pending_thread_unloads.insert(conversation_id);
+    }
+    unload().await;
+    true
 }
 
 pub(super) async fn wait_for_thread_shutdown(
@@ -829,7 +942,7 @@ pub(super) async fn handle_pending_thread_resume_request(
     thread_watch_manager: &ThreadWatchManager,
     outgoing: &Arc<OutgoingMessageSender>,
     pending_thread_unloads: &Arc<Mutex<HashSet<ThreadId>>>,
-    live_thread_inspection: &Arc<dyn LiveThreadInspectionRuntime>,
+    _live_thread_inspection: &Arc<dyn LiveThreadInspectionRuntime>,
     thread_lifecycle_runtime: &Arc<dyn ThreadLifecycleRuntime>,
     live_thread_usage: &Arc<dyn LiveThreadUsageRuntime>,
     live_thread_goal: &Arc<dyn LiveThreadGoalRuntime>,
@@ -894,24 +1007,6 @@ pub(super) async fn handle_pending_thread_resume_request(
         redact_thread_resume_payloads(&mut thread);
     }
 
-    let live_thread_snapshot = match live_thread_inspection
-        .live_thread_snapshot(conversation_id)
-        .await
-    {
-        Ok(snapshot) => snapshot,
-        Err(err) => {
-            outgoing
-                .send_error(
-                    request_id,
-                    internal_error(format!(
-                        "failed to read live thread snapshot for resume {conversation_id}: {err}"
-                    )),
-                )
-                .await;
-            return;
-        }
-    };
-
     {
         let pending_thread_unloads = pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
@@ -964,7 +1059,7 @@ pub(super) async fn handle_pending_thread_resume_request(
     let sandbox = thread_response_sandbox_policy(&permission_profile, cwd.as_path());
     let active_permission_profile =
         thread_response_active_permission_profile(active_permission_profile);
-    thread.session_id = live_thread_snapshot.info.session_id.to_string();
+    thread.session_id = pending.session_id.to_string();
 
     let response = ThreadResumeResponse {
         thread,
@@ -1097,6 +1192,131 @@ pub(super) async fn resolve_pending_server_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+
+    struct FakeThreadLifecycleRuntime {
+        status: std::sync::Mutex<AgentStatus>,
+        status_read_started: tokio::sync::Mutex<Option<oneshot::Sender<()>>>,
+        status_read_release: tokio::sync::Mutex<Option<oneshot::Receiver<()>>>,
+        active_event_subscriptions: Arc<thread_service_api::ActiveEventSubscriptionTracker>,
+    }
+
+    impl FakeThreadLifecycleRuntime {
+        fn new(status: AgentStatus) -> Self {
+            Self {
+                status: std::sync::Mutex::new(status),
+                status_read_started: tokio::sync::Mutex::new(None),
+                status_read_release: tokio::sync::Mutex::new(None),
+                active_event_subscriptions: Arc::new(
+                    thread_service_api::ActiveEventSubscriptionTracker::default(),
+                ),
+            }
+        }
+
+        fn with_blocked_status_read(
+            status: AgentStatus,
+            status_read_started: oneshot::Sender<()>,
+            status_read_release: oneshot::Receiver<()>,
+        ) -> Self {
+            Self {
+                status: std::sync::Mutex::new(status),
+                status_read_started: tokio::sync::Mutex::new(Some(status_read_started)),
+                status_read_release: tokio::sync::Mutex::new(Some(status_read_release)),
+                active_event_subscriptions: Arc::new(
+                    thread_service_api::ActiveEventSubscriptionTracker::default(),
+                ),
+            }
+        }
+
+        fn set_status(&self, status: AgentStatus) {
+            *self.status.lock().expect("status lock") = status;
+        }
+    }
+
+    impl ThreadLifecycleRuntime for FakeThreadLifecycleRuntime {
+        fn shutdown_all_threads_bounded<'a>(
+            &'a self,
+            _timeout: Duration,
+        ) -> thread_service_api::ThreadServiceFuture<
+            'a,
+            thread_service_api::ThreadShutdownReport,
+        > {
+            Box::pin(async { thread_service_api::ThreadShutdownReport::default() })
+        }
+
+        fn shutdown_all_threads_for_runtime_teardown_bounded<'a>(
+            &'a self,
+            _timeout: Duration,
+        ) -> thread_service_api::ThreadServiceFuture<
+            'a,
+            thread_service_api::ThreadShutdownReport,
+        > {
+            Box::pin(async { thread_service_api::ThreadShutdownReport::default() })
+        }
+
+        fn shutdown_live_thread<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
+            Box::pin(async { Ok(String::new()) })
+        }
+
+        fn remove_live_thread<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'a, bool> {
+            Box::pin(async { true })
+        }
+
+        fn subscribe_thread_created(
+            &self,
+        ) -> tokio::sync::broadcast::Receiver<thread_service_api::ThreadCreatedEvent> {
+            tokio::sync::broadcast::channel(1).1
+        }
+
+        fn live_thread_agent_status<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<AgentStatus>> {
+            Box::pin(async move {
+                if let Some(started) = self.status_read_started.lock().await.take() {
+                    let _ = started.send(());
+                }
+                if let Some(release) = self.status_read_release.lock().await.take() {
+                    let _ = release.await;
+                }
+                Ok(self.status.lock().expect("status lock").clone())
+            })
+        }
+
+        fn live_thread_runtime_status<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            'a,
+            CodexResult<thread_service_api::ThreadRuntimeStatus>,
+        > {
+            Box::pin(async { Ok(thread_service_api::ThreadRuntimeStatus::Complete) })
+        }
+
+        fn subscribe_live_thread_status<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            'a,
+            CodexResult<watch::Receiver<AgentStatus>>,
+        > {
+            let status = self.status.lock().expect("status lock").clone();
+            Box::pin(async move { Ok(watch::channel(status).1) })
+        }
+
+        fn active_event_subscriptions(
+            &self,
+        ) -> Arc<thread_service_api::ActiveEventSubscriptionTracker> {
+            Arc::clone(&self.active_event_subscriptions)
+        }
+    }
 
     fn thread_with_lifecycle_status(lifecycle_status: ThreadLifecycleStatus) -> Thread {
         Thread {
@@ -1150,6 +1370,216 @@ mod tests {
             ThreadLifecycleStatus::Active {
                 active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
             }
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn external_idle_unload_watcher_retries_after_full_delay_then_unloads_once() {
+        let thread_id = ThreadId::new();
+        let runtime = Arc::new(FakeThreadLifecycleRuntime::new(AgentStatus::Running));
+        let runtime_trait: Arc<dyn ThreadLifecycleRuntime> = runtime.clone();
+        let pending_thread_unloads = Arc::new(Mutex::new(HashSet::new()));
+        let (_has_subscribers_tx, has_subscribers_rx) = watch::channel(false);
+        let attempt_has_subscribers_rx = has_subscribers_rx.clone();
+        let (_cancel_tx, cancel_rx) = oneshot::channel();
+        let delay = Duration::from_secs(60);
+        let attempt_calls = Arc::new(AtomicUsize::new(0));
+        let unload_calls = Arc::new(AtomicUsize::new(0));
+        let (watcher_started_tx, watcher_started_rx) = oneshot::channel();
+
+        let watcher = tokio::spawn({
+            let runtime = Arc::clone(&runtime);
+            let runtime_trait = Arc::clone(&runtime_trait);
+            let pending_thread_unloads = Arc::clone(&pending_thread_unloads);
+            let attempt_calls = Arc::clone(&attempt_calls);
+            let unload_calls = Arc::clone(&unload_calls);
+            async move {
+                let watcher_future = run_external_idle_unload_watcher(
+                    has_subscribers_rx,
+                    cancel_rx,
+                    delay,
+                    move || {
+                        let attempt_number = attempt_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                        if attempt_number == 2 {
+                            runtime.set_status(AgentStatus::Shutdown);
+                        }
+                        let runtime_trait = Arc::clone(&runtime_trait);
+                        let pending_thread_unloads = Arc::clone(&pending_thread_unloads);
+                        let has_subscribers_rx = attempt_has_subscribers_rx.clone();
+                        let unload_calls = Arc::clone(&unload_calls);
+                        async move {
+                            attempt_external_idle_unload(
+                                &runtime_trait,
+                                &pending_thread_unloads,
+                                &has_subscribers_rx,
+                                thread_id,
+                                move || async move {
+                                    unload_calls.fetch_add(1, Ordering::SeqCst);
+                                },
+                            )
+                            .await
+                        }
+                    },
+                );
+                tokio::pin!(watcher_future);
+                std::future::poll_fn(|cx| {
+                    match std::future::Future::poll(watcher_future.as_mut(), cx) {
+                        std::task::Poll::Pending => std::task::Poll::Ready(()),
+                        std::task::Poll::Ready(()) => {
+                            panic!("watcher should wait for its initial deadline")
+                        }
+                    }
+                })
+                .await;
+                watcher_started_tx
+                    .send(())
+                    .expect("watcher startup receiver should remain open");
+                watcher_future.await;
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(1), watcher_started_rx)
+            .await
+            .expect("watcher should start before timeout")
+            .expect("watcher should start");
+
+        tokio::time::advance(delay).await;
+        for _ in 0..10 {
+            if attempt_calls.load(Ordering::SeqCst) == 1 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(attempt_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(unload_calls.load(Ordering::SeqCst), 0);
+        assert!(!pending_thread_unloads.lock().await.contains(&thread_id));
+
+        tokio::time::advance(delay - Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(attempt_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(unload_calls.load(Ordering::SeqCst), 0);
+
+        tokio::time::advance(Duration::from_millis(1)).await;
+        for _ in 0..10 {
+            if attempt_calls.load(Ordering::SeqCst) == 2 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(attempt_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(unload_calls.load(Ordering::SeqCst), 1);
+        tokio::time::timeout(Duration::from_secs(1), watcher)
+            .await
+            .expect("watcher should finish after the second full delay")
+            .expect("watcher task should not panic");
+        assert!(pending_thread_unloads.lock().await.contains(&thread_id));
+    }
+
+    #[tokio::test]
+    async fn external_idle_unload_pending_entry_prevents_duplicate_unload() {
+        let thread_id = ThreadId::new();
+        let runtime_trait: Arc<dyn ThreadLifecycleRuntime> =
+            Arc::new(FakeThreadLifecycleRuntime::new(AgentStatus::Shutdown));
+        let pending_thread_unloads = Arc::new(Mutex::new(HashSet::from([thread_id])));
+        let (_has_subscribers_tx, has_subscribers_rx) = watch::channel(false);
+        let unload_calls = Arc::new(AtomicUsize::new(0));
+
+        let unloaded = attempt_external_idle_unload(
+            &runtime_trait,
+            &pending_thread_unloads,
+            &has_subscribers_rx,
+            thread_id,
+            {
+                let unload_calls = Arc::clone(&unload_calls);
+                move || async move {
+                    unload_calls.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+        )
+        .await;
+        assert!(!unloaded);
+        assert_eq!(unload_calls.load(Ordering::SeqCst), 0);
+        assert!(pending_thread_unloads.lock().await.contains(&thread_id));
+    }
+
+    #[tokio::test]
+    async fn external_idle_unload_preserves_subscription_added_during_status_check() {
+        let thread_id = ThreadId::new();
+        let connection_a = ConnectionId(1);
+        let connection_b = ConnectionId(2);
+        let thread_state_manager = ThreadStateManager::new();
+        thread_state_manager
+            .connection_initialized(connection_a, ConnectionCapabilities::default())
+            .await;
+        thread_state_manager
+            .connection_initialized(connection_b, ConnectionCapabilities::default())
+            .await;
+        thread_state_manager
+            .try_ensure_connection_subscribed(thread_id, connection_a)
+            .await
+            .expect("first connection should subscribe");
+        let has_subscribers_rx = thread_state_manager
+            .subscribe_to_has_connections(thread_id)
+            .await
+            .expect("thread should expose subscription state");
+        assert!(
+            thread_state_manager
+                .unsubscribe_connection_from_thread(thread_id, connection_a)
+                .await
+        );
+        assert!(!*has_subscribers_rx.borrow());
+
+        let (status_read_started_tx, status_read_started_rx) = oneshot::channel();
+        let (status_read_release_tx, status_read_release_rx) = oneshot::channel();
+        let runtime: Arc<dyn ThreadLifecycleRuntime> =
+            Arc::new(FakeThreadLifecycleRuntime::with_blocked_status_read(
+                AgentStatus::Shutdown,
+                status_read_started_tx,
+                status_read_release_rx,
+            ));
+        let pending_thread_unloads = Arc::new(Mutex::new(HashSet::new()));
+        let unload_calls = Arc::new(AtomicUsize::new(0));
+        let attempt = tokio::spawn({
+            let runtime = Arc::clone(&runtime);
+            let pending_thread_unloads = Arc::clone(&pending_thread_unloads);
+            let unload_calls = Arc::clone(&unload_calls);
+            async move {
+                attempt_external_idle_unload(
+                    &runtime,
+                    &pending_thread_unloads,
+                    &has_subscribers_rx,
+                    thread_id,
+                    move || async move {
+                        unload_calls.fetch_add(1, Ordering::SeqCst);
+                    },
+                )
+                .await
+            }
+        });
+
+        tokio::time::timeout(Duration::from_secs(1), status_read_started_rx)
+            .await
+            .expect("status read should start before timeout")
+            .expect("status read should start");
+        assert!(
+            thread_state_manager
+                .try_add_connection_to_thread(thread_id, connection_b)
+                .await
+        );
+        status_read_release_tx
+            .send(())
+            .expect("status read should still be waiting");
+
+        assert!(
+            !tokio::time::timeout(Duration::from_secs(1), attempt)
+                .await
+                .expect("unload attempt should complete before timeout")
+                .expect("unload attempt should not panic")
+        );
+        assert_eq!(unload_calls.load(Ordering::SeqCst), 0);
+        assert!(!pending_thread_unloads.lock().await.contains(&thread_id));
+        assert_eq!(
+            thread_state_manager.subscribed_connection_ids(thread_id).await,
+            vec![connection_b]
         );
     }
 }

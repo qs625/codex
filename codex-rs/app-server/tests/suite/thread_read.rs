@@ -2352,17 +2352,31 @@ fn thread_read_and_list_project_external_root_terminal_facts_without_live_runtim
 fn external_root_resume_returns_readonly_snapshot_and_fork_creates_native_thread() -> Result<()> {
     run_current_thread_test_with_stack(async {
         let codex_home = TempDir::new()?;
+        let persisted_workspace = TempDir::new()?;
+        let project_config_dir = persisted_workspace.path().join(".morpheus");
+        let project_instruction_dir = project_config_dir.join("instructions");
+        std::fs::create_dir_all(&project_instruction_dir)?;
+        std::fs::write(persisted_workspace.path().join(".git"), "gitdir: here")?;
+        std::fs::write(project_config_dir.join("config.toml"), "")?;
+        let project_instruction = project_instruction_dir.join("project.md");
+        std::fs::write(&project_instruction, "persisted workspace instructions")?;
         let completed_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000127")?;
         let errored_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000128")?;
         let running_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000129")?;
         let store_id = Uuid::new_v4().to_string();
         create_config_toml_with_thread_store(codex_home.path(), &store_id)?;
+        let config_path = codex_home.path().join("config.toml");
+        let mut config =
+            std::fs::read_to_string(&config_path)?.parse::<toml_edit::DocumentMut>()?;
+        let workspace_key = persisted_workspace.path().to_string_lossy().into_owned();
+        config["projects"][workspace_key.as_str()]["trust_level"] = toml_edit::value("trusted");
+        std::fs::write(config_path, config.to_string())?;
         let store = InMemoryThreadStore::for_id(store_id.clone());
         let _in_memory_store = InMemoryThreadStoreId { store_id };
         seed_external_root_store_thread(
             &store,
             completed_id,
-            codex_home.path(),
+            persisted_workspace.path(),
             vec![RolloutItem::EventMsg(EventMsg::TurnComplete(
                 TurnCompleteEvent {
                     turn_id: "turn-completed".to_string(),
@@ -2377,7 +2391,7 @@ fn external_root_resume_returns_readonly_snapshot_and_fork_creates_native_thread
         seed_external_root_store_thread(
             &store,
             errored_id,
-            codex_home.path(),
+            persisted_workspace.path(),
             vec![RolloutItem::EventMsg(EventMsg::ExternalTerminalStatus(
                 ExternalTerminalStatusEvent {
                     thread_id: errored_id,
@@ -2389,7 +2403,8 @@ fn external_root_resume_returns_readonly_snapshot_and_fork_creates_native_thread
             ))],
         )
         .await?;
-        seed_external_root_store_thread(&store, running_id, codex_home.path(), Vec::new()).await?;
+        seed_external_root_store_thread(&store, running_id, persisted_workspace.path(), Vec::new())
+            .await?;
 
         let loader_overrides = LoaderOverrides::without_managed_config_for_tests();
         let config = ConfigBuilder::default()
@@ -2440,6 +2455,7 @@ fn external_root_resume_returns_readonly_snapshot_and_fork_creates_native_thread
             .expect("completed external root thread/resume should return read-only snapshot");
         let ThreadResumeResponse {
             thread: completed_resume,
+            instruction_sources,
             model,
             service_tier,
             approval_policy,
@@ -2448,6 +2464,11 @@ fn external_root_resume_returns_readonly_snapshot_and_fork_creates_native_thread
             ..
         } = serde_json::from_value(completed_resume_result)?;
         assert_eq!(completed_resume.id, completed_id.to_string());
+        assert_eq!(instruction_sources.len(), 1);
+        assert_eq!(
+            instruction_sources[0].as_path(),
+            project_instruction.as_path()
+        );
         assert_eq!(completed_resume.model_provider, "claude_cli");
         assert_eq!(model, "stored-external-model");
         assert_eq!(service_tier, None);

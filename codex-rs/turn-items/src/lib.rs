@@ -34,6 +34,7 @@ use tracing::warn;
 use uuid::Uuid;
 
 use codex_context_manager::is_contextual_user_message_content;
+use codex_context_manager::is_instruction_context_text;
 use codex_context_manager::parse_visible_hook_prompt_message;
 
 mod assistant_stream;
@@ -330,7 +331,15 @@ pub fn injected_context_item_from_response_items(items: &[ResponseItem]) -> Opti
 }
 
 fn injected_context_section_label(role: &str, text: &str) -> &'static str {
-    if text_has_heading_prefix(text, "# AGENTS.md instructions") {
+    if is_instruction_context_text(text)
+        && text
+            .trim_start()
+            .get(.."# Instructions for ".len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("# Instructions for "))
+    {
+        return "Instructions";
+    }
+    if is_instruction_context_text(text) {
         return "AGENTS.md";
     }
     if text_has_heading_prefix(text, "# Agent Role:") {

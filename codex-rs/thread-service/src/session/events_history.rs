@@ -239,7 +239,6 @@ impl Session {
             .await
         {
             Ok(Some(user_instructions)) => Some(user_instructions),
-            Ok(None) if turn_context.config.instruction_files.is_empty() => fallback,
             Ok(None) => None,
             Err(err) => {
                 warn!("failed to refresh configured instruction files for turn context: {err}");

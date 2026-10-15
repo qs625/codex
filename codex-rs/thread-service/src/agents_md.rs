@@ -1,4 +1,14 @@
-//! User instruction assembly for model-visible project context.
+//! User instruction discovery and assembly for model-visible context.
+//!
+//! File-backed instructions are ordered as follows:
+//! 1. The applicable AGENTS.md hierarchy, from project root to cwd.
+//! 2. Direct ordinary files in `MORPHEUS_HOME/instructions`, sorted by path.
+//! 3. Direct ordinary files in enabled project-layer `instructions`
+//!    directories, in layer order and then sorted by path.
+//! 4. Legacy `instruction_files`, followed by the restricted compatibility
+//!    sources from disabled project layers.
+//!
+//! Canonical paths are deduplicated before all files share one byte budget.
 
 use crate::config::Config;
 use codex_features::Feature;
@@ -6,6 +16,7 @@ use codex_file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 #[cfg(test)]
 use exec_server_api::ExecEnvironment;
+use std::collections::BTreeSet;
 use std::io;
 use tracing::error;
 
@@ -18,15 +29,22 @@ pub const DEFAULT_AGENTS_MD_FILENAME: &str = "AGENTS.md";
 pub const LOCAL_AGENTS_MD_FILENAME: &str = "AGENTS.override.md";
 /// User-home instruction directory loaded from MORPHEUS_HOME.
 pub const MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME: &str = "instructions";
+/// Project instruction directory loaded from enabled project config layers.
+pub const PROJECT_INSTRUCTIONS_DIR_NAME: &str = "instructions";
 
-/// When both `Config::instructions` and AGENTS.md docs are present, they will
-/// be concatenated with the following separator.
-const AGENTS_MD_SEPARATOR: &str = "\n\n--- project-doc ---\n\n";
+/// Separates independently supplied instruction text from discovered files.
+const INSTRUCTION_SEPARATOR: &str = "\n\n--- instructions ---\n\n";
 
 /// Resolves configured instruction files into model-visible user instructions
 /// and source paths.
 pub struct AgentsMdManager<'a> {
     config: &'a Config,
+}
+
+#[derive(Debug, Default)]
+struct InstructionFileAssembly {
+    contents: Option<String>,
+    loaded_sources: Vec<AbsolutePathBuf>,
 }
 
 impl<'a> AgentsMdManager<'a> {
@@ -52,7 +70,7 @@ impl<'a> AgentsMdManager<'a> {
         match self.try_user_instructions_with_fs(fs).await {
             Ok(instructions) => instructions,
             Err(e) => {
-                error!("error trying to load configured instruction files: {e:#}");
+                error!("error trying to assemble instruction files: {e:#}");
                 self.render_user_instructions(None)
             }
         }
@@ -62,26 +80,20 @@ impl<'a> AgentsMdManager<'a> {
         &self,
         fs: &dyn ExecutorFileSystem,
     ) -> io::Result<Option<String>> {
-        let instruction_sources = self.visible_instruction_sources();
-        let explicit_instruction_docs = self
-            .read_instruction_files(fs, &instruction_sources)
-            .await?;
-        Ok(self.render_user_instructions(explicit_instruction_docs))
+        let assembly = self.assemble_instruction_files(fs).await?;
+        Ok(self.render_user_instructions(assembly.contents))
     }
 
-    fn render_user_instructions(
-        &self,
-        explicit_instruction_docs: Option<String>,
-    ) -> Option<String> {
+    fn render_user_instructions(&self, file_instructions: Option<String>) -> Option<String> {
         let mut output = String::new();
 
         if let Some(instructions) = self.config.user_instructions.clone() {
             output.push_str(&instructions);
         }
 
-        if let Some(docs) = explicit_instruction_docs {
+        if let Some(docs) = file_instructions {
             if !output.is_empty() {
-                output.push_str(AGENTS_MD_SEPARATOR);
+                output.push_str(INSTRUCTION_SEPARATOR);
             }
             output.push_str(&docs);
         }
@@ -100,25 +112,76 @@ impl<'a> AgentsMdManager<'a> {
         }
     }
 
-    /// Returns all explicit instruction source files included in the current
-    /// config.
-    pub async fn instruction_sources(&self, _fs: &dyn ExecutorFileSystem) -> Vec<AbsolutePathBuf> {
-        self.visible_instruction_sources()
+    /// Returns the source files that contributed model-visible instruction
+    /// content, in the same order as the assembled content.
+    pub async fn instruction_sources(&self, fs: &dyn ExecutorFileSystem) -> Vec<AbsolutePathBuf> {
+        match self.assemble_instruction_files(fs).await {
+            Ok(assembly) => assembly.loaded_sources,
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to assemble instruction sources");
+                Vec::new()
+            }
+        }
     }
 
-    fn visible_instruction_sources(&self) -> Vec<AbsolutePathBuf> {
-        let mut sources = self.config.instruction_files.clone();
-        let mut seen = sources
-            .iter()
-            .cloned()
-            .collect::<std::collections::BTreeSet<_>>();
+    async fn instruction_candidates(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+    ) -> io::Result<Vec<AbsolutePathBuf>> {
+        let mut candidates = self.agents_md_sources(fs).await?;
+        candidates.extend(
+            self.instruction_dir_sources(
+                fs,
+                self.config
+                    .codex_home
+                    .join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME),
+            )
+            .await?,
+        );
+        candidates.extend(self.project_instruction_sources(fs).await?);
+        candidates.extend(self.config.instruction_files.iter().cloned());
+        candidates.extend(self.disabled_project_instruction_sources());
 
-        for path in self.morpheus_home_instruction_sources() {
-            if seen.insert(path.clone()) {
+        let mut sources = Vec::new();
+        let mut seen = BTreeSet::new();
+        for path in candidates {
+            let identity = fs
+                .canonicalize_identity(&path, /*sandbox*/ None)
+                .await
+                .unwrap_or_else(|_| path.clone());
+            if seen.insert(identity) {
                 sources.push(path);
             }
         }
+        Ok(sources)
+    }
 
+    async fn project_instruction_sources(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+    ) -> io::Result<Vec<AbsolutePathBuf>> {
+        let mut sources = Vec::new();
+        for layer in self.config.config_layer_stack.get_layers(
+            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ false,
+        ) {
+            let codex_config_types::ConfigLayerSource::Project { dot_codex_folder } = &layer.name
+            else {
+                continue;
+            };
+            sources.extend(
+                self.instruction_dir_sources(
+                    fs,
+                    dot_codex_folder.join(PROJECT_INSTRUCTIONS_DIR_NAME),
+                )
+                .await?,
+            );
+        }
+        Ok(sources)
+    }
+
+    fn disabled_project_instruction_sources(&self) -> Vec<AbsolutePathBuf> {
+        let mut sources = Vec::new();
         for layer in self.config.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
             /*include_disabled*/ true,
@@ -153,66 +216,178 @@ impl<'a> AgentsMdManager<'a> {
                 let Ok(canonical_path) = AbsolutePathBuf::try_from(canonical_path) else {
                     continue;
                 };
-                if seen.insert(canonical_path.clone()) {
-                    sources.push(canonical_path);
+                sources.push(canonical_path);
+            }
+        }
+        sources
+    }
+
+    async fn instruction_dir_sources(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+        instructions_dir: AbsolutePathBuf,
+    ) -> io::Result<Vec<AbsolutePathBuf>> {
+        let entries = match fs.read_directory(&instructions_dir, /*sandbox*/ None).await {
+            Ok(entries) => entries,
+            Err(err) => {
+                tracing::warn!(
+                    path = %instructions_dir.display(),
+                    error = %err,
+                    "failed to enumerate optional instruction directory; skipping"
+                );
+                return Ok(Vec::new());
+            }
+        };
+        let mut files = Vec::new();
+        for entry in entries {
+            if entry.file_name.is_empty() || entry.file_name.starts_with('.') || !entry.is_file {
+                continue;
+            }
+            let path = instructions_dir.join(&entry.file_name);
+            let metadata = match fs.get_metadata(&path, /*sandbox*/ None).await {
+                Ok(metadata) => metadata,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                Err(err) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %err,
+                        "failed to inspect optional instruction file; skipping"
+                    );
+                    continue;
+                }
+            };
+            if !metadata.is_file || metadata.is_symlink {
+                continue;
+            }
+            files.push(path);
+        }
+        files.sort();
+        Ok(files)
+    }
+
+    async fn agents_md_sources(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+    ) -> io::Result<Vec<AbsolutePathBuf>> {
+        if self.config.project_doc_max_bytes == 0 {
+            return Ok(Vec::new());
+        }
+
+        let cwd = self.config.cwd.clone();
+
+        let mut merged = toml::Value::Table(toml::map::Map::new());
+        for layer in self.config.config_layer_stack.get_layers(
+            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ false,
+        ) {
+            if matches!(
+                &layer.name,
+                codex_config_types::ConfigLayerSource::Project { .. }
+            ) {
+                continue;
+            }
+            config_service::merge_toml_values(&mut merged, &layer.config);
+        }
+        let project_root_markers = match config_service::project_root_markers_from_config(&merged) {
+            Ok(Some(markers)) => markers,
+            Ok(None) => config_service::default_project_root_markers(),
+            Err(err) => {
+                tracing::warn!("invalid project_root_markers: {err}");
+                config_service::default_project_root_markers()
+            }
+        };
+
+        let mut project_root = None;
+        if !project_root_markers.is_empty() {
+            'ancestors: for ancestor in cwd.ancestors() {
+                for marker in &project_root_markers {
+                    match fs
+                        .get_metadata(&ancestor.join(marker), /*sandbox*/ None)
+                        .await
+                    {
+                        Ok(_) => {
+                            project_root = Some(ancestor.clone());
+                            break 'ancestors;
+                        }
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                        Err(err) => {
+                            tracing::warn!(
+                                path = %ancestor.join(marker).display(),
+                                error = %err,
+                                "failed to inspect project root marker; continuing discovery"
+                            );
+                        }
+                    }
                 }
             }
         }
 
-        sources
-    }
-
-    fn morpheus_home_instruction_sources(&self) -> Vec<AbsolutePathBuf> {
-        let instructions_dir = self
-            .config
-            .codex_home
-            .join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME);
-        let Ok(entries) = std::fs::read_dir(instructions_dir.as_path()) else {
-            return Vec::new();
+        let search_dirs = if let Some(project_root) = project_root {
+            let mut dirs = Vec::new();
+            let mut cursor = cwd;
+            loop {
+                dirs.push(cursor.clone());
+                if cursor == project_root {
+                    break;
+                }
+                let Some(parent) = cursor.parent() else {
+                    break;
+                };
+                cursor = parent;
+            }
+            dirs.reverse();
+            dirs
+        } else {
+            vec![cwd]
         };
-        let mut files = Vec::new();
-        for entry in entries.flatten() {
-            let file_name = entry.file_name();
-            let Some(file_name) = file_name.to_str() else {
-                continue;
-            };
-            if file_name.is_empty() || file_name.starts_with('.') {
-                continue;
+
+        let candidate_filenames = self.agents_md_candidate_filenames();
+        let mut sources = Vec::new();
+        for directory in search_dirs {
+            for filename in &candidate_filenames {
+                let candidate = directory.join(filename);
+                match fs.get_metadata(&candidate, /*sandbox*/ None).await {
+                    Ok(metadata) if metadata.is_file => {
+                        sources.push(candidate);
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                    Err(err) => return Err(err),
+                }
             }
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if !file_type.is_file() {
-                continue;
-            }
-            let path = entry.path();
-            let Ok(path) = AbsolutePathBuf::try_from(path) else {
-                continue;
-            };
-            files.push(path);
         }
-        files.sort();
-        files
+        Ok(sources)
     }
 
-    async fn read_instruction_files(
+    fn agents_md_candidate_filenames(&self) -> Vec<&str> {
+        let mut names = Vec::with_capacity(2 + self.config.project_doc_fallback_filenames.len());
+        names.push(LOCAL_AGENTS_MD_FILENAME);
+        names.push(DEFAULT_AGENTS_MD_FILENAME);
+        for candidate in &self.config.project_doc_fallback_filenames {
+            let candidate = candidate.as_str();
+            if is_safe_instruction_filename(candidate) && !names.contains(&candidate) {
+                names.push(candidate);
+            }
+        }
+        names
+    }
+
+    async fn assemble_instruction_files(
         &self,
         fs: &dyn ExecutorFileSystem,
-        instruction_files: &[AbsolutePathBuf],
-    ) -> io::Result<Option<String>> {
-        if instruction_files.is_empty() {
-            return Ok(None);
-        }
-
+    ) -> io::Result<InstructionFileAssembly> {
         let max_total = self.config.project_doc_max_bytes;
         if max_total == 0 {
-            return Ok(None);
+            return Ok(InstructionFileAssembly::default());
         }
 
+        let instruction_files = self.instruction_candidates(fs).await?;
         let mut remaining: u64 = max_total as u64;
         let mut parts = Vec::new();
+        let mut loaded_sources = Vec::new();
 
-        for path in instruction_files {
+        for path in &instruction_files {
             if remaining == 0 {
                 break;
             }
@@ -245,16 +420,25 @@ impl<'a> AgentsMdManager<'a> {
             let text = String::from_utf8_lossy(&data).to_string();
             if !text.trim().is_empty() {
                 parts.push(text);
+                loaded_sources.push(path.clone());
                 remaining = remaining.saturating_sub(data.len() as u64);
             }
         }
 
-        if parts.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(parts.join("\n\n")))
-        }
+        Ok(InstructionFileAssembly {
+            contents: (!parts.is_empty()).then(|| parts.join("\n\n")),
+            loaded_sources,
+        })
     }
+}
+
+fn is_safe_instruction_filename(candidate: &str) -> bool {
+    !candidate.is_empty()
+        && candidate != "."
+        && candidate != ".."
+        && !candidate
+            .chars()
+            .any(|character| matches!(character, '\0' | '/' | '\\' | ':'))
 }
 
 fn canonical_repo_local_path(

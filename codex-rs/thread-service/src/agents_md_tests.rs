@@ -69,6 +69,91 @@ async fn no_environment_returns_none() {
 }
 
 #[tokio::test]
+async fn agents_md_hierarchy_is_loaded_from_project_root_to_cwd() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    fs::write(tmp.path().join(".git"), "gitdir: elsewhere").unwrap();
+    fs::write(tmp.path().join(DEFAULT_AGENTS_MD_FILENAME), "root").unwrap();
+    let nested = tmp.path().join("workspace/crate");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join(DEFAULT_AGENTS_MD_FILENAME), "nested").unwrap();
+
+    let mut config = make_config(&tmp, 4096, None).await;
+    config.cwd = AbsolutePathBuf::try_from(nested).expect("absolute cwd");
+
+    let res = get_user_instructions(&config).await.expect("doc expected");
+    assert_eq!(res, "root\n\nnested");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn agents_md_hierarchy_uses_logical_cwd_ancestors_through_symlink() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let project_root = tmp.path().join("logical-project");
+    let physical_cwd = tmp.path().join("physical-worktree");
+    fs::create_dir_all(&project_root).unwrap();
+    fs::create_dir_all(&physical_cwd).unwrap();
+    fs::write(project_root.join(".git"), "gitdir: elsewhere").unwrap();
+    fs::write(
+        project_root.join(DEFAULT_AGENTS_MD_FILENAME),
+        "logical root",
+    )
+    .unwrap();
+    let logical_cwd = project_root.join("linked-cwd");
+    std::os::unix::fs::symlink(&physical_cwd, &logical_cwd).unwrap();
+
+    let mut config = make_config(&tmp, 4096, None).await;
+    config.cwd = AbsolutePathBuf::try_from(logical_cwd).expect("absolute logical cwd");
+
+    assert_eq!(
+        get_user_instructions(&config).await,
+        Some("logical root".to_string())
+    );
+}
+
+#[tokio::test]
+async fn agents_override_wins_and_configured_fallback_is_used() {
+    let sandbox = tempfile::tempdir().expect("sandbox tempdir");
+    let tmp = tempfile::tempdir_in(sandbox.path()).expect("repo tempdir");
+    fs::write(tmp.path().join(DEFAULT_AGENTS_MD_FILENAME), "default").unwrap();
+    fs::write(tmp.path().join(LOCAL_AGENTS_MD_FILENAME), "override").unwrap();
+
+    let config = make_config(&tmp, 4096, None).await;
+    assert_eq!(
+        get_user_instructions(&config).await,
+        Some("override".to_string())
+    );
+
+    fs::remove_file(tmp.path().join(LOCAL_AGENTS_MD_FILENAME)).unwrap();
+    fs::remove_file(tmp.path().join(DEFAULT_AGENTS_MD_FILENAME)).unwrap();
+    fs::write(tmp.path().join("PROJECT.md"), "fallback").unwrap();
+    let outside_name = format!(
+        "{}-outside.md",
+        tmp.path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("tempdir name")
+    );
+    fs::write(tmp.path().parent().unwrap().join(&outside_name), "outside").unwrap();
+    fs::create_dir_all(tmp.path().join("nested")).unwrap();
+    fs::write(tmp.path().join("nested/inside.md"), "nested").unwrap();
+    let mut config = make_config(&tmp, 4096, None).await;
+    config.project_doc_fallback_filenames = vec![
+        format!("../{outside_name}"),
+        "nested/inside.md".to_string(),
+        r"nested\inside.md".to_string(),
+        "/tmp/outside.md".to_string(),
+        "C:outside.md".to_string(),
+        ".".to_string(),
+        "..".to_string(),
+        "PROJECT.md".to_string(),
+    ];
+    assert_eq!(
+        get_user_instructions(&config).await,
+        Some("fallback".to_string())
+    );
+}
+
+#[tokio::test]
 async fn explicit_instruction_files_are_loaded_in_order() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let instructions_dir = tmp.path().join("instructions");
@@ -143,7 +228,105 @@ async fn morpheus_home_instructions_do_not_break_explicit_instruction_files() {
 
     let res = get_user_instructions(&config).await.expect("doc expected");
 
-    assert_eq!(res, "explicit\n\nhome");
+    assert_eq!(res, "home\n\nexplicit");
+}
+
+#[tokio::test]
+async fn invalid_optional_instruction_directory_does_not_drop_agents_md() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    fs::write(tmp.path().join(DEFAULT_AGENTS_MD_FILENAME), "root").unwrap();
+    let config = make_config(&tmp, 4096, None).await;
+    fs::create_dir_all(config.codex_home.as_path()).unwrap();
+    fs::write(
+        config
+            .codex_home
+            .join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME)
+            .as_path(),
+        "not a directory",
+    )
+    .unwrap();
+
+    assert_eq!(
+        get_user_instructions(&config).await,
+        Some("root".to_string())
+    );
+}
+
+#[tokio::test]
+async fn enabled_project_instruction_files_are_loaded_in_stable_order() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dot_morpheus = tmp.path().join(".morpheus");
+    let instructions_dir = dot_morpheus.join(PROJECT_INSTRUCTIONS_DIR_NAME);
+    fs::create_dir_all(&instructions_dir).unwrap();
+    fs::write(instructions_dir.join("20-second.md"), "second").unwrap();
+    fs::write(instructions_dir.join("10-first.md"), "first").unwrap();
+    fs::write(instructions_dir.join(".hidden.md"), "hidden").unwrap();
+    fs::create_dir_all(instructions_dir.join("nested")).unwrap();
+
+    let mut config = make_config(&tmp, 4096, None).await;
+    config.config_layer_stack = ConfigLayerStack::new(
+        vec![ConfigLayerEntry::new(
+            codex_config_types::ConfigLayerSource::Project {
+                dot_codex_folder: AbsolutePathBuf::try_from(dot_morpheus)
+                    .expect("absolute project config dir"),
+            },
+            toml::Value::Table(toml::map::Map::new()),
+        )],
+        Default::default(),
+        Default::default(),
+    )
+    .expect("config layer stack");
+
+    let res = get_user_instructions(&config).await.expect("doc expected");
+    assert_eq!(res, "first\n\nsecond");
+}
+
+#[tokio::test]
+async fn instruction_groups_have_stable_order_and_share_one_budget() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    fs::write(tmp.path().join(DEFAULT_AGENTS_MD_FILENAME), "aaaa").unwrap();
+
+    let mut config = make_config(&tmp, 6, None).await;
+    let home_instructions = config.codex_home.join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME);
+    fs::create_dir_all(home_instructions.as_path()).unwrap();
+    fs::write(home_instructions.join("home.md").as_path(), "bbbb").unwrap();
+
+    let dot_morpheus = tmp.path().join(".morpheus");
+    let project_instructions = dot_morpheus.join(PROJECT_INSTRUCTIONS_DIR_NAME);
+    fs::create_dir_all(&project_instructions).unwrap();
+    fs::write(project_instructions.join("project.md"), "cccc").unwrap();
+    config.config_layer_stack = ConfigLayerStack::new(
+        vec![ConfigLayerEntry::new(
+            codex_config_types::ConfigLayerSource::Project {
+                dot_codex_folder: AbsolutePathBuf::try_from(dot_morpheus)
+                    .expect("absolute project config dir"),
+            },
+            toml::Value::Table(toml::map::Map::new()),
+        )],
+        Default::default(),
+        Default::default(),
+    )
+    .expect("config layer stack");
+
+    let legacy = tmp.path().join("legacy.md");
+    fs::write(&legacy, "dddd").unwrap();
+    config.instruction_files =
+        vec![AbsolutePathBuf::try_from(legacy).expect("absolute legacy instruction")];
+
+    let res = get_user_instructions(&config).await.expect("doc expected");
+    assert_eq!(res, "aaaa\n\nbb");
+
+    let sources = AgentsMdManager::new(&config)
+        .instruction_sources(LOCAL_FS.as_ref())
+        .await;
+    assert_eq!(
+        sources,
+        vec![
+            AbsolutePathBuf::try_from(tmp.path().join(DEFAULT_AGENTS_MD_FILENAME))
+                .expect("absolute AGENTS path"),
+            home_instructions.join("home.md"),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -212,6 +395,12 @@ async fn zero_byte_limit_disables_instruction_files() {
 
     let res = get_user_instructions(&config).await;
     assert!(res.is_none());
+    assert!(
+        AgentsMdManager::new(&config)
+            .instruction_sources(LOCAL_FS.as_ref())
+            .await
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -233,7 +422,7 @@ async fn merges_existing_instructions_with_instruction_files() {
         .await
         .expect("should produce a combined instruction string");
 
-    let expected = format!("{INSTRUCTIONS}{AGENTS_MD_SEPARATOR}{}", "proj doc");
+    let expected = format!("{INSTRUCTIONS}{INSTRUCTION_SEPARATOR}{}", "proj doc");
 
     assert_eq!(res, expected);
 }
@@ -282,6 +471,71 @@ async fn instruction_sources_match_configured_files() {
 }
 
 #[tokio::test]
+async fn instruction_sources_exclude_missing_empty_and_budget_exhausted_files() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let loaded = tmp.path().join("loaded.md");
+    let empty = tmp.path().join("empty.md");
+    let exhausted = tmp.path().join("exhausted.md");
+    fs::write(&loaded, "loaded").unwrap();
+    fs::write(&empty, " \n").unwrap();
+    fs::write(&exhausted, "later").unwrap();
+
+    let cfg = make_config_with_instruction_files(
+        &tmp,
+        "loaded".len(),
+        None,
+        vec![
+            AbsolutePathBuf::try_from(tmp.path().join("missing.md")).expect("absolute path"),
+            AbsolutePathBuf::try_from(empty).expect("absolute path"),
+            AbsolutePathBuf::try_from(loaded.clone()).expect("absolute path"),
+            AbsolutePathBuf::try_from(exhausted).expect("absolute path"),
+        ],
+    )
+    .await;
+
+    let sources = AgentsMdManager::new(&cfg)
+        .instruction_sources(LOCAL_FS.as_ref())
+        .await;
+    assert_eq!(
+        sources,
+        vec![AbsolutePathBuf::try_from(loaded).expect("absolute path")]
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn instruction_sources_are_deduplicated_by_canonical_path() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let instructions_dir = tmp.path().join("instructions");
+    fs::create_dir_all(&instructions_dir).unwrap();
+    let target = instructions_dir.join("shared.md");
+    let alias = tmp.path().join("shared-alias.md");
+    fs::write(&target, "shared").unwrap();
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+
+    let mut config = make_config_with_instruction_files(
+        &tmp,
+        4096,
+        None,
+        vec![AbsolutePathBuf::try_from(alias).expect("absolute alias")],
+    )
+    .await;
+    config.codex_home = AbsolutePathBuf::try_from(tmp.path().to_path_buf()).expect("absolute home");
+
+    let sources = AgentsMdManager::new(&config)
+        .instruction_sources(LOCAL_FS.as_ref())
+        .await;
+    assert_eq!(
+        sources,
+        vec![AbsolutePathBuf::try_from(target).expect("absolute path")]
+    );
+    assert_eq!(
+        get_user_instructions(&config).await,
+        Some("shared".to_string())
+    );
+}
+
+#[tokio::test]
 async fn instruction_sources_include_repo_local_files_from_disabled_project_layers() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let repo_root = tmp.path().join("repo");
@@ -290,6 +544,14 @@ async fn instruction_sources_include_repo_local_files_from_disabled_project_laye
     fs::create_dir_all(instruction_path.parent().expect("instruction parent")).unwrap();
     fs::create_dir_all(&dot_codex).unwrap();
     fs::write(&instruction_path, "project doc").unwrap();
+    fs::create_dir_all(dot_codex.join(PROJECT_INSTRUCTIONS_DIR_NAME)).unwrap();
+    fs::write(
+        dot_codex
+            .join(PROJECT_INSTRUCTIONS_DIR_NAME)
+            .join("disabled-auto.md"),
+        "disabled automatic instructions",
+    )
+    .unwrap();
 
     let mut config = make_config(&tmp, 4096, None).await;
     config.config_layer_stack = ConfigLayerStack::new(
