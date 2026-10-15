@@ -425,7 +425,7 @@ fn preserves_loaded_skills_in_user_message_history() {
 }
 
 #[test]
-fn ignores_non_plan_item_lifecycle_events() {
+fn typed_user_completion_suppresses_later_native_legacy_alias() {
     let turn_id = "turn-1";
     let thread_id = ThreadId::new();
     let events = vec![
@@ -435,21 +435,24 @@ fn ignores_non_plan_item_lifecycle_events() {
             model_context_window: None,
             collaboration_mode_kind: Default::default(),
         }),
+        EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: turn_id.to_string(),
+            item: CoreTurnItem::UserMessage(CoreUserMessageItem {
+                id: "user-item-id".to_string(),
+                content: vec![protocol::user_input::UserInput::Text {
+                    text: "hello".into(),
+                    text_elements: Vec::new(),
+                }],
+            }),
+            completed_at_ms: 1,
+        }),
         EventMsg::UserMessage(UserMessageEvent {
             message: "hello".into(),
             images: None,
             text_elements: Vec::new(),
             local_images: Vec::new(),
             skills: Vec::new(),
-        }),
-        EventMsg::ItemStarted(ItemStartedEvent {
-            thread_id,
-            turn_id: turn_id.to_string(),
-            item: CoreTurnItem::UserMessage(CoreUserMessageItem {
-                id: "user-item-id".to_string(),
-                content: Vec::new(),
-            }),
-            started_at_ms: 0,
         }),
         EventMsg::TurnComplete(TurnCompleteEvent {
             turn_id: turn_id.to_string(),
@@ -470,12 +473,59 @@ fn ignores_non_plan_item_lifecycle_events() {
     assert_eq!(
         turns[0].items[0],
         ThreadItem::UserMessage {
-            id: "item-1".into(),
+            id: "user-item-id".into(),
             content: vec![UserInput::Text {
                 text: "hello".into(),
                 text_elements: Vec::new(),
             }],
         }
+    );
+}
+
+#[test]
+fn typed_user_completion_builds_external_user_message_without_legacy_event() {
+    let turn_id = "turn-external";
+    let thread_id = ThreadId::new();
+    let items = vec![
+        RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: turn_id.to_string(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        })),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: turn_id.to_string(),
+            item: CoreTurnItem::UserMessage(CoreUserMessageItem {
+                id: "external-user-item".to_string(),
+                content: vec![protocol::user_input::UserInput::Text {
+                    text: "resume external work".into(),
+                    text_elements: Vec::new(),
+                }],
+            }),
+            completed_at_ms: 1,
+        })),
+        RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: turn_id.to_string(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        })),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::UserMessage {
+            id: "external-user-item".into(),
+            content: vec![UserInput::Text {
+                text: "resume external work".into(),
+                text_elements: Vec::new(),
+            }],
+        }]
     );
 }
 

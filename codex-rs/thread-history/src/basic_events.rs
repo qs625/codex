@@ -34,6 +34,17 @@ impl ThreadHistoryBuilder {
         if is_legacy_structured_user_inputs(&content) {
             return;
         }
+        if self.current_turn.as_ref().is_some_and(|turn| {
+            self.pending_typed_user_legacy_alias_turn_id
+                .as_deref()
+                .is_some_and(|turn_id| turn_id == turn.id)
+        }) {
+            // Native typed user completion is emitted before its legacy alias.
+            // Consume exactly that pending compatibility alias without text
+            // comparison; the canonical typed item owns display identity.
+            self.pending_typed_user_legacy_alias_turn_id = None;
+            return;
+        }
 
         if let Some(turn) = self.current_turn.as_ref()
             && !turn.opened_explicitly
@@ -48,6 +59,7 @@ impl ThreadHistoryBuilder {
             .take()
             .unwrap_or_else(|| self.new_turn(/*id*/ None));
         let id = self.next_item_id();
+        self.legacy_user_message_item_ids.insert(id.clone());
         turn.items.push(ThreadItem::UserMessage { id, content });
         self.current_turn = Some(turn);
     }
@@ -246,8 +258,17 @@ impl ThreadHistoryBuilder {
             protocol::items::TurnItem::CollabAgentMessage(_) => {
                 self.handle_projected_event_item(&EventMsg::ItemCompleted(payload.clone()));
             }
-            protocol::items::TurnItem::UserMessage(_)
-            | protocol::items::TurnItem::HookPrompt(_)
+            protocol::items::TurnItem::UserMessage(_) => {
+                let had_legacy_alias = self.turn_has_legacy_user_message(&payload.turn_id);
+                if let Some(ProjectedEventItem::Completed { item, .. }) =
+                    project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
+                {
+                    self.reconcile_typed_user_message(&payload.turn_id, item);
+                    self.pending_typed_user_legacy_alias_turn_id = (!had_legacy_alias)
+                        .then(|| payload.turn_id.clone());
+                }
+            }
+            protocol::items::TurnItem::HookPrompt(_)
             | protocol::items::TurnItem::Reasoning(_)
             | protocol::items::TurnItem::WebSearch(_)
             | protocol::items::TurnItem::ImageView(_)

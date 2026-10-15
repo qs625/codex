@@ -91,6 +91,8 @@ use protocol::error::Result as CodexResult;
 use protocol::items::InjectedContextItem;
 use protocol::items::InjectedContextSection;
 use protocol::items::TurnItem;
+use protocol::items::UserMessageItem;
+use protocol::user_input::UserInput;
 #[cfg(test)]
 use protocol::models::ResponseItem;
 use protocol::protocol::AgentMessageEvent;
@@ -106,6 +108,7 @@ use protocol::protocol::InterAgentCommunicationDisplayEvent;
 use protocol::protocol::InterAgentContentPart;
 use protocol::protocol::InterAgentOperation;
 use protocol::protocol::ItemCompletedEvent;
+use protocol::protocol::ItemStartedEvent;
 use protocol::protocol::Op;
 use protocol::protocol::ResumedHistory;
 use protocol::protocol::RolloutItem;
@@ -116,7 +119,6 @@ use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
-use protocol::protocol::UserMessageEvent;
 use serde::Deserialize;
 use serde_json::json;
 use state_api::AgentDeletionAdmission;
@@ -1563,18 +1565,34 @@ impl AgentControl {
         turn_id: Option<&str>,
         message: &str,
     ) {
+        let turn_id = turn_id
+            .map(str::to_owned)
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let item = TurnItem::UserMessage(UserMessageItem::new(&[UserInput::Text {
+            text: bounded_external_output(message),
+            text_elements: Vec::new(),
+        }]));
         self.persist_external_items(
             thread_id,
-            turn_id,
-            vec![RolloutItem::EventMsg(
-                protocol::protocol::EventMsg::UserMessage(UserMessageEvent {
-                    message: bounded_external_output(message),
-                    images: None,
-                    local_images: Vec::new(),
-                    skills: Vec::new(),
-                    text_elements: Vec::new(),
-                }),
-            )],
+            Some(&turn_id),
+            vec![
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemStarted(
+                    ItemStartedEvent {
+                        thread_id,
+                        turn_id: turn_id.clone(),
+                        item: item.clone(),
+                        started_at_ms: now_unix_timestamp_ms(),
+                    },
+                )),
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(
+                    ItemCompletedEvent {
+                        thread_id,
+                        turn_id: turn_id.clone(),
+                        item,
+                        completed_at_ms: now_unix_timestamp_ms(),
+                    },
+                )),
+            ],
         )
         .await;
     }

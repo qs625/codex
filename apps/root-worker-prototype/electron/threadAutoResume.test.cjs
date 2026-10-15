@@ -1,11 +1,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
 
 const {
   autoResumePromptForOccurrence,
   autoResumeFingerprint,
   autoResumeOccurrenceId,
   collectRuntimeRecoveryThreads,
+  createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
@@ -13,11 +17,7 @@ const {
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
-  threadHasAutoResumePrompt,
 } = require("./threadAutoResume.cjs");
-const {
-  RESTART_RECOVERY_PROMPTS,
-} = require("./restartRecoveryPrompts.cjs");
 
 function projectRootThread(overrides = {}) {
   return {
@@ -46,7 +46,7 @@ function runtimeRestartRecovery(
   };
 }
 
-test("auto-resume selects recoverable threads and excludes completed/self/chat", () => {
+test("auto-resume eligibility uses only fresh typed lifecycle and ephemeral state", () => {
   assert.equal(isAutoResumeEligibleThread(projectRootThread()), true);
   assert.equal(
     isAutoResumeEligibleThread(
@@ -64,7 +64,7 @@ test("auto-resume selects recoverable threads and excludes completed/self/chat",
         lifecycleStatus: { type: "final", result: { type: "interrupted" } },
       }),
     ),
-    false,
+    true,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -100,7 +100,7 @@ test("auto-resume selects recoverable threads and excludes completed/self/chat",
         lifecycleStatus: { type: "initializing" },
       }),
     ),
-    false,
+    true,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -137,7 +137,7 @@ test("auto-resume selects recoverable threads and excludes completed/self/chat",
         cwd: "/workspace/.my-codex-root-worker-chat-cwd",
       }),
     ),
-    false,
+    true,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -168,13 +168,13 @@ test("auto-resume selects recoverable threads and excludes completed/self/chat",
     isAutoResumeEligibleThread(
       projectRootThread({ id: "system-self", name: "/self" }),
     ),
-    false,
+    true,
   );
   assert.equal(
     isAutoResumeEligibleThread(
       projectRootThread({ id: "agent-self", agentPath: "/self" }),
     ),
-    false,
+    true,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -187,7 +187,11 @@ test("auto-resume selects recoverable threads and excludes completed/self/chat",
   );
 });
 
-test("auto-resume target lifecycle accepts only active and waiting", () => {
+test("auto-resume target lifecycle accepts continuing work and rejects done or failed states", () => {
+  assert.equal(
+    isAutoResumeTargetLifecycleStatus({ type: "initializing" }),
+    true,
+  );
   assert.equal(
     isAutoResumeTargetLifecycleStatus({ type: "active", activeFlags: [] }),
     true,
@@ -201,7 +205,7 @@ test("auto-resume target lifecycle accepts only active and waiting", () => {
       type: "final",
       result: { type: "interrupted" },
     }),
-    false,
+    true,
   );
   assert.equal(
     isAutoResumeTargetLifecycleStatus({
@@ -211,7 +215,14 @@ test("auto-resume target lifecycle accepts only active and waiting", () => {
     false,
   );
   assert.equal(isAutoResumeTargetLifecycleStatus({ type: "notLoaded" }), false);
-  assert.equal(isAutoResumeTargetLifecycleStatus({ type: "initializing" }), false);
+  assert.equal(
+    isAutoResumeTargetLifecycleStatus({
+      type: "final",
+      result: { type: "errored" },
+    }),
+    false,
+  );
+  assert.equal(isAutoResumeTargetLifecycleStatus({ type: "systemError" }), false);
 });
 
 test("auto-resume candidates are newest first and unique by thread id", () => {
@@ -225,7 +236,7 @@ test("auto-resume candidates are newest first and unique by thread id", () => {
       projectRootThread({ id: "new", updatedAt: 3 }),
       projectRootThread({ id: "old", updatedAt: 5 }),
     ]).map((thread) => thread.id),
-    ["old", "new"],
+    ["skip", "old", "new"],
   );
 });
 
@@ -295,16 +306,12 @@ test("restart recovery fanout resumes once and submits recovery input", async ()
   );
 });
 
-test("restart-scoped auto-resume skips when history already has the occurrence prompt", async () => {
+test("restart-scoped auto-resume does not infer delivery from matching history text", async () => {
   const calls = [];
   const coordinator = createThreadAutoResumeCoordinator({
     stateStore: {
-      has: async () => {
-        throw new Error("state read unavailable");
-      },
-      mark: async () => {
-        throw new Error("state write unavailable");
-      },
+      has: async () => false,
+      mark: async () => {},
     },
     readThread: async (threadId) => ({
       thread: projectRootThread({
@@ -338,9 +345,9 @@ test("restart-scoped auto-resume skips when history already has the occurrence p
     expectedRestart: runtimeRestartRecovery(),
   });
 
-  assert.deepEqual(result.resumedThreadIds, []);
-  assert.deepEqual(result.skippedThreadIds, ["thread-a"]);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(result.resumedThreadIds, ["thread-a"]);
+  assert.deepEqual(result.skippedThreadIds, []);
+  assert.deepEqual(calls, ["subscribe", "send"]);
 });
 
 test("restart-scoped auto-resume markers allow a later restart with unchanged updatedAt", async () => {
@@ -364,7 +371,7 @@ test("restart-scoped auto-resume markers allow a later restart with unchanged up
                 content: [
                   {
                     type: "text",
-                    text: RESTART_RECOVERY_PROMPTS.projectRootFanout,
+                    text: autoResumePromptForOccurrence(),
                   },
                 ],
               },
@@ -521,11 +528,7 @@ test("runtime recovery late pass reaches a waiting root from loaded discovery", 
   assert.deepEqual(duplicate.resumedThreadIds, []);
   assert.deepEqual(duplicate.skippedThreadIds, ["root"]);
   assert.deepEqual(loadedCalls, [[], ["root"], ["root"]]);
-  assert.deepEqual(reads, [
-    { threadId: "root", includeTurns: false },
-    { threadId: "root", includeTurns: true },
-    { threadId: "root", includeTurns: false },
-  ]);
+  assert.deepEqual(reads, [{ threadId: "root", includeTurns: true }]);
   assert.deepEqual(sent, [
     {
       threadId: "root",
@@ -632,7 +635,7 @@ test("runtime recovery retry scheduler runs bounded loaded-only passes", async (
   assert.match(warnings[0][0], /delayed restart recovery fanout failed/);
 });
 
-test("fallback recovery skips a thread that already has any restart fanout prompt", async () => {
+test("fallback recovery does not infer progress from matching history text", async () => {
   const calls = [];
   const coordinator = createThreadAutoResumeCoordinator({
     stateStore: {
@@ -673,9 +676,9 @@ test("fallback recovery skips a thread that already has any restart fanout promp
     expectedRestart: { expectedThreadIds: [] },
   });
 
-  assert.deepEqual(result.resumedThreadIds, []);
-  assert.deepEqual(result.skippedThreadIds, ["thread-1"]);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(result.resumedThreadIds, ["thread-1"]);
+  assert.deepEqual(result.skippedThreadIds, []);
+  assert.deepEqual(calls, ["subscribe", "send"]);
 });
 
 test("expected restart with a different occurrence still fans out once", async () => {
@@ -732,7 +735,10 @@ test("expected restart with a different occurrence still fans out once", async (
 test("cold startup without a durable restart fact does not fan out", async () => {
   const calls = [];
   const coordinator = createThreadAutoResumeCoordinator({
-    readThread: async () => calls.push("read"),
+    readThread: async () => {
+      calls.push("read");
+      return { thread: projectRootThread() };
+    },
     subscribeThread: async () => calls.push("subscribe"),
     sendResumeInput: async () => calls.push("send"),
     stateStore: { has: async () => false, mark: async () => {} },
@@ -751,7 +757,10 @@ test("cold startup without a durable restart fact does not fan out", async () =>
 test("failed or interrupted restart facts still fan out generic recovery", async () => {
   const calls = [];
   const coordinator = createThreadAutoResumeCoordinator({
-    readThread: async () => calls.push("read"),
+    readThread: async () => {
+      calls.push("read");
+      return { thread: projectRootThread() };
+    },
     subscribeThread: async () => calls.push("subscribe"),
     sendResumeInput: async () => calls.push("send"),
     stateStore: { has: async () => false, mark: async () => {} },
@@ -769,8 +778,9 @@ test("failed or interrupted restart facts still fan out generic recovery", async
   assert.deepEqual(calls, ["read", "subscribe", "send"]);
 });
 
-test("same restart occurrence from expected and fallback sources runs one fanout pass", async () => {
+test("mark failure preserves restart intent and retries only the durable mark in-process", async () => {
   const calls = [];
+  let markAttempts = 0;
   const coordinator = createThreadAutoResumeCoordinator({
     readThread: async (threadId) => {
       calls.push(["read", threadId]);
@@ -779,11 +789,12 @@ test("same restart occurrence from expected and fallback sources runs one fanout
     subscribeThread: async (threadId) => calls.push(["subscribe", threadId]),
     sendResumeInput: async (thread) => calls.push(["send", thread.id]),
     stateStore: {
-      has: async () => {
-        throw new Error("state store unavailable");
-      },
+      has: async () => false,
       mark: async () => {
-        throw new Error("state store unavailable");
+        markAttempts += 1;
+        if (markAttempts === 1) {
+          throw new Error("state store unavailable");
+        }
       },
     },
     logger: { warn: () => {} },
@@ -800,13 +811,161 @@ test("same restart occurrence from expected and fallback sources runs one fanout
     expectedRestart: { expectedThreadIds: [] },
   });
 
-  assert.deepEqual(expected.resumedThreadIds, ["thread-a"]);
+  assert.deepEqual(expected.resumedThreadIds, []);
+  assert.deepEqual(expected.failedThreadIds, ["thread-a"]);
   assert.deepEqual(fallback.resumedThreadIds, []);
+  assert.deepEqual(fallback.failedThreadIds, []);
+  assert.deepEqual(fallback.skippedThreadIds, ["thread-a"]);
+  assert.equal(markAttempts, 2);
   assert.deepEqual(calls, [
     ["read", "thread-a"],
     ["subscribe", "thread-a"],
     ["send", "thread-a"],
   ]);
+});
+
+test("durable progress read failure blocks delivery and preserves retryability", async () => {
+  const calls = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async () => {
+      calls.push("read");
+      return { thread: projectRootThread() };
+    },
+    subscribeThread: async () => calls.push("subscribe"),
+    sendResumeInput: async () => calls.push("send"),
+    stateStore: {
+      has: async () => {
+        throw new Error("state read unavailable");
+      },
+      mark: async () => calls.push("mark"),
+    },
+    logger: { warn: () => {} },
+  });
+
+  const result = await coordinator.runAfterRuntimeRestartRecovery({
+    threads: [projectRootThread()],
+    expectedRestart: runtimeRestartRecovery(),
+  });
+
+  assert.deepEqual(result.resumedThreadIds, []);
+  assert.deepEqual(result.failedThreadIds, ["thread-1"]);
+  assert.match(result.errors[0].message, /state read unavailable/);
+  assert.deepEqual(calls, []);
+});
+
+test("json progress store commits cache only after a successful write", async () => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "thread-auto-resume-state-"),
+  );
+  try {
+    const filePath = path.join(directory, "state.json");
+    let failWrite = true;
+    const store = createJsonAutoResumeStateStore(filePath, {
+      ...fs,
+      async writeFile(...args) {
+        if (failWrite) {
+          failWrite = false;
+          throw new Error("injected write failure");
+        }
+        return fs.writeFile(...args);
+      },
+    });
+    const sends = [];
+    const coordinator = createThreadAutoResumeCoordinator({
+      readThread: async (threadId) => ({
+        thread: projectRootThread({ id: threadId }),
+      }),
+      subscribeThread: async () => {},
+      sendResumeInput: async (thread) => sends.push(thread.id),
+      stateStore: store,
+      logger: { warn: () => {} },
+    });
+    const input = {
+      threads: [projectRootThread({ id: "thread-a" })],
+      expectedRestart: runtimeRestartRecovery(),
+    };
+
+    const first = await coordinator.runAfterRuntimeRestartRecovery(input);
+    const second = await coordinator.runAfterRuntimeRestartRecovery(input);
+    const durableStore = createJsonAutoResumeStateStore(filePath, fs);
+    const key = autoResumeFingerprint(
+      projectRootThread({ id: "thread-a" }),
+      "runtime-restart:restart-1",
+    );
+
+    assert.deepEqual(first.failedThreadIds, ["thread-a"]);
+    assert.deepEqual(second.failedThreadIds, []);
+    assert.deepEqual(second.skippedThreadIds, ["thread-a"]);
+    assert.deepEqual(sends, ["thread-a"]);
+    assert.equal(await durableStore.has(key), true);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("loaded discovery failure rejects the durable fanout pass", async () => {
+  await assert.rejects(
+    collectRuntimeRecoveryThreads({
+      listedThreads: [projectRootThread({ id: "thread-a" })],
+      listLoadedThreadIds: async () => {
+        throw new Error("app-server unavailable");
+      },
+    }),
+    /failed to list loaded threads.*app-server unavailable/,
+  );
+});
+
+test("fresh authoritative read can widen stale ephemeral list metadata", async () => {
+  const calls = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async (threadId) => {
+      calls.push(["read", threadId]);
+      return { thread: projectRootThread({ id: threadId, ephemeral: false }) };
+    },
+    subscribeThread: async (threadId) => calls.push(["subscribe", threadId]),
+    sendResumeInput: async (thread) => calls.push(["send", thread.id]),
+    stateStore: { has: async () => false, mark: async () => {} },
+    logger: { warn: () => {} },
+  });
+
+  const result = await coordinator.runAfterRuntimeRestartRecovery({
+    threads: [projectRootThread({ id: "thread-a", ephemeral: true })],
+    expectedRestart: runtimeRestartRecovery(),
+  });
+
+  assert.deepEqual(result.resumedThreadIds, ["thread-a"]);
+  assert.deepEqual(calls, [
+    ["read", "thread-a"],
+    ["subscribe", "thread-a"],
+    ["send", "thread-a"],
+  ]);
+});
+
+test("fresh authoritative ephemeral state suppresses delivery", async () => {
+  const calls = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async (threadId) => {
+      calls.push(["read", threadId]);
+      return { thread: projectRootThread({ id: threadId, ephemeral: true }) };
+    },
+    subscribeThread: async () => {
+      throw new Error("must not subscribe");
+    },
+    sendResumeInput: async () => {
+      throw new Error("must not send");
+    },
+    stateStore: { has: async () => false, mark: async () => {} },
+    logger: { warn: () => {} },
+  });
+
+  const result = await coordinator.runAfterRuntimeRestartRecovery({
+    threads: [projectRootThread({ id: "thread-a" })],
+    expectedRestart: runtimeRestartRecovery(),
+  });
+
+  assert.deepEqual(result.resumedThreadIds, []);
+  assert.deepEqual(result.skippedThreadIds, ["thread-a"]);
+  assert.deepEqual(calls, [["read", "thread-a"]]);
 });
 
 test("duplicate thread ids in the list are dispatched once in a pass", async () => {
@@ -838,7 +997,7 @@ test("duplicate thread ids in the list are dispatched once in a pass", async () 
   ]);
 });
 
-test("duplicate thread ids use the newest snapshot before lifecycle filtering", async () => {
+test("duplicate thread ids use the newest identity candidate but fresh read owns eligibility", async () => {
   const calls = [];
   const coordinator = createThreadAutoResumeCoordinator({
     readThread: async (threadId) => {
@@ -863,11 +1022,15 @@ test("duplicate thread ids use the newest snapshot before lifecycle filtering", 
     expectedRestart: runtimeRestartRecovery(),
   });
 
-  assert.deepEqual(result.resumedThreadIds, []);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(result.resumedThreadIds, ["thread-a"]);
+  assert.deepEqual(calls, [
+    ["read", "thread-a"],
+    ["subscribe", "thread-a"],
+    ["send", "thread-a"],
+  ]);
 });
 
-test("non-target list statuses are not read or dispatched", async () => {
+test("list lifecycle snapshots do not suppress fresh authoritative reads", async () => {
   const calls = [];
   const coordinator = createThreadAutoResumeCoordinator({
     readThread: async (threadId) => {
@@ -899,11 +1062,29 @@ test("non-target list statuses are not read or dispatched", async () => {
     expectedRestart: runtimeRestartRecovery(),
   });
 
-  assert.deepEqual(result.resumedThreadIds, []);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(result.resumedThreadIds, [
+    "interrupted",
+    "completed",
+    "not-loaded",
+    "initializing",
+  ]);
+  assert.deepEqual(calls, [
+    ["read", "interrupted"],
+    ["subscribe", "interrupted"],
+    ["send", "interrupted"],
+    ["read", "completed"],
+    ["subscribe", "completed"],
+    ["send", "completed"],
+    ["read", "not-loaded"],
+    ["subscribe", "not-loaded"],
+    ["send", "not-loaded"],
+    ["read", "initializing"],
+    ["subscribe", "initializing"],
+    ["send", "initializing"],
+  ]);
 });
 
-test("read after a list target can only narrow the fanout target", async () => {
+test("fresh thread read can narrow a listed eligible candidate to Done", async () => {
   const calls = [];
   const coordinator = createThreadAutoResumeCoordinator({
     readThread: async (threadId) => {
@@ -935,10 +1116,70 @@ test("read after a list target can only narrow the fanout target", async () => {
   assert.deepEqual(calls, [["read", "thread-a"]]);
 });
 
+test("fresh thread read can widen a listed Done candidate to eligible", async () => {
+  const calls = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async (threadId) => {
+      calls.push(["read", threadId]);
+      return { thread: projectRootThread({ id: threadId }) };
+    },
+    subscribeThread: async (threadId) => calls.push(["subscribe", threadId]),
+    sendResumeInput: async (thread) => calls.push(["send", thread.id]),
+    stateStore: { has: async () => false, mark: async () => {} },
+    logger: { warn: () => {} },
+  });
+
+  const result = await coordinator.runAfterRuntimeRestartRecovery({
+    threads: [
+      projectRootThread({
+        id: "thread-a",
+        lifecycleStatus: { type: "final", result: { type: "completed" } },
+      }),
+    ],
+    expectedRestart: runtimeRestartRecovery(),
+  });
+
+  assert.deepEqual(result.resumedThreadIds, ["thread-a"]);
+  assert.deepEqual(result.skippedThreadIds, []);
+  assert.deepEqual(calls, [
+    ["read", "thread-a"],
+    ["subscribe", "thread-a"],
+    ["send", "thread-a"],
+  ]);
+});
+
+test("invalid authoritative read is a retryable fanout failure", async () => {
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async () => ({
+      thread: projectRootThread({ id: "different-thread" }),
+    }),
+    subscribeThread: async () => {
+      throw new Error("must not subscribe");
+    },
+    sendResumeInput: async () => {
+      throw new Error("must not send");
+    },
+    stateStore: { has: async () => false, mark: async () => {} },
+    logger: { warn: () => {} },
+  });
+
+  const result = await coordinator.runAfterRuntimeRestartRecovery({
+    threads: [projectRootThread({ id: "thread-a" })],
+    expectedRestart: runtimeRestartRecovery(),
+  });
+
+  assert.deepEqual(result.resumedThreadIds, []);
+  assert.deepEqual(result.failedThreadIds, ["thread-a"]);
+  assert.match(result.errors[0].message, /invalid recovery snapshot/);
+});
+
 test("payload fallback restart fact fans out without expected intent ids", async () => {
   const calls = [];
   const coordinator = createThreadAutoResumeCoordinator({
-    readThread: async () => calls.push("read"),
+    readThread: async () => {
+      calls.push("read");
+      return { thread: projectRootThread() };
+    },
     subscribeThread: async () => calls.push("subscribe"),
     sendResumeInput: async () => calls.push("send"),
     stateStore: { has: async () => false, mark: async () => {} },
@@ -955,7 +1196,7 @@ test("payload fallback restart fact fans out without expected intent ids", async
   assert.deepEqual(calls, ["read", "subscribe", "send"]);
 });
 
-test("durable restart fans out exactly once to eligible affected threads except /self", async () => {
+test("durable restart fans out exactly once to every eligible thread including self and subagents", async () => {
   const sent = [];
   const marked = new Set();
   const coordinator = createThreadAutoResumeCoordinator({
@@ -963,38 +1204,35 @@ test("durable restart fans out exactly once to eligible affected threads except 
       has: async (key) => marked.has(key),
       mark: async (key) => marked.add(key),
     },
-    readThread: async (threadId) => ({
-      thread: projectRootThread({
-        id: threadId,
-        lifecycleStatus:
-          threadId === "waiting"
-            ? { type: "waiting", reason: "command" }
-            : { type: "active", activeFlags: ["running"] },
-      }),
-    }),
+    readThread: async (threadId) => {
+      const listed = threads.find((thread) => thread.id === threadId);
+      return { thread: listed };
+    },
     subscribeThread: async () => {},
     sendResumeInput: async (thread) => sent.push(thread.id),
     logger: { warn: () => {} },
   });
   const threads = [
-    projectRootThread({ id: "running", updatedAt: 3 }),
+    projectRootThread({ id: "running", updatedAt: 5 }),
     projectRootThread({
       id: "waiting",
-      updatedAt: 2,
+      updatedAt: 4,
       lifecycleStatus: { type: "waiting", reason: "command" },
     }),
     projectRootThread({
       id: "completed",
+      updatedAt: 3,
       lifecycleStatus: { type: "final", result: { type: "completed" } },
     }),
     projectRootThread({
       id: "child",
+      updatedAt: 2,
       parentThreadId: "running",
     }),
     projectRootThread({
       id: "system-self",
       name: "/self",
-      updatedAt: 5,
+      updatedAt: 1,
     }),
   ];
 
@@ -1005,9 +1243,9 @@ test("durable restart fans out exactly once to eligible affected threads except 
         expectedRestart: runtimeRestartRecovery(),
       })
     ).resumedThreadIds,
-    ["child", "running", "waiting"],
+    ["running", "waiting", "child", "system-self"],
   );
-  assert.deepEqual(sent, ["child", "running", "waiting"]);
+  assert.deepEqual(sent, ["running", "waiting", "child", "system-self"]);
   assert.deepEqual(
     (
       await coordinator.runAfterRuntimeRestartRecovery({
@@ -1017,7 +1255,7 @@ test("durable restart fans out exactly once to eligible affected threads except 
     ).resumedThreadIds,
     [],
   );
-  assert.deepEqual(sent, ["child", "running", "waiting"]);
+  assert.deepEqual(sent, ["running", "waiting", "child", "system-self"]);
 });
 
 test("runtime recovery includes loaded active subagents missing from thread list", async () => {
@@ -1045,27 +1283,23 @@ test("runtime recovery includes loaded active subagents missing from thread list
       updatedAt: 5,
     }),
   };
-  const candidateReads = [];
   const fanoutReads = [];
   const sent = [];
 
   const recoveryThreads = await collectRuntimeRecoveryThreads({
     listedThreads,
     listLoadedThreadIds: async () => ["root", "owner", "completed-owner"],
-    readThread: async (threadId) => {
-      candidateReads.push(threadId);
-      return { thread: loadedSnapshots[threadId] };
-    },
     logger: { warn: () => {} },
   });
-  const threadById = new Map(
-    recoveryThreads.map((thread) => [thread.id, thread]),
-  );
+  const authoritativeThreads = new Map([
+    ...listedThreads.map((thread) => [thread.id, thread]),
+    ...Object.values(loadedSnapshots).map((thread) => [thread.id, thread]),
+  ]);
   const coordinator = createThreadAutoResumeCoordinator({
     stateStore: { has: async () => false, mark: async () => {} },
     readThread: async (threadId) => {
       fanoutReads.push(threadId);
-      return { thread: threadById.get(threadId) };
+      return { thread: authoritativeThreads.get(threadId) };
     },
     subscribeThread: async () => {},
     sendResumeInput: async (thread, text) =>
@@ -1078,23 +1312,34 @@ test("runtime recovery includes loaded active subagents missing from thread list
     expectedRestart: runtimeRestartRecovery(["system-self"], "restart-1"),
   });
 
-  assert.deepEqual(candidateReads, ["owner", "completed-owner"]);
-  assert.deepEqual(result.resumedThreadIds, ["owner", "root"]);
-  assert.deepEqual(result.skippedThreadIds, []);
-  assert.deepEqual(fanoutReads, ["owner", "root"]);
+  assert.deepEqual(
+    recoveryThreads.map((thread) => thread.id),
+    ["root", "completed-root", "owner", "completed-owner"],
+  );
+  assert.deepEqual(result.resumedThreadIds, ["root", "owner"]);
+  assert.deepEqual(result.skippedThreadIds, [
+    "completed-root",
+    "completed-owner",
+  ]);
+  assert.deepEqual(fanoutReads, [
+    "completed-root",
+    "root",
+    "owner",
+    "completed-owner",
+  ]);
   assert.deepEqual(sent, [
     {
-      threadId: "owner",
+      threadId: "root",
       text: autoResumePromptForOccurrence("runtime-restart:restart-1"),
     },
     {
-      threadId: "root",
+      threadId: "owner",
       text: autoResumePromptForOccurrence("runtime-restart:restart-1"),
     },
   ]);
 });
 
-test("auto-resume skips active threads that already contain recovery input", async () => {
+test("auto-resume ignores matching recovery text when durable delivery progress is absent", async () => {
   const restored = projectRootThread({
     turns: [
       {
@@ -1105,7 +1350,7 @@ test("auto-resume skips active threads that already contain recovery input", asy
             content: [
               {
                 type: "text",
-                text: RESTART_RECOVERY_PROMPTS.projectRootFanout,
+                text: autoResumePromptForOccurrence(),
               },
             ],
           },
@@ -1120,23 +1365,18 @@ test("auto-resume skips active threads that already contain recovery input", asy
       mark: async (key) => marked.add(key),
     },
     readThread: async () => ({ thread: restored }),
-    subscribeThread: async () => {
-      throw new Error("must not subscribe");
-    },
-    sendResumeInput: async () => {
-      throw new Error("must not send");
-    },
+    subscribeThread: async () => {},
+    sendResumeInput: async () => {},
     logger: { warn: () => {} },
   });
 
-  assert.equal(threadHasAutoResumePrompt(restored), true);
   const result = await coordinator.runAfterRuntimeRestartRecovery({
     threads: [projectRootThread()],
     expectedRestart: { expectedThreadIds: ["system-self"] },
   });
 
-  assert.deepEqual(result.resumedThreadIds, []);
-  assert.deepEqual(result.skippedThreadIds, ["thread-1"]);
+  assert.deepEqual(result.resumedThreadIds, ["thread-1"]);
+  assert.deepEqual(result.skippedThreadIds, []);
   assert.equal(marked.has(autoResumeFingerprint(projectRootThread())), true);
 });
 
@@ -1192,4 +1432,48 @@ test("auto-resume coordinator handles failures without throwing", async () => {
   assert.equal(result.errors[0].message, "resume failed");
   assert.equal(result.focusThreadId, null);
   assert.equal(warnings.length, 1);
+});
+
+test("partial fanout retry submits only threads without durable delivery progress", async () => {
+  const marked = new Set();
+  const attempts = [];
+  let failSecond = true;
+  const coordinator = createThreadAutoResumeCoordinator({
+    stateStore: {
+      has: async (key) => marked.has(key),
+      mark: async (key) => marked.add(key),
+    },
+    readThread: async (threadId) => ({
+      thread: projectRootThread({ id: threadId }),
+    }),
+    subscribeThread: async () => {},
+    sendResumeInput: async (thread) => {
+      attempts.push(thread.id);
+      if (thread.id === "thread-b" && failSecond) {
+        failSecond = false;
+        throw new Error("temporary provider failure");
+      }
+    },
+    logger: { warn: () => {} },
+  });
+  const threads = [
+    projectRootThread({ id: "thread-a", updatedAt: 2 }),
+    projectRootThread({ id: "thread-b", updatedAt: 1 }),
+  ];
+  const expectedRestart = runtimeRestartRecovery();
+
+  const first = await coordinator.runAfterRuntimeRestartRecovery({
+    threads,
+    expectedRestart,
+  });
+  const second = await coordinator.runAfterRuntimeRestartRecovery({
+    threads,
+    expectedRestart,
+  });
+
+  assert.deepEqual(first.resumedThreadIds, ["thread-a"]);
+  assert.deepEqual(first.failedThreadIds, ["thread-b"]);
+  assert.deepEqual(second.resumedThreadIds, ["thread-b"]);
+  assert.deepEqual(second.failedThreadIds, []);
+  assert.deepEqual(attempts, ["thread-a", "thread-b", "thread-b"]);
 });

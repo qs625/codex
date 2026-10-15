@@ -155,14 +155,8 @@ const {
   recoverRuntimeRestartAfterThreadTerminal,
 } = require("./runtimeRestartIntent.cjs");
 const {
-  expectedRuntimeRestartRecoveryPrompt,
   formatPayloadRuntimeRecoveryPrompt,
-  shouldNotifyRuntimeRestartRecoveryOnSelf,
 } = require("./restartRecoveryPrompts.cjs");
-const {
-  buildRuntimeRestartRecoveryRecordParams,
-  notifyRecoverableRestartErrorOnSelf,
-} = require("./restartRecoverySelfNotice.cjs");
 const { createRuntimeLauncher } = require("./runtimeLauncher.cjs");
 const {
   recoverLauncherStateAtStartup,
@@ -693,8 +687,8 @@ ipcMain.handle("codex:openRendererSafeEntry", async (event) => {
 
 ipcMain.handle("codex:bootstrap", async () => {
   await ensureDefaultWorkspace();
-  // Materialize and reconcile the typed system /self identity before restart
-  // recovery calls the endpoint that validates its canonical name.
+  // Refresh the global candidate list before typed restart recovery evaluates
+  // every candidate from a fresh thread/read lifecycle snapshot.
   const initialListResult = await listThreads(defaultWorkspace);
   const expectedRestart = await getRuntimeRestartController().recoverPending();
   const recoveryOccurrenceId =
@@ -3548,49 +3542,37 @@ function getRuntimeRestartController() {
 }
 
 async function recoverRuntimeRestartRecord(record) {
-  if (!shouldNotifyRuntimeRestartRecoveryOnSelf(record)) {
-    return;
-  }
-  return notifyRecoverableRestartErrorOnSelf({
-    sourceThreadId: record.requestedByThreadId,
-    noticeId: runtimeRestartRecoveryNoticeId(record),
-    prompt: expectedRuntimeRestartRecoveryPrompt(record),
-    readThread,
-    subscribeThread,
-    submitRecoveryMessage: (thread, message) =>
-      submitRuntimeRestartRecoveryMessage(thread, message, record),
-  });
-}
-
-function runtimeRestartRecoveryNoticeId(record) {
   const requestId =
-    typeof record?.requestId === "string" && record.requestId.trim()
-      ? record.requestId.trim()
-      : "unknown";
-  return `runtime-restart-recovery:${requestId}`;
-}
-
-async function submitRuntimeRestartRecoveryMessage(thread, message, record) {
-  const threadId = typeof thread?.id === "string" ? thread.id.trim() : "";
-  if (!threadId) {
-    throw new Error("recovery notice requires a thread id");
+    typeof record?.coalescedInto === "string" && record.coalescedInto.trim()
+      ? record.coalescedInto.trim()
+      : typeof record?.requestId === "string" && record.requestId.trim()
+        ? record.requestId.trim()
+        : null;
+  if (!requestId) {
+    throw new Error("runtime restart recovery requires a request id");
   }
-  const text =
-    typeof message?.text === "string" && message.text.trim()
-      ? message.text.trim()
-      : null;
-  if (!text) {
-    throw new Error("recovery notice requires text");
+  const recoveryOccurrenceId = `runtime-restart:${requestId}`;
+  const listResult = await listThreads(defaultWorkspace);
+  const result = await runRuntimeRecoveryFanout({
+    autoResumeCoordinator: getAutoResumeCoordinator(),
+    expectedRestart: {
+      expectedRequestIds: [requestId],
+      expectedThreadIds: [],
+      recoveryOccurrenceId,
+    },
+    hasDurableRestartRecovery: true,
+    listedThreads: listResult.threads,
+    listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
+    readThread: (threadId, includeTurns) => readThread(threadId, includeTurns),
+    recoveryOccurrenceId,
+    logger: console,
+  });
+  if (result.failedThreadIds.length > 0) {
+    throw new Error(
+      `runtime restart recovery fanout failed for: ${result.failedThreadIds.join(", ")}`,
+    );
   }
-  return appServerClient.request(
-    "thread/clientRecovery/record",
-    buildRuntimeRestartRecoveryRecordParams({
-      threadId,
-      message: { id: message.id, text },
-      record,
-      runtimeReleaseId: process.env.RUNTIME_CAPSULE_RELEASE_ID,
-    }),
-  );
+  return result;
 }
 
 async function sendAutoResumeInput(thread, text) {

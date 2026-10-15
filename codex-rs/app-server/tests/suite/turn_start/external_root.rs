@@ -16,9 +16,16 @@ async fn start_hidden_external_root_thread(mcp: &mut McpProcess, cwd: &Path) -> 
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
     assert_eq!(thread.model_provider, "claude_cli");
     assert_eq!(thread.thread_source, Some(ThreadSource::User));
-    assert_eq!(thread.agent_path, None);
+    let expected_agent_path =
+        thread_service_api::project_root_agent_path_from_cwd(cwd).to_string();
+    assert_eq!(thread.agent_path.as_deref(), Some(expected_agent_path.as_str()));
     assert_eq!(thread.agent_role, None);
-    assert_thread_has_pre_input_init_context(&thread, None, "/root", "claude_cli");
+    assert_thread_has_pre_input_init_context(
+        &thread,
+        None,
+        expected_agent_path.as_str(),
+        "claude_cli",
+    );
     assert!(matches!(
         thread.lifecycle_status,
         ThreadLifecycleStatus::Active { .. }
@@ -386,6 +393,7 @@ async fn expect_no_loaded_threads(mcp: &mut McpProcess) -> Result<()> {
 async fn read_external_root_item_completed(
     mcp: &mut McpProcess,
     expected_thread_id: &str,
+    expected_turn_id: &str,
 ) -> Result<ItemCompletedNotification> {
     loop {
         let notification: JSONRPCNotification = timeout(
@@ -395,8 +403,26 @@ async fn read_external_root_item_completed(
         .await??;
         let completed: ItemCompletedNotification =
             serde_json::from_value(notification.params.unwrap_or_default())?;
-        if completed.thread_id == expected_thread_id {
+        if completed.thread_id == expected_thread_id && completed.turn_id == expected_turn_id {
             return Ok(completed);
+        }
+    }
+}
+
+async fn read_external_root_item_started(
+    mcp: &mut McpProcess,
+    expected_thread_id: &str,
+) -> Result<ItemStartedNotification> {
+    loop {
+        let notification: JSONRPCNotification = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_notification_message("item/started"),
+        )
+        .await??;
+        let started: ItemStartedNotification =
+            serde_json::from_value(notification.params.unwrap_or_default())?;
+        if started.thread_id == expected_thread_id {
+            return Ok(started);
         }
     }
 }
@@ -533,7 +559,7 @@ async fn codex_cli_error_notification_is_visible_and_terminal() -> Result<()> {
     .await??;
     let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
 
-    let user_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let user_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(user_item.turn_id, turn.id);
     match user_item.item {
         ThreadItem::UserMessage { content, .. } => {
@@ -548,7 +574,7 @@ async fn codex_cli_error_notification_is_visible_and_terminal() -> Result<()> {
         other => panic!("expected codex_cli external user message item, got {other:?}"),
     }
 
-    let error_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let error_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(error_item.turn_id, turn.id);
     let error_text = match error_item.item {
         ThreadItem::AgentMessage { text, .. } => text,
@@ -636,9 +662,9 @@ async fn codex_cli_display_items_are_visible_and_recoverable() -> Result<()> {
     .await??;
     let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
 
-    let _user_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let _user_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
 
-    let reasoning_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let reasoning_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(reasoning_item.turn_id, turn.id);
     match reasoning_item.item {
         ThreadItem::Reasoning {
@@ -650,7 +676,7 @@ async fn codex_cli_display_items_are_visible_and_recoverable() -> Result<()> {
         other => panic!("expected codex_cli reasoning item, got {other:?}"),
     }
 
-    let tool_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let tool_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(tool_item.turn_id, turn.id);
     match tool_item.item {
         ThreadItem::EventDrivenToolCall {
@@ -669,7 +695,8 @@ async fn codex_cli_display_items_are_visible_and_recoverable() -> Result<()> {
         other => panic!("expected codex_cli tool display item, got {other:?}"),
     }
 
-    let assistant_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let assistant_item =
+        read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(assistant_item.turn_id, turn.id);
     match assistant_item.item {
         ThreadItem::AgentMessage { text, .. } => {
@@ -764,10 +791,27 @@ async fn external_root_turn_start_accepts_text_input() -> Result<()> {
     assert_eq!(started.turn.id, turn.id);
     assert_eq!(started.turn.status, TurnStatus::InProgress);
 
-    let user_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let user_item_started = read_external_root_item_started(&mut mcp, &thread_id).await?;
+    assert_eq!(user_item_started.turn_id, turn.id);
+    let user_item_started_id = match user_item_started.item {
+        ThreadItem::UserMessage { id, content } => {
+            assert_eq!(
+                content,
+                vec![V2UserInput::Text {
+                    text: "Hello external root".to_string(),
+                    text_elements: Vec::new(),
+                }]
+            );
+            id
+        }
+        other => panic!("expected started external user message item, got {other:?}"),
+    };
+
+    let user_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(user_item.turn_id, turn.id);
     match user_item.item {
-        ThreadItem::UserMessage { content, .. } => {
+        ThreadItem::UserMessage { id, content } => {
+            assert_eq!(id, user_item_started_id);
             assert_eq!(
                 content,
                 vec![V2UserInput::Text {
@@ -779,7 +823,8 @@ async fn external_root_turn_start_accepts_text_input() -> Result<()> {
         other => panic!("expected external user message item, got {other:?}"),
     }
 
-    let assistant_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let assistant_item =
+        read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(assistant_item.turn_id, turn.id);
     match assistant_item.item {
         ThreadItem::AgentMessage { text, .. } => {
@@ -791,6 +836,58 @@ async fn external_root_turn_start_accepts_text_input() -> Result<()> {
     let completed = read_external_root_turn_completed(&mut mcp, &thread_id).await?;
     assert_eq!(completed.turn.id, turn.id);
     assert_eq!(completed.turn.status, TurnStatus::Completed);
+
+    let read_req = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_req)),
+    )
+    .await??;
+    let read: ThreadReadResponse = to_response(read_resp)?;
+    let persisted_user_items = read
+        .thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            ThreadItem::UserMessage { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(persisted_user_items, vec![&user_item_started_id]);
+
+    drop(mcp);
+    let mut restarted =
+        start_external_root_mcp_with_assistant_output(&codex_home, &fake_bin).await?;
+    expect_no_loaded_threads(&mut restarted).await?;
+    let cold_read_req = restarted
+        .send_thread_read_request(ThreadReadParams {
+            thread_id,
+            include_turns: true,
+        })
+        .await?;
+    let cold_read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(cold_read_req)),
+    )
+    .await??;
+    let cold_read: ThreadReadResponse = to_response(cold_read_resp)?;
+    let cold_user_item_ids = cold_read
+        .thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            ThreadItem::UserMessage { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(cold_user_item_ids, vec![&user_item_started_id]);
 
     Ok(())
 }
@@ -903,7 +1000,7 @@ async fn named_external_root_turn_start_accepts_text_input() -> Result<()> {
     assert_eq!(turn.items_view, TurnItemsView::NotLoaded);
     assert_eq!(turn.error, None);
 
-    let user_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let user_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(user_item.turn_id, turn.id);
     match user_item.item {
         ThreadItem::UserMessage { content, .. } => {
@@ -918,7 +1015,8 @@ async fn named_external_root_turn_start_accepts_text_input() -> Result<()> {
         other => panic!("expected named external user message item, got {other:?}"),
     }
 
-    let assistant_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let assistant_item =
+        read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(assistant_item.turn_id, turn.id);
     match assistant_item.item {
         ThreadItem::AgentMessage { text, .. } => {
@@ -1008,7 +1106,7 @@ async fn codex_cli_named_external_root_turn_start_sends_context_to_provider() ->
     .await??;
     let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
 
-    let user_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let user_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(user_item.turn_id, turn.id);
     match user_item.item {
         ThreadItem::UserMessage { content, .. } => {
@@ -1023,7 +1121,8 @@ async fn codex_cli_named_external_root_turn_start_sends_context_to_provider() ->
         other => panic!("expected codex_cli external user message item, got {other:?}"),
     }
 
-    let assistant_item = read_external_root_item_completed(&mut mcp, &thread_id).await?;
+    let assistant_item =
+        read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(assistant_item.turn_id, turn.id);
     match assistant_item.item {
         ThreadItem::AgentMessage { text, .. } => {

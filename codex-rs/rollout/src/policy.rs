@@ -227,7 +227,8 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
             // ResponseItem replay, so persist their completed payloads.
             if matches!(
                 event.item,
-                protocol::items::TurnItem::AgentMessage(_)
+                protocol::items::TurnItem::UserMessage(_)
+                    | protocol::items::TurnItem::AgentMessage(_)
                     | protocol::items::TurnItem::Plan(_)
                     | protocol::items::TurnItem::InjectedContext(_)
                     | protocol::items::TurnItem::ConversationArtifact(_)
@@ -306,6 +307,7 @@ mod tests {
     use protocol::items::InjectedContextItem;
     use protocol::items::InjectedContextSection;
     use protocol::items::TurnItem;
+    use protocol::items::UserMessageItem;
     use protocol::openai_models::ReasoningEffort;
     use protocol::protocol::AgentMessageEvent;
     use protocol::protocol::AgentStatus;
@@ -336,6 +338,7 @@ mod tests {
     use protocol::protocol::ThreadContextUsageToolBreakdown;
     use protocol::protocol::ThreadContextUsageUpdatedEvent;
     use protocol::protocol::ThreadLifecycleStatus;
+    use protocol::user_input::UserInput;
 
     #[test]
     fn limited_mode_persists_thread_context_usage() {
@@ -605,6 +608,28 @@ mod tests {
                 }],
                 phase: None,
                 memory_citation: None,
+            }),
+        });
+
+        assert!(should_persist_event_msg(
+            &event,
+            EventPersistenceMode::Limited
+        ));
+    }
+
+    #[test]
+    fn limited_mode_persists_typed_user_message_completion() {
+        let event = EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+                .expect("valid thread"),
+            turn_id: "turn-1".to_string(),
+            completed_at_ms: 1_000,
+            item: TurnItem::UserMessage(UserMessageItem {
+                id: "user-message-1".to_string(),
+                content: vec![UserInput::Text {
+                    text: "continue after restart".to_string(),
+                    text_elements: Vec::new(),
+                }],
             }),
         });
 

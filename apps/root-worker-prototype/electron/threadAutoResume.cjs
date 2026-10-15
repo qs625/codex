@@ -1,10 +1,6 @@
-const path = require("node:path");
 const {
   RESTART_RECOVERY_PROMPTS,
 } = require("./restartRecoveryPrompts.cjs");
-const {
-  CHAT_COMPAT_CWD_BASENAME,
-} = require("./threadConfig.cjs");
 
 function createThreadAutoResumeCoordinator({
   readThread,
@@ -15,7 +11,6 @@ function createThreadAutoResumeCoordinator({
 } = {}) {
   const inFlightKeys = new Set();
   const completedKeys = new Set();
-  const inFlightPassKeys = new Set();
 
   return {
     async runAfterRuntimeRestartRecovery({
@@ -39,23 +34,7 @@ function createThreadAutoResumeCoordinator({
       ) {
         return emptyAutoResumeResult();
       }
-      const passKey = autoResumePassFingerprint(occurrence);
-      if (
-        passKey &&
-        inFlightPassKeys.has(passKey)
-      ) {
-        return emptyAutoResumeResult();
-      }
-      if (passKey) {
-        inFlightPassKeys.add(passKey);
-      }
-      try {
-        return await run(threads, occurrence);
-      } finally {
-        if (passKey) {
-          inFlightPassKeys.delete(passKey);
-        }
-      }
+      return run(threads, occurrence);
     },
   };
 
@@ -68,50 +47,48 @@ function createThreadAutoResumeCoordinator({
 
     for (const thread of pickAutoResumeCandidates(threads)) {
       const key = autoResumeFingerprint(thread, occurrenceId);
-      if (
-        !key ||
-        inFlightKeys.has(key) ||
-        completedKeys.has(key) ||
-        (await hasCompletedAutoResume(stateStore, key, logger))
-      ) {
+      if (!key || inFlightKeys.has(key)) {
         skippedThreadIds.push(thread.id);
         continue;
       }
 
       inFlightKeys.add(key);
       try {
+        if (await hasCompletedAutoResume(stateStore, key)) {
+          completedKeys.add(key);
+          skippedThreadIds.push(thread.id);
+          continue;
+        }
+        if (completedKeys.has(key)) {
+          await markCompletedAutoResume(stateStore, key);
+          skippedThreadIds.push(thread.id);
+          continue;
+        }
         const readResult = await readThread(thread.id, true);
-        const restoredThread = readResult?.thread ?? thread;
+        const restoredThread = readResult?.thread;
+        if (!restoredThread?.id || restoredThread.id !== thread.id) {
+          throw new Error(
+            `thread/read returned an invalid recovery snapshot for ${thread.id}`,
+          );
+        }
         if (!isAutoResumeEligibleThread(restoredThread)) {
           skippedThreadIds.push(thread.id);
           continue;
         }
-        if (
-          threadHasAutoResumePrompt(restoredThread, occurrenceId, {
-            allowAnyRecoveryPrompt:
-              !occurrenceId || occurrence.source !== "expected",
-          })
-        ) {
-          completedKeys.add(key);
-          await markCompletedAutoResume(stateStore, key, logger);
-          skippedThreadIds.push(thread.id);
-          continue;
-        }
-
         await subscribeThread(thread.id);
         await sendResumeInput(
           restoredThread,
           autoResumePromptForOccurrence(occurrenceId),
         );
         completedKeys.add(key);
-        await markCompletedAutoResume(stateStore, key, logger);
+        await markCompletedAutoResume(stateStore, key);
         resumedThreadIds.push(thread.id);
       } catch (error) {
         failedThreadIds.push(thread.id);
         const message = error instanceof Error ? error.message : String(error);
         errors.push({ threadId: thread.id, message });
         logger.warn?.(
-          "[prototype] failed to fan out restart recovery to project root",
+          "[prototype] failed to fan out restart recovery to thread",
           JSON.stringify({ threadId: thread.id, message }),
         );
       } finally {
@@ -132,7 +109,6 @@ function createThreadAutoResumeCoordinator({
 async function collectRuntimeRecoveryThreads({
   listedThreads = [],
   listLoadedThreadIds,
-  readThread,
   logger = console,
 } = {}) {
   const threadsById = new Map();
@@ -141,7 +117,7 @@ async function collectRuntimeRecoveryThreads({
       threadsById.set(thread.id, thread);
     }
   }
-  if (typeof listLoadedThreadIds !== "function" || typeof readThread !== "function") {
+  if (typeof listLoadedThreadIds !== "function") {
     return [...threadsById.values()];
   }
 
@@ -149,11 +125,9 @@ async function collectRuntimeRecoveryThreads({
   try {
     loadedThreadIds = await listLoadedThreadIds();
   } catch (error) {
-    logger.warn?.(
-      "[prototype] failed to list loaded threads for restart recovery",
-      JSON.stringify({ message: errorMessage(error) }),
+    throw new Error(
+      `failed to list loaded threads for restart recovery: ${errorMessage(error)}`,
     );
-    return [...threadsById.values()];
   }
 
   for (const threadId of loadedThreadIds) {
@@ -164,18 +138,7 @@ async function collectRuntimeRecoveryThreads({
     if (threadsById.has(id)) {
       continue;
     }
-    try {
-      const readResult = await readThread(id, false);
-      const thread = readResult?.thread;
-      if (thread?.id) {
-        threadsById.set(thread.id, thread);
-      }
-    } catch (error) {
-      logger.warn?.(
-        "[prototype] failed to read loaded thread for restart recovery",
-        JSON.stringify({ threadId: id, message: errorMessage(error) }),
-      );
-    }
+    threadsById.set(id, { id, updatedAt: 0 });
   }
 
   return [...threadsById.values()];
@@ -208,7 +171,6 @@ async function runRuntimeRecoveryFanout({
   const recoveryThreads = await collectRuntimeRecoveryThreads({
     listedThreads,
     listLoadedThreadIds,
-    readThread,
     logger,
   });
   return autoResumeCoordinator.runAfterRuntimeRestartRecovery({
@@ -296,27 +258,12 @@ function emptyAutoResumeResult() {
   };
 }
 
-async function hasCompletedAutoResume(stateStore, key, logger) {
-  try {
-    return Boolean(await stateStore?.has?.(key));
-  } catch (error) {
-    logger.warn?.(
-      "[prototype] failed to read auto-resume state",
-      JSON.stringify({ key, message: errorMessage(error) }),
-    );
-    return false;
-  }
+async function hasCompletedAutoResume(stateStore, key) {
+  return Boolean(await stateStore?.has?.(key));
 }
 
-async function markCompletedAutoResume(stateStore, key, logger) {
-  try {
-    await stateStore?.mark?.(key);
-  } catch (error) {
-    logger.warn?.(
-      "[prototype] failed to persist auto-resume state",
-      JSON.stringify({ key, message: errorMessage(error) }),
-    );
-  }
+async function markCompletedAutoResume(stateStore, key) {
+  await stateStore?.mark?.(key);
 }
 
 function appendUnique(target, values) {
@@ -350,16 +297,13 @@ function pickAutoResumeCandidates(threads = []) {
       representatives.set(thread.id, thread);
     }
   }
-  return [...representatives.values()]
-    .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
-    .filter(isAutoResumeEligibleThread);
+  return [...representatives.values()].sort(
+    (left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0),
+  );
 }
 
 function isAutoResumeEligibleThread(thread) {
   if (!thread?.id || !isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus)) {
-    return false;
-  }
-  if (isExactSelfThread(thread) || isChatCompatThread(thread)) {
     return false;
   }
   if (thread.ephemeral) {
@@ -377,11 +321,6 @@ function autoResumeFingerprint(thread, occurrenceId = null) {
     return `restart-v2:${occurrence}:${thread.id}`;
   }
   return `${thread.id}:${thread.updatedAt ?? "unknown"}`;
-}
-
-function autoResumePassFingerprint(occurrence = { id: null }) {
-  const occurrenceId = normalizeAutoResumeOccurrenceId(occurrence?.id);
-  return occurrenceId ? `restart-pass:${occurrenceId}` : null;
 }
 
 function autoResumeOccurrenceId({
@@ -434,37 +373,6 @@ function isInterruptedLifecycleStatus(status) {
   );
 }
 
-function isProjectRootThread(thread) {
-  if (thread.ephemeral || thread.threadSource === "subagent") {
-    return false;
-  }
-  if (isSubAgentSource(thread.source)) {
-    return false;
-  }
-  if (thread.parentThreadId || thread.parent_thread_id) {
-    return false;
-  }
-  const cwd = typeof thread.cwd === "string" ? thread.cwd.trim() : "";
-  return (
-    cwd.length > 0 &&
-    !cwd.startsWith("codex://") &&
-    path.basename(cwd) !== CHAT_COMPAT_CWD_BASENAME
-  );
-}
-
-function isChatCompatThread(thread) {
-  const cwd = typeof thread?.cwd === "string" ? thread.cwd.trim() : "";
-  return path.basename(cwd) === CHAT_COMPAT_CWD_BASENAME;
-}
-
-function isExactSelfThread(thread) {
-  return (
-    thread?.name === "/self" ||
-    thread?.agentPath === "/self" ||
-    thread?.agent_path === "/self"
-  );
-}
-
 function isCompletedFinalLifecycleStatus(status) {
   return status?.type === "final" && status.result?.type === "completed";
 }
@@ -474,19 +382,16 @@ function isActiveLifecycleStatus(status) {
 }
 
 function isAutoResumeTargetLifecycleStatus(status) {
-  return status?.type === "active" || status?.type === "waiting";
+  return (
+    status?.type === "initializing" ||
+    status?.type === "active" ||
+    status?.type === "waiting" ||
+    isInterruptedLifecycleStatus(status)
+  );
 }
 
 function isRecoverableLifecycleStatus(status) {
   return isAutoResumeTargetLifecycleStatus(status);
-}
-
-function isSubAgentSource(source) {
-  return Boolean(
-    source &&
-      typeof source === "object" &&
-      Object.prototype.hasOwnProperty.call(source, "subAgent"),
-  );
 }
 
 function autoResumePromptForOccurrence(occurrenceId = null) {
@@ -497,46 +402,13 @@ function autoResumePromptForOccurrence(occurrenceId = null) {
   return `${RESTART_RECOVERY_PROMPTS.projectRootFanout}\n\n恢复标识：${occurrence}`;
 }
 
-function threadHasAutoResumePrompt(
-  thread,
-  occurrenceId = null,
-  { allowAnyRecoveryPrompt = false } = {},
-) {
-  const expectedPrompt = autoResumePromptForOccurrence(occurrenceId);
-  for (const turn of thread.turns ?? []) {
-    for (const item of turn.items ?? []) {
-      if (item.type !== "userMessage") {
-        continue;
-      }
-      for (const content of item.content ?? []) {
-        if (
-          content?.type === "text" &&
-          (content.text === expectedPrompt ||
-            (allowAnyRecoveryPrompt &&
-              isAutoResumeRecoveryPromptText(content.text)))
-        ) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-function isAutoResumeRecoveryPromptText(text) {
-  return (
-    text === RESTART_RECOVERY_PROMPTS.projectRootFanout ||
-    (typeof text === "string" &&
-      text.startsWith(`${RESTART_RECOVERY_PROMPTS.projectRootFanout}\n\n恢复标识：`))
-  );
-}
-
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
 function createJsonAutoResumeStateStore(filePath, fs) {
   let loaded = null;
+  let writeQueue = Promise.resolve();
 
   async function load() {
     if (loaded) {
@@ -562,16 +434,22 @@ function createJsonAutoResumeStateStore(filePath, fs) {
       return (await load()).has(key);
     },
     async mark(key) {
-      const completed = await load();
-      completed.add(key);
-      await fs.mkdir(require("node:path").dirname(filePath), {
-        recursive: true,
+      const operation = writeQueue.then(async () => {
+        const completed = await load();
+        const nextCompleted = new Set(completed);
+        nextCompleted.add(key);
+        await fs.mkdir(require("node:path").dirname(filePath), {
+          recursive: true,
+        });
+        await fs.writeFile(
+          filePath,
+          `${JSON.stringify({ completed: [...nextCompleted].sort() }, null, 2)}\n`,
+          "utf8",
+        );
+        loaded = nextCompleted;
       });
-      await fs.writeFile(
-        filePath,
-        `${JSON.stringify({ completed: [...completed].sort() }, null, 2)}\n`,
-        "utf8",
-      );
+      writeQueue = operation.catch(() => {});
+      return operation;
     },
   };
 }
@@ -590,10 +468,8 @@ module.exports = {
   isAutoResumeEligibleThread,
   isRecoverableLifecycleStatus,
   isInterruptedLifecycleStatus,
-  isProjectRootThread,
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
-  threadHasAutoResumePrompt,
 };

@@ -120,13 +120,14 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
             ..Default::default()
         })
         .await?;
-    timeout(
+    let turn_resp: JSONRPCResponse = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
+    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
 
-    let user_message_item = timeout(DEFAULT_READ_TIMEOUT, async {
+    let user_message_item_started = timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
             let notification = mcp
                 .read_stream_until_notification_message("item/started")
@@ -135,14 +136,15 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
             let item_started: ItemStartedNotification =
                 serde_json::from_value(params).expect("deserialize item/started notification");
             if let ThreadItem::UserMessage { .. } = item_started.item {
-                return Ok::<ThreadItem, anyhow::Error>(item_started.item);
+                return Ok::<ItemStartedNotification, anyhow::Error>(item_started);
             }
         }
     })
     .await??;
 
-    match user_message_item {
-        ThreadItem::UserMessage { content, .. } => {
+    assert_eq!(user_message_item_started.turn_id, turn.id);
+    let user_message_item_id = match user_message_item_started.item {
+        ThreadItem::UserMessage { id, content } => {
             assert_eq!(
                 content,
                 vec![V2UserInput::Text {
@@ -150,8 +152,32 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
                     text_elements,
                 }]
             );
+            id
         }
         other => panic!("expected user message item, got {other:?}"),
+    };
+
+    let user_message_item_completed = timeout(DEFAULT_READ_TIMEOUT, async {
+        loop {
+            let notification = mcp
+                .read_stream_until_notification_message("item/completed")
+                .await?;
+            let params = notification.params.expect("item/completed params");
+            let item_completed: ItemCompletedNotification =
+                serde_json::from_value(params).expect("deserialize item/completed notification");
+            if let ThreadItem::UserMessage { .. } = item_completed.item {
+                return Ok::<ItemCompletedNotification, anyhow::Error>(item_completed);
+            }
+        }
+    })
+    .await??;
+    assert_eq!(user_message_item_completed.turn_id, turn.id);
+    match user_message_item_completed.item {
+        ThreadItem::UserMessage { id, content } => {
+            assert_eq!(id, user_message_item_id);
+            assert_eq!(content.len(), 1);
+        }
+        other => panic!("expected completed user message item, got {other:?}"),
     }
 
     timeout(
@@ -159,6 +185,57 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
         mcp.read_stream_until_notification_message("turn/completed"),
     )
     .await??;
+
+    let read_req = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_req)),
+    )
+    .await??;
+    let read: ThreadReadResponse = to_response(read_resp)?;
+    let read_user_item_ids = read
+        .thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            ThreadItem::UserMessage { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(read_user_item_ids, vec![&user_message_item_id]);
+
+    drop(mcp);
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let cold_read_req = restarted
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id,
+            include_turns: true,
+        })
+        .await?;
+    let cold_read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(cold_read_req)),
+    )
+    .await??;
+    let cold_read: ThreadReadResponse = to_response(cold_read_resp)?;
+    let cold_user_item_ids = cold_read
+        .thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            ThreadItem::UserMessage { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(cold_user_item_ids, vec![&user_message_item_id]);
 
     Ok(())
 }
