@@ -226,7 +226,7 @@ async fn run_compact_task_inner(
             return Err(CodexErr::TurnAborted);
         }
     }
-    let result = run_compact_task_inner_impl(
+    let result = run_compact_task_with_identity(
         Arc::clone(&sess),
         Arc::clone(&turn_context),
         client_session,
@@ -245,6 +245,97 @@ async fn run_compact_task_inner(
     result.map(|_| ())
 }
 
+async fn run_compact_task_with_identity(
+    sess: Arc<Session>,
+    turn_context: Arc<TurnContext>,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
+    input: Vec<UserInput>,
+    initial_context_injection: InitialContextInjection,
+    trigger: CompactionTrigger,
+    retained_suffix: Vec<ResponseItem>,
+    cancellation_token: CancellationToken,
+    emit_context_window_error: bool,
+    model_context_quarantines: Option<ModelContextQuarantineState>,
+) -> CodexResult<String> {
+    let compaction_item = ContextCompactionItem::new();
+    let summary_display_id = format!("{}:summary", compaction_item.id);
+    let mut compaction_committed = false;
+    let result = run_compact_task_inner_impl(
+        Arc::clone(&sess),
+        Arc::clone(&turn_context),
+        client_session,
+        input,
+        initial_context_injection,
+        trigger,
+        retained_suffix,
+        cancellation_token,
+        emit_context_window_error,
+        model_context_quarantines,
+        compaction_item.clone(),
+        summary_display_id.clone(),
+        &mut compaction_committed,
+    )
+    .await;
+    match result {
+        Ok(compacted_message) => Ok(compacted_message),
+        Err(source) => {
+            if !compaction_committed {
+                retract_failed_compaction(
+                    || {
+                        let sess = Arc::clone(&sess);
+                        let turn_context = Arc::clone(&turn_context);
+                        let item_ids = vec![compaction_item.id.clone(), summary_display_id.clone()];
+                        async move {
+                            sess.retract_items_durable(
+                                turn_context.as_ref(),
+                                item_ids,
+                                /*require_persistence*/ true,
+                            )
+                            .await
+                        }
+                    },
+                    &source,
+                )
+                .await?;
+            }
+            Err(source)
+        }
+    }
+}
+
+const COMPACT_RETRACTION_ATTEMPTS: u64 = 3;
+
+async fn retract_failed_compaction<F, Fut>(mut retract: F, source: &CodexErr) -> CodexResult<()>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = CodexResult<()>>,
+{
+    let mut last_error = None;
+    for attempt in 1..=COMPACT_RETRACTION_ATTEMPTS {
+        match retract().await {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                warn!(
+                    attempt,
+                    max_attempts = COMPACT_RETRACTION_ATTEMPTS,
+                    compact_error = %source,
+                    retraction_error = %error,
+                    "failed to durably retract uncommitted compact display items"
+                );
+                last_error = Some(error);
+                if attempt < COMPACT_RETRACTION_ATTEMPTS {
+                    tokio::time::sleep(backoff(attempt.min(8))).await;
+                }
+            }
+        }
+    }
+    let retraction_error = last_error.expect("compact retraction attempted at least once");
+    Err(CodexErr::DurableCheckpointFailed(format!(
+        "compact failed before commit ({source}); failed to retract its provisional display items after {COMPACT_RETRACTION_ATTEMPTS} attempts: {retraction_error}"
+    )))
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_compact_task_inner_impl(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
@@ -256,12 +347,13 @@ async fn run_compact_task_inner_impl(
     cancellation_token: CancellationToken,
     emit_context_window_error: bool,
     model_context_quarantines: Option<ModelContextQuarantineState>,
+    compaction_item: ContextCompactionItem,
+    summary_display_id: String,
+    compaction_committed: &mut bool,
 ) -> CodexResult<String> {
     let staged_recovery = !retained_suffix.is_empty();
     let manual_compact = matches!(trigger, CompactionTrigger::Manual);
 
-    let compaction_item = ContextCompactionItem::new();
-    let summary_display_id = format!("{}:summary", compaction_item.id);
     let initial_input_for_turn = compact_prompt_control_item(turn_context.compact_prompt());
     let started_compaction_item = TurnItem::ContextCompaction(compaction_item.clone());
     sess.emit_turn_item_started(&turn_context, &started_compaction_item)
@@ -491,6 +583,7 @@ async fn run_compact_task_inner_impl(
         fresh_initial_context.user_instructions,
     )
     .await?;
+    *compaction_committed = true;
     sess.recompute_token_usage(&turn_context).await;
 
     sess.emit_turn_item_completed(&turn_context, TurnItem::ContextCompaction(compaction_item))
