@@ -53,7 +53,6 @@ type ThreadReadSnapshotPolicyInput = {
   latestRequestId: number | null;
   selectionGeneration: number;
   currentSelectionGeneration: number;
-  wasLoadedAtRequestStart: boolean;
   conversationEpochAtRequestStart: number;
   currentConversationEpoch: number;
 };
@@ -71,7 +70,6 @@ export function resolveThreadReadSnapshotDecision({
   latestRequestId,
   selectionGeneration,
   currentSelectionGeneration,
-  wasLoadedAtRequestStart,
   conversationEpochAtRequestStart,
   currentConversationEpoch,
 }: ThreadReadSnapshotPolicyInput): ThreadReadSnapshotDecision {
@@ -84,10 +82,7 @@ export function resolveThreadReadSnapshotDecision({
   if (requestId !== latestRequestId) {
     return "superseded";
   }
-  if (
-    wasLoadedAtRequestStart &&
-    conversationEpochAtRequestStart !== currentConversationEpoch
-  ) {
+  if (conversationEpochAtRequestStart !== currentConversationEpoch) {
     return "conversationChanged";
   }
   return "apply";

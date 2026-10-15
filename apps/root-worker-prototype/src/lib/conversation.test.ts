@@ -11,7 +11,11 @@ import {
   extractCompactConversationDetails,
 } from "./conversationCompact";
 import { buildConversationSearchResults } from "./conversationSearch";
-import { formatClockTime, normalizeThreadSnapshot } from "./thread";
+import {
+  formatClockTime,
+  normalizeThreadSnapshot,
+  pruneThreadToLatestCommittedCompaction,
+} from "./thread";
 import type { ConversationEntry, Thread } from "../types";
 
 function makeTurn(
@@ -3974,7 +3978,9 @@ test("primary conversation starts at the latest compact pair while audit history
       { id: "turn-4", startedAt: 4, completedAt: 4 },
     ),
   ]);
-  const authoritativeThread = normalizeThreadSnapshot(durableThread);
+  const authoritativeThread = pruneThreadToLatestCommittedCompaction(
+    normalizeThreadSnapshot(durableThread),
+  );
   const state = buildConversationState(authoritativeThread);
 
   assert.deepEqual(
@@ -4071,53 +4077,55 @@ test("live second compact atomically replaces the first primary pair and matches
     ]),
   );
   const firstState = buildConversationState(firstThread);
-  const secondThread = normalizeThreadSnapshot({
-    ...makeThreadWithTurns([
-      ...firstThread.turns,
-      makeTurn(
-        [
-          {
-            type: "contextCompaction",
-            id: "compact-2",
-          },
-          {
-            type: "agentMessage",
-            id: "compact-2:summary",
-            text: "second summary",
-            phase: null,
-            memoryCitation: null,
-          },
-          {
-            type: "commandExecution",
-            id: "after-second-tool",
-            command: "git status --short",
-            cwd: "/repo",
-            status: "completed",
-            aggregatedOutput: "",
-            exitCode: 0,
-            durationMs: 1,
-          },
-        ],
-        { id: "turn-2", startedAt: 2, completedAt: 2 },
-      ),
-    ]),
-    activeCommandItems: [
-      {
-        type: "commandExecution",
-        id: "untimed-pre-second-compact",
-        command: "pnpm stale",
-        cwd: "/repo",
-        processId: "stale-process",
-        source: "agent",
-        status: "running",
-        initialWaitMs: 1000,
-        notifyOn: "exit",
-        aggregatedOutput: null,
-        exitCode: null,
-        durationMs: null,
-      },
-    ],
-  });
+  const secondThread = pruneThreadToLatestCommittedCompaction(
+    normalizeThreadSnapshot({
+      ...makeThreadWithTurns([
+        ...firstThread.turns,
+        makeTurn(
+          [
+            {
+              type: "contextCompaction",
+              id: "compact-2",
+            },
+            {
+              type: "agentMessage",
+              id: "compact-2:summary",
+              text: "second summary",
+              phase: null,
+              memoryCitation: null,
+            },
+            {
+              type: "commandExecution",
+              id: "after-second-tool",
+              command: "git status --short",
+              cwd: "/repo",
+              status: "completed",
+              aggregatedOutput: "",
+              exitCode: 0,
+              durationMs: 1,
+            },
+          ],
+          { id: "turn-2", startedAt: 2, completedAt: 2 },
+        ),
+      ]),
+      activeCommandItems: [
+        {
+          type: "commandExecution",
+          id: "untimed-pre-second-compact",
+          command: "pnpm stale",
+          cwd: "/repo",
+          processId: "stale-process",
+          source: "agent",
+          status: "running",
+          initialWaitMs: 1000,
+          notifyOn: "exit",
+          aggregatedOutput: null,
+          exitCode: null,
+          durationMs: null,
+        },
+      ],
+    }),
+  );
   const liveState = buildConversationState(secondThread, firstState);
   const reloadState = buildConversationState(secondThread);
 
