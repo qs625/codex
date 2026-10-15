@@ -120,9 +120,10 @@ async fn start_external_root_mcp(codex_home: &TempDir, fake_bin: &TempDir) -> Re
     Ok(mcp)
 }
 
-async fn start_external_root_mcp_with_exact_path(
+async fn start_external_root_mcp_with_input_capture_exact_path(
     codex_home: &TempDir,
     fake_bin: &TempDir,
+    capture_path: &Path,
 ) -> Result<McpProcess> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     create_config_toml(
@@ -131,10 +132,17 @@ async fn start_external_root_mcp_with_exact_path(
         "never",
         &BTreeMap::default(),
     )?;
-    write_fake_claude_cli(fake_bin.path())?;
+    write_fake_claude_cli_with_input_capture(fake_bin.path())?;
     let test_path = fake_bin.path().to_string_lossy().into_owned();
-    let mut mcp =
-        McpProcess::new_with_env(codex_home.path(), &[("PATH", Some(test_path.as_str()))]).await?;
+    let capture_path = capture_path.to_string_lossy().into_owned();
+    let mut mcp = McpProcess::new_with_env(
+        codex_home.path(),
+        &[
+            ("PATH", Some(test_path.as_str())),
+            ("FAKE_CLAUDE_STDIN_LOG", Some(capture_path.as_str())),
+        ],
+    )
+    .await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
     Ok(mcp)
 }
@@ -1873,15 +1881,42 @@ async fn persisted_external_chat_turn_start_preserves_chat_identity() -> Result<
 async fn persisted_external_reactivation_failure_leaves_thread_cold() -> Result<()> {
     let codex_home = TempDir::new()?;
     let fake_bin = TempDir::new()?;
-    let mut mcp = start_external_root_mcp(&codex_home, &fake_bin).await?;
+    let mut mcp = start_external_root_mcp_with_assistant_output(&codex_home, &fake_bin).await?;
     let thread_id = start_hidden_external_root_thread(&mut mcp, codex_home.path()).await?;
+    let expected_agent_path =
+        thread_service_api::project_root_agent_path_from_cwd(codex_home.path()).to_string();
+    let first_turn_req = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread_id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "durable work before provider outage".to_string(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let first_turn_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(first_turn_req)),
+    )
+    .await??;
+    let TurnStartResponse { turn: first_turn } =
+        to_response::<TurnStartResponse>(first_turn_resp)?;
+    let first_completed = read_external_root_turn_completed(&mut mcp, &thread_id).await?;
+    assert_eq!(first_completed.turn.id, first_turn.id);
     drop(mcp);
 
-    let mut restarted = start_external_root_mcp_with_exact_path(&codex_home, &fake_bin).await?;
+    let capture_path = codex_home.path().join("provider-input-after-repair.txt");
+    let mut restarted = start_external_root_mcp_with_input_capture_exact_path(
+        &codex_home,
+        &fake_bin,
+        &capture_path,
+    )
+    .await?;
     std::fs::remove_file(fake_bin.path().join("claude"))?;
     let turn_req = restarted
         .send_turn_start_request(TurnStartParams {
-            thread_id,
+            thread_id: thread_id.clone(),
             input: vec![V2UserInput::Text {
                 text: "retry after provider returns".to_string(),
                 text_elements: Vec::new(),
@@ -1897,6 +1932,93 @@ async fn persisted_external_reactivation_failure_leaves_thread_cold() -> Result<
     assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
     assert!(error.error.message.contains("external provider unavailable"));
     expect_no_loaded_threads(&mut restarted).await?;
+
+    write_fake_claude_cli_with_input_capture(fake_bin.path())?;
+    let retry_req = restarted
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread_id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "retry after provider returns".to_string(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let retry_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(retry_req)),
+    )
+    .await??;
+    let TurnStartResponse { turn: retry_turn } =
+        to_response::<TurnStartResponse>(retry_resp)?;
+    let retry_completed = read_external_root_turn_completed(&mut restarted, &thread_id).await?;
+    assert_eq!(retry_completed.turn.id, retry_turn.id);
+
+    let provider_input = std::fs::read_to_string(&capture_path)?;
+    assert!(provider_input.contains("durable work before provider outage"));
+    assert!(provider_input.contains("External assistant done"));
+    assert!(provider_input.contains("retry after provider returns"));
+    assert_eq!(
+        provider_input.matches("retry after provider returns").count(),
+        1,
+        "the recovery input must be submitted exactly once after provider repair"
+    );
+    assert!(provider_input.contains(&format!("thread_id: {thread_id}")));
+    assert!(provider_input.contains(&format!("agent_path: {expected_agent_path}")));
+    assert!(provider_input.contains("provider: claude_cli"));
+
+    let read_req = restarted
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(read_req)),
+    )
+    .await??;
+    let ThreadReadResponse { thread } = to_response::<ThreadReadResponse>(read_resp)?;
+    assert_eq!(thread.id, thread_id);
+    assert_eq!(thread.model_provider, "claude_cli");
+    assert_eq!(
+        thread.agent_path.as_deref(),
+        Some(expected_agent_path.as_str())
+    );
+    let items = thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .collect::<Vec<_>>();
+    assert!(items.iter().any(|item| matches!(
+        item,
+        ThreadItem::UserMessage { content, .. }
+            if content.iter().any(|input| matches!(
+                input,
+                V2UserInput::Text { text, .. }
+                    if text == "durable work before provider outage"
+            ))
+    )));
+    assert!(items.iter().any(|item| matches!(
+        item,
+        ThreadItem::AgentMessage { text, .. } if text == "External assistant done"
+    )));
+    assert_eq!(
+        items
+            .iter()
+            .filter(|item| matches!(
+                item,
+                ThreadItem::UserMessage { content, .. }
+                    if content.iter().any(|input| matches!(
+                        input,
+                        V2UserInput::Text { text, .. }
+                            if text == "retry after provider returns"
+                    ))
+            ))
+            .count(),
+        1,
+        "the failed cold attempt must not leak a duplicate user input into history"
+    );
 
     Ok(())
 }
