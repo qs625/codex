@@ -43,6 +43,12 @@ impl ThreadMetadataOverlay {
         }
     }
 
+    pub(super) fn fill_legacy_title_if_absent(&mut self, title: String) {
+        if self.title.is_none() && !title.trim().is_empty() {
+            self.title = Some(title);
+        }
+    }
+
     pub(super) fn apply_to_thread(self, thread: &mut StoredThread) {
         if let Some(title) = self.title {
             set_thread_name_from_title(thread, title);

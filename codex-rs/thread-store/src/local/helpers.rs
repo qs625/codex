@@ -299,7 +299,7 @@ pub(super) fn stored_thread_from_rollout_item(
 
 pub(super) fn distinct_thread_metadata_title(metadata: &ThreadMetadata) -> Option<String> {
     let title = metadata.title.trim();
-    if title.is_empty() || metadata.first_user_message.as_deref().map(str::trim) == Some(title) {
+    if title.is_empty() || !metadata.title_initialized {
         None
     } else {
         Some(title.to_string())
@@ -307,7 +307,7 @@ pub(super) fn distinct_thread_metadata_title(metadata: &ThreadMetadata) -> Optio
 }
 
 pub(super) fn set_thread_name_from_title(thread: &mut StoredThread, title: String) {
-    if title.trim().is_empty() || thread.preview.trim() == title.trim() {
+    if title.trim().is_empty() {
         return;
     }
     thread.name = Some(title);

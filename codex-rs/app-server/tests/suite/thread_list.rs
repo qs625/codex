@@ -36,6 +36,7 @@ use protocol::ThreadId;
 use protocol::protocol::GitInfo as CoreGitInfo;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::RolloutLine;
+use protocol::protocol::RootThreadMode;
 use protocol::protocol::SessionSource as CoreSessionSource;
 use protocol::protocol::SubAgentSource;
 use rollout::ARCHIVED_SESSIONS_SUBDIR;
@@ -175,6 +176,76 @@ fn set_rollout_cwd(path: &Path, cwd: &Path) -> Result<()> {
     rollout_line.item = RolloutItem::SessionMeta(session_meta_line);
     *first_line = serde_json::to_string(&rollout_line)?;
     fs::write(path, lines.join("\n") + "\n")?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_list_projects_durable_chat_title_equal_to_preview() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join("config.toml"),
+        r#"
+model = "mock-model"
+approval_policy = "never"
+suppress_unstable_features_warning = true
+
+[features]
+sqlite = true
+"#,
+    )?;
+    let title = "First accepted Chat message";
+    let thread_id = create_fake_rollout(
+        codex_home.path(),
+        "2025-01-01T12-00-00",
+        "2025-01-01T12:00:00Z",
+        title,
+        Some("mock_provider"),
+        /*git_info*/ None,
+    )?;
+    let thread_uuid = ThreadId::from_string(&thread_id)?;
+    let state_db =
+        state::StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    state_db
+        .mark_backfill_complete(/*last_watermark*/ None)
+        .await?;
+    let mut builder = state::ThreadMetadataBuilder::new(
+        thread_uuid,
+        rollout_path(codex_home.path(), "2025-01-01T12-00-00", thread_id.as_str()),
+        DateTime::parse_from_rfc3339("2025-01-01T12:00:00Z")?.with_timezone(&Utc),
+        CoreSessionSource::Cli,
+    );
+    builder.model_provider = Some("mock_provider".to_string());
+    builder.cwd = codex_home.path().to_path_buf();
+    builder.cli_version = Some("0.0.0".to_string());
+    builder.root_thread_mode = Some(RootThreadMode::Chat);
+    let mut metadata = builder.build("mock_provider");
+    metadata.title = title.to_string();
+    metadata.preview = Some(title.to_string());
+    metadata.first_user_message = Some(title.to_string());
+    state_db.upsert_thread(&metadata).await?;
+    assert!(
+        state_db
+            .set_thread_title_if_absent(thread_uuid, title)
+            .await?
+    );
+
+    let mut mcp = init_mcp(codex_home.path()).await?;
+    let ThreadListResponse { data, .. } = list_threads(
+        &mut mcp,
+        /*cursor*/ None,
+        Some(10),
+        Some(vec!["mock_provider".to_string()]),
+        /*source_kinds*/ None,
+        /*archived*/ None,
+    )
+    .await?;
+
+    let listed = data
+        .iter()
+        .find(|thread| thread.id == thread_id)
+        .expect("Chat thread should be listed");
+    assert_eq!(listed.preview, title);
+    assert_eq!(listed.name.as_deref(), Some(title));
     Ok(())
 }
 

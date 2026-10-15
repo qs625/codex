@@ -440,7 +440,7 @@ async fn thread_title_from_thread_store(
     .ok()?;
 
     let title = thread.name.as_deref()?.trim();
-    (!title.is_empty() && thread.preview.trim() != title).then(|| title.to_string())
+    (!title.is_empty()).then(|| title.to_string())
 }
 
 impl Session {

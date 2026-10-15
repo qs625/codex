@@ -845,13 +845,6 @@ pub(super) fn thread_store_archive_error(
     }
 }
 
-pub(super) fn set_thread_name_from_title(thread: &mut Thread, title: String) {
-    if title.trim().is_empty() || thread.preview.trim() == title.trim() {
-        return;
-    }
-    thread.name = Some(title);
-}
-
 pub(super) fn apply_thread_usage_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],
