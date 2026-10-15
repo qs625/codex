@@ -300,9 +300,20 @@ function pickAutoResumeCandidates(threads = []) {
       representatives.set(thread.id, thread);
     }
   }
-  return [...representatives.values()].sort(
-    (left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0),
-  );
+  return [...representatives.values()]
+    .filter((thread) => {
+      // Loaded/list discovery contributes an id-only placeholder. It still
+      // needs one authoritative read. Listed metadata already carries the
+      // backend-owned semantic lifecycle, so a Done thread needs no history
+      // read during restart recovery.
+      return (
+        thread.lifecycleStatus == null ||
+        isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus)
+      );
+    })
+    .sort(
+      (left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0),
+    );
 }
 
 function isAutoResumeEligibleThread(thread) {
@@ -385,7 +396,6 @@ function isAutoResumeTargetLifecycleStatus(status) {
     case "systemError":
       return true;
     case "waiting":
-    case "notLoaded":
     case "final":
       return !isDoneThreadLifecycleStatus(status);
     default:

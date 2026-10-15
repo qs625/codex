@@ -1,7 +1,7 @@
 use super::context_usage_replay;
 use super::context_usage_replay::ThreadUsageSource;
 use super::thread_processor::build_display_turns_from_rollout_items;
-use super::thread_processor::should_preserve_persisted_lifecycle_status_for_not_loaded_overlay;
+use super::thread_processor::cold_thread_lifecycle_status;
 use super::token_usage_replay;
 use super::*;
 
@@ -230,8 +230,8 @@ pub(super) fn set_thread_status_and_interrupt_stale_turns(
     has_live_in_progress_turn: bool,
 ) {
     let status = resolve_thread_status(loaded_status, has_live_in_progress_turn);
-    let preserve_persisted_status = matches!(status, ThreadLifecycleStatus::NotLoaded)
-        && should_preserve_persisted_lifecycle_status_for_not_loaded_overlay(thread);
+    let cold_status = matches!(status, ThreadLifecycleStatus::NotLoaded)
+        .then(|| cold_thread_lifecycle_status(&thread.lifecycle_status));
     let preserve_completed_from_stale_active = !has_live_in_progress_turn
         && matches!(
             thread.lifecycle_status,
@@ -240,8 +240,8 @@ pub(super) fn set_thread_status_and_interrupt_stale_turns(
             }
         )
         && matches!(status, ThreadLifecycleStatus::Active { .. });
-    let effective_status = if preserve_persisted_status {
-        thread.lifecycle_status.clone()
+    let effective_status = if let Some(cold_status) = cold_status {
+        cold_status
     } else if preserve_completed_from_stale_active {
         thread.lifecycle_status.clone()
     } else {
@@ -255,9 +255,7 @@ pub(super) fn set_thread_status_and_interrupt_stale_turns(
             }
         }
     }
-    if !preserve_persisted_status && !preserve_completed_from_stale_active {
-        thread.lifecycle_status = effective_status;
-    }
+    thread.lifecycle_status = effective_status;
 }
 
 #[cfg(test)]
@@ -391,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn not_loaded_overlay_preserves_persisted_waiting_status() {
+    fn cold_overlay_preserves_persisted_waiting_status() {
         let mut thread = thread_with_in_progress_turn();
         thread.lifecycle_status = ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::EventSubscription,
@@ -408,6 +406,24 @@ mod tests {
             ThreadLifecycleStatus::Waiting {
                 reason: ThreadLifecycleWaitReason::EventSubscription,
             }
+        );
+        assert_eq!(thread.turns[0].status, TurnStatus::Interrupted);
+    }
+
+    #[test]
+    fn cold_overlay_projects_legacy_not_loaded_as_completed() {
+        let mut thread = thread_with_in_progress_turn();
+        thread.lifecycle_status = ThreadLifecycleStatus::NotLoaded;
+
+        set_thread_status_and_interrupt_stale_turns(
+            &mut thread,
+            ThreadLifecycleStatus::NotLoaded,
+            /*has_live_in_progress_turn*/ false,
+        );
+
+        assert_eq!(
+            thread.lifecycle_status,
+            ThreadLifecycleStatus::completed(None)
         );
         assert_eq!(thread.turns[0].status, TurnStatus::Interrupted);
     }

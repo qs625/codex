@@ -333,9 +333,11 @@ impl ThreadRequestProcessor {
                 // authority for list: repairing from it here makes metadata-only
                 // listing scale with every rollout. thread/read owns the narrow
                 // compatibility repair for legacy stale terminal metadata.
-                thread.lifecycle_status = stored_lifecycle_status
-                    .clone()
-                    .unwrap_or(ThreadLifecycleStatus::NotLoaded);
+                thread.lifecycle_status = cold_thread_lifecycle_status(
+                    stored_lifecycle_status
+                        .as_ref()
+                        .unwrap_or(&ThreadLifecycleStatus::NotLoaded),
+                );
                 if !use_state_db_only
                     && history.is_none()
                     && let Ok(history_items) =
@@ -574,7 +576,11 @@ impl ThreadRequestProcessor {
             .is_live_thread_loaded(thread_id)
             .await
         {
-            return LiveThreadLifecycleOverlay::new(ThreadLifecycleStatus::NotLoaded, false, false);
+            return LiveThreadLifecycleOverlay::new(
+                cold_thread_lifecycle_status(&stored_status),
+                false,
+                false,
+            );
         }
         let live_agent_status = self
             .thread_lifecycle_runtime
@@ -640,6 +646,11 @@ impl ThreadRequestProcessor {
                 let stored_lifecycle_status = stored_thread.thread_status.clone();
                 let (mut thread, history) =
                     thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
+                thread.lifecycle_status = cold_thread_lifecycle_status(
+                    stored_lifecycle_status
+                        .as_ref()
+                        .unwrap_or(&thread.lifecycle_status),
+                );
                 let subscriptions = self
                     .thread_store
                     .read_thread_subscriptions(thread_id, /*include_archived*/ true)
@@ -1180,6 +1191,69 @@ mod tests {
         let updated_at = live_overlay_updated_at(i64::MAX - 1);
 
         assert_eq!(updated_at, i64::MAX);
+    }
+
+    #[test]
+    fn cold_list_projection_emits_only_semantic_lifecycle_statuses() {
+        let cases = [
+            (
+                ThreadLifecycleStatus::NotLoaded,
+                ThreadLifecycleStatus::completed(None),
+            ),
+            (
+                ThreadLifecycleStatus::Initializing,
+                ThreadLifecycleStatus::completed(None),
+            ),
+            (
+                ThreadLifecycleStatus::Active {
+                    active_flags: vec![ThreadLifecycleActiveFlag::Running],
+                },
+                ThreadLifecycleStatus::Active {
+                    active_flags: vec![ThreadLifecycleActiveFlag::Running],
+                },
+            ),
+            (
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::Child,
+                },
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::Child,
+                },
+            ),
+            (
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::Command,
+                },
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::Command,
+                },
+            ),
+            (
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::EventSubscription,
+                },
+                ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::EventSubscription,
+                },
+            ),
+            (
+                ThreadLifecycleStatus::completed(Some("done".to_string())),
+                ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ),
+            (
+                ThreadLifecycleStatus::system_error(Some("failed".to_string())),
+                ThreadLifecycleStatus::system_error(Some("failed".to_string())),
+            ),
+        ];
+
+        for (persisted, expected) in cases {
+            let projected = cold_thread_lifecycle_status(&persisted);
+            assert_eq!(projected, expected);
+            assert!(
+                !matches!(projected, ThreadLifecycleStatus::NotLoaded),
+                "thread/list must not expose backend loaded state"
+            );
+        }
     }
 
     #[test]

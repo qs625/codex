@@ -39,10 +39,13 @@ function normalizeThreadLifecycleStatus(status) {
           : { type: "completed" };
       return { type: "final", result };
     }
-    if (status.type === "initializing" || status.type === "notLoaded") {
-      return { type: status.type };
+    if (status.type === "initializing") {
+      return { type: "initializing" };
     }
-    return { type: "notLoaded" };
+    if (status.type === "notLoaded") {
+      return { type: "final", result: { type: "completed" } };
+    }
+    return { type: "final", result: { type: "completed" } };
   }
 
   if (typeof status === "string") {
@@ -55,13 +58,16 @@ function normalizeThreadLifecycleStatus(status) {
     if (status === "systemError") {
       return { type: "systemError", message: null };
     }
-    if (status === "initializing" || status === "notLoaded") {
-      return { type: status };
+    if (status === "initializing") {
+      return { type: "initializing" };
     }
-    return { type: "notLoaded" };
+    if (status === "notLoaded") {
+      return { type: "final", result: { type: "completed" } };
+    }
+    return { type: "final", result: { type: "completed" } };
   }
 
-  return { type: "notLoaded" };
+  return { type: "final", result: { type: "completed" } };
 }
 
 function normalizeThreadLifecycleFinalStatus(result) {

@@ -1852,10 +1852,13 @@ impl ThreadRequestProcessor {
             thread.session_id = live_info.session_id.to_string();
         }
         self.attach_thread_name(thread_uuid, &mut thread).await;
-        thread.lifecycle_status = resolve_thread_status(
-            self.thread_watch_manager
-                .loaded_status_for_thread(&thread.id)
-                .await,
+        let loaded_status = self
+            .thread_watch_manager
+            .loaded_status_for_thread(&thread.id)
+            .await;
+        set_thread_status_and_interrupt_stale_turns(
+            &mut thread,
+            loaded_status,
             /*has_in_progress_turn*/ false,
         );
 
@@ -1904,10 +1907,13 @@ impl ThreadRequestProcessor {
         let (mut thread, _) =
             thread_from_stored_thread(stored_thread, fallback_provider.as_str(), &self.config.cwd);
 
-        thread.lifecycle_status = resolve_thread_status(
-            self.thread_watch_manager
-                .loaded_status_for_thread(&thread.id)
-                .await,
+        let loaded_status = self
+            .thread_watch_manager
+            .loaded_status_for_thread(&thread.id)
+            .await;
+        set_thread_status_and_interrupt_stale_turns(
+            &mut thread,
+            loaded_status,
             /*has_in_progress_turn*/ false,
         );
         self.attach_thread_name(thread_id, &mut thread).await;

@@ -44,11 +44,18 @@ test("normalizeThreadLifecycleStatus maps legacy thread status shapes", () => {
     type: "systemError",
     message: null,
   });
+  assert.deepEqual(normalizeThreadLifecycleStatus({ type: "notLoaded" }), {
+    type: "final",
+    result: { type: "completed" },
+  });
+  assert.deepEqual(normalizeThreadLifecycleStatus("notLoaded"), {
+    type: "final",
+    result: { type: "completed" },
+  });
 });
 
 test("Done mapping covers every typed thread lifecycle variant", () => {
   const cases = [
-    [{ type: "notLoaded" }, true],
     [{ type: "initializing" }, false],
     [{ type: "active", activeFlags: [] }, false],
     [{ type: "waiting", reason: "child" }, false],
