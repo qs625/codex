@@ -2016,6 +2016,7 @@ body.macos-window-chrome
 }
 
 .run-config-efforts button,
+.run-config-speed-tiers button,
 .run-config-actions button,
 .run-config-error button {
   border: 1px solid rgba(16, 24, 40, 0.12);
@@ -2034,6 +2035,39 @@ body.macos-window-chrome
   border-color: rgba(2, 132, 199, 0.36);
   background: rgba(14, 165, 233, 0.12);
   color: #075985;
+}
+
+.run-config-speed-tiers {
+  display: grid;
+  gap: 6px;
+}
+
+.run-config-speed-tiers button {
+  display: grid;
+  gap: 2px;
+  padding: 7px 9px;
+  text-align: left;
+}
+
+.run-config-speed-tiers button span {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.run-config-speed-tiers button small {
+  color: #78716c;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.run-config-speed-tiers button.selected {
+  border-color: rgba(2, 132, 199, 0.36);
+  background: rgba(14, 165, 233, 0.12);
+  color: #075985;
+}
+
+.run-config-speed-tiers button.selected small {
+  color: #0369a1;
 }
 
 .run-config-error {

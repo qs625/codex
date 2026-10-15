@@ -66,6 +66,7 @@ function renderPopover(
       draftModel="gpt-5"
       draftModelProvider={null}
       draftReasoningEffort="medium"
+      draftServiceTier={null}
       fallbackMessage={null}
       hasChanged
       isLoading={false}
@@ -76,6 +77,8 @@ function renderPopover(
       onRetry={() => {}}
       onSelectModel={() => {}}
       onSelectReasoningEffort={() => {}}
+      onSelectServiceTier={() => {}}
+      serviceTiers={[]}
       supportedEfforts={["low", "medium"]}
       {...overrides}
     />,
@@ -91,6 +94,40 @@ test("run config popover renders model and reasoning radio groups", () => {
   assert.match(markup, /GPT-5/);
   assert.match(markup, /Balanced model/);
   assert.match(markup, /aria-checked="true"[^>]*>medium/);
+});
+
+test("run config popover renders authoritative service tier names and descriptions", () => {
+  const serviceTiers = [
+    {
+      id: "fast",
+      name: "快速",
+      description: "优先生成输出",
+    },
+    {
+      id: "burst",
+      name: "极速",
+      description: "最快可用输出",
+    },
+  ];
+  const markup = renderPopover({
+    draftServiceTier: "fast",
+    models: [makeModel({ serviceTiers })],
+    serviceTiers,
+  });
+
+  assert.match(markup, /输出速度/);
+  assert.match(markup, /标准/);
+  assert.match(markup, /快速/);
+  assert.match(markup, /优先生成输出/);
+  assert.match(markup, /极速/);
+  assert.match(markup, /最快可用输出/);
+  assert.match(markup, /aria-label="快速：优先生成输出"/);
+});
+
+test("run config popover hides output speed when the model has no service tiers", () => {
+  const markup = renderPopover({ serviceTiers: [] });
+
+  assert.doesNotMatch(markup, /输出速度/);
 });
 
 test("run config trigger resolves inherited provider default with catalog", () => {
@@ -133,6 +170,49 @@ test("run config trigger reports inherited provider default without catalog", ()
   );
 
   assert.match(markup, /openai · default/);
+});
+
+test("run config trigger appends the active server speed label", () => {
+  const markup = renderToStaticMarkup(
+    <RunConfigPicker
+      disabled={false}
+      initialModelsForTest={[
+        makeModel({
+          modelProvider: "openai",
+          serviceTiers: [
+            {
+              id: "priority",
+              name: "快速",
+              description: "更快返回输出",
+            },
+          ],
+        }),
+      ]}
+      onApply={() => {}}
+      selectedThread={makeThread({
+        model: "gpt-5",
+        serviceTier: "priority",
+      })}
+    />,
+  );
+
+  assert.match(markup, /GPT-5 · openai · medium · 快速/);
+  assert.match(markup, /输出速度 快速/);
+});
+
+test("run config trigger is disabled and reports progress while applying", () => {
+  const markup = renderToStaticMarkup(
+    <RunConfigPicker
+      disabled={false}
+      isApplying
+      onApply={() => {}}
+      selectedThread={makeThread()}
+    />,
+  );
+
+  assert.match(markup, /aria-label="[^"]*应用中"/);
+  assert.match(markup, /aria-busy="true"/);
+  assert.match(markup, /disabled=""/);
 });
 
 test("run config popover opens above the composer with bounded height", () => {
@@ -257,6 +337,7 @@ test("run config popover allows applying while a turn is running", () => {
     isRunConfigApplyEnabled({
       disabled: false,
       draftReasoningEffort: "medium",
+      draftServiceTier: null,
       selectedModel: makeModel(),
       selectedThread: activeThread,
     }),
@@ -281,9 +362,54 @@ test("run config popover still disables apply while sending a message", () => {
     isRunConfigApplyEnabled({
       disabled: true,
       draftReasoningEffort: "medium",
+      draftServiceTier: null,
       selectedModel: makeModel(),
       selectedThread: makeThread(),
     }),
     false,
+  );
+});
+
+test("run config popover reports an Apply already in progress", () => {
+  const markup = renderPopover({
+    canApply: false,
+    isApplying: true,
+  });
+
+  assert.match(markup, /正在应用运行配置/);
+  assert.doesNotMatch(markup, /正在发送消息/);
+  assert.match(markup, /disabled="">应用/);
+});
+
+test("run config apply rejects unsupported service tiers", () => {
+  const model = makeModel({
+    serviceTiers: [
+      {
+        id: "priority",
+        name: "快速",
+        description: "更快返回输出",
+      },
+    ],
+  });
+
+  assert.equal(
+    isRunConfigApplyEnabled({
+      disabled: false,
+      draftReasoningEffort: "medium",
+      draftServiceTier: "unsupported",
+      selectedModel: model,
+      selectedThread: makeThread(),
+    }),
+    false,
+  );
+  assert.equal(
+    isRunConfigApplyEnabled({
+      disabled: false,
+      draftReasoningEffort: "medium",
+      draftServiceTier: "priority",
+      selectedModel: model,
+      selectedThread: makeThread(),
+    }),
+    true,
   );
 });

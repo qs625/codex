@@ -20,6 +20,7 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     modelProvider: "openai",
     model: "gpt-5.5",
     reasoningEffort: "high",
+    serviceTier: null,
     createdAt: 1,
     updatedAt: 1,
     lifecycleStatus: { type: "final", result: { type: "completed" } },
@@ -65,6 +66,7 @@ test("buildSendMessagePayload includes the selected thread run config", () => {
       model: "gpt-5.5",
       modelProvider: "openai",
       effort: "high",
+      serviceTier: null,
       text: "hello",
       skills: [{ name: "review", path: "/skills/review" }],
       images: [
@@ -95,6 +97,7 @@ test("applyRunConfigOverride uses pending config for immediate sends", () => {
         model: "gpt-5.5",
         modelProvider: "modelhub",
         reasoningEffort: "high",
+        serviceTier: "priority",
         contextWindow: 128000,
         maxContextWindow: 256000,
         autoCompactTokenLimit: 90000,
@@ -106,6 +109,7 @@ test("applyRunConfigOverride uses pending config for immediate sends", () => {
       model: "gpt-5.5",
       modelProvider: "modelhub",
       effort: "high",
+      serviceTier: "priority",
       text: "next",
       skills: [],
       images: [],
@@ -126,6 +130,7 @@ test("buildSendMessagePayload uses the latest run config even while active", () 
         model: "gpt-5.6",
         modelProvider: "modelhub",
         reasoningEffort: "medium",
+        serviceTier: "priority",
       }),
       threadId: "thread-1",
     }),
@@ -134,6 +139,7 @@ test("buildSendMessagePayload uses the latest run config even while active", () 
       model: "gpt-5.6",
       modelProvider: "modelhub",
       effort: "medium",
+      serviceTier: "priority",
       text: "next",
       skills: [],
       images: [],
@@ -159,6 +165,7 @@ test("applyRunConfigOverride preserves explicit provider-neutral selection", () 
         model: "gpt-5.6",
         modelProvider: null,
         reasoningEffort: "high",
+        serviceTier: null,
         contextWindow: 128000,
         maxContextWindow: 256000,
         autoCompactTokenLimit: 90000,
@@ -170,6 +177,7 @@ test("applyRunConfigOverride preserves explicit provider-neutral selection", () 
       model: "gpt-5.6",
       modelProvider: null,
       effort: "high",
+      serviceTier: null,
       text: "next",
       skills: [],
       images: [],
@@ -189,6 +197,7 @@ test("applyRunConfigSelectionToThread keeps null model provider explicit", () =>
         model: "gpt-5.6",
         modelProvider: null,
         reasoningEffort: "high",
+        serviceTier: null,
       },
     ).modelProvider,
     null,
@@ -214,11 +223,29 @@ test("buildSendMessagePayload preserves inherited run config as null overrides",
       model: null,
       modelProvider: "openai",
       effort: null,
+      serviceTier: null,
       text: "next",
       skills: [],
       images: [],
     },
   );
+});
+
+test("buildSendMessagePayload omits an unknown service tier", () => {
+  const thread = makeThread();
+  delete thread.serviceTier;
+
+  const payload = buildSendMessagePayload({
+    draft: {
+      text: "next",
+      skills: [],
+      images: [],
+    },
+    thread,
+    threadId: "thread-1",
+  });
+
+  assert.equal(Object.hasOwn(payload, "serviceTier"), false);
 });
 
 test("buildSendMessagePayload targets the selected cp_http_api project root", () => {

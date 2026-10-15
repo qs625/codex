@@ -40,7 +40,9 @@ async function ensureSelfProjectThread(
     await Promise.all(
       duplicateSelfThreads.map(async (thread) => {
         try {
-          await appServerClient.request("thread/archive", { threadId: thread.id });
+          await appServerClient.request("thread/archive", {
+            threadId: thread.id,
+          });
         } catch {
           // Keep the canonical root usable if cleanup needs to be retried.
         }
@@ -54,7 +56,9 @@ async function ensureSelfProjectThread(
       created: false,
       runtime: null,
       thread: existing,
-      threads: threads.filter((thread) => !duplicateSelfThreads.includes(thread)),
+      threads: threads.filter(
+        (thread) => !duplicateSelfThreads.includes(thread),
+      ),
     };
   }
 
@@ -70,6 +74,7 @@ async function ensureSelfProjectThread(
     model: start.model ?? null,
     modelProvider: start.modelProvider ?? null,
     reasoningEffort: start.reasoningEffort ?? null,
+    serviceTier: start.serviceTier ?? null,
   };
   const thread = normalizeThread(
     { ...start.thread, name: SELF_PROJECT_THREAD_NAME },
@@ -126,6 +131,9 @@ async function sendSelfCommandToThread({
     model: threadForTurn.model ?? null,
     modelProvider: threadForTurn.modelProvider ?? null,
     effort: threadForTurn.reasoningEffort ?? null,
+    ...(Object.prototype.hasOwnProperty.call(threadForTurn, "serviceTier")
+      ? { serviceTier: threadForTurn.serviceTier ?? null }
+      : {}),
     text: commandText,
     skills: [],
     images: [],

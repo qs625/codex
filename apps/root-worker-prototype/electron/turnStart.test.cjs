@@ -8,13 +8,14 @@ const {
   resolveRuntimeForResume,
 } = require("./turnStart.cjs");
 
-test("buildTurnStartParams sends model and effort overrides", () => {
+test("buildTurnStartParams sends model, effort, and service tier overrides", () => {
   const params = buildTurnStartParams(
     {
       threadId: "thread-1",
       model: "gpt-5.5",
       modelProvider: "modelhub-gpt",
       effort: "high",
+      serviceTier: "priority",
     },
     [{ type: "text", text: "hello" }],
   );
@@ -25,6 +26,7 @@ test("buildTurnStartParams sends model and effort overrides", () => {
     model: "gpt-5.5",
     modelProvider: "modelhub-gpt",
     effort: "high",
+    serviceTier: "priority",
   });
   assert.equal(Object.hasOwn(params, "reasoningEffort"), false);
 });
@@ -36,6 +38,7 @@ test("mergeRuntimeOverride preserves existing values when payload omits override
         model: "gpt-5",
         modelProvider: "openai",
         reasoningEffort: "medium",
+        serviceTier: "priority",
       },
       {
         threadId: "thread-1",
@@ -45,8 +48,24 @@ test("mergeRuntimeOverride preserves existing values when payload omits override
       model: "gpt-5",
       modelProvider: "openai",
       reasoningEffort: "medium",
+      serviceTier: "priority",
     },
   );
+});
+
+test("mergeRuntimeOverride does not invent an unknown service tier", () => {
+  const runtime = mergeRuntimeOverride(
+    {
+      model: "gpt-5",
+      modelProvider: "openai",
+      reasoningEffort: "medium",
+    },
+    {
+      threadId: "thread-1",
+    },
+  );
+
+  assert.equal(Object.hasOwn(runtime, "serviceTier"), false);
 });
 
 test("resolveRuntimeForResume preserves local overrides before the next turn starts", () => {
@@ -56,18 +75,21 @@ test("resolveRuntimeForResume preserves local overrides before the next turn sta
         model: "gpt-5.5",
         modelProvider: "modelhub-gpt",
         reasoningEffort: "high",
+        serviceTier: "priority",
         localOverride: true,
       },
       {
         model: "gpt-5",
         modelProvider: "openai",
         reasoningEffort: "medium",
+        serviceTier: null,
       },
     ),
     {
       model: "gpt-5.5",
       modelProvider: "modelhub-gpt",
       reasoningEffort: "high",
+      serviceTier: "priority",
       localOverride: true,
     },
   );
@@ -79,13 +101,62 @@ test("resolveRuntimeForResume restores persisted run config in a fresh process",
       model: "gpt-5.6-sol",
       modelProvider: "openai",
       reasoningEffort: "medium",
+      serviceTier: "priority",
     }),
     {
       model: "gpt-5.6-sol",
       modelProvider: "openai",
       reasoningEffort: "medium",
+      serviceTier: "priority",
     },
   );
+});
+
+test("resolveRuntimeForResume keeps a known tier when thread/read omits it", () => {
+  assert.deepEqual(
+    resolveRuntimeForResume(
+      {
+        model: "gpt-5",
+        modelProvider: "openai",
+        reasoningEffort: "medium",
+        serviceTier: "priority",
+      },
+      {
+        model: "gpt-5.6",
+        modelProvider: "openai",
+        reasoningEffort: "high",
+      },
+    ),
+    {
+      model: "gpt-5.6",
+      modelProvider: "openai",
+      reasoningEffort: "high",
+      serviceTier: "priority",
+    },
+  );
+});
+
+test("resolveRuntimeForResume keeps an unavailable tier unknown", () => {
+  const runtime = resolveRuntimeForResume(null, {
+    model: "gpt-5.6",
+    modelProvider: "openai",
+    reasoningEffort: "high",
+  });
+
+  assert.equal(Object.hasOwn(runtime, "serviceTier"), false);
+});
+
+test("buildTurnStartParams preserves an explicit default service tier", () => {
+  const params = buildTurnStartParams(
+    {
+      threadId: "thread-1",
+      serviceTier: null,
+    },
+    [{ type: "text", text: "hello" }],
+  );
+
+  assert.equal(Object.hasOwn(params, "serviceTier"), true);
+  assert.equal(params.serviceTier, null);
 });
 
 test("applyThreadRuntimeOverlay preserves persisted run config when runtime is empty", () => {
@@ -94,6 +165,7 @@ test("applyThreadRuntimeOverlay preserves persisted run config when runtime is e
     model: "gpt-5.6-sol",
     modelProvider: "openai",
     reasoningEffort: "medium",
+    serviceTier: "priority",
   };
 
   assert.deepEqual(applyThreadRuntimeOverlay(persistedThread, null), {
@@ -101,20 +173,36 @@ test("applyThreadRuntimeOverlay preserves persisted run config when runtime is e
     model: "gpt-5.6-sol",
     modelProvider: "openai",
     reasoningEffort: "medium",
+    serviceTier: "priority",
   });
   assert.deepEqual(
     applyThreadRuntimeOverlay(persistedThread, {
       model: null,
       modelProvider: null,
       reasoningEffort: null,
+      serviceTier: null,
     }),
     {
       id: "self-thread",
       model: "gpt-5.6-sol",
       modelProvider: "openai",
       reasoningEffort: "medium",
+      serviceTier: "priority",
     },
   );
+});
+
+test("applyThreadRuntimeOverlay does not invent an unavailable service tier", () => {
+  const thread = {
+    id: "self-thread",
+    model: "gpt-5.6-sol",
+    modelProvider: "openai",
+    reasoningEffort: "medium",
+  };
+
+  const overlaid = applyThreadRuntimeOverlay(thread, null);
+
+  assert.equal(Object.hasOwn(overlaid, "serviceTier"), false);
 });
 
 test("applyThreadRuntimeOverlay applies explicit live runtime overrides", () => {
@@ -130,6 +218,7 @@ test("applyThreadRuntimeOverlay applies explicit live runtime overrides", () => 
         model: "gpt-6-astra",
         modelProvider: "openai",
         reasoningEffort: "high",
+        serviceTier: null,
       },
     ),
     {
@@ -137,6 +226,7 @@ test("applyThreadRuntimeOverlay applies explicit live runtime overrides", () => 
       model: "gpt-6-astra",
       modelProvider: "openai",
       reasoningEffort: "high",
+      serviceTier: null,
     },
   );
 });
@@ -154,6 +244,7 @@ test("applyThreadRuntimeOverlay preserves explicit provider-neutral local overri
         model: "gpt-5.6",
         modelProvider: null,
         reasoningEffort: "high",
+        serviceTier: null,
         localOverride: true,
       },
     ),
@@ -162,6 +253,7 @@ test("applyThreadRuntimeOverlay preserves explicit provider-neutral local overri
       model: "gpt-5.6",
       modelProvider: null,
       reasoningEffort: "high",
+      serviceTier: null,
     },
   );
 });

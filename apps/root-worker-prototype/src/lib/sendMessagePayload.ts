@@ -7,18 +7,25 @@ export type ThreadRunConfigSelection = {
   model: string | null;
   modelProvider: string | null;
   reasoningEffort: string | null;
+  serviceTier?: string | null;
 };
 
 export function applyRunConfigSelectionToThread(
   thread: Thread,
   selection: ThreadRunConfigSelection,
 ): Thread {
-  return {
+  const nextThread = {
     ...thread,
     model: selection.model,
     modelProvider: selection.modelProvider,
     reasoningEffort: selection.reasoningEffort,
   };
+  if (Object.hasOwn(selection, "serviceTier")) {
+    nextThread.serviceTier = selection.serviceTier ?? null;
+  } else {
+    delete nextThread.serviceTier;
+  }
+  return nextThread;
 }
 
 export function applyRunConfigOverride(
@@ -45,6 +52,9 @@ export function buildSendMessagePayload({
     model: thread?.model ?? null,
     modelProvider: thread?.modelProvider ?? null,
     effort: thread?.reasoningEffort ?? null,
+    ...(thread && Object.hasOwn(thread, "serviceTier")
+      ? { serviceTier: thread.serviceTier ?? null }
+      : {}),
     text: draft.text.trim(),
     skills: draft.skills,
     images: draft.images.map(({ name, mimeType, bytes }) => ({
