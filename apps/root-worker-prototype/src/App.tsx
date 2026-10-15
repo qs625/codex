@@ -111,7 +111,6 @@ import {
   decideThreadSelectionAction,
   hasExhaustedThreadReadEpochRetries,
   isSelectedThreadLoading,
-  isThreadHydratedForSelection,
   nextThreadReadRequestId,
   resolveThreadReadSnapshotDecision,
   shouldFinalizeThreadReadRequest,
@@ -849,14 +848,12 @@ function App() {
     const action = decideThreadSelectionAction({
       selectedThreadId,
       hasLocalThread: threads.some((thread) => thread.id === selectedThreadId),
-      isLoaded: isThreadHydratedForSelection({
-        isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
-        isHydrationStale:
-          staleThreadHydrationIdsRef.current.has(selectedThreadId),
-      }),
+      isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
       isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
       isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
       hasLiveCache: liveThreadIdsRef.current.has(selectedThreadId),
+      isHydrationStale:
+        staleThreadHydrationIdsRef.current.has(selectedThreadId),
       selectionChanged,
     });
     if (selectionChanged) {
@@ -1471,6 +1468,7 @@ function App() {
         window.location.search,
       );
       if (rendererRetryThread) {
+        prepareThreadSelectionHydration(rendererRetryThread.id);
         setSelectedThreadId(rendererRetryThread.id);
         return;
       }
@@ -1485,6 +1483,7 @@ function App() {
         },
       );
       if (preferredProjectThread) {
+        prepareThreadSelectionHydration(preferredProjectThread.id);
         setSelectedThreadId(preferredProjectThread.id);
         return;
       }
@@ -1547,14 +1546,27 @@ function App() {
       ) {
         return;
       }
+      subscribedThreadIdsRef.current.delete(threadId);
       void window.codexDesktop
         .unsubscribeThread(threadId)
         .then(() => {
           subscribedThreadIdsRef.current.delete(threadId);
+          if (selectedThreadIdRef.current === threadId) {
+            prepareThreadSelectionHydration(threadId);
+          }
         })
         .catch((unsubscribeError) => {
           setError(toErrorMessage(unsubscribeError));
-          scheduleThreadIdleUnsubscribe(threadId);
+          subscribedThreadIdsRef.current.delete(threadId);
+          void ensureThreadSubscribed(threadId).then((isSubscribed) => {
+            if (
+              isSubscribed &&
+              selectedThreadIdRef.current !== threadId &&
+              !hasPendingApprovalRequestForThread(threadId)
+            ) {
+              scheduleThreadIdleUnsubscribe(threadId);
+            }
+          });
         });
     }, THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS);
     unsubscribeThreadTimersRef.current.set(threadId, timer);
@@ -2083,7 +2095,7 @@ function App() {
     );
     if (existingProject) {
       expandProjectSection(existingProject.id);
-      setSelectedThreadId(existingProject.tree.threadId);
+      selectThread(existingProject.tree.threadId);
       return;
     }
     await createProjectThread(
@@ -2110,7 +2122,7 @@ function App() {
     if (existingProject) {
       setError(null);
       expandProjectSection(existingProject.id);
-      setSelectedThreadId(existingProject.tree.threadId);
+      selectThread(existingProject.tree.threadId);
       return;
     }
     await createProjectThread(
@@ -2912,10 +2924,26 @@ function App() {
   function prepareThreadSelectionHydration(threadId: string) {
     selectedThreadGenerationRef.current += 1;
     threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
-    staleThreadHydrationIdsRef.current.add(threadId);
-    loadingThreadIdsRef.current.add(threadId);
-    setIsSelectedThreadHydrationStale(true);
-    setIsLoadingThread(true);
+    const requiresHydration =
+      decideThreadSelectionAction({
+        selectedThreadId: threadId,
+        hasLocalThread: threads.some((thread) => thread.id === threadId),
+        isLoaded: loadedThreadIdsRef.current.has(threadId),
+        isSubscribed: subscribedThreadIdsRef.current.has(threadId),
+        isLoading: loadingThreadIdsRef.current.has(threadId),
+        hasLiveCache: liveThreadIdsRef.current.has(threadId),
+        isHydrationStale: staleThreadHydrationIdsRef.current.has(threadId),
+        selectionChanged: true,
+      }) === "readAndSubscribe";
+    if (requiresHydration) {
+      staleThreadHydrationIdsRef.current.add(threadId);
+      loadingThreadIdsRef.current.add(threadId);
+    } else {
+      staleThreadHydrationIdsRef.current.delete(threadId);
+      loadingThreadIdsRef.current.delete(threadId);
+    }
+    setIsSelectedThreadHydrationStale(requiresHydration);
+    setIsLoadingThread(requiresHydration);
     setThreadSelectionActivation((current) => current + 1);
   }
 
@@ -3045,14 +3073,12 @@ function App() {
         const action = decideThreadSelectionAction({
           selectedThreadId,
           hasLocalThread: Boolean(selectedThread),
-          isLoaded: isThreadHydratedForSelection({
-            isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
-            isHydrationStale:
-              staleThreadHydrationIdsRef.current.has(selectedThreadId),
-          }),
+          isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
           isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
           isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
           hasLiveCache: liveThreadIdsRef.current.has(selectedThreadId),
+          isHydrationStale:
+            staleThreadHydrationIdsRef.current.has(selectedThreadId),
           selectionChanged: false,
         });
         if (action === "readAndSubscribe") {
