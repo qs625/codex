@@ -214,6 +214,7 @@ class ComputerUseOverlayController {
     restoreActivationPolicy = true,
     setTimeoutFn = setTimeout,
     clearTimeoutFn = clearTimeout,
+    settleWindowOrdering = null,
     operationTimeoutMs = 900,
   } = {}) {
     this.BrowserWindow = BrowserWindow;
@@ -223,18 +224,24 @@ class ComputerUseOverlayController {
     this.restoreActivationPolicy = restoreActivationPolicy;
     this.setTimeoutFn = setTimeoutFn;
     this.clearTimeoutFn = clearTimeoutFn;
+    this.settleWindowOrdering = settleWindowOrdering;
     this.operationTimeoutMs = operationTimeoutMs;
     this.window = null;
     this.readyPromise = null;
     this.targetWindowId = null;
     this.ownerId = null;
+    this.ownerLease = 0;
     this.operationGeneration = 0;
     this.activeOperation = null;
     this.workspaceActivationSubscriptionId = null;
     this.workspaceActivationSubscriptionToken = null;
+    this.workspaceActivationRebindTask = null;
   }
 
   async update(payload) {
+    if (!this.acceptsOwnerLease(payload)) {
+      return supersededOverlayResult();
+    }
     const operation = this.beginOperation();
     try {
       return await this.updateOperation(payload, operation);
@@ -248,15 +255,25 @@ class ComputerUseOverlayController {
   async updateOperation(payload, operation) {
     const generation = operation.generation;
     const ownerId = normalizeOwnerId(payload?.ownerId);
+    const ownerLease = parseOwnerLease(payload);
     const targetBounds = normalizeOverlayBounds(payload?.targetBounds);
     const targetWindowId = normalizeTargetWindowId(payload?.targetWindowId);
     const agentCursor = normalizeOverlayPoint(payload?.agentCursor);
+    if (
+      ownerLease.present &&
+      (!ownerLease.valid ||
+        this.ownerId !== ownerId ||
+        this.ownerLease !== ownerLease.value)
+    ) {
+      return supersededOverlayResult();
+    }
     if (this.ownerId !== ownerId) {
       await this.destroyWindow();
       if (!this.ownsOperation(generation)) {
         return supersededOverlayResult();
       }
       this.ownerId = ownerId;
+      this.ownerLease += 1;
     }
     if (
       !agentCursor ||
@@ -268,6 +285,7 @@ class ComputerUseOverlayController {
       return {
         available: true,
         visible: false,
+        ownerLease: this.ownerLease,
         reason:
           "Agent cursor overlay is hidden because the resolved target window is unavailable.",
       };
@@ -306,6 +324,41 @@ class ComputerUseOverlayController {
         reason: "Computer Use overlay cannot bind to the resolved target window.",
       };
     }
+    if (
+      payload?.lifecycleEvent ===
+        "AXWindowDeminiaturized" &&
+      typeof this.settleWindowOrdering === "function"
+    ) {
+      try {
+        const settlement = await this.waitForOperation(
+          operation,
+          this.settleWindowOrdering(),
+        );
+        if (settlement.cancelled) {
+          return supersededOverlayResult();
+        }
+        const targetSourceId = `window:${targetWindowId}:`;
+        if (
+          !Array.isArray(settlement.value) ||
+          !settlement.value.some(
+            (source) =>
+              typeof source?.id === "string" &&
+              source.id.startsWith(targetSourceId),
+          )
+        ) {
+          await this.destroy({ ownerId, ownerLease: this.ownerLease });
+          return {
+            available: true,
+            visible: false,
+            ownerLease: this.ownerLease,
+            reason:
+              "Computer Use overlay is hidden because the restored target window is not available.",
+          };
+        }
+      } catch (error) {
+        return this.handleOperationError(generation, overlayWindow, error);
+      }
+    }
     try {
       overlayWindow.setBounds(targetBounds);
       if (typeof overlayWindow.showInactive === "function") {
@@ -335,6 +388,7 @@ class ComputerUseOverlayController {
       status: payload.status ?? "active",
       targetBounds,
       targetWindowId,
+      ownerLease: this.ownerLease,
       label: payload.label ?? null,
       visualProof: payload.visualProof ?? null,
       ownerId,
@@ -367,6 +421,7 @@ class ComputerUseOverlayController {
       available: true,
       visible: true,
       targetWindowId,
+      ownerLease: this.ownerLease,
     };
   }
 
@@ -374,10 +429,14 @@ class ComputerUseOverlayController {
     const ownerId = options?.ownerId ?? null;
     const force = options?.force === true;
     const normalizedOwnerId = normalizeOwnerId(ownerId);
+    const normalizedOwnerLease = parseOwnerLease(options);
     if (
       !force &&
       this.ownerId !== null &&
-      normalizedOwnerId !== this.ownerId
+      (this.ownerId !== normalizedOwnerId ||
+        (normalizedOwnerLease.present &&
+          (!normalizedOwnerLease.valid ||
+            normalizedOwnerLease.value !== this.ownerLease)))
     ) {
       return {
         available: true,
@@ -399,6 +458,9 @@ class ComputerUseOverlayController {
       visible: false,
       destroyed: true,
       ownerId: normalizedOwnerId,
+      ownerLease: normalizedOwnerLease.valid
+        ? normalizedOwnerLease.value
+        : null,
     };
   }
 
@@ -415,6 +477,16 @@ class ComputerUseOverlayController {
       this.restoreRegularActivationPolicy();
     }
     return shouldRestoreActivation;
+  }
+
+  acceptsOwnerLease(payload) {
+    const ownerLease = parseOwnerLease(payload);
+    return (
+      !ownerLease.present ||
+      (ownerLease.valid &&
+        this.ownerId === normalizeOwnerId(payload?.ownerId) &&
+        this.ownerLease === ownerLease.value)
+    );
   }
 
   ownsOperation(generation, overlayWindow = null) {
@@ -604,6 +676,11 @@ class ComputerUseOverlayController {
             }
             try {
               this.moveAboveTargetWindow(overlayWindow, targetWindowId);
+              this.scheduleWorkspaceActivationRebind(
+                subscriptionToken,
+                overlayWindow,
+                targetWindowId,
+              );
             } catch (error) {
               this.logger.warn?.(
                 "Computer Use overlay failed to rebind after workspace activation",
@@ -627,6 +704,7 @@ class ComputerUseOverlayController {
   }
 
   unsubscribeFromWorkspaceActivation() {
+    this.cancelWorkspaceActivationRebind();
     const subscriptionId = this.workspaceActivationSubscriptionId;
     this.workspaceActivationSubscriptionId = null;
     this.workspaceActivationSubscriptionToken = null;
@@ -645,6 +723,119 @@ class ComputerUseOverlayController {
         error,
       );
     }
+  }
+
+  scheduleWorkspaceActivationRebind(
+    subscriptionToken,
+    overlayWindow,
+    targetWindowId,
+  ) {
+    this.cancelWorkspaceActivationRebind();
+    if (typeof this.settleWindowOrdering !== "function") {
+      return;
+    }
+    const task = {
+      cancelled: false,
+      timeoutId: null,
+    };
+    this.workspaceActivationRebindTask = task;
+    const settlement = Promise.resolve().then(() =>
+      this.settleWindowOrdering(),
+    );
+    const timeout = new Promise((_, reject) => {
+      task.timeoutId = this.setTimeoutFn(
+        () =>
+          reject(
+            new Error(
+              "Computer Use overlay window-order confirmation timed out.",
+            ),
+          ),
+        this.operationTimeoutMs,
+      );
+      task.timeoutId?.unref?.();
+    });
+    void Promise.race([settlement, timeout])
+      .then((sources) => {
+        if (task.cancelled) {
+          return;
+        }
+        if (task.timeoutId !== null) {
+          this.clearTimeoutFn(task.timeoutId);
+          task.timeoutId = null;
+        }
+        if (this.workspaceActivationRebindTask === task) {
+          this.workspaceActivationRebindTask = null;
+        }
+        if (
+          this.workspaceActivationSubscriptionToken !== subscriptionToken ||
+          this.window !== overlayWindow ||
+          this.targetWindowId !== targetWindowId ||
+          overlayWindow.isDestroyed()
+        ) {
+          return;
+        }
+        const targetSourceId = `window:${targetWindowId}:`;
+        if (
+          !Array.isArray(sources) ||
+          !sources.some(
+            (source) =>
+              typeof source?.id === "string" &&
+              source.id.startsWith(targetSourceId),
+          )
+        ) {
+          void this.destroy({ force: true });
+          return;
+        }
+        try {
+          this.moveAboveTargetWindow(overlayWindow, targetWindowId);
+        } catch (error) {
+          this.logger.warn?.(
+            "Computer Use overlay failed to confirm its binding after workspace activation",
+            error,
+          );
+          if (
+            this.window === overlayWindow &&
+            this.targetWindowId === targetWindowId
+          ) {
+            void this.destroy({ force: true });
+          }
+        }
+      })
+      .catch((error) => {
+        if (task.cancelled) {
+          return;
+        }
+        if (task.timeoutId !== null) {
+          this.clearTimeoutFn(task.timeoutId);
+          task.timeoutId = null;
+        }
+        if (this.workspaceActivationRebindTask === task) {
+          this.workspaceActivationRebindTask = null;
+        }
+        this.logger.warn?.(
+          "Computer Use overlay could not confirm window ordering after workspace activation",
+          error,
+        );
+        if (
+          this.window === overlayWindow &&
+          this.targetWindowId === targetWindowId
+        ) {
+          void this.destroy({ force: true });
+        }
+      });
+  }
+
+  cancelWorkspaceActivationRebind() {
+    if (this.workspaceActivationRebindTask === null) {
+      return;
+    }
+    const task = this.workspaceActivationRebindTask;
+    task.cancelled = true;
+    if (task.timeoutId !== null) {
+      this.clearTimeoutFn(task.timeoutId);
+      task.timeoutId = null;
+    }
+    this.workspaceActivationRebindTask = null;
   }
 
   restoreRegularActivationPolicy() {
@@ -676,6 +867,19 @@ function normalizeTargetWindowId(value) {
 
 function normalizeOwnerId(value) {
   return typeof value === "string" && value.length > 0 ? value : "legacy";
+}
+
+function parseOwnerLease(payload) {
+  if (
+    !payload ||
+    !Object.prototype.hasOwnProperty.call(payload, "ownerLease")
+  ) {
+    return { present: false, valid: false, value: null };
+  }
+  const value = payload.ownerLease;
+  const valid =
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+  return { present: true, valid, value: valid ? value : null };
 }
 
 function normalizeOverlayPoint(value) {

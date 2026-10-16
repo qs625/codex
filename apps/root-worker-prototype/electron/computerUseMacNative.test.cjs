@@ -9,7 +9,7 @@ const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
 
 test("installed runtime keeps protected desktop APIs inside the Swift helper", () => {
   const protectedApiPattern =
-    /\b(?:AXIsProcessTrusted(?:WithOptions)?|AXUIElement(?:Create|Copy|Set|Perform)|SCShareableContent|SCStream|CGWindowListCopyWindowInfo|CGDisplayStream|CGEventPost|CGEventTapCreate|desktopCapturer|CGPreflightScreenCaptureAccess|CGRequestScreenCaptureAccess)\b/;
+    /\b(?:AXIsProcessTrusted(?:WithOptions)?|AXUIElement(?:Create|Copy|Set|Perform)|SCShareableContent|SCStream|CGWindowListCopyWindowInfo|CGDisplayStream|CGEventPost|CGEventTapCreate|CGPreflightScreenCaptureAccess|CGRequestScreenCaptureAccess)\b/;
   const runtimeSources = [
     "main.cjs",
     "appServerClient.cjs",
@@ -27,16 +27,26 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
       `${relativePath} must not directly call macOS desktop-control TCC APIs`,
     );
   }
+  const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  assert.match(
+    mainSource,
+    /desktopCapturer\.getSources\(\{\s*types: \["window"\],\s*thumbnailSize: \{ width: 0, height: 0 \},\s*fetchWindowIcons: false,\s*\}\)/,
+  );
+  assert.equal(
+    mainSource.match(/\bdesktopCapturer\b/g)?.length,
+    2,
+    "Electron may only enumerate zero-thumbnail window identities for the overlay ordering barrier",
+  );
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(helperSource, /AXIsProcessTrusted/);
   assert.match(helperSource, /SCShareableContent/);
   assert.match(helperSource, /CGEvent\(/);
   assert.match(
     helperSource,
-    /response\["superseded"\].*response\["ignored"\]/,
+    /for attempt in 0\.\.\.1[\s\S]*response\["superseded"\][\s\S]*response\["ignored"\]/,
   );
   const ignoredBranch = helperSource.indexOf(
-    'if response["superseded"] as? Bool == true || response["ignored"] as? Bool == true',
+    'guard attempt == 0 else',
   );
   const visibleParse = helperSource.indexOf(
     'let visible = response["visible"] as? Bool',
@@ -274,6 +284,73 @@ test("Swift transient observation failure hides the owned host without clearing 
   assert.match(
     helperSource,
     /preActionObservationError: preActionObservationError[\s\S]*postObservationError: postObservationError/,
+  );
+});
+
+test("Swift exact-window lifecycle rejects stale snapshots and reports binding failure", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const lifecycleStart = helperSource.indexOf(
+    "final class McpWindowLifecycleBinding",
+  );
+  const lifecycleEnd = helperSource.indexOf(
+    "final class McpComputerUseSession",
+    lifecycleStart,
+  );
+  const lifecycleSource = helperSource.slice(lifecycleStart, lifecycleEnd);
+  const reconcileStart = lifecycleSource.indexOf(
+    "func reconcileCurrentWindow(",
+  );
+  const reconcileSource = lifecycleSource.slice(reconcileStart);
+
+  assert.match(lifecycleSource, /private var revision: UInt64 = 0/);
+  assert.match(lifecycleSource, /revision &\+= 1/);
+  assert.match(
+    reconcileSource,
+    /let minimized =[\s\S]*let bounds =[\s\S]*let resolvedWindowId =[\s\S]*lock\.lock\(\)[\s\S]*guard active && revision == snapshot\.revision else \{[\s\S]*return \.stale[\s\S]*defer \{ lock\.unlock\(\) \}/,
+  );
+  assert.match(
+    reconcileSource,
+    /"type": "update",[\s\S]*"targetVisibility": "hidden"[\s\S]*return \.hidden/,
+  );
+  assert.match(
+    reconcileSource,
+    /resolvedWindowId == targetWindowId \|\|[\s\S]*event == kAXWindowDeminiaturizedNotification/,
+  );
+  assert.doesNotMatch(
+    lifecycleSource,
+    /cursorOffset == snapshot\.offset|status == snapshot\.status/,
+  );
+  assert.match(
+    lifecycleSource,
+    /defer \{[\s\S]*AXObserverRemoveNotification[\s\S]*if sourceAdded \{[\s\S]*CFRunLoopRemoveSource/,
+  );
+  assert.match(
+    helperSource,
+    /case \.unavailable, \.stale:[\s\S]*"publication": "binding-failed"/,
+  );
+  assert.match(
+    helperSource,
+    /case \.hidden:[\s\S]*"publication": "window-hidden"/,
+  );
+  assert.match(
+    helperSource,
+    /if let binding = session\.windowLifecycleBinding,[\s\S]*let outcome = binding\.reconcileCurrentWindow[\s\S]*if outcome == \.unavailable \|\| outcome == \.stale \{[\s\S]*mcpTerminalizeWindowLifecycle/,
+  );
+  assert.match(
+    helperSource,
+    /for attempt in 0\.\.\.1[\s\S]*mcpRotateOverlayOwner\(session\)[\s\S]*session\.overlayOwnerLease = number\(response\["ownerLease"\]\)/,
+  );
+  const stopStart = helperSource.indexOf('case "computer.stop":');
+  const stopEnd = helperSource.indexOf("\n  default:", stopStart);
+  const stopSource = helperSource.slice(stopStart, stopEnd);
+  assert.match(
+    stopSource,
+    /if let session = session \{\s*mcpDestroyOverlay\(session\)\s*\}/,
+  );
+  assert.doesNotMatch(stopSource, /mcpDestroyOverlay\(nil\)|"force"/);
+  assert.match(
+    helperSource,
+    /func mcpDestroyOverlay\(\s*_ session: McpComputerUseSession,/,
   );
 });
 
