@@ -59,7 +59,7 @@ test("buildProjectThreadCompletedNotificationPayload uses concise thread labels"
     ),
     {
       title: "Project thread completed",
-      body: "backend",
+      body: "/project/backend",
     },
   );
   assert.deepEqual(
@@ -79,6 +79,24 @@ test("buildProjectThreadCompletedNotificationPayload uses concise thread labels"
     {
       title: "Project thread completed",
       body: "/self",
+    },
+  );
+});
+
+test("buildProjectThreadCompletedNotificationPayload preserves long canonical paths", () => {
+  const agentPath = `/project/${"nested-segment/".repeat(8)}worker`;
+
+  assert.ok(agentPath.length > 96);
+  assert.deepEqual(
+    buildProjectThreadCompletedNotificationPayload(
+      makeThread({
+        name: "stale persisted title",
+        agentPath,
+      }),
+    ),
+    {
+      title: "Project thread completed",
+      body: agentPath,
     },
   );
 });
@@ -111,7 +129,7 @@ test("maybeNotifyProjectThreadCompleted sends project completion through desktop
     true,
   );
   assert.deepEqual(payloads, [
-    { title: "Project thread completed", body: "backend" },
+    { title: "Project thread completed", body: "/project/backend" },
   ]);
 });
 
