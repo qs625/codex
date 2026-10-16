@@ -335,6 +335,23 @@ test("resolveModelContextWindow prefers an explicit per-thread override", () => 
   );
 });
 
+test("resolveModelContextWindow is safe before a thread is selected", () => {
+  assert.equal(
+    resolveModelContextWindow(
+      null,
+      [
+        makeModel({
+          model: "gpt-5.6-sol",
+          modelProvider: "openai",
+          contextWindow: 272_000,
+        }),
+      ],
+      null,
+    ),
+    null,
+  );
+});
+
 test("resolveModelContextWindow restores persisted model context from catalog", () => {
   assert.equal(
     resolveModelContextWindow(

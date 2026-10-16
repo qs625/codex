@@ -205,6 +205,9 @@ export function resolveModelContextWindow(
   models: RunModel[],
   explicitContextWindow?: number | null,
 ): number | null {
+  if (!thread) {
+    return null;
+  }
   if (explicitContextWindow != null && explicitContextWindow > 0) {
     return explicitContextWindow;
   }
