@@ -159,6 +159,33 @@ test("Electron packager creates the complete inner Runtime app", () => {
   assert.ok(args.includes("--extra-resource=../../resources/native"));
 });
 
+test("outer Launcher owns the Dock while every packaged Runtime payload is an agent app", () => {
+  const outerInfo = fs.readFileSync(
+    path.join(__dirname, "../electron/Info.plist"),
+    "utf8",
+  );
+  const payloadInfo = fs.readFileSync(
+    path.join(__dirname, "../electron/PayloadInfo.plist"),
+    "utf8",
+  );
+  assert.doesNotMatch(outerInfo, /<key>LSUIElement<\/key>/);
+  assert.match(
+    payloadInfo,
+    /<key>LSUIElement<\/key>\s*<true\/>/,
+  );
+  assert.match(
+    fs.readFileSync(path.join(__dirname, "package-mac-app.cjs"), "utf8"),
+    /--extend-info=electron\/PayloadInfo\.plist/,
+  );
+  assert.match(
+    fs.readFileSync(
+      path.join(__dirname, "../electron/installedArtifactUpdate.cjs"),
+      "utf8",
+    ),
+    /PayloadInfo\.plist/,
+  );
+});
+
 test("Launcher build uses the generic Cargo bin and embeds the Seed release", () => {
   const commands = [];
   buildLauncher(
