@@ -130,6 +130,27 @@ function fakeNativeClient(options = {}) {
     },
     async act(payload) {
       actPayloads.push(payload);
+      if (payload.type === "click") {
+        if (options.clickResult !== undefined) {
+          return options.clickResult;
+        }
+        return {
+          ok: true,
+          method: "accessibility-press",
+          targetVisibility:
+            options.targetVisibility ?? "frontmost",
+          point: { x: payload.x, y: payload.y },
+          matchStatus: "unique",
+          matchedElement: {
+            role: "AXButton",
+            title: "Coordinate target",
+            pressable: true,
+            bounds: { x: payload.x - 20, y: payload.y - 10, width: 40, height: 20 },
+            center: { x: payload.x, y: payload.y },
+          },
+          dispatched: true,
+        };
+      }
       if (payload.type === "pressText") {
         if (options.pressTextResult !== undefined) {
           return options.pressTextResult;
@@ -417,7 +438,6 @@ test("computer use MCP returns visibility-neutral capability results for unsuppo
     { type: "key", key: "Tab" },
     { type: "hotkey", key: "p", modifiers: ["cmd"] },
     { type: "type", text: "hello" },
-    { type: "click", x: 70, y: 55 },
     { type: "doubleClick", x: 70, y: 55 },
     { type: "rightClick", x: 70, y: 55 },
     { type: "scroll", x: 70, y: 55, deltaY: -120 },
@@ -445,6 +465,46 @@ test("computer use MCP returns visibility-neutral capability results for unsuppo
       );
     }
     assert.deepEqual(nativeClient.actPayloads, []);
+    await server.close();
+  }
+});
+
+test("computer use MCP dispatches coordinate click through exact-window Accessibility in frontmost and background states", async () => {
+  for (const targetVisibility of ["frontmost", "background"]) {
+    const nativeClient = fakeNativeClient({ targetVisibility });
+    const server = createComputerUseMcpServer({
+      managerFactory: managerFactoryWithNativeAndOverlay(
+        nativeClient,
+        fakeOverlayController(),
+      ),
+    });
+    await server.callTool("computer.start_session", {
+      app: "com.apple.finder",
+      windowId: 123,
+    });
+
+    const result = await server.callTool("computer.act", {
+      action: { type: "click", x: 70, y: 55 },
+      includeDiagnostics: true,
+    });
+
+    assert.equal(result.structuredContent.status, "completed");
+    assert.equal(result.structuredContent.result.method, "accessibility-press");
+    assert.equal(result.structuredContent.execution.dispatch, "target-bound");
+    assert.equal(
+      result.structuredContent.debug.fullResult.state.trace.at(-1)
+        .visualProof.systemCursorMoved,
+      false,
+    );
+    assert.deepEqual(nativeClient.actPayloads, [
+      {
+        type: "click",
+        targetApp: "com.apple.finder",
+        targetWindowId: 123,
+        x: 70,
+        y: 55,
+      },
+    ]);
     await server.close();
   }
 });
@@ -491,7 +551,12 @@ test("computer use MCP action supports pressText semantic AX press evidence", as
   assert.equal(result.structuredContent.result.control.pressable, true);
   assert.doesNotMatch(JSON.stringify(result.structuredContent), /AXButton/);
   assert.deepEqual(nativeClient.actPayloads, [
-    { type: "pressText", targetApp: "com.apple.finder", text: "Continue" },
+    {
+      type: "pressText",
+      targetApp: "com.apple.finder",
+      targetWindowId: 123,
+      text: "Continue",
+    },
   ]);
   await server.close();
 });
@@ -503,6 +568,7 @@ test("computer use MCP background semantic actions do not activate the target", 
   });
   await server.callTool("computer.start_session", { app: "com.apple.finder" });
   for (const action of [
+    { type: "click", x: 70, y: 55 },
     { type: "pressText", text: "Continue" },
     { type: "clickText", text: "Continue" },
     { type: "setText", query: "Search", text: "draft" },
@@ -513,7 +579,12 @@ test("computer use MCP background semantic actions do not activate the target", 
     assert.equal(result.structuredContent.execution.mode, undefined);
     assert.equal(result.structuredContent.execution.dispatch, "target-bound");
   }
-  assert.equal(nativeClient.actPayloads.length, 4);
+  assert.equal(nativeClient.actPayloads.length, 5);
+  assert(
+    nativeClient.actPayloads.every(
+      (payload) => payload.targetWindowId === 123,
+    ),
+  );
   await server.close();
 });
 
@@ -669,11 +740,12 @@ test("computer use MCP redacts setText text from returned trace state", async ()
   assert.equal(trace.evidence.characterCount, "draft phrase".length);
   assert.equal(trace.evidence.visualProof.nativeExecution, "targetBoundAX");
   assert.equal(trace.evidence.visualProof.logicalMovement, "completed");
-  assert.equal(trace.evidence.visualProof.overlayPublication, "published");
+  assert.equal(trace.evidence.visualProof.overlayPublication, "window-bound");
   assert.equal(trace.evidence.visualProof.nativeDispatch, "completed");
   assert.deepEqual(nativeClient.actPayloads.at(-1), {
     type: "setText",
     targetApp: "com.apple.finder",
+    targetWindowId: 123,
     query: "Search",
     text: "draft phrase",
     selector: {
@@ -738,7 +810,7 @@ test("computer use MCP move updates overlay through bridge and stop clears it", 
   }
 });
 
-test("computer use MCP completes background semantic actions while keeping proxy overlay invisible", async () => {
+test("computer use MCP keeps the exact-window cursor host published for background semantic actions", async () => {
   const overlayController = fakeOverlayController();
   const nativeClient = fakeNativeClient({ targetVisibility: "background" });
   const server = createComputerUseMcpServer({
@@ -758,11 +830,11 @@ test("computer use MCP completes background semantic actions while keeping proxy
   assert.equal(result.structuredContent.result.method, "accessibility-press");
   assert.equal(
     result.structuredContent.debug.fullResult.state.overlay.visible,
-    false,
+    true,
   );
-  assert.equal(overlayController.updates.length, 3);
+  assert.equal(overlayController.updates.length, 2);
   assert.equal(overlayController.destroyed, 0);
-  assert.equal(overlayController.updates.at(-1).targetVisibility, "hidden");
+  assert.equal(overlayController.updates.at(-1).targetVisibility, "background");
   const state = result.structuredContent.debug.fullResult.state;
   assert.deepEqual(state.agentCursor, { x: 70, y: 55 });
   assert.equal(state.cursorEstablishedByAction, true);
@@ -772,7 +844,7 @@ test("computer use MCP completes background semantic actions while keeping proxy
   );
   assert.equal(
     result.structuredContent.result.visualProof.overlayPublication,
-    "background-hidden",
+    "window-bound",
   );
   assert.equal(
     result.structuredContent.result.visualProof.nativeDispatch,
@@ -782,7 +854,7 @@ test("computer use MCP completes background semantic actions while keeping proxy
   await server.close();
 });
 
-test("newer background manager claims the shared bridge owner and hides an older foreground cursor", async () => {
+test("newer background manager claims the shared bridge owner without hiding its exact-window host", async () => {
   const overlayController = {
     updates: [],
     ownerId: null,
@@ -790,7 +862,7 @@ test("newer background manager claims the shared bridge owner and hides an older
     async update(payload) {
       this.updates.push(payload);
       this.ownerId = payload.ownerId;
-      this.visible = payload.targetVisibility === "frontmost";
+      this.visible = payload.targetVisibility !== "hidden";
       return {
         available: true,
         visible: this.visible,
@@ -841,8 +913,8 @@ test("newer background manager claims the shared bridge owner and hides an older
 
     assert.notEqual(background.id, foregroundOwner);
     assert.equal(overlayController.ownerId, background.id);
-    assert.equal(overlayController.visible, false);
-    assert.equal(overlayController.updates.at(-1).targetVisibility, "hidden");
+    assert.equal(overlayController.visible, true);
+    assert.equal(overlayController.updates.at(-1).targetVisibility, "background");
     assert.deepEqual(background.agentCursor, { x: 70, y: 55 });
   } finally {
     await foregroundManager.cleanup();
@@ -851,7 +923,7 @@ test("newer background manager claims the shared bridge owner and hides an older
   }
 });
 
-test("foreground semantic action does not dispatch when overlay publication is unavailable", async () => {
+test("foreground semantic action remains target-bound when overlay publication is unavailable", async () => {
   const nativeClient = fakeNativeClient({ targetVisibility: "frontmost" });
   const overlayController = {
     updates: [],
@@ -879,13 +951,12 @@ test("foreground semantic action does not dispatch when overlay publication is u
   });
   const trace = state.trace.at(-1);
 
-  assert.equal(trace.status, "failed");
-  assert.match(trace.error, /overlay unavailable/);
-  assert.equal(trace.evidence.ok, false);
-  assert.equal(trace.evidence.dispatchAttempted, false);
-  assert.equal(trace.evidence.dispatched, false);
-  assert.equal(trace.visualProof.nativeDispatch, "not-attempted");
-  assert.deepEqual(nativeClient.actPayloads, []);
+  assert.equal(trace.status, "completed");
+  assert.equal(trace.evidence.dispatchAttempted, true);
+  assert.equal(trace.evidence.dispatched, true);
+  assert.equal(trace.visualProof.nativeDispatch, "completed");
+  assert.equal(trace.visualProof.overlayPublication, "failed");
+  assert.equal(nativeClient.actPayloads.length, 1);
 });
 
 test("computer use MCP default result is compact and excludes raw platform evidence", async () => {

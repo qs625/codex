@@ -676,6 +676,25 @@ func axPressable(_ element: AXUIElement) -> Bool {
   axSupportsAction(element, kAXPressAction as String)
 }
 
+func coordinateActionKind(
+  role: String?,
+  pressable: Bool,
+  writable: Bool
+) -> String? {
+  let textInputs = Set(["AXComboBox", "AXSearchField", "AXTextArea", "AXTextField"])
+  if writable, textInputs.contains(role ?? "") {
+    return "focus"
+  }
+  let actions = Set([
+    "AXButton", "AXCheckBox", "AXLink", "AXMenuButton",
+    "AXMenuItem", "AXPopUpButton", "AXRadioButton",
+  ])
+  if pressable, actions.contains(role ?? "") {
+    return "press"
+  }
+  return nil
+}
+
 func axSupportsAction(_ element: AXUIElement, _ action: String) -> Bool {
   var value: CFArray?
   guard AXUIElementCopyActionNames(element, &value) == .success,
@@ -1667,6 +1686,148 @@ func currentCursor() -> CGPoint {
   CGEvent(source: nil)?.location ?? CGPoint.zero
 }
 
+func hitTestExactWindowTarget(
+  pid: pid_t,
+  window: AXUIElement,
+  point: CGPoint
+) -> (element: AXUIElement, candidate: [String: Any], action: String)? {
+  var hit: AXUIElement?
+  guard AXUIElementCopyElementAtPosition(
+    AXUIElementCreateApplication(pid),
+    Float(point.x),
+    Float(point.y),
+    &hit
+  ) == .success, let hit = hit else {
+    return nil
+  }
+  var current: AXUIElement? = hit
+  var target: (AXUIElement, [String: Any], String)?
+  var conflictingRole = false
+  var depth = 0
+  while let element = current, depth < 32 {
+    if sameAxElement(window, element) {
+      return conflictingRole ? nil : target
+    }
+    var elementPid: pid_t = 0
+    guard AXUIElementGetPid(element, &elementPid) == .success,
+      elementPid == pid else {
+      break
+    }
+    let role = axString(element, kAXRoleAttribute)
+    let pressable = axPressable(element)
+    let writable = axAttributeSettable(element, kAXValueAttribute)
+    let action = coordinateActionKind(
+      role: role,
+      pressable: pressable,
+      writable: writable
+    )
+    if pressable, writable, action == nil {
+      conflictingRole = true
+    } else if target == nil, !conflictingRole, let action = action {
+      var candidate = axElementCandidate(element) ?? [:]
+      candidate["role"] = role
+      candidate["pressable"] = pressable
+      candidate["writable"] = writable
+      candidate["bounds"] = candidate["bounds"] ?? axRect(element)
+      candidate["center"] = candidate["center"] ?? ["x": point.x, "y": point.y]
+      target = (element, candidate, action)
+    }
+    var parent: CFTypeRef?
+    if AXUIElementCopyAttributeValue(
+      element,
+      kAXParentAttribute as CFString,
+      &parent
+    ) == .success, let parent = parent {
+      current = (parent as! AXUIElement)
+    } else {
+      current = nil
+    }
+    depth += 1
+  }
+  return nil
+}
+
+func coordinateClick(_ object: [String: Any]) {
+  let coordinateX = number(object["x"])
+  let coordinateY = number(object["y"])
+  let point = CGPoint(x: coordinateX ?? 0, y: coordinateY ?? 0)
+  var visibility = "unknown"
+  func unsupported(_ message: String) {
+    json([
+      "ok": false,
+      "method": "accessibility-coordinate-action",
+      "targetVisibility": visibility,
+      "point": ["x": point.x, "y": point.y],
+      "dispatched": false,
+      "limitation": [
+        "code": "target-bound-action-unsupported",
+        "message": message,
+      ],
+    ])
+  }
+  guard AXIsProcessTrusted(),
+    coordinateX?.isFinite == true,
+    coordinateY?.isFinite == true,
+    let targetIdentifier = object["targetApp"] as? String,
+    let windowId = number(object["targetWindowId"]).map(Int.init),
+    let target = targetApplication(targetIdentifier) else {
+    unsupported("click requires Accessibility, finite coordinates, a running target app, and an exact window id.")
+    return
+  }
+  visibility =
+    resolvedFrontmostApplication()?.processIdentifier == target.processIdentifier
+      ? "frontmost"
+      : "background"
+  guard let selection = preferredWindow(
+    pid: target.processIdentifier,
+    explicitWindowId: windowId
+  ), selection.summary["minimized"] as? Bool != true,
+    let bounds = axRect(selection.element),
+    let x = bounds["x"],
+    let y = bounds["y"],
+    let width = bounds["width"],
+    let height = bounds["height"],
+    CGRect(x: x, y: y, width: width, height: height).contains(point) else {
+    unsupported("The exact target window is unavailable, minimized, or does not contain the coordinate.")
+    return
+  }
+  guard let hit = hitTestExactWindowTarget(
+    pid: target.processIdentifier,
+    window: selection.element,
+    point: point
+  ) else {
+    unsupported("The coordinate did not resolve to a verified exact-window AX action.")
+    return
+  }
+  let result: AXError
+  if hit.action == "press" {
+    result = AXUIElementPerformAction(hit.element, kAXPressAction as CFString)
+  } else {
+    guard axAttributeSettable(hit.element, kAXFocusedAttribute) else {
+      unsupported("The exact writable target cannot accept AX focus.")
+      return
+    }
+    result = AXUIElementSetAttributeValue(
+      hit.element,
+      kAXFocusedAttribute as CFString,
+      kCFBooleanTrue
+    )
+  }
+  guard result == .success else {
+    unsupported("Exact-window AX \(hit.action) failed: \(result.rawValue).")
+    return
+  }
+  json([
+    "ok": true,
+    "method": hit.action == "press" ? "accessibility-press" : "accessibility-focus",
+    "targetVisibility": visibility,
+    "point": ["x": point.x, "y": point.y],
+    "matchStatus": "unique",
+    "matchedElement": hit.candidate,
+    "dispatched": true,
+  ])
+}
+
 func setText(_ object: [String: Any]) {
   guard AXIsProcessTrusted() else {
     targetBoundActionError(
@@ -1694,19 +1855,24 @@ func setText(_ object: [String: Any]) {
       query: query
     )
   }
-  let targetWindowId = number(object["targetWindowId"]).map(Int.init)
-  guard let window = preferredWindow(
-    pid: target.processIdentifier,
-    explicitWindowId: targetWindowId
-  )?.element else {
+  guard let targetWindowId = number(object["targetWindowId"]).map(Int.init) else {
     targetBoundActionError(
-      targetWindowId == nil
-        ? "Target window was not available through Accessibility"
-        : "Explicit target window id \(targetWindowId!) was not available through Accessibility; no fallback window was selected",
+      "setText requires an exact target window id",
       method: "accessibility-set-value",
       query: query
     )
   }
+  guard let selection = preferredWindow(
+    pid: target.processIdentifier,
+    explicitWindowId: targetWindowId
+  ), selection.summary["minimized"] as? Bool != true else {
+    targetBoundActionError(
+      "Explicit target window id \(targetWindowId) was unavailable or minimized; no fallback window was selected",
+      method: "accessibility-set-value",
+      query: query
+    )
+  }
+  let window = selection.element
   let frontmost = resolvedFrontmostApplication()
   let targetVisibility = frontmost?.processIdentifier == target.processIdentifier ? "frontmost" : "background"
   guard let selector = object["selector"] as? [String: Any],
@@ -1795,15 +1961,24 @@ func pressText(_ object: [String: Any]) {
   guard let target = targetApplication(targetIdentifier) else {
     error("Target app \(targetIdentifier) is not running")
   }
-  let targetWindowId = number(object["targetWindowId"]).map(Int.init)
-  guard let window = preferredWindow(
+  guard let targetWindowId = number(object["targetWindowId"]).map(Int.init) else {
+    targetBoundActionError(
+      "pressText requires an exact target window id",
+      method: "accessibility-press",
+      query: text
+    )
+  }
+  guard let selection = preferredWindow(
     pid: target.processIdentifier,
     explicitWindowId: targetWindowId
-  )?.element else {
-    error(targetWindowId == nil
-      ? "Target window was not available through Accessibility"
-      : "Explicit target window id \(targetWindowId!) was not available through Accessibility; no fallback window was selected")
+  ), selection.summary["minimized"] as? Bool != true else {
+    targetBoundActionError(
+      "Explicit target window id \(targetWindowId) was unavailable or minimized; no fallback window was selected",
+      method: "accessibility-press",
+      query: text
+    )
   }
+  let window = selection.element
   let frontmost = resolvedFrontmostApplication()
   let targetVisibility = frontmost?.processIdentifier == target.processIdentifier ? "frontmost" : "background"
   let matched = matchingPressableElements(window: window, query: text, limit: 2)
@@ -1847,15 +2022,24 @@ func confirmText(_ object: [String: Any]) {
   guard let target = targetApplication(targetIdentifier) else {
     error("Target app \(targetIdentifier) is not running")
   }
-  let targetWindowId = number(object["targetWindowId"]).map(Int.init)
-  guard let window = preferredWindow(
+  guard let targetWindowId = number(object["targetWindowId"]).map(Int.init) else {
+    targetBoundActionError(
+      "confirmText requires an exact target window id",
+      method: "accessibility-confirm",
+      query: query
+    )
+  }
+  guard let selection = preferredWindow(
     pid: target.processIdentifier,
     explicitWindowId: targetWindowId
-  )?.element else {
-    error(targetWindowId == nil
-      ? "Target window was not available through Accessibility"
-      : "Explicit target window id \(targetWindowId!) was not available through Accessibility; no fallback window was selected")
+  ), selection.summary["minimized"] as? Bool != true else {
+    targetBoundActionError(
+      "Explicit target window id \(targetWindowId) was unavailable or minimized; no fallback window was selected",
+      method: "accessibility-confirm",
+      query: query
+    )
   }
+  let window = selection.element
   let matched = matchingWritableElements(window: window, query: query, limit: 2)
   if matched.truncated {
     error("Writable AX text match is ambiguous because traversal was truncated")
@@ -2754,6 +2938,12 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
     let app = result["frontmostApp"] as? [String: Any] ?? result["activeApp"] as? [String: Any] {
     session.targetApp = app["bundleIdentifier"] as? String ?? app["name"] as? String
   }
+  if session.targetWindowId == nil,
+    let targetApp = result["targetApp"] as? [String: Any],
+    let window = targetApp["window"] as? [String: Any],
+    window["minimized"] as? Bool != true {
+    session.targetWindowId = number(window["windowId"] ?? window["id"]).map(Int.init)
+  }
   if !hadObservation &&
     session.agentCursor == nil &&
     !session.cursorEstablishedByAction {
@@ -2941,25 +3131,11 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     status = "failed"
     errorMessage = "\(error)"
   }
-  let rawEvidenceObject = rawEvidence as? [String: Any]
-  let publicationGateFailed =
-    rawEvidenceObject?["overlayPublicationFailed"] as? Bool == true
-  let postObservationSucceeded = publicationGateFailed
-    ? true
-    : observeMcpSession(session, reason: "post-action")
+  let postObservationSucceeded = observeMcpSession(session, reason: "post-action")
   let postObservationError = postObservationSucceeded ? nil : session.error
   var evidence = mcpActionEvidence(rawEvidence, before: dispatchObservation)
   let visualPoint = mcpVisualPoint(action: normalized, evidence: evidence)
-  if publicationGateFailed {
-    evidence = mcpEvidenceWithVisualProof(
-      evidence,
-      action: normalized,
-      overlay: session.overlay,
-      proofStatus: "failed",
-      nativeDispatch: "not-attempted",
-      error: errorMessage
-    )
-  } else if !postObservationSucceeded {
+  if !postObservationSucceeded {
     evidence = mcpEvidenceWithVisualProof(
       evidence,
       action: normalized,
@@ -3135,7 +3311,7 @@ func mcpVisualPoint(action: [String: Any], evidence: Any) -> [String: Double]? {
 func mcpIsUnsupportedTargetBoundAction(_ action: [String: Any]) -> Bool {
   let type = action["type"] as? String ?? ""
   return [
-    "click", "doubleClick", "rightClick", "scroll", "drag",
+    "doubleClick", "rightClick", "scroll", "drag",
     "type", "key", "hotkey",
   ].contains(type)
 }
@@ -3181,6 +3357,29 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       method: "agent-cursor"
     )
     return ["ok": true, "method": "agent-cursor", "point": point, "visualProof": overlay]
+  case "click":
+    guard let targetApp = session.targetApp, let point = mcpPoint(action) else {
+      return ["ok": false, "reason": "click requires an exact target", "dispatched": false]
+    }
+    mcpMoveSemanticCursorBeforeDispatch(
+      session,
+      point: point,
+      actionType: type,
+      actionState: "press",
+      method: "accessibility-coordinate-action"
+    )
+    var nativeAction: [String: Any] = [
+      "targetApp": targetApp,
+      "x": point["x"] as Any,
+      "y": point["y"] as Any,
+    ]
+    let observedWindowId = number(
+      mcpTargetWindowOverlayContext(session.observation)?["targetWindowId"]
+    ).map(Int.init)
+    if let targetWindowId = session.targetWindowId ?? observedWindowId {
+      nativeAction["targetWindowId"] = targetWindowId
+    }
+    return runNativeHelperCommand("click", nativeAction)
   case "wait":
     let waitMs = boundedMcpInt(action["ms"], fallback: 1_000, min: 0, max: 10_000)
     usleep(useconds_t(waitMs * 1_000))
@@ -3198,21 +3397,13 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       let point = mcpPoint(match["point"]) else {
       return match
     }
-    guard mcpMoveSemanticCursorBeforeDispatch(
+    mcpMoveSemanticCursorBeforeDispatch(
       session,
       point: point,
       actionType: type,
       actionState: "press",
       method: "accessibility-press"
-    ) else {
-      return mergeDictionaries(match, [
-        "ok": false,
-        "dispatchAttempted": false,
-        "dispatched": false,
-        "overlayPublicationFailed": true,
-        "error": "Computer Use overlay could not publish the foreground cursor before dispatch.",
-      ])
-    }
+    )
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "clickText requires a target app"]
     }
@@ -3250,21 +3441,13 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
     }
-    guard mcpMoveSemanticCursorBeforeDispatch(
+    mcpMoveSemanticCursorBeforeDispatch(
       session,
       point: point,
       actionType: type,
       actionState: "text-target",
       method: "accessibility-set-value"
-    ) else {
-      return mergeDictionaries(match, [
-        "ok": false,
-        "dispatchAttempted": false,
-        "dispatched": false,
-        "overlayPublicationFailed": true,
-        "error": "Computer Use overlay could not publish the foreground cursor before dispatch.",
-      ])
-    }
+    )
     return mergeDictionaries(match, runNativeHelperCommand("setText", nativeAction))
   case "pressText":
     guard let targetApp = session.targetApp else {
@@ -3287,21 +3470,13 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       let point = mcpPoint(match["point"]) else {
       return mergeDictionaries(match, ["ok": false, "dispatched": false])
     }
-    guard mcpMoveSemanticCursorBeforeDispatch(
+    mcpMoveSemanticCursorBeforeDispatch(
       session,
       point: point,
       actionType: type,
       actionState: "press",
       method: "accessibility-press"
-    ) else {
-      return mergeDictionaries(match, [
-        "ok": false,
-        "dispatchAttempted": false,
-        "dispatched": false,
-        "overlayPublicationFailed": true,
-        "error": "Computer Use overlay could not publish the foreground cursor before dispatch.",
-      ])
-    }
+    )
     return mergeDictionaries(match, runNativeHelperCommand("pressText", nativeAction))
   case "confirmText":
     guard let targetApp = session.targetApp else {
@@ -3324,21 +3499,13 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       let point = mcpPoint(match["point"]) else {
       return mergeDictionaries(match, ["ok": false, "dispatched": false])
     }
-    guard mcpMoveSemanticCursorBeforeDispatch(
+    mcpMoveSemanticCursorBeforeDispatch(
       session,
       point: point,
       actionType: type,
       actionState: "confirm",
       method: "accessibility-confirm"
-    ) else {
-      return mergeDictionaries(match, [
-        "ok": false,
-        "dispatchAttempted": false,
-        "dispatched": false,
-        "overlayPublicationFailed": true,
-        "error": "Computer Use overlay could not publish the foreground cursor before dispatch.",
-      ])
-    }
+    )
     return mergeDictionaries(match, runNativeHelperCommand("confirmText", nativeAction))
   default:
     throw McpServerError(code: -32602, message: "Unsupported Computer Use action: \(type)")
@@ -3351,7 +3518,7 @@ func mcpMoveSemanticCursorBeforeDispatch(
   actionType: String,
   actionState: String,
   method: String
-) -> Bool {
+) {
   let overlay = mcpPublishOverlay(
     session,
     point: point,
@@ -3359,17 +3526,9 @@ func mcpMoveSemanticCursorBeforeDispatch(
     actionState: actionState,
     method: method
   )
-  if session.observation?["targetVisibility"] as? String != "frontmost" {
-    return true
-  }
-  guard overlay["visible"] as? Bool == true else {
-    session.overlay = overlay
-    return false
-  }
-  if session.observation?["targetVisibility"] as? String == "frontmost" {
+  if overlay["visible"] as? Bool == true {
     usleep(useconds_t(180 * 1_000))
   }
-  return true
 }
 
 func runNativeHelperCommand(_ command: String, _ payload: [String: Any]) -> [String: Any] {
@@ -3863,10 +4022,20 @@ func mcpPolicyBeforeAction(
     }
   }
   let isWindowBound = type != "wait" && type != "move"
-  if isWindowBound, let explicitWindowId = session.targetWindowId {
+  if isWindowBound {
     let targetApp = session.observation?["targetApp"] as? [String: Any]
     let window = targetApp?["window"] as? [String: Any]
-    let observedWindowId = number(window?["windowId"]).map(Int.init)
+    guard let explicitWindowId = session.targetWindowId,
+      let observedWindowId = number(window?["windowId"] ?? window?["id"]).map(Int.init),
+      window?["minimized"] as? Bool != true else {
+      return mcpPolicy(
+        kind: "target-window-unavailable",
+        risk: risk,
+        allowed: false,
+        reason: "A non-minimized exact target window id is required before target-bound dispatch.",
+        session: session
+      )
+    }
     if observedWindowId != explicitWindowId {
       return mcpPolicy(
         kind: "target-window-mismatch",
@@ -4963,7 +5132,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "name": "computer.act",
       "description": "Run a typed Computer Use action through the shared safety policy, permission gate, and audit trail.",
       "inputSchema": objectSchema([
-        "action": ["type": "object", "description": "Computer Use action. pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Key, hotkey, type, coordinate, and unsupported confirm actions return the same typed capability result regardless of target visibility.", "additionalProperties": true],
+        "action": ["type": "object", "description": "Computer Use action. click, pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
@@ -5021,6 +5190,8 @@ func dispatch(_ command: String, _ object: [String: Any]) {
     observe(object)
   case "permissionsStatus":
     permissionsStatus()
+  case "click":
+    coordinateClick(object)
   case "setText":
     setText(object)
   case "pressText":

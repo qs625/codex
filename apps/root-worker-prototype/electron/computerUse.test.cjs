@@ -123,7 +123,6 @@ function fakeNativeClient(options = {}) {
       }
       if (
         [
-          "click",
           "doubleClick",
           "rightClick",
           "drag",
@@ -134,6 +133,29 @@ function fakeNativeClient(options = {}) {
         ].includes(action.type)
       ) {
         throw new Error(`Unsupported native test dispatch: ${action.type}`);
+      }
+      if (action.type === "click") {
+        if (options.clickResult !== undefined) {
+          return options.clickResult;
+        }
+        return {
+          ok: true,
+          method: "accessibility-press",
+          targetVisibility:
+            options.nativeActionTargetVisibility ??
+            latestTargetVisibility ??
+            "background",
+          point: { x: action.x, y: action.y },
+          matchStatus: "unique",
+          matchedElement: {
+            role: "AXButton",
+            title: "Coordinate target",
+            pressable: true,
+            bounds: { x: action.x - 20, y: action.y - 10, width: 40, height: 20 },
+            center: { x: action.x, y: action.y },
+          },
+          dispatched: true,
+        };
       }
       if (action.type === "setText") {
         return {
@@ -534,6 +556,7 @@ test("clickText requires a unique pressable accessibility match before AXPress",
   assert.deepEqual(nativeClient.actions.at(-1), {
     type: "pressText",
     targetApp: "Firefox",
+    targetWindowId: 123,
     text: "Open",
   });
   assert.equal(state.trace.at(-1).status, "completed");
@@ -1083,6 +1106,7 @@ test("setText preserves typed selector mismatch evidence with dispatched false",
     error: "Observed AX candidate selector no longer matched.",
   };
   const nativeClient = fakeNativeClient({
+    bundleIdentifier: "example.browser",
     observations: [
       {
         targetVisibility: "background",
@@ -1125,6 +1149,7 @@ test("setText preserves typed selector mismatch evidence with dispatched false",
 test("setText rejects cross-field and normalized-empty queries before native dispatch", async () => {
   for (const query of ["search address", "\u200B", "\u0001"]) {
     const nativeClient = fakeNativeClient({
+      bundleIdentifier: "example.browser",
       observations: [
         {
           targetVisibility: "background",
@@ -1469,42 +1494,52 @@ test("pre-action background transition keeps the logical cursor and completes ta
   );
 });
 
-test("frontmost semantic action hides the host but keeps the logical cursor when target window is minimized", async () => {
-  const nativeClient = fakeNativeClient({
-    observations: [
-      {
-        activeApp: {
-          name: "Firefox",
-          bundleIdentifier: "org.mozilla.firefox",
-          processIdentifier: 42,
-          window: {
-            windowId: 123,
-            minimized: true,
-            position: { x: 20, y: 30 },
-            size: { width: 600, height: 400 },
+test("all target-bound actions fail closed when the observed window is minimized", async () => {
+  const actions = [
+    { type: "click", x: 120, y: 105 },
+    { type: "clickText", text: "Continue" },
+    { type: "pressText", text: "Continue" },
+    { type: "setText", query: "Search", text: "draft" },
+    { type: "confirmText", query: "Search" },
+  ];
+  for (const action of actions) {
+    const nativeClient = fakeNativeClient({
+      observations: [
+        {
+          activeApp: {
+            name: "Firefox",
+            bundleIdentifier: "org.mozilla.firefox",
+            processIdentifier: 42,
+            window: {
+              windowId: 123,
+              minimized: true,
+              position: { x: 20, y: 30 },
+              size: { width: 600, height: 400 },
+            },
+          },
+          targetVisibility: "frontmost",
+          perception: {
+            accessibilityElements: [
+              axPressableButton("Continue"),
+              axTextField("Search"),
+            ],
           },
         },
-        targetVisibility: "frontmost",
-        perception: {
-          accessibilityElements: [axPressableButton("Send")],
-        },
-      },
-    ],
-  });
-  const overlayController = fakeOverlayController();
-  const manager = createComputerUseManager({ nativeClient, overlayController });
-  await manager.startSession({ app: "org.mozilla.firefox" });
+      ],
+    });
+    const overlayController = fakeOverlayController();
+    const manager = createComputerUseManager({ nativeClient, overlayController });
+    const started = await manager.startSession({ app: "org.mozilla.firefox" });
 
-  const state = await manager.act({ type: "pressText", text: "Send" });
+    const state = await manager.act(action);
 
-  assert.equal(state.trace.at(-1).status, "failed");
-  assert.equal(state.trace.at(-1).evidence.dispatchAttempted, false);
-  assert.deepEqual(nativeClient.actions, []);
-  assert.equal(state.overlay.visible, false);
-  assert.deepEqual(state.agentCursor, { x: 120, y: 105 });
-  assert.equal(state.cursorEstablishedByAction, true);
-  assertHiddenOverlayClaim(overlayController, state.id);
-  assert.equal(overlayController.destroyed, 0);
+    assert.equal(started.target.windowId, null);
+    assert.equal(state.trace.at(-1).status, "blocked");
+    assert.equal(state.trace.at(-1).policy.kind, "target-window-unavailable");
+    assert.deepEqual(nativeClient.actions, []);
+    assert.equal(state.overlay.visible, false);
+    assert.equal(overlayController.destroyed, 0);
+  }
 });
 
 test("background confirmText uses AXConfirm without activation", async () => {
@@ -1521,6 +1556,7 @@ test("background confirmText uses AXConfirm without activation", async () => {
           bundleIdentifier: "org.mozilla.firefox",
           processIdentifier: 42,
           window: {
+            windowId: 123,
             title: "Firefox background",
             position: { x: 40, y: 50 },
             size: { width: 500, height: 400 },
@@ -1750,7 +1786,7 @@ test("semantic actions preserve the explicit target window id", async () => {
   assert.equal(nativeClient.actions[1].targetWindowId, 123);
 });
 
-test("semantic foreground dispatch is blocked when overlay publication throws", async () => {
+test("semantic foreground dispatch remains target-bound when overlay publication throws", async () => {
   let destroyed = 0;
   const nativeClient = fakeNativeClient({
     observations: [
@@ -1778,20 +1814,23 @@ test("semantic foreground dispatch is blocked when overlay publication throws", 
 
   const state = await manager.act({ type: "pressText", text: "Send" });
 
-  assert.equal(state.trace.at(-1).status, "failed");
-  assert.equal(state.trace.at(-1).evidence.dispatchAttempted, false);
-  assert.equal(state.trace.at(-1).evidence.dispatched, false);
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(state.trace.at(-1).evidence.dispatchAttempted, true);
+  assert.equal(state.trace.at(-1).evidence.dispatched, true);
   assert.equal(state.trace.at(-1).evidence.visualProof.proofStatus, "failed");
   assert.match(
     state.trace.at(-1).evidence.visualProof.error,
     /overlay unavailable/,
   );
-  assert.equal(state.trace.at(-1).audit.completion.status, "failed");
+  assert.equal(state.trace.at(-1).audit.completion.status, "completed");
   assert.equal(
     state.trace.at(-1).audit.completion.actionEvidence.visualProof.proofStatus,
     "failed",
   );
-  assert.deepEqual(nativeClient.actions, []);
+  assert.deepEqual(
+    nativeClient.actions.map((action) => action.type),
+    ["pressText"],
+  );
   assert.equal(state.overlay.visible, false);
   assert.deepEqual(state.agentCursor, { x: 120, y: 105 });
   assert.ok(state.pointerPath.length >= 2);
@@ -1892,7 +1931,7 @@ test("completed dispatch records a failed proof when post-dispatch publication t
   );
 });
 
-test("semantic foreground dispatch is blocked when overlay declines visibility", async () => {
+test("semantic foreground dispatch remains target-bound when overlay declines visibility", async () => {
   const nativeClient = fakeNativeClient({
     observations: [
       {
@@ -1924,15 +1963,18 @@ test("semantic foreground dispatch is blocked when overlay declines visibility",
 
   const state = await manager.act({ type: "pressText", text: "Send" });
 
-  assert.equal(state.trace.at(-1).status, "failed");
-  assert.equal(state.trace.at(-1).evidence.dispatchAttempted, false);
-  assert.equal(state.trace.at(-1).evidence.dispatched, false);
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(state.trace.at(-1).evidence.dispatchAttempted, true);
+  assert.equal(state.trace.at(-1).evidence.dispatched, true);
   assert.equal(state.trace.at(-1).evidence.visualProof.proofStatus, "failed");
   assert.match(
     state.trace.at(-1).evidence.visualProof.error,
     /target window disappeared/,
   );
-  assert.deepEqual(nativeClient.actions, []);
+  assert.deepEqual(
+    nativeClient.actions.map((action) => action.type),
+    ["pressText"],
+  );
   assert.equal(state.overlay.visible, false);
   assert.deepEqual(state.agentCursor, { x: 120, y: 105 });
   assert.ok(state.pointerPath.length >= 2);
@@ -2989,11 +3031,12 @@ test("background pressText blocks ambiguous pressable matches before native acti
           name: "ChatGPT",
           bundleIdentifier: "com.openai.codex",
           processIdentifier: 42,
+          window: { windowId: 123 },
         },
         perception: {
           accessibilityElements: [
-            axPressableButton("Send"),
-            axPressableButton("Send feedback", {
+            axPressableButton("Continue"),
+            axPressableButton("Continue feedback", {
               x: 180,
               y: 90,
               width: 120,
@@ -3007,7 +3050,7 @@ test("background pressText blocks ambiguous pressable matches before native acti
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "com.openai.codex" });
 
-  const state = await manager.act({ type: "pressText", text: "Send" });
+  const state = await manager.act({ type: "pressText", text: "Continue" });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace.at(-1).status, "failed");
@@ -3027,9 +3070,12 @@ test("background pressText blocks non-pressable matches before native action", a
           name: "ChatGPT",
           bundleIdentifier: "com.openai.codex",
           processIdentifier: 42,
+          window: { windowId: 123 },
         },
         perception: {
-          accessibilityElements: [axStaticText("Send", { pressable: false })],
+          accessibilityElements: [
+            axStaticText("Continue", { pressable: false }),
+          ],
         },
       },
     ],
@@ -3037,7 +3083,7 @@ test("background pressText blocks non-pressable matches before native action", a
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "com.openai.codex" });
 
-  const state = await manager.act({ type: "pressText", text: "Send" });
+  const state = await manager.act({ type: "pressText", text: "Continue" });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace.at(-1).status, "failed");
@@ -3054,6 +3100,7 @@ test("background pressText blocks no-match before native action", async () => {
           name: "ChatGPT",
           bundleIdentifier: "com.openai.codex",
           processIdentifier: 42,
+          window: { windowId: 123 },
         },
         perception: {
           accessibilityElements: [axPressableButton("New chat")],
@@ -3064,7 +3111,7 @@ test("background pressText blocks no-match before native action", async () => {
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "com.openai.codex" });
 
-  const state = await manager.act({ type: "pressText", text: "Send" });
+  const state = await manager.act({ type: "pressText", text: "Continue" });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace.at(-1).status, "failed");
@@ -3081,6 +3128,7 @@ test("background pressText fails when perception candidates are truncated", asyn
           name: "ChatGPT",
           bundleIdentifier: "com.openai.codex",
           processIdentifier: 42,
+          window: { windowId: 123 },
         },
         perception: {
           limitations: [
@@ -3090,7 +3138,7 @@ test("background pressText fails when perception candidates are truncated", asyn
                 "Accessibility element output reached the configured candidate limit before traversal completed.",
             },
           ],
-          accessibilityElements: [axPressableButton("Send")],
+          accessibilityElements: [axPressableButton("Continue")],
         },
       },
     ],
@@ -3098,7 +3146,7 @@ test("background pressText fails when perception candidates are truncated", asyn
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession({ app: "com.openai.codex" });
 
-  const state = await manager.act({ type: "pressText", text: "Send" });
+  const state = await manager.act({ type: "pressText", text: "Continue" });
 
   assert.deepEqual(nativeClient.actions, []);
   assert.equal(state.trace.at(-1).status, "failed");
@@ -3116,6 +3164,7 @@ test("background setText blocks non-writable matches before native action", asyn
           bundleIdentifier: "org.mozilla.firefox",
           processIdentifier: 42,
           window: {
+            windowId: 123,
             title: "Firefox background",
             position: { x: 40, y: 50 },
             size: { width: 500, height: 400 },
@@ -3275,7 +3324,6 @@ test("frontmost target move outside target window hides target-bound overlay", a
 
 test("unsupported input actions return the same target-bound capability result for frontmost and background targets", async () => {
   const actions = [
-    { type: "click", x: 320, y: 240 },
     { type: "doubleClick", x: 320, y: 240 },
     { type: "rightClick", x: 320, y: 240 },
     { type: "scroll", x: 320, y: 240, deltaY: -240 },
@@ -3304,6 +3352,173 @@ test("unsupported input actions return the same target-bound capability result f
     }
     assert.deepEqual(nativeClient.actions, []);
   }
+});
+
+test("coordinate click dispatches only through exact-window native Accessibility for frontmost and background targets", async () => {
+  for (const targetVisibility of ["frontmost", "background"]) {
+    const nativeClient = fakeNativeClient({ targetVisibility });
+    const manager = createComputerUseManager({
+      nativeClient,
+      overlayController: fakeOverlayController(),
+    });
+    await manager.startSession({ app: "org.mozilla.firefox" });
+
+    const state = await manager.act({ type: "click", x: 320, y: 240 });
+    const trace = state.trace.at(-1);
+
+    assert.equal(trace.status, "completed");
+    assert.equal(trace.evidence.method, "accessibility-press");
+    assert.equal(trace.evidence.dispatched, true);
+    assert.equal(trace.visualProof.nativeExecution, "targetBoundAX");
+    assert.equal(trace.visualProof.systemCursorMoved, false);
+    assert.deepEqual(nativeClient.actions, [
+      {
+        type: "click",
+        targetApp: "org.mozilla.firefox",
+        targetWindowId: 123,
+        x: 320,
+        y: 240,
+      },
+    ]);
+  }
+});
+
+test("coordinate click focuses Firefox-like writable AXComboBox controls in frontmost and background states", async () => {
+  for (const targetVisibility of ["frontmost", "background"]) {
+    const nativeClient = fakeNativeClient({
+      targetVisibility,
+      clickResult: {
+        ok: true,
+        method: "accessibility-focus",
+        targetVisibility,
+        point: { x: 320, y: 64 },
+        matchStatus: "unique",
+        matchedElement: {
+          role: "AXComboBox",
+          description: "Search or enter address",
+          pressable: true,
+          writable: true,
+          bounds: { x: 120, y: 48, width: 500, height: 32 },
+          center: { x: 370, y: 64 },
+        },
+        dispatched: true,
+      },
+    });
+    const manager = createComputerUseManager({
+      nativeClient,
+      overlayController: fakeOverlayController(),
+    });
+    await manager.startSession({
+      app: "org.mozilla.firefox",
+      windowId: 123,
+    });
+
+    const state = await manager.act({ type: "click", x: 320, y: 64 });
+    const trace = state.trace.at(-1);
+
+    assert.equal(trace.status, "completed");
+    assert.equal(trace.evidence.method, "accessibility-focus");
+    assert.equal(trace.evidence.matchedElement.role, "AXComboBox");
+    assert.equal(trace.evidence.matchedElement.pressable, true);
+    assert.equal(trace.evidence.matchedElement.writable, true);
+    assert.equal(trace.evidence.dispatched, true);
+    assert.equal(nativeClient.actions[0].targetWindowId, 123);
+  }
+});
+
+test("coordinate click preserves typed non-dispatch evidence for conflicting unknown AX roles", async () => {
+  const nativeClient = fakeNativeClient({
+    clickResult: {
+      ok: false,
+      method: "accessibility-coordinate-action",
+      targetVisibility: "background",
+      matchedElement: {
+        role: "AXUnknown",
+        pressable: true,
+        writable: true,
+      },
+      dispatched: false,
+      limitation: {
+        code: "target-bound-action-unsupported",
+        message:
+          "The coordinate resolved to conflicting Accessibility capabilities on an unknown role.",
+      },
+    },
+  });
+  const manager = createComputerUseManager({
+    nativeClient,
+    overlayController: fakeOverlayController(),
+  });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const state = await manager.act({ type: "click", x: 320, y: 240 });
+  const trace = state.trace.at(-1);
+
+  assert.equal(trace.status, "blocked");
+  assert.equal(trace.policy.kind, "target-bound-action-unsupported");
+  assert.equal(trace.evidence.dispatched, false);
+  assert.equal(
+    trace.evidence.limitation.code,
+    "target-bound-action-unsupported",
+  );
+  assert.equal(nativeClient.actions.length, 1);
+});
+
+test("background coordinate click leaves the foreground application sentinel unchanged", async () => {
+  const finder = {
+    name: "Finder",
+    bundleIdentifier: "com.apple.finder",
+    processIdentifier: 7,
+    window: {
+      windowId: 700,
+      title: "Foreground sentinel",
+      position: { x: 0, y: 0 },
+      size: { width: 800, height: 600 },
+    },
+  };
+  const firefox = {
+    name: "Firefox",
+    bundleIdentifier: "org.mozilla.firefox",
+    processIdentifier: 42,
+    window: {
+      windowId: 123,
+      title: "Background browser",
+      position: { x: 0, y: 0 },
+      size: { width: 800, height: 600 },
+    },
+  };
+  const nativeClient = fakeNativeClient({
+    nativeActionTargetVisibility: "background",
+    observations: [
+      {
+        activeApp: finder,
+        frontmostApp: finder,
+        targetApp: firefox,
+        targetVisibility: "background",
+      },
+    ],
+  });
+  const manager = createComputerUseManager({
+    nativeClient,
+    overlayController: fakeOverlayController(),
+  });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const state = await manager.act({ type: "click", x: 320, y: 240 });
+
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(state.frontmostApp.bundleIdentifier, "com.apple.finder");
+  assert.equal(
+    state.observation.frontmostApp.window.title,
+    "Foreground sentinel",
+  );
+  assert.equal(state.targetApp.bundleIdentifier, "org.mozilla.firefox");
 });
 
 test("legacy executionMode is rejected before observation or native dispatch", async () => {
@@ -3556,6 +3771,19 @@ test("target-bound semantic actions remain blocked by permission and explicit-wi
       accessibilityTrusted: true,
       expectedPolicy: "target-window-mismatch",
     },
+    {
+      name: "bound window disappeared",
+      windowId: null,
+      accessibilityTrusted: true,
+      expectedPolicy: "target-window-unavailable",
+    },
+    {
+      name: "bound window minimized",
+      windowId: 123,
+      minimized: true,
+      accessibilityTrusted: true,
+      expectedPolicy: "target-window-unavailable",
+    },
   ]) {
     const nativeClient = fakeNativeClient({
       observations: [
@@ -3579,6 +3807,7 @@ test("target-bound semantic actions remain blocked by permission and explicit-wi
                 ? null
                 : {
                     windowId: testCase.windowId,
+                    minimized: testCase.minimized === true,
                     position: { x: 0, y: 0 },
                     size: { width: 800, height: 600 },
                   },
@@ -3698,7 +3927,107 @@ test("stale explicit target window id blocks instead of using another window", a
   assert.match(state.trace.at(-1).policy.reason, /refusing to use a ranked fallback/);
 });
 
-     test("stale explicit window does not block wait or agent cursor move", async () => {
+test("app-only sessions bind the first exact window and block every AX action after a same-app window switch", async () => {
+  const windowObservation = (windowId) => {
+    const app = {
+      name: "Firefox",
+      bundleIdentifier: "org.mozilla.firefox",
+      processIdentifier: 42,
+      window: {
+        windowId,
+        title: `Window ${windowId}`,
+        position: { x: 0, y: 0 },
+        size: { width: 800, height: 600 },
+      },
+    };
+    return {
+      activeApp: app,
+      frontmostApp: app,
+      targetApp: app,
+      targetVisibility: "frontmost",
+      perception: {
+        accessibilityElements: [
+          axPressableButton("Continue"),
+          axTextField("Search"),
+        ],
+      },
+    };
+  };
+  const actions = [
+    { type: "click", x: 120, y: 105 },
+    { type: "clickText", text: "Continue" },
+    { type: "pressText", text: "Continue" },
+    { type: "setText", query: "Search", text: "draft" },
+    { type: "confirmText", query: "Search" },
+  ];
+
+  for (const action of actions) {
+    const nativeClient = fakeNativeClient({
+      observations: [windowObservation(123), windowObservation(456)],
+    });
+    const manager = createComputerUseManager({ nativeClient });
+    const started = await manager.startSession({
+      app: "org.mozilla.firefox",
+    });
+    assert.equal(started.target.windowId, 123);
+
+    const state = await manager.act(action);
+
+    assert.equal(nativeClient.observePayloads.at(-1).targetWindowId, 123);
+    assert.deepEqual(nativeClient.actions, []);
+    assert.equal(state.trace.at(-1).status, "blocked");
+    assert.equal(state.trace.at(-1).policy.kind, "target-window-mismatch");
+  }
+});
+
+test("all target-bound actions fail closed when observation has no exact window id", async () => {
+  const actions = [
+    { type: "click", x: 120, y: 105 },
+    { type: "clickText", text: "Continue" },
+    { type: "pressText", text: "Continue" },
+    { type: "setText", query: "Search", text: "draft" },
+    { type: "confirmText", query: "Search" },
+  ];
+  for (const action of actions) {
+    const app = {
+      name: "Firefox",
+      bundleIdentifier: "org.mozilla.firefox",
+      processIdentifier: 42,
+      window: {
+        title: "Unmapped AX window",
+        position: { x: 0, y: 0 },
+        size: { width: 800, height: 600 },
+      },
+    };
+    const nativeClient = fakeNativeClient({
+      observations: [
+        {
+          activeApp: app,
+          frontmostApp: app,
+          targetApp: app,
+          targetVisibility: "frontmost",
+          perception: {
+            accessibilityElements: [
+              axPressableButton("Continue"),
+              axTextField("Search"),
+            ],
+          },
+        },
+      ],
+    });
+    const manager = createComputerUseManager({ nativeClient });
+    const started = await manager.startSession({ app: "org.mozilla.firefox" });
+
+    const state = await manager.act(action);
+
+    assert.equal(started.target.windowId, null);
+    assert.equal(state.trace.at(-1).status, "blocked");
+    assert.equal(state.trace.at(-1).policy.kind, "target-window-unavailable");
+    assert.deepEqual(nativeClient.actions, []);
+  }
+});
+
+test("stale explicit window does not block wait or agent cursor move", async () => {
   const nativeClient = fakeNativeClient({
     observations: [
       {
@@ -3782,6 +4111,7 @@ test("target-bound semantic actions without an explicit target bind to the obser
     {
       type: "pressText",
       targetApp: "org.mozilla.firefox",
+      targetWindowId: 123,
       text: "Continue",
     },
   ]);

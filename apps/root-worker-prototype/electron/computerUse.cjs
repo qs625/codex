@@ -181,6 +181,7 @@ class ComputerUseManager {
     traceItem.actionGeneration = actionGeneration;
     const isVisualAction = [
       "move",
+      "click",
       "clickText",
       "pressText",
       "setText",
@@ -272,6 +273,69 @@ class ComputerUseManager {
         applyActionEvidence(traceItem, findTextInObservation(normalized, this.session.observation));
       } else if (normalized.type === "move") {
         await this.moveAgentCursor(normalized, traceItem, visualGeneration);
+      } else if (normalized.type === "click") {
+        const match = {
+          ok: true,
+          method: "coordinate-target",
+          matchStatus: "unique",
+          point: { x: normalized.x, y: normalized.y },
+          candidates: [],
+        };
+        applyActionEvidence(traceItem, {
+          ...match,
+          targetVisibility: this.session.targetVisibility ?? "unknown",
+        });
+        await this.moveSemanticCursorBeforeDispatch({
+          action: normalized,
+          match,
+          traceItem,
+          visualAction: "press",
+          nativeExecution: "targetBoundAX",
+          visualGeneration,
+        });
+        if (!this.ownsAction(actionGeneration)) {
+          this.markActionSuperseded(traceItem);
+          return this.state();
+        }
+        applyActionEvidence(traceItem, {
+          dispatchAttempted: true,
+          dispatched: null,
+        });
+        const targetWindowId = targetWindowIdentifier(
+          this.session.target?.window,
+        );
+        const actionResult = await this.nativeClient.act({
+          type: "click",
+          targetApp: this.session.target?.app,
+          ...(targetWindowId
+            ? { targetWindowId }
+            : {}),
+          x: normalized.x,
+          y: normalized.y,
+        });
+        applyTargetBoundActionResult(traceItem, actionResult);
+        if (!this.ownsAction(actionGeneration)) {
+          this.markActionSuperseded(traceItem);
+          return this.state();
+        }
+        const limitationReason =
+          targetBoundActionUnsupportedReason(traceItem.evidence);
+        await this.recordSemanticVisualProof({
+          action: normalized,
+          match: {
+            ...match,
+            candidates: traceItem.evidence?.matchedElement
+              ? [traceItem.evidence.matchedElement]
+              : [],
+          },
+          traceItem,
+          visualAction: "press",
+          nativeExecution: "targetBoundAX",
+          visualGeneration,
+          proofStatus: limitationReason ? "failed" : "completed",
+          error: limitationReason,
+        });
+        applyActionEvidence(traceItem, { visualProof: traceItem.visualProof });
       } else if (normalized.type === "wait") {
         await delay(normalized.ms);
         applyActionEvidence(traceItem, {
@@ -671,21 +735,30 @@ class ComputerUseManager {
           "Verified Accessibility permission is required before controlling the desktop.",
       };
     }
-    if (this.session.target?.windowId) {
-      const observedWindowId = Number(this.session.target?.window?.windowId);
-      if (
-        !Number.isSafeInteger(observedWindowId) ||
-        observedWindowId !== this.session.target.windowId
-      ) {
-        return {
-          ...basePolicy,
-          kind: "target-window-mismatch",
-          allowed: false,
-          reason:
-            `Explicit target window id ${this.session.target.windowId} is unavailable; ` +
-            "refusing to use a ranked fallback window.",
-        };
-      }
+    const observedWindow =
+      this.session.targetApp?.window ?? this.session.target?.window;
+    const observedWindowId = targetWindowIdentifier(observedWindow);
+    if (!observedWindowId || observedWindow?.minimized === true) {
+      return {
+        ...basePolicy,
+        kind: "target-window-unavailable",
+        allowed: false,
+        reason:
+          "A non-minimized exact target window id is required before target-bound dispatch.",
+      };
+    }
+    if (
+      !this.session.target?.windowId ||
+      observedWindowId !== this.session.target.windowId
+    ) {
+      return {
+        ...basePolicy,
+        kind: "target-window-mismatch",
+        allowed: false,
+        reason:
+          `Explicit target window id ${this.session.target?.windowId ?? "unknown"} is unavailable; ` +
+          "refusing to use a ranked fallback window.",
+      };
     }
     return basePolicy;
   }
@@ -749,6 +822,13 @@ class ComputerUseManager {
     const systemCursor = normalizePoint(observation.systemCursor ?? observation.cursor);
     const frontmostApp = observation.frontmostApp ?? observation.activeApp ?? null;
     const targetApp = resolveObservedTargetApp(this.session.target, observation);
+    if (
+      !this.session.target.windowId &&
+      targetApp?.window?.minimized !== true
+    ) {
+      this.session.target.windowId =
+        targetWindowIdentifier(targetApp?.window) ?? null;
+    }
     const targetVisibility = resolveTargetVisibility(
       this.session.target,
       frontmostApp,
@@ -922,13 +1002,7 @@ class ComputerUseManager {
       pathSamples: traceItem.agentCursorPath ?? [],
     };
     this.session.lastVisualProof = traceItem.visualProof;
-    if (targetVisibility === "frontmost" && visible !== true) {
-      throw new Error(
-        this.session.overlay?.reason ||
-          "Computer Use overlay could not publish the foreground cursor before dispatch.",
-      );
-    }
-    if (targetVisibility === "frontmost" && visible) {
+    if (visible) {
       await delay(AGENT_CURSOR_MOVE_DURATION_MS);
     }
     return visible;
@@ -1039,9 +1113,6 @@ class ComputerUseManager {
             reason: overlayError,
             error: overlayError,
           };
-          if (targetVisibility === "frontmost") {
-            throw new Error(overlayError);
-          }
         }
       } catch (error) {
         if (visualGeneration !== this.visualGeneration) {
@@ -1198,10 +1269,7 @@ class ComputerUseManager {
         reason: `Computer Use overlay failed: ${errorMessage(error)}`,
       };
       await this.claimHiddenOverlay();
-      if (targetVisibility !== "frontmost") {
-        return false;
-      }
-      throw error;
+      return false;
     }
     if (
       visualGeneration != null &&
@@ -1869,7 +1937,6 @@ function unsupportedTargetBoundPolicy(action) {
 
 function isUnsupportedTargetBoundAction(action) {
   return [
-    "click",
     "doubleClick",
     "rightClick",
     "scroll",
@@ -3333,7 +3400,7 @@ function createMacNativeComputerUseClientWithAdapters({
       }
     },
     async act(action) {
-      if (!["pressText", "setText", "confirmText"].includes(action?.type)) {
+      if (!["click", "pressText", "setText", "confirmText"].includes(action?.type)) {
         throw new Error(
           `Native Computer Use action ${String(action?.type)} has no safe target-bound implementation`,
         );
