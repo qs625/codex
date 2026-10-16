@@ -10,9 +10,28 @@
 
 ## Current Goal
 
-Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e` from canonical `fcde2ee198f6ffc331a5227da642f4a7037fee03` is installed and running. Launcher selected/current/active agree, previous is `e200c0f4…`, pending selection and last failure are empty. Runtime/app-server paths, manifest (293 entries), arm64 executables and strict signatures verified; Electron 37.10.3 renderer uses this artifact with zero observed console errors/warnings. Run Config live Apply survived a second complete Runtime restart. Computer Use installed acceptance remains open; helper normalized content matches this release (raw signed SHA difference is expected after stable-bundle re-signing). User additionally requests diagnosis of missing real-time Compact summary.
+Release `sha256:bdac3acbb21ee6ca5dd4b0394c46292d5e4ea1429a0f83740f93015475c60b78` from canonical `0d83972551e99648b3900a9596898dd9acb8d928` is installed and running. Launcher selected/current/active agree, previous is `fc312a13…`, pending selection and last failure are empty. Project full-path labels and serialized lifecycle projection are installed. The current delivery blocker is an expected Runtime restart requester message that was consumed without typed delivery; owner repair `37e38dbfc` is under PM validation. `/telebot` was proven to have completed before the restart, so its current Done state is correct and is not evidence of this regression.
 
 ## Active Work
+
+- id: expected-restart-requester-message-delivery
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/restart-active-thread-recovery`
+  task_type: highest_priority_runtime_restart_recovery_delivery_bugfix
+  depends_on: canonical `0d83972551e99648b3900a9596898dd9acb8d928`; installed release `bdac3acb…`
+  files: Electron restart intent recovery, requester typed-input delivery/proof, restart prompts and focused Node tests
+  base_commit: `0d83972551e99648b3900a9596898dd9acb8d928`
+  status: owner_complete_pm_validation
+  evidence: Restart request `call_2b2a7c1cc74146cd856afd2d5e14be13` for thread `01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b` reached terminal completed with `committed_active` proof and was marked consumed, but `/self` rollout contains no corresponding recovery user message. The exact root cause is `recoverPendingRuntimeRestarts -> recoverClaimedGroup -> main.recoverRuntimeRestartRecord`: the last function discarded `requestedByThreadId` and outcome, ran only Running-gated general fanout with an empty expected target list, returned success after the requester was skipped, and allowed the claim to be consumed.
+  design_intent: Deliver one outcome-specific, typed, reloadable requester result independently of lifecycle, prove it through the exact typed completion notification and authoritative `thread/read` using the effective turn id, then record durable occurrence progress and permit intent consumption. Keep general restart continuation strictly limited to exact `Active([Running])`.
+  invariants: Final, Waiting and Active requester each receive exactly one result; requester is excluded from general continuation; send/proof/progress failure releases the claim and remains retryable; retry reconciles the exact request-scoped persisted message; reload sees the input; non-requester Final/Waiting/approval/error do not auto-continue.
+  prohibited_paths: no Running eligibility relaxation, UI fake, direct conversation-item fabrication, SQLite/intent mutation, backend listing scanner, polling/heartbeat, new Rust state machine or thread/text hardcoding.
+  validation: Owner added an independent requester path using the existing coordinator/progress store. The sender observes the exact typed userMessage completion, uses its effective turn id including Active steer, and requires `thread/read` confirmation before marking progress. Fixed reviewer found one High around response id versus effective turn id; owner repaired it and reviewer approved. Owner reports focused Node tests 102/102, five changed files pass `node --check`, `git diff --check` passes, and worktree is clean. PM diff/design validation is in progress.
+  commit: owner `37e38dbfc454334ce82b4eda1e592e531c68d60b`
+  next_action: PM inspect tests and failure windows, merge with Git, rerun canonical suites, build one complete Capsule and execute one full restart for exactly-once installed proof.
+  pending_capsule_delivery: canonical merge commit or later
 
 - id: project-label-full-agent-path
   owner: /self/owner_dev
