@@ -199,6 +199,17 @@ fn thread_status_changed_lifecycle_status(
     watch_status: ThreadLifecycleStatus,
     has_in_progress_turn: bool,
 ) -> ThreadLifecycleStatus {
+    if has_in_progress_turn
+        && matches!(authoritative_status, Some(AgentStatus::Completed(_)))
+        && matches!(watch_status, ThreadLifecycleStatus::Active { .. })
+    {
+        // StatusChanged and live turn events are consumed by separate tasks.
+        // A Completed payload from the previous turn can therefore arrive
+        // after the next turn is already active. The current turn snapshot is
+        // authoritative in that case; current failed/interrupted/shutdown
+        // payloads remain strong terminal facts below.
+        return watch_status;
+    }
     if let Some(status) = authoritative_status.filter(|status| is_strong_terminal_status(status)) {
         return thread_lifecycle_status_from_agent_status(status);
     }
@@ -627,18 +638,12 @@ impl ThreadRequestProcessor {
         event: EventMsg,
         connection_ids: &[ConnectionId],
     ) {
-        if matches!(&event, EventMsg::TurnStarted(_)) {
-            // A loaded root thread can remain AgentStatus::Running across
-            // turns, so starting new work does not necessarily produce a
-            // separate StatusChanged runtime event. Project the TurnStarted
-            // fact explicitly so a previously persisted Final row is reopened
-            // before teardown/restart recovery evaluates it.
-            self.emit_thread_status_changed_notification_to_connections(
-                thread_id,
-                None,
-                connection_ids,
-            )
-            .await;
+        // The per-thread listener is the ordered owner for turn lifecycle,
+        // terminal facts, and TurnStarted/TurnCompleted publication. Publishing
+        // either event here would let a client begin the next turn before the
+        // listener has durably committed the previous terminal transition.
+        if matches!(&event, EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)) {
+            return;
         }
         if connection_ids.is_empty() {
             return;
@@ -2597,6 +2602,25 @@ mod tests {
         assert_eq!(
             lifecycle_status,
             ThreadLifecycleStatus::errored(Some("failed".to_string()))
+        );
+    }
+
+    #[test]
+    fn active_turn_snapshot_overrides_delayed_completed_payload() {
+        let lifecycle_status = thread_status_changed_lifecycle_status(
+            Some(&AgentStatus::Completed(Some("old turn".to_string()))),
+            None,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+            true,
+        );
+
+        assert_eq!(
+            lifecycle_status,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            }
         );
     }
 

@@ -223,6 +223,7 @@ impl ThreadWatchManager {
             runtime.post_turn_wait_child = wait_child;
             runtime.post_turn_wait_command = wait_command;
             runtime.post_turn_wait_event_subscription = wait_event_subscription;
+            runtime.has_system_error = None;
             runtime.final_status = if let Some(error_message) = error_message {
                 Some(ThreadLifecycleStatus::errored(Some(error_message)))
             } else {
