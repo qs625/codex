@@ -81,6 +81,7 @@ test("Swift helper bounds socket waits and requires verifiable signing continuit
 test("Swift target-bound AX success payloads explicitly report dispatch", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   for (const [functionName, nextFunctionName] of [
+    ["coordinateClick", "setText"],
     ["setText", "pressText"],
     ["pressText", "confirmText"],
     ["confirmText", "rectFromPayload"],
@@ -94,6 +95,66 @@ test("Swift target-bound AX success payloads explicitly report dispatch", () => 
       /"ok": true,[\s\S]*"dispatched": true/,
       `${functionName} success must report dispatched:true`,
     );
+  }
+});
+
+test("Swift coordinate click verifies exact-window ownership before bounded AX dispatch", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const hitStart = helperSource.indexOf("func hitTestExactWindowTarget(");
+  const clickStart = helperSource.indexOf("func coordinateClick(", hitStart);
+  const clickEnd = helperSource.indexOf("func setText(", clickStart);
+  const hitSource = helperSource.slice(hitStart, clickStart);
+  const clickSource = helperSource.slice(clickStart, clickEnd);
+
+  assert.match(clickSource, /number\(object\["targetWindowId"\]\)\.map\(Int\.init\)/);
+  assert.match(
+    clickSource,
+    /preferredWindow\([\s\S]*explicitWindowId: windowId/,
+  );
+  assert.match(clickSource, /hitTestExactWindowTarget\(/);
+  assert.match(hitSource, /AXUIElementCopyElementAtPosition\(/);
+  assert.match(hitSource, /while let element = current, depth < 32/);
+  assert.match(hitSource, /sameAxElement\(window, element\)/);
+  assert.match(hitSource, /elementPid == pid/);
+  assert.match(
+    helperSource,
+    /func coordinateActionKind\([\s\S]*textInputs[\s\S]*return "focus"[\s\S]*actions[\s\S]*return "press"/,
+  );
+  assert.match(hitSource, /pressable, writable, action == nil/);
+  assert.match(clickSource, /AXUIElementPerformAction\([\s\S]*kAXPressAction/);
+  assert.match(
+    clickSource,
+    /AXUIElementSetAttributeValue\([\s\S]*kAXFocusedAttribute/,
+  );
+  assert.match(
+    clickSource,
+    /"code": "target-bound-action-unsupported"/,
+  );
+  assert.doesNotMatch(
+    clickSource,
+    /CGEventPost|CGWarpMouseCursorPosition|activate\(|kAXRaiseAction/,
+  );
+});
+
+test("Swift semantic AX helpers require an exact non-minimized window", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  for (const [functionName, nextFunctionName] of [
+    ["setText", "pressText"],
+    ["pressText", "confirmText"],
+    ["confirmText", "rectFromPayload"],
+  ]) {
+    const start = helperSource.indexOf(`func ${functionName}(`);
+    const end = helperSource.indexOf(`func ${nextFunctionName}(`, start);
+    const functionSource = helperSource.slice(start, end);
+    assert.match(
+      functionSource,
+      /guard let targetWindowId = number\(object\["targetWindowId"\]\)\.map\(Int\.init\)/,
+    );
+    assert.match(
+      functionSource,
+      /preferredWindow\([\s\S]*explicitWindowId: targetWindowId[\s\S]*selection\.summary\["minimized"\] as\? Bool != true/,
+    );
+    assert.match(functionSource, /targetBoundActionError\(/);
   }
 });
 
@@ -127,7 +188,7 @@ test("Swift setText reuses the observed writable AX candidate selector", () => {
   );
 });
 
-test("Swift semantic MCP actions move the persistent cursor before unique target-bound dispatch", () => {
+test("Swift target-bound MCP actions publish the persistent cursor without visibility-gating dispatch", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const executeStart = helperSource.indexOf("func executeMcpAction(");
   const executeEnd = helperSource.indexOf(
@@ -140,28 +201,26 @@ test("Swift semantic MCP actions move the persistent cursor before unique target
   assert.match(executeSource, /case "confirmText":[\s\S]*requireWritable: true/);
   assert.match(
     executeSource,
-    /guard match\["matchStatus"\] as\? String == "unique"[\s\S]*guard mcpMoveSemanticCursorBeforeDispatch[\s\S]*"dispatched": false[\s\S]*runNativeHelperCommand/,
+    /case "click":[\s\S]*mcpMoveSemanticCursorBeforeDispatch[\s\S]*runNativeHelperCommand\("click"/,
+  );
+  assert.match(
+    executeSource,
+    /guard match\["matchStatus"\] as\? String == "unique"[\s\S]*mcpMoveSemanticCursorBeforeDispatch[\s\S]*runNativeHelperCommand/,
   );
   assert.match(
     helperSource,
     /func mcpMoveSemanticCursorBeforeDispatch\([\s\S]*mcpPublishOverlay\([\s\S]*usleep\(useconds_t\(180 \* 1_000\)\)/,
   );
-  assert.match(
-    helperSource,
-    /let publicationGateFailed =[\s\S]*let postObservationSucceeded = publicationGateFailed[\s\S]*\? true[\s\S]*: observeMcpSession\(session, reason: "post-action"\)/,
+  const moveStart = helperSource.indexOf(
+    "func mcpMoveSemanticCursorBeforeDispatch(",
   );
-  assert.match(
-    helperSource,
-    /if publicationGateFailed \{[\s\S]*nativeDispatch: "not-attempted"/,
+  const moveEnd = helperSource.indexOf(
+    "func runNativeHelperCommand(",
+    moveStart,
   );
-  const publicationFailureBranch = helperSource.slice(
-    helperSource.indexOf("if publicationGateFailed {"),
-    helperSource.indexOf("} else if !postObservationSucceeded {"),
-  );
-  assert.doesNotMatch(
-    publicationFailureBranch,
-    /observeMcpSession|mcpPublishOverlay|mcpClaimHiddenOverlay/,
-  );
+  const moveSource = helperSource.slice(moveStart, moveEnd);
+  assert.doesNotMatch(moveSource, /targetVisibility|return false/);
+  assert.doesNotMatch(executeSource, /overlayPublicationFailed/);
   assert.doesNotMatch(helperSource, /CGWarpMouseCursorPosition/);
 });
 
@@ -193,6 +252,10 @@ test("Swift transient observation failure hides the owned host without clearing 
   assert.match(
     helperSource,
     /let observationSucceeded = observeMcpSession\(session, reason: "pre-action"\)[\s\S]*if !observationSucceeded[\s\S]*"dispatchAttempted": false[\s\S]*"dispatched": false/,
+  );
+  assert.match(
+    observeSource,
+    /if session\.targetWindowId == nil,[\s\S]*window\["minimized"\] as\? Bool != true[\s\S]*session\.targetWindowId = number\(window\["windowId"\] \?\? window\["id"\]\)\.map\(Int\.init\)/,
   );
   assert.match(
     helperSource,
@@ -366,6 +429,23 @@ struct Probe {
       mainIndex: 0,
       explicitWindowId: 999
     )
+    let coordinateKinds: [String: Any] = [
+      "firefoxComboBox": coordinateActionKind(
+        role: "AXComboBox",
+        pressable: true,
+        writable: true
+      ) as Any,
+      "button": coordinateActionKind(
+        role: "AXButton",
+        pressable: true,
+        writable: false
+      ) as Any,
+      "unknownBoth": coordinateActionKind(
+        role: "AXUnknown",
+        pressable: true,
+        writable: true
+      ) as Any,
+    ]
     let oversized = mcpScreenshotOutput(
       data: Data(count: maxMcpScreenshotBytes + 1),
       mimeType: "image/png",
@@ -898,29 +978,34 @@ struct Probe {
     )
     let frontmostSession = McpComputerUseSession(
       id: "frontmost",
-      args: ["app": "target.app"]
+      args: ["app": "target.app", "windowId": 123]
     )
     frontmostSession.observation = [
       "ok": true,
       "accessibilityTrusted": true,
       "targetVisibility": "frontmost",
-      "targetApp": ["bundleIdentifier": "target.app"],
+      "targetApp": [
+        "bundleIdentifier": "target.app",
+        "window": ["windowId": 123, "minimized": false],
+      ],
     ]
     let backgroundSession = McpComputerUseSession(
       id: "background",
-      args: ["app": "target.app"]
+      args: ["app": "target.app", "windowId": 123]
     )
     backgroundSession.observation = [
       "ok": true,
       "accessibilityTrusted": true,
       "targetVisibility": "background",
-      "targetApp": ["bundleIdentifier": "target.app"],
+      "targetApp": [
+        "bundleIdentifier": "target.app",
+        "window": ["windowId": 123, "minimized": false],
+      ],
     ]
     let unsupportedActions: [[String: Any]] = [
       ["type": "key", "key": "tab"],
       ["type": "hotkey", "key": "p", "modifiers": ["command"]],
       ["type": "type", "text": "hello"],
-      ["type": "click", "x": 1, "y": 2],
       ["type": "doubleClick", "x": 1, "y": 2],
       ["type": "rightClick", "x": 1, "y": 2],
       ["type": "scroll", "x": 1, "y": 2],
@@ -932,6 +1017,19 @@ struct Probe {
     let backgroundUnsupportedPolicies = unsupportedActions.map {
       mcpPolicyForAction($0, session: backgroundSession)
     }
+    let clickAction: [String: Any] = [
+      "type": "click",
+      "x": 1,
+      "y": 2,
+    ]
+    let frontmostClickPolicy = mcpPolicyForAction(
+      clickAction,
+      session: frontmostSession
+    )
+    let backgroundClickPolicy = mcpPolicyForAction(
+      clickAction,
+      session: backgroundSession
+    )
     let semanticAction: [String: Any] = [
       "type": "setText",
       "query": "Search",
@@ -978,7 +1076,11 @@ struct Probe {
     )
     let confirmedSession = McpComputerUseSession(
       id: "confirmed",
-      args: ["app": "target.app", "confirmRisk": "high"]
+      args: [
+        "app": "target.app",
+        "windowId": 123,
+        "confirmRisk": "high",
+      ]
     )
     confirmedSession.observation = frontmostSession.observation
     let confirmedHighRiskPolicy = mcpPolicyForAction(
@@ -1002,6 +1104,42 @@ struct Probe {
       semanticAction,
       session: explicitWindowSession
     )
+    let sideEffectActions: [[String: Any]] = [
+      ["type": "click", "x": 1, "y": 2],
+      ["type": "clickText", "text": "Continue"],
+      ["type": "pressText", "text": "Continue"],
+      ["type": "setText", "query": "Search", "text": "value"],
+      ["type": "confirmText", "query": "Search"],
+    ]
+    let missingWindowSession = McpComputerUseSession(
+      id: "missing-window",
+      args: ["app": "target.app", "windowId": 123]
+    )
+    missingWindowSession.observation = [
+      "ok": true,
+      "accessibilityTrusted": true,
+      "targetVisibility": "frontmost",
+      "targetApp": ["bundleIdentifier": "target.app"],
+    ]
+    let missingWindowPolicies = sideEffectActions.map {
+      mcpPolicyForAction($0, session: missingWindowSession)
+    }
+    let minimizedWindowSession = McpComputerUseSession(
+      id: "minimized-window",
+      args: ["app": "target.app", "windowId": 123]
+    )
+    minimizedWindowSession.observation = [
+      "ok": true,
+      "accessibilityTrusted": true,
+      "targetVisibility": "frontmost",
+      "targetApp": [
+        "bundleIdentifier": "target.app",
+        "window": ["windowId": 123, "minimized": true],
+      ],
+    ]
+    let minimizedWindowPolicies = sideEffectActions.map {
+      mcpPolicyForAction($0, session: minimizedWindowSession)
+    }
     let waitPolicy = mcpPolicyForAction(
       ["type": "wait", "ms": 0],
       session: backgroundSession
@@ -1178,6 +1316,7 @@ struct Probe {
       "rankedIndex": ranked?.index as Any,
       "explicitIndex": explicit?.index as Any,
       "missing": missing == nil,
+      "coordinateKinds": coordinateKinds,
       "missingCrop": missingCrop == nil,
       "oversized": oversized,
       "atLimitHasDataUrl": atLimit["dataUrl"] != nil,
@@ -1244,6 +1383,8 @@ struct Probe {
       "movePolicy": movePolicy,
       "frontmostUnsupportedPolicies": frontmostUnsupportedPolicies,
       "backgroundUnsupportedPolicies": backgroundUnsupportedPolicies,
+      "frontmostClickPolicy": frontmostClickPolicy,
+      "backgroundClickPolicy": backgroundClickPolicy,
       "frontmostSemanticPolicy": frontmostSemanticPolicy,
       "backgroundSemanticPolicy": backgroundSemanticPolicy,
       "permissionPolicy": permissionPolicy,
@@ -1251,6 +1392,8 @@ struct Probe {
       "highRiskPolicy": highRiskPolicy,
       "confirmedHighRiskPolicy": confirmedHighRiskPolicy,
       "explicitWindowPolicy": explicitWindowPolicy,
+      "missingWindowPolicies": missingWindowPolicies,
+      "minimizedWindowPolicies": minimizedWindowPolicies,
       "legacyExecutionModeError": legacyExecutionModeError,
       "directLegacyExecutionModeError": directLegacyError,
       "directLegacySessionCount": directLegacySessions.count,
@@ -1669,6 +1812,9 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     null,
   );
   assert.equal(output.waitPolicy.allowed, true);
+  assert.equal(output.coordinateKinds.firefoxComboBox, "focus");
+  assert.equal(output.coordinateKinds.button, "press");
+  assert.equal(output.coordinateKinds.unknownBoth, null);
   assert.equal(output.movePolicy.allowed, true);
   assert.deepEqual(
     output.frontmostUnsupportedPolicies,
@@ -1678,6 +1824,8 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     assert.equal(policy.kind, "target-bound-action-unsupported");
     assert.equal(policy.allowed, false);
   }
+  assert.deepEqual(output.frontmostClickPolicy, output.backgroundClickPolicy);
+  assert.equal(output.frontmostClickPolicy.allowed, true);
   assert.deepEqual(
     output.frontmostSemanticPolicy,
     output.backgroundSemanticPolicy,
@@ -1692,6 +1840,13 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.confirmedHighRiskPolicy.allowed, true);
   assert.equal(output.explicitWindowPolicy.kind, "target-window-mismatch");
   assert.equal(output.explicitWindowPolicy.allowed, false);
+  for (const policy of [
+    ...output.missingWindowPolicies,
+    ...output.minimizedWindowPolicies,
+  ]) {
+    assert.equal(policy.kind, "target-window-unavailable");
+    assert.equal(policy.allowed, false);
+  }
   assert.equal(output.legacyExecutionModeError.code, -32602);
   assert.match(
     output.legacyExecutionModeError.message,

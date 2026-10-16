@@ -130,7 +130,7 @@ const TOOL_DEFINITIONS = [
         action: {
           type: "object",
           description:
-            "Computer Use action. pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Key, hotkey, type, coordinate, and unsupported confirm actions return the same typed capability result regardless of target visibility.",
+            "Computer Use action. click, pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.",
           additionalProperties: true,
         },
         sessionId: stringSchema(
