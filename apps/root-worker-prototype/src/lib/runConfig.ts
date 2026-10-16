@@ -232,7 +232,14 @@ export function isSameRunModel(
   );
 }
 
-function resolveDisplayModelForThread(thread: Thread, models: RunModel[]) {
+function resolveDisplayModelForThread(
+  thread: Thread | null,
+  models: RunModel[],
+) {
+  if (!thread) {
+    return null;
+  }
+
   if (thread.model) {
     return (
       models.find((model) =>
