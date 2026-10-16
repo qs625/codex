@@ -18,19 +18,19 @@ Release `sha256:bdac3acbb21ee6ca5dd4b0394c46292d5e4ea1429a0f83740f93015475c60b78
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: pending sync from canonical
+  branch: `fix/macos-launcher-single-instance-activation`
   task_type: highest_priority_launcher_macos_single_instance_activation_race
   depends_on: canonical `9d288d7be7a606a2fb3704551b63b186eada7e03`; installed release `b2c78292…`
   files: macOS outer Launcher/payload launch ownership, Electron activation/single-instance handling, packaging identity and focused tests
-  base_commit: pending sync to canonical `9d288d7be7a606a2fb3704551b63b186eada7e03`
-  status: investigation_pending_dispatch
+  base_commit: `9d288d7be7a606a2fb3704551b63b186eada7e03`
+  status: pm_accepted_canonical_merge_pending
   evidence: User reports that clicking the app's Dock item while a full Runtime restart is starting launches two visible clients. After stabilization only one persistent outer `MorpheusLauncher` and one Launcher-owned Runtime remain, so the failure is a restart-window activation race. Current Electron main has an `activate` handler but no explicit `requestSingleInstanceLock`; the exact old/new payload and Dock relaunch ownership still require proof.
   product_contract: The installed app has one user-visible application instance across normal launch, Dock activation and complete Runtime replacement. Clicking the Dock item any number of times during old-payload shutdown, candidate startup, rollback or steady state must focus/reopen the Launcher-owned current Runtime window and must never directly create a second unmanaged payload. The selected/current/active Launcher generation remains authoritative.
   invariants: no second payload generation; no unmanaged process outside Launcher supervision; Dock activation remains responsive; normal close/reopen, candidate rollback, previous/Seed fallback, renderer one-reload recovery and cooperative observed-empty gating remain intact; activation cannot bypass selection, signature or supervision.
   prohibited_paths: no process-name kill, broad killall, fixed sleeps, hiding the duplicate window, renderer-only cosmetic dedupe, allowing direct payload launch then adopting it without identity proof, global always-running polling, App Bundle mutation during Capsule activation or weakening codesign.
-  next_action: Sync owner checkout, reproduce/trace exact macOS activation path and implement the smallest end-to-end single-owner fix with focused race tests and fixed reviewer.
-  validation: pending
-  commit: pending
+  next_action: Merge owner commit into canonical and rerun canonical validation. Installation requires a rebuilt signed outer App Bundle plus a matching complete Runtime Capsule.
+  validation: Owner makes the outer Rust Launcher the sole regular AppKit/Dock owner and packages payload as LSUIElement. A generation-scoped mode-0600 UDS with random token, peer PID and release/launch/spawn/payload identity validation forwards coalesced activation only to the authoritative ready payload; pending selection and generation transitions retain activation, while pre-ack disconnect or generation drop restores it. Packaged Electron fails closed without the authenticated activation channel, adds single-instance defense, restores/shows/focuses its window on activation, and no longer restores regular Dock policy from the overlay path. Fixed reviewer completed six rounds, finding and closing unauthenticated slot occupation, generation-drop in-flight loss, hello/deadline ordering, AppKit cleanup bypass and related issues; final review approved. Owner reports Node activation 7/7, package 8/8, overlay policy 1/1, runtime-launcher 88/88, debug launcher build, production frontend build, plist lint and diff check pass.
+  commit: owner `755fa115a8950ab4d9a1e4167dc12ef03e0c8130`
   pending_capsule_delivery: required; an outer Launcher change may additionally require a rebuilt signed App Bundle and desktop relaunch rather than only a Runtime Capsule.
 
 - id: expected-restart-requester-message-delivery
