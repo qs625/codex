@@ -213,6 +213,7 @@ function renderRightPanel(
     fileTreeErrorsByPath?: Record<string, string>;
     expandedTreeDirectories?: string[];
     isCollapsed?: boolean;
+    modelContextWindowOverride?: number | null;
     preview?: FilePreview | null;
     previewError?: string | null;
     previewLoading?: boolean;
@@ -285,6 +286,7 @@ function renderRightPanel(
       previewLoading={options?.previewLoading ?? false}
       skills={[]}
       thread={thread}
+      modelContextWindowOverride={options?.modelContextWindowOverride}
       todoItems={options?.todoItems ?? []}
     />,
   );
@@ -586,6 +588,34 @@ test("renders thread analysis title and monitor empty states", () => {
   );
   assert.match(markup, /No live commands\./);
   assert.match(markup, /No scheduled listeners\./);
+});
+
+test("renders the full selected model context window instead of the runtime effective window", () => {
+  const thread = makeThread([]);
+  thread.tokenUsage = {
+    total: {
+      totalTokens: 20_000,
+      inputTokens: 18_000,
+      cachedInputTokens: 0,
+      outputTokens: 2_000,
+      reasoningOutputTokens: 0,
+    },
+    last: {
+      totalTokens: 20_000,
+      inputTokens: 18_000,
+      cachedInputTokens: 0,
+      outputTokens: 2_000,
+      reasoningOutputTokens: 0,
+    },
+    modelContextWindow: 258_400,
+  };
+
+  const markup = renderRightPanel(thread, "skills", null, {
+    modelContextWindowOverride: 272_000,
+  });
+
+  assert.match(markup, /20K \/ 272K/);
+  assert.doesNotMatch(markup, /258\.4K/);
 });
 
 test("right panel keeps file terminal and browser entry points by default", () => {

@@ -91,7 +91,10 @@ import {
   runtimeRestartProgressFromStatus,
   type RuntimeRestartProgress,
 } from "./lib/runtimeRestartProgress";
-import type { RunConfigSelection } from "./lib/runConfig";
+import {
+  resolveModelContextWindow,
+  type RunConfigSelection,
+} from "./lib/runConfig";
 import {
   applyRunConfigUpdate,
   RunConfigUpdateGate,
@@ -227,6 +230,8 @@ import type {
   NewThreadDraft,
   NotificationEnvelope,
   RightPanelView,
+  RunModel,
+  RunModelListResponse,
   Thread,
   ThreadContextUsage,
   ThreadGoal,
@@ -444,6 +449,7 @@ function App() {
   const [availableWorkflows, setAvailableWorkflows] = useState<
     WorkflowSummary[]
   >([]);
+  const [runModels, setRunModels] = useState<RunModel[]>([]);
   const [goalsByThreadId, setGoalsByThreadId] = useState<
     Record<string, ThreadGoal | null>
   >({});
@@ -924,6 +930,11 @@ function App() {
   const selectedRunConfigOverride = selectedThreadId
     ? (runConfigOverrideByThreadIdRef.current.get(selectedThreadId) ?? null)
     : null;
+  const selectedModelContextWindow = resolveModelContextWindow(
+    selectedThread,
+    runModels,
+    selectedRunConfigOverride?.contextWindow,
+  );
   const selectedApprovalRequests = useMemo(
     () =>
       Object.values(approvalRequestsById)
@@ -931,6 +942,25 @@ function App() {
         .sort((left, right) => left.startedAtMs - right.startedAtMs),
     [approvalRequestsById, selectedThreadId],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    void window.codexDesktop
+      .listModels()
+      .then((response: RunModelListResponse) => {
+        if (!cancelled) {
+          setRunModels(response.data ?? []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRunModels([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function cleanupVoiceTransport() {
     voiceEventsChannelRef.current = null;
@@ -4839,9 +4869,7 @@ function App() {
             runtimeRestartProgress={runtimeRestartProgress}
             skills={selectedThread?.skills ?? []}
             thread={selectedThread}
-            modelContextWindowOverride={
-              selectedRunConfigOverride?.contextWindow ?? null
-            }
+            modelContextWindowOverride={selectedModelContextWindow}
             todoItems={todoItems}
           />
         </Suspense>

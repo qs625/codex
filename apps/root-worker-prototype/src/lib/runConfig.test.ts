@@ -6,6 +6,7 @@ import {
   getModelServiceTiers,
   getRunModelLabel,
   normalizeModelListResponse,
+  resolveModelContextWindow,
   resolveRunConfigDisplaySummary,
   resolveServiceTierForModel,
   resolveSelectionForModel,
@@ -314,6 +315,103 @@ test("resolveRunConfigDisplaySummary resolves inherited provider default from ca
       },
       provenance: "inherited",
     },
+  );
+});
+
+test("resolveModelContextWindow prefers an explicit per-thread override", () => {
+  assert.equal(
+    resolveModelContextWindow(
+      makeThread({ model: "gpt-5.6-sol" }),
+      [
+        makeModel({
+          model: "gpt-5.6-sol",
+          modelProvider: "openai",
+          contextWindow: 272_000,
+        }),
+      ],
+      128_000,
+    ),
+    128_000,
+  );
+});
+
+test("resolveModelContextWindow restores persisted model context from catalog", () => {
+  assert.equal(
+    resolveModelContextWindow(
+      makeThread({ model: "gpt-5.6-sol" }),
+      [
+        makeModel({
+          model: "gpt-5.6-sol",
+          modelProvider: "openai",
+          contextWindow: 272_000,
+        }),
+      ],
+    ),
+    272_000,
+  );
+});
+
+test("resolveModelContextWindow restores a persisted hidden model from catalog", () => {
+  assert.equal(
+    resolveModelContextWindow(
+      makeThread({ model: "retired-model" }),
+      [
+        makeModel({
+          model: "retired-model",
+          modelProvider: "openai",
+          contextWindow: 272_000,
+          hidden: true,
+        }),
+      ],
+    ),
+    272_000,
+  );
+});
+
+test("resolveModelContextWindow tracks the current persisted model", () => {
+  const models = [
+    makeModel({
+      model: "gpt-5.6-sol",
+      modelProvider: "openai",
+      contextWindow: 272_000,
+    }),
+    makeModel({
+      id: "model-b",
+      model: "gpt-5.6-luna",
+      modelProvider: "openai",
+      contextWindow: 128_000,
+    }),
+  ];
+
+  assert.equal(
+    resolveModelContextWindow(
+      makeThread({ model: "gpt-5.6-sol" }),
+      models,
+    ),
+    272_000,
+  );
+  assert.equal(
+    resolveModelContextWindow(
+      makeThread({ model: "gpt-5.6-luna" }),
+      models,
+    ),
+    128_000,
+  );
+});
+
+test("resolveModelContextWindow returns null for an unknown catalog model", () => {
+  assert.equal(
+    resolveModelContextWindow(
+      makeThread({ model: "unknown-model" }),
+      [
+        makeModel({
+          model: "gpt-5.6-sol",
+          modelProvider: "openai",
+          contextWindow: 272_000,
+        }),
+      ],
+    ),
+    null,
   );
 });
 
