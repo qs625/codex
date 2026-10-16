@@ -52,18 +52,33 @@ test.afterEach(() => {
 test("buildProjectThreadCompletedNotificationPayload uses concise thread labels", () => {
   assert.deepEqual(
     buildProjectThreadCompletedNotificationPayload(
-      makeThread({ name: " Build backend " }),
+      makeThread({
+        name: " Build backend ",
+        agentPath: "/project/backend",
+      }),
     ),
     {
       title: "Project thread completed",
-      body: "Build backend",
+      body: "backend",
     },
   );
   assert.deepEqual(
     buildProjectThreadCompletedNotificationPayload(makeThread()),
     {
       title: "Project thread completed",
-      body: "/work/project",
+      body: "project",
+    },
+  );
+  assert.deepEqual(
+    buildProjectThreadCompletedNotificationPayload(
+      makeThread({
+        name: "stale self prompt",
+        path: "/self",
+      }),
+    ),
+    {
+      title: "Project thread completed",
+      body: "/self",
     },
   );
 });
@@ -83,14 +98,20 @@ test("maybeNotifyProjectThreadCompleted sends project completion through desktop
   });
 
   assert.equal(
-    maybeNotifyProjectThreadCompleted(makeThread({ name: "Build backend" }), {
-      type: "final",
-      result: { type: "completed" },
-    }),
+    maybeNotifyProjectThreadCompleted(
+      makeThread({
+        name: "Build backend",
+        agentPath: "/project/backend",
+      }),
+      {
+        type: "final",
+        result: { type: "completed" },
+      },
+    ),
     true,
   );
   assert.deepEqual(payloads, [
-    { title: "Project thread completed", body: "Build backend" },
+    { title: "Project thread completed", body: "backend" },
   ]);
 });
 

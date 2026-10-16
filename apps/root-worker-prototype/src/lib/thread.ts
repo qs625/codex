@@ -171,13 +171,15 @@ function buildSidebarProjectNode(
     compareCanonicalProjectRoot,
   );
   const rootThread = sortedCandidates[0];
-  const projectLabel = group.projectPath ?? projectLabelFromCwd(group.cwd);
+  const projectLabel = getProjectThreadLabel(rootThread);
   const duplicateRootThreads = sortedCandidates.slice(1);
   const duplicateRootTrees = duplicateRootThreads.map((thread) =>
     buildSidebarRootTree(threads, thread, withProjectDuplicateRootLabel),
   );
-  const projectTree = buildSidebarRootTree(threads, rootThread, (node) =>
-    withProjectRootLabel(node, projectLabel),
+  const projectTree = buildSidebarRootTree(
+    threads,
+    rootThread,
+    withProjectRootLabel,
   );
   projectTree.children.push(...duplicateRootTrees);
 
@@ -442,6 +444,12 @@ function filterTodoItems(items: TodoCardItem[], filter: TaskFilter) {
 }
 
 export function getThreadLabel(thread: Thread) {
+  if (isProjectRootThread(thread) || isSubagentThread(thread)) {
+    return getProjectThreadLabel(thread);
+  }
+  if (isRootThread(thread)) {
+    return getChatThreadLabel(thread);
+  }
   const path = getThreadPath(thread);
   const last = path.split("/").filter(Boolean).at(-1);
   return thread.name ?? thread.agentNickname ?? last ?? "root";
@@ -646,10 +654,26 @@ export function getAgentRoleLabel(thread: Thread) {
 }
 
 export function getRootThreadConversationTitle(thread: Thread) {
-  const projectCwd = normalizeProjectCwd(thread.cwd);
-  return isProjectRootThread(thread) && projectCwd
-    ? (thread.name ?? projectLabelFromCwd(projectCwd))
+  return isProjectRootThread(thread)
+    ? getProjectThreadLabel(thread)
     : getChatThreadLabel(thread);
+}
+
+export function getProjectThreadLabel(thread: Thread) {
+  const agentPath = normalizeProjectPathIdentity(
+    isSubagentThread(thread)
+      ? getThreadPath(thread)
+      : projectPathIdentityForThread(thread),
+  );
+  if (agentPath === "/self") {
+    return agentPath;
+  }
+  const pathLabel = agentPath?.split("/").filter(Boolean).at(-1);
+  if (pathLabel) {
+    return pathLabel;
+  }
+  const projectCwd = normalizeProjectCwd(thread.cwd);
+  return projectCwd ? projectLabelFromCwd(projectCwd) : "root";
 }
 
 export function isProjectRootThread(thread: Thread) {
@@ -3431,10 +3455,10 @@ function canonicalProjectRootPriority(lifecycleStatus: ThreadLifecycleStatus) {
   return 0;
 }
 
-function withProjectRootLabel(node: TreeNode, projectLabel: string): TreeNode {
+function withProjectRootLabel(node: TreeNode): TreeNode {
   return {
     ...node,
-    label: node.thread ? (node.thread.name ?? projectLabel) : node.label,
+    label: node.thread ? getProjectThreadLabel(node.thread) : node.label,
     path: node.thread ? getAgentRoleLabel(node.thread) : node.path,
   };
 }

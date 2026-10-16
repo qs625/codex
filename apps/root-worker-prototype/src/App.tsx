@@ -143,7 +143,7 @@ import {
   getTreeRootThreadId,
   getThreadDepth,
   getInterruptibleTurn,
-  getRootThreadConversationTitle,
+  getThreadLabel,
   getThreadPath,
   getThreadPresenceLabel,
   isCompletedFinalLifecycleStatus,
@@ -314,9 +314,7 @@ function gitDiffWorkspaceTabId(targetId: string) {
 }
 
 function workspaceTabForThread(thread: Thread): WorkspaceObjectTab {
-  const title = isRootThread(thread)
-    ? getRootThreadConversationTitle(thread)
-    : getThreadPath(thread);
+  const title = getThreadLabel(thread);
   return {
     id: conversationWorkspaceTabId(thread.id),
     kind: "conversation",
