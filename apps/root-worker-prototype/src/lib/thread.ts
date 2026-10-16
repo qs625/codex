@@ -463,10 +463,7 @@ export function getTreeNodeLabel(thread: Thread) {
   if (isRootThread(thread)) {
     return getThreadPath(thread);
   }
-  return (
-    getThreadPath(thread).split("/").filter(Boolean).at(-1) ??
-    getThreadLabel(thread)
-  );
+  return getThreadLabel(thread);
 }
 
 export function getTreeNodeSubtitle(thread: Thread) {
@@ -665,12 +662,8 @@ export function getProjectThreadLabel(thread: Thread) {
       ? getThreadPath(thread)
       : projectPathIdentityForThread(thread),
   );
-  if (agentPath === "/self") {
+  if (agentPath) {
     return agentPath;
-  }
-  const pathLabel = agentPath?.split("/").filter(Boolean).at(-1);
-  if (pathLabel) {
-    return pathLabel;
   }
   const projectCwd = normalizeProjectCwd(thread.cwd);
   return projectCwd ? projectLabelFromCwd(projectCwd) : "root";

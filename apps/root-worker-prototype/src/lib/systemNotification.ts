@@ -5,7 +5,6 @@ import {
 import type { Thread } from "../types";
 
 const PROJECT_THREAD_COMPLETED_TITLE = "Project thread completed";
-const MAX_NOTIFICATION_BODY_LENGTH = 96;
 
 export function maybeNotifyProjectThreadCompleted(
   thread: Thread | null,
@@ -44,12 +43,5 @@ export function buildProjectThreadCompletedNotificationPayload(thread: Thread) {
 }
 
 function getProjectThreadCompletionNotificationBody(thread: Thread) {
-  return trimNotificationBody(getProjectThreadLabel(thread));
-}
-
-function trimNotificationBody(label: string) {
-  if (label.length <= MAX_NOTIFICATION_BODY_LENGTH) {
-    return label;
-  }
-  return `...${label.slice(-(MAX_NOTIFICATION_BODY_LENGTH - 3))}`;
+  return getProjectThreadLabel(thread);
 }
