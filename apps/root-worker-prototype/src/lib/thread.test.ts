@@ -4418,7 +4418,7 @@ test("committed compact pruning removes primary history before the latest bounda
   );
 });
 
-test("typed compact notifications prune only at item completion", () => {
+test("typed compact notifications preserve durable history until item completion", () => {
   const original = {
     ...makeThread(),
     turns: [
@@ -4443,7 +4443,11 @@ test("typed compact notifications prune only at item completion", () => {
   );
   assert.deepEqual(
     buildConversationState(started).cells.map((cell) => cell.id),
-    ["old-user", "old-agent"],
+    ["compact-1"],
+  );
+  assert.deepEqual(
+    buildConversationState(started).entries.map((entry) => entry.id),
+    ["compact-1"],
   );
 
   const retracted = retractThreadItems(started, "turn-compact", ["compact-1"]);
@@ -4484,12 +4488,25 @@ test("typed provisional compact summary streams before the first marker commits"
     makeCompactItem("compact-1"),
     { startedAtMs: 1_000 },
   );
-  const summaryStarted = updateThreadItemNotification(
+  const markerWithUntimedLateOld = updateThreadItem(
     markerStarted,
+    "turn-compact",
+    makeAgentMessage("untimed-late-old", "untimed late old output"),
+  );
+  const summaryStarted = updateThreadItemNotification(
+    markerWithUntimedLateOld,
     "item/started",
     "turn-compact",
     makeAgentMessage("compact-1:summary", ""),
     { startedAtMs: 1_001 },
+  );
+  assert.deepEqual(
+    buildConversationState(summaryStarted).cells.map((cell) => cell.id),
+    ["compact-1"],
+  );
+  assert.deepEqual(
+    buildConversationState(summaryStarted).entries.map((entry) => entry.id),
+    ["compact-1"],
   );
   const firstDelta = appendAgentDelta(
     summaryStarted,
@@ -4497,8 +4514,33 @@ test("typed provisional compact summary streams before the first marker commits"
     "compact-1:summary",
     "streamed ",
   );
-  const secondDelta = appendAgentDelta(
+  assert.deepEqual(
+    buildConversationState(firstDelta).cells.map((cell) => cell.id),
+    ["compact-1", "compact-1:summary"],
+  );
+  assert.equal(
+    buildConversationState(firstDelta).entries[1]?.text,
+    "streamed ",
+  );
+  assert.equal(
+    buildConversationState(firstDelta).entries.some(
+      (entry) => entry.id === "untimed-late-old",
+    ),
+    false,
+  );
+  const withLateOldItem = updateThreadItemNotification(
     firstDelta,
+    "item/completed",
+    "turn-compact",
+    makeAgentMessage("late-old-agent", "late old output"),
+    { completedAtMs: 900 },
+  );
+  assert.deepEqual(
+    buildConversationState(withLateOldItem).entries.map((entry) => entry.id),
+    ["compact-1", "compact-1:summary"],
+  );
+  const secondDelta = appendAgentDelta(
+    withLateOldItem,
     "turn-compact",
     "compact-1:summary",
     "summary",
@@ -4506,7 +4548,11 @@ test("typed provisional compact summary streams before the first marker commits"
 
   assert.deepEqual(
     buildConversationState(secondDelta).cells.map((cell) => cell.id),
-    ["old-user", "old-agent", "compact-1:summary"],
+    ["compact-1", "compact-1:summary"],
+  );
+  assert.deepEqual(
+    buildConversationState(secondDelta).entries.map((entry) => entry.id),
+    ["compact-1", "compact-1:summary"],
   );
   assert.equal(
     buildConversationState(secondDelta).cells.at(-1)?.entries[0]?.text,
@@ -4536,9 +4582,44 @@ test("typed provisional compact summary streams before the first marker commits"
     buildConversationState(markerCompleted).cells[1]?.entries[0]?.text,
     "streamed summary",
   );
+
+  const withPostCompactContext = updateThreadItem(
+    markerCompleted,
+    "turn-compact",
+    makeInitContextItem("post-compact-context"),
+  );
+  const withPostCompactMessage = updateThreadItem(
+    withPostCompactContext,
+    "turn-compact",
+    makeAgentMessage("post-compact-agent", "continued"),
+  );
+  assert.deepEqual(
+    buildConversationState(withPostCompactMessage).cells.map(
+      (cell) => cell.id,
+    ),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "post-compact-context:section:0",
+      "post-compact-context:section:1",
+      "post-compact-agent",
+    ],
+  );
+  assert.deepEqual(
+    buildConversationState(withPostCompactMessage).entries.map(
+      (entry) => entry.id,
+    ),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "post-compact-context:section:0",
+      "post-compact-context:section:1",
+      "post-compact-agent",
+    ],
+  );
 });
 
-test("later provisional compact does not replace committed continuation before completion", () => {
+test("later provisional compact immediately replaces committed primary and retract restores it", () => {
   const committed = {
     ...makeThread(),
     turns: [
@@ -4556,6 +4637,14 @@ test("later provisional compact does not replace committed continuation before c
     "turn-compact",
     makeCompactItem("compact-b"),
     { startedAtMs: 2_000 },
+  );
+  assert.deepEqual(
+    buildConversationState(started).cells.map((cell) => cell.id),
+    ["compact-b"],
+  );
+  assert.deepEqual(
+    buildConversationState(started).entries.map((entry) => entry.id),
+    ["compact-b"],
   );
   const summaryStarted = updateThreadItemNotification(
     started,
@@ -4579,24 +4668,11 @@ test("later provisional compact does not replace committed continuation before c
   const streamedConversation = buildConversationState(streamed);
   assert.deepEqual(
     streamedConversation.cells.map((cell) => cell.id),
-    [
-      "compact-a",
-      "compact-a:summary",
-      "context-a:section:0",
-      "context-a:section:1",
-      "agent-a",
-    ],
+    ["compact-b", "compact-b:summary"],
   );
   assert.deepEqual(
     streamedConversation.entries.map((entry) => entry.id),
-    [
-      "compact-a",
-      "compact-a:summary",
-      "context-a:section:0",
-      "context-a:section:1",
-      "agent-a",
-      "compact-b:summary",
-    ],
+    ["compact-b", "compact-b:summary"],
   );
   assert.equal(
     streamedConversation.entries.at(-1)?.text,
@@ -4616,6 +4692,91 @@ test("later provisional compact does not replace committed continuation before c
       "context-a:section:1",
       "agent-a",
     ],
+  );
+  assert.deepEqual(
+    buildConversationState(retracted).entries.map((entry) => entry.id),
+    [
+      "compact-a",
+      "compact-a:summary",
+      "context-a:section:0",
+      "context-a:section:1",
+      "agent-a",
+    ],
+  );
+});
+
+test("latest provisional compact hides an older provisional summary until rollback", () => {
+  const original = {
+    ...makeThread(),
+    turns: [makeTurn("turn-compact", [])],
+  } satisfies Thread;
+  const firstStarted = updateThreadItemNotification(
+    original,
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-a"),
+    { startedAtMs: 1_000 },
+  );
+  const secondStarted = updateThreadItemNotification(
+    firstStarted,
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-b"),
+    { startedAtMs: 2_000 },
+  );
+  const secondSummaryStarted = updateThreadItemNotification(
+    secondStarted,
+    "item/started",
+    "turn-compact",
+    makeAgentMessage("compact-b:summary", ""),
+    { startedAtMs: 2_001 },
+  );
+  const secondStreamed = appendAgentDelta(
+    secondSummaryStarted,
+    "turn-compact",
+    "compact-b:summary",
+    "summary b",
+  );
+  const withContinuation = updateThreadItem(
+    secondStreamed,
+    "turn-compact",
+    makeInitContextItem("context-b"),
+  );
+  const withLateFirstSummary = updateThreadItem(
+    withContinuation,
+    "turn-compact",
+    makeAgentMessage("compact-a:summary", "late summary a"),
+  );
+
+  assert.deepEqual(
+    buildConversationState(withLateFirstSummary).cells.map((cell) => cell.id),
+    [
+      "compact-b",
+      "compact-b:summary",
+      "context-b:section:0",
+      "context-b:section:1",
+    ],
+  );
+  assert.deepEqual(
+    buildConversationState(withLateFirstSummary).entries.map(
+      (entry) => entry.id,
+    ),
+    [
+      "compact-b",
+      "compact-b:summary",
+      "context-b:section:0",
+      "context-b:section:1",
+    ],
+  );
+
+  const rolledBack = retractThreadItems(
+    withLateFirstSummary,
+    "turn-compact",
+    ["compact-b", "compact-b:summary", "context-b"],
+  );
+  assert.deepEqual(
+    buildConversationState(rolledBack).cells.map((cell) => cell.id),
+    ["compact-a", "compact-a:summary"],
   );
 });
 
@@ -5036,7 +5197,11 @@ test("rapid live snapshot hydration preserves provisional compact rollback data"
   );
   assert.deepEqual(
     buildConversationState(hydrated).cells.map((cell) => cell.id),
-    ["old-user", "old-agent", "compact-provisional:summary"],
+    ["compact-provisional", "compact-provisional:summary"],
+  );
+  assert.deepEqual(
+    buildConversationState(hydrated).entries.map((entry) => entry.id),
+    ["compact-provisional", "compact-provisional:summary"],
   );
   assert.equal(
     buildConversationState(hydrated).cells.at(-1)?.entries[0]?.text,

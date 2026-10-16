@@ -109,13 +109,14 @@ export function buildConversationState(
   let flatItemSequence = 0;
   let latestCompactOrderKeyMs: number | null = null;
   const latestCompactBoundary = latestContextCompactionBoundary(thread);
+  let provisionalContinuationStarted = latestCompactBoundary?.committed ?? true;
   const latestCompactItemId = latestCompactBoundary?.id ?? null;
   const supersededCompactSummaryIds = new Set<string>();
   if (latestCompactItemId) {
     for (const turn of thread.turns) {
       for (const item of turn.items) {
         if (
-          isCommittedContextCompactionItem(item) &&
+          item.type === "contextCompaction" &&
           item.id !== latestCompactItemId
         ) {
           supersededCompactSummaryIds.add(`${item.id}:summary`);
@@ -140,21 +141,35 @@ export function buildConversationState(
       latestCompactBoundary && turnIndex === latestCompactBoundary.turnIndex
         ? latestCompactBoundary.itemIndex
         : 0;
-    const turnItems =
-      latestCompactBoundary && turnIndex === latestCompactBoundary.turnIndex
+    let turnItems: ThreadItem[];
+    if (
+      latestCompactBoundary &&
+      turnIndex === latestCompactBoundary.turnIndex
+    ) {
+      turnItems = latestCompactBoundary.committed
         ? retainCommittedCompactionHeadAndContinuation(
             turn.items,
             firstItemIndex,
           )
-        : turn.items.slice(firstItemIndex);
+        : retainProvisionalCompactionHeadAndContinuation(
+            turn.items,
+            firstItemIndex,
+          );
+      provisionalContinuationStarted ||= turnItems.some(
+        (item) => item.type === "injectedContext",
+      );
+    } else if (!provisionalContinuationStarted) {
+      const continuationIndex = turn.items.findIndex(
+        (item) => item.type === "injectedContext",
+      );
+      turnItems =
+        continuationIndex < 0 ? [] : turn.items.slice(continuationIndex);
+      provisionalContinuationStarted = continuationIndex >= 0;
+    } else {
+      turnItems = turn.items.slice(firstItemIndex);
+    }
 
     for (const item of turnItems) {
-      if (
-        item.type === "contextCompaction" &&
-        !isCommittedContextCompactionItem(item)
-      ) {
-        continue;
-      }
       if (
         latestCompactItemId &&
         ((item.type === "contextCompaction" &&
@@ -247,6 +262,31 @@ export function buildConversationState(
       canReusePrevious ? previous?.cells : null,
     ),
   };
+}
+
+function retainProvisionalCompactionHeadAndContinuation(
+  items: ThreadItem[],
+  markerIndex: number,
+) {
+  const marker = items[markerIndex];
+  if (!marker || marker.type !== "contextCompaction") {
+    return [];
+  }
+  const followingItems = items.slice(markerIndex + 1);
+  const summaryId = `${marker.id}:summary`;
+  const summary = followingItems.find(
+    (item) => item.type === "agentMessage" && item.id === summaryId,
+  );
+  const continuationIndex = followingItems.findIndex(
+    (item) => item.type === "injectedContext",
+  );
+  const continuation =
+    continuationIndex < 0
+      ? []
+      : followingItems
+          .slice(continuationIndex)
+          .filter((item) => item.id !== summaryId);
+  return [marker, ...(summary ? [summary] : []), ...continuation];
 }
 
 function conversationAgentPath(thread: Thread): string {
@@ -345,6 +385,7 @@ function latestContextCompactionBoundary(thread: Thread) {
     sequence: number;
     turnIndex: number;
     itemIndex: number;
+    committed: boolean;
   } | null = null;
   let sequence = 0;
 
@@ -357,7 +398,7 @@ function latestContextCompactionBoundary(thread: Thread) {
 
     for (let itemIndex = 0; itemIndex < turn.items.length; itemIndex += 1) {
       const item = turn.items[itemIndex]!;
-      if (isCommittedContextCompactionItem(item)) {
+      if (item.type === "contextCompaction") {
         const orderKeyMs = itemOrderKeyMs(item) ?? turnOrderKeyMs ?? sequence;
         if (
           latest === null ||
@@ -370,6 +411,7 @@ function latestContextCompactionBoundary(thread: Thread) {
             sequence,
             turnIndex,
             itemIndex,
+            committed: isCommittedContextCompactionItem(item),
           };
         }
       }
