@@ -1368,6 +1368,22 @@ fn live_projection_filters_nullable_raw_inter_agent_envelope_agent_item() {
 }
 
 #[test]
+fn thread_run_config_fact_has_no_display_projection() {
+    let event = protocol::protocol::EventMsg::ThreadRunConfigUpdated(
+        protocol::protocol::ThreadRunConfigUpdatedEvent {
+            run_config: protocol::protocol::ThreadRunConfig {
+                model: "gpt-6".to_string(),
+                model_provider: "openai".to_string(),
+                reasoning_effort: None,
+                service_tier: None,
+            },
+        },
+    );
+
+    assert!(crate::protocol::event_item_projection::project_event_msg_item(&event).is_none());
+}
+
+#[test]
 fn live_projection_preserves_ordinary_agent_json_with_operation_field() {
     let message = serde_json::json!({
         "author": "/root/worker",

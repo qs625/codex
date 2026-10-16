@@ -95,7 +95,6 @@ import type { RunConfigSelection } from "./lib/runConfig";
 import {
   applyRunConfigUpdate,
   RunConfigUpdateGate,
-  snapshotThreadRunConfig,
 } from "./lib/runConfigUpdate";
 import {
   applyRunConfigOverride,
@@ -1858,13 +1857,6 @@ function App() {
         return next;
       });
       setError(null);
-      const existingThread =
-        threadsRef.current.find((thread) => thread.id === threadId) ?? null;
-      const previousThreadSelection = existingThread
-        ? snapshotThreadRunConfig(existingThread)
-        : null;
-      const previousOverride =
-        runConfigOverrideByThreadIdRef.current.get(threadId);
       try {
         await applyRunConfigUpdate({
           persist: async (nextSelection) => {
@@ -1876,8 +1868,6 @@ function App() {
               serviceTier: nextSelection.serviceTier,
             });
           },
-          previousOverride,
-          previousThreadSelection,
           selection,
           setOverride: (nextOverride) => {
             if (nextOverride) {
@@ -2334,6 +2324,9 @@ function App() {
         draftToSend.images.length === 0 &&
         draftToSend.skills.length === 0)
     ) {
+      return;
+    }
+    if (runConfigUpdateGateRef.current.isPending(threadId)) {
       return;
     }
     if (isClearComposerCommand(draftToSend)) {

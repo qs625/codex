@@ -5,6 +5,7 @@ use protocol::ThreadId;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::RootThreadMode;
 use protocol::protocol::ThreadLifecycleStatus;
+use protocol::protocol::ThreadRunConfig;
 use protocol::subscriptions::PersistedSubscription;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -34,6 +35,7 @@ pub(crate) struct ThreadRow {
     model_provider: String,
     model: Option<String>,
     reasoning_effort: Option<String>,
+    run_config: Option<String>,
     cwd: String,
     cli_version: String,
     title: String,
@@ -67,6 +69,7 @@ impl ThreadRow {
             model_provider: row.try_get("model_provider")?,
             model: row.try_get("model")?,
             reasoning_effort: row.try_get("reasoning_effort")?,
+            run_config: row.try_get("run_config")?,
             cwd: row.try_get("cwd")?,
             cli_version: row.try_get("cli_version")?,
             title: row.try_get("title")?,
@@ -104,6 +107,7 @@ impl TryFrom<ThreadRow> for ThreadMetadata {
             model_provider,
             model,
             reasoning_effort,
+            run_config,
             cwd,
             cli_version,
             title,
@@ -152,6 +156,9 @@ impl TryFrom<ThreadRow> for ThreadMetadata {
             model,
             reasoning_effort: reasoning_effort
                 .and_then(|value| value.parse::<ReasoningEffort>().ok()),
+            run_config: run_config
+                .map(|value| serde_json::from_str::<ThreadRunConfig>(&value))
+                .transpose()?,
             cwd: PathBuf::from(cwd),
             cli_version,
             title,
@@ -223,6 +230,7 @@ mod tests {
             model_provider: "openai".to_string(),
             model: Some("gpt-5".to_string()),
             reasoning_effort: reasoning_effort.map(str::to_string),
+            run_config: None,
             cwd: "/tmp/workspace".to_string(),
             cli_version: "0.0.0".to_string(),
             title: String::new(),
@@ -256,6 +264,7 @@ mod tests {
             model_provider: "openai".to_string(),
             model: Some("gpt-5".to_string()),
             reasoning_effort,
+            run_config: None,
             cwd: PathBuf::from("/tmp/workspace"),
             cli_version: "0.0.0".to_string(),
             title: String::new(),

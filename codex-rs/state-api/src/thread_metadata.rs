@@ -8,6 +8,7 @@ use protocol::protocol::RootThreadMode;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadLifecycleStatus;
+use protocol::protocol::ThreadRunConfig;
 use protocol::protocol::ThreadSource;
 use protocol::subscriptions::PersistedSubscription;
 use serde::Serialize;
@@ -89,6 +90,8 @@ pub struct ThreadMetadata {
     pub model: Option<String>,
     /// The latest observed reasoning effort for the thread.
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// Latest atomic thread run configuration override, when explicitly set.
+    pub run_config: Option<ThreadRunConfig>,
     /// The working directory for the thread.
     pub cwd: PathBuf,
     /// Version of the CLI that created the thread.
@@ -225,6 +228,7 @@ impl ThreadMetadataBuilder {
                 .unwrap_or_else(|| default_provider.to_string()),
             model: None,
             reasoning_effort: None,
+            run_config: None,
             cwd: self.cwd.clone(),
             cli_version: self.cli_version.clone().unwrap_or_default(),
             title: String::new(),
@@ -319,6 +323,9 @@ impl ThreadMetadata {
         }
         if self.reasoning_effort != other.reasoning_effort {
             diffs.push("reasoning_effort");
+        }
+        if self.run_config != other.run_config {
+            diffs.push("run_config");
         }
         if self.cwd != other.cwd {
             diffs.push("cwd");

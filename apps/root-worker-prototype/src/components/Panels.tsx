@@ -1731,7 +1731,7 @@ export function ConversationPanel({
           <div className="composer-metadata-row">
             <div className="composer-thread-meta">
               <RunConfigPicker
-                disabled={isSending}
+                disabled={isSending || isApplyingRunConfig}
                 isApplying={isApplyingRunConfig}
                 onApply={onUpdateRunConfig}
                 selectedThread={selectedThread}
@@ -1872,7 +1872,9 @@ export function ConversationPanel({
               }
               if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                 event.preventDefault();
-                onSendMessage();
+                if (!isApplyingRunConfig) {
+                  onSendMessage();
+                }
               }
             }}
           />
@@ -1969,6 +1971,7 @@ export function ConversationPanel({
                     ? isStoppingTurn
                     : !selectedThreadId ||
                       isSending ||
+                      isApplyingRunConfig ||
                       voiceCaptureActive ||
                       (!draft.trim() &&
                         draftImages.length === 0 &&

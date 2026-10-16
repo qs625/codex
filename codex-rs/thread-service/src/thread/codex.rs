@@ -360,6 +360,13 @@ impl CodexThread {
         self.codex.session.validate_settings(&updates).await
     }
 
+    pub async fn update_run_config(
+        &self,
+        run_config: protocol::protocol::ThreadRunConfig,
+    ) -> CodexResult<()> {
+        self.codex.session.update_run_config(run_config).await
+    }
+
     /// Repair sticky resume metadata on a live native thread before app-server
     /// accepts a turn for a persisted root thread.
     pub async fn apply_persisted_resume_metadata(

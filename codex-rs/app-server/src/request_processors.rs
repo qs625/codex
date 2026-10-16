@@ -220,6 +220,8 @@ use app_server_protocol::ThreadRealtimeStopResponse;
 use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadRollbackParams;
+use app_server_protocol::ThreadRunConfigSetParams;
+use app_server_protocol::ThreadRunConfigSetResponse;
 use app_server_protocol::ThreadSetNameParams;
 use app_server_protocol::ThreadSetNameResponse;
 use app_server_protocol::ThreadShellCommandParams;
@@ -1076,7 +1078,10 @@ mod build_api_turns_from_rollout_items_tests {
 
         prune_turns_to_latest_compaction_boundary(&mut turns);
 
-        assert_eq!(turns[0].items, compaction_pair("compact-1", "legacy summary"));
+        assert_eq!(
+            turns[0].items,
+            compaction_pair("compact-1", "legacy summary")
+        );
     }
 
     #[test]

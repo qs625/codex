@@ -112,6 +112,44 @@ test("resolveRuntimeForResume restores persisted run config in a fresh process",
   );
 });
 
+test("persisted atomic run config replaces a stale overlay including explicit defaults", () => {
+  const persistedThread = {
+    id: "self-thread",
+    model: "gpt-6-astra",
+    modelProvider: "openai",
+    reasoningEffort: null,
+    serviceTier: null,
+  };
+  const runtime = resolveRuntimeForResume(
+    {
+      model: "gpt-5",
+      modelProvider: "legacy-provider",
+      reasoningEffort: "high",
+      serviceTier: "priority",
+      localOverride: true,
+    },
+    persistedThread,
+    true,
+  );
+
+  assert.deepEqual(runtime, {
+    model: "gpt-6-astra",
+    modelProvider: "openai",
+    reasoningEffort: null,
+    serviceTier: null,
+  });
+  assert.deepEqual(
+    applyThreadRuntimeOverlay(persistedThread, runtime),
+    {
+      id: "self-thread",
+      model: "gpt-6-astra",
+      modelProvider: "openai",
+      reasoningEffort: null,
+      serviceTier: null,
+    },
+  );
+});
+
 test("resolveRuntimeForResume keeps a known tier when thread/read omits it", () => {
   assert.deepEqual(
     resolveRuntimeForResume(

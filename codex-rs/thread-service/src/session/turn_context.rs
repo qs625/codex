@@ -933,8 +933,10 @@ impl Session {
         cwd: AbsolutePathBuf,
     ) -> Config {
         let mut per_turn_config = Self::build_per_turn_config(session_configuration, cwd);
-        if let Err(err) =
-            Box::pin(Self::refresh_agent_roles_for_turn_config(&mut per_turn_config)).await
+        if let Err(err) = Box::pin(Self::refresh_agent_roles_for_turn_config(
+            &mut per_turn_config,
+        ))
+        .await
         {
             warn!("failed to refresh agent role files for turn context: {err}");
         }
@@ -1175,6 +1177,15 @@ impl Session {
         sub_id: String,
         updates: SessionSettingsUpdate,
     ) -> CodexResult<Arc<TurnContext>> {
+        let _settings_update_guard = self.settings_update_lock.lock().await;
+        self.new_turn_with_sub_id_locked(sub_id, updates).await
+    }
+
+    pub(super) async fn new_turn_with_sub_id_locked(
+        &self,
+        sub_id: String,
+        updates: SessionSettingsUpdate,
+    ) -> CodexResult<Arc<TurnContext>> {
         let notify_config_contributors = !self.services.extensions.config_contributors().is_empty();
         let update_result: CodexResult<_> = {
             let mut state = self.state.lock().await;
@@ -1290,12 +1301,11 @@ impl Session {
         let cwd = primary_turn_environment
             .map(|turn_environment| turn_environment.cwd.clone())
             .unwrap_or_else(|| session_configuration.cwd.clone());
-        let mut per_turn_config =
-            Box::pin(Self::build_fresh_per_turn_config(
-                &session_configuration,
-                cwd.clone(),
-            ))
-            .await;
+        let mut per_turn_config = Box::pin(Self::build_fresh_per_turn_config(
+            &session_configuration,
+            cwd.clone(),
+        ))
+        .await;
         let current_agent_role = session_configuration
             .root_agent_metadata
             .as_ref()

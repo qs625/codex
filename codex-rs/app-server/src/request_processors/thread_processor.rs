@@ -2,6 +2,7 @@ use super::*;
 use crate::error_code::method_not_found;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_WORKSPACE;
+use protocol::protocol::EventMsg;
 #[cfg(test)]
 use std::path::PathBuf;
 use thread_service_api::LiveThreadCommandRuntime;
@@ -22,8 +23,8 @@ mod support;
 mod thread_read_activity_projection;
 mod thread_turns_projection;
 
-pub(super) use self::ops::unsupported_external_root_active_op;
 pub(super) use self::ops::external_thread_startup_config;
+pub(super) use self::ops::unsupported_external_root_active_op;
 pub(crate) use self::runtime::ThreadProcessorMetadataRuntime;
 pub(crate) use self::runtime::thread_processor_new_thread;
 use self::runtime::*;
@@ -244,7 +245,7 @@ pub(super) fn resume_agent_role_cwd(
 
 pub(super) async fn load_resume_config_for_agent_role(
     config_manager: &ConfigManager,
-    request_overrides: Option<HashMap<String, serde_json::Value>>,
+    mut request_overrides: Option<HashMap<String, serde_json::Value>>,
     typesafe_overrides: ConfigOverrides,
     thread_history: &InitialHistory,
     persisted_metadata: Option<&ThreadMetadata>,
@@ -252,6 +253,13 @@ pub(super) async fn load_resume_config_for_agent_role(
     resume_agent_role: Option<&str>,
     prefer_persisted_cwd: bool,
 ) -> Result<Config, JSONRPCErrorError> {
+    let clear_reasoning_effort = request_overrides
+        .as_mut()
+        .and_then(|overrides| overrides.get("model_reasoning_effort"))
+        .is_some_and(serde_json::Value::is_null);
+    if clear_reasoning_effort && let Some(overrides) = request_overrides.as_mut() {
+        overrides.remove("model_reasoning_effort");
+    }
     let cwd_candidates = if resume_agent_role.is_some() {
         resume_agent_role_cwd_candidates(
             thread_history,
@@ -280,6 +288,9 @@ pub(super) async fn load_resume_config_for_agent_role(
         )
         .await
         .map_err(|err| config_load_error(&err))?;
+    if clear_reasoning_effort {
+        config.model_reasoning_effort = None;
+    }
 
     let Some(agent_role) = resume_agent_role else {
         return Ok(config);
@@ -297,6 +308,9 @@ pub(super) async fn load_resume_config_for_agent_role(
                     )
                     .await
                     .map_err(|err| config_load_error(&err))?;
+                if clear_reasoning_effort {
+                    config.model_reasoning_effort = None;
+                }
                 match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await
                 {
                     Ok(()) => return Ok(config),
@@ -363,18 +377,29 @@ pub(super) fn merge_persisted_resume_metadata(
     typesafe_overrides: &mut ConfigOverrides,
     persisted_metadata: &ThreadMetadata,
 ) {
-    if has_model_resume_override(request_overrides.as_ref(), typesafe_overrides) {
-        return;
-    }
+    if !has_model_resume_override(request_overrides.as_ref(), typesafe_overrides) {
+        if let Some(run_config) = persisted_metadata.run_config.as_ref() {
+            typesafe_overrides.model = Some(run_config.model.clone());
+            typesafe_overrides.model_provider = Some(run_config.model_provider.clone());
+            typesafe_overrides.service_tier = Some(run_config.service_tier.clone());
+            request_overrides.get_or_insert_with(HashMap::new).insert(
+                "model_reasoning_effort".to_string(),
+                run_config
+                    .reasoning_effort
+                    .map(|effort| serde_json::Value::String(effort.to_string()))
+                    .unwrap_or(serde_json::Value::Null),
+            );
+        } else {
+            typesafe_overrides.model = persisted_metadata.model.clone();
+            typesafe_overrides.model_provider = Some(persisted_metadata.model_provider.clone());
 
-    typesafe_overrides.model = persisted_metadata.model.clone();
-    typesafe_overrides.model_provider = Some(persisted_metadata.model_provider.clone());
-
-    if let Some(reasoning_effort) = persisted_metadata.reasoning_effort {
-        request_overrides.get_or_insert_with(HashMap::new).insert(
-            "model_reasoning_effort".to_string(),
-            serde_json::Value::String(reasoning_effort.to_string()),
-        );
+            if let Some(reasoning_effort) = persisted_metadata.reasoning_effort {
+                request_overrides.get_or_insert_with(HashMap::new).insert(
+                    "model_reasoning_effort".to_string(),
+                    serde_json::Value::String(reasoning_effort.to_string()),
+                );
+            }
+        }
     }
 
     if typesafe_overrides.approval_policy.is_none()
@@ -411,6 +436,31 @@ pub(super) fn merge_persisted_resume_metadata(
                 })
             });
     }
+}
+
+pub(super) fn merge_persisted_resume_metadata_from_history(
+    request_overrides: &mut Option<HashMap<String, serde_json::Value>>,
+    typesafe_overrides: &mut ConfigOverrides,
+    persisted_metadata: &mut ThreadMetadata,
+    thread_history: &InitialHistory,
+) {
+    if let Some(run_config) =
+        latest_thread_run_config(thread_history.get_rollout_items().as_slice())
+    {
+        persisted_metadata.run_config = Some(run_config);
+    }
+    merge_persisted_resume_metadata(request_overrides, typesafe_overrides, persisted_metadata);
+}
+
+pub(super) fn latest_thread_run_config(
+    items: &[RolloutItem],
+) -> Option<protocol::protocol::ThreadRunConfig> {
+    items.iter().rev().find_map(|item| match item {
+        RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => {
+            Some(event.run_config.clone())
+        }
+        _ => None,
+    })
 }
 
 fn parse_persisted_enum<T>(value: &str) -> Option<T>
@@ -452,6 +502,7 @@ fn has_model_resume_override(
 ) -> bool {
     typesafe_overrides.model.is_some()
         || typesafe_overrides.model_provider.is_some()
+        || typesafe_overrides.service_tier.is_some()
         || request_overrides.is_some_and(|overrides| overrides.contains_key("model"))
         || request_overrides
             .is_some_and(|overrides| overrides.contains_key("model_reasoning_effort"))
@@ -934,6 +985,30 @@ impl ThreadRequestProcessor {
         self.thread_read_response_inner(params, connection_id)
             .await
             .map(|response| Some(response.into()))
+    }
+
+    pub(crate) async fn thread_run_config_set(
+        &self,
+        params: ThreadRunConfigSetParams,
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let thread_id = ThreadId::from_string(&params.thread_id)
+            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        self.live_thread_turn
+            .update_live_thread_run_config(thread_id, params.run_config.clone())
+            .await
+            .map_err(|err| match err {
+                CodexErr::ThreadNotFound(thread_id) => {
+                    invalid_request(format!("thread not found: {thread_id}"))
+                }
+                CodexErr::InvalidRequest(message) => invalid_request(message),
+                err => internal_error(format!("failed to update thread run config: {err}")),
+            })?;
+        Ok(Some(
+            ThreadRunConfigSetResponse {
+                run_config: params.run_config,
+            }
+            .into(),
+        ))
     }
 
     pub(crate) async fn thread_turns_list(

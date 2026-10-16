@@ -1,3 +1,103 @@
+use thread_store_api::LiveThreadHandle;
+use thread_store_api::SharedLiveThread;
+use thread_store_api::ThreadStoreFuture;
+use thread_store_api::ThreadStoreResult;
+
+struct BlockingRunConfigLiveThread {
+    inner: SharedLiveThread,
+    append_started: Arc<Semaphore>,
+    append_release: Arc<Semaphore>,
+    fail_append: bool,
+}
+
+impl LiveThreadHandle for BlockingRunConfigLiveThread {
+    fn append_items<'a>(
+        &'a self,
+        items: &'a [RolloutItem],
+    ) -> ThreadStoreFuture<'a, ThreadStoreResult<()>> {
+        Box::pin(async move {
+            if items.iter().any(|item| {
+                matches!(
+                    item,
+                    RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_))
+                )
+            }) {
+                self.append_started.add_permits(1);
+                self.append_release
+                    .acquire()
+                    .await
+                    .expect("append release semaphore should remain open")
+                    .forget();
+                if self.fail_append {
+                    return Err(thread_store_api::ThreadStoreError::Internal {
+                        message: "injected run config append failure".to_string(),
+                    });
+                }
+            }
+            self.inner.append_items(items).await
+        })
+    }
+
+    fn persist(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.persist()
+    }
+
+    fn flush(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.flush()
+    }
+
+    fn shutdown(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.shutdown()
+    }
+
+    fn discard(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.discard()
+    }
+
+    fn load_history(
+        &self,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::StoredThreadHistory>> {
+        self.inner.load_history(include_archived)
+    }
+
+    fn read_thread(
+        &self,
+        include_archived: bool,
+        include_history: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::StoredThread>> {
+        self.inner.read_thread(include_archived, include_history)
+    }
+
+    fn update_memory_mode(
+        &self,
+        mode: ThreadMemoryMode,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.update_memory_mode(mode, include_archived)
+    }
+
+    fn update_metadata(
+        &self,
+        patch: thread_store_api::ThreadMetadataPatch,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::StoredThread>> {
+        self.inner.update_metadata(patch, include_archived)
+    }
+
+    fn set_title_if_absent(
+        &self,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::ThreadTitleUpdate>> {
+        self.inner.set_title_if_absent(title, include_archived)
+    }
+
+    fn local_rollout_path(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<PathBuf>>> {
+        self.inner.local_rollout_path()
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fork_startup_context_then_first_turn_diff_snapshot() -> anyhow::Result<()> {
     let server = start_mock_server().await;
@@ -2088,6 +2188,151 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
     assert!(msg.contains("zsh fork feature enabled, but `zsh_path` is not configured"));
 }
 
+#[tokio::test]
+async fn run_config_persistence_failure_does_not_change_live_configuration() {
+    let (session, _) = make_session_and_context().await;
+    let before = session.thread_config_snapshot().await;
+    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
+        Some(ReasoningEffortConfig::Low)
+    } else {
+        Some(ReasoningEffortConfig::High)
+    };
+
+    let error = session
+        .update_run_config(ThreadRunConfig {
+            model: before.model.clone(),
+            model_provider: before.model_provider_id.clone(),
+            reasoning_effort: requested_effort,
+            service_tier: before.service_tier.clone(),
+        })
+        .await
+        .expect_err("test session has no durable live thread");
+
+    assert!(
+        error
+            .to_string()
+            .contains("Session persistence is disabled"),
+        "unexpected error: {error}"
+    );
+    let after = session.thread_config_snapshot().await;
+    assert_eq!(after.model, before.model);
+    assert_eq!(after.model_provider_id, before.model_provider_id);
+    assert_eq!(after.reasoning_effort, before.reasoning_effort);
+    assert_eq!(after.service_tier, before.service_tier);
+}
+
+fn user_input_with_current_turn_context(text: &str) -> Op {
+    Op::UserInputWithTurnContext {
+        items: vec![UserInput::Text {
+            text: text.to_string(),
+            text_elements: Vec::new(),
+        }],
+        environments: None,
+        final_output_json_schema: None,
+        responsesapi_client_metadata: None,
+        cwd: None,
+        workspace_roots: None,
+        profile_workspace_roots: None,
+        approval_policy: None,
+        approvals_reviewer: None,
+        sandbox_policy: None,
+        permission_profile: None,
+        active_permission_profile: None,
+        windows_sandbox_level: None,
+        model: None,
+        model_provider: None,
+        effort: None,
+        summary: None,
+        service_tier: None,
+        collaboration_mode: None,
+        personality: None,
+    }
+}
+
+async fn assert_blocking_run_config_append_serializes_turn(fail_append: bool) {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let inner = session
+        .services
+        .live_thread
+        .clone()
+        .expect("attached live thread");
+    let append_started = Arc::new(Semaphore::new(0));
+    let append_release = Arc::new(Semaphore::new(0));
+    session.services.live_thread = Some(Arc::new(BlockingRunConfigLiveThread {
+        inner,
+        append_started: Arc::clone(&append_started),
+        append_release: Arc::clone(&append_release),
+        fail_append,
+    }));
+    let session = Arc::new(session);
+    let before = session.thread_config_snapshot().await;
+    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
+        Some(ReasoningEffortConfig::Low)
+    } else {
+        Some(ReasoningEffortConfig::High)
+    };
+    let requested = ThreadRunConfig {
+        model: before.model.clone(),
+        model_provider: before.model_provider_id.clone(),
+        reasoning_effort: requested_effort,
+        service_tier: before.service_tier.clone(),
+    };
+
+    let update_session = Arc::clone(&session);
+    let update = tokio::spawn(async move { update_session.update_run_config(requested).await });
+    append_started
+        .acquire()
+        .await
+        .expect("run config append should start")
+        .forget();
+
+    let turn_session = Arc::clone(&session);
+    let turn = tokio::spawn(async move {
+        handlers::user_input_or_turn_inner(
+            &turn_session,
+            "concurrent-turn".to_string(),
+            user_input_with_current_turn_context("after apply"),
+            /*mirror_user_text_to_realtime*/ None,
+        )
+        .await;
+    });
+    tokio::task::yield_now().await;
+    assert!(
+        !turn.is_finished(),
+        "turn must wait while the run config append holds the settings lock"
+    );
+
+    append_release.add_permits(1);
+    let update_result = update.await.expect("run config update task should join");
+    turn.await.expect("concurrent turn task should join");
+
+    let after = session.thread_config_snapshot().await;
+    if fail_append {
+        assert!(update_result.is_err());
+        assert_eq!(after.model, before.model);
+        assert_eq!(after.model_provider_id, before.model_provider_id);
+        assert_eq!(after.reasoning_effort, before.reasoning_effort);
+        assert_eq!(after.service_tier, before.service_tier);
+    } else {
+        update_result.expect("durable run config update should succeed");
+        assert_eq!(after.model, before.model);
+        assert_eq!(after.model_provider_id, before.model_provider_id);
+        assert_eq!(after.reasoning_effort, requested_effort);
+        assert_eq!(after.service_tier, before.service_tier);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_config_append_blocks_concurrent_turn_until_committed_without_lost_update() {
+    assert_blocking_run_config_append_serializes_turn(/*fail_append*/ false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_run_config_append_releases_concurrent_turn_with_old_configuration() {
+    assert_blocking_run_config_append_serializes_turn(/*fail_append*/ true).await;
+}
+
 // todo: use online model info
 pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
     let (tx_event, _rx_event) = async_channel::unbounded();
@@ -2384,6 +2629,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         agent_status: agent_status_tx,
         out_of_band_elicitation_paused: watch::channel(false).0,
         state: Mutex::new(state),
+        settings_update_lock: Mutex::new(()),
         managed_network_proxy_refresh_lock: Semaphore::new(/*permits*/ 1),
         features: config.features.clone(),
         pending_mcp_server_refresh_config: Mutex::new(None),

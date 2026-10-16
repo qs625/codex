@@ -29,8 +29,12 @@ function mergeRuntimeOverride(previousRuntime, payload) {
   return runtime;
 }
 
-function resolveRuntimeForResume(existingRuntime, resume) {
-  if (existingRuntime?.localOverride) {
+function resolveRuntimeForResume(
+  existingRuntime,
+  resume,
+  hasCommittedRunConfig = false,
+) {
+  if (existingRuntime?.localOverride && !hasCommittedRunConfig) {
     return existingRuntime;
   }
   const runtime = {

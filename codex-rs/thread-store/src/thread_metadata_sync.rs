@@ -317,6 +317,12 @@ impl ThreadMetadataSync {
                 RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event)) => {
                     update.skills = Some(event.skills.clone());
                 }
+                RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => {
+                    update.model_provider = Some(event.run_config.model_provider.clone());
+                    update.model = Some(event.run_config.model.clone());
+                    update.reasoning_effort = event.run_config.reasoning_effort;
+                    update.run_config = Some(event.run_config.clone());
+                }
                 RolloutItem::SessionMeta(_)
                 | RolloutItem::EventMsg(_)
                 | RolloutItem::ResponseItem(_)
@@ -393,6 +399,7 @@ fn update_has_metadata_facts(update: &ThreadMetadataPatch) -> bool {
         || update.model_provider.is_some()
         || update.model.is_some()
         || update.reasoning_effort.is_some()
+        || update.run_config.is_some()
         || update.created_at.is_some()
         || update.source.is_some()
         || update.thread_source.is_some()
@@ -435,6 +442,8 @@ mod tests {
     use protocol::protocol::ThreadGoal;
     use protocol::protocol::ThreadGoalStatus;
     use protocol::protocol::ThreadGoalUpdatedEvent;
+    use protocol::protocol::ThreadRunConfig;
+    use protocol::protocol::ThreadRunConfigUpdatedEvent;
     use protocol::protocol::ThreadSkill;
     use protocol::protocol::ThreadSkillKind;
     use protocol::protocol::ThreadSkillsUpdatedEvent;
@@ -753,6 +762,34 @@ mod tests {
                 path: "/tmp/demo/SKILL.md".to_string(),
                 kind: ThreadSkillKind::All,
             }])
+        );
+    }
+
+    #[test]
+    fn run_config_update_emits_one_atomic_metadata_patch() {
+        let thread_id = ThreadId::new();
+        let run_config = ThreadRunConfig {
+            model: "gpt-6".to_string(),
+            model_provider: "openai".to_string(),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            service_tier: None,
+        };
+        let sync = ThreadMetadataSync::for_resume(&resume_params(
+            thread_id,
+            vec![RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+                ThreadRunConfigUpdatedEvent {
+                    run_config: run_config.clone(),
+                },
+            ))],
+        ));
+
+        let update = sync.take_pending_update().expect("pending metadata update");
+        assert_eq!(update.patch.run_config, Some(run_config));
+        assert_eq!(update.patch.model_provider.as_deref(), Some("openai"));
+        assert_eq!(update.patch.model.as_deref(), Some("gpt-6"));
+        assert_eq!(
+            update.patch.reasoning_effort,
+            Some(protocol::openai_models::ReasoningEffort::High)
         );
     }
 

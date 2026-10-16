@@ -1106,12 +1106,17 @@ impl ThreadRequestProcessor {
             return None;
         };
         let state_db_ctx = self.state_db.clone()?;
-        let persisted_metadata = state_db_ctx
+        let mut persisted_metadata = state_db_ctx
             .get_thread(resumed_history.conversation_id)
             .await
             .ok()
             .flatten()?;
-        merge_persisted_resume_metadata(request_overrides, typesafe_overrides, &persisted_metadata);
+        merge_persisted_resume_metadata_from_history(
+            request_overrides,
+            typesafe_overrides,
+            &mut persisted_metadata,
+            thread_history,
+        );
         Some(persisted_metadata)
     }
 
@@ -1179,9 +1184,7 @@ impl ThreadRequestProcessor {
                     .external_thread_input_route(existing_thread_id)
                     .await
                     .map_err(|err| {
-                        internal_error(format!(
-                            "failed to inspect running thread provider: {err}"
-                        ))
+                        internal_error(format!("failed to inspect running thread provider: {err}"))
                     })?,
                 thread_service_api::ExternalThreadInputRoute::LiveExternal { .. }
             );
@@ -1290,8 +1293,7 @@ impl ThreadRequestProcessor {
                     reasoning_effort,
                     ..
                 } = config_snapshot;
-                let sandbox =
-                    thread_response_sandbox_policy(&permission_profile, cwd.as_path());
+                let sandbox = thread_response_sandbox_policy(&permission_profile, cwd.as_path());
                 let active_permission_profile =
                     thread_response_active_permission_profile(active_permission_profile);
                 let response = ThreadResumeResponse {
@@ -1314,10 +1316,7 @@ impl ThreadRequestProcessor {
                     .send_response(request_id.clone(), response)
                     .await;
                 self.outgoing
-                    .replay_requests_to_connection_for_thread(
-                        connection_id,
-                        existing_thread_id,
-                    )
+                    .replay_requests_to_connection_for_thread(connection_id, existing_thread_id)
                     .await;
                 return Ok(true);
             }
@@ -1396,7 +1395,7 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         parent_trace: Option<W3cTraceContext>,
-    ) -> Result<(), JSONRPCErrorError> {
+    ) -> Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError> {
         if self
             .pending_thread_unloads
             .lock()
@@ -1417,7 +1416,11 @@ impl ThreadRequestProcessor {
         if stored_thread.archived_at.is_some() {
             return Err(invalid_request(format!("thread {thread_id} is archived")));
         }
-        let persisted_metadata = match self.state_db.as_ref() {
+        let run_config = stored_thread
+            .history
+            .as_ref()
+            .and_then(|history| latest_thread_run_config(history.items.as_slice()));
+        let mut persisted_metadata = match self.state_db.as_ref() {
             Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
             None => None,
         };
@@ -1438,7 +1441,7 @@ impl ThreadRequestProcessor {
             .await?
             .is_some()
         {
-            return Ok(());
+            return Ok(run_config);
         }
         if let Err(error) = reject_unsupported_external_root_thread_provider(
             self.thread_provider_catalog.as_ref(),
@@ -1467,11 +1470,12 @@ impl ThreadRequestProcessor {
             /*permissions*/ None, /*base_instructions*/ None,
             /*developer_instructions*/ None, /*personality*/ None,
         );
-        if let Some(persisted_metadata) = persisted_metadata.as_ref() {
-            merge_persisted_resume_metadata(
+        if let Some(persisted_metadata) = persisted_metadata.as_mut() {
+            merge_persisted_resume_metadata_from_history(
                 &mut request_overrides,
                 &mut typesafe_overrides,
                 persisted_metadata,
+                &thread_history,
             );
         }
 
@@ -1512,7 +1516,7 @@ impl ThreadRequestProcessor {
                     }
                     err => thread_materialization_error("repairing live resume metadata for", err),
                 })?;
-            return Ok(());
+            return Ok(run_config);
         }
 
         let new_thread = self
@@ -1569,7 +1573,7 @@ impl ThreadRequestProcessor {
             self.persist_thread_status(thread_id, &lifecycle_status)
                 .await;
         }
-        Ok(())
+        Ok(run_config)
     }
 
     pub(super) async fn restore_active_event_subscription_threads_on_startup_inner(&self) {
@@ -1590,7 +1594,7 @@ impl ThreadRequestProcessor {
                 .ensure_persisted_native_thread_loaded(thread_id, /*parent_trace*/ None)
                 .await
             {
-                Ok(()) => {
+                Ok(_) => {
                     tracing::info!(
                         thread_id = %thread_id,
                         "restored persisted event subscriptions on app-server startup"
@@ -1670,8 +1674,7 @@ impl ThreadRequestProcessor {
         &self,
         stored_thread: &StoredThread,
         path: Option<&PathBuf>,
-    ) -> Result<Option<thread_service_api::PersistedExternalThreadFacts>, JSONRPCErrorError>
-    {
+    ) -> Result<Option<thread_service_api::PersistedExternalThreadFacts>, JSONRPCErrorError> {
         let selector = match path {
             Some(path) => {
                 thread_service_api::PersistedThreadProviderFactsSelector::RolloutPath(path.clone())

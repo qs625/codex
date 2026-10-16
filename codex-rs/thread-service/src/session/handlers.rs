@@ -25,8 +25,10 @@ use crate::tasks::UserShellCommandMode;
 use crate::tasks::UserShellCommandTask;
 use crate::tasks::execute_user_shell_command;
 use config_service::Config;
+use protocol::config_types::CollaborationMode;
 use protocol::models::ContentItem;
 use protocol::models::ResponseInputItem;
+use protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use protocol::protocol::CodexErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::Event;
@@ -82,8 +84,26 @@ pub async fn realtime_conversation_list_voices(sess: &Session, sub_id: String) {
     .await;
 }
 
-pub async fn override_turn_context(sess: &Session, sub_id: String, updates: SessionSettingsUpdate) {
-    if let Err(err) = sess.update_settings(updates).await {
+pub async fn override_turn_context(
+    sess: &Session,
+    sub_id: String,
+    mut updates: SessionSettingsUpdate,
+    collaboration_mode: Option<CollaborationMode>,
+    model: Option<String>,
+    effort: Option<Option<ReasoningEffortConfig>>,
+) {
+    let _settings_update_guard = sess.settings_update_lock.lock().await;
+    updates.collaboration_mode = Some(match collaboration_mode {
+        Some(collaboration_mode) => collaboration_mode,
+        None => {
+            let state = sess.state.lock().await;
+            state
+                .session_configuration
+                .collaboration_mode
+                .with_updates(model, effort, /*developer_instructions*/ None)
+        }
+    });
+    if let Err(err) = sess.update_settings_locked(updates).await {
         sess.send_event_raw(Event {
             id: sub_id,
             msg: EventMsg::Error(ErrorEvent {
@@ -111,19 +131,27 @@ pub(super) async fn user_input_or_turn_inner(
     op: Op,
     mirror_user_text_to_realtime: Option<()>,
 ) {
-    let current_collaboration_mode = {
-        let state = sess.state.lock().await;
-        state.session_configuration.collaboration_mode.clone()
-    };
-    let Some(submission) = user_turn_submission_from_op(op, &current_collaboration_mode) else {
-        unreachable!()
-    };
-    let items = submission.items;
-    let updates = submission.updates;
-    let responsesapi_client_metadata = submission.responsesapi_client_metadata;
-    let Ok(current_context) = sess.new_turn_with_sub_id(sub_id.clone(), updates).await else {
-        // new_turn_with_sub_id already emits the error event.
-        return;
+    let (items, responsesapi_client_metadata, current_context) = {
+        let _settings_update_guard = sess.settings_update_lock.lock().await;
+        let current_collaboration_mode = {
+            let state = sess.state.lock().await;
+            state.session_configuration.collaboration_mode.clone()
+        };
+        let Some(submission) = user_turn_submission_from_op(op, &current_collaboration_mode) else {
+            unreachable!()
+        };
+        let Ok(current_context) = sess
+            .new_turn_with_sub_id_locked(sub_id.clone(), submission.updates)
+            .await
+        else {
+            // new_turn_with_sub_id_locked already emits the error event.
+            return;
+        };
+        (
+            submission.items,
+            submission.responsesapi_client_metadata,
+            current_context,
+        )
     };
     sess.maybe_emit_unknown_model_warning_for_turn(current_context.as_ref())
         .await;
@@ -695,16 +723,6 @@ pub(super) async fn submission_loop(
                     collaboration_mode,
                     personality,
                 } => {
-                    let collaboration_mode = if let Some(collab_mode) = collaboration_mode {
-                        collab_mode
-                    } else {
-                        let state = sess.state.lock().await;
-                        state.session_configuration.collaboration_mode.with_updates(
-                            model.clone(),
-                            effort,
-                            /*developer_instructions*/ None,
-                        )
-                    };
                     override_turn_context(
                         &sess,
                         sub.id.clone(),
@@ -715,12 +733,14 @@ pub(super) async fn submission_loop(
                             sandbox_policy,
                             permission_profile,
                             windows_sandbox_level,
-                            collaboration_mode: Some(collaboration_mode),
                             reasoning_summary: summary,
                             service_tier,
                             personality,
                             ..Default::default()
                         },
+                        collaboration_mode,
+                        model,
+                        effort,
                     )
                     .await;
                     false

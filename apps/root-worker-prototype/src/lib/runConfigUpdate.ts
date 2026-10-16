@@ -38,28 +38,16 @@ export function snapshotThreadRunConfig(
 
 export async function applyRunConfigUpdate({
   persist,
-  previousOverride,
-  previousThreadSelection,
   selection,
   setOverride,
   setThreadSelection,
 }: {
   persist: (selection: RunConfigSelection) => Promise<void>;
-  previousOverride: RunConfigSelection | undefined;
-  previousThreadSelection: ThreadRunConfigSelection | null;
   selection: RunConfigSelection;
   setOverride: (selection: RunConfigSelection | undefined) => void;
   setThreadSelection: (selection: ThreadRunConfigSelection) => void;
 }) {
+  await persist(selection);
   setOverride(selection);
   setThreadSelection(selection);
-  try {
-    await persist(selection);
-  } catch (error) {
-    if (previousThreadSelection) {
-      setThreadSelection(previousThreadSelection);
-    }
-    setOverride(previousOverride);
-    throw error;
-  }
 }

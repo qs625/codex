@@ -86,6 +86,9 @@ pub enum EventMsg {
     /// Updated aggregate thread-level skill usage metadata.
     ThreadSkillsUpdated(ThreadSkillsUpdatedEvent),
 
+    /// Updated durable current run configuration for the thread.
+    ThreadRunConfigUpdated(ThreadRunConfigUpdatedEvent),
+
     /// Updated thread-level context usage snapshot for the current effective context.
     ThreadContextUsageUpdated(ThreadContextUsageUpdatedEvent),
 

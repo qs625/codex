@@ -266,7 +266,15 @@ declare global {
         modelProvider: string | null;
         reasoningEffort: string;
         serviceTier: string | null;
-      }) => Promise<{ ok: boolean }>;
+      }) => Promise<{
+        ok: boolean;
+        runConfig: {
+          model: string;
+          modelProvider: string;
+          reasoningEffort: string | null;
+          serviceTier: string | null;
+        };
+      }>;
       subscribeThread: (
         threadId: string,
       ) => Promise<{ thread?: unknown | null }>;

@@ -21,6 +21,12 @@ pub fn apply_rollout_item(
     match item {
         RolloutItem::SessionMeta(meta_line) => apply_session_meta_from_item(metadata, meta_line),
         RolloutItem::TurnContext(turn_ctx) => apply_turn_context(metadata, turn_ctx),
+        RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => {
+            metadata.run_config = Some(event.run_config.clone());
+            metadata.model_provider = event.run_config.model_provider.clone();
+            metadata.model = Some(event.run_config.model.clone());
+            metadata.reasoning_effort = event.run_config.reasoning_effort;
+        }
         RolloutItem::EventMsg(event) => apply_event_msg(metadata, event),
         RolloutItem::ResponseItem(item) => apply_response_item(metadata, item),
         RolloutItem::Compacted(_) => {}
@@ -34,6 +40,7 @@ pub fn apply_rollout_item(
 pub fn rollout_item_affects_thread_metadata(item: &RolloutItem) -> bool {
     match item {
         RolloutItem::SessionMeta(_) | RolloutItem::TurnContext(_) => true,
+        RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_)) => true,
         RolloutItem::EventMsg(
             EventMsg::TokenCount(_)
             | EventMsg::UserMessage(_)
@@ -185,6 +192,8 @@ mod tests {
     use protocol::protocol::ThreadGoal;
     use protocol::protocol::ThreadGoalStatus;
     use protocol::protocol::ThreadGoalUpdatedEvent;
+    use protocol::protocol::ThreadRunConfig;
+    use protocol::protocol::ThreadRunConfigUpdatedEvent;
     use protocol::protocol::TurnContextItem;
     use protocol::protocol::USER_MESSAGE_BEGIN;
     use protocol::protocol::UserMessageEvent;
@@ -538,6 +547,35 @@ mod tests {
         assert_eq!(metadata.reasoning_effort, None);
     }
 
+    #[test]
+    fn run_config_fact_rebuilds_atomic_current_state_with_explicit_default_tier() {
+        let mut metadata = metadata_for_test();
+        metadata.model_provider = "legacy-provider".to_string();
+        metadata.model = Some("legacy-model".to_string());
+        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        let run_config = ThreadRunConfig {
+            model: "gpt-6".to_string(),
+            model_provider: "openai".to_string(),
+            reasoning_effort: Some(ReasoningEffort::High),
+            service_tier: None,
+        };
+
+        apply_rollout_item(
+            &mut metadata,
+            &RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+                ThreadRunConfigUpdatedEvent {
+                    run_config: run_config.clone(),
+                },
+            )),
+            "test-provider",
+        );
+
+        assert_eq!(metadata.run_config, Some(run_config));
+        assert_eq!(metadata.model_provider, "openai");
+        assert_eq!(metadata.model.as_deref(), Some("gpt-6"));
+        assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::High));
+    }
+
     fn metadata_for_test() -> ThreadMetadata {
         let id = ThreadId::from_string(&Uuid::from_u128(42).to_string()).expect("thread id");
         let created_at = DateTime::<Utc>::from_timestamp(1_735_689_600, 0).expect("timestamp");
@@ -555,6 +593,7 @@ mod tests {
             model_provider: "openai".to_string(),
             model: None,
             reasoning_effort: None,
+            run_config: None,
             cwd: PathBuf::from("/tmp"),
             cli_version: "0.0.0".to_string(),
             title: String::new(),

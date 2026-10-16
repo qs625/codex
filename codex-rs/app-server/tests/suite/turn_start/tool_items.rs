@@ -664,6 +664,7 @@ async fn turn_start_retracts_streamed_patch_preview_when_verification_fails_v2()
     .await??;
     let ThreadReadResponse {
         thread: reloaded_thread,
+        ..
     } = to_response(thread_read_resp)?;
     assert!(
         reloaded_thread

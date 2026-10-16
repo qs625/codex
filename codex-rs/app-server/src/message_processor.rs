@@ -1416,6 +1416,9 @@ impl MessageProcessor {
                     .thread_read(params, connection_id)
                     .await
             }
+            ClientRequest::ThreadRunConfigSet { params, .. } => {
+                self.thread_processor.thread_run_config_set(params).await
+            }
             ClientRequest::ThreadTurnsList { params, .. } => {
                 self.thread_processor.thread_turns_list(params).await
             }
