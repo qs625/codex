@@ -1,6 +1,9 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const {
@@ -8,6 +11,20 @@ const {
   createComputerUseOverlayController,
   restoreRegularActivationPolicy,
 } = require("./computerUseOverlay.cjs");
+const {
+  createComputerUseOverlayBridgeClient,
+  createComputerUseOverlayBridgeServer,
+} = require("./computerUseOverlayBridge.cjs");
+
+async function waitForOverlayTest(predicate) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (predicate()) {
+      return;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(predicate(), "overlay test condition did not settle");
+}
 
 test("computer use overlay binds a click-through transparent window directly above the resolved target window", async () => {
   const windows = [];
@@ -90,6 +107,7 @@ test("computer use overlay binds a click-through transparent window directly abo
     available: true,
     visible: true,
     targetWindowId: 123,
+    ownerLease: 1,
   });
   assert.equal(windows[0].webContents.scripts.length, 1);
   assert.match(windows[0].webContents.scripts.at(-1), /agentCursor/);
@@ -220,6 +238,7 @@ test("computer use overlay stays bound to the exact target window while the targ
   const activationCalls = [];
   const workspaceSubscriptions = [];
   const workspaceUnsubscriptions = [];
+  const orderingSettlements = [];
   class FakeBrowserWindow {
     constructor(options) {
       this.options = options;
@@ -269,6 +288,11 @@ test("computer use overlay stays bound to the exact target window while the targ
       },
     },
     restoreActivationPolicy: false,
+    settleWindowOrdering() {
+      return new Promise((resolve) => {
+        orderingSettlements.push(resolve);
+      });
+    },
     systemPreferences: {
       subscribeWorkspaceNotification(name, callback) {
         workspaceSubscriptions.push({ name, callback });
@@ -297,8 +321,16 @@ test("computer use overlay stays bound to the exact target window while the targ
 
   workspaceSubscriptions[0].callback();
   workspaceSubscriptions[0].callback();
+  await Promise.resolve();
+  assert.equal(orderingSettlements.length, 2);
+  orderingSettlements[0]([{ id: "window:123:0" }]);
+  await Promise.resolve();
+  await Promise.resolve();
+  orderingSettlements[1]([{ id: "window:123:0" }]);
+  await waitForOverlayTest(() => windows[0].movedAbove.length === 4);
   assert.equal(windows.length, 1);
   assert.deepEqual(windows[0].movedAbove, [
+    "window:123:0",
     "window:123:0",
     "window:123:0",
     "window:123:0",
@@ -310,6 +342,9 @@ test("computer use overlay stays bound to the exact target window while the targ
   );
 
   const oldActivationCallback = workspaceSubscriptions[0].callback;
+  oldActivationCallback();
+  await Promise.resolve();
+  const oldTargetSettlement = orderingSettlements.at(-1);
   const switched = await controller.update({
     agentCursor: { x: 260, y: 240 },
     targetBounds: { x: 0, y: 0, width: 500, height: 400 },
@@ -323,18 +358,26 @@ test("computer use overlay stays bound to the exact target window while the targ
   assert.equal(workspaceSubscriptions.length, 2);
   assert.deepEqual(windows[1].movedAbove, ["window:456:0"]);
   oldActivationCallback();
+  oldTargetSettlement([]);
+  await Promise.resolve();
+  await Promise.resolve();
   assert.deepEqual(
     windows[1].movedAbove,
     ["window:456:0"],
     "a queued callback from the old target must not reorder the replacement host",
   );
   workspaceSubscriptions[1].callback();
+  await Promise.resolve();
+  const stoppedSettlement = orderingSettlements.at(-1);
   assert.deepEqual(windows[1].movedAbove, [
     "window:456:0",
     "window:456:0",
   ]);
 
   await controller.destroy();
+  stoppedSettlement([{ id: "window:456:0" }]);
+  await Promise.resolve();
+  await Promise.resolve();
 
   assert.equal(windows[1].closed, true);
   assert.deepEqual(workspaceUnsubscriptions, [17, 17]);
@@ -342,6 +385,183 @@ test("computer use overlay stays bound to the exact target window while the targ
   assert.equal(windows[1].movedAbove.length, 2);
   assert.deepEqual(activationCalls, []);
 });
+
+test("deminiaturized lifecycle waits for exact WindowServer source before restoring", async () => {
+  const settlements = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.moves = [];
+      this.webContents = { async executeJavaScript() {} };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() { return Promise.resolve(); }
+    setBounds() {}
+    showInactive() {}
+    moveAbove(source) { this.moves.push(source); }
+    isDestroyed() { return this.closed; }
+    close() { this.closed = true; }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    settleWindowOrdering() {
+      return new Promise((resolve) => settlements.push(resolve));
+    },
+  });
+  const update = controller.update({
+    ownerId: "session-a",
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    lifecycleEvent: "AXWindowDeminiaturized",
+  });
+  await waitForOverlayTest(() => settlements.length === 1);
+  assert.equal(settlements.length, 1);
+  assert.equal(controller.window.moves.length, 0);
+
+  settlements[0]([{ id: "window:123:0" }]);
+  const result = await update;
+
+  assert.equal(result.visible, true);
+  assert.deepEqual(controller.window.moves, ["window:123:0"]);
+});
+
+test("computer use overlay destroys a stale host when activation settlement no longer includes the target", async () => {
+  const workspaceSubscriptions = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.moveCount = 0;
+      this.webContents = {
+        async executeJavaScript() {},
+      };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {
+      this.moveCount += 1;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    settleWindowOrdering() {
+      return Promise.resolve([]);
+    },
+    systemPreferences: {
+      subscribeWorkspaceNotification(_name, callback) {
+        workspaceSubscriptions.push(callback);
+        return 17;
+      },
+      unsubscribeWorkspaceNotification() {},
+    },
+  });
+
+  await controller.update({
+    ownerId: "session-a",
+    agentCursor: { x: 240, y: 220 },
+    targetBounds: { x: 0, y: 0, width: 500, height: 400 },
+    targetWindowId: 123,
+    targetVisibility: "background",
+  });
+  const overlayWindow = controller.window;
+
+  workspaceSubscriptions[0]();
+  assert.equal(overlayWindow.moveCount, 2);
+  await waitForOverlayTest(() => overlayWindow.closed);
+
+  assert.equal(overlayWindow.closed, true);
+  assert.equal(controller.window, null);
+  assert.equal(controller.targetWindowId, null);
+});
+
+for (const settlementFailure of ["rejected", "non-array", "timeout"]) {
+  test(`computer use overlay fails closed when activation settlement is ${settlementFailure}`, async () => {
+    const workspaceSubscriptions = [];
+    const timers = new Map();
+    let nextTimerId = 1;
+    class FakeBrowserWindow {
+      constructor() {
+        this.closed = false;
+        this.webContents = {
+          async executeJavaScript() {},
+        };
+      }
+      setIgnoreMouseEvents() {}
+      loadURL() {
+        return Promise.resolve();
+      }
+      setBounds() {}
+      showInactive() {}
+      moveAbove() {}
+      isDestroyed() {
+        return this.closed;
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    const controller = createComputerUseOverlayController({
+      BrowserWindow: FakeBrowserWindow,
+      restoreActivationPolicy: false,
+      settleWindowOrdering() {
+        if (settlementFailure === "rejected") {
+          return Promise.reject(new Error("enumeration failed"));
+        }
+        if (settlementFailure === "non-array") {
+          return Promise.resolve(null);
+        }
+        return new Promise(() => {});
+      },
+      setTimeoutFn(callback) {
+        const id = nextTimerId++;
+        timers.set(id, callback);
+        return id;
+      },
+      clearTimeoutFn(id) {
+        timers.delete(id);
+      },
+      systemPreferences: {
+        subscribeWorkspaceNotification(_name, callback) {
+          workspaceSubscriptions.push(callback);
+          return 17;
+        },
+        unsubscribeWorkspaceNotification() {},
+      },
+    });
+
+    await controller.update({
+      ownerId: "session-a",
+      agentCursor: { x: 240, y: 220 },
+      targetBounds: { x: 0, y: 0, width: 500, height: 400 },
+      targetWindowId: 123,
+      targetVisibility: "background",
+    });
+    const overlayWindow = controller.window;
+    workspaceSubscriptions[0]();
+    await Promise.resolve();
+    if (settlementFailure === "timeout") {
+      assert.equal(timers.size, 1);
+      timers.values().next().value();
+    }
+    await waitForOverlayTest(() => overlayWindow.closed);
+
+    assert.equal(overlayWindow.closed, true);
+    assert.equal(controller.window, null);
+    assert.equal(timers.size, 0);
+  });
+}
 
 test("computer use overlay follows target bounds and recreates instead of crossing target window layers", async () => {
   const windows = [];
@@ -575,6 +795,227 @@ test("computer use overlay ignores stale-owner destroy after a newer owner takes
   const currentDestroy = await controller.destroy({ ownerId: "session-b" });
   assert.equal(currentDestroy.destroyed, true);
   assert.equal(currentWindow.closed, true);
+});
+
+test("destroyed overlay owner cannot publish late updates", async () => {
+  const windows = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = { async executeJavaScript() {} };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() { return Promise.resolve(); }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {}
+    isDestroyed() { return this.closed; }
+    close() { this.closed = true; }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+  });
+  const payload = {
+    ownerId: "session-retired",
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+  };
+
+  const firstUpdate = await controller.update(payload);
+  await controller.destroy({
+    ownerId: payload.ownerId,
+    ownerLease: firstUpdate.ownerLease,
+  });
+  const staleUpdate = await controller.update({
+    ...payload,
+    ownerLease: firstUpdate.ownerLease,
+  });
+
+  assert.equal(staleUpdate.superseded, true);
+  assert.equal(staleUpdate.ignored, true);
+  assert.equal(controller.window, null);
+  assert.equal(windows.length, 1);
+
+  const recoveredUpdate = await controller.update(payload);
+  assert.equal(recoveredUpdate.visible, true);
+  assert.ok(recoveredUpdate.ownerLease > firstUpdate.ownerLease);
+  assert.equal(windows.length, 2);
+});
+
+test("retired owner cannot reclaim overlay after a newer owner takes over", async () => {
+  const windows = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = { async executeJavaScript() {} };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() { return Promise.resolve(); }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {}
+    isDestroyed() { return this.closed; }
+    close() { this.closed = true; }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+  });
+  const payload = {
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+  };
+
+  const oldUpdate = await controller.update({
+    ...payload,
+    ownerId: "session-old",
+  });
+  await controller.update({ ...payload, ownerId: "session-current" });
+  const currentWindow = controller.window;
+  const staleUpdate = await controller.update({
+    ...payload,
+    ownerId: "session-old",
+    ownerLease: oldUpdate.ownerLease,
+  });
+
+  assert.equal(staleUpdate.superseded, true);
+  assert.equal(controller.ownerId, "session-current");
+  assert.equal(controller.window, currentWindow);
+  assert.equal(currentWindow.closed, false);
+  assert.equal(windows.length, 2);
+});
+
+test("owner leases reject arbitrarily old callbacks with constant state", async () => {
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = { async executeJavaScript() {} };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() { return Promise.resolve(); }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {}
+    isDestroyed() { return this.closed; }
+    close() { this.closed = true; }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+  });
+  const payload = {
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+  };
+  const first = await controller.update({
+    ...payload,
+    ownerId: "session-0",
+  });
+
+  for (let index = 0; index < 160; index += 1) {
+    await controller.update({
+      ...payload,
+      ownerId: `session-${index + 1}`,
+    });
+  }
+  const staleUpdate = await controller.update({
+    ...payload,
+    ownerId: "session-0",
+    ownerLease: first.ownerLease,
+  });
+
+  assert.equal(staleUpdate.superseded, true);
+  assert.equal(controller.ownerId, "session-160");
+  assert.equal(Object.hasOwn(controller, "retiredOwnerIds"), false);
+});
+
+test("present invalid owner leases fail closed for update and destroy", async () => {
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = { async executeJavaScript() {} };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() { return Promise.resolve(); }
+    setBounds() {}
+    showInactive() {}
+    moveAbove() {}
+    isDestroyed() { return this.closed; }
+    close() { this.closed = true; }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+  });
+  const payload = {
+    ownerId: "session-current",
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+  };
+  await controller.update(payload);
+  const currentWindow = controller.window;
+
+  for (const ownerLease of [null, 0, -1, 1.5, "bad"]) {
+    const update = await controller.update({
+      ...payload,
+      ownerId: "session-attacker",
+      ownerLease,
+    });
+    const destroy = await controller.destroy({
+      ownerId: "session-current",
+      ownerLease,
+    });
+    assert.equal(update.superseded, true);
+    assert.equal(destroy.ignored, true);
+    assert.equal(controller.window, currentWindow);
+    assert.equal(currentWindow.closed, false);
+  }
+});
+
+test("overlay bridge retains lease controller across normal destroy", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "overlay-bridge-lease-"));
+  const socketPath = path.join(root, "bridge.sock");
+  let factoryCalls = 0;
+  let lease = 0;
+  const server = createComputerUseOverlayBridgeServer({
+    socketPath,
+    overlayControllerFactory() {
+      factoryCalls += 1;
+      return {
+        async update() {
+          lease += 1;
+          return { available: true, visible: true, ownerLease: lease };
+        },
+        async destroy() {
+          return { available: true, visible: false, destroyed: true };
+        },
+      };
+    },
+  });
+  t.after(async () => {
+    await server.close();
+    fs.rmSync(root, { force: true, recursive: true });
+  });
+  await server.start();
+  const client = createComputerUseOverlayBridgeClient({
+    socketPath,
+    timeoutMs: 1_000,
+  });
+
+  const first = await client.update({ ownerId: "session-a" });
+  await client.destroy({ ownerId: "session-a", ownerLease: first.ownerLease });
+  const second = await client.update({ ownerId: "session-b" });
+
+  assert.equal(factoryCalls, 1);
+  assert.equal(first.ownerLease, 1);
+  assert.equal(second.ownerLease, 2);
 });
 
 test("new target owns final host when an older publish resumes later", { timeout: 2_000 }, async (t) => {

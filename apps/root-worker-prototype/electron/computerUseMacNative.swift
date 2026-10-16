@@ -2309,8 +2309,325 @@ let computerUseOverlaySocketEnvironment = "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_
 let maxMcpPointerPathItems = 48
 let mcpAgentCursorMoveSamples = 10
 
+func mcpWindowLifecycleObserverCallback(
+  _ observer: AXObserver,
+  _ element: AXUIElement,
+  _ notification: CFString,
+  _ refcon: UnsafeMutableRawPointer?
+) {
+  guard let refcon = refcon else {
+    return
+  }
+  let binding = Unmanaged<McpWindowLifecycleBinding>
+    .fromOpaque(refcon)
+    .takeUnretainedValue()
+  binding.handle(element: element, notification: notification as String)
+}
+
+enum McpWindowLifecycleOutcome: Equatable {
+  case visible
+  case hidden
+  case unavailable
+  case stale
+}
+
+final class McpWindowLifecycleBinding {
+  let ownerId: String
+  let ownerLease: Int
+  let pid: pid_t
+  let targetWindowId: Int
+  private let element: AXUIElement
+  private let lock = NSLock()
+  private let ready = DispatchSemaphore(value: 0)
+  private let stopped = DispatchGroup()
+  private var active = true
+  private var observer: AXObserver?
+  private var runLoop: CFRunLoop?
+  private var cursorOffset: [String: Double]
+  private var status: String
+  private var revision: UInt64 = 0
+
+  init?(
+    ownerId: String,
+    ownerLease: Int,
+    pid: pid_t,
+    targetWindowId: Int,
+    element: AXUIElement,
+    cursorOffset: [String: Double],
+    status: String
+  ) {
+    self.ownerId = ownerId
+    self.ownerLease = ownerLease
+    self.pid = pid
+    self.targetWindowId = targetWindowId
+    self.element = element
+    self.cursorOffset = cursorOffset
+    self.status = status
+    stopped.enter()
+    let thread = Thread { [self] in
+      run()
+    }
+    thread.name = "Computer Use exact-window lifecycle"
+    thread.start()
+    if ready.wait(timeout: .now() + .seconds(1)) == .timedOut {
+      stop()
+      return nil
+    }
+    lock.lock()
+    let started = observer != nil && active
+    lock.unlock()
+    if !started {
+      stop()
+      return nil
+    }
+  }
+
+  deinit {
+    stop()
+  }
+
+  func matches(
+    ownerId: String,
+    ownerLease: Int?,
+    pid: pid_t,
+    targetWindowId: Int
+  ) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return active &&
+      self.ownerId == ownerId &&
+      self.ownerLease == ownerLease &&
+      self.pid == pid &&
+      self.targetWindowId == targetWindowId
+  }
+
+  func update(cursorOffset: [String: Double], status: String) {
+    lock.lock()
+    if active {
+      self.cursorOffset = cursorOffset
+      self.status = status
+      revision &+= 1
+    }
+    lock.unlock()
+  }
+
+  func stop() {
+    lock.lock()
+    active = false
+    let currentRunLoop = runLoop
+    lock.unlock()
+    if let currentRunLoop = currentRunLoop {
+      CFRunLoopStop(currentRunLoop)
+      CFRunLoopWakeUp(currentRunLoop)
+    }
+    _ = stopped.wait(timeout: .now() + .seconds(1))
+  }
+
+  func handle(element: AXUIElement, notification: String) {
+    guard CFEqual(self.element, element) else {
+      return
+    }
+    switch notification {
+    case kAXWindowMiniaturizedNotification,
+      kAXWindowDeminiaturizedNotification,
+      kAXWindowMovedNotification,
+      kAXWindowResizedNotification:
+      reconcileCurrentWindow(event: notification)
+    case kAXUIElementDestroyedNotification:
+      guard requestStop() else { return }
+      _ = mcpOverlayRequest([
+        "type": "destroy",
+        "payload": [
+          "ownerId": ownerId,
+          "ownerLease": ownerLease,
+          "lifecycleEvent": "target-window-destroyed",
+        ],
+      ])
+    default:
+      return
+    }
+  }
+
+  private func run() {
+    var createdObserver: AXObserver?
+    var registered: [CFString] = []
+    var sourceAdded = false
+    defer {
+      if let createdObserver = createdObserver {
+        for notification in registered {
+          AXObserverRemoveNotification(createdObserver, element, notification)
+        }
+        if sourceAdded {
+          CFRunLoopRemoveSource(
+            CFRunLoopGetCurrent(),
+            AXObserverGetRunLoopSource(createdObserver),
+            .defaultMode
+          )
+        }
+      }
+      lock.lock()
+      observer = nil
+      runLoop = nil
+      lock.unlock()
+      stopped.leave()
+    }
+    let createResult = AXObserverCreate(
+      pid,
+      mcpWindowLifecycleObserverCallback,
+      &createdObserver
+    )
+    guard createResult == .success, let createdObserver = createdObserver else {
+      ready.signal()
+      return
+    }
+    let notifications = [
+      kAXWindowMiniaturizedNotification,
+      kAXWindowDeminiaturizedNotification,
+      kAXWindowMovedNotification,
+      kAXWindowResizedNotification,
+      kAXUIElementDestroyedNotification,
+    ]
+    let refcon = Unmanaged.passUnretained(self).toOpaque()
+    for notification in notifications {
+      if AXObserverAddNotification(
+        createdObserver,
+        element,
+        notification as CFString,
+        refcon
+      ) == .success {
+        registered.append(notification as CFString)
+      }
+    }
+    guard registered.count == notifications.count else {
+      ready.signal()
+      return
+    }
+    let currentRunLoop = CFRunLoopGetCurrent()
+    lock.lock()
+    if active {
+      observer = createdObserver
+      runLoop = currentRunLoop
+    }
+    let shouldRun = active
+    lock.unlock()
+    guard shouldRun else {
+      ready.signal()
+      return
+    }
+    CFRunLoopAddSource(
+      currentRunLoop,
+      AXObserverGetRunLoopSource(createdObserver),
+      .defaultMode
+    )
+    sourceAdded = true
+    ready.signal()
+    CFRunLoopRun()
+  }
+
+  private func snapshot() -> (
+    offset: [String: Double],
+    status: String,
+    revision: UInt64
+  )? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard active else {
+      return nil
+    }
+    return (cursorOffset, status, revision)
+  }
+
+  private func requestStop() -> Bool {
+    lock.lock()
+    guard active else {
+      lock.unlock()
+      return false
+    }
+    active = false
+    let currentRunLoop = runLoop
+    lock.unlock()
+    if let currentRunLoop = currentRunLoop {
+      CFRunLoopStop(currentRunLoop)
+      CFRunLoopWakeUp(currentRunLoop)
+    }
+    return true
+  }
+
+  @discardableResult
+  func reconcileCurrentWindow(event: String) -> McpWindowLifecycleOutcome {
+    guard let snapshot = snapshot() else {
+      return .stale
+    }
+    let minimized = axBool(element, kAXMinimizedAttribute) == true
+    let bounds = axRect(element)
+    let resolvedWindowId = windowIdentifier(
+      pid: pid,
+      summary: windowSummary(element, pid: pid)
+    )
+    lock.lock()
+    guard active && revision == snapshot.revision else {
+      lock.unlock()
+      return .stale
+    }
+    defer { lock.unlock() }
+    if minimized {
+      _ = mcpOverlayRequest([
+        "type": "update",
+        "payload": [
+          "ownerId": ownerId,
+          "ownerLease": ownerLease,
+          "targetVisibility": "hidden",
+          "status": snapshot.status,
+          "lifecycleEvent": "target-window-miniaturized",
+        ],
+      ])
+      return .hidden
+    }
+    let exactWindowIsAvailable =
+      resolvedWindowId == targetWindowId ||
+      event == kAXWindowDeminiaturizedNotification
+    guard let bounds = bounds,
+      exactWindowIsAvailable
+    else {
+      _ = mcpOverlayRequest([
+        "type": "destroy",
+        "payload": [
+          "ownerId": ownerId,
+          "ownerLease": ownerLease,
+          "lifecycleEvent": "target-window-unavailable",
+        ],
+      ])
+      return .unavailable
+    }
+    let point: [String: Double] = [
+      "x": bounds["x"]! + (snapshot.offset["x"] ?? 0),
+      "y": bounds["y"]! + (snapshot.offset["y"] ?? 0),
+    ]
+    let response = mcpOverlayRequest([
+      "type": "update",
+      "payload": [
+        "ownerId": ownerId,
+        "ownerLease": ownerLease,
+        "agentCursor": point,
+        "durationMs": 0,
+        "pathSamples": [],
+        "pointerPath": [],
+        "status": snapshot.status,
+        "targetBounds": bounds,
+        "targetWindowId": targetWindowId,
+        "targetVisibility": "window-bound",
+        "lifecycleEvent": event,
+      ],
+    ])
+    return response["visible"] as? Bool == true ? .visible : .unavailable
+  }
+
+}
+
 final class McpComputerUseSession {
   let id: String
+  var overlayOwnerId: String
+  var overlayOwnerLease: Int?
   var targetApp: String?
   var targetWindowId: Int?
   var includeScreenshotData: Bool
@@ -2329,6 +2646,7 @@ final class McpComputerUseSession {
   var cursorTargetWindowId: Int?
   var cursorWindowOffset: [String: Double]?
   var pointerPath: [[String: Any]] = []
+  var windowLifecycleBinding: McpWindowLifecycleBinding?
   var overlay: [String: Any] = [
     "mode": "target-bound",
     "visible": false,
@@ -2339,6 +2657,8 @@ final class McpComputerUseSession {
 
   init(id: String, args: [String: Any]) {
     self.id = id
+    self.overlayOwnerId = "\(id):\(UUID().uuidString)"
+    self.overlayOwnerLease = nil
     self.targetApp = args["app"] as? String
     self.targetWindowId = number(args["windowId"]).map(Int.init)
     self.includeScreenshotData = (args["includeScreenshotData"] as? Bool) == true
@@ -2351,6 +2671,8 @@ final class McpComputerUseSession {
   }
 
   func updateOptions(_ args: [String: Any]) {
+    let previousTargetApp = targetApp
+    let previousTargetWindowId = targetWindowId
     if let app = args["app"] as? String {
       targetApp = app
     }
@@ -2365,6 +2687,10 @@ final class McpComputerUseSession {
     }
     if let planOnlyValue = args["planOnly"] as? Bool {
       planOnly = planOnlyValue
+    }
+    if targetApp != previousTargetApp ||
+      targetWindowId != previousTargetWindowId {
+      mcpRotateOverlayOwner(self)
     }
   }
 
@@ -2604,78 +2930,258 @@ func mcpPublishOverlay(
     "systemCursorMoved": false,
     "error": error as Any,
   ]
-  let response = mcpOverlayRequest([
-    "type": "update",
-    "payload": [
-      "ownerId": session.id,
-      "agentCursor": point,
-      "durationMs": recordMovement ? 180 : 0,
-      "pathSamples": path,
-      "pointerPath": session.pointerPath,
-      "status": actionState,
-      "targetBounds": targetContext["targetBounds"] as Any,
-      "targetWindowId": targetContext["targetWindowId"] as Any,
-      "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
-      "visualProof": proof,
-      "label": [
-        "app": session.targetApp as Any,
-        "action": actionType as Any,
-        "state": actionState,
+  mcpPrepareWindowLifecycleOwner(
+    session,
+    targetWindowId: Int(number(targetContext["targetWindowId"]) ?? -1)
+  )
+  var response: [String: Any] = [:]
+  for attempt in 0...1 {
+    response = mcpOverlayRequest([
+      "type": "update",
+      "payload": [
+        "ownerId": session.overlayOwnerId,
+        "agentCursor": point,
+        "durationMs": recordMovement ? 180 : 0,
+        "pathSamples": path,
+        "pointerPath": session.pointerPath,
+        "status": actionState,
+        "targetBounds": targetContext["targetBounds"] as Any,
+        "targetWindowId": targetContext["targetWindowId"] as Any,
+        "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
+        "visualProof": proof,
+        "label": [
+          "app": session.targetApp as Any,
+          "action": actionType as Any,
+          "state": actionState,
+        ],
       ],
-    ],
-  ])
-  if response["superseded"] as? Bool == true || response["ignored"] as? Bool == true {
-    return [
-      "mode": "target-bound",
-      "visible": false,
-      "publication": "superseded",
-      "reason": response["reason"] ?? "Overlay publication was superseded by another session.",
-    ]
+    ])
+    if response["superseded"] as? Bool != true &&
+      response["ignored"] as? Bool != true {
+      break
+    }
+    guard attempt == 0 else {
+      return [
+        "mode": "target-bound",
+        "visible": false,
+        "publication": "superseded",
+        "reason": response["reason"] ?? "Overlay publication was superseded by another session.",
+      ]
+    }
+    mcpRotateOverlayOwner(session)
   }
+  session.overlayOwnerLease = number(response["ownerLease"]).map(Int.init)
   let visible = response["visible"] as? Bool ?? response["available"] as? Bool ?? false
   session.overlay = [
     "mode": "target-bound",
     "visible": visible,
     "state": actionState,
     "publication": visible ? "window-bound" : "failed",
-    "ownerId": session.id,
+    "ownerId": session.overlayOwnerId,
     "reason": visible ? NSNull() : response["reason"] ?? "Overlay update was unavailable.",
   ]
+  if visible {
+    let bindingOutcome = mcpBindWindowLifecycle(
+      session,
+      point: point,
+      status: actionState,
+      targetWindowId: Int(number(targetContext["targetWindowId"]) ?? -1)
+    )
+    switch bindingOutcome {
+    case .visible:
+      break
+    case .hidden:
+      session.overlay = [
+        "mode": "target-bound",
+        "visible": false,
+        "state": actionState,
+        "publication": "window-hidden",
+        "ownerId": session.overlayOwnerId,
+        "reason": "Agent cursor overlay is hidden because the target window is minimized.",
+      ]
+    case .unavailable, .stale:
+      session.overlay = [
+        "mode": "target-bound",
+        "visible": false,
+        "state": actionState,
+        "publication": "binding-failed",
+        "ownerId": session.overlayOwnerId,
+        "reason": "Agent cursor overlay could not observe the exact target window.",
+      ]
+    }
+  }
   return session.overlay
 }
 
-func mcpClaimHiddenOverlay(_ session: McpComputerUseSession) {
+func mcpPrepareWindowLifecycleOwner(
+  _ session: McpComputerUseSession,
+  targetWindowId: Int
+) {
+  guard let binding = session.windowLifecycleBinding,
+    let targetApp = session.observation?["targetApp"] as? [String: Any],
+    let pidValue = number(targetApp["processIdentifier"]).map(Int32.init),
+    !binding.matches(
+      ownerId: session.overlayOwnerId,
+      ownerLease: session.overlayOwnerLease,
+      pid: pidValue,
+      targetWindowId: targetWindowId
+    )
+  else {
+    return
+  }
+  mcpRotateOverlayOwner(session)
+}
+
+func mcpRotateOverlayOwner(_ session: McpComputerUseSession) {
+  session.windowLifecycleBinding?.stop()
+  session.windowLifecycleBinding = nil
+  session.overlayOwnerId = "\(session.id):\(UUID().uuidString)"
+  session.overlayOwnerLease = nil
+}
+
+func mcpTerminalizeWindowLifecycle(
+  _ session: McpComputerUseSession,
+  lifecycleEvent: String
+) {
+  let retiredOwnerId = session.overlayOwnerId
+  let retiredOwnerLease = session.overlayOwnerLease
+  mcpRotateOverlayOwner(session)
+  var payload: [String: Any] = [
+    "ownerId": retiredOwnerId,
+    "lifecycleEvent": lifecycleEvent,
+  ]
+  if let retiredOwnerLease = retiredOwnerLease {
+    payload["ownerLease"] = retiredOwnerLease
+  }
   _ = mcpOverlayRequest([
+    "type": "destroy",
+    "payload": payload,
+  ])
+}
+
+func mcpBindWindowLifecycle(
+  _ session: McpComputerUseSession,
+  point: [String: Double],
+  status: String,
+  targetWindowId: Int
+) -> McpWindowLifecycleOutcome {
+  guard targetWindowId > 0,
+    let ownerLease = session.overlayOwnerLease,
+    let targetApp = session.observation?["targetApp"] as? [String: Any],
+    let pidValue = number(targetApp["processIdentifier"]).map(Int32.init),
+    let window = targetApp["window"] as? [String: Any],
+    let bounds = mcpWindowBounds(window),
+    let boundsX = number(bounds["x"]),
+    let boundsY = number(bounds["y"]),
+    let selected = preferredWindow(
+      pid: pidValue,
+      explicitWindowId: targetWindowId
+    ),
+    Int(number(selected.summary["windowId"]) ?? -1) == targetWindowId
+  else {
+    let retiredOwnerId = session.overlayOwnerId
+    let retiredOwnerLease = session.overlayOwnerLease
+    mcpRotateOverlayOwner(session)
+    var payload: [String: Any] = [
+      "ownerId": retiredOwnerId,
+      "lifecycleEvent": "target-window-binding-unavailable",
+    ]
+    if let retiredOwnerLease = retiredOwnerLease {
+      payload["ownerLease"] = retiredOwnerLease
+    }
+    _ = mcpOverlayRequest([
+      "type": "destroy",
+      "payload": payload,
+    ])
+    return .unavailable
+  }
+  let offset: [String: Double] = [
+    "x": (point["x"] ?? 0) - boundsX,
+    "y": (point["y"] ?? 0) - boundsY,
+  ]
+  if let binding = session.windowLifecycleBinding,
+    binding.matches(
+      ownerId: session.overlayOwnerId,
+      ownerLease: session.overlayOwnerLease,
+      pid: pidValue,
+      targetWindowId: targetWindowId
+  ) {
+    binding.update(cursorOffset: offset, status: status)
+    let outcome = binding.reconcileCurrentWindow(
+      event: "target-window-binding-updated"
+    )
+    if outcome == .unavailable || outcome == .stale {
+      mcpTerminalizeWindowLifecycle(
+        session,
+        lifecycleEvent: "target-window-binding-unavailable"
+      )
+    }
+    return outcome
+  }
+  session.windowLifecycleBinding?.stop()
+  guard let binding = McpWindowLifecycleBinding(
+    ownerId: session.overlayOwnerId,
+    ownerLease: ownerLease,
+    pid: pidValue,
+    targetWindowId: targetWindowId,
+    element: selected.element,
+    cursorOffset: offset,
+    status: status
+  ) else {
+    mcpTerminalizeWindowLifecycle(
+      session,
+      lifecycleEvent: "target-window-binding-unavailable"
+    )
+    return .unavailable
+  }
+  session.windowLifecycleBinding = binding
+  let outcome = binding.reconcileCurrentWindow(
+    event: "target-window-binding-ready"
+  )
+  if outcome == .unavailable || outcome == .stale {
+    mcpTerminalizeWindowLifecycle(
+      session,
+      lifecycleEvent: "target-window-binding-unavailable"
+    )
+  }
+  return outcome
+}
+
+func mcpClaimHiddenOverlay(_ session: McpComputerUseSession) {
+  let response = mcpOverlayRequest([
     "type": "update",
     "payload": [
-      "ownerId": session.id,
+      "ownerId": session.overlayOwnerId,
       "agentCursor": session.agentCursor as Any,
       "targetVisibility": "hidden",
       "status": session.overlay["state"] ?? session.status,
       "visualProof": NSNull(),
     ],
   ])
+  session.overlayOwnerLease = number(response["ownerLease"]).map(Int.init)
 }
 
 func mcpDestroyOverlay(
-  _ session: McpComputerUseSession?,
+  _ session: McpComputerUseSession,
   clearLogicalCursor: Bool = true
 ) {
   var payload: [String: Any] = [:]
-  if let session = session {
-    payload["ownerId"] = session.id
-  } else {
-    payload["force"] = true
+  let retiredOwnerId = session.overlayOwnerId
+  let retiredOwnerLease = session.overlayOwnerLease
+  mcpRotateOverlayOwner(session)
+  payload["ownerId"] = retiredOwnerId
+  if let retiredOwnerLease = retiredOwnerLease {
+    payload["ownerLease"] = retiredOwnerLease
   }
   _ = mcpOverlayRequest(["type": "destroy", "payload": payload])
   if clearLogicalCursor {
-    session?.agentCursor = nil
-    session?.cursorEstablishedByAction = false
-    session?.cursorTargetWindowId = nil
-    session?.cursorWindowOffset = nil
-    session?.pointerPath.removeAll()
+    session.agentCursor = nil
+    session.cursorEstablishedByAction = false
+    session.cursorTargetWindowId = nil
+    session.cursorWindowOffset = nil
+    session.pointerPath.removeAll()
   }
-  session?.overlay = [
+  session.overlay = [
     "mode": "target-bound",
     "visible": false,
     "state": "stopped",
@@ -2865,7 +3371,9 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
     let session = sessions.removeValue(forKey: id)
     session?.status = "stopped"
     session?.updatedAtMs = nowUnixTimestampMs()
-    mcpDestroyOverlay(session)
+    if let session = session {
+      mcpDestroyOverlay(session)
+    }
     return formatMcpToolResult([
       "ok": true,
       "tool": name,

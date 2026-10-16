@@ -6,6 +6,7 @@ const { pathToFileURL } = require("node:url");
 const {
   app,
   BrowserWindow,
+  desktopCapturer,
   dialog,
   ipcMain,
   net,
@@ -209,6 +210,12 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
       hostApp: app,
       systemPreferences,
       logger: console,
+      settleWindowOrdering: () =>
+        desktopCapturer.getSources({
+          types: ["window"],
+          thumbnailSize: { width: 0, height: 0 },
+          fetchWindowIcons: false,
+        }),
     }),
   beforeUpdate: () => app.whenReady(),
   logger: console,

@@ -54,9 +54,6 @@ function createComputerUseOverlayBridgeServer({
     }
     if (message.type === "destroy") {
       const result = await controller?.destroy?.(message.payload ?? {});
-      if (result?.ignored !== true) {
-        controller = null;
-      }
       return result ?? { available: true, visible: false, destroyed: true };
     }
     throw new Error(`Unsupported overlay bridge message: ${String(message.type)}`);
