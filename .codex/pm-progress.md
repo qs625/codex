@@ -23,15 +23,16 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   depends_on: canonical `4fe499701`; correct the live-summary slice without reverting committed Compact boundary fixes
   files: Compact conversation primary projection and focused thread/conversation/search/virtualization tests
   base_commit: `4fe499701`
-  status: pm_accepted_pending_merge
-  next_action: Merge owner commit with Git, then repeat the focused canonical projection tests and production build.
+  status: canonical_validated_pending_capsule
+  next_action: Include in the next complete Runtime Capsule after the `/telebot` title repair is merged and canonical-validated.
   evidence: Installed live summary fix makes provisional deltas visible, but keeps the entire old primary conversation visible above them because primary pruning only recognizes committed boundaries. User explicitly rejected this regression after previously requiring old Compact content to clear.
   product_contract: As soon as the typed `contextCompaction` marker starts, primary Conversation immediately begins a new round with that provisional marker. Its summary item follows and grows with live deltas; after completion, true subsequent tool/message/items continue below the marker and summary. Pre-Compact content, including an older committed boundary, is hidden from primary but remains durable for audit and typed rollback. Failure/cancel removes the provisional attempt and atomically restores the old committed primary view.
   invariants: no old or late pre-Compact item leaks under provisional; cells and entries/search/virtualization agree; retract restores the full old view; final preserves true post-Compact continuation; stable IDs, bounded memory and durable/model history remain unchanged.
   prohibited_paths: no final-only pruning, CSS hiding, durable deletion, text/hash/timestamp inference, duplicated backend events, new schema or state machine.
   regression_matrix: marker-start alone; summary-start and multi-delta; final plus post items; old committed plus second marker-start; failure/cancel; hydration; late old item; final reload/cold read; repeated Compact/search/virtualization.
-  validation: Owner reports thread tests 314/314; combined thread/conversation/search/virtualization/presentation/Conversation component suites pass; production Vite build and diff check pass. Fixed reviewer completed four rounds, repaired three P1 findings (untimed late-old leak, interleaved marker/summary loss, prior provisional late-summary leak), and reports final P0/P1/P2=0. Worktree clean. PM inspected the three-file diff and accepted the single presentation-boundary change: latest typed marker owns primary projection immediately, exact summary identity avoids interleaving ambiguity, typed injectedContext is the conservative continuation anchor, and no durable/schema/backend state was added.
-  commit: `012a23917a0af9b3b133a34ede2e3be55edf0174`
+  validation: Owner reports thread tests 314/314; combined thread/conversation/search/virtualization/presentation/Conversation component suites pass; production Vite build and diff check pass. Fixed reviewer completed four rounds, repaired three P1 findings (untimed late-old leak, interleaved marker/summary loss, prior provisional late-summary leak), and reports final P0/P1/P2=0. Worktree clean. PM inspected the three-file diff and accepted the single presentation-boundary change: latest typed marker owns primary projection immediately, exact summary identity avoids interleaving ambiguity, typed injectedContext is the conservative continuation anchor, and no durable/schema/backend state was added. PM merged with Git and repeated the combined focused suites plus production build successfully.
+  commit: owner `012a23917a0af9b3b133a34ede2e3be55edf0174`; canonical merge `21ea9f440`
+  pending_capsule_delivery: canonical `6a36e0555` or later
 
 - id: renderer-startup-crash-rollback
   owner: /self/owner_dev
@@ -42,15 +43,16 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   depends_on: canonical `4fe499701`; installed fixed release `sha256:bb7cd83c333079cbf5084ba5d745d6035c95dd2c32d567a29d1224655206c2a9`; reuse existing previous/Seed rollback
   files: renderer fatal/crash boundary IPC, Electron webContents lifecycle, Launcher candidate failure/rollback bridge and focused tests
   base_commit: `4fe499701`
-  status: pm_accepted_pending_merge
-  next_action: Merge owner commit with Git, then repeat focused Electron/React and Launcher fallback tests plus production build.
+  status: canonical_validated_pending_capsule
+  next_action: Include in the next complete Runtime Capsule after the `/telebot` title repair is merged and canonical-validated.
   evidence: Installed release `8835e699…` committed after payload registration but its renderer first frame entered the global crash boundary with a null-thread TypeError. Launcher did not mark the candidate failed or return to previous, leaving the client unusable. A later fixed release restored the UI, proving process registration/ready alone cannot cover renderer startup fatal.
   design_intent: Globally catch renderer fatal at Electron main. For any current-generation startup or steady-state fatal, first perform one controlled reload of the same release; a renderer healthy/mounted acknowledgement keeps the release, while a second fatal/load failure or failure to reach the existing bounded readiness deadline marks the release bad and feeds the existing previous-or-Seed rollback path. Use one generation-bound in-memory retry latch; do not introduce a health framework, schema, watchdog, polling or parallel selection state machine.
   invariants: stale/duplicate fatal cannot affect a newer launch; a successful one-shot reload does not rollback; a failed reload does rollback even after prior steady state; expected navigation/quit/restart is not failure; existing cooperative supervision, durable failure evidence, previous and Seed fallback semantics remain authoritative.
   prohibited_paths: no console-error rollback, error-text/component hardcoding, fixed sleeps, heartbeat/watchdog, manual control-file mutation, broad process kill or duplicated release rotation.
   regression_matrix: startup and steady-state React fatal/render-process-gone/did-fail-load; first reload success; reload fatal/load failure/readiness failure then previous or Seed rollback; stale and duplicate fatal; navigation/quit/restart; rollback failure/Blocked; normal startup.
-  validation: Owner reports Electron/React focused tests 32/32, production Vite build, Node syntax, diff check, and Launcher previous/Seed fallback tests pass. Fixed reviewer reports final findings closed. Worktree clean. PM inspected the seven-file diff and accepted the minimal launch-identity-bound in-memory reload budget, typed fatal/healthy IPC, startup/steady-state fatal sources, readiness deadline, and existing requestFatalPayloadExit handoff; no release-selection schema or parallel rollback state machine was introduced.
-  commit: `587502ac266bb761a0af3c249e6bb0f498cdbe9c`
+  validation: Owner reports Electron/React focused tests 32/32, production Vite build, Node syntax, diff check, and Launcher previous/Seed fallback tests pass. Fixed reviewer reports final findings closed. Worktree clean. PM inspected the seven-file diff and accepted the minimal launch-identity-bound in-memory reload budget, typed fatal/healthy IPC, startup/steady-state fatal sources, readiness deadline, and existing requestFatalPayloadExit handoff; no release-selection schema or parallel rollback state machine was introduced. PM merged with Git; canonical Electron lifecycle tests 26/26, Node syntax checks, production build, and the two actual Launcher previous/Seed fallback tests pass.
+  commit: owner `587502ac266bb761a0af3c249e6bb0f498cdbe9c`; canonical merge `6a36e0555`
+  pending_capsule_delivery: canonical `6a36e0555` or later
 
 - id: full-context-window-display
   owner: /self/owner_dev_2
@@ -74,16 +76,17 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   owner: /self/owner_dev
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: existing clean branch at `fcde2ee19`
-  task_type: persisted_thread_title_legacy_repair
+  task_type: project_vs_chat_thread_label_contract_fix
   depends_on: merge and sync canonical Compact/crash commits first; installed `0feb6725…`
-  files: thread title initialization/extraction and the narrow client/server projection needed to repair provably contaminated legacy titles
+  files: authoritative project-vs-chat classification and shared Workspace/navigation thread label projection
   base_commit: pending post-merge canonical
-  status: queued_for_original_owner
-  next_action: After owner_dev is synced to the merged canonical baseline, implement a bounded legacy repair and regression tests, preserving explicit user renames.
-  validation: Owner confirmed thread 01a0c7ae-efa9-7ae1-af27-5b2becb39b0c has canonical agent_path /telebot but initialized SQLite title equals restart recovery prompt. Legacy extractor selected compact-segment first UserMessage; newer extraction restrictions do not clear an already initialized title. Workspace faithfully prioritizes thread.name, while localStorage stores only tab ID order. PM verified title fallback and initialized-title-preserving upsert in source.
-  product_contract: Workspace tab for canonical `/telebot` must display `telebot` when its stored initialized title is provably legacy-contaminated by Compact/restart recovery content. Explicit user renames remain authoritative and must never be overwritten. Cold load, live hydration and subsequent restart converge on the same title.
-  prohibited_paths: no hardcoded `/telebot` special case, no blanket clearing of thread names, no matching one exact prompt string, no localStorage-only patch, and no migration that cannot distinguish explicit user rename from auto-initialized legacy title.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: PM inspects commit `826b29c7b` for authoritative Project-vs-Chat classification and consistent resolver adoption, then merges and repeats canonical tests if accepted.
+  validation: Owner confirmed thread 01a0c7ae-efa9-7ae1-af27-5b2becb39b0c has canonical agent_path /telebot but initialized SQLite title equals restart recovery prompt. Legacy extractor selected compact-segment first UserMessage; newer extraction restrictions do not clear an already initialized title. Workspace currently prioritizes thread.name, while localStorage stores only tab ID order. A proposed provenance repair was superseded by the user's authoritative product clarification: Project threads do not have title semantics at all, so persisted name contamination is irrelevant to display; Chat threads alone use title.
+  product_contract: Every Project thread, including roots and subagents, displays the canonical agentPath-derived task label and ignores persisted thread.name. Chat threads continue to display title and preserve rename behavior. Cold load, live hydration and restart converge on the same label.
+  prohibited_paths: no hardcoded `/telebot` or thread id, no title-text heuristic, no SQLite/schema/provenance migration, no clearing stored names, no localStorage-only patch, and no regression to Chat title/rename behavior.
+  owner_validation: thread 315/315, systemNotification 3/3, RightPanel 77/77, production build and diff check pass; fixed reviewer reports no blocking findings; worktree clean.
+  commit: `826b29c7b`
 
 - id: compact-summary-live-output-fix
   owner: /self/owner_dev_3
