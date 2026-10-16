@@ -945,11 +945,14 @@ WHERE id = ?
         thread_id: ThreadId,
         status: Option<&ThreadLifecycleStatus>,
     ) -> anyhow::Result<bool> {
-        let result = sqlx::query("UPDATE threads SET thread_status = ? WHERE id = ?")
-            .bind(serialize_thread_lifecycle_status(status)?)
-            .bind(thread_id.to_string())
-            .execute(self.pool.as_ref())
-            .await?;
+        let serialized_status = serialize_thread_lifecycle_status(status)?;
+        let result =
+            sqlx::query("UPDATE threads SET thread_status = ?, last_run_status = ? WHERE id = ?")
+                .bind(&serialized_status)
+                .bind(&serialized_status)
+                .bind(thread_id.to_string())
+                .execute(self.pool.as_ref())
+                .await?;
         Ok(result.rows_affected() > 0)
     }
 
@@ -1832,6 +1835,40 @@ mod tests {
     use protocol::subscriptions::PersistedSubscription;
     use protocol::subscriptions::ScheduleSpec;
     use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn set_thread_status_updates_canonical_and_legacy_columns_atomically() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread metadata should persist");
+        let status = ThreadLifecycleStatus::Active {
+            active_flags: vec![protocol::protocol::ThreadLifecycleActiveFlag::Running],
+        };
+
+        assert!(
+            runtime
+                .set_thread_status(thread_id, Some(&status))
+                .await
+                .expect("status update should succeed")
+        );
+
+        let (thread_status, last_run_status): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT thread_status, last_run_status FROM threads WHERE id = ?")
+                .bind(thread_id.to_string())
+                .fetch_one(runtime.pool.as_ref())
+                .await
+                .expect("status columns should load");
+        let expected = serde_json::to_string(&status).expect("status should serialize");
+        assert_eq!(thread_status.as_deref(), Some(expected.as_str()));
+        assert_eq!(last_run_status.as_deref(), Some(expected.as_str()));
+    }
 
     #[tokio::test]
     async fn backfill_thread_agent_path_is_stable_and_does_not_revive_deleted_thread() {

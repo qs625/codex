@@ -12,6 +12,7 @@ use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadItem;
+use app_server_protocol::ThreadLifecycleActiveFlag;
 use app_server_protocol::ThreadLifecycleFinalStatus;
 use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadLifecycleWaitReason;
@@ -35,6 +36,8 @@ use app_test_support::create_mock_responses_server_sequence;
 use app_test_support::create_mock_responses_server_sequence_unchecked;
 use app_test_support::to_response;
 use core_test_support::responses;
+use core_test_support::streaming_sse::StreamingSseChunk;
+use core_test_support::streaming_sse::start_streaming_sse_server;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -151,6 +154,198 @@ async fn thread_status_changed_emits_runtime_updates() -> Result<()> {
         mcp.read_stream_until_notification_message("turn/completed"),
     )
     .await??;
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn new_turn_reopens_persisted_final_status_and_returns_to_final() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let (complete_second_turn_tx, complete_second_turn_rx) = tokio::sync::oneshot::channel();
+    let mut complete_second_turn_tx = Some(complete_second_turn_tx);
+    let (server, _completions) = start_streaming_sse_server(vec![
+        vec![StreamingSseChunk {
+            gate: None,
+            body: create_final_assistant_message_sse_response("first done")?,
+        }],
+        vec![
+            StreamingSseChunk {
+                gate: None,
+                body: responses::sse(vec![responses::ev_response_created("resp-2")]),
+            },
+            StreamingSseChunk {
+                gate: Some(complete_second_turn_rx),
+                body: responses::sse(vec![
+                    responses::ev_assistant_message("msg-2", "second done"),
+                    responses::ev_completed("resp-2"),
+                ]),
+            },
+        ],
+    ])
+    .await;
+    create_config_toml(codex_home.path(), &server.uri())?;
+
+    let mut mcp =
+        McpProcess::new_with_env(codex_home.path(), &[("RUST_LOG", Some("info"))]).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let thread_start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let thread_start_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(thread_start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response(thread_start_resp)?;
+
+    for text in ["finish the first turn", "start new work"] {
+        let turn_start_id = mcp
+            .send_turn_start_request(TurnStartParams {
+                thread_id: thread.id.clone(),
+                input: vec![V2UserInput::Text {
+                    text: text.to_string(),
+                    text_elements: Vec::new(),
+                }],
+                model: Some("mock-model".to_string()),
+                ..Default::default()
+            })
+            .await?;
+        let turn_start_resp: JSONRPCResponse = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
+        )
+        .await??;
+        let _: TurnStartResponse = to_response(turn_start_resp)?;
+
+        if text == "finish the first turn" {
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                mcp.read_stream_until_notification_message("turn/completed"),
+            )
+            .await??;
+            mcp.clear_message_buffer();
+            continue;
+        }
+
+        let mut saw_reopened_active = false;
+        let deadline = tokio::time::Instant::now() + DEFAULT_READ_TIMEOUT;
+        while tokio::time::Instant::now() < deadline {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let message = timeout(remaining, mcp.read_next_message()).await??;
+            match message {
+                JSONRPCMessage::Notification(JSONRPCNotification {
+                    method,
+                    params: Some(params),
+                }) if method == "thread/status/changed" => {
+                    let notification: ThreadStatusChangedNotification =
+                        serde_json::from_value(params)?;
+                    if notification.thread_id == thread.id
+                        && matches!(
+                            notification.lifecycle_status,
+                            ThreadLifecycleStatus::Active { ref active_flags }
+                                if active_flags
+                                    == &[ThreadLifecycleActiveFlag::Running]
+                        )
+                    {
+                        saw_reopened_active = true;
+                    }
+                }
+                _ => {}
+            }
+            if saw_reopened_active {
+                break;
+            }
+        }
+        assert!(
+            saw_reopened_active,
+            "new work must reopen a previously completed thread as active"
+        );
+
+        let active_list_id = mcp
+            .send_thread_list_request(ThreadListParams {
+                cursor: None,
+                limit: Some(10),
+                sort_key: None,
+                sort_direction: None,
+                model_providers: Some(Vec::new()),
+                source_kinds: None,
+                archived: None,
+                cwd: None,
+                use_state_db_only: true,
+                search_term: None,
+            })
+            .await?;
+        let active_list_resp: JSONRPCResponse = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(active_list_id)),
+        )
+        .await??;
+        let ThreadListResponse {
+            data: active_threads,
+            ..
+        } = to_response(active_list_resp)?;
+        let active_thread = active_threads
+            .into_iter()
+            .find(|candidate| candidate.id == thread.id)
+            .context("active thread missing from state-db-only list")?;
+        assert_eq!(
+            active_thread.lifecycle_status,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+            "TurnStarted must persist Active/Running before model completion"
+        );
+
+        complete_second_turn_tx
+            .take()
+            .context("second turn completion gate already released")?
+            .send(())
+            .map_err(|_| anyhow::anyhow!("second turn completion gate was dropped"))?;
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_notification_message("turn/completed"),
+        )
+        .await??;
+    }
+
+    let list_id = mcp
+        .send_thread_list_request(ThreadListParams {
+            cursor: None,
+            limit: Some(10),
+            sort_key: None,
+            sort_direction: None,
+            model_providers: Some(Vec::new()),
+            source_kinds: None,
+            archived: None,
+            cwd: None,
+            use_state_db_only: true,
+            search_term: None,
+        })
+        .await?;
+    let list_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(list_id)),
+    )
+    .await??;
+    let ThreadListResponse { data, .. } = to_response(list_resp)?;
+    let listed = data
+        .into_iter()
+        .find(|candidate| candidate.id == thread.id)
+        .context("completed thread missing from state-db-only list")?;
+    assert!(
+        matches!(
+            listed.lifecycle_status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Completed { .. }
+            }
+        ),
+        "completed second turn must persist Final, got {:?}",
+        listed.lifecycle_status
+    );
 
     Ok(())
 }

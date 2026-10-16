@@ -1,9 +1,6 @@
 const {
   RESTART_RECOVERY_PROMPTS,
 } = require("./restartRecoveryPrompts.cjs");
-const {
-  isDoneThreadLifecycleStatus,
-} = require("./threadLifecycleStatus.cjs");
 
 function createThreadAutoResumeCoordinator({
   readThread,
@@ -390,17 +387,12 @@ function isActiveLifecycleStatus(status) {
 }
 
 function isAutoResumeTargetLifecycleStatus(status) {
-  switch (status?.type) {
-    case "initializing":
-    case "active":
-    case "systemError":
-      return true;
-    case "waiting":
-    case "final":
-      return !isDoneThreadLifecycleStatus(status);
-    default:
-      return false;
-  }
+  return (
+    status?.type === "active" &&
+    Array.isArray(status.activeFlags) &&
+    status.activeFlags.length === 1 &&
+    status.activeFlags[0] === "running"
+  );
 }
 
 function autoResumePromptForOccurrence(occurrenceId = null) {
