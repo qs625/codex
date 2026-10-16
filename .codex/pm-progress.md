@@ -80,13 +80,15 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   depends_on: merge and sync canonical Compact/crash commits first; installed `0feb6725…`
   files: authoritative project-vs-chat classification and shared Workspace/navigation thread label projection
   base_commit: pending post-merge canonical
-  status: owner_complete_pm_acceptance
-  next_action: PM inspects commit `826b29c7b` for authoritative Project-vs-Chat classification and consistent resolver adoption, then merges and repeats canonical tests if accepted.
+  status: canonical_validated_pending_capsule
+  next_action: Include canonical merge in the next complete Runtime Capsule and verify the installed `/telebot` Workspace tab displays the agent-path-derived label while Chat titles remain unchanged.
   validation: Owner confirmed thread 01a0c7ae-efa9-7ae1-af27-5b2becb39b0c has canonical agent_path /telebot but initialized SQLite title equals restart recovery prompt. Legacy extractor selected compact-segment first UserMessage; newer extraction restrictions do not clear an already initialized title. Workspace currently prioritizes thread.name, while localStorage stores only tab ID order. A proposed provenance repair was superseded by the user's authoritative product clarification: Project threads do not have title semantics at all, so persisted name contamination is irrelevant to display; Chat threads alone use title.
   product_contract: Every Project thread, including roots and subagents, displays the canonical agentPath-derived task label and ignores persisted thread.name. Chat threads continue to display title and preserve rename behavior. Cold load, live hydration and restart converge on the same label.
   prohibited_paths: no hardcoded `/telebot` or thread id, no title-text heuristic, no SQLite/schema/provenance migration, no clearing stored names, no localStorage-only patch, and no regression to Chat title/rename behavior.
   owner_validation: thread 315/315, systemNotification 3/3, RightPanel 77/77, production build and diff check pass; fixed reviewer reports no blocking findings; worktree clean.
-  commit: `826b29c7b`
+  pm_validation: PM inspected the six-file diff and accepted reuse of `isProjectRootThread`/`isSubagentThread`, a single path-derived label resolver, full-path identity preservation, Chat title preservation, and no schema/data changes. Canonical combined focused suites pass 395/395; production build and diff check pass.
+  commit: owner `826b29c7b9f53650254692aec31495d005ddca70`; canonical merge `58743284b`
+  pending_capsule_delivery: canonical `58743284b` or later
 
 - id: compact-summary-live-output-fix
   owner: /self/owner_dev_3
