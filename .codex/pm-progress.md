@@ -10,9 +10,35 @@
 
 ## Current Goal
 
-Release `sha256:e200c0f4e505cb16d0b4b6cb8aae4d00cabad35c8fe33485f8c02efe85712d34` from canonical `dbf59ab4ac28b832e97a43c9dfd17bf866c7c979` is installed and running. Launcher selected/current/active launch agree, previous is `sha256:749288c3f55e561dedcf0f0fa09e1ef696252f1099b8d61a4eeb6cf0e150e5ef`, and pending selection is empty. Generic init-context instructions, exact Compact-boundary cleanup, absolute/fallback auto-Compact thresholds and exact-window persistent cursor publication are installed-effective and passed self-debug.
+Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e` from canonical `fcde2ee198f6ffc331a5227da642f4a7037fee03` is installed and running. Launcher selected/current/active agree, previous is `e200c0f4…`, pending selection and last failure are empty. Runtime/app-server paths, manifest (293 entries), arm64 executables and strict signatures verified; Electron 37.10.3 renderer uses this artifact with zero observed console errors/warnings. Run Config live Apply survived a second complete Runtime restart. Computer Use installed acceptance remains open; helper normalized content matches this release (raw signed SHA difference is expected after stable-bundle re-signing). User additionally requests diagnosis of missing real-time Compact summary.
 
 ## Active Work
+
+- id: telebot-workspace-tab-title-diagnosis
+  owner: /self/owner_dev
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: existing clean branch at `fcde2ee19`
+  task_type: read_only_ui_diagnosis
+  depends_on: installed `0feb6725…`
+  files: thread name/path metadata, Workspace tab title selection and hydration (read-only)
+  base_commit: `fcde2ee19`
+  status: in_progress
+  next_action: Compare actual /telebot metadata and tab label; explain cause and propose minimal fix without mutating thread or renderer navigation.
+  validation: Pending owner evidence.
+  commit: none
+
+- id: compact-summary-no-live-output-diagnosis
+  owner: /self/owner_dev_3
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: existing clean branch at `fcde2ee19`
+  task_type: read_only_regression_diagnosis
+  depends_on: installed `0feb6725…`
+  files: Compact stream events, live display projection, renderer and recent Compact-boundary changes (read-only)
+  base_commit: `fcde2ee19`
+  status: diagnosis_complete_pending_final_recommendation
+  next_action: Report confirmed projection regression; additionally verify superseded-summary filtering when an older committed boundary exists. No implementation authorized by the diagnostic question.
+  validation: Owner traced installed source to cccba5b86. Backend typed summary start/delta/final and renderer accumulation remain wired; conversation.ts provisionalCompactSummaryIds explicitly hides the summary until marker completion. PM inspected this filter and flagged that supersededCompactSummaryIds also collects uncommitted markers. No forced Compact, code writes or new builds.
+  commit: none
 
 - id: computer-use-window-bound-continuous-interaction
   owner: /self/owner_dev_2
@@ -23,7 +49,7 @@ Release `sha256:e200c0f4e505cb16d0b4b6cb8aae4d00cabad35c8fe33485f8c02efe85712d34
   depends_on: canonical `6385abf5f0acedd37f30183aa928be9a3ead9726`; installed release `sha256:e200c0f4e505cb16d0b4b6cb8aae4d00cabad35c8fe33485f8c02efe85712d34`; preserve concise facts, stable helper identity and exact-window persistent-cursor work
   files: Swift Computer Use helper session/overlay lifecycle, target-window hit testing and input dispatch, JS/Electron manager only where installed/helper parity requires it, focused helper/overlay/MCP tests
   base_commit: `6385abf5f0acedd37f30183aa928be9a3ead9726`
-  status: canonical_validated_pending_capsule
+  status: installed_pending_behavior_acceptance
   evidence: Installed Firefox test showed logical `move` publishes a window-bound cursor, but raw coordinate `click` is rejected even while Firefox is frontmost; semantic AX press succeeds. User reports cursor is visible only during operations instead of continuously for the active session and that entering text for a background target can affect the foreground app.
   product_contract: While a Computer Use session targets a valid exact window, its virtual cursor/overlay remains continuously bound immediately above that window from session start/first established cursor until stop, target invalidation, minimization or explicit target switch. Foreground/background is observation and ordinary z-order only: it must not gate, branch or retarget action semantics. The same target-bound action path operates whether the target is frontmost or occluded. Pointer movement, hit-tested click/press and text entry are delivered only to the exact target window/control; background actions must never inject into or mutate the current foreground app. When the user returns to the target app, the cursor appears at its last logical position without a new action.
   design_intent: Make target window identity—not workspace activation—the sole authority for cursor lifetime and action routing. Reuse the existing session-owned logical cursor, exact-window overlay host and Accessibility resolution. Replace or block any global native-input path that can follow the current keyboard recipient; add target-bound coordinate hit testing/AX dispatch where the user-visible pointer workflow requires it. Keep normal macOS window ordering rather than introducing a global overlay.
@@ -31,10 +57,10 @@ Release `sha256:e200c0f4e505cb16d0b4b6cb8aae4d00cabad35c8fe33485f8c02efe85712d34
   prohibited_paths: No foreground/frontmost gate for action eligibility or overlay lifetime; no `NSWorkspace` activation as a dispatch prerequisite; no activating/raising the target to make an action work; no global `CGEvent` keyboard/mouse injection for a background target; no system cursor warping; no global always-on-top overlay; no coordinate fallback that bypasses exact-window AX ownership; no fake pointer animation disconnected from the dispatched target; no CSS/client-only concealment; no broad new state machine when existing session/window facts suffice.
   expected_implementation: First reproduce cursor disappearance and foreground-input leakage on the installed/helper-equivalent path. Trace move/click/type/setText and overlay reconciliation through Swift helper plus JS/Electron parity. Keep one session-owned cursor/host alive across idle periods and workspace activation changes. Resolve coordinate clicks by exact-window-local AX hit testing and dispatch only to a verified descendant/control; bind subsequent text entry to the verified writable target or use direct AX value mutation, never the ambient focused application. If a general key action cannot be made target-bound safely, return a typed unsupported result consistently in foreground and background instead of injecting globally.
   regression_matrix: session start before/after first move; idle persistence without new action; Firefox foreground→Morpheus→Firefox and inverse transitions; same move/click/text sequence in both visibility states; coordinate hit on button, writable input and non-actionable area; text into background Firefox while a sentinel field in Morpheus is focused; foreground sentinel remains unchanged; target window move/resize; occluded/minimized/closed/stale/switched target; ambiguous hit/writable/pressable failures; stop/restart; concurrent sessions; real system cursor unchanged; concise/diagnostic facts; stable helper installed-path equivalence.
-  next_action: Include it with the Run Config persistence fix in the complete Runtime Capsule and run installed visual/input-isolation acceptance.
+  next_action: Owner must resolve visual evidence discrepancy: after idle and foreground transition logical cursor remains bound at (915.25,52), overlay reports visible/window-bound, but screenshot did not clearly show the virtual cursor. Session pm-installed-acceptance was stopped after observation; stop returned visible=false. Background coordinate new-tab click, address-bar AXComboBox focus and AX set-value all succeeded on exact window 299068; foreground Morpheus composer remained empty before/after, audit reported systemCursorMoved=false. Test added one Firefox new tab with unsubmitted acceptance text. Owner verified production materializer against a temporary installed-helper copy returns unchanged, marker matches current Runtime and strict signature passes; raw signed SHA mismatch was a false alarm.
   validation: Owner traced the installed/helper-equivalent path and retained the existing session-owned cursor/overlay lifecycle. The implementation binds the first successful non-minimized exact window to the session, requires the same valid non-minimized ID for every side-effect action, unifies missing/minimized as `target-window-unavailable` and different valid ID as `target-window-mismatch`, and adds exact-window AX coordinate hit testing. Verified writable text roles focus, known action roles press and unknown conflicting roles fail closed. Overlay publication proof no longer gates AX dispatch by visibility; unsupported global input remains undispatched. Fixed reviewer found and owner repaired cross-window fallback, minimized/missing-ID dispatch, source-test coverage and taxonomy parity; final High/Medium=0. Owner and canonical main both pass native 11/11, overlay 43/43, manager 133/133 and MCP wrapper 36/36; syntax and diff checks pass; dev-2 is clean. PM design inspection found no new activate/raise, CGEvent, real-cursor movement or cross-window fallback path.
   commit: owner `e8bb435d3`; canonical merge `8f9a1e1f64ff8b90e63413a0d5d64955cbab5c49`
-  pending_capsule_delivery: required after canonical merge and installed visual/input-isolation acceptance
+  pending_capsule_delivery: none; behavioral acceptance remains
 
 - id: run-config-thread-overrides-not-persisted
   owner: /self/owner_dev
@@ -45,7 +71,7 @@ Release `sha256:e200c0f4e505cb16d0b4b6cb8aae4d00cabad35c8fe33485f8c02efe85712d34
   depends_on: canonical `6385abf5f0acedd37f30183aa928be9a3ead9726`; installed Run Config output-speed slice `d86882946`; preserve existing typed model/provider/reasoning/serviceTier transport
   files: Run Config apply/read projection, thread/session durable configuration ownership and focused frontend/Electron/app-server/thread-service tests; schema only if owner proves no existing durable thread fact can represent the overrides
   base_commit: `6385abf5f0acedd37f30183aa928be9a3ead9726`
-  status: canonical_validated_pending_capsule
+  status: installed_restart_verified_pending_clear_acceptance
   evidence: User reports that selected model, reasoning effort and output speed apply during the live session but revert to default after Runtime restart. The installed Run Config slice explicitly used a current-thread runtime overlay and did not establish restart persistence.
   product_contract: Applying Run Config atomically updates and durably persists the current thread's model identity/provider, reasoning effort and output-speed/service-tier override. Reload, cold thread reopen and full Runtime Capsule restart restore the exact supported selection before rendering the picker and before the next turn is submitted. New threads and other threads retain their own defaults/overrides.
   design_intent: Give one authoritative thread-scoped durable configuration fact to both live runtime and cold restore, reusing existing thread/session metadata or persisted config/events. Apply success must mean the durable write and live runtime update agree; read/hydration must not reconstruct selection from transient React state or global defaults.
@@ -53,10 +79,10 @@ Release `sha256:e200c0f4e505cb16d0b4b6cb8aae4d00cabad35c8fe33485f8c02efe85712d34
   prohibited_paths: No localStorage-only persistence; no UI-only cache; no global config mutation for a thread override; no inference from last assistant/model text; no independent writes that can persist a mixed triple; no resetting to defaults while async thread/read or model/list is still loading; no new schema/state machine if an existing durable thread configuration boundary suffices.
   expected_implementation: Trace Run Config Apply through renderer/preload/Electron/app-server to the live turn configuration and trace thread/read/start/resume/cold restore. Reuse the narrowest existing durable thread metadata/config command, make its acknowledgement authoritative, then hydrate the picker/runtime from the same fact. Add a real restart/cold-read test, not only component remount coverage.
   regression_matrix: model-only, reasoning-only, tier-only and all-three Apply; explicit null/default; reload; thread switch away/back; cold app-server restore; full runtime restart-equivalent reconstruction; next turn request carries restored triple; concurrent Apply and stale response; cancel/failure rollback; model removed or tier unsupported after restart; two threads with different selections; new thread defaults; native/external provider paths.
-  next_action: Include it with the Computer Use fix in the complete Runtime Capsule and run installed restart acceptance.
+  next_action: Finish explicit-default acceptance without overwriting newer user selections. UI Apply at 2026-10-16T05:01:01Z persisted `gpt-6-astra/openai/high/priority` atomically; second complete restart restored picker and thread/read four fields, and next turn_context used gpt-6-astra/high. At 05:06:40Z a newer config `gpt-5.6-sol/openai/low/priority` appeared during PM restoration draft; PM stopped config manipulation to preserve latest selection. Thread is `01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b`.
   validation: Owner proved the old Apply path only updated renderer/Electron transient maps and next-turn overrides. The fix introduces one atomic `ThreadRunConfigUpdated` rollout fact, one `thread/runConfig/set` RPC, one nullable JSON SQLite projection and one session write path serialized with turn configuration changes. Rollout remains authority; three native resume/cold-materialization paths hydrate from latest history before live creation, and normal thread/read reuses that history scan. Apply acknowledgement follows durable append/flush and live commit; UI publishes committed selection only after acknowledgement and blocks all send paths while pending. Fixed reviewer found and owner repaired five initial P1s, stale live creation before rollout hydration, explicit reasoning clear, normal-read duplicate scan, exhaustive non-display consumers and mechanical wiring; final P0-P3=0. Owner and canonical main passed full app-server restart E2E 1/1 with deliberately stale SQLite, blocking-append concurrency, persistence failure, thread-store atomic patch, app-server resume merge, protocol display exclusion, rollout model-context exclusion, focused Electron/UI tests and a non-release app-server build. Task Rust files pass targeted rustfmt and diff check. State crate focused lib test remains blocked by 107 pre-existing unrelated compilation errors; production state code compiled through the app-server build.
   commit: owner `5e11bef8cbe1ad3ccf17cdeee493112b85cc025d`; canonical merge `784524905280ca0890b28ca0587004a68cd53578`
-  pending_capsule_delivery: required after canonical merge and installed restart acceptance
+  pending_capsule_delivery: none; explicit-default acceptance remains
 
 - id: init-context-instructions-source-separation
   owner: /self/owner_dev_2
