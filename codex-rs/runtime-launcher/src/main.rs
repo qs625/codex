@@ -2,6 +2,7 @@
 mod supported {
     use clap::Parser;
     use clap::Subcommand;
+    use runtime_launcher::ActivationRequests;
     use runtime_launcher::CapsuleTarget;
     use runtime_launcher::LauncherPaths;
     use runtime_launcher::RunOutcome;
@@ -46,7 +47,19 @@ mod supported {
     }
 
     pub(super) fn main() {
-        let exit_code = match execute(Cli::parse()) {
+        let cli = Cli::parse();
+        #[cfg(target_os = "macos")]
+        if cli.command.is_none() {
+            macos_app::run(move |activation_requests| {
+                exit_code(execute(cli, Some(activation_requests)))
+            });
+        }
+        let exit_code = exit_code(execute(cli, None));
+        std::process::exit(exit_code);
+    }
+
+    fn exit_code(result: runtime_launcher::Result<Option<i32>>) -> i32 {
+        match result {
             Ok(Some(code)) => code,
             Ok(None) => 0,
             Err(error) => {
@@ -62,11 +75,13 @@ mod supported {
                 );
                 1
             }
-        };
-        std::process::exit(exit_code);
+        }
     }
 
-    fn execute(cli: Cli) -> runtime_launcher::Result<Option<i32>> {
+    fn execute(
+        cli: Cli,
+        activation_requests: Option<ActivationRequests>,
+    ) -> runtime_launcher::Result<Option<i32>> {
         let root = runtime_launcher::state_root(cli.state_root)?;
         let paths = LauncherPaths::new(root);
         let launcher_path =
@@ -81,7 +96,18 @@ mod supported {
                     .map(Ok)
                     .unwrap_or_else(infer_outer_bundle)?;
                 let target = host_target();
-                match runtime_launcher::run(&paths, &outer_bundle, target, &launcher_path)? {
+                let outcome = if let Some(activation_requests) = activation_requests {
+                    runtime_launcher::run_with_activation(
+                        &paths,
+                        &outer_bundle,
+                        target,
+                        &launcher_path,
+                        activation_requests,
+                    )?
+                } else {
+                    runtime_launcher::run(&paths, &outer_bundle, target, &launcher_path)?
+                };
+                match outcome {
                     RunOutcome::Exited(code) => Ok(Some(code)),
                 }
             }
@@ -111,6 +137,102 @@ mod supported {
             Some(Command::Status) => {
                 print_success(runtime_launcher::status(&paths)?)?;
                 Ok(None)
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod macos_app {
+        use objc2::DefinedClass;
+        use objc2::MainThreadOnly;
+        use objc2::define_class;
+        use objc2::msg_send;
+        use objc2::rc::Retained;
+        use objc2::runtime::ProtocolObject;
+        use objc2_app_kit::NSApplication;
+        use objc2_app_kit::NSApplicationActivationPolicy;
+        use objc2_app_kit::NSApplicationDelegate;
+        use objc2_app_kit::NSApplicationTerminateReply;
+        use objc2_foundation::MainThreadMarker;
+        use objc2_foundation::NSNotification;
+        use objc2_foundation::NSObject;
+        use objc2_foundation::NSObjectProtocol;
+        use runtime_launcher::ActivationRequests;
+
+        #[derive(Debug)]
+        struct AppDelegateIvars {
+            activation_requests: ActivationRequests,
+        }
+
+        define_class!(
+            // SAFETY: NSObject has no subclassing requirements and the
+            // delegate is confined to the AppKit main thread.
+            #[unsafe(super = NSObject)]
+            #[thread_kind = MainThreadOnly]
+            #[ivars = AppDelegateIvars]
+            struct AppDelegate;
+
+            // SAFETY: NSObjectProtocol has no additional safety requirements.
+            unsafe impl NSObjectProtocol for AppDelegate {}
+
+            // SAFETY: Method signatures match NSApplicationDelegate.
+            unsafe impl NSApplicationDelegate for AppDelegate {
+                #[unsafe(method(applicationDidFinishLaunching:))]
+                fn did_finish_launching(&self, _notification: &NSNotification) {
+                    self.ivars().activation_requests.request_activation();
+                }
+
+                #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+                fn should_handle_reopen(
+                    &self,
+                    _application: &NSApplication,
+                    _has_visible_windows: bool,
+                ) -> bool {
+                    self.ivars().activation_requests.request_activation();
+                    false
+                }
+
+                #[unsafe(method(applicationShouldTerminate:))]
+                fn should_terminate(
+                    &self,
+                    _application: &NSApplication,
+                ) -> NSApplicationTerminateReply {
+                    // The supervised payload owns the user-facing quit flow.
+                    // Letting the windowless outer app terminate independently
+                    // would orphan that payload outside Launcher supervision.
+                    NSApplicationTerminateReply::TerminateCancel
+                }
+            }
+        );
+
+        impl AppDelegate {
+            fn new(
+                mtm: MainThreadMarker,
+                activation_requests: ActivationRequests,
+            ) -> Retained<Self> {
+                let this = Self::alloc(mtm).set_ivars(AppDelegateIvars {
+                    activation_requests,
+                });
+                // SAFETY: NSObject's init signature is correct.
+                unsafe { msg_send![super(this), init] }
+            }
+        }
+
+        pub(super) fn run(work: impl FnOnce(ActivationRequests) -> i32 + Send + 'static) -> ! {
+            let mtm =
+                MainThreadMarker::new().expect("installed launcher must start on the main thread");
+            let app = NSApplication::sharedApplication(mtm);
+            let activation_requests = ActivationRequests::default();
+            let delegate = AppDelegate::new(mtm, activation_requests.clone());
+            app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+
+            std::thread::spawn(move || {
+                let code = work(activation_requests);
+                std::process::exit(code);
+            });
+            loop {
+                app.run();
             }
         }
     }

@@ -203,9 +203,25 @@ const {
   COMPUTER_USE_OVERLAY_SOCKET_ENV,
   createComputerUseOverlayBridgeServer,
 } = require("./computerUseOverlayBridge.cjs");
+const {
+  createPayloadActivation,
+} = require("./payloadActivation.cjs");
 
 const rendererMode = process.env.ROOT_WORKER_RENDERER_MODE ?? "built";
 const isDev = rendererMode === "dev";
+const payloadActivation = createPayloadActivation({
+  app,
+  env: process.env,
+  logger: console,
+});
+const payloadLaunchClaim = payloadActivation.claimLaunch();
+if (!payloadLaunchClaim.ok) {
+  console.error(
+    "[prototype] rejected unmanaged packaged payload launch",
+    JSON.stringify({ reason: payloadLaunchClaim.reason }),
+  );
+  app.exit(1);
+}
 const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
   overlayControllerFactory: () =>
     createComputerUseOverlayController({
@@ -213,6 +229,7 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
       hostApp: app,
       systemPreferences,
       logger: console,
+      restoreActivationPolicy: !app.isPackaged,
       settleWindowOrdering: () =>
         desktopCapturer.getSources({
           types: ["window"],
@@ -226,21 +243,26 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
 process.env[COMPUTER_USE_OVERLAY_SOCKET_ENV] =
   computerUseOverlayBridge.socketPath;
 const appServerClient = new AppServerClient({ autoStart: false });
-void computerUseOverlayBridge
-  .start()
-  .catch((error) => {
-    console.warn(
-      "[prototype] Computer Use overlay bridge failed to start",
-      error instanceof Error ? error.message : String(error),
-    );
-  })
-  .finally(() => {
-    void appServerClient.start().catch((error) => {
-      appServerClient.readyReject(
-        error instanceof Error ? error : new Error(String(error)),
+let payloadServicesStartPromise = null;
+function startPayloadServices() {
+  payloadServicesStartPromise ??= computerUseOverlayBridge
+    .start()
+    .catch((error) => {
+      console.warn(
+        "[prototype] Computer Use overlay bridge failed to start",
+        error instanceof Error ? error.message : String(error),
       );
-    });
-  });
+    })
+    .then(() =>
+      appServerClient.start().catch((error) => {
+        const normalized =
+          error instanceof Error ? error : new Error(String(error));
+        appServerClient.readyReject(normalized);
+        throw normalized;
+      }),
+    );
+  return payloadServicesStartPromise;
+}
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
 let rendererRecoveryBudget;
@@ -1508,70 +1530,105 @@ ipcMain.handle("codex:stopRealtime", async (_event, payload) => {
   });
 });
 
-app.whenReady().then(() => {
-  registerLocalFilePreviewProtocol();
-  startRemoteDebuggingCompatibilityProxy();
-  configurePermissionHandlers(
-    session.defaultSession,
-    ({ webContents, permission }) =>
-      allowDefaultSessionPermission({
-        webContents,
-        permission,
-        isBrowserPanelWebContents,
-      }),
-  );
-  configurePermissionHandlers(
-    session.fromPartition(browserSessionPartition),
-    allowBrowserPanelPermission,
-  );
-  void ensureDefaultWorkspace()
-    .then(async () => {
-      await appServerClient.ready();
-      startupRuntimeRecovery = await recoverLauncherStateAtStartup({
-        recordLauncherRecovery: () =>
-          recordLauncherRecoveryIfPresent({
-            appServerClient,
-            evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
-            fs,
-            listThreads: () => listThreads(defaultWorkspace),
-            subscribeThread,
-          }),
-        recoverPayloadFailure: () =>
-          recoverPayloadRuntimeFailureIfPresent({
-            evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
-            formatPayloadRuntimeRecoveryPrompt,
-            fs,
-            sendSelfCommand: async (text) =>
-              sendSelfCommandToThread({
-                appServerClient,
-                buildTurnInput,
-                loadThreadForTurn: async (threadId) =>
-                  (await subscribeThread(threadId)).thread ?? null,
-                normalizeThread,
-                persistSystemThreadId: persistCurrentSystemSelfThreadId,
-                project: await ensureSelfProjectForCurrentApp(),
-                rememberThreadRuntime,
-                startThreadTurn,
-                text,
-                threads: await listAllThreads(appServerClient, normalizeThread),
-              }),
-          }),
-      });
-      const window = await createWindow();
-      // Keep the first window visible before a system permission prompt can
-      // wait for user input.
-      void primeMicrophoneAccessPrompt();
+let payloadWindowActivationPromise = null;
+async function activateCurrentPayloadWindow() {
+  if (payloadWindowActivationPromise) {
+    return payloadWindowActivationPromise;
+  }
+  payloadWindowActivationPromise = (async () => {
+    app.focus?.({ steal: true });
+    const window = [...windows]
+      .reverse()
+      .find((candidate) => !candidate.isDestroyed());
+    if (window) {
+      if (window.isMinimized?.()) {
+        window.restore();
+      }
+      window.show();
+      window.focus();
       return window;
-    })
-    .catch(handleStartupError);
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      void ensureDefaultWorkspace()
-        .then(() => createWindow())
-        .catch(handleStartupError);
     }
+    await ensureDefaultWorkspace();
+    return createWindow();
+  })().finally(() => {
+    payloadWindowActivationPromise = null;
   });
-});
+  return payloadWindowActivationPromise;
+}
+
+payloadActivation.setActivationHandler(activateCurrentPayloadWindow);
+
+app
+  .whenReady()
+  .then(async () => {
+    await payloadActivation.authenticate();
+    await startPayloadServices();
+    registerLocalFilePreviewProtocol();
+    startRemoteDebuggingCompatibilityProxy();
+    configurePermissionHandlers(
+      session.defaultSession,
+      ({ webContents, permission }) =>
+        allowDefaultSessionPermission({
+          webContents,
+          permission,
+          isBrowserPanelWebContents,
+        }),
+    );
+    configurePermissionHandlers(
+      session.fromPartition(browserSessionPartition),
+      allowBrowserPanelPermission,
+    );
+    void ensureDefaultWorkspace()
+      .then(async () => {
+        await appServerClient.ready();
+        startupRuntimeRecovery = await recoverLauncherStateAtStartup({
+          recordLauncherRecovery: () =>
+            recordLauncherRecoveryIfPresent({
+              appServerClient,
+              evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
+              fs,
+              listThreads: () => listThreads(defaultWorkspace),
+              subscribeThread,
+            }),
+          recoverPayloadFailure: () =>
+            recoverPayloadRuntimeFailureIfPresent({
+              evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
+              formatPayloadRuntimeRecoveryPrompt,
+              fs,
+              sendSelfCommand: async (text) =>
+                sendSelfCommandToThread({
+                  appServerClient,
+                  buildTurnInput,
+                  loadThreadForTurn: async (threadId) =>
+                    (await subscribeThread(threadId)).thread ?? null,
+                  normalizeThread,
+                  persistSystemThreadId: persistCurrentSystemSelfThreadId,
+                  project: await ensureSelfProjectForCurrentApp(),
+                  rememberThreadRuntime,
+                  startThreadTurn,
+                  text,
+                  threads: await listAllThreads(
+                    appServerClient,
+                    normalizeThread,
+                  ),
+                }),
+            }),
+        });
+        const window = await createWindow();
+        payloadActivation.markReady();
+        // Keep the first window visible before a system permission prompt can
+        // wait for user input.
+        void primeMicrophoneAccessPrompt();
+        return window;
+      })
+      .catch(handleStartupError);
+    app.on("activate", () => {
+      if (!app.isPackaged) {
+        void activateCurrentPayloadWindow().catch(handleStartupError);
+      }
+    });
+  })
+  .catch(handleStartupError);
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
