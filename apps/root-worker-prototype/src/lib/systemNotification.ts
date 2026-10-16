@@ -1,6 +1,5 @@
 import {
-  getRootThreadConversationTitle,
-  normalizeProjectCwd,
+  getProjectThreadLabel,
   shouldNotifyProjectThreadCompleted,
 } from "./thread";
 import type { Thread } from "../types";
@@ -45,11 +44,7 @@ export function buildProjectThreadCompletedNotificationPayload(thread: Thread) {
 }
 
 function getProjectThreadCompletionNotificationBody(thread: Thread) {
-  const label =
-    thread.name?.trim() ||
-    normalizeProjectCwd(thread.cwd) ||
-    getRootThreadConversationTitle(thread);
-  return trimNotificationBody(label);
+  return trimNotificationBody(getProjectThreadLabel(thread));
 }
 
 function trimNotificationBody(label: string) {

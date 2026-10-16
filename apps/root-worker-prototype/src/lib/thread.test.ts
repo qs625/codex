@@ -28,6 +28,7 @@ import {
   getThreadItemNotificationSyntheticTurnStatus,
   getThreadItemNotificationTargetThreadIds,
   getThreadAncestorIds,
+  getThreadLabel,
   getThreadPath,
   getThreadSubtreeIdsChildrenFirst,
   shouldNotifyProjectThreadCompleted,
@@ -496,7 +497,7 @@ test("buildProjectAgentSidebar groups parentless project chat roots by cwd", () 
   assert.equal(alpha?.subtitle, "Default Agent");
   assert.notEqual(alpha?.subtitle, "/work/alpha");
   assert.equal(alpha?.tree.threadId, "project-a");
-  assert.equal(alpha?.tree.label, "Alpha chat");
+  assert.equal(alpha?.tree.label, "alpha");
   assert.equal(alpha?.tree.path, "Default Agent");
   assert.equal(alpha?.tree.children[0]?.threadId, "owner-a");
   assert.equal(alpha?.descendantCount, 1);
@@ -762,11 +763,12 @@ test("buildProjectAgentSidebar falls back to Chat while the persisted title is a
   assert.equal(sidebar.chat.conversations[0]?.label, "Chat");
 });
 
-test("buildProjectAgentSidebar keeps project root labels independent from user messages", () => {
+test("buildProjectAgentSidebar derives project labels from canonical identity", () => {
   const project = makeSidebarThread({
     id: "pm",
     name: "Project chat",
     cwd: "/work/project",
+    agentPath: "/project/telebot",
     turns: [
       makeTurn("turn-1", [
         makeUserMessage(
@@ -779,7 +781,8 @@ test("buildProjectAgentSidebar keeps project root labels independent from user m
 
   const sidebar = buildProjectAgentSidebar([project]);
 
-  assert.equal(sidebar.projects[0]?.tree.label, "Project chat");
+  assert.equal(sidebar.projects[0]?.label, "telebot");
+  assert.equal(sidebar.projects[0]?.tree.label, "telebot");
 });
 
 test("buildProjectAgentSidebar treats chat compat cwd as Chat", () => {
@@ -853,22 +856,77 @@ test("root thread labels distinguish project roots from no-project chats", () =>
     cwd: `/tmp/root-worker/${CHAT_COMPAT_CWD_BASENAME}`,
     agentPath: "/my_codex",
   });
+  const cwdFallbackProject = makeSidebarThread({
+    id: "cwd-fallback-project",
+    name: "stale restart recovery prompt",
+    cwd: "/work/cwd-fallback",
+    agentPath: null,
+  });
+  const normalizedPathProject = makeSidebarThread({
+    id: "normalized-path-project",
+    name: "stale restart recovery prompt",
+    cwd: "/work/normalized",
+    agentPath: "/root/worker/",
+  });
 
-  assert.equal(getRootThreadConversationTitle(project), "Project chat");
+  assert.equal(getRootThreadConversationTitle(project), "my_codex");
   assert.equal(getAgentRoleLabel(project), "project-pm");
   assert.equal(
     getRootThreadConversationTitle(defaultProject),
-    "Default project",
+    "default_project",
   );
   assert.equal(getAgentRoleLabel(defaultProject), "Default Agent");
   assert.equal(getRootThreadConversationTitle(chat), "General Q&A");
   assert.equal(getRootThreadConversationTitle(unnamedChat), "Chat");
+  assert.equal(getThreadLabel(unnamedChat), "Chat");
+  assert.equal(
+    getThreadLabel(
+      makeSidebarThread({
+        id: "whitespace-chat",
+        name: "   ",
+        cwd: "",
+        agentPath: "/chat_0199f26a",
+      }),
+    ),
+    "Chat",
+  );
   assert.equal(getAgentRoleLabel(chat), "Chat");
   assert.equal(
     getRootThreadConversationTitle(compatChat),
     "查看 TAE managed agent API",
   );
   assert.equal(getAgentRoleLabel(compatChat), "Chat");
+  assert.equal(
+    getRootThreadConversationTitle(cwdFallbackProject),
+    "cwd-fallback",
+  );
+  assert.equal(
+    getRootThreadConversationTitle(normalizedPathProject),
+    "worker",
+  );
+});
+
+test("project subagent labels ignore persisted names and use canonical paths", () => {
+  const root = makeSidebarThread({
+    id: "project-root",
+    name: "stale restart recovery prompt",
+    cwd: "/work/project",
+    agentPath: "/project",
+  });
+  const worker = makeSubagentThread(
+    "project-worker",
+    root.id,
+    "/project/worker",
+    {
+      name: "another stale prompt",
+    },
+  );
+
+  const sidebar = buildProjectAgentSidebar([root, worker]);
+
+  assert.equal(sidebar.projects[0]?.tree.label, "project");
+  assert.equal(sidebar.projects[0]?.tree.children[0]?.label, "worker");
+  assert.equal(getThreadLabel(worker), "worker");
 });
 
 test("getThreadAncestorIds returns ancestors for selected Chat subagents", () => {
@@ -988,7 +1046,7 @@ test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the s
     sidebar.projects[0]?.tree.children.map((child) => child.threadId),
     ["older-root"],
   );
-  assert.equal(sidebar.projects[0]?.tree.children[0]?.label, "Older chat");
+  assert.equal(sidebar.projects[0]?.tree.children[0]?.label, "project");
   assert.equal(sidebar.projects[0]?.tree.children[0]?.path, "research-owner");
   assert.deepEqual(sidebar.projects[0]?.duplicateRootThreadIds, ["older-root"]);
   assert.equal(sidebar.projects[0]?.descendantCount, 1);
@@ -1013,7 +1071,7 @@ test("buildProjectAgentSidebar separates same-cwd roots by project path", () => 
   assert.equal(sidebar.projects.length, 2);
   assert.deepEqual(
     sidebar.projects.map((project) => project.label),
-    ["/beta", "/alpha"],
+    ["beta", "alpha"],
   );
   assert.deepEqual(
     sidebar.projects.map((project) => project.tree.threadId),
@@ -1150,7 +1208,7 @@ test("buildProjectAgentSidebar keeps same-cwd same-project-path roots together",
 
   assert.equal(sidebar.projects.length, 1);
   assert.equal(sidebar.projects[0]?.id, "project:/work/project|path:/my_codex");
-  assert.equal(sidebar.projects[0]?.label, "/my_codex");
+  assert.equal(sidebar.projects[0]?.label, "my_codex");
   assert.equal(sidebar.projects[0]?.tree.threadId, "active-root");
   assert.deepEqual(
     sidebar.projects[0]?.tree.children.map((child) => child.threadId),
@@ -11770,7 +11828,7 @@ test("buildCurrentThreadTodoItems only returns direct child threads", () => {
     [
       {
         id: "child",
-        title: "Direct Child",
+        title: "child",
         ownerPath: "/root/child",
         status: "todo",
         statusLabel: "Todo",
