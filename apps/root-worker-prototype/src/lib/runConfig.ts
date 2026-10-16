@@ -205,6 +205,9 @@ export function resolveModelContextWindow(
   models: RunModel[],
   explicitContextWindow?: number | null,
 ): number | null {
+  if (!thread) {
+    return null;
+  }
   if (explicitContextWindow != null && explicitContextWindow > 0) {
     return explicitContextWindow;
   }
@@ -232,14 +235,7 @@ export function isSameRunModel(
   );
 }
 
-function resolveDisplayModelForThread(
-  thread: Thread | null,
-  models: RunModel[],
-) {
-  if (!thread) {
-    return null;
-  }
-
+function resolveDisplayModelForThread(thread: Thread, models: RunModel[]) {
   if (thread.model) {
     return (
       models.find((model) =>
