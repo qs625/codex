@@ -35,14 +35,15 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   depends_on: canonical `fe63ddd21`; preserve committed Compact boundary ownership and typed failure/cancel rollback
   files: `apps/root-worker-prototype/src/lib/conversation.ts` and focused Compact live/reload projection tests; widen only with evidence
   base_commit: `fe63ddd21`
-  status: owner_complete_pending_pm_merge
-  next_action: PM inspects and merges owner commit, reruns canonical Compact regressions/build, then produces and installs one complete Runtime Capsule for real live Compact acceptance.
+  status: canonical_validated_pending_capsule
+  next_action: Produce and install one complete Runtime Capsule, then run real live Compact acceptance and the requested Firefox Computer Use matrix.
   design_intent: Render the already-typed provisional summary as its deltas arrive, while allowing only committed Compact markers to supersede an older summary. Keep the existing producer/event accumulation path and repair the narrow client projection regression instead of adding protocol or persistence state.
   invariants: A provisional summary grows in real time; completion converges to one canonical marker+summary; an older committed boundary cannot hide the new provisional summary; failure/cancel retracts the provisional summary; reload/cold committed projection remains unchanged; repeated Compact stays bounded without duplicates.
   prohibited_paths: No fake timer/typewriter animation, polling, text parsing, raw marker inference, durable history mutation, new schema/state machine, or backend event duplication.
   regression_matrix: first Compact start/multiple deltas/final; second Compact while an older committed boundary exists; failure and cancellation after partial deltas; committed reload/cold read; repeated Compact without duplicate summary.
-  validation: Prior read-only diagnosis traced installed source to cccba5b86. Backend typed summary start/delta/final and renderer accumulation remain wired; conversation.ts hid provisional summaries and let uncommitted markers enter the superseded set. User reconfirmed the installed failure on 2026-10-16. Owner made the bounded two-condition correction and added first-Compact multi-delta/final, old-committed plus new-provisional multi-delta/retract, and hydration/retract regressions. Fixed reviewer completed three rounds; after a stale hydration assertion repair, final P0/P1/P2=0 including the seven explicit prior-Compact semantic gates. Owner validation passed thread 313/313, conversation 88/88, production frontend build and diff check.
-  commit: owner `8471d08dadd291eb5bc982b9c04bdae28e6c36f2`
+  validation: Prior read-only diagnosis traced installed source to cccba5b86. Backend typed summary start/delta/final and renderer accumulation remain wired; conversation.ts hid provisional summaries and let uncommitted markers enter the superseded set. User reconfirmed the installed failure on 2026-10-16. Owner made the bounded two-condition correction and added first-Compact multi-delta/final, old-committed plus new-provisional multi-delta/retract, and hydration/retract regressions. Fixed reviewer completed three rounds; after a stale hydration assertion repair, final P0/P1/P2=0 including the seven explicit prior-Compact semantic gates. Owner validation passed thread 313/313, conversation 88/88, production frontend build and diff check. PM inspected the two-file diff, merged with Git, and repeated canonical thread 313/313, conversation 88/88, production frontend build and diff check successfully.
+  commit: owner `8471d08dadd291eb5bc982b9c04bdae28e6c36f2`; canonical merge `355e2b501e850cae0016d88e3a27e886ab344cfa`
+  pending_capsule_delivery: required from canonical `355e2b501e850cae0016d88e3a27e886ab344cfa`
 
 - id: computer-use-window-bound-continuous-interaction
   owner: /self/owner_dev_2
