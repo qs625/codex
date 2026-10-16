@@ -70,6 +70,9 @@ pub struct Session {
     pub(super) agent_status: watch::Sender<AgentStatus>,
     pub(super) out_of_band_elicitation_paused: watch::Sender<bool>,
     pub(super) state: Mutex<SessionState>,
+    /// Serializes session configuration mutations without holding `state`
+    /// across persistence or other async side effects.
+    pub(super) settings_update_lock: Mutex<()>,
     /// Serializes rebuild/apply cycles for the running proxy; each cycle
     /// rebuilds from the current SessionState while holding this lock.
     pub(super) managed_network_proxy_refresh_lock: Semaphore,

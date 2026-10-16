@@ -183,6 +183,7 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
         | EventMsg::ThreadContextUsageUpdated(_)
         | EventMsg::ThreadGoalUpdated(_)
         | EventMsg::ThreadSkillsUpdated(_)
+        | EventMsg::ThreadRunConfigUpdated(_)
         | EventMsg::ContextCompacted(_)
         | EventMsg::CommandWaitStarted(_)
         | EventMsg::CommandWaitCompleted(_)
@@ -338,6 +339,8 @@ mod tests {
     use protocol::protocol::ThreadContextUsageToolBreakdown;
     use protocol::protocol::ThreadContextUsageUpdatedEvent;
     use protocol::protocol::ThreadLifecycleStatus;
+    use protocol::protocol::ThreadRunConfig;
+    use protocol::protocol::ThreadRunConfigUpdatedEvent;
     use protocol::user_input::UserInput;
 
     #[test]
@@ -369,6 +372,23 @@ mod tests {
             should_persist_event_msg(&event, EventPersistenceMode::Limited),
             true
         );
+    }
+
+    #[test]
+    fn limited_mode_persists_atomic_thread_run_config_fact() {
+        let event = EventMsg::ThreadRunConfigUpdated(ThreadRunConfigUpdatedEvent {
+            run_config: ThreadRunConfig {
+                model: "gpt-6".to_string(),
+                model_provider: "openai".to_string(),
+                reasoning_effort: Some(ReasoningEffort::High),
+                service_tier: None,
+            },
+        });
+
+        assert!(should_persist_event_msg(
+            &event,
+            EventPersistenceMode::Limited
+        ));
     }
 
     #[test]

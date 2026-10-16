@@ -435,6 +435,18 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
 });
 
+test("ConversationPanel disables sending while a run config Apply is pending", () => {
+  const markup = renderConversationPanel({
+    draft: "send after apply",
+    isApplyingRunConfig: true,
+  });
+
+  assert.match(
+    markup,
+    /<button[^>]*class="send-button "[^>]*disabled=""[^>]*aria-label="Send message"/,
+  );
+});
+
 test("ConversationPanel hides stale conversation cells while authoritative hydration loads", () => {
   const options = {
     conversationCells: [

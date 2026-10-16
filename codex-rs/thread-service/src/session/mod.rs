@@ -371,6 +371,8 @@ use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionNetworkProxyRuntime;
 use protocol::protocol::Submission;
 use protocol::protocol::ThreadMemoryMode;
+use protocol::protocol::ThreadRunConfig;
+use protocol::protocol::ThreadRunConfigUpdatedEvent;
 use protocol::protocol::TokenCountEvent;
 use protocol::protocol::TokenUsage;
 use protocol::protocol::TokenUsageInfo;
@@ -1660,6 +1662,14 @@ impl Session {
         &self,
         updates: SessionSettingsUpdate,
     ) -> ConstraintResult<()> {
+        let _settings_update_guard = self.settings_update_lock.lock().await;
+        self.update_settings_locked(updates).await
+    }
+
+    pub(super) async fn update_settings_locked(
+        &self,
+        updates: SessionSettingsUpdate,
+    ) -> ConstraintResult<()> {
         let notify_config_contributors = !self.services.extensions.config_contributors().is_empty();
         let (
             previous_config,
@@ -1733,6 +1743,7 @@ impl Session {
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
     ) -> ConstraintResult<()> {
+        let _settings_update_guard = self.settings_update_lock.lock().await;
         let root_agent_path = root_agent_path
             .map(|path| {
                 AgentPath::try_from(path.clone()).map_err(|err| {
@@ -1925,6 +1936,7 @@ impl Session {
     }
 
     pub(crate) async fn refresh_runtime_config(&self, next_config: Config) {
+        let _settings_update_guard = self.settings_update_lock.lock().await;
         // Refresh only the user layer from the incoming snapshot. Preserve thread-local
         // layers such as request/session overrides that were present when this session
         // was created.
@@ -2023,11 +2035,80 @@ impl Session {
         }
     }
 
+    /// Atomically advances the durable and live current run configuration.
+    ///
+    /// Validation happens before persistence. The settings mutation lock keeps
+    /// turn-start and other settings updates from racing between validation and
+    /// commit, while the narrower state lock is never held across rollout I/O.
+    pub(crate) async fn update_run_config(&self, run_config: ThreadRunConfig) -> CodexResult<()> {
+        let _settings_update_guard = self.settings_update_lock.lock().await;
+        let next_configuration = {
+            let state = self.state.lock().await;
+            let collaboration_mode = state.session_configuration.collaboration_mode.with_updates(
+                Some(run_config.model.clone()),
+                Some(run_config.reasoning_effort),
+                /*developer_instructions*/ None,
+            );
+            let updates = SessionSettingsUpdate {
+                model_provider: Some(run_config.model_provider.clone()),
+                collaboration_mode: Some(collaboration_mode),
+                service_tier: Some(run_config.service_tier.clone()),
+                ..Default::default()
+            };
+            let next_configuration = state
+                .session_configuration
+                .apply(&updates)
+                .map_err(|err| CodexErr::InvalidRequest(err.to_string()))?;
+            next_configuration
+        };
+
+        let live_thread = self
+            .live_thread_for_persistence("update thread run config")
+            .map_err(|err| CodexErr::Fatal(err.to_string()))?;
+        live_thread
+            .append_items(&[RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+                ThreadRunConfigUpdatedEvent {
+                    run_config: run_config.clone(),
+                },
+            ))])
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!("failed to persist thread run config: {err}"))
+            })?;
+
+        let notify_config_contributors = !self.services.extensions.config_contributors().is_empty();
+        let (previous_config, new_config) = {
+            let mut state = self.state.lock().await;
+            let previous_config = notify_config_contributors
+                .then(|| Self::build_effective_session_config(&state.session_configuration));
+            state.session_configuration.provider = next_configuration.provider;
+            state.session_configuration.collaboration_mode = next_configuration.collaboration_mode;
+            state.session_configuration.service_tier = next_configuration.service_tier;
+            let mut original_config =
+                (*state.session_configuration.original_config_do_not_use).clone();
+            original_config.model_provider_id = next_configuration
+                .original_config_do_not_use
+                .model_provider_id
+                .clone();
+            original_config.model_provider = next_configuration
+                .original_config_do_not_use
+                .model_provider
+                .clone();
+            state.session_configuration.original_config_do_not_use = Arc::new(original_config);
+            let new_config = notify_config_contributors
+                .then(|| Self::build_effective_session_config(&state.session_configuration));
+            (previous_config, new_config)
+        };
+        self.emit_config_changed_contributors(previous_config.as_ref(), new_config.as_ref());
+        Ok(())
+    }
+
     pub(crate) async fn load_agent_role_for_next_turn(
         &self,
         turn: &TurnContext,
         agent_role: String,
     ) -> Result<thread_service_api::ThreadAgentRoleLoadResult, String> {
+        let _settings_update_guard = self.settings_update_lock.lock().await;
         let agent_role = agent_role.trim().to_string();
         if agent_role.is_empty() {
             return Err("agent_type is required".to_string());

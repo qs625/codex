@@ -1067,9 +1067,7 @@ impl ThreadService {
         &self,
         selector: PersistedThreadProviderFactsSelector,
     ) -> CodexResult<Option<PersistedExternalThreadFacts>> {
-        self.state
-            .persisted_external_thread_facts(selector)
-            .await
+        self.state.persisted_external_thread_facts(selector).await
     }
 
     /// Updates metadata for loaded and cold threads through one entrypoint.
@@ -1696,9 +1694,7 @@ impl ThreadService {
     }
 
     pub async fn close_external_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
-        self.agent_control()
-            .close_external_thread(thread_id)
-            .await
+        self.agent_control().close_external_thread(thread_id).await
     }
 
     pub async fn live_thread_agent_status(&self, thread_id: ThreadId) -> CodexResult<AgentStatus> {
@@ -3233,6 +3229,17 @@ impl thread_service_api::LiveThreadListenerRuntime for ThreadServiceState {
 }
 
 impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
+    fn update_live_thread_run_config<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        run_config: protocol::protocol::ThreadRunConfig,
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
+            let thread = self.get_thread(thread_id).await?;
+            thread.update_run_config(run_config).await
+        })
+    }
+
     fn validate_live_thread_turn_context_overrides<'a>(
         &'a self,
         thread_id: ThreadId,
@@ -3705,6 +3712,11 @@ impl thread_service_api::LiveThreadListenerRuntime for ThreadService {
 
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadTurnRuntime {
+        fn update_live_thread_run_config(
+            thread_id: ThreadId,
+            run_config: protocol::protocol::ThreadRunConfig,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+
         fn validate_live_thread_turn_context_overrides(
             thread_id: ThreadId,
             overrides: thread_service_api::CodexThreadTurnContextOverrides,

@@ -29,6 +29,7 @@ SELECT
     threads.model_provider,
     threads.model,
     threads.reasoning_effort,
+    threads.run_config,
     threads.cwd,
     threads.cli_version,
     threads.title,
@@ -722,6 +723,7 @@ INSERT INTO threads (
     model_provider,
     model,
     reasoning_effort,
+    run_config,
     cwd,
     cli_version,
     title,
@@ -739,7 +741,7 @@ INSERT INTO threads (
     subscriptions,
     thread_status,
     title_initialized
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO NOTHING
             "#,
         )
@@ -766,6 +768,13 @@ ON CONFLICT(id) DO NOTHING
                 .reasoning_effort
                 .as_ref()
                 .map(crate::extract::enum_to_string),
+        )
+        .bind(
+            metadata
+                .run_config
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
         )
         .bind(metadata.cwd.display().to_string())
         .bind(metadata.cli_version.as_str())
@@ -972,6 +981,7 @@ INSERT INTO threads (
     model_provider,
     model,
     reasoning_effort,
+    run_config,
     cwd,
     cli_version,
     title,
@@ -989,7 +999,7 @@ INSERT INTO threads (
     subscriptions,
     thread_status,
     title_initialized
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     rollout_path = excluded.rollout_path,
     created_at = excluded.created_at,
@@ -1005,6 +1015,7 @@ ON CONFLICT(id) DO UPDATE SET
     model_provider = excluded.model_provider,
     model = excluded.model,
     reasoning_effort = excluded.reasoning_effort,
+    run_config = COALESCE(excluded.run_config, threads.run_config),
     cwd = excluded.cwd,
     cli_version = excluded.cli_version,
     title = CASE
@@ -1049,6 +1060,13 @@ ON CONFLICT(id) DO UPDATE SET
                 .reasoning_effort
                 .as_ref()
                 .map(crate::extract::enum_to_string),
+        )
+        .bind(
+            metadata
+                .run_config
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
         )
         .bind(metadata.cwd.display().to_string())
         .bind(metadata.cli_version.as_str())
@@ -1539,6 +1557,7 @@ SELECT
     threads.model_provider,
     threads.model,
     threads.reasoning_effort,
+    threads.run_config,
     threads.cwd,
     threads.cli_version,
     threads.title,
@@ -1809,6 +1828,7 @@ mod tests {
     use protocol::protocol::SessionMeta;
     use protocol::protocol::SessionMetaLine;
     use protocol::protocol::SessionSource;
+    use protocol::protocol::ThreadRunConfig;
     use protocol::subscriptions::PersistedSubscription;
     use protocol::subscriptions::ScheduleSpec;
     use std::path::PathBuf;
@@ -1864,6 +1884,35 @@ mod tests {
                 .is_none(),
             "backfill must not recreate deleted metadata"
         );
+    }
+
+    #[tokio::test]
+    async fn upsert_thread_round_trips_atomic_run_config_with_explicit_default_tier() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let mut metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        let run_config = ThreadRunConfig {
+            model: "gpt-6".to_string(),
+            model_provider: "openai".to_string(),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            service_tier: None,
+        };
+        metadata.run_config = Some(run_config.clone());
+
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread metadata should persist");
+
+        let restored = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("thread lookup should succeed")
+            .expect("thread metadata");
+        assert_eq!(restored.run_config, Some(run_config));
     }
 
     #[tokio::test]

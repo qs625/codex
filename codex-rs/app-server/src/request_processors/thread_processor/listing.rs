@@ -253,21 +253,22 @@ impl ThreadRequestProcessor {
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
 
         let mut auto_resume_skipped_for_unknown_agent_role = false;
-        if let Err(err) = self
+        let persisted_run_config = match self
             .ensure_persisted_native_thread_loaded(thread_uuid, /*parent_trace*/ None)
             .await
         {
-            if is_unknown_agent_type_resume_error(&err) {
+            Ok(run_config) => run_config,
+            Err(err) if is_unknown_agent_type_resume_error(&err) => {
                 auto_resume_skipped_for_unknown_agent_role = true;
                 tracing::warn!(
                     thread_id = %thread_uuid,
                     error = %err.message,
                     "thread/read could not auto-resume stored agent role; returning persisted read-only view"
                 );
-            } else {
-                return Err(err);
+                None
             }
-        }
+            Err(err) => return Err(err),
+        };
         if self
             .live_thread_inspection
             .is_live_thread_loaded(thread_uuid)
@@ -284,7 +285,20 @@ impl ThreadRequestProcessor {
         if auto_resume_skipped_for_unknown_agent_role && thread.active_command_items.is_none() {
             thread.active_command_items = Some(Vec::new());
         }
-        Ok(ThreadReadResponse { thread })
+        let run_config = if auto_resume_skipped_for_unknown_agent_role {
+            latest_thread_run_config(
+                &read_thread_history_items(self.thread_store.as_ref(), thread_uuid)
+                    .await
+                    .map_err(|err| {
+                        internal_error(format!(
+                            "failed to read persisted run config for thread {thread_uuid}: {err}"
+                        ))
+                    })?,
+            )
+        } else {
+            persisted_run_config
+        };
+        Ok(ThreadReadResponse { thread, run_config })
     }
 
     async fn list_threads_common(

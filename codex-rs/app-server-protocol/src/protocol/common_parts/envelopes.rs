@@ -543,6 +543,11 @@ client_request_definitions! {
         serialization: thread_id(params.thread_id),
         response: v2::ThreadReadResponse,
     },
+    ThreadRunConfigSet => "thread/runConfig/set" {
+        params: v2::ThreadRunConfigSetParams,
+        serialization: thread_id(params.thread_id),
+        response: v2::ThreadRunConfigSetResponse,
+    },
     #[experimental("thread/turns/list")]
     ThreadTurnsList => "thread/turns/list" {
         params: v2::ThreadTurnsListParams,

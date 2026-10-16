@@ -314,7 +314,7 @@ async fn thread_read_stays_active_while_event_subscription_is_pending() -> Resul
         mcp.read_stream_until_response_message(RequestId::Integer(thread_read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread } = to_response(thread_read_resp)?;
+    let ThreadReadResponse { thread, .. } = to_response(thread_read_resp)?;
 
     assert_eq!(
         thread.lifecycle_status,
@@ -412,20 +412,27 @@ async fn in_progress_poll_event_turn_reads_active_status() -> Result<()> {
             mcp.read_stream_until_response_message(RequestId::Integer(thread_read_id)),
         )
         .await??;
-        let ThreadReadResponse { thread } = to_response(thread_read_resp)?;
-        saw_in_progress_poll_event = thread.turns.iter().flat_map(|turn| &turn.items).any(|item| {
-            matches!(
-                item,
-                ThreadItem::BuiltinToolCall {
-                    tool,
-                    status,
-                    ..
-                } if tool == "poll_event" && *status == DynamicToolCallStatus::InProgress
-            )
-        });
+        let ThreadReadResponse { thread, .. } = to_response(thread_read_resp)?;
+        saw_in_progress_poll_event = thread
+            .turns
+            .iter()
+            .flat_map(|turn| &turn.items)
+            .any(|item| {
+                matches!(
+                    item,
+                    ThreadItem::BuiltinToolCall {
+                        tool,
+                        status,
+                        ..
+                    } if tool == "poll_event" && *status == DynamicToolCallStatus::InProgress
+                )
+            });
         if saw_in_progress_poll_event {
             assert!(
-                matches!(thread.lifecycle_status, ThreadLifecycleStatus::Active { .. }),
+                matches!(
+                    thread.lifecycle_status,
+                    ThreadLifecycleStatus::Active { .. }
+                ),
                 "in-progress turn must stay active, got {:?}",
                 thread.lifecycle_status
             );
@@ -538,7 +545,7 @@ async fn after_turn_event_subscription_waiting_thread_becomes_active_when_new_me
         mcp.read_stream_until_response_message(RequestId::Integer(thread_read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread } = to_response(thread_read_resp)?;
+    let ThreadReadResponse { thread, .. } = to_response(thread_read_resp)?;
     assert_eq!(
         thread.lifecycle_status,
         ThreadLifecycleStatus::Waiting {
@@ -626,7 +633,7 @@ async fn after_turn_event_subscription_waiting_thread_becomes_active_when_new_me
         mcp.read_stream_until_response_message(RequestId::Integer(thread_read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread } = to_response(thread_read_resp)?;
+    let ThreadReadResponse { thread, .. } = to_response(thread_read_resp)?;
     assert_eq!(
         thread.lifecycle_status,
         ThreadLifecycleStatus::Waiting {
@@ -667,9 +674,9 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
                 version: "test".to_string(),
             }),
         )
-            .await
-            .context("timed out waiting for first app-server initialize")?
-            .context("first app-server initialize failed")?;
+        .await
+        .context("timed out waiting for first app-server initialize")?
+        .context("first app-server initialize failed")?;
         let register_id = first_mcp
             .send_client_lifecycle_register_request(ClientLifecycleRegisterParams {
                 host_id: "startup-restore-test-host".to_string(),
@@ -744,6 +751,7 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
         .context("first persisted thread/read response read failed")?;
         let ThreadReadResponse {
             thread: persisted_thread,
+            ..
         } = to_response(thread_read_resp)?;
         assert_eq!(
             persisted_thread.lifecycle_status,
@@ -890,6 +898,7 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
             .context("deadline diagnostic thread/read response read failed")?;
             let ThreadReadResponse {
                 thread: read_thread,
+                ..
             } = to_response(read_resp)?;
             let read_subscription_count = read_thread
                 .active_subscription_items

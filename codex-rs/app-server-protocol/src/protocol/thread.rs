@@ -1103,6 +1103,28 @@ pub struct ThreadReadParams {
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadReadResponse {
     pub thread: Thread,
+    /// Atomic persisted run configuration, when this thread has an explicit
+    /// current-state fact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub run_config: Option<protocol::protocol::ThreadRunConfig>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadRunConfigSetParams {
+    pub thread_id: String,
+    pub run_config: protocol::protocol::ThreadRunConfig,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadRunConfigSetResponse {
+    pub run_config: protocol::protocol::ThreadRunConfig,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

@@ -6,6 +6,7 @@ use crate::request_processors::thread_processor::build_thread_from_snapshot;
 use crate::request_processors::thread_processor::external_thread_startup_config;
 use crate::request_processors::thread_processor::load_resume_config_for_agent_role;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata;
+use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_history;
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
 use crate::request_processors::thread_processor::restore_persisted_display_turns_from_rollout_items;
 use crate::request_processors::thread_processor::stored_thread_root_agent_metadata_with_persisted;
@@ -534,23 +535,22 @@ impl TurnRequestProcessor {
                 return Err(error);
             }
         };
-        let turn_id = self
-            .external_thread_runtime
-            .submit_external_input(thread_id, message)
-            .await
-            .map_err(|err| {
-                let error = match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
-                    }
-                    CodexErr::InvalidRequest(message) | CodexErr::UnsupportedOperation(message) => {
-                        invalid_request(message)
-                    }
-                    err => internal_error(format!("failed to start external root turn: {err}")),
-                };
-                self.track_error_response(request_id, &error, /*error_type*/ None);
-                error
-            })?;
+        let turn_id =
+            self.external_thread_runtime
+                .submit_external_input(thread_id, message)
+                .await
+                .map_err(|err| {
+                    let error = match err {
+                        CodexErr::ThreadNotFound(thread_id) => {
+                            invalid_request(format!("thread not found: {thread_id}"))
+                        }
+                        CodexErr::InvalidRequest(message)
+                        | CodexErr::UnsupportedOperation(message) => invalid_request(message),
+                        err => internal_error(format!("failed to start external root turn: {err}")),
+                    };
+                    self.track_error_response(request_id, &error, /*error_type*/ None);
+                    error
+                })?;
         self.outgoing
             .record_request_turn_id(request_id, &turn_id)
             .await;
@@ -574,9 +574,7 @@ impl TurnRequestProcessor {
             ExternalThreadInputRoute::LiveExternal { provider, .. } => {
                 Some(provider.provider_id().to_string())
             }
-            ExternalThreadInputRoute::PersistedExternal {
-                provider_id, ..
-            } => Some(provider_id),
+            ExternalThreadInputRoute::PersistedExternal { provider_id, .. } => Some(provider_id),
             ExternalThreadInputRoute::NativeRequired => None,
         };
         if let Some(provider) = provider {
@@ -624,9 +622,7 @@ impl TurnRequestProcessor {
             }
             ExternalThreadInputRoute::PersistedExternal { provider_id, .. } => {
                 if let Err(error) = Self::validate_external_root_turn_start_params(&params)
-                    .and_then(|_| {
-                        Self::external_root_turn_start_message(&params.input).map(|_| ())
-                    })
+                    .and_then(|_| Self::external_root_turn_start_message(&params.input).map(|_| ()))
                 {
                     self.track_error_response(&request_id, &error, /*error_type*/ None);
                     return Err(error);
@@ -966,7 +962,7 @@ impl TurnRequestProcessor {
         if stored_thread.archived_at.is_some() {
             return Err(invalid_request(format!("thread {thread_id} is archived")));
         }
-        let persisted_metadata = match self.state_db.as_ref() {
+        let mut persisted_metadata = match self.state_db.as_ref() {
             Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
             None => None,
         };
@@ -1006,11 +1002,12 @@ impl TurnRequestProcessor {
         let stored_agent_role = stored_thread.agent_role.clone();
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        if let Some(persisted_metadata) = persisted_metadata.as_ref() {
-            merge_persisted_resume_metadata(
+        if let Some(persisted_metadata) = persisted_metadata.as_mut() {
+            merge_persisted_resume_metadata_from_history(
                 &mut request_overrides,
                 &mut typesafe_overrides,
                 persisted_metadata,
+                &thread_history,
             );
         }
 
@@ -1122,12 +1119,14 @@ impl TurnRequestProcessor {
                 "thread {thread_id} is closing; retry after the thread is closed"
             )));
         }
-        let provider = thread_service_api::ExternalRootThreadProvider::from_provider_id(provider_id)
-            .ok_or_else(|| {
-                invalid_request(format!(
-                    "persisted external thread {thread_id} has unsupported provider '{provider_id}'"
-                ))
-            })?;
+        let provider = thread_service_api::ExternalRootThreadProvider::from_provider_id(
+            provider_id,
+        )
+        .ok_or_else(|| {
+            invalid_request(format!(
+                "persisted external thread {thread_id} has unsupported provider '{provider_id}'"
+            ))
+        })?;
         let stored_thread = self
             .thread_store
             .read_thread(StoreReadThreadParams {

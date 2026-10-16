@@ -16,9 +16,11 @@ async fn start_hidden_external_root_thread(mcp: &mut McpProcess, cwd: &Path) -> 
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
     assert_eq!(thread.model_provider, "claude_cli");
     assert_eq!(thread.thread_source, Some(ThreadSource::User));
-    let expected_agent_path =
-        thread_service_api::project_root_agent_path_from_cwd(cwd).to_string();
-    assert_eq!(thread.agent_path.as_deref(), Some(expected_agent_path.as_str()));
+    let expected_agent_path = thread_service_api::project_root_agent_path_from_cwd(cwd).to_string();
+    assert_eq!(
+        thread.agent_path.as_deref(),
+        Some(expected_agent_path.as_str())
+    );
     assert_eq!(thread.agent_role, None);
     assert_thread_has_pre_input_init_context(
         &thread,
@@ -772,8 +774,7 @@ async fn codex_cli_display_items_are_visible_and_recoverable() -> Result<()> {
         other => panic!("expected codex_cli tool display item, got {other:?}"),
     }
 
-    let assistant_item =
-        read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
+    let assistant_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(assistant_item.turn_id, turn.id);
     match assistant_item.item {
         ThreadItem::AgentMessage { text, .. } => {
@@ -900,8 +901,7 @@ async fn external_root_turn_start_accepts_text_input() -> Result<()> {
         other => panic!("expected external user message item, got {other:?}"),
     }
 
-    let assistant_item =
-        read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
+    let assistant_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(assistant_item.turn_id, turn.id);
     match assistant_item.item {
         ThreadItem::AgentMessage { text, .. } => {
@@ -1092,8 +1092,7 @@ async fn named_external_root_turn_start_accepts_text_input() -> Result<()> {
         other => panic!("expected named external user message item, got {other:?}"),
     }
 
-    let assistant_item =
-        read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
+    let assistant_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(assistant_item.turn_id, turn.id);
     match assistant_item.item {
         ThreadItem::AgentMessage { text, .. } => {
@@ -1198,8 +1197,7 @@ async fn codex_cli_named_external_root_turn_start_sends_context_to_provider() ->
         other => panic!("expected codex_cli external user message item, got {other:?}"),
     }
 
-    let assistant_item =
-        read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
+    let assistant_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(assistant_item.turn_id, turn.id);
     match assistant_item.item {
         ThreadItem::AgentMessage { text, .. } => {
@@ -1498,8 +1496,7 @@ async fn persisted_external_root_turn_start_reactivates_same_thread_with_history
         mcp.read_stream_until_response_message(RequestId::Integer(first_turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn: first_turn } =
-        to_response::<TurnStartResponse>(first_turn_resp)?;
+    let TurnStartResponse { turn: first_turn } = to_response::<TurnStartResponse>(first_turn_resp)?;
     let first_completed = read_external_root_turn_completed(&mut mcp, &thread_id).await?;
     assert_eq!(first_completed.turn.id, first_turn.id);
     drop(mcp);
@@ -1556,12 +1553,9 @@ async fn persisted_external_root_turn_start_reactivates_same_thread_with_history
 
     drop(restarted);
     let second_capture_path = codex_home.path().join("reactivated-provider-input-2.txt");
-    let mut restarted_again = start_external_root_mcp_with_input_capture(
-        &codex_home,
-        &fake_bin,
-        &second_capture_path,
-    )
-    .await?;
+    let mut restarted_again =
+        start_external_root_mcp_with_input_capture(&codex_home, &fake_bin, &second_capture_path)
+            .await?;
     let second_turn_req = restarted_again
         .send_turn_start_request(TurnStartParams {
             thread_id: thread_id.clone(),
@@ -1574,8 +1568,7 @@ async fn persisted_external_root_turn_start_reactivates_same_thread_with_history
         .await?;
     let second_turn_resp: JSONRPCResponse = timeout(
         DEFAULT_READ_TIMEOUT,
-        restarted_again
-            .read_stream_until_response_message(RequestId::Integer(second_turn_req)),
+        restarted_again.read_stream_until_response_message(RequestId::Integer(second_turn_req)),
     )
     .await??;
     let TurnStartResponse { turn: second_turn } =
@@ -1632,8 +1625,7 @@ async fn persisted_external_subagent_turn_start_restores_tree_identity_and_histo
         mcp.read_stream_until_response_message(RequestId::Integer(root_turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn: root_turn } =
-        to_response::<TurnStartResponse>(root_turn_resp)?;
+    let TurnStartResponse { turn: root_turn } = to_response::<TurnStartResponse>(root_turn_resp)?;
     let (root_completed, child) = timeout(DEFAULT_READ_TIMEOUT, async {
         let mut child = None;
         let mut child_completed = false;
@@ -1644,17 +1636,15 @@ async fn persisted_external_subagent_turn_start_restores_tree_identity_and_histo
             };
             match notification.method.as_str() {
                 "thread/started" => {
-                    let started: ThreadStartedNotification = serde_json::from_value(
-                        notification.params.unwrap_or_default(),
-                    )?;
+                    let started: ThreadStartedNotification =
+                        serde_json::from_value(notification.params.unwrap_or_default())?;
                     if started.thread.thread_source == Some(ThreadSource::Subagent) {
                         child = Some(started.thread);
                     }
                 }
                 "turn/completed" => {
-                    let completed: TurnCompletedNotification = serde_json::from_value(
-                        notification.params.unwrap_or_default(),
-                    )?;
+                    let completed: TurnCompletedNotification =
+                        serde_json::from_value(notification.params.unwrap_or_default())?;
                     if completed.thread_id == root_thread_id {
                         root_completed = Some(completed);
                     } else if child
@@ -1713,8 +1703,7 @@ async fn persisted_external_subagent_turn_start_restores_tree_identity_and_histo
         restarted.read_stream_until_response_message(RequestId::Integer(child_turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn: child_turn } =
-        to_response::<TurnStartResponse>(child_turn_resp)?;
+    let TurnStartResponse { turn: child_turn } = to_response::<TurnStartResponse>(child_turn_resp)?;
     let child_completed =
         read_external_root_turn_completed(&mut restarted, &child_thread_id).await?;
     assert_eq!(child_completed.turn.id, child_turn.id);
@@ -1754,7 +1743,7 @@ async fn persisted_external_subagent_turn_start_restores_tree_identity_and_histo
         restarted.read_stream_until_response_message(RequestId::Integer(read_req)),
     )
     .await??;
-    let ThreadReadResponse { thread } = to_response::<ThreadReadResponse>(read_resp)?;
+    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
     let items = thread
         .turns
         .iter()
@@ -1900,8 +1889,7 @@ async fn persisted_external_reactivation_failure_leaves_thread_cold() -> Result<
         mcp.read_stream_until_response_message(RequestId::Integer(first_turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn: first_turn } =
-        to_response::<TurnStartResponse>(first_turn_resp)?;
+    let TurnStartResponse { turn: first_turn } = to_response::<TurnStartResponse>(first_turn_resp)?;
     let first_completed = read_external_root_turn_completed(&mut mcp, &thread_id).await?;
     assert_eq!(first_completed.turn.id, first_turn.id);
     drop(mcp);
@@ -1930,7 +1918,12 @@ async fn persisted_external_reactivation_failure_leaves_thread_cold() -> Result<
     )
     .await??;
     assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
-    assert!(error.error.message.contains("external provider unavailable"));
+    assert!(
+        error
+            .error
+            .message
+            .contains("external provider unavailable")
+    );
     expect_no_loaded_threads(&mut restarted).await?;
 
     write_fake_claude_cli_with_input_capture(fake_bin.path())?;
@@ -1949,8 +1942,7 @@ async fn persisted_external_reactivation_failure_leaves_thread_cold() -> Result<
         restarted.read_stream_until_response_message(RequestId::Integer(retry_req)),
     )
     .await??;
-    let TurnStartResponse { turn: retry_turn } =
-        to_response::<TurnStartResponse>(retry_resp)?;
+    let TurnStartResponse { turn: retry_turn } = to_response::<TurnStartResponse>(retry_resp)?;
     let retry_completed = read_external_root_turn_completed(&mut restarted, &thread_id).await?;
     assert_eq!(retry_completed.turn.id, retry_turn.id);
 
@@ -1959,7 +1951,9 @@ async fn persisted_external_reactivation_failure_leaves_thread_cold() -> Result<
     assert!(provider_input.contains("External assistant done"));
     assert!(provider_input.contains("retry after provider returns"));
     assert_eq!(
-        provider_input.matches("retry after provider returns").count(),
+        provider_input
+            .matches("retry after provider returns")
+            .count(),
         1,
         "the recovery input must be submitted exactly once after provider repair"
     );
@@ -1978,7 +1972,7 @@ async fn persisted_external_reactivation_failure_leaves_thread_cold() -> Result<
         restarted.read_stream_until_response_message(RequestId::Integer(read_req)),
     )
     .await??;
-    let ThreadReadResponse { thread } = to_response::<ThreadReadResponse>(read_resp)?;
+    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
     assert_eq!(thread.id, thread_id);
     assert_eq!(thread.model_provider, "claude_cli");
     assert_eq!(

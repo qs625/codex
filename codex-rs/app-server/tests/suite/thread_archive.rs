@@ -217,6 +217,7 @@ async fn thread_archive_missing_rollout_file_with_metadata_is_idempotent_success
             model_provider: "mock_provider".to_string(),
             model: Some("mock-model".to_string()),
             reasoning_effort: None,
+            run_config: None,
             cwd: codex_home.path().to_path_buf(),
             cli_version: "test".to_string(),
             title: "stale local thread".to_string(),

@@ -869,14 +869,30 @@ ipcMain.handle(
 );
 
 ipcMain.handle("codex:setThreadRunConfig", async (_event, payload) => {
-  rememberThreadRuntime(payload.threadId, {
-    model: payload.model ?? null,
-    modelProvider: payload.modelProvider ?? null,
-    reasoningEffort: payload.reasoningEffort ?? null,
-    serviceTier: payload.serviceTier ?? null,
-    localOverride: true,
+  const model = typeof payload?.model === "string" ? payload.model.trim() : "";
+  const modelProvider =
+    typeof payload?.modelProvider === "string"
+      ? payload.modelProvider.trim()
+      : "";
+  if (!model || !modelProvider) {
+    throw new Error("thread run config requires model and model provider");
+  }
+  const response = await appServerClient.request("thread/runConfig/set", {
+    threadId: payload.threadId,
+    runConfig: {
+      model,
+      modelProvider,
+      reasoningEffort: payload.reasoningEffort ?? null,
+      serviceTier: payload.serviceTier ?? null,
+    },
   });
-  return { ok: true };
+  rememberThreadRuntime(payload.threadId, {
+    model: response.runConfig.model,
+    modelProvider: response.runConfig.modelProvider,
+    reasoningEffort: response.runConfig.reasoningEffort ?? null,
+    serviceTier: response.runConfig.serviceTier ?? null,
+  });
+  return { ok: true, runConfig: response.runConfig };
 });
 
 ipcMain.handle("codex:subscribeThread", async (_event, threadId) => {
@@ -3658,7 +3674,12 @@ async function readThread(threadId, includeTurns, runtime = null) {
     threadId,
     includeTurns,
   });
-  return { thread: normalizeThread(response.thread, runtime) };
+  return {
+    thread: applyPersistedRunConfig(
+      normalizeThread(response.thread, runtime),
+      response.runConfig,
+    ),
+  };
 }
 
 async function subscribeThread(threadId) {
@@ -3667,14 +3688,42 @@ async function subscribeThread(threadId) {
     includeTurns: false,
   });
   const existingRuntime = threadRuntimeById.get(threadId) ?? null;
+  const persistedThread = applyPersistedRunConfig(
+    response.thread ?? response,
+    response.runConfig,
+  );
   const runtime = resolveRuntimeForResume(
     existingRuntime,
-    response.thread ?? response,
+    persistedThread,
+    Boolean(response.runConfig),
   );
   rememberThreadRuntime(threadId, runtime);
   return {
     thread: response.thread
-      ? normalizeThread({ ...response.thread, turns: [] }, runtime)
+      ? applyPersistedRunConfig(
+          normalizeThread({ ...persistedThread, turns: [] }, runtime),
+          response.runConfig,
+        )
+      : null,
+  };
+}
+
+function applyPersistedRunConfig(thread, runConfig) {
+  if (!thread || !runConfig) {
+    return thread;
+  }
+  return {
+    ...thread,
+    model: runConfig.model,
+    modelProvider: runConfig.modelProvider,
+    reasoningEffort: Object.prototype.hasOwnProperty.call(
+      runConfig,
+      "reasoningEffort",
+    )
+      ? runConfig.reasoningEffort
+      : null,
+    serviceTier: Object.prototype.hasOwnProperty.call(runConfig, "serviceTier")
+      ? runConfig.serviceTier
       : null,
   };
 }

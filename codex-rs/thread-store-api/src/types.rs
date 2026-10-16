@@ -17,6 +17,7 @@ use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadMemoryMode as MemoryMode;
+use protocol::protocol::ThreadRunConfig;
 use protocol::protocol::ThreadSkill;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TokenUsage;
@@ -620,6 +621,8 @@ pub struct ThreadMetadataPatch {
     pub model: Option<String>,
     /// Latest observed reasoning effort.
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// Latest atomic thread run configuration override.
+    pub run_config: Option<ThreadRunConfig>,
     /// Creation timestamp when known.
     pub created_at: Option<DateTime<Utc>>,
     /// Last update timestamp for this metadata observation.
@@ -710,6 +713,9 @@ impl ThreadMetadataPatch {
         if next.reasoning_effort.is_some() {
             self.reasoning_effort = next.reasoning_effort;
         }
+        if next.run_config.is_some() {
+            self.run_config = next.run_config;
+        }
         if next.created_at.is_some() {
             self.created_at = next.created_at;
         }
@@ -782,6 +788,7 @@ impl ThreadMetadataPatch {
             && self.model_provider.is_none()
             && self.model.is_none()
             && self.reasoning_effort.is_none()
+            && self.run_config.is_none()
             && self.created_at.is_none()
             && self.updated_at.is_none()
             && self.source.is_none()

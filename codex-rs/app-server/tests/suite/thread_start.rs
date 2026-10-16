@@ -22,6 +22,7 @@ use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
+use app_server_protocol::ThreadRunConfigSetResponse;
 use app_server_protocol::ThreadSource;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
@@ -52,6 +53,7 @@ use protocol::ThreadId;
 use protocol::config_types::TrustLevel;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::SessionSource as ProtocolSessionSource;
+use protocol::protocol::ThreadRunConfig;
 use protocol::protocol::ThreadSource as ProtocolThreadSource;
 use serde_json::Value;
 use serde_json::json;
@@ -90,6 +92,173 @@ fn thread_list_params(use_state_db_only: bool) -> ThreadListParams {
         use_state_db_only,
         search_term: None,
     }
+}
+
+#[tokio::test]
+async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("initial-model".to_string()),
+            model_provider: Some("mock_provider".to_string()),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: Some(Some("priority".to_string())),
+            ..Default::default()
+        })
+        .await?;
+    let start_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_response)?;
+
+    let committed = ThreadRunConfig {
+        model: "persisted-model".to_string(),
+        model_provider: "mock_provider".to_string(),
+        reasoning_effort: None,
+        service_tier: None,
+    };
+    let set_id = mcp
+        .send_raw_request(
+            "thread/runConfig/set",
+            Some(json!({
+                "threadId": thread.id,
+                "runConfig": committed,
+            })),
+        )
+        .await?;
+    let set_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(set_id)),
+    )
+    .await??;
+    let set = to_response::<ThreadRunConfigSetResponse>(set_response)?;
+    assert_eq!(set.run_config, committed);
+
+    // Simulate a failed/stale SQLite projection after the rollout fact has
+    // committed. Both the live read and the cold restart must still use the
+    // rollout fact as the single authority.
+    let stale_projection = ThreadRunConfig {
+        model: "initial-model".to_string(),
+        model_provider: "mock_provider".to_string(),
+        reasoning_effort: Some(ReasoningEffort::Low),
+        service_tier: Some("priority".to_string()),
+    };
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".to_string()).await?;
+    let thread_id = ThreadId::from_string(&thread.id)?;
+    let mut stale_metadata = state_db
+        .get_thread(thread_id)
+        .await?
+        .expect("thread metadata should exist");
+    stale_metadata.run_config = Some(stale_projection.clone());
+    stale_metadata.model = Some(stale_projection.model.clone());
+    stale_metadata.model_provider = stale_projection.model_provider.clone();
+    stale_metadata.reasoning_effort = stale_projection.reasoning_effort;
+    state_db.upsert_thread(&stale_metadata).await?;
+    assert_eq!(
+        state_db
+            .get_thread(thread_id)
+            .await?
+            .and_then(|metadata| metadata.run_config),
+        Some(stale_projection)
+    );
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let read = to_response::<ThreadReadResponse>(read_response)?;
+    assert_eq!(read.run_config.as_ref(), Some(&committed));
+
+    drop(mcp);
+
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let cold_read_id = restarted
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let cold_read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(cold_read_id)),
+    )
+    .await??;
+    let cold_read = to_response::<ThreadReadResponse>(cold_read_response)?;
+    assert_eq!(cold_read.run_config.as_ref(), Some(&committed));
+
+    let turn_id = restarted
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "use the restored run config".to_string(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(turn_id)),
+    )
+    .await??;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+
+    let request = server
+        .received_requests()
+        .await
+        .expect("read model requests")
+        .into_iter()
+        .find(|request| request.url.path().ends_with("/responses"))
+        .expect("next turn should issue a model request");
+    let body: Value = serde_json::from_slice(&request.body)?;
+    assert_eq!(body["model"], json!("persisted-model"));
+    assert!(
+        matches!(body.pointer("/reasoning/effort"), None | Some(Value::Null)),
+        "explicit provider-default reasoning effort must not revive the pre-Apply low effort"
+    );
+    assert!(
+        !body
+            .as_object()
+            .expect("model request should be an object")
+            .contains_key("service_tier"),
+        "explicit provider-default service tier must not revive the pre-Apply priority tier"
+    );
+
+    let after_turn_read_id = restarted
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id,
+            include_turns: false,
+        })
+        .await?;
+    let after_turn_read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(after_turn_read_id)),
+    )
+    .await??;
+    let after_turn_read = to_response::<ThreadReadResponse>(after_turn_read_response)?;
+    assert_eq!(after_turn_read.run_config.as_ref(), Some(&committed));
+
+    Ok(())
 }
 
 fn write_workflow(root: &Path, id: &str, description: &str) -> Result<()> {
@@ -548,8 +717,8 @@ async fn thread_start_accepts_hidden_external_root_provider_and_emits_started() 
 }
 
 #[tokio::test]
-async fn thread_start_external_root_preserves_session_instruction_sources_on_running_resume(
-) -> Result<()> {
+async fn thread_start_external_root_preserves_session_instruction_sources_on_running_resume()
+-> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
@@ -1494,6 +1663,7 @@ async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() 
     .await??;
     let ThreadReadResponse {
         thread: loaded_thread,
+        ..
     } = to_response::<ThreadReadResponse>(read_response)?;
     assert_eq!(
         loaded_thread.name.as_deref(),
@@ -1645,7 +1815,7 @@ async fn concurrent_chat_turn_starts_keep_the_first_accepted_title() -> Result<(
         mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread } = to_response::<ThreadReadResponse>(read_response)?;
+    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_response)?;
     assert_eq!(thread.name.as_deref(), Some(first_prompt));
 
     Ok(())
@@ -1712,6 +1882,7 @@ async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_res
     .await??;
     let ThreadReadResponse {
         thread: project_after_message,
+        ..
     } = to_response::<ThreadReadResponse>(read_response)?;
     assert_eq!(
         project_after_message.name, None,
@@ -1952,6 +2123,7 @@ async fn untyped_legacy_user_roots_stay_non_chat_on_resume_and_cold_turn() -> Re
     .await??;
     let ThreadReadResponse {
         thread: cold_thread,
+        ..
     } = to_response::<ThreadReadResponse>(read_response)?;
     assert!(
         cold_thread
@@ -2362,7 +2534,7 @@ Role-only developer instructions.
         mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread } = to_response::<ThreadReadResponse>(read_response)?;
+    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_response)?;
     assert_eq!(thread.agent_path, None);
     assert_eq!(thread.agent_role.as_deref(), Some("role-only"));
 

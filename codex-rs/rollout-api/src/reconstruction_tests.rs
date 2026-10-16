@@ -14,6 +14,8 @@ use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::InterAgentOperation;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::ThreadRolledBackEvent;
+use protocol::protocol::ThreadRunConfig;
+use protocol::protocol::ThreadRunConfigUpdatedEvent;
 use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
@@ -46,6 +48,27 @@ fn assistant_message(text: &str) -> ResponseItem {
         }],
         phase: None,
     }
+}
+
+#[test]
+fn thread_run_config_fact_is_not_model_visible_after_rollout_reconstruction() {
+    let reconstructed = reconstruct_history_from_rollout(
+        &[RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+            ThreadRunConfigUpdatedEvent {
+                run_config: ThreadRunConfig {
+                    model: "gpt-6".to_string(),
+                    model_provider: "openai".to_string(),
+                    reasoning_effort: None,
+                    service_tier: None,
+                },
+            },
+        ))],
+        options(),
+    );
+
+    assert!(reconstructed.history.is_empty());
+    assert_eq!(reconstructed.previous_turn_settings, None);
+    assert!(reconstructed.reference_context_item.is_none());
 }
 
 fn inter_agent_response_item(text: &str) -> ResponseItem {

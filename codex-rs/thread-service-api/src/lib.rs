@@ -43,6 +43,7 @@ use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadContextUsage;
+use protocol::protocol::ThreadRunConfig;
 use protocol::protocol::ThreadSkill;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TokenUsageInfo;
@@ -409,6 +410,13 @@ pub trait LiveThreadListenerRuntime: Send + Sync {
 /// Implementations validate turn-scoped inputs against the live thread but do
 /// not enqueue or apply those inputs.
 pub trait LiveThreadTurnRuntime: Send + Sync {
+    /// Persist and apply one atomic current run configuration update.
+    fn update_live_thread_run_config<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        run_config: ThreadRunConfig,
+    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+
     /// Validate turn context overrides before accepting new turn input.
     fn validate_live_thread_turn_context_overrides<'a>(
         &'a self,
@@ -436,10 +444,7 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
 pub trait LiveThreadInspectionRuntime: Send + Sync {
     fn list_live_thread_ids<'a>(&'a self) -> ThreadServiceFuture<'a, Vec<ThreadId>>;
 
-    fn is_live_thread_loaded<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, bool>;
+    fn is_live_thread_loaded<'a>(&'a self, thread_id: ThreadId) -> ThreadServiceFuture<'a, bool>;
 
     fn live_thread_info<'a>(
         &'a self,

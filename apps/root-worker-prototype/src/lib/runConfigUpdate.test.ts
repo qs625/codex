@@ -67,8 +67,6 @@ async function rejectUpdate({
       persist: async () => {
         throw new Error("ipc failed");
       },
-      previousOverride,
-      previousThreadSelection: snapshotThreadRunConfig(thread),
       selection: nextSelection,
       setOverride: (selection) => {
         currentOverride = selection;
@@ -86,7 +84,7 @@ async function rejectUpdate({
   return { currentOverride, currentThread };
 }
 
-test("rejected Apply restores an unknown tier and omits it from the next turn", async () => {
+test("rejected Apply never publishes an unknown-tier draft to the next turn", async () => {
   const { currentOverride, currentThread } = await rejectUpdate({
     previousOverride: undefined,
     thread: makeThread(undefined),
@@ -107,7 +105,7 @@ test("rejected Apply restores an unknown tier and omits it from the next turn", 
   );
 });
 
-test("rejected Apply restores the exact previous pending override", async () => {
+test("rejected Apply preserves the exact previously committed override", async () => {
   const previousOverride = {
     ...nextSelection,
     model: "gpt-5",
@@ -121,7 +119,7 @@ test("rejected Apply restores the exact previous pending override", async () => 
   assert.equal(currentOverride, previousOverride);
 });
 
-test("rejected Apply restores an explicit standard tier", async () => {
+test("rejected Apply leaves an explicit standard tier unchanged", async () => {
   const { currentThread } = await rejectUpdate({
     previousOverride: undefined,
     thread: makeThread(null),
@@ -131,13 +129,53 @@ test("rejected Apply restores an explicit standard tier", async () => {
   assert.equal(currentThread.serviceTier, null);
 });
 
-test("rejected Apply restores an explicit non-default tier", async () => {
+test("rejected Apply leaves an explicit non-default tier unchanged", async () => {
   const { currentThread } = await rejectUpdate({
     previousOverride: undefined,
     thread: makeThread("batch"),
   });
 
   assert.equal(currentThread.serviceTier, "batch");
+});
+
+test("Apply publishes the run config only after persistence acknowledges", async () => {
+  const thread = makeThread(null);
+  let currentThread = thread;
+  let currentOverride: RunConfigSelection | undefined;
+  let acknowledge = () => {};
+  const persist = new Promise<void>((resolve) => {
+    acknowledge = resolve;
+  });
+
+  const update = applyRunConfigUpdate({
+    persist: async () => persist,
+    selection: nextSelection,
+    setOverride: (selection) => {
+      currentOverride = selection;
+    },
+    setThreadSelection: (selection) => {
+      currentThread = applyRunConfigSelectionToThread(
+        currentThread,
+        selection,
+      );
+    },
+  });
+
+  assert.equal(currentOverride, undefined);
+  assert.deepEqual(snapshotThreadRunConfig(currentThread), {
+    model: "gpt-5",
+    modelProvider: "openai",
+    reasoningEffort: "medium",
+    serviceTier: null,
+  });
+
+  acknowledge();
+  await update;
+
+  assert.equal(currentOverride, nextSelection);
+  assert.equal(currentThread.model, nextSelection.model);
+  assert.equal(currentThread.reasoningEffort, nextSelection.reasoningEffort);
+  assert.equal(currentThread.serviceTier, nextSelection.serviceTier);
 });
 
 test("the update gate prevents overlapping Apply operations on one thread", async () => {

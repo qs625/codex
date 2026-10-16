@@ -87,6 +87,7 @@ mod thread_processor_behavior_tests {
     use protocol::protocol::SandboxPolicy;
     use protocol::protocol::SessionSource;
     use protocol::protocol::SubAgentSource;
+    use protocol::protocol::ThreadRunConfig;
     use serde_json::json;
     use state::ThreadMetadataBuilder;
     use std::collections::BTreeMap;
@@ -271,13 +272,26 @@ mod thread_processor_behavior_tests {
         metadata.model = Some("gpt-5.4".to_string());
         metadata.sandbox_policy = "danger-full-access".to_string();
         metadata.approval_mode = "never".to_string();
+        metadata.run_config = Some(ThreadRunConfig {
+            model: "gpt-6-astra".to_string(),
+            model_provider: "openai".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        });
 
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
 
         merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
 
-        assert_eq!(typesafe_overrides.model, Some("gpt-5.4".to_string()));
+        assert_eq!(typesafe_overrides.model, Some("gpt-6-astra".to_string()));
+        assert_eq!(
+            request_overrides,
+            Some(HashMap::from([(
+                "model_reasoning_effort".to_string(),
+                serde_json::Value::Null,
+            )]))
+        );
         assert_eq!(
             typesafe_overrides.approval_policy,
             Some(AskForApproval::Never)
@@ -2366,6 +2380,71 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
+    fn merge_persisted_resume_metadata_prefers_atomic_run_config_and_explicit_default_tier()
+    -> Result<()> {
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        let mut persisted_metadata =
+            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::Low))?;
+        persisted_metadata.model_provider = "legacy-provider".to_string();
+        persisted_metadata.run_config = Some(ThreadRunConfig {
+            model: "gpt-6".to_string(),
+            model_provider: "openai".to_string(),
+            reasoning_effort: Some(ReasoningEffort::High),
+            service_tier: None,
+        });
+
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &persisted_metadata,
+        );
+
+        assert_eq!(typesafe_overrides.model.as_deref(), Some("gpt-6"));
+        assert_eq!(typesafe_overrides.model_provider.as_deref(), Some("openai"));
+        assert_eq!(typesafe_overrides.service_tier, Some(None));
+        assert_eq!(
+            request_overrides,
+            Some(HashMap::from([(
+                "model_reasoning_effort".to_string(),
+                serde_json::Value::String("high".to_string()),
+            )]))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_treats_atomic_missing_effort_as_explicit_default()
+    -> Result<()> {
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        let mut persisted_metadata =
+            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::Low))?;
+        persisted_metadata.run_config = Some(ThreadRunConfig {
+            model: "gpt-6".to_string(),
+            model_provider: "openai".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        });
+
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &persisted_metadata,
+        );
+
+        assert_eq!(
+            request_overrides,
+            Some(HashMap::from([(
+                "model_reasoning_effort".to_string(),
+                serde_json::Value::Null,
+            )]))
+        );
+        assert_eq!(typesafe_overrides.service_tier, Some(None));
+        Ok(())
+    }
+
+    #[test]
     fn merge_persisted_resume_metadata_preserves_explicit_overrides() -> Result<()> {
         let mut request_overrides = Some(HashMap::from([(
             "model_reasoning_effort".to_string(),
@@ -2393,6 +2472,38 @@ mod thread_processor_behavior_tests {
                 serde_json::Value::String("low".to_string()),
             )]))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_preserves_explicit_service_tier_override() -> Result<()> {
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides {
+            service_tier: Some(Some("priority".to_string())),
+            ..Default::default()
+        };
+        let mut persisted_metadata =
+            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::Low))?;
+        persisted_metadata.run_config = Some(ThreadRunConfig {
+            model: "gpt-6".to_string(),
+            model_provider: "openai".to_string(),
+            reasoning_effort: Some(ReasoningEffort::High),
+            service_tier: None,
+        });
+
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &persisted_metadata,
+        );
+
+        assert_eq!(
+            typesafe_overrides.service_tier,
+            Some(Some("priority".to_string()))
+        );
+        assert_eq!(typesafe_overrides.model, None);
+        assert_eq!(typesafe_overrides.model_provider, None);
+        assert_eq!(request_overrides, None);
         Ok(())
     }
 

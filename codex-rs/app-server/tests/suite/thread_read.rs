@@ -3008,6 +3008,7 @@ fn thread_read_includes_persisted_thread_skills_for_pathless_store_threads() -> 
             .expect("thread/read should succeed");
         let ThreadReadResponse {
             thread: read_thread,
+            ..
         } = serde_json::from_value(read)?;
         assert_eq!(
             read_thread.skills,

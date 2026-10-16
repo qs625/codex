@@ -323,6 +323,28 @@ pub struct ThreadSkillsUpdatedEvent {
     pub skills: Vec<ThreadSkill>,
 }
 
+/// Durable current run configuration for a thread.
+///
+/// The containing fact being absent means the thread has no persisted run
+/// configuration override. Once present, a `None` service tier is an explicit
+/// request to use the provider default.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "protocol/")]
+pub struct ThreadRunConfig {
+    pub model: String,
+    pub model_provider: String,
+    pub reasoning_effort: Option<ReasoningEffortConfig>,
+    pub service_tier: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "protocol/")]
+pub struct ThreadRunConfigUpdatedEvent {
+    pub run_config: ThreadRunConfig,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(rename_all = "snake_case", export_to = "protocol/")]
