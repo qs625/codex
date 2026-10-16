@@ -3908,6 +3908,143 @@ test("primary conversation starts at the latest compact pair", () => {
   );
 });
 
+test("provisional compact marker is the primary search and virtualization boundary", () => {
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn(
+        [
+          {
+            type: "contextCompaction",
+            id: "compact-old",
+            completedAtMs: 1_000,
+          },
+          {
+            type: "agentMessage",
+            id: "compact-old:summary",
+            text: "old searchable summary",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "agentMessage",
+            id: "old-continuation",
+            text: "old searchable continuation",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "turn-old", startedAt: 1, completedAt: 1 },
+      ),
+      makeTurn(
+        [
+          {
+            type: "contextCompaction",
+            id: "compact-new",
+            startedAtMs: 2_000,
+          },
+          {
+            type: "agentMessage",
+            id: "same-turn-late-old",
+            text: "old searchable same-turn late delivery",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "agentMessage",
+            id: "compact-new:summary",
+            text: "streaming summary",
+            phase: null,
+            memoryCitation: null,
+            startedAtMs: 2_001,
+          },
+        ],
+        {
+          id: "turn-new",
+          status: "running",
+          startedAt: 2,
+          completedAt: null,
+          durationMs: null,
+        },
+      ),
+      makeTurn(
+        [
+          {
+            type: "agentMessage",
+            id: "later-turn-late-old",
+            text: "old searchable later-turn delivery",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        {
+          id: "turn-late-old",
+          status: "running",
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      ),
+      makeTurn(
+        [
+          {
+            type: "injectedContext",
+            id: "ctx-new",
+            title: "Init Context",
+            preview: "Init Context",
+            sections: [{ label: "Project", text: "fresh context" }],
+          },
+          {
+            type: "agentMessage",
+            id: "proven-post-boundary",
+            text: "proven post-boundary continuation",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        {
+          id: "turn-proven",
+          status: "running",
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      ),
+    ]),
+  );
+
+  assert.deepEqual(
+    state.flatItems.map((item) => item.id),
+    [
+      "compact-new",
+      "compact-new:summary",
+      "ctx-new",
+      "proven-post-boundary",
+    ],
+  );
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    [
+      "compact-new",
+      "compact-new:summary",
+      "ctx-new:section:0",
+      "proven-post-boundary",
+    ],
+  );
+  assert.deepEqual(
+    state.cells.map((cell) => cell.id),
+    [
+      "compact-new",
+      "compact-new:summary",
+      "ctx-new:section:0",
+      "proven-post-boundary",
+    ],
+  );
+  assert.deepEqual(
+    buildConversationSearchResults(state.cells, "old searchable").results,
+    [],
+  );
+});
+
 test("live second compact atomically replaces the first primary pair and matches reload", () => {
   const firstThread = normalizeThreadSnapshot(
     makeThreadWithTurns([
