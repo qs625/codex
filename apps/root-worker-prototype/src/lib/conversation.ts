@@ -111,21 +111,11 @@ export function buildConversationState(
   const latestCompactBoundary = latestContextCompactionBoundary(thread);
   const latestCompactItemId = latestCompactBoundary?.id ?? null;
   const supersededCompactSummaryIds = new Set<string>();
-  const provisionalCompactSummaryIds = new Set(
-    thread.turns.flatMap((turn) =>
-      turn.items.flatMap((item) =>
-        item.type === "contextCompaction" &&
-        !isCommittedContextCompactionItem(item)
-          ? [`${item.id}:summary`]
-          : [],
-      ),
-    ),
-  );
   if (latestCompactItemId) {
     for (const turn of thread.turns) {
       for (const item of turn.items) {
         if (
-          item.type === "contextCompaction" &&
+          isCommittedContextCompactionItem(item) &&
           item.id !== latestCompactItemId
         ) {
           supersededCompactSummaryIds.add(`${item.id}:summary`);
@@ -162,12 +152,6 @@ export function buildConversationState(
       if (
         item.type === "contextCompaction" &&
         !isCommittedContextCompactionItem(item)
-      ) {
-        continue;
-      }
-      if (
-        item.type === "agentMessage" &&
-        provisionalCompactSummaryIds.has(item.id)
       ) {
         continue;
       }

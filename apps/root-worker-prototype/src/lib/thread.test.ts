@@ -4466,6 +4466,78 @@ test("typed compact notifications prune only at item completion", () => {
   assert.equal(completed.stats?.compactionCount, 1);
 });
 
+test("typed provisional compact summary streams before the first marker commits", () => {
+  const original = {
+    ...makeThread(),
+    turns: [
+      makeTurn("turn-old", [
+        makeUserMessage("old-user", "old request"),
+        makeAgentMessage("old-agent", "old answer"),
+      ]),
+      makeTurn("turn-compact", []),
+    ],
+  } satisfies Thread;
+  const markerStarted = updateThreadItemNotification(
+    original,
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { startedAtMs: 1_000 },
+  );
+  const summaryStarted = updateThreadItemNotification(
+    markerStarted,
+    "item/started",
+    "turn-compact",
+    makeAgentMessage("compact-1:summary", ""),
+    { startedAtMs: 1_001 },
+  );
+  const firstDelta = appendAgentDelta(
+    summaryStarted,
+    "turn-compact",
+    "compact-1:summary",
+    "streamed ",
+  );
+  const secondDelta = appendAgentDelta(
+    firstDelta,
+    "turn-compact",
+    "compact-1:summary",
+    "summary",
+  );
+
+  assert.deepEqual(
+    buildConversationState(secondDelta).cells.map((cell) => cell.id),
+    ["old-user", "old-agent", "compact-1:summary"],
+  );
+  assert.equal(
+    buildConversationState(secondDelta).cells.at(-1)?.entries[0]?.text,
+    "streamed summary",
+  );
+
+  const summaryCompleted = updateThreadItemNotification(
+    secondDelta,
+    "item/completed",
+    "turn-compact",
+    makeAgentMessage("compact-1:summary", "streamed summary"),
+    { completedAtMs: 1_002 },
+  );
+  const markerCompleted = updateThreadItemNotification(
+    summaryCompleted,
+    "item/completed",
+    "turn-compact",
+    makeCompactItem("compact-1", "streamed summary"),
+    { completedAtMs: 1_003 },
+  );
+
+  assert.deepEqual(
+    buildConversationState(markerCompleted).cells.map((cell) => cell.id),
+    ["compact-1", "compact-1:summary"],
+  );
+  assert.equal(
+    buildConversationState(markerCompleted).cells[1]?.entries[0]?.text,
+    "streamed summary",
+  );
+});
+
 test("later provisional compact does not replace committed continuation before completion", () => {
   const committed = {
     ...makeThread(),
@@ -4485,9 +4557,28 @@ test("later provisional compact does not replace committed continuation before c
     makeCompactItem("compact-b"),
     { startedAtMs: 2_000 },
   );
+  const summaryStarted = updateThreadItemNotification(
+    started,
+    "item/started",
+    "turn-compact",
+    makeAgentMessage("compact-b:summary", ""),
+    { startedAtMs: 2_001 },
+  );
+  const streamed = appendAgentDelta(
+    appendAgentDelta(
+      summaryStarted,
+      "turn-compact",
+      "compact-b:summary",
+      "summary ",
+    ),
+    "turn-compact",
+    "compact-b:summary",
+    "b",
+  );
 
+  const streamedConversation = buildConversationState(streamed);
   assert.deepEqual(
-    buildConversationState(started).cells.map((cell) => cell.id),
+    streamedConversation.cells.map((cell) => cell.id),
     [
       "compact-a",
       "compact-a:summary",
@@ -4496,8 +4587,26 @@ test("later provisional compact does not replace committed continuation before c
       "agent-a",
     ],
   );
+  assert.deepEqual(
+    streamedConversation.entries.map((entry) => entry.id),
+    [
+      "compact-a",
+      "compact-a:summary",
+      "context-a:section:0",
+      "context-a:section:1",
+      "agent-a",
+      "compact-b:summary",
+    ],
+  );
+  assert.equal(
+    streamedConversation.entries.at(-1)?.text,
+    "summary b",
+  );
 
-  const retracted = retractThreadItems(started, "turn-compact", ["compact-b"]);
+  const retracted = retractThreadItems(streamed, "turn-compact", [
+    "compact-b",
+    "compact-b:summary",
+  ]);
   assert.deepEqual(
     buildConversationState(retracted).cells.map((cell) => cell.id),
     [
@@ -4927,7 +5036,11 @@ test("rapid live snapshot hydration preserves provisional compact rollback data"
   );
   assert.deepEqual(
     buildConversationState(hydrated).cells.map((cell) => cell.id),
-    ["old-user", "old-agent"],
+    ["old-user", "old-agent", "compact-provisional:summary"],
+  );
+  assert.equal(
+    buildConversationState(hydrated).cells.at(-1)?.entries[0]?.text,
+    "streaming summary",
   );
 
   const retracted = retractThreadItems(hydrated, "turn-compact", [
@@ -4936,6 +5049,10 @@ test("rapid live snapshot hydration preserves provisional compact rollback data"
   ]);
   assert.deepEqual(
     retracted.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["old-user", "old-agent"],
+  );
+  assert.deepEqual(
+    buildConversationState(retracted).cells.map((cell) => cell.id),
     ["old-user", "old-agent"],
   );
 });
