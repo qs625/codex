@@ -27,17 +27,21 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   validation: Owner confirmed thread 01a0c7ae-efa9-7ae1-af27-5b2becb39b0c has canonical agent_path /telebot but initialized SQLite title equals restart recovery prompt. Legacy extractor selected compact-segment first UserMessage; newer extraction restrictions do not clear an already initialized title. Workspace faithfully prioritizes thread.name, while localStorage stores only tab ID order. PM verified title fallback and initialized-title-preserving upsert in source.
   commit: none
 
-- id: compact-summary-no-live-output-diagnosis
+- id: compact-summary-live-output-fix
   owner: /self/owner_dev_3
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
-  branch: existing clean branch at `fcde2ee19`
-  task_type: read_only_regression_diagnosis
-  depends_on: installed `0feb6725…`
-  files: Compact stream events, live display projection, renderer and recent Compact-boundary changes (read-only)
-  base_commit: `fcde2ee19`
-  status: diagnosis_complete
-  next_action: Report cause and two required filter corrections; implementation requires a subsequent change request.
-  validation: Owner traced installed source to cccba5b86. Backend typed summary start/delta/final and renderer accumulation remain wired; conversation.ts provisionalCompactSummaryIds explicitly hides summary until marker completion. PM also identified supersededCompactSummaryIds collecting uncommitted markers; owner confirmed a new provisional summary is incorrectly suppressed when an old committed boundary exists. Both filters must be narrowed while preserving typed failure/cancel retraction. No forced Compact, code writes or new builds.
+  branch: `fix/startup-thread-list-recovery-latency` synced to canonical `fe63ddd21`
+  task_type: high_priority_compact_live_projection_bugfix
+  depends_on: canonical `fe63ddd21`; preserve committed Compact boundary ownership and typed failure/cancel rollback
+  files: `apps/root-worker-prototype/src/lib/conversation.ts` and focused Compact live/reload projection tests; widen only with evidence
+  base_commit: `fe63ddd21`
+  status: assigned
+  next_action: Owner implements the two bounded filter corrections, reuses the fixed reviewer, and returns focused test/build evidence plus a commit.
+  design_intent: Render the already-typed provisional summary as its deltas arrive, while allowing only committed Compact markers to supersede an older summary. Keep the existing producer/event accumulation path and repair the narrow client projection regression instead of adding protocol or persistence state.
+  invariants: A provisional summary grows in real time; completion converges to one canonical marker+summary; an older committed boundary cannot hide the new provisional summary; failure/cancel retracts the provisional summary; reload/cold committed projection remains unchanged; repeated Compact stays bounded without duplicates.
+  prohibited_paths: No fake timer/typewriter animation, polling, text parsing, raw marker inference, durable history mutation, new schema/state machine, or backend event duplication.
+  regression_matrix: first Compact start/multiple deltas/final; second Compact while an older committed boundary exists; failure and cancellation after partial deltas; committed reload/cold read; repeated Compact without duplicate summary.
+  validation: Prior read-only diagnosis traced installed source to cccba5b86. Backend typed summary start/delta/final and renderer accumulation remain wired; conversation.ts hides provisional summaries and lets uncommitted markers enter the superseded set. User reconfirmed the installed failure on 2026-10-16.
   commit: none
 
 - id: computer-use-window-bound-continuous-interaction
