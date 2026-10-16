@@ -130,6 +130,7 @@ const {
   createClientRelaunchNotificationHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
   createRendererCrashRecoveryController,
+  createRendererRecoveryBudget,
   createRendererReloadLifecycleAdapter,
   isClientRelaunchNotification,
   observeClientRelaunchResult,
@@ -240,6 +241,7 @@ void computerUseOverlayBridge
   });
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
+let rendererRecoveryBudget;
 function runtimeSupervisionStatus() {
   if (!runtimeLauncher.supported) {
     return {};
@@ -435,6 +437,7 @@ async function createWindow() {
   });
 
   const rendererRecovery = createRendererCrashRecoveryController({
+    recoveryBudget: getRendererRecoveryBudget(),
     showRecoveryShell: (state) =>
       window.loadURL(
         `data:text/html;charset=utf-8,${encodeURIComponent(
@@ -442,6 +445,7 @@ async function createWindow() {
         )}`,
       ),
     reloadRenderer: (request) => loadRendererEntry(window, request),
+    requestPayloadExit: requestFatalPayloadExit,
     recordEvidence: (record) => {
       console.error(
         "[prototype] renderer process gone",
@@ -474,6 +478,9 @@ async function createWindow() {
         reason: details?.reason,
         exitCode: details?.exitCode,
         threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
+        reportedGeneration: rendererGenerationFromUrl(
+          window.webContents.getURL(),
+        ),
       })
       .catch((error) => {
         console.error(
@@ -484,8 +491,34 @@ async function createWindow() {
         );
       });
   });
+  window.webContents.on(
+    "did-fail-load",
+    (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
+      if (
+        !isMainFrame ||
+        quittingAfterAppServerStop ||
+        fatalPayloadExitRequested
+      ) {
+        return;
+      }
+      void rendererRecovery.handleFatal({
+        reason: errorDescription || `did-fail-load (${errorCode})`,
+        exitCode: errorCode,
+        threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
+        reportedGeneration: rendererGenerationFromUrl(validatedUrl),
+      });
+    },
+  );
 
-  await loadRendererEntry(window, { generation: 1, safeMode: false });
+  try {
+    await loadRendererEntry(window, { generation: 1, safeMode: false });
+  } catch (error) {
+    await rendererRecovery.handleFatal({
+      reason: error instanceof Error ? error.message : String(error),
+      threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
+      reportedGeneration: 1,
+    });
+  }
   if (isDev) {
     if (process.env.ROOT_WORKER_OPEN_DEVTOOLS !== "0") {
       window.webContents.openDevTools({ mode: "detach" });
@@ -526,6 +559,55 @@ async function loadRendererEntry(
   }
   await ensureBuiltRenderer();
   await window.loadFile(builtRendererPath(), { query });
+}
+
+function normalizeRendererGeneration(value) {
+  const generation = Number(value);
+  return Number.isSafeInteger(generation) && generation > 0 ? generation : null;
+}
+
+function rendererGenerationFromUrl(value) {
+  try {
+    return normalizeRendererGeneration(
+      new URL(value).searchParams.get("rendererGeneration"),
+    );
+  } catch {
+    return null;
+  }
+}
+
+function currentPayloadLaunchGeneration() {
+  try {
+    const active = runtimeLauncher.status()?.control?.activeLaunch;
+    const registration = active?.payloadRegistration;
+    if (
+      typeof active?.launchInstanceId !== "string" ||
+      active.launchInstanceId.length === 0 ||
+      active.launchInstanceId !== registration?.launchInstanceId ||
+      active.spawnAttemptId !== registration?.spawnAttemptId ||
+      active.selected?.capsule?.releaseId !== registration?.releaseId ||
+      registration?.payload?.pid !== process.pid
+    ) {
+      return null;
+    }
+    return {
+      releaseId: registration.releaseId,
+      launchInstanceId: registration.launchInstanceId,
+      payload: registration.payload,
+      processGroup: registration.processGroup,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function getRendererRecoveryBudget() {
+  if (rendererRecoveryBudget === undefined) {
+    rendererRecoveryBudget = createRendererRecoveryBudget(
+      currentPayloadLaunchGeneration(),
+    );
+  }
+  return rendererRecoveryBudget;
 }
 
 async function primeMicrophoneAccessPrompt() {
@@ -668,6 +750,37 @@ ipcMain.handle("codex:reportRendererContext", async (event, payload = {}) => {
       : null;
   rendererThreadContextByWindowId.set(window.id, threadId);
   return { ok: true };
+});
+
+ipcMain.handle("codex:reportRendererFatal", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
+  if (!controller || quittingAfterAppServerStop || fatalPayloadExitRequested) {
+    return { ok: false };
+  }
+  const generation = normalizeRendererGeneration(payload?.generation);
+  if (generation === null || generation !== controller.state().generation) {
+    return { ok: false };
+  }
+  const result = await controller.handleFatal({
+    reason:
+      typeof payload?.reason === "string"
+        ? payload.reason.slice(0, 240)
+        : "renderer root fatal",
+    threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
+    reportedGeneration: generation,
+  });
+  return { ok: result.mode !== "terminal" };
+});
+
+ipcMain.handle("codex:reportRendererHealthy", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
+  const generation = normalizeRendererGeneration(payload?.generation);
+  if (!controller || generation === null) {
+    return { ok: false };
+  }
+  return controller.reportHealthy(generation);
 });
 
 ipcMain.handle("codex:retryRendererCrash", async (event) => {

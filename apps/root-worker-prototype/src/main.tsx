@@ -1,25 +1,46 @@
-import React from "react";
+import React, { useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import "@xterm/xterm/css/xterm.css";
 import App from "./App";
 import {
   AppErrorBoundary,
   installRootMountErrorFallback,
+  rendererGenerationFromLocation,
 } from "./components/AppErrorBoundary";
 import "./styles.css";
 
 const rootElement = document.getElementById("root");
+
+function RendererHealthySignal() {
+  useEffect(() => {
+    const generation = rendererGenerationFromLocation();
+    if (generation !== null) {
+      void window.codexDesktop
+        ?.reportRendererHealthy({ generation })
+        .catch(() => {});
+    }
+  }, []);
+  return null;
+}
 
 if (!rootElement) {
   const error = new Error("The renderer root element is missing.");
   console.error("Root Worker renderer failed to mount", error);
   installRootMountErrorFallback(document, error);
 } else {
-  ReactDOM.createRoot(rootElement).render(
-    <React.StrictMode>
-      <AppErrorBoundary>
-        <App />
-      </AppErrorBoundary>
-    </React.StrictMode>,
-  );
+  try {
+    ReactDOM.createRoot(rootElement).render(
+      <React.StrictMode>
+        <AppErrorBoundary>
+          <RendererHealthySignal />
+          <App />
+        </AppErrorBoundary>
+      </React.StrictMode>,
+    );
+  } catch (error) {
+    const mountError =
+      error instanceof Error ? error : new Error(String(error));
+    console.error("Root Worker renderer failed to mount", mountError);
+    installRootMountErrorFallback(document, mountError);
+  }
 }
