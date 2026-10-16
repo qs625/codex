@@ -18,10 +18,6 @@ const {
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
-const {
-  isDoneThreadLifecycleStatus,
-} = require("./threadLifecycleStatus.cjs");
-
 function projectRootThread(overrides = {}) {
   return {
     id: "thread-1",
@@ -49,7 +45,7 @@ function runtimeRestartRecovery(
   };
 }
 
-test("auto-resume eligibility uses fresh non-Done lifecycle and durable addressability", () => {
+test("auto-resume eligibility requires fresh active/running lifecycle and durable addressability", () => {
   assert.equal(isAutoResumeEligibleThread(projectRootThread()), true);
   assert.equal(
     isAutoResumeEligibleThread(
@@ -76,7 +72,7 @@ test("auto-resume eligibility uses fresh non-Done lifecycle and durable addressa
         lifecycleStatus: { type: "waiting", reason: "command" },
       }),
     ),
-    true,
+    false,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -94,7 +90,7 @@ test("auto-resume eligibility uses fresh non-Done lifecycle and durable addressa
         lifecycleStatus: { type: "initializing" },
       }),
     ),
-    true,
+    false,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -115,7 +111,7 @@ test("auto-resume eligibility uses fresh non-Done lifecycle and durable addressa
         },
       }),
     ),
-    true,
+    false,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -124,7 +120,7 @@ test("auto-resume eligibility uses fresh non-Done lifecycle and durable addressa
         lifecycleStatus: { type: "systemError", message: "runtime failed" },
       }),
     ),
-    true,
+    false,
   );
   assert.equal(
     isAutoResumeEligibleThread(
@@ -198,10 +194,15 @@ test("auto-resume eligibility uses fresh non-Done lifecycle and durable addressa
   );
 });
 
-test("auto-resume targets exactly typed lifecycle states whose product status is not Done", () => {
+test("auto-resume targets only typed active/running lifecycle", () => {
   const statuses = [
     { type: "initializing" },
     { type: "active", activeFlags: [] },
+    { type: "active", activeFlags: ["waitingOnApproval"] },
+    { type: "active", activeFlags: ["waitingOnUserInput"] },
+    { type: "active", activeFlags: ["running", "waitingOnApproval"] },
+    { type: "active", activeFlags: ["running", "waitingOnUserInput"] },
+    { type: "active", activeFlags: ["running"] },
     { type: "waiting", reason: "child" },
     { type: "waiting", reason: "command" },
     { type: "waiting", reason: "eventSubscription" },
@@ -219,7 +220,9 @@ test("auto-resume targets exactly typed lifecycle states whose product status is
   for (const status of statuses) {
     assert.equal(
       isAutoResumeTargetLifecycleStatus(status),
-      !isDoneThreadLifecycleStatus(status),
+      status.type === "active" &&
+        status.activeFlags.length === 1 &&
+        status.activeFlags[0] === "running",
       JSON.stringify(status),
     );
   }
@@ -241,7 +244,7 @@ test("ephemeral threads are excluded only because restart leaves no durable addr
   );
 });
 
-test("semantic list lifecycle reads only non-Done recovery candidates", async () => {
+test("semantic list lifecycle reads only active/running recovery candidates", async () => {
   const lifecycleById = new Map([
     ["initializing", { type: "initializing" }],
     ["active", { type: "active", activeFlags: ["running"] }],
@@ -291,19 +294,11 @@ test("semantic list lifecycle reads only non-Done recovery candidates", async ()
     expectedRestart: runtimeRestartRecovery(),
   });
 
-  const expectedNonDoneIds = [
-    "initializing",
-    "active",
-    "waiting-child",
-    "waiting-command",
-    "waiting-subscription",
-    "system-error",
-    "errored",
-  ];
-  assert.deepEqual(readThreadIds, expectedNonDoneIds);
-  assert.deepEqual(subscribedThreadIds, expectedNonDoneIds);
-  assert.deepEqual(sentThreadIds, expectedNonDoneIds);
-  assert.deepEqual(result.resumedThreadIds, expectedNonDoneIds);
+  const expectedActiveIds = ["active"];
+  assert.deepEqual(readThreadIds, expectedActiveIds);
+  assert.deepEqual(subscribedThreadIds, expectedActiveIds);
+  assert.deepEqual(sentThreadIds, expectedActiveIds);
+  assert.deepEqual(result.resumedThreadIds, expectedActiveIds);
   assert.deepEqual(result.skippedThreadIds, []);
 });
 
@@ -542,7 +537,7 @@ test("completed expected restart recovery still fans out after an earlier empty 
   const reads = [];
   const root = projectRootThread({
     id: "root",
-    lifecycleStatus: { type: "waiting", reason: "eventSubscription" },
+    lifecycleStatus: { type: "active", activeFlags: ["running"] },
   });
   const coordinator = createThreadAutoResumeCoordinator({
     stateStore: {
@@ -590,14 +585,14 @@ test("completed expected restart recovery still fans out after an earlier empty 
   );
 });
 
-test("runtime recovery late pass reaches a waiting root from loaded discovery", async () => {
+test("runtime recovery late pass reaches an active root from loaded discovery", async () => {
   const marked = new Set();
   const sent = [];
   const reads = [];
   const loadedCalls = [];
   const root = projectRootThread({
     id: "root",
-    lifecycleStatus: { type: "waiting", reason: "eventSubscription" },
+    lifecycleStatus: { type: "active", activeFlags: ["running"] },
     updatedAt: 20,
   });
   const coordinator = createThreadAutoResumeCoordinator({
@@ -1309,12 +1304,8 @@ test("semantic Done list snapshots suppress history reads", async () => {
     expectedRestart: runtimeRestartRecovery(),
   });
 
-  assert.deepEqual(result.resumedThreadIds, ["initializing"]);
-  assert.deepEqual(calls, [
-    ["read", "initializing"],
-    ["subscribe", "initializing"],
-    ["send", "initializing"],
-  ]);
+  assert.deepEqual(result.resumedThreadIds, []);
+  assert.deepEqual(calls, []);
 });
 
 test("fresh thread read can narrow a listed eligible candidate to Done", async () => {
@@ -1472,9 +1463,9 @@ test("durable restart fans out exactly once to every eligible thread including s
         expectedRestart: runtimeRestartRecovery(),
       })
     ).resumedThreadIds,
-    ["running", "waiting", "child", "system-self"],
+    ["running", "child", "system-self"],
   );
-  assert.deepEqual(sent, ["running", "waiting", "child", "system-self"]);
+  assert.deepEqual(sent, ["running", "child", "system-self"]);
   assert.deepEqual(
     (
       await coordinator.runAfterRuntimeRestartRecovery({
@@ -1484,7 +1475,7 @@ test("durable restart fans out exactly once to every eligible thread including s
     ).resumedThreadIds,
     [],
   );
-  assert.deepEqual(sent, ["running", "waiting", "child", "system-self"]);
+  assert.deepEqual(sent, ["running", "child", "system-self"]);
 });
 
 test("runtime recovery includes loaded active subagents missing from thread list", async () => {

@@ -627,6 +627,19 @@ impl ThreadRequestProcessor {
         event: EventMsg,
         connection_ids: &[ConnectionId],
     ) {
+        if matches!(&event, EventMsg::TurnStarted(_)) {
+            // A loaded root thread can remain AgentStatus::Running across
+            // turns, so starting new work does not necessarily produce a
+            // separate StatusChanged runtime event. Project the TurnStarted
+            // fact explicitly so a previously persisted Final row is reopened
+            // before teardown/restart recovery evaluates it.
+            self.emit_thread_status_changed_notification_to_connections(
+                thread_id,
+                None,
+                connection_ids,
+            )
+            .await;
+        }
         if connection_ids.is_empty() {
             return;
         }
