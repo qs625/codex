@@ -22,11 +22,14 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   depends_on: installed release `sha256:707451320cc821a06ebec4fcfe29b41ff27b418d7ba5d5da94505d45057d5969`; preserve raw-window Auto Compact trigger
   files: selected model/run-config context-window resolution, App-to-RightPanel wiring, context-usage focused tests
   base_commit: `6017a02761945f2755ffb08f6f4e496c1790a0da`
-  status: canonical_validated_pending_capsule
-  next_action: Build and activate one complete Runtime Capsule, then confirm the installed RightPanel displays 272K for GPT-5.6-Sol.
+  status: repair_owner_complete_pending_pm_merge
+  next_action: PM inspects and merges the null-safe increment, repeats canonical validation, then rebuilds and reinstalls a complete Capsule.
   validation: PM confirmed Auto Compact already calls `trigger(auto_compact_token_limit, model_info.resolved_context_window())`; its fallback 90% uses the full raw window. The 258.4K display is the runtime 95%-effective usage window reached when the client lacks a selected-model raw override after restart. Owner added raw catalog loading plus a pure resolver with explicit override > persisted exact model/provider catalog match > null runtime fallback. Fixed reviewer found one P2 where UI normalization dropped a hidden persisted model; owner retained raw catalog for resolution without changing picker filtering and added coverage. Final P0/P1/P2=0. Owner passed focused runConfig/contextUsage/RightPanel 115/115, production build and diff check. PM inspected the four-file diff, accepted the raw-catalog/picker separation, merged with Git, and repeated canonical focused tests 115/115, production build and diff check successfully.
   commit: owner `03a6ecff6b9985f5c88ae775898da5e8b58cd882`; canonical merge `ba1495370067f44c00a4f039ae7ca891fafa8fff`
-  pending_capsule_delivery: required from canonical `ba1495370067f44c00a4f039ae7ca891fafa8fff`
+  installed_failure: release `sha256:8835e6994ac2bf1b946ed4a7b40005f8dfebede941904c4924ea6dde13f68739` starts from source `4b3736578`; Launcher running with no pending selection/last failure, but renderer first frame throws `TypeError: Cannot read properties of null (reading 'model')` and enters the Root Worker crash boundary because `resolveModelContextWindow(null, ...)` reaches a non-null display-model helper.
+  repair_validation: Owner added only an early null-thread return plus a populated-catalog/bootstrap-null regression. Fixed reviewer reports P0/P1/P2=0 and confirms no default-model guess or precedence change. Focused runConfig/contextUsage/RightPanel passes 116/116; production build and diff check pass.
+  repair_commit: `285ce8dfd19d3c102bb49401e2e01041628e7a77`
+  pending_capsule_delivery: required after repair merge
 
 - id: telebot-workspace-tab-title-diagnosis
   owner: /self/owner_dev
