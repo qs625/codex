@@ -82,6 +82,13 @@ declare global {
       reportRendererContext: (payload: {
         threadId: string | null;
       }) => Promise<{ ok: boolean }>;
+      reportRendererFatal: (payload: {
+        generation: number;
+        reason: string;
+      }) => Promise<{ ok: boolean }>;
+      reportRendererHealthy: (payload: {
+        generation: number;
+      }) => Promise<{ ok: boolean; generation?: number }>;
       retryRendererCrash: () => Promise<{
         ok: boolean;
         reason?: string;

@@ -64,6 +64,7 @@ export function installRootMountErrorFallback(
   error: Error,
 ) {
   persistAppErrorDiagnostic(error, null);
+  reportRendererFatal(error);
   documentRef.body.innerHTML = rootMountErrorFallbackHtml(
     formatErrorBoundaryMessage(error),
   );
@@ -144,6 +145,7 @@ export class AppErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     persistAppErrorDiagnostic(error, errorInfo);
+    reportRendererFatal(error);
     console.error("Root Worker renderer crashed", error, errorInfo);
   }
 
@@ -154,6 +156,34 @@ export class AppErrorBoundary extends React.Component<
 
     return this.props.children;
   }
+}
+
+export function rendererGenerationFromLocation(
+  search?: string,
+) {
+  const resolvedSearch =
+    search ??
+    (typeof window === "undefined" ? "" : window.location.search);
+  const generation = Number(
+    new URLSearchParams(resolvedSearch).get("rendererGeneration"),
+  );
+  return Number.isSafeInteger(generation) && generation > 0 ? generation : null;
+}
+
+export function reportRendererFatal(error: Error) {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const generation = rendererGenerationFromLocation();
+  if (generation === null) {
+    return;
+  }
+  void window.codexDesktop
+    ?.reportRendererFatal({
+      generation,
+      reason: formatErrorBoundaryMessage(error),
+    })
+    .catch(() => {});
 }
 
 function truncateDiagnosticText(value: string | null) {

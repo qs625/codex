@@ -9,17 +9,29 @@ const {
   createClientRelaunchNotificationHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
   createRendererCrashRecoveryController,
+  createRendererRecoveryBudget,
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
 
-test("renderer crash recovery auto-loads a safe generation once and stops after a repeated crash", async () => {
-  let now = Date.parse("2026-10-13T04:14:00.000Z");
+function rendererRecoveryBudget() {
+  return createRendererRecoveryBudget({
+    releaseId: "release-a",
+    launchInstanceId: "launch-a",
+    payload: { pid: 4100, startIdentity: 99 },
+    processGroup: {
+      leader: { pid: 4100, startIdentity: 99 },
+      pgid: 4100,
+    },
+  });
+}
+
+test("renderer fatal reloads once and accepts a mounted healthy acknowledgement", async () => {
   const timers = [];
-  const shells = [];
   const reloads = [];
   const evidence = [];
+  const exits = [];
   const controller = createRendererCrashRecoveryController({
-    now: () => now,
+    recoveryBudget: rendererRecoveryBudget(),
     setTimeoutFn(callback, delay) {
       const timer = { callback, delay, cleared: false };
       timers.push(timer);
@@ -28,113 +40,149 @@ test("renderer crash recovery auto-loads a safe generation once and stops after 
     clearTimeoutFn(timer) {
       timer.cleared = true;
     },
-    showRecoveryShell: async (state) => {
-      shells.push(state);
-    },
     reloadRenderer: async (request) => {
       reloads.push(request);
     },
     recordEvidence: async (record) => {
       evidence.push(record);
     },
+    requestPayloadExit: (error) => exits.push(error),
   });
 
-  await controller.handleRenderProcessGone({
+  const result = await controller.handleFatal({
     reason: "oom",
     exitCode: 5,
     threadId: "thread-large",
   });
 
-  assert.equal(shells[0].mode, "recovering");
-  assert.equal(shells[0].generation, 1);
-  assert.equal(shells[0].threadId, "thread-large");
-  assert.equal(timers.length, 1);
-  assert.equal(timers[0].delay, 750);
-  await timers[0].callback();
+  assert.equal(result.mode, "recovering");
+  assert.equal(result.generation, 2);
   assert.deepEqual(reloads, [
     {
       generation: 2,
-      safeMode: true,
+      safeMode: false,
       crashedThreadId: "thread-large",
     },
   ]);
-
-  now += 1_000;
-  await controller.handleRenderProcessGone({
-    reason: "crashed",
-    exitCode: 6,
-    threadId: "thread-large",
-  });
-
-  assert.equal(shells.at(-1).mode, "safe");
-  assert.equal(shells.at(-1).generation, 2);
   assert.equal(timers.length, 1);
-  assert.equal(evidence.length, 2);
-
-  await controller.retryCurrentThread();
-  assert.deepEqual(reloads.at(-1), {
-    generation: 3,
-    safeMode: false,
-    crashedThreadId: "thread-large",
-  });
+  assert.equal(timers[0].delay, 10_000);
+  assert.deepEqual(controller.reportHealthy(1), { ok: false, generation: 2 });
+  assert.deepEqual(controller.reportHealthy(2), { ok: true, generation: 2 });
+  assert.equal(timers[0].cleared, true);
+  assert.equal(evidence.length, 1);
+  assert.equal(exits.length, 0);
 });
 
-test("overlapping renderer crash handlers cannot schedule an obsolete automatic reload", async () => {
-  const timers = [];
-  const shells = [];
-  let releaseRecoveringShell;
-  let markRecoveringShellStarted;
-  const recoveringShellLoaded = new Promise((resolve) => {
-    releaseRecoveringShell = resolve;
-  });
-  const recoveringShellStarted = new Promise((resolve) => {
-    markRecoveringShellStarted = resolve;
-  });
+test("a second fatal after the controlled reload requests payload exit once", async () => {
+  const reloads = [];
+  const exits = [];
   const controller = createRendererCrashRecoveryController({
-    setTimeoutFn(callback, delay) {
-      timers.push({ callback, delay });
-      return timers.at(-1);
-    },
-    showRecoveryShell: async (state) => {
-      shells.push(state);
-      if (state.mode === "recovering") {
-        markRecoveringShellStarted();
-        await recoveringShellLoaded;
-      }
-    },
-    reloadRenderer: async () => {
-      throw new Error("obsolete handler must not reload");
-    },
+    recoveryBudget: rendererRecoveryBudget(),
+    reloadRenderer: async (request) => reloads.push(request),
+    requestPayloadExit: (error) => exits.push(error),
   });
 
-  const firstCrash = controller.handleRenderProcessGone({
+  await controller.handleFatal({
     reason: "oom",
     exitCode: 5,
-    threadId: "thread-large",
   });
-  await recoveringShellStarted;
-  const secondCrash = controller.handleRenderProcessGone({
+  const second = await controller.handleFatal({
     reason: "crashed",
     exitCode: 6,
-    threadId: "thread-large",
   });
-  await secondCrash;
-  releaseRecoveringShell();
-  const firstResult = await firstCrash;
+  await controller.handleFatal({ reason: "duplicate" });
 
-  assert.equal(firstResult.mode, "superseded");
-  assert.deepEqual(
-    shells.map((shell) => shell.mode),
-    ["recovering", "safe"],
-  );
-  assert.equal(timers.length, 0);
+  assert.equal(second.mode, "terminal");
+  assert.equal(reloads.length, 1);
+  assert.equal(exits.length, 1);
+  assert.match(exits[0].message, /crashed/);
 });
 
-test("renderer clean exit stays in the stable shell without automatic reload", async () => {
+test("a duplicate fatal from the replaced renderer generation is stale", async () => {
+  const exits = [];
+  const controller = createRendererCrashRecoveryController({
+    recoveryBudget: rendererRecoveryBudget(),
+    reloadRenderer: async () => {},
+    requestPayloadExit: (error) => exits.push(error),
+  });
+
+  await controller.handleFatal({
+    reason: "initial load failed",
+    reportedGeneration: 1,
+  });
+  const duplicate = await controller.handleFatal({
+    reason: "same rejected load promise",
+    reportedGeneration: 1,
+  });
+
+  assert.deepEqual(duplicate, { mode: "stale", generation: 2 });
+  assert.equal(exits.length, 0);
+  controller.reportHealthy(2);
+});
+
+test("overlapping fatals from one renderer generation coalesce before evidence settles", async () => {
+  let finishEvidence;
+  const evidenceBlocked = new Promise((resolve) => {
+    finishEvidence = resolve;
+  });
+  const reloads = [];
+  const exits = [];
+  const controller = createRendererCrashRecoveryController({
+    recoveryBudget: rendererRecoveryBudget(),
+    recordEvidence: () => evidenceBlocked,
+    reloadRenderer: async (request) => reloads.push(request),
+    requestPayloadExit: (error) => exits.push(error),
+  });
+
+  const first = controller.handleFatal({
+    reason: "did-fail-load",
+    reportedGeneration: 1,
+  });
+  const duplicate = await controller.handleFatal({
+    reason: "load promise rejected",
+    reportedGeneration: 1,
+  });
+  finishEvidence();
+  await first;
+
+  assert.deepEqual(duplicate, { mode: "coalesced", generation: 1 });
+  assert.equal(reloads.length, 1);
+  assert.equal(exits.length, 0);
+  controller.reportHealthy(2);
+});
+
+test("only an aborted load from a replaced generation is stale", async () => {
+  const exits = [];
+  const controller = createRendererCrashRecoveryController({
+    recoveryBudget: rendererRecoveryBudget(),
+    reloadRenderer: async () => {},
+    requestPayloadExit: (error) => exits.push(error),
+  });
+
+  await controller.handleFatal({
+    reason: "first fatal",
+    reportedGeneration: 1,
+  });
+  const expectedAbort = await controller.handleFatal({
+    reason: "ERR_ABORTED",
+    reportedGeneration: 1,
+  });
+  const unexpectedAbort = await controller.handleFatal({
+    reason: "ERR_ABORTED",
+    reportedGeneration: 2,
+  });
+
+  assert.equal(expectedAbort.mode, "stale");
+  assert.equal(unexpectedAbort.mode, "terminal");
+  assert.equal(exits.length, 1);
+});
+
+test("renderer clean exit stays in the stable shell without consuming the reload attempt", async () => {
   const timers = [];
   const shells = [];
   const reloads = [];
   const controller = createRendererCrashRecoveryController({
+    recoveryBudget: rendererRecoveryBudget(),
     setTimeoutFn(callback, delay) {
       timers.push({ callback, delay });
       return timers.at(-1);
@@ -156,89 +204,159 @@ test("renderer clean exit stays in the stable shell without automatic reload", a
   assert.equal(shells[0].mode, "safe");
   assert.equal(timers.length, 0);
   assert.equal(reloads.length, 0);
-  await controller.openSafeWorkspace();
-  assert.deepEqual(reloads, [
-    {
-      generation: 2,
-      safeMode: true,
-      crashedThreadId: null,
-    },
-  ]);
+  assert.equal(controller.state().automaticRecoveryAttempted, false);
 });
 
-test("renderer crash recovery settles in the safe shell when the bounded reload fails", async () => {
-  const timers = [];
-  const shells = [];
+test("renderer controlled reload failure requests payload exit", async () => {
+  const exits = [];
   const controller = createRendererCrashRecoveryController({
-    setTimeoutFn(callback, delay) {
-      timers.push({ callback, delay });
-      return timers.at(-1);
-    },
-    showRecoveryShell: async (state) => {
-      shells.push(state);
-    },
+    recoveryBudget: rendererRecoveryBudget(),
     reloadRenderer: async () => {
       throw new Error("renderer entry failed");
     },
+    requestPayloadExit: (error) => exits.push(error),
   });
 
-  await controller.handleRenderProcessGone({
+  const result = await controller.handleFatal({
     reason: "killed",
     exitCode: 9,
     threadId: "thread-large",
   });
-  await timers[0].callback();
 
-  assert.equal(shells[0].mode, "recovering");
-  assert.equal(shells.at(-1).mode, "safe");
-  assert.equal(shells.at(-1).generation, 2);
-  assert.equal(shells.at(-1).reason, "renderer entry failed");
+  assert.equal(result.mode, "terminal");
+  assert.equal(exits.length, 1);
+  assert.match(exits[0].message, /renderer entry failed/);
 });
 
-test("renderer crash recovery does not touch a closed window after an in-flight reload fails", async () => {
-  let rejectReload;
-  const shells = [];
+test("renderer readiness deadline requests payload exit unless healthy", async () => {
+  let deadline;
+  const exits = [];
   const controller = createRendererCrashRecoveryController({
-    showRecoveryShell: async (state) => {
-      shells.push(state);
+    recoveryBudget: rendererRecoveryBudget(),
+    setTimeoutFn(callback) {
+      deadline = callback;
+      return { callback };
+    },
+    reloadRenderer: async () => {},
+    requestPayloadExit: (error) => exits.push(error),
+  });
+
+  await controller.handleFatal({ reason: "root boundary" });
+  deadline();
+
+  assert.equal(exits.length, 1);
+  assert.match(exits[0].message, /did not report healthy/);
+});
+
+test("healthy acknowledgement arriving before load promise settles does not arm a deadline", async () => {
+  const timers = [];
+  let finishLoad;
+  let markReloadStarted;
+  const reloadStarted = new Promise((resolve) => {
+    markReloadStarted = resolve;
+  });
+  const controller = createRendererCrashRecoveryController({
+    recoveryBudget: rendererRecoveryBudget(),
+    setTimeoutFn(callback) {
+      timers.push(callback);
+      return callback;
     },
     reloadRenderer: () =>
-      new Promise((_resolve, reject) => {
-        rejectReload = reject;
+      new Promise((resolve) => {
+        finishLoad = resolve;
+        markReloadStarted();
       }),
   });
 
-  const reload = controller.retryCurrentThread();
-  controller.dispose();
-  rejectReload(new Error("window destroyed"));
-  const result = await reload;
+  const recovery = controller.handleFatal({ reason: "renderer crashed" });
+  await reloadStarted;
+  assert.deepEqual(controller.reportHealthy(2), { ok: true, generation: 2 });
+  finishLoad();
+  await recovery;
 
-  assert.equal(result.ok, false);
-  assert.equal(result.disposed, true);
-  assert.equal(shells.length, 0);
+  assert.equal(timers.length, 0);
+  assert.equal(controller.state().awaitingHealthy, false);
 });
 
-test("manual renderer recovery failure returns to the stable shell", async () => {
-  const shells = [];
+test("generationless fatal after an early healthy acknowledgement fails closed", async () => {
+  let finishLoad;
+  let markReloadStarted;
+  const reloadStarted = new Promise((resolve) => {
+    markReloadStarted = resolve;
+  });
+  const exits = [];
   const controller = createRendererCrashRecoveryController({
-    showRecoveryShell: async (state) => {
-      shells.push(state);
-    },
-    reloadRenderer: async () => {
-      throw new Error("manual reload failed");
-    },
+    recoveryBudget: rendererRecoveryBudget(),
+    reloadRenderer: () =>
+      new Promise((resolve) => {
+        finishLoad = resolve;
+        markReloadStarted();
+      }),
+    requestPayloadExit: (error) => exits.push(error),
   });
 
-  await controller.handleRenderProcessGone({
-    reason: "clean-exit",
-    exitCode: 0,
-    threadId: "thread-large",
+  const recovery = controller.handleFatal({
+    reason: "old renderer fatal",
+    reportedGeneration: 1,
   });
-  const result = await controller.retryCurrentThread();
+  await reloadStarted;
+  assert.deepEqual(controller.reportHealthy(2), { ok: true, generation: 2 });
+  const generationlessFatal = await controller.handleFatal({
+    reason: "unattributed renderer fatal",
+    reportedGeneration: null,
+  });
+  finishLoad();
+  await recovery;
 
-  assert.equal(result.ok, false);
-  assert.equal(shells.at(-1).mode, "safe");
-  assert.equal(shells.at(-1).reason, "manual reload failed");
+  assert.equal(generationlessFatal.mode, "terminal");
+  assert.equal(exits.length, 1);
+});
+
+test("renderer recovery latch is shared by windows in one launch generation", async () => {
+  const budget = rendererRecoveryBudget();
+  const exits = [];
+  const controller = createRendererCrashRecoveryController({
+    recoveryBudget: budget,
+    reloadRenderer: async () => {},
+  });
+  const reopenedWindowController = createRendererCrashRecoveryController({
+    recoveryBudget: budget,
+    requestPayloadExit: (error) => exits.push(error),
+  });
+
+  await controller.handleFatal({ reason: "first window crashed" });
+  controller.reportHealthy(2);
+  const reopenedResult = await reopenedWindowController.handleFatal({
+    reason: "reopened window crashed",
+  });
+
+  assert.equal(reopenedResult.mode, "terminal");
+  assert.equal(exits.length, 1);
+  assert.equal(
+    controller.state().launchGeneration.launchInstanceId,
+    "launch-a",
+  );
+});
+
+test("missing or malformed launch identity fails closed", async () => {
+  assert.equal(createRendererRecoveryBudget(null), null);
+  assert.equal(
+    createRendererRecoveryBudget({
+      releaseId: "release-a",
+      launchInstanceId: "launch-a",
+    }),
+    null,
+  );
+  const exits = [];
+  const controller = createRendererCrashRecoveryController({
+    recoveryBudget: null,
+    requestPayloadExit: (error) => exits.push(error),
+  });
+
+  const result = await controller.handleFatal({ reason: "unowned fatal" });
+
+  assert.equal(result.mode, "terminal");
+  assert.equal(exits.length, 1);
 });
 
 test("renderer crash recovery shell bounds evidence and exposes explicit controls", () => {

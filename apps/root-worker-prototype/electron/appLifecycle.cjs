@@ -808,7 +808,6 @@ function requestFullRelaunchFallback(
   return result;
 }
 
-const RENDERER_CRASH_RECOVERY_DELAY_MS = 750;
 const RENDERER_CRASH_REPEAT_WINDOW_MS = 10_000;
 const RENDERER_CRASH_EVIDENCE_TEXT_MAX_CHARS = 240;
 
@@ -819,25 +818,66 @@ function createRendererCrashRecoveryController({
   showRecoveryShell,
   reloadRenderer,
   recordEvidence,
+  requestPayloadExit,
+  recoveryBudget = null,
   initialGeneration = 1,
-  recoveryDelayMs = RENDERER_CRASH_RECOVERY_DELAY_MS,
-  repeatWindowMs = RENDERER_CRASH_REPEAT_WINDOW_MS,
+  readinessDeadlineMs = RENDERER_CRASH_REPEAT_WINDOW_MS,
 } = {}) {
   let generation = initialGeneration;
   let crashedThreadId = null;
-  let lastCrashAt = null;
-  let pendingRecoveryTimer = null;
+  let readinessTimer = null;
   let automaticRecoveryAttempted = false;
+  let awaitingHealthy = false;
+  let recoveringFromGeneration = null;
+  let terminalFailureRequested = false;
   let disposed = false;
   let loadSequence = 0;
-  let crashSequence = 0;
   let latestCrashState = null;
 
-  function clearPendingRecovery() {
-    if (pendingRecoveryTimer !== null) {
-      clearTimeoutFn(pendingRecoveryTimer);
-      pendingRecoveryTimer = null;
+  function clearReadinessDeadline() {
+    if (readinessTimer !== null) {
+      clearTimeoutFn(readinessTimer);
+      readinessTimer = null;
     }
+  }
+
+  function requestTerminalFailure(reason) {
+    if (disposed || terminalFailureRequested) {
+      return;
+    }
+    terminalFailureRequested = true;
+    awaitingHealthy = false;
+    clearReadinessDeadline();
+    try {
+      requestPayloadExit?.(
+        new Error(
+          boundedRendererCrashText(reason) ||
+            "Renderer failed after its controlled reload",
+        ),
+      );
+    } catch (error) {
+      // The caller owns the fatal payload exit path. Do not start another
+      // recovery attempt if invoking it itself throws.
+      console.error("[prototype] failed to request fatal payload exit", error);
+    }
+  }
+
+  function startReadinessDeadline(expectedGeneration) {
+    clearReadinessDeadline();
+    readinessTimer = setTimeoutFn(() => {
+      readinessTimer = null;
+      if (
+        disposed ||
+        terminalFailureRequested ||
+        !awaitingHealthy ||
+        generation !== expectedGeneration
+      ) {
+        return;
+      }
+      requestTerminalFailure(
+        `Renderer generation ${expectedGeneration} did not report healthy after reload`,
+      );
+    }, readinessDeadlineMs);
   }
 
   async function safelyShowRecoveryShell(state) {
@@ -852,8 +892,7 @@ function createRendererCrashRecoveryController({
     }
   }
 
-  async function loadRendererWithFallback({ safeMode }) {
-    clearPendingRecovery();
+  async function loadRendererWithFallback({ safeMode, terminalOnFailure }) {
     if (disposed) {
       return { ok: false, disposed: true };
     }
@@ -865,6 +904,9 @@ function createRendererCrashRecoveryController({
         safeMode,
         crashedThreadId,
       });
+      if (terminalOnFailure && awaitingHealthy) {
+        startReadinessDeadline(generation);
+      }
       return { ok: true, generation };
     } catch (error) {
       if (disposed || requestSequence !== loadSequence) {
@@ -873,13 +915,17 @@ function createRendererCrashRecoveryController({
       const reason = boundedRendererCrashText(
         error instanceof Error ? error.message : String(error),
       );
-      await showStableShell({
-        ...(latestCrashState ?? {
-          exitCode: null,
-          timestamp: new Date(now()).toISOString(),
-        }),
-        reason,
-      });
+      if (terminalOnFailure) {
+        requestTerminalFailure(reason);
+      } else {
+        await showStableShell({
+          ...(latestCrashState ?? {
+            exitCode: null,
+            timestamp: new Date(now()).toISOString(),
+          }),
+          reason,
+        });
+      }
       return { ok: false, generation, reason };
     }
   }
@@ -894,19 +940,44 @@ function createRendererCrashRecoveryController({
   }
 
   return {
-    async handleRenderProcessGone({ reason, exitCode, threadId = null } = {}) {
+    async handleRenderProcessGone({
+      reason,
+      exitCode,
+      threadId = null,
+      reportedGeneration = null,
+    } = {}) {
+      return this.handleFatal({
+        reason,
+        exitCode,
+        threadId,
+        reportedGeneration,
+      });
+    },
+    async handleFatal({
+      reason,
+      exitCode,
+      threadId = null,
+      reportedGeneration = null,
+    } = {}) {
       if (disposed) {
         return { mode: "disposed", generation };
       }
-      const currentCrashSequence = ++crashSequence;
-      clearPendingRecovery();
+      if (
+        reportedGeneration !== null &&
+        reportedGeneration !== generation
+      ) {
+        return { mode: "stale", generation };
+      }
+      if (
+        recoveringFromGeneration !== null &&
+        reportedGeneration === recoveringFromGeneration
+      ) {
+        return { mode: "coalesced", generation };
+      }
       const timestampMs = now();
       const normalizedReason = boundedRendererCrashText(reason) || "unknown";
       const normalizedExitCode = Number.isFinite(exitCode) ? exitCode : null;
       crashedThreadId = boundedRendererCrashText(threadId);
-      const repeatedCrash =
-        lastCrashAt !== null && timestampMs - lastCrashAt <= repeatWindowMs;
-      lastCrashAt = timestampMs;
       const state = {
         reason: normalizedReason,
         exitCode: normalizedExitCode,
@@ -915,69 +986,109 @@ function createRendererCrashRecoveryController({
         threadId: crashedThreadId,
       };
       latestCrashState = state;
+      const canRecoverAutomatically =
+        normalizedReason !== "clean-exit" &&
+        !automaticRecoveryAttempted &&
+        !terminalFailureRequested &&
+        recoveryBudget !== null &&
+        recoveryBudget.reloadAttempted === false;
+      if (canRecoverAutomatically) {
+        automaticRecoveryAttempted = true;
+        recoveryBudget.reloadAttempted = true;
+        recoveringFromGeneration = generation;
+        awaitingHealthy = true;
+      }
       try {
         await recordEvidence?.(state);
       } catch {
         // Crash recovery must not fail because optional evidence recording did.
       }
-      if (disposed || currentCrashSequence !== crashSequence) {
-        return { mode: "superseded", generation };
-      }
 
-      const canRecoverAutomatically =
-        normalizedReason !== "clean-exit" &&
-        !repeatedCrash &&
-        !automaticRecoveryAttempted;
       if (!canRecoverAutomatically) {
-        await showStableShell(state);
-        if (disposed || currentCrashSequence !== crashSequence) {
-          return { mode: "superseded", generation };
+        if (normalizedReason === "clean-exit" && !automaticRecoveryAttempted) {
+          await showStableShell(state);
+          return { mode: "safe", generation };
         }
-        return { mode: "safe", generation };
+        requestTerminalFailure(normalizedReason);
+        return { mode: "terminal", generation };
       }
 
-      automaticRecoveryAttempted = true;
-      await safelyShowRecoveryShell({ ...state, mode: "recovering" });
-      if (disposed || currentCrashSequence !== crashSequence) {
-        return { mode: "superseded", generation };
+      const result = await loadRendererWithFallback({
+        safeMode: false,
+        terminalOnFailure: true,
+      });
+      recoveringFromGeneration = null;
+      return {
+        mode: result.ok ? "recovering" : "terminal",
+        generation: result.generation,
+      };
+    },
+    reportHealthy(reportedGeneration) {
+      if (
+        disposed ||
+        terminalFailureRequested ||
+        !awaitingHealthy ||
+        reportedGeneration !== generation
+      ) {
+        return { ok: false, generation };
       }
-      const scheduledGeneration = generation;
-      const scheduledCrashSequence = currentCrashSequence;
-      pendingRecoveryTimer = setTimeoutFn(async () => {
-        pendingRecoveryTimer = null;
-        if (
-          disposed ||
-          generation !== scheduledGeneration ||
-          crashSequence !== scheduledCrashSequence
-        ) {
-          return;
-        }
-        await loadRendererWithFallback({ safeMode: true });
-      }, recoveryDelayMs);
-      return { mode: "recovering", generation };
+      awaitingHealthy = false;
+      clearReadinessDeadline();
+      return { ok: true, generation };
     },
     retryCurrentThread() {
-      return loadRendererWithFallback({ safeMode: false });
+      return loadRendererWithFallback({
+        safeMode: false,
+        terminalOnFailure: false,
+      });
     },
     openSafeWorkspace() {
-      return loadRendererWithFallback({ safeMode: true });
+      return loadRendererWithFallback({
+        safeMode: true,
+        terminalOnFailure: false,
+      });
     },
     dispose() {
       disposed = true;
       loadSequence += 1;
-      crashSequence += 1;
-      clearPendingRecovery();
+      clearReadinessDeadline();
     },
     state() {
       return {
         generation,
         crashedThreadId,
         automaticRecoveryAttempted,
-        pendingRecovery: pendingRecoveryTimer !== null,
+        awaitingHealthy,
+        pendingRecovery: readinessTimer !== null,
+        terminalFailureRequested,
+        launchGeneration: recoveryBudget?.launchGeneration ?? null,
         disposed,
-        crashSequence,
       };
     },
+  };
+}
+
+function createRendererRecoveryBudget(launchGeneration) {
+  const payload = launchGeneration?.payload;
+  const leader = launchGeneration?.processGroup?.leader;
+  if (
+    typeof launchGeneration?.releaseId !== "string" ||
+    launchGeneration.releaseId.length === 0 ||
+    typeof launchGeneration?.launchInstanceId !== "string" ||
+    launchGeneration.launchInstanceId.length === 0 ||
+    !Number.isSafeInteger(payload?.pid) ||
+    payload.pid <= 0 ||
+    !Number.isSafeInteger(payload?.startIdentity) ||
+    payload.startIdentity < 0 ||
+    leader?.pid !== payload.pid ||
+    leader?.startIdentity !== payload.startIdentity ||
+    launchGeneration?.processGroup?.pgid !== payload.pid
+  ) {
+    return null;
+  }
+  return {
+    launchGeneration,
+    reloadAttempted: false,
   };
 }
 
@@ -1079,6 +1190,7 @@ module.exports = {
   createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
+  createRendererRecoveryBudget,
   createRendererCrashRecoveryController,
   createRendererReloadLifecycleAdapter,
   isClientRelaunchNotification,
