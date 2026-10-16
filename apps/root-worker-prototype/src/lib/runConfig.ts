@@ -200,6 +200,17 @@ export function resolveRunConfigDisplaySummary(
   };
 }
 
+export function resolveModelContextWindow(
+  thread: Thread | null,
+  models: RunModel[],
+  explicitContextWindow?: number | null,
+): number | null {
+  if (explicitContextWindow != null && explicitContextWindow > 0) {
+    return explicitContextWindow;
+  }
+  return resolveDisplayModelForThread(thread, models)?.contextWindow ?? null;
+}
+
 function resolveServiceTierLabel(model: RunModel, serviceTier: string | null) {
   if (!serviceTier) {
     return null;
