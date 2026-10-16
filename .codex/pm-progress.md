@@ -14,6 +14,19 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
 
 ## Active Work
 
+- id: full-context-window-display
+  owner: /self/owner_dev_2
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `fix/full-context-window-display`
+  task_type: frontend_context_window_display_correctness
+  depends_on: installed release `sha256:707451320cc821a06ebec4fcfe29b41ff27b418d7ba5d5da94505d45057d5969`; preserve raw-window Auto Compact trigger
+  files: selected model/run-config context-window resolution, App-to-RightPanel wiring, context-usage focused tests
+  base_commit: `6017a02761945f2755ffb08f6f4e496c1790a0da`
+  status: owner_complete_pending_pm_merge
+  next_action: PM inspects/merges the three-file diff, repeats canonical focused tests/build, then delivers one complete Runtime Capsule.
+  validation: PM confirmed Auto Compact already calls `trigger(auto_compact_token_limit, model_info.resolved_context_window())`; its fallback 90% uses the full raw window. The 258.4K display is the runtime 95%-effective usage window reached when the client lacks a selected-model raw override after restart. Owner added raw catalog loading plus a pure resolver with explicit override > persisted exact model/provider catalog match > null runtime fallback. Fixed reviewer found one P2 where UI normalization dropped a hidden persisted model; owner retained raw catalog for resolution without changing picker filtering and added coverage. Final P0/P1/P2=0. Owner passed focused runConfig/contextUsage/RightPanel 115/115, production build and diff check.
+  commit: owner `03a6ecff6b9985f5c88ae775898da5e8b58cd882`
+
 - id: telebot-workspace-tab-title-diagnosis
   owner: /self/owner_dev
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
@@ -35,15 +48,16 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   depends_on: canonical `fe63ddd21`; preserve committed Compact boundary ownership and typed failure/cancel rollback
   files: `apps/root-worker-prototype/src/lib/conversation.ts` and focused Compact live/reload projection tests; widen only with evidence
   base_commit: `fe63ddd21`
-  status: canonical_validated_pending_capsule
-  next_action: Produce and install one complete Runtime Capsule, then run real live Compact acceptance and the requested Firefox Computer Use matrix.
+  status: installed_pending_user_deferred_live_acceptance
+  next_action: Do not trigger another real Compact unless the user requests it; retain focused regression evidence and continue the requested Firefox Computer Use matrix after the context-window display follow-up.
   design_intent: Render the already-typed provisional summary as its deltas arrive, while allowing only committed Compact markers to supersede an older summary. Keep the existing producer/event accumulation path and repair the narrow client projection regression instead of adding protocol or persistence state.
   invariants: A provisional summary grows in real time; completion converges to one canonical marker+summary; an older committed boundary cannot hide the new provisional summary; failure/cancel retracts the provisional summary; reload/cold committed projection remains unchanged; repeated Compact stays bounded without duplicates.
   prohibited_paths: No fake timer/typewriter animation, polling, text parsing, raw marker inference, durable history mutation, new schema/state machine, or backend event duplication.
   regression_matrix: first Compact start/multiple deltas/final; second Compact while an older committed boundary exists; failure and cancellation after partial deltas; committed reload/cold read; repeated Compact without duplicate summary.
   validation: Prior read-only diagnosis traced installed source to cccba5b86. Backend typed summary start/delta/final and renderer accumulation remain wired; conversation.ts hid provisional summaries and let uncommitted markers enter the superseded set. User reconfirmed the installed failure on 2026-10-16. Owner made the bounded two-condition correction and added first-Compact multi-delta/final, old-committed plus new-provisional multi-delta/retract, and hydration/retract regressions. Fixed reviewer completed three rounds; after a stale hydration assertion repair, final P0/P1/P2=0 including the seven explicit prior-Compact semantic gates. Owner validation passed thread 313/313, conversation 88/88, production frontend build and diff check. PM inspected the two-file diff, merged with Git, and repeated canonical thread 313/313, conversation 88/88, production frontend build and diff check successfully.
   commit: owner `8471d08dadd291eb5bc982b9c04bdae28e6c36f2`; canonical merge `355e2b501e850cae0016d88e3a27e886ab344cfa`
-  pending_capsule_delivery: required from canonical `355e2b501e850cae0016d88e3a27e886ab344cfa`
+  installed_delivery: release `sha256:707451320cc821a06ebec4fcfe29b41ff27b418d7ba5d5da94505d45057d5969`; source commit `6017a02761945f2755ffb08f6f4e496c1790a0da`; active launch `23943-1792132814642`; pending selection and last failure null; renderer/app-server paths inside artifact; Electron 37.10.3; console 0 errors/0 warnings.
+  pending_capsule_delivery: none
 
 - id: computer-use-window-bound-continuous-interaction
   owner: /self/owner_dev_2
