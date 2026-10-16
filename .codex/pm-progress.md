@@ -14,6 +14,44 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
 
 ## Active Work
 
+- id: compact-provisional-replaces-primary
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `fix/compact-provisional-replaces-primary`
+  task_type: high_priority_compact_primary_projection_regression
+  depends_on: canonical `4fe499701`; correct the live-summary slice without reverting committed Compact boundary fixes
+  files: Compact conversation primary projection and focused thread/conversation/search/virtualization tests
+  base_commit: `4fe499701`
+  status: pm_accepted_pending_merge
+  next_action: Merge owner commit with Git, then repeat the focused canonical projection tests and production build.
+  evidence: Installed live summary fix makes provisional deltas visible, but keeps the entire old primary conversation visible above them because primary pruning only recognizes committed boundaries. User explicitly rejected this regression after previously requiring old Compact content to clear.
+  product_contract: As soon as the typed `contextCompaction` marker starts, primary Conversation immediately begins a new round with that provisional marker. Its summary item follows and grows with live deltas; after completion, true subsequent tool/message/items continue below the marker and summary. Pre-Compact content, including an older committed boundary, is hidden from primary but remains durable for audit and typed rollback. Failure/cancel removes the provisional attempt and atomically restores the old committed primary view.
+  invariants: no old or late pre-Compact item leaks under provisional; cells and entries/search/virtualization agree; retract restores the full old view; final preserves true post-Compact continuation; stable IDs, bounded memory and durable/model history remain unchanged.
+  prohibited_paths: no final-only pruning, CSS hiding, durable deletion, text/hash/timestamp inference, duplicated backend events, new schema or state machine.
+  regression_matrix: marker-start alone; summary-start and multi-delta; final plus post items; old committed plus second marker-start; failure/cancel; hydration; late old item; final reload/cold read; repeated Compact/search/virtualization.
+  validation: Owner reports thread tests 314/314; combined thread/conversation/search/virtualization/presentation/Conversation component suites pass; production Vite build and diff check pass. Fixed reviewer completed four rounds, repaired three P1 findings (untimed late-old leak, interleaved marker/summary loss, prior provisional late-summary leak), and reports final P0/P1/P2=0. Worktree clean. PM inspected the three-file diff and accepted the single presentation-boundary change: latest typed marker owns primary projection immediately, exact summary identity avoids interleaving ambiguity, typed injectedContext is the conservative continuation anchor, and no durable/schema/backend state was added.
+  commit: `012a23917a0af9b3b133a34ede2e3be55edf0174`
+
+- id: renderer-startup-crash-rollback
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/renderer-startup-crash-rollback`
+  task_type: high_priority_launcher_electron_recovery_bugfix
+  depends_on: canonical `4fe499701`; installed fixed release `sha256:bb7cd83c333079cbf5084ba5d745d6035c95dd2c32d567a29d1224655206c2a9`; reuse existing previous/Seed rollback
+  files: renderer fatal/crash boundary IPC, Electron webContents lifecycle, Launcher candidate failure/rollback bridge and focused tests
+  base_commit: `4fe499701`
+  status: pm_accepted_pending_merge
+  next_action: Merge owner commit with Git, then repeat focused Electron/React and Launcher fallback tests plus production build.
+  evidence: Installed release `8835e699…` committed after payload registration but its renderer first frame entered the global crash boundary with a null-thread TypeError. Launcher did not mark the candidate failed or return to previous, leaving the client unusable. A later fixed release restored the UI, proving process registration/ready alone cannot cover renderer startup fatal.
+  design_intent: Globally catch renderer fatal at Electron main. For any current-generation startup or steady-state fatal, first perform one controlled reload of the same release; a renderer healthy/mounted acknowledgement keeps the release, while a second fatal/load failure or failure to reach the existing bounded readiness deadline marks the release bad and feeds the existing previous-or-Seed rollback path. Use one generation-bound in-memory retry latch; do not introduce a health framework, schema, watchdog, polling or parallel selection state machine.
+  invariants: stale/duplicate fatal cannot affect a newer launch; a successful one-shot reload does not rollback; a failed reload does rollback even after prior steady state; expected navigation/quit/restart is not failure; existing cooperative supervision, durable failure evidence, previous and Seed fallback semantics remain authoritative.
+  prohibited_paths: no console-error rollback, error-text/component hardcoding, fixed sleeps, heartbeat/watchdog, manual control-file mutation, broad process kill or duplicated release rotation.
+  regression_matrix: startup and steady-state React fatal/render-process-gone/did-fail-load; first reload success; reload fatal/load failure/readiness failure then previous or Seed rollback; stale and duplicate fatal; navigation/quit/restart; rollback failure/Blocked; normal startup.
+  validation: Owner reports Electron/React focused tests 32/32, production Vite build, Node syntax, diff check, and Launcher previous/Seed fallback tests pass. Fixed reviewer reports final findings closed. Worktree clean. PM inspected the seven-file diff and accepted the minimal launch-identity-bound in-memory reload budget, typed fatal/healthy IPC, startup/steady-state fatal sources, readiness deadline, and existing requestFatalPayloadExit handoff; no release-selection schema or parallel rollback state machine was introduced.
+  commit: `587502ac266bb761a0af3c249e6bb0f498cdbe9c`
+
 - id: full-context-window-display
   owner: /self/owner_dev_2
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
@@ -22,26 +60,29 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   depends_on: installed release `sha256:707451320cc821a06ebec4fcfe29b41ff27b418d7ba5d5da94505d45057d5969`; preserve raw-window Auto Compact trigger
   files: selected model/run-config context-window resolution, App-to-RightPanel wiring, context-usage focused tests
   base_commit: `6017a02761945f2755ffb08f6f4e496c1790a0da`
-  status: repair_owner_complete_pending_pm_merge
-  next_action: PM inspects and merges the null-safe increment, repeats canonical validation, then rebuilds and reinstalls a complete Capsule.
+  status: installed_effective
+  next_action: none
   validation: PM confirmed Auto Compact already calls `trigger(auto_compact_token_limit, model_info.resolved_context_window())`; its fallback 90% uses the full raw window. The 258.4K display is the runtime 95%-effective usage window reached when the client lacks a selected-model raw override after restart. Owner added raw catalog loading plus a pure resolver with explicit override > persisted exact model/provider catalog match > null runtime fallback. Fixed reviewer found one P2 where UI normalization dropped a hidden persisted model; owner retained raw catalog for resolution without changing picker filtering and added coverage. Final P0/P1/P2=0. Owner passed focused runConfig/contextUsage/RightPanel 115/115, production build and diff check. PM inspected the four-file diff, accepted the raw-catalog/picker separation, merged with Git, and repeated canonical focused tests 115/115, production build and diff check successfully.
   commit: owner `03a6ecff6b9985f5c88ae775898da5e8b58cd882`; canonical merge `ba1495370067f44c00a4f039ae7ca891fafa8fff`
   installed_failure: release `sha256:8835e6994ac2bf1b946ed4a7b40005f8dfebede941904c4924ea6dde13f68739` starts from source `4b3736578`; Launcher running with no pending selection/last failure, but renderer first frame throws `TypeError: Cannot read properties of null (reading 'model')` and enters the Root Worker crash boundary because `resolveModelContextWindow(null, ...)` reaches a non-null display-model helper.
   repair_validation: Owner added only an early null-thread return plus a populated-catalog/bootstrap-null regression. Fixed reviewer reports P0/P1/P2=0 and confirms no default-model guess or precedence change. Focused runConfig/contextUsage/RightPanel passes 116/116; production build and diff check pass.
   repair_commit: `285ce8dfd19d3c102bb49401e2e01041628e7a77`
-  pending_capsule_delivery: required after repair merge
+  installed_delivery: release `sha256:bb7cd83c333079cbf5084ba5d745d6035c95dd2c32d567a29d1224655206c2a9`; source commit `9a5b3ceaac43a1f63ad76121aa699dd2641c369d`; Launcher selected/current/active running; renderer ready with console 0 errors/0 warnings; installed DOM shows `197.2K / 272K`.
+  pending_capsule_delivery: none
 
-- id: telebot-workspace-tab-title-diagnosis
+- id: telebot-workspace-tab-title-repair
   owner: /self/owner_dev
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: existing clean branch at `fcde2ee19`
-  task_type: read_only_ui_diagnosis
-  depends_on: installed `0feb6725…`
-  files: thread name/path metadata, Workspace tab title selection and hydration (read-only)
-  base_commit: `fcde2ee19`
-  status: diagnosis_complete
-  next_action: Report persisted title contamination and recommend bounded legacy repair preserving explicit user renames. No data repair or product implementation performed.
+  task_type: persisted_thread_title_legacy_repair
+  depends_on: merge and sync canonical Compact/crash commits first; installed `0feb6725…`
+  files: thread title initialization/extraction and the narrow client/server projection needed to repair provably contaminated legacy titles
+  base_commit: pending post-merge canonical
+  status: queued_for_original_owner
+  next_action: After owner_dev is synced to the merged canonical baseline, implement a bounded legacy repair and regression tests, preserving explicit user renames.
   validation: Owner confirmed thread 01a0c7ae-efa9-7ae1-af27-5b2becb39b0c has canonical agent_path /telebot but initialized SQLite title equals restart recovery prompt. Legacy extractor selected compact-segment first UserMessage; newer extraction restrictions do not clear an already initialized title. Workspace faithfully prioritizes thread.name, while localStorage stores only tab ID order. PM verified title fallback and initialized-title-preserving upsert in source.
+  product_contract: Workspace tab for canonical `/telebot` must display `telebot` when its stored initialized title is provably legacy-contaminated by Compact/restart recovery content. Explicit user renames remain authoritative and must never be overwritten. Cold load, live hydration and subsequent restart converge on the same title.
+  prohibited_paths: no hardcoded `/telebot` special case, no blanket clearing of thread names, no matching one exact prompt string, no localStorage-only patch, and no migration that cannot distinguish explicit user rename from auto-initialized legacy title.
   commit: none
 
 - id: compact-summary-live-output-fix
@@ -52,8 +93,8 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
   depends_on: canonical `fe63ddd21`; preserve committed Compact boundary ownership and typed failure/cancel rollback
   files: `apps/root-worker-prototype/src/lib/conversation.ts` and focused Compact live/reload projection tests; widen only with evidence
   base_commit: `fe63ddd21`
-  status: installed_pending_user_deferred_live_acceptance
-  next_action: Do not trigger another real Compact unless the user requests it; retain focused regression evidence and continue the requested Firefox Computer Use matrix after the context-window display follow-up.
+  status: installed_regression_followup_active
+  next_action: The live delta fix remains installed, but its provisional primary-boundary regression is now tracked by `compact-provisional-replaces-primary`; do not declare the slice effective until that follow-up is installed.
   design_intent: Render the already-typed provisional summary as its deltas arrive, while allowing only committed Compact markers to supersede an older summary. Keep the existing producer/event accumulation path and repair the narrow client projection regression instead of adding protocol or persistence state.
   invariants: A provisional summary grows in real time; completion converges to one canonical marker+summary; an older committed boundary cannot hide the new provisional summary; failure/cancel retracts the provisional summary; reload/cold committed projection remains unchanged; repeated Compact stays bounded without duplicates.
   prohibited_paths: No fake timer/typewriter animation, polling, text parsing, raw marker inference, durable history mutation, new schema/state machine, or backend event duplication.
