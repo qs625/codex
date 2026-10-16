@@ -14,6 +14,25 @@ Release `sha256:bdac3acbb21ee6ca5dd4b0394c46292d5e4ea1429a0f83740f93015475c60b78
 
 ## Active Work
 
+- id: runtime-restart-dock-double-client
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending sync from canonical
+  task_type: highest_priority_launcher_macos_single_instance_activation_race
+  depends_on: canonical `9d288d7be7a606a2fb3704551b63b186eada7e03`; installed release `b2c78292…`
+  files: macOS outer Launcher/payload launch ownership, Electron activation/single-instance handling, packaging identity and focused tests
+  base_commit: pending sync to canonical `9d288d7be7a606a2fb3704551b63b186eada7e03`
+  status: investigation_pending_dispatch
+  evidence: User reports that clicking the app's Dock item while a full Runtime restart is starting launches two visible clients. After stabilization only one persistent outer `MorpheusLauncher` and one Launcher-owned Runtime remain, so the failure is a restart-window activation race. Current Electron main has an `activate` handler but no explicit `requestSingleInstanceLock`; the exact old/new payload and Dock relaunch ownership still require proof.
+  product_contract: The installed app has one user-visible application instance across normal launch, Dock activation and complete Runtime replacement. Clicking the Dock item any number of times during old-payload shutdown, candidate startup, rollback or steady state must focus/reopen the Launcher-owned current Runtime window and must never directly create a second unmanaged payload. The selected/current/active Launcher generation remains authoritative.
+  invariants: no second payload generation; no unmanaged process outside Launcher supervision; Dock activation remains responsive; normal close/reopen, candidate rollback, previous/Seed fallback, renderer one-reload recovery and cooperative observed-empty gating remain intact; activation cannot bypass selection, signature or supervision.
+  prohibited_paths: no process-name kill, broad killall, fixed sleeps, hiding the duplicate window, renderer-only cosmetic dedupe, allowing direct payload launch then adopting it without identity proof, global always-running polling, App Bundle mutation during Capsule activation or weakening codesign.
+  next_action: Sync owner checkout, reproduce/trace exact macOS activation path and implement the smallest end-to-end single-owner fix with focused race tests and fixed reviewer.
+  validation: pending
+  commit: pending
+  pending_capsule_delivery: required; an outer Launcher change may additionally require a rebuilt signed App Bundle and desktop relaunch rather than only a Runtime Capsule.
+
 - id: expected-restart-requester-message-delivery
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
