@@ -14,6 +14,41 @@ Release `sha256:0feb67254de0c5f01fa37280fa4679f57aea2586853a424bf95672a45b9a893e
 
 ## Active Work
 
+- id: project-label-full-agent-path
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/project-label-full-agent-path`
+  task_type: frontend_project_label_contract_correction
+  depends_on: canonical `d1b464f50`; follow-up to `58743284b`
+  files: shared Project/Chat thread label resolver and focused Workspace/sidebar/Todo/notification tests
+  base_commit: `d1b464f50`
+  status: pm_accepted_pending_merge
+  next_action: Merge with Git and repeat canonical focused tests/build while the lifecycle recovery task continues.
+  product_contract: Project labels are full canonical paths including the leading slash (`/self`, `/telebot`, `/project/worker`). Only Chat roots use persisted titles.
+  prohibited_paths: no path hardcoding, DB/schema changes, last-segment truncation for Project labels, identity changes or speaker-name changes.
+  validation: Owner reports thread 315/315, systemNotification 4/4, RightPanel 77/77, production build and diff check pass. Fixed reviewer found and repaired secondary subagent and long-notification truncation; final review has no blocking findings. Worktree clean. PM inspected the four-file diff and accepted full normalized-path labels for roots/subagents plus full notification paths, with Chat/fallback/identity unchanged.
+  commit: `07a07deec`
+
+- id: restart-active-thread-recovery
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/restart-active-thread-recovery`
+  task_type: high_priority_runtime_lifecycle_recovery_bugfix
+  depends_on: canonical `d1b464f50`; preserve TurnComplete stale-active filtering and metadata-only thread list
+  files: state DB lifecycle durability, startup active-thread selection/resume, typed continuation input, focused app-server/runtime tests
+  base_commit: `d1b464f50`
+  status: diagnosis_and_implementation_in_progress
+  next_action: Trace why `/telebot` active state became NULL/final across cooperative restart and why the historical startup continuation path disappeared; restore the minimal durable Active(Running)-only recovery contract.
+  evidence: User confirms `/telebot` was active before restart. After release `fc312a13…` activation, global lifecycle was Final(Completed), state row `01a0c7ae-efa9-7ae1-af27-5b2becb39b0c` had `agent_path=/telebot`, restart-time `updated_at=1792138919`, and NULL `last_run_status`; no startup continuation user message existed. After the user sent a new message, global `list_agents` correctly reported live Active and the row preview/updated_at advanced, but `last_run_status` remained NULL and legacy `thread_status` remained Final(Completed); the client also stayed done. Current source no longer contains the historical startup restore helpers recorded for commit `2936e03aa`.
+  design_intent: Persist the real active/running lifecycle before the old Host exits, then on startup load only those persisted active threads and submit exactly one normal typed user-input continuation from durable history. Keep completed facts, drop unprovable in-flight intermediates, and do not fake client state.
+  invariants: Final/waiting/approval/user-input/cancel/error do not auto-continue; duplicate startup/list is idempotent; continuation is visible and reloadable; TurnComplete remains authoritative; thread/list metadata-only does not eager-read rollout; provider-neutral narrow runtime boundaries remain.
+  prohibited_paths: no `/telebot` special case, UI-only active flag, raw marker parsing, blanket non-final recovery, fake conversation item, broad registry restoration or unnecessary new schema/state machine.
+  regression_matrix: persisted Final -> new turn -> live, DB and client Active; completion -> all Final; active restart and cold startup; final/waiting/approval/cancel/error; exactly-once continuation; live/cold projection; shutdown durability; duplicate restore calls; TurnComplete stale-active; corrupt/missing state; metadata-only listing.
+  validation: pending
+  commit: none
+
 - id: compact-provisional-replaces-primary
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
