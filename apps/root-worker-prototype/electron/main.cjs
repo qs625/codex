@@ -143,6 +143,7 @@ const {
 } = require("./installedArtifactUpdate.cjs");
 const {
   createJsonAutoResumeStateStore,
+  createDurableRequesterInputSender,
   createThreadAutoResumeCoordinator,
   hasDurableRuntimeRestartRecovery,
   mergeAutoResumeResults,
@@ -160,6 +161,7 @@ const {
 } = require("./runtimeRestartIntent.cjs");
 const {
   formatPayloadRuntimeRecoveryPrompt,
+  formatRuntimeRestartRequesterPrompt,
 } = require("./restartRecoveryPrompts.cjs");
 const { createRuntimeLauncher } = require("./runtimeLauncher.cjs");
 const {
@@ -3601,6 +3603,12 @@ function getAutoResumeCoordinator() {
       readThread,
       subscribeThread,
       sendResumeInput: sendAutoResumeInput,
+      sendRequesterInput: createDurableRequesterInputSender({
+        notificationSource: appServerClient,
+        sendInput: sendAutoResumeInput,
+        readThread: (threadId, includeTurns) =>
+          readThread(threadId, includeTurns),
+      }),
       stateStore: createJsonAutoResumeStateStore(
         path.join(app.getPath("userData"), "runtime-autoresume.json"),
         fs,
@@ -3711,12 +3719,30 @@ async function recoverRuntimeRestartRecord(record) {
     throw new Error("runtime restart recovery requires a request id");
   }
   const recoveryOccurrenceId = `runtime-restart:${requestId}`;
+  const requesterThreadId =
+    typeof record?.requestedByThreadId === "string" &&
+    record.requestedByThreadId.trim()
+      ? record.requestedByThreadId.trim()
+      : null;
+  if (!requesterThreadId) {
+    throw new Error("runtime restart recovery requires a requester thread id");
+  }
+  await getAutoResumeCoordinator().deliverRestartRequesterResult({
+    threadId: requesterThreadId,
+    recoveryOccurrenceId,
+    text: formatRuntimeRestartRequesterPrompt({
+      phase: record.phase,
+      requestId,
+      reason: record.outcomeProof?.reason ?? record.error,
+      outcomeProof: record.outcomeProof,
+    }),
+  });
   const listResult = await listThreads(defaultWorkspace);
   const result = await runRuntimeRecoveryFanout({
     autoResumeCoordinator: getAutoResumeCoordinator(),
     expectedRestart: {
       expectedRequestIds: [requestId],
-      expectedThreadIds: [],
+      expectedThreadIds: [requesterThreadId],
       recoveryOccurrenceId,
     },
     hasDurableRestartRecovery: true,

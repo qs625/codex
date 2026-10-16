@@ -1,14 +1,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
+const { EventEmitter } = require("node:events");
 const os = require("node:os");
 const path = require("node:path");
 
 const {
   autoResumePromptForOccurrence,
   autoResumeFingerprint,
+  requesterRecoveryFingerprint,
   autoResumeOccurrenceId,
   collectRuntimeRecoveryThreads,
+  createDurableRequesterInputSender,
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
   isAutoResumeTargetLifecycleStatus,
@@ -18,6 +21,318 @@ const {
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
+
+test("durable requester sender uses the effective notification turn for active steer", async () => {
+  const notifications = new EventEmitter();
+  const text = "typed recovery result";
+  const thread = projectRootThread({ id: "self-thread" });
+  const send = createDurableRequesterInputSender({
+    notificationSource: notifications,
+    sendInput: async () => {
+      queueMicrotask(() => {
+        notifications.emit("notification", {
+          method: "item/completed",
+          params: {
+            threadId: "self-thread",
+            turnId: "active-turn",
+            item: {
+              type: "userMessage",
+              content: [{ type: "text", text }],
+            },
+          },
+        });
+      });
+      return { turn: { id: "turn-recovery" } };
+    },
+    readThread: async () => ({
+      thread: {
+        ...thread,
+        turns: [
+          {
+            id: "active-turn",
+            items: [
+              {
+                type: "userMessage",
+                content: [{ type: "text", text }],
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  });
+
+  assert.deepEqual(await send(thread, text), {
+    durable: true,
+    turnId: "active-turn",
+  });
+});
+
+test("durable requester sender rejects without typed persistence notification", async () => {
+  const notifications = new EventEmitter();
+  const thread = projectRootThread({ id: "self-thread" });
+  const send = createDurableRequesterInputSender({
+    notificationSource: notifications,
+    sendInput: async () => ({ turn: { id: "turn-recovery" } }),
+    readThread: async () => {
+      throw new Error("thread/read must not run before typed proof");
+    },
+    timeoutMs: 1,
+  });
+
+  await assert.rejects(
+    send(thread, "typed recovery result"),
+    /timed out waiting for typed requester recovery input/,
+  );
+  assert.equal(notifications.listenerCount("notification"), 0);
+});
+
+test("durable requester sender rejects when thread read cannot reload the input", async () => {
+  const notifications = new EventEmitter();
+  const text = "typed recovery result";
+  const thread = projectRootThread({ id: "self-thread" });
+  const send = createDurableRequesterInputSender({
+    notificationSource: notifications,
+    sendInput: async () => {
+      queueMicrotask(() => {
+        notifications.emit("notification", {
+          method: "item/completed",
+          params: {
+            threadId: thread.id,
+            turnId: "turn-recovery",
+            item: {
+              type: "userMessage",
+              content: [{ type: "text", text }],
+            },
+          },
+        });
+      });
+      return { turn: { id: "turn-recovery" } };
+    },
+    readThread: async () => ({ thread: { ...thread, turns: [] } }),
+  });
+
+  await assert.rejects(
+    send(thread, text),
+    /thread\/read did not confirm durable requester recovery input/,
+  );
+  assert.equal(notifications.listenerCount("notification"), 0);
+});
+
+test("restart requester result ignores lifecycle and records progress only after durable proof", async () => {
+  const calls = [];
+  const marked = new Set();
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async (threadId) => {
+      calls.push(["read", threadId]);
+      return {
+        thread: projectRootThread({
+          id: threadId,
+          lifecycleStatus: { type: "final", result: { type: "completed" } },
+        }),
+      };
+    },
+    subscribeThread: async (threadId) => calls.push(["subscribe", threadId]),
+    sendRequesterInput: async (thread, text) => {
+      calls.push(["send", thread.id, text]);
+      return { durable: true };
+    },
+    stateStore: {
+      has: async (key) => marked.has(key),
+      mark: async (key) => {
+        calls.push(["mark", key]);
+        marked.add(key);
+      },
+    },
+  });
+
+  const result = await coordinator.deliverRestartRequesterResult({
+    threadId: "self-thread",
+    recoveryOccurrenceId: "runtime-restart:restart-1",
+    text: "typed recovery result",
+  });
+  const duplicate = await coordinator.deliverRestartRequesterResult({
+    threadId: "self-thread",
+    recoveryOccurrenceId: "runtime-restart:restart-1",
+    text: "typed recovery result",
+  });
+
+  assert.equal(result.delivered, true);
+  assert.equal(duplicate.alreadyDelivered, true);
+  assert.deepEqual(calls.slice(0, 3), [
+    ["read", "self-thread"],
+    ["subscribe", "self-thread"],
+    ["send", "self-thread", "typed recovery result"],
+  ]);
+  assert.equal(
+    marked.has(
+      requesterRecoveryFingerprint(
+        "self-thread",
+        "runtime-restart:restart-1",
+      ),
+    ),
+    true,
+  );
+});
+
+test("requester send or durable proof failure remains retryable and unmarked", async () => {
+  for (const failure of ["send", "proof"]) {
+    const marked = new Set();
+    let attempts = 0;
+    const coordinator = createThreadAutoResumeCoordinator({
+      readThread: async (threadId) => ({
+        thread: projectRootThread({
+          id: threadId,
+          lifecycleStatus: {
+            type: "waiting",
+            reason: "waitingOnUserInput",
+          },
+        }),
+      }),
+      subscribeThread: async () => {},
+      sendRequesterInput: async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          if (failure === "send") {
+            throw new Error("target not ready");
+          }
+          return { durable: false };
+        }
+        return { durable: true };
+      },
+      stateStore: {
+        has: async (key) => marked.has(key),
+        mark: async (key) => marked.add(key),
+      },
+    });
+    const input = {
+      threadId: "waiting-thread",
+      recoveryOccurrenceId: `runtime-restart:${failure}`,
+      text: "recovery result",
+    };
+
+    await assert.rejects(
+      coordinator.deliverRestartRequesterResult(input),
+      /target not ready|durable typed user input proof/,
+    );
+    assert.equal(marked.size, 0);
+    const retried = await coordinator.deliverRestartRequesterResult(input);
+    assert.equal(retried.delivered, true);
+    assert.equal(attempts, 2);
+  }
+});
+
+test("requester progress mark failure retries the mark without resending", async () => {
+  const text = "typed recovery result for restart-1";
+  let sends = 0;
+  let marks = 0;
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async (threadId) => ({
+      thread: projectRootThread({ id: threadId }),
+    }),
+    subscribeThread: async () => {},
+    sendRequesterInput: async () => {
+      sends += 1;
+      return { durable: true };
+    },
+    stateStore: {
+      has: async () => false,
+      mark: async () => {
+        marks += 1;
+        if (marks === 1) {
+          throw new Error("progress fsync failed");
+        }
+      },
+    },
+  });
+  const input = {
+    threadId: "self-thread",
+    recoveryOccurrenceId: "runtime-restart:restart-1",
+    text,
+  };
+
+  await assert.rejects(
+    coordinator.deliverRestartRequesterResult(input),
+    /progress fsync failed/,
+  );
+  const retried = await coordinator.deliverRestartRequesterResult(input);
+
+  assert.equal(retried.alreadyDelivered, true);
+  assert.equal(sends, 1);
+  assert.equal(marks, 2);
+});
+
+test("requester recovery reconciles a persisted exact input before resending", async () => {
+  const text = "typed recovery result for restart-1";
+  let sends = 0;
+  let marks = 0;
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async (threadId) => ({
+      thread: projectRootThread({
+        id: threadId,
+        turns: [
+          {
+            id: "prior-recovery-turn",
+            items: [
+              {
+                type: "userMessage",
+                content: [{ type: "text", text }],
+              },
+            ],
+          },
+        ],
+      }),
+    }),
+    subscribeThread: async () => {},
+    sendRequesterInput: async () => {
+      sends += 1;
+      return { durable: true };
+    },
+    stateStore: {
+      has: async () => false,
+      mark: async () => {
+        marks += 1;
+      },
+    },
+  });
+
+  const result = await coordinator.deliverRestartRequesterResult({
+    threadId: "self-thread",
+    recoveryOccurrenceId: "runtime-restart:restart-1",
+    text,
+  });
+
+  assert.equal(result.alreadyDelivered, true);
+  assert.equal(sends, 0);
+  assert.equal(marks, 1);
+});
+
+test("general fanout excludes requester even when requester is active running", async () => {
+  const sent = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async (threadId) => ({
+      thread: projectRootThread({ id: threadId }),
+    }),
+    subscribeThread: async () => {},
+    sendResumeInput: async (thread) => sent.push(thread.id),
+    stateStore: {
+      has: async () => false,
+      mark: async () => {},
+    },
+  });
+
+  const result = await runRuntimeRecoveryFanout({
+    autoResumeCoordinator: coordinator,
+    expectedRestart: runtimeRestartRecovery(["self-thread"], "restart-1"),
+    listedThreads: [
+      projectRootThread({ id: "self-thread", updatedAt: 2 }),
+      projectRootThread({ id: "other-active", updatedAt: 1 }),
+    ],
+  });
+
+  assert.deepEqual(result.resumedThreadIds, ["other-active"]);
+  assert.deepEqual(sent, ["other-active"]);
+});
 function projectRootThread(overrides = {}) {
   return {
     id: "thread-1",

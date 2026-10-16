@@ -6,6 +6,7 @@ function createThreadAutoResumeCoordinator({
   readThread,
   subscribeThread,
   sendResumeInput,
+  sendRequesterInput = sendResumeInput,
   stateStore,
   logger = console,
 } = {}) {
@@ -13,6 +14,58 @@ function createThreadAutoResumeCoordinator({
   const completedKeys = new Set();
 
   return {
+    async deliverRestartRequesterResult({
+      threadId,
+      recoveryOccurrenceId,
+      text,
+    } = {}) {
+      const occurrenceId =
+        normalizeAutoResumeOccurrenceId(recoveryOccurrenceId);
+      const key = requesterRecoveryFingerprint(threadId, occurrenceId);
+      if (!key || typeof text !== "string" || !text.trim()) {
+        throw new Error("restart requester recovery requires a target and prompt");
+      }
+      if (inFlightKeys.has(key)) {
+        throw new Error(
+          `restart requester recovery is already in flight for ${threadId}`,
+        );
+      }
+      inFlightKeys.add(key);
+      try {
+        if (await hasCompletedAutoResume(stateStore, key)) {
+          completedKeys.add(key);
+          return { delivered: false, alreadyDelivered: true, threadId };
+        }
+        if (completedKeys.has(key)) {
+          await markCompletedAutoResume(stateStore, key);
+          return { delivered: false, alreadyDelivered: true, threadId };
+        }
+        const readResult = await readThread(threadId, true);
+        const thread = readResult?.thread;
+        if (!thread?.id || thread.id !== threadId) {
+          throw new Error(
+            `thread/read returned an invalid requester recovery snapshot for ${threadId}`,
+          );
+        }
+        if (threadContainsUserInput(thread, text)) {
+          completedKeys.add(key);
+          await markCompletedAutoResume(stateStore, key);
+          return { delivered: false, alreadyDelivered: true, threadId };
+        }
+        await subscribeThread(threadId);
+        const proof = await sendRequesterInput(thread, text);
+        if (proof?.durable !== true) {
+          throw new Error(
+            `restart requester recovery lacks durable typed user input proof for ${threadId}`,
+          );
+        }
+        completedKeys.add(key);
+        await markCompletedAutoResume(stateStore, key);
+        return { delivered: true, alreadyDelivered: false, threadId };
+      } finally {
+        inFlightKeys.delete(key);
+      }
+    },
     async runAfterRuntimeRestartRecovery({
       hasDurableRestartRecovery = false,
       recoveryOccurrenceId = null,
@@ -173,10 +226,17 @@ async function runRuntimeRecoveryFanout({
     listLoadedThreadIds,
     logger,
   });
+  const requesterThreadIds = new Set(
+    Array.isArray(expectedRestart?.expectedThreadIds)
+      ? expectedRestart.expectedThreadIds
+      : [],
+  );
   return autoResumeCoordinator.runAfterRuntimeRestartRecovery({
     hasDurableRestartRecovery,
     recoveryOccurrenceId,
-    threads: recoveryThreads,
+    threads: recoveryThreads.filter(
+      (thread) => !requesterThreadIds.has(thread?.id),
+    ),
     expectedRestart,
   });
 }
@@ -333,6 +393,124 @@ function autoResumeFingerprint(thread, occurrenceId = null) {
     return `restart-v2:${occurrence}:${thread.id}`;
   }
   return `${thread.id}:${thread.updatedAt ?? "unknown"}`;
+}
+
+function requesterRecoveryFingerprint(threadId, occurrenceId = null) {
+  const thread = normalizeAutoResumeOccurrenceId(threadId);
+  const occurrence = normalizeAutoResumeOccurrenceId(occurrenceId);
+  if (!thread || !occurrence) {
+    return null;
+  }
+  return `restart-requester-v1:${occurrence}:${thread}`;
+}
+
+function createDurableRequesterInputSender({
+  notificationSource,
+  sendInput,
+  readThread,
+  timeoutMs = 15_000,
+  setTimeoutFn = setTimeout,
+  clearTimeoutFn = clearTimeout,
+} = {}) {
+  return async function sendDurableRequesterInput(thread, text) {
+    const observed = [];
+    let observedTurnId = null;
+    let resolveObserved;
+    const observedPromise = new Promise((resolve) => {
+      resolveObserved = resolve;
+    });
+    const onNotification = (notification) => {
+      observed.push(notification);
+      const turnId = requesterUserInputTurnId(
+        notification,
+        thread.id,
+        text,
+      );
+      if (turnId) {
+        observedTurnId = turnId;
+        resolveObserved(turnId);
+      }
+    };
+    notificationSource.on("notification", onNotification);
+    let timeoutHandle;
+    try {
+      await sendInput(thread, text);
+      if (!observedTurnId) {
+        observedTurnId =
+          observed
+            .map((notification) =>
+              requesterUserInputTurnId(notification, thread.id, text),
+            )
+            .find(Boolean) ?? null;
+      }
+      if (observedTurnId) {
+        resolveObserved(observedTurnId);
+      }
+      const turnId = await Promise.race([
+        observedPromise,
+        new Promise((_, reject) => {
+          timeoutHandle = setTimeoutFn(
+            () =>
+              reject(
+                new Error(
+                  `timed out waiting for typed requester recovery input on ${thread.id}`,
+                ),
+              ),
+            timeoutMs,
+          );
+        }),
+      ]);
+      const readResult = await readThread(thread.id, true);
+      if (!threadReadContainsUserInput(readResult?.thread, turnId, text)) {
+        throw new Error(
+          `thread/read did not confirm durable requester recovery input for ${thread.id}`,
+        );
+      }
+      return { durable: true, turnId };
+    } finally {
+      if (timeoutHandle != null) {
+        clearTimeoutFn(timeoutHandle);
+      }
+      notificationSource.off("notification", onNotification);
+    }
+  };
+}
+
+function requesterUserInputTurnId(notification, threadId, text) {
+  if (
+    notification?.method === "item/completed" &&
+    notification?.params?.threadId === threadId &&
+    userMessageContainsText(notification?.params?.item, text)
+  ) {
+    return normalizeAutoResumeOccurrenceId(notification?.params?.turnId);
+  }
+  return null;
+}
+
+function threadReadContainsUserInput(thread, turnId, text) {
+  return Boolean(
+    thread?.turns
+      ?.find((turn) => turn?.id === turnId)
+      ?.items?.some((item) => userMessageContainsText(item, text)),
+  );
+}
+
+function threadContainsUserInput(thread, text) {
+  return Boolean(
+    thread?.turns?.some((turn) =>
+      turn?.items?.some((item) => userMessageContainsText(item, text)),
+    ),
+  );
+}
+
+function userMessageContainsText(item, text) {
+  return (
+    item?.type === "userMessage" &&
+    Array.isArray(item.content) &&
+    item.content.some(
+      (content) => content?.type === "text" && content.text === text,
+    )
+  );
 }
 
 function autoResumeOccurrenceId({
@@ -492,8 +670,10 @@ function createJsonAutoResumeStateStore(filePath, fs) {
 module.exports = {
   autoResumePromptForOccurrence,
   autoResumeFingerprint,
+  requesterRecoveryFingerprint,
   autoResumeOccurrenceId,
   collectRuntimeRecoveryThreads,
+  createDurableRequesterInputSender,
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
   hasDurableRuntimeRestartRecovery,
