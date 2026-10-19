@@ -390,6 +390,7 @@ async function runInstalledArtifactUpdate({
   });
   let update = null;
   let selected = null;
+  let candidateArmed = false;
   let computerUseHelper = null;
   let appServerStopped = false;
   let exitRequested = false;
@@ -459,6 +460,23 @@ async function runInstalledArtifactUpdate({
         "Application exit is unavailable after Runtime Capsule selection",
       );
     }
+    if (typeof runtimeLauncher.armCandidate !== "function") {
+      throw new Error("Runtime Capsule launcher cannot arm a staged candidate");
+    }
+    const armed = await runtimeLauncher.armCandidate({
+      activationId: update.activationId,
+    });
+    if (
+      armed?.activationId !== update.activationId ||
+      armed?.releaseId !== update.releaseId ||
+      armed?.control?.pendingSelection?.handoffReady !== true
+    ) {
+      throw new Error(
+        "Runtime Capsule launcher did not durably arm the staged candidate",
+      );
+    }
+    selected = armed;
+    candidateArmed = true;
     if (typeof gracefulShutdownAppServer === "function") {
       broadcastStatus?.({
         lifecycle: {
@@ -488,22 +506,6 @@ async function runInstalledArtifactUpdate({
       }
       appServerStopped = true;
     }
-    if (typeof runtimeLauncher.armCandidate !== "function") {
-      throw new Error("Runtime Capsule launcher cannot arm a staged candidate");
-    }
-    const armed = await runtimeLauncher.armCandidate({
-      activationId: update.activationId,
-    });
-    if (
-      armed?.activationId !== update.activationId ||
-      armed?.releaseId !== update.releaseId ||
-      armed?.control?.pendingSelection?.handoffReady !== true
-    ) {
-      throw new Error(
-        "Runtime Capsule launcher did not durably arm the staged candidate",
-      );
-    }
-    selected = armed;
     appExit(CAPSULE_SWITCH_EXIT_CODE);
     exitRequested = true;
     const relaunch = {
@@ -538,10 +540,14 @@ async function runInstalledArtifactUpdate({
       reason,
     };
   } catch (error) {
-    if (appServerStopped && !exitRequested && typeof appExit === "function") {
+    if (
+      (candidateArmed || appServerStopped) &&
+      !exitRequested &&
+      typeof appExit === "function"
+    ) {
       try {
-        exitRequested = true;
         appExit(CAPSULE_SWITCH_EXIT_CODE);
+        exitRequested = true;
       } catch (exitError) {
         logger?.error?.(
           "[prototype] failed to return stopped app-server ownership to the Runtime Capsule launcher",
@@ -553,6 +559,42 @@ async function runInstalledArtifactUpdate({
           }),
         );
       }
+    }
+    if (candidateArmed && exitRequested) {
+      const failureReason =
+        error instanceof Error ? error.message : String(error);
+      const relaunch = {
+        ok: true,
+        relaunching: true,
+        supervised: true,
+        exitCode: CAPSULE_SWITCH_EXIT_CODE,
+        reason: failureReason,
+      };
+      broadcastStatus?.({
+        lifecycle: {
+          type: "installedArtifactUpdate",
+          phase: "exiting",
+          activationId: update?.activationId ?? null,
+          releaseId: update?.releaseId ?? null,
+          ...requestIdFields(requestId),
+          reason: failureReason,
+        },
+        relaunch,
+      });
+      return {
+        ok: true,
+        activationId: update?.activationId ?? null,
+        releaseId: update?.releaseId ?? null,
+        inPlace: false,
+        relaunching: true,
+        reloaded: false,
+        updated: true,
+        selected,
+        ...(computerUseHelper ? { computerUseHelper } : {}),
+        relaunch,
+        ...requestIdFields(requestId),
+        reason: failureReason,
+      };
     }
     if (update?.incomingRoot && !selected) {
       await cleanupUnselectedCandidate(

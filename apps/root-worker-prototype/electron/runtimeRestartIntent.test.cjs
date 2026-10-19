@@ -994,7 +994,7 @@ test("authoritative Launcher proof requires a matching committed activation rece
   assert.equal(proof.sourceLaunchInstanceId, "launch-old");
 });
 
-test("unarmed pending candidate proves source generation recovery without waiting forever", () => {
+test("unarmed pending candidate proves retryable source recovery before arm", () => {
   const selected = { kind: "external", capsule: capsule("release-old") };
   const restartedSource = generation(
     "release-old",
@@ -1031,6 +1031,7 @@ test("unarmed pending candidate proves source generation recovery without waitin
   });
 
   assert.equal(proof.kind, "source_recovered_before_arm");
+  assert.equal(proof.retryable, true);
   assert.equal(proof.sourceLaunchInstanceId, "launch-old");
   assert.equal(proof.launchInstanceId, "launch-source-restarted");
 });
@@ -1191,6 +1192,7 @@ test("old release relaunch proves source recovery before candidate arm", () => {
   );
 
   assert.equal(proof.kind, "source_recovered_before_arm");
+  assert.equal(proof.retryable, true);
   assert.equal(proof.sourceReleaseId, "release-old");
 });
 
@@ -1651,9 +1653,13 @@ test("bootstrap recovery outcomes retain request-group identity across mixed pro
       byRequest.get("restart-mismatch").kind,
       "source_recovered_before_arm",
     );
+    assert.equal(byRequest.get("restart-mismatch").retryable, true);
     assert.equal(
       byRequest.get("restart-mismatch").requestedByThreadId,
       "thread-mismatch",
     );
+    assert.deepEqual(recovery.failedThreadIds, []);
+    assert.deepEqual(recovery.recoveredThreadIds, ["thread-committed"]);
+    assert.equal((await store.recoverable()).length, 1);
   });
 });
