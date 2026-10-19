@@ -31,7 +31,7 @@ Release `sha256:bdac3acbb21ee6ca5dd4b0394c46292d5e4ea1429a0f83740f93015475c60b78
   regression_matrix: active tab opens its own detached DevTools; switching tabs changes target; no active tab/unsupported API disables or fails clearly; destroyed/stale tab returns typed failure without retargeting; manager and workspace toolbar placement; existing back/forward/reload/address actions remain unchanged; accessible label/title and narrow-toolbar layout.
   next_action: Build/activate a complete Runtime Capsule and perform installed manager/workspace exact-tab DevTools smoke.
   validation: Fixed reviewer found one P1 workspace-error visibility gap and one P2 renderer timing coverage gap; owner fixed both, and two subsequent rounds reported P0/P1/P2=0. Owner reports Electron Browser surface/tab/preload suites 23/23, RightPanel 79/79, production frontend build and diff check pass. Full `tsc --noEmit` remains blocked by pre-existing repository diagnostics; touched-file diagnostics are clear. PM inspected exact surface/tab ownership and fail-closed behavior, merged by Git, then repeated Electron 23/23, RightPanel 79/79, production frontend build and diff check successfully; only the existing Vite large-chunk warning remains.
-  commit: owner `4db6e9a68fda8dfd35c0981a26f5ee4705d199f4`; canonical merge `f15ed582c`
+  commit: owner `4db6e9a68fda8dfd35c0981a26f5ee4705d199f4`; canonical merge `c84753f170`
 
 - id: computer-use-app-interface
   owner: /self/owner_dev_3
