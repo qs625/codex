@@ -65,7 +65,7 @@ function openBrowserPanelDevToolsForSurface(panel, payload) {
   if (typeof tab.view.webContents.openDevTools !== "function") {
     throw new Error("Browser DevTools are unavailable");
   }
-  tab.view.webContents.openDevTools({ mode: "detach" });
+  tab.view.webContents.openDevTools({ mode: "undocked" });
   return tab;
 }
 
