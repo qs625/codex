@@ -14,6 +14,25 @@ Release `sha256:a105b4134d704476e64a71d08d7a55243e216f2beb29e88ee161c7406607abe5
 
 ## Active Work
 
+- id: runtime-restart-source-recovered-before-arm
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/runtime-restart-host-recovery-capture`
+  task_type: highest_priority_runtime_restart_delivery_liveness_regression
+  depends_on: installed release `sha256:a105b4134d704476e64a71d08d7a55243e216f2beb29e88ee161c7406607abe5`; built candidate `sha256:b56076fed6cc4db3e3817a4789efed96418214bac93bab5c9c3de0fef66df48f`
+  files: Electron Runtime restart prepare/arm ordering, durable intent proof classification and focused Launcher/recovery tests
+  base_commit: `d935be678dc0c89c555c7ba02d24426f8d20f800`
+  status: owner_in_progress
+  product_contract: A restart delivery request for a verified candidate must durably arm that candidate before any action can terminate the source Host. A source-generation relaunch before arm is a retryable anomaly or visible reconciliation state, never terminal successful delivery. Only exact committed-active or exact fallback/failure proof may consume the delivery intent.
+  current_problem_model: Built candidate `b56076fe…` from canonical `d935be678` remains in incoming. Requests `call_42821d2097a740f790f58ff602d8b6b2` and `call_b7e6576daad447f4a28e3fd490b792f2` were accepted, but each only restarted source release `a105b413…` into a distinct launch generation. `pendingSelection` and `lastFailure` remained null, selected/current/active never changed, while `evaluateRuntimeRestartProof` classified the distinct source generation as terminal `source_recovered_before_arm` and the requester path consumed it.
+  invariants: candidate validation and durable arm precede source shutdown; safe active-thread recovery remains exactly-once and reload-visible; activation/source-generation proof stays exact; arm failure leaves the source running and returns typed retryable failure; repeated recovery cannot loop restarts or duplicate activation; fallback and ambiguous side-effect semantics remain intact.
+  prohibited_paths: no renaming source recovery to committed success; no weakened proof matching, direct control.json edits, client fake, blind retry loop, SQLite outbox/new Launcher API/broad state machine or resurrection of quarantined WIP without evidence.
+  regression_matrix: candidate present arm→committed_active; validation/arm failure without source exit; source crash/relaunch before arm retains intent and retries/blocks; duplicate request/idempotence; pending handoff; fallback; missing candidate; active requester recovery; ambiguous side effect; reload dedupe; multi-thread isolation; installed exact reproduction.
+  next_action: `/self/owner_dev` must identify the accepted→prepare→arm→shutdown ordering gap, repair the existing narrow contract, make `source_recovered_before_arm` non-terminal/reconcilable, pass focused review/tests, then PM will merge and activate the already-built Browser candidate or rebuild if source changes require it.
+  validation: Two installed attempts produced the same typed anomaly with new source PIDs `82307` then `82768`; after both, control selected/current/active stayed `a105b413…`, pending selection and last failure stayed null, and candidate `b56076fe…` remained in incoming. Blind retry is stopped.
+  commit: pending
+
 - id: active-thread-runtime-restart-recovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
