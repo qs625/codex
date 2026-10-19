@@ -1,9 +1,7 @@
-use crate::ActivationRequests;
 use crate::ArmCandidateRequest;
 use crate::LauncherError;
 use crate::Result;
 use crate::SelectCandidateRequest;
-use crate::activation::GenerationActivation;
 use crate::capsule::CapsuleEntry;
 use crate::capsule::CapsuleRecord;
 use crate::capsule::CapsuleTarget;
@@ -290,7 +288,6 @@ pub fn run(
     outer_bundle: &Path,
     target: CapsuleTarget,
     launcher_path: &Path,
-    activation_requests: ActivationRequests,
 ) -> Result<RunOutcome> {
     paths.ensure()?;
     let _executor = ExecutorLease::acquire(&paths.executor_lock)?;
@@ -321,14 +318,7 @@ pub fn run(
             }
             Err(error) => return Err(error),
         };
-        let outcome = match launch_selected(
-            paths,
-            &state,
-            &selected,
-            &target,
-            launcher_path,
-            activation_requests.clone(),
-        ) {
+        let outcome = match launch_selected(paths, &state, &selected, &target, launcher_path) {
             Ok(outcome) => outcome,
             Err(error) => {
                 let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
@@ -667,17 +657,9 @@ fn launch_selected(
     selected: &CapsuleRecord,
     target: &CapsuleTarget,
     launcher_path: &Path,
-    activation_requests: ActivationRequests,
 ) -> Result<LaunchOutcome> {
     let verified = verify_record_for_spawn(selected, target)?;
     let (launch_instance_id, spawn_attempt_id) = launch_identity();
-    let mut activation = GenerationActivation::bind(
-        &paths.root,
-        &verified.release_id,
-        &launch_instance_id,
-        &spawn_attempt_id,
-        activation_requests,
-    )?;
     let _reserved = reserve_active_launch(paths, state, &launch_instance_id, &spawn_attempt_id)?;
     let mut command = std::process::Command::new(&verified.executable);
     command
@@ -689,8 +671,6 @@ fn launch_selected(
             &verified.release_id,
             &launch_instance_id,
             &spawn_attempt_id,
-            activation.socket_path(),
-            activation.token(),
         ))
         .stdin(Stdio::null())
         .process_group(0);
@@ -789,17 +769,6 @@ fn launch_selected(
 
     let mut observed_descendants = BTreeSet::new();
     loop {
-        let current = ControlState::load(&paths.control)?
-            .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-        let is_current_generation = current.pending_selection.is_none()
-            && current.active_launch.as_ref().is_some_and(|active| {
-                active.launch_instance_id == launch_instance_id
-                    && active.spawn_attempt_id == spawn_attempt_id
-                    && active.payload_registration.as_ref() == Some(&payload)
-            });
-        if let Err(error) = activation.poll(&payload, is_current_generation) {
-            eprintln!("Runtime activation broker warning: {error}");
-        }
         let snapshot = crate::process::snapshot_processes().map_err(|error| {
             LauncherError::Launch(format!("snapshot payload descendants: {error}"))
         })?;
@@ -1151,8 +1120,6 @@ fn build_payload_environment(
     release_id: &str,
     launch_instance_id: &str,
     spawn_attempt_id: &str,
-    activation_socket_path: &Path,
-    activation_token: &str,
 ) -> BTreeMap<String, String> {
     const ALLOWLIST: [&str; 17] = [
         "HOME",
@@ -1203,14 +1170,6 @@ fn build_payload_environment(
         (
             "RUNTIME_CAPSULE_SPAWN_ATTEMPT_ID",
             spawn_attempt_id.to_string(),
-        ),
-        (
-            "RUNTIME_CAPSULE_ACTIVATION_SOCKET_PATH",
-            activation_socket_path.display().to_string(),
-        ),
-        (
-            "RUNTIME_CAPSULE_ACTIVATION_TOKEN",
-            activation_token.to_string(),
         ),
     ] {
         environment.insert(key.to_string(), value);
@@ -3834,7 +3793,7 @@ mod tests {
     }
 
     #[test]
-    fn payload_environment_binds_activation_capability_to_launch_generation() {
+    fn payload_environment_proves_the_launcher_spawn_generation_without_activation_broker() {
         let paths = LauncherPaths::new(PathBuf::from("/tmp/runtime-launcher-state"));
         let environment = build_payload_environment(
             &paths,
@@ -3842,8 +3801,6 @@ mod tests {
             "release-1",
             "launch-1",
             "spawn-1",
-            Path::new("/tmp/runtime-launcher-state/activate-token.sock"),
-            "secret-token",
         );
         assert_eq!(
             environment
@@ -3863,17 +3820,7 @@ mod tests {
                 .map(String::as_str),
             Some("spawn-1")
         );
-        assert_eq!(
-            environment
-                .get("RUNTIME_CAPSULE_ACTIVATION_SOCKET_PATH")
-                .map(String::as_str),
-            Some("/tmp/runtime-launcher-state/activate-token.sock")
-        );
-        assert_eq!(
-            environment
-                .get("RUNTIME_CAPSULE_ACTIVATION_TOKEN")
-                .map(String::as_str),
-            Some("secret-token")
-        );
+        assert!(!environment.contains_key("RUNTIME_CAPSULE_ACTIVATION_SOCKET_PATH"));
+        assert!(!environment.contains_key("RUNTIME_CAPSULE_ACTIVATION_TOKEN"));
     }
 }

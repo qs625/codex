@@ -28,11 +28,7 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
     );
   }
   const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  assert.match(
-    mainSource,
-    /restoreActivationPolicy: !app\.isPackaged/,
-    "packaged LSUIElement payloads must never restore a regular Dock activation policy",
-  );
+  assert.doesNotMatch(mainSource, /restoreActivationPolicy: !app\.isPackaged/);
   assert.match(
     mainSource,
     /desktopCapturer\.getSources\(\{\s*types: \["window"\],\s*thumbnailSize: \{ width: 0, height: 0 \},\s*fetchWindowIcons: false,\s*\}\)/,

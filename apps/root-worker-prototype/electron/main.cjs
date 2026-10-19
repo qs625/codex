@@ -204,23 +204,28 @@ const {
   createComputerUseOverlayBridgeServer,
 } = require("./computerUseOverlayBridge.cjs");
 const {
-  createPayloadActivation,
-} = require("./payloadActivation.cjs");
+  createPayloadLaunchGuard,
+} = require("./payloadLaunch.cjs");
 
 const rendererMode = process.env.ROOT_WORKER_RENDERER_MODE ?? "built";
 const isDev = rendererMode === "dev";
-const payloadActivation = createPayloadActivation({
+let resolvePayloadStartupReady;
+const payloadStartupReady = new Promise((resolve) => {
+  resolvePayloadStartupReady = resolve;
+});
+const payloadLaunchGuard = createPayloadLaunchGuard({
   app,
   env: process.env,
+  onActivate: () => requestPayloadWindowActivation(),
   logger: console,
 });
-const payloadLaunchClaim = payloadActivation.claimLaunch();
+const payloadLaunchClaim = payloadLaunchGuard.claimLaunch();
 if (!payloadLaunchClaim.ok) {
   console.error(
     "[prototype] rejected unmanaged packaged payload launch",
     JSON.stringify({ reason: payloadLaunchClaim.reason }),
   );
-  app.exit(1);
+  app.exit(payloadLaunchClaim.exitCode);
 }
 const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
   overlayControllerFactory: () =>
@@ -229,7 +234,6 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
       hostApp: app,
       systemPreferences,
       logger: console,
-      restoreActivationPolicy: !app.isPackaged,
       settleWindowOrdering: () =>
         desktopCapturer.getSources({
           types: ["window"],
@@ -243,9 +247,8 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
 process.env[COMPUTER_USE_OVERLAY_SOCKET_ENV] =
   computerUseOverlayBridge.socketPath;
 const appServerClient = new AppServerClient({ autoStart: false });
-let payloadServicesStartPromise = null;
-function startPayloadServices() {
-  payloadServicesStartPromise ??= computerUseOverlayBridge
+if (payloadLaunchClaim.ok) {
+  void computerUseOverlayBridge
     .start()
     .catch((error) => {
       console.warn(
@@ -253,15 +256,13 @@ function startPayloadServices() {
         error instanceof Error ? error.message : String(error),
       );
     })
-    .then(() =>
-      appServerClient.start().catch((error) => {
-        const normalized =
-          error instanceof Error ? error : new Error(String(error));
-        appServerClient.readyReject(normalized);
-        throw normalized;
-      }),
-    );
-  return payloadServicesStartPromise;
+    .finally(() => {
+      void appServerClient.start().catch((error) => {
+        appServerClient.readyReject(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+      });
+    });
 }
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
@@ -1536,7 +1537,6 @@ async function activateCurrentPayloadWindow() {
     return payloadWindowActivationPromise;
   }
   payloadWindowActivationPromise = (async () => {
-    app.focus?.({ steal: true });
     const window = [...windows]
       .reverse()
       .find((candidate) => !candidate.isDestroyed());
@@ -1556,13 +1556,12 @@ async function activateCurrentPayloadWindow() {
   return payloadWindowActivationPromise;
 }
 
-payloadActivation.setActivationHandler(activateCurrentPayloadWindow);
+function requestPayloadWindowActivation() {
+  return payloadStartupReady.then(() => activateCurrentPayloadWindow());
+}
 
-app
-  .whenReady()
-  .then(async () => {
-    await payloadActivation.authenticate();
-    await startPayloadServices();
+if (payloadLaunchClaim.ok) {
+  app.whenReady().then(async () => {
     registerLocalFilePreviewProtocol();
     startRemoteDebuggingCompatibilityProxy();
     configurePermissionHandlers(
@@ -1614,8 +1613,8 @@ app
                 }),
             }),
         });
-        const window = await createWindow();
-        payloadActivation.markReady();
+        const window = await activateCurrentPayloadWindow();
+        resolvePayloadStartupReady();
         // Keep the first window visible before a system permission prompt can
         // wait for user input.
         void primeMicrophoneAccessPrompt();
@@ -1623,12 +1622,11 @@ app
       })
       .catch(handleStartupError);
     app.on("activate", () => {
-      if (!app.isPackaged) {
-        void activateCurrentPayloadWindow().catch(handleStartupError);
-      }
+      void requestPayloadWindowActivation().catch(handleStartupError);
     });
   })
   .catch(handleStartupError);
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {

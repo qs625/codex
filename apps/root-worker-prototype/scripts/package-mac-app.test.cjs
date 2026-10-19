@@ -159,7 +159,7 @@ test("Electron packager creates the complete inner Runtime app", () => {
   assert.ok(args.includes("--extra-resource=../../resources/native"));
 });
 
-test("outer Launcher owns the Dock while every packaged Runtime payload is an agent app", () => {
+test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => {
   const outerInfo = fs.readFileSync(
     path.join(__dirname, "../electron/Info.plist"),
     "utf8",
@@ -168,11 +168,7 @@ test("outer Launcher owns the Dock while every packaged Runtime payload is an ag
     path.join(__dirname, "../electron/PayloadInfo.plist"),
     "utf8",
   );
-  assert.doesNotMatch(outerInfo, /<key>LSUIElement<\/key>/);
-  assert.match(
-    payloadInfo,
-    /<key>LSUIElement<\/key>\s*<true\/>/,
-  );
+  assert.doesNotMatch(payloadInfo, /<key>LSUIElement<\/key>/);
   assert.match(
     fs.readFileSync(path.join(__dirname, "package-mac-app.cjs"), "utf8"),
     /--extend-info=electron\/PayloadInfo\.plist/,
@@ -183,6 +179,47 @@ test("outer Launcher owns the Dock while every packaged Runtime payload is an ag
       "utf8",
     ),
     /PayloadInfo\.plist/,
+  );
+  const launcherSource = fs.readFileSync(
+    path.join(
+      __dirname,
+      "../../../codex-rs/runtime-launcher/src/main.rs",
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(launcherSource, /NSApplication|setActivationPolicy|macos_app/);
+  assert.match(outerInfo, /<key>LSUIElement<\/key>\s*<true\/>/);
+  const payloadMain = fs.readFileSync(
+    path.join(__dirname, "../electron/main.cjs"),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    payloadMain,
+    /payloadActivation|RUNTIME_CAPSULE_ACTIVATION_SOCKET_PATH|RUNTIME_CAPSULE_ACTIVATION_TOKEN/,
+  );
+  assert.match(
+    payloadMain,
+    /app\.on\("activate", \(\) => \{\s*void requestPayloadWindowActivation\(\)\.catch\(handleStartupError\);/,
+  );
+  assert.doesNotMatch(
+    payloadMain,
+    /app\.on\("activate"[\s\S]{0,160}!app\.isPackaged/,
+  );
+  assert.match(
+    payloadMain,
+    /if \(payloadLaunchClaim\.ok\) \{\s*void computerUseOverlayBridge/,
+  );
+  assert.match(
+    payloadMain,
+    /if \(payloadLaunchClaim\.ok\) \{\s*app\.whenReady\(\)/,
+  );
+  assert.match(
+    payloadMain,
+    /const window = await activateCurrentPayloadWindow\(\);\s*resolvePayloadStartupReady\(\);/,
+  );
+  assert.doesNotMatch(
+    payloadMain,
+    /const window = await createWindow\(\);\s*resolvePayloadStartupReady/,
   );
 });
 
