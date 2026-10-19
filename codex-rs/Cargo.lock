@@ -4211,6 +4211,7 @@ dependencies = [
  "prost 0.14.3",
  "protocol",
  "rollout-api",
+ "runtime-launcher",
  "serde",
  "serde_ignored",
  "serde_json",

@@ -9,6 +9,7 @@ use mcp_types::CodexAppsAuthContext;
 use mcp_types::McpClientElicitationSupport;
 use mcp_types::McpConfig;
 use mcp_types::McpPermissionPromptAutoApproveContext;
+use mcp_types::RuntimeMcpRegistrations;
 use mcp_types::effective_mcp_servers;
 use mcp_types::mcp_permission_prompt_is_auto_approved;
 use mcp_types::with_codex_apps_mcp;
@@ -37,6 +38,7 @@ fn test_mcp_config(codex_home: PathBuf) -> McpConfig {
         apps_enabled: false,
         client_elicitation_support: McpClientElicitationSupport::Disabled,
         configured_mcp_servers: HashMap::new(),
+        runtime_mcp_registrations: RuntimeMcpRegistrations::default(),
         plugin_capability_summaries: Vec::new(),
     }
 }

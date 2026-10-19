@@ -13,8 +13,10 @@ pub use capsule::CapsuleManifest;
 pub use capsule::CapsuleRecord;
 pub use capsule::CapsuleTarget;
 pub use capsule::ImportRequest;
+pub use capsule::VerifiedCapsuleEntry;
 pub use capsule::compute_release_id;
 pub use capsule::compute_release_preimage;
+pub use capsule::verify_capsule_entry;
 pub use control::CapsuleRef;
 pub use control::CommittedSelectionReceipt;
 pub use control::ControlState;
@@ -88,6 +90,64 @@ pub struct SelectCandidateRequest {
 pub struct ArmCandidateRequest {
     pub schema_version: u32,
     pub activation_id: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PayloadCapsuleIdentity {
+    pub state_root: PathBuf,
+    pub capsule_root: PathBuf,
+    pub release_id: String,
+    pub launch_instance_id: String,
+    pub spawn_attempt_id: String,
+}
+
+/// Verifies that a payload-provided tuple names the launch generation reserved
+/// in control state, then returns a point-in-time verified capsule entry.
+///
+/// The active launch may still be `SpawnPlanned`: Launcher durably reserves the
+/// exact tuple before spawning the payload and records process identity only
+/// after spawn. This function does not prove that the caller is that process
+/// and its result must not be used as an authorization decision.
+pub fn verify_payload_capsule_entry(
+    identity: &PayloadCapsuleIdentity,
+    target: &CapsuleTarget,
+    fixed_entry: &str,
+) -> Result<VerifiedCapsuleEntry> {
+    let paths = LauncherPaths::new(identity.state_root.clone());
+    let launcher_status = status(&paths)?;
+    let active = launcher_status
+        .control
+        .active_launch
+        .as_ref()
+        .ok_or_else(|| {
+            LauncherError::Conflict("active Runtime launch is unavailable".to_string())
+        })?;
+    let selected = active.selected.capsule();
+    if launcher_status.control.selected.capsule() != selected
+        || selected.root != identity.capsule_root
+        || selected.release_id != identity.release_id
+        || active.launch_instance_id != identity.launch_instance_id
+        || active.spawn_attempt_id != identity.spawn_attempt_id
+    {
+        return Err(LauncherError::Conflict(
+            "Runtime payload identity does not match the active Launcher generation".to_string(),
+        ));
+    }
+    if let Some(payload) = &active.payload_registration
+        && (payload.release_id != identity.release_id
+            || payload.launch_instance_id != identity.launch_instance_id
+            || payload.spawn_attempt_id != identity.spawn_attempt_id)
+    {
+        return Err(LauncherError::Conflict(
+            "Runtime payload identity does not match the active Launcher generation".to_string(),
+        ));
+    }
+    verify_capsule_entry(
+        &identity.capsule_root,
+        &identity.release_id,
+        target,
+        fixed_entry,
+    )
 }
 
 pub fn read_request<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {

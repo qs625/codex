@@ -118,6 +118,15 @@ pub struct CapsuleRecord {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// A point-in-time observation. Callers must reverify before using the path.
+pub struct VerifiedCapsuleEntry {
+    pub release_id: String,
+    pub capsule_root: PathBuf,
+    pub path: PathBuf,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImportRequest {
     pub state_root: PathBuf,
     pub activation_id: String,
@@ -282,6 +291,54 @@ pub fn load_and_verify_capsule(root: &Path, target: &CapsuleTarget) -> Result<Ca
         cwd: manifest.launch.cwd.as_ref().map(|cwd| root.join(cwd)),
         root: root.to_path_buf(),
         manifest,
+    })
+}
+
+pub fn verify_capsule_entry(
+    root: &Path,
+    expected_release_id: &str,
+    target: &CapsuleTarget,
+    fixed_entry: &str,
+) -> Result<VerifiedCapsuleEntry> {
+    let record = load_and_verify_capsule(root, target)?;
+    if record.release_id != expected_release_id {
+        return Err(LauncherError::Conflict(format!(
+            "capsule release {} does not match expected release {expected_release_id}",
+            record.release_id
+        )));
+    }
+    let entry = record
+        .manifest
+        .entries
+        .iter()
+        .find(|entry| entry.path() == fixed_entry)
+        .ok_or_else(|| {
+            LauncherError::InvalidArtifact(format!("capsule entry `{fixed_entry}` is unavailable"))
+        })?;
+    let CapsuleEntry::File {
+        sha256,
+        executable: true,
+        ..
+    } = entry
+    else {
+        return Err(LauncherError::InvalidArtifact(format!(
+            "capsule entry `{fixed_entry}` must be an executable file"
+        )));
+    };
+    let path = std::fs::canonicalize(record.root.join(fixed_entry))
+        .map_err(|error| io_error(format!("canonicalize capsule entry `{fixed_entry}`"), error))?;
+    let canonical_root = std::fs::canonicalize(&record.root)
+        .map_err(|error| io_error(format!("canonicalize {}", record.root.display()), error))?;
+    if !path.starts_with(&canonical_root) {
+        return Err(LauncherError::InvalidArtifact(format!(
+            "capsule entry `{fixed_entry}` escapes the verified capsule root"
+        )));
+    }
+    Ok(VerifiedCapsuleEntry {
+        release_id: record.release_id,
+        capsule_root: canonical_root,
+        path,
+        sha256: sha256.clone(),
     })
 }
 
@@ -2192,6 +2249,50 @@ mod tests {
         assert!(
             serde_json::from_value::<CapsuleManifest>(legacy).is_err(),
             "schema v2 must not accept the retired readiness protocol"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verified_capsule_entry_requires_expected_release_and_executable_entry() {
+        let capsule = tempfile::tempdir().expect("capsule");
+        let target = CapsuleTarget {
+            os: "toy-os".to_string(),
+            arch: "toy-arch".to_string(),
+        };
+        write_test_capsule(capsule.path(), &target, b"runtime");
+        let manifest: CapsuleManifest = serde_json::from_slice(
+            &std::fs::read(capsule.path().join(CAPSULE_MANIFEST)).expect("manifest"),
+        )
+        .expect("parse manifest");
+
+        let verified =
+            verify_capsule_entry(capsule.path(), &manifest.release_id, &target, "bin/runtime")
+                .expect("verified entry");
+        assert_eq!(verified.release_id, manifest.release_id);
+        assert_eq!(
+            verified.path,
+            std::fs::canonicalize(capsule.path().join("bin/runtime")).expect("canonical entry")
+        );
+        assert!(matches!(
+            verify_capsule_entry(capsule.path(), "sha256:wrong", &target, "bin/runtime"),
+            Err(LauncherError::Conflict(_))
+        ));
+        assert!(matches!(
+            verify_capsule_entry(capsule.path(), &manifest.release_id, &target, "work"),
+            Err(LauncherError::InvalidArtifact(_))
+        ));
+        assert!(
+            verify_capsule_entry(
+                capsule.path(),
+                &manifest.release_id,
+                &CapsuleTarget {
+                    os: "other-os".to_string(),
+                    arch: target.arch.clone(),
+                },
+                "bin/runtime",
+            )
+            .is_err()
         );
     }
 
