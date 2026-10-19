@@ -2109,7 +2109,10 @@ func coordinateClick(_ object: [String: Any]) {
     coordinateY?.isFinite == true,
     let targetIdentifier = object["targetApp"] as? String,
     let windowId = number(object["targetWindowId"]).map(Int.init),
-    let target = targetApplication(targetIdentifier) else {
+    let targetPid = number(object["targetPid"]).map(Int.init),
+    let target = NSWorkspace.shared.runningApplications.first(where: {
+      Int($0.processIdentifier) == targetPid && appMatches($0, targetIdentifier)
+    }) else {
     unsupported("click requires Accessibility, finite coordinates, a running target app, and an exact window id.")
     return
   }
@@ -2129,6 +2132,30 @@ func coordinateClick(_ object: [String: Any]) {
     CGRect(x: x, y: y, width: width, height: height).contains(point) else {
     unsupported("The exact target window is unavailable, minimized, or does not contain the coordinate.")
     return
+  }
+  if let guardObject = object["dispatchGuard"] as? [String: Any] {
+    guard number(guardObject["processIdentifier"]).map(Int.init) == targetPid,
+      guardObject["bundleIdentifier"] as? String == target.bundleIdentifier,
+      number(guardObject["windowId"]).map(Int.init) == windowId else {
+      unsupported("The exact application/window dispatch guard no longer matches.")
+      return
+    }
+    if guardObject["requireGeometry"] as? Bool == true {
+      guard let geometry = guardObject["geometry"] as? [String: Any],
+        let expectedX = number(geometry["x"]),
+        let expectedY = number(geometry["y"]),
+        let expectedWidth = number(geometry["width"]),
+        let expectedHeight = number(geometry["height"]),
+        expectedWidth > 0,
+        expectedHeight > 0,
+        x == expectedX,
+        y == expectedY,
+        width == expectedWidth,
+        height == expectedHeight else {
+        unsupported("The exact target window geometry changed before dispatch.")
+        return
+      }
+    }
   }
   guard let hit = hitTestExactWindowTarget(
     pid: target.processIdentifier,
@@ -3143,6 +3170,10 @@ final class McpWindowLifecycleBinding {
 
 final class McpComputerUseSession {
   let id: String
+  var bindingToken: String?
+  var bindingIdentity: [String: Any]?
+  var observationReference: [String: Any]?
+  var touchedAtMs: Int64
   var overlayOwnerId: String
   var overlayOwnerLease: Int?
   var targetApp: String?
@@ -3190,6 +3221,7 @@ final class McpComputerUseSession {
     self.planOnly = (args["planOnly"] as? Bool) == true
     self.createdAtMs = nowUnixTimestampMs()
     self.updatedAtMs = self.createdAtMs
+    self.touchedAtMs = self.createdAtMs
   }
 
   func updateOptions(_ args: [String: Any]) {
@@ -3772,6 +3804,284 @@ struct McpServerError: Error {
   let message: String
 }
 
+let maxMcpAppBindings = 16
+
+func mcpExactBindingIdentity(_ observation: [String: Any]?) -> [String: Any]? {
+  guard let targetApp = observation?["targetApp"] as? [String: Any],
+    let pid = number(targetApp["processIdentifier"]).map(Int.init), pid > 0,
+    let bundle = targetApp["bundleIdentifier"] as? String, !bundle.isEmpty,
+    let window = targetApp["window"] as? [String: Any],
+    window["minimized"] as? Bool != true,
+    let windowId = number(window["windowId"] ?? window["id"]).map(Int.init), windowId > 0
+  else {
+    return nil
+  }
+  return [
+    "processIdentifier": pid,
+    "bundleIdentifier": bundle,
+    "name": targetApp["name"] as Any,
+    "windowId": windowId,
+    "window": window,
+  ]
+}
+
+func mcpBindingIdentityMatches(_ left: [String: Any]?, _ right: [String: Any]?) -> Bool {
+  guard let left = left, let right = right else {
+    return false
+  }
+  return number(left["processIdentifier"]).map(Int.init) == number(right["processIdentifier"]).map(Int.init) &&
+    left["bundleIdentifier"] as? String == right["bundleIdentifier"] as? String &&
+    number(left["windowId"]).map(Int.init) == number(right["windowId"]).map(Int.init)
+}
+
+func mcpWindowGeometry(_ identity: [String: Any]?) -> [String: Any]? {
+  guard let window = identity?["window"] as? [String: Any] else {
+    return nil
+  }
+  return mcpWindowBounds(window)
+}
+
+func mcpBindingFact(_ session: McpComputerUseSession) -> [String: Any]? {
+  guard let token = session.bindingToken, let identity = session.bindingIdentity else {
+    return nil
+  }
+  return [
+    "token": token,
+    "application": [
+      "processIdentifier": identity["processIdentifier"] as Any,
+      "identifier": identity["bundleIdentifier"] as Any,
+      "name": identity["name"] as Any,
+    ],
+    "window": [
+      "id": identity["windowId"] as Any,
+      "geometry": mcpWindowGeometry(identity) as Any,
+    ],
+  ]
+}
+
+func mcpCaptureObservationReference(_ session: McpComputerUseSession) throws -> [String: Any] {
+  let identity = mcpExactBindingIdentity(session.observation)
+  guard mcpBindingIdentityMatches(identity, session.bindingIdentity) else {
+    session.observationReference = nil
+    throw McpServerError(
+      code: -32602,
+      message: "Computer Use binding is stale because the exact application/window identity changed"
+    )
+  }
+  let perception = session.observation?["perception"] as? [String: Any]
+  let elements = Array(
+    ((perception?["accessibilityElements"] as? [[String: Any]]) ?? []).prefix(80)
+  )
+  let reference: [String: Any] = [
+    "observationId": "cua-observation-\(UUID().uuidString)",
+    "generation": session.sequence,
+    "geometry": mcpWindowGeometry(identity) as Any,
+    "elements": elements,
+  ]
+  session.observationReference = reference
+  return mcpPublicObservationReference(reference)
+}
+
+func mcpPublicObservationReference(_ reference: [String: Any]) -> [String: Any] {
+  let elements = (reference["elements"] as? [[String: Any]]) ?? []
+  return [
+    "observationId": reference["observationId"] as Any,
+    "generation": reference["generation"] as Any,
+    "geometry": reference["geometry"] as Any,
+    "elementReferenceKind": "ax-property-selector-v1",
+    "elements": elements.enumerated().map { index, element in
+      var compact: [String: Any] = ["index": index]
+      for key in ["role", "subrole", "title", "value", "description", "bounds", "writable", "pressable"] {
+        if let value = element[key] {
+          compact[key] = value
+        }
+      }
+      return compact
+    },
+  ]
+}
+
+func mcpRequireBinding(
+  _ token: String,
+  sessions: inout [String: McpComputerUseSession]
+) throws -> McpComputerUseSession {
+  guard let session = sessions.values.first(where: { $0.bindingToken == token }) else {
+    throw McpServerError(
+      code: -32602,
+      message: "Unknown or expired Computer Use binding token; bind the app again"
+    )
+  }
+  session.touchedAtMs = nowUnixTimestampMs()
+  return session
+}
+
+func mcpBindingSession(
+  _ args: [String: Any],
+  sessions: inout [String: McpComputerUseSession]
+) throws -> McpComputerUseSession? {
+  guard let token = args["bindingToken"] as? String else {
+    return nil
+  }
+  return try mcpRequireBinding(token, sessions: &sessions)
+}
+
+func mcpRequireObservationReference(
+  _ session: McpComputerUseSession,
+  observationId: String
+) throws -> [String: Any] {
+  guard let reference = session.observationReference,
+    reference["observationId"] as? String == observationId else {
+    throw McpServerError(
+      code: -32602,
+      message: "Unknown or stale Computer Use observationId; observe the binding again"
+    )
+  }
+  return reference
+}
+
+func mcpPrepareBoundAction(
+  _ action: [String: Any],
+  args: [String: Any],
+  session: McpComputerUseSession
+) throws -> ([String: Any], [String: Any]) {
+  var prepared = action
+  let type = action["type"] as? String ?? ""
+  let coordinate = ["move", "click", "doubleClick", "rightClick", "scroll", "drag"].contains(type)
+  let elementIndex = number(args["elementIndex"]).map(Int.init)
+  guard !coordinate && elementIndex == nil || args["observationId"] is String else {
+    throw McpServerError(
+      code: -32602,
+      message: "Coordinate and element-index actions require observationId"
+    )
+  }
+  let reference = try (args["observationId"] as? String).map {
+    try mcpRequireObservationReference(session, observationId: $0)
+  }
+  var guardFact: [String: Any] = ["binding": session.bindingIdentity as Any]
+  if coordinate {
+    guard let geometry = reference?["geometry"] as? [String: Any],
+      let width = number(geometry["width"]), width > 0,
+      let height = number(geometry["height"]), height > 0,
+      number(geometry["x"]) != nil, number(geometry["y"]) != nil else {
+      throw McpServerError(
+        code: -32602,
+        message: "Coordinate action requires an observation with complete target window geometry"
+      )
+    }
+    guardFact["geometry"] = geometry
+    guardFact["requireGeometry"] = true
+  }
+  if let elementIndex = elementIndex {
+    guard ["setText", "selectText"].contains(type),
+      elementIndex >= 0,
+      let elements = reference?["elements"] as? [[String: Any]],
+      elementIndex < elements.count else {
+      throw McpServerError(code: -32602, message: "Unknown or unsupported elementIndex")
+    }
+    let element = elements[elementIndex]
+    guard let query = [element["title"], element["value"], element["description"]]
+      .compactMap({ $0 as? String }).first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+      throw McpServerError(code: -32602, message: "Element has no stable semantic text reference")
+    }
+    prepared["query"] = query
+    guardFact["element"] = element
+    guardFact["elementGeometry"] = reference?["geometry"] as Any
+  }
+  return (prepared, guardFact)
+}
+
+func mcpElementPropertyFingerprint(
+  _ element: [String: Any],
+  windowGeometry: [String: Any]
+) -> [String: Any]? {
+  guard let bounds = element["bounds"] as? [String: Any],
+    let elementX = number(bounds["x"]), let elementY = number(bounds["y"]),
+    let width = number(bounds["width"]), let height = number(bounds["height"]),
+    let windowX = number(windowGeometry["x"]), let windowY = number(windowGeometry["y"])
+  else {
+    return nil
+  }
+  func normalized(_ value: Any?) -> String? {
+    normalizedAccessibilityText(value as? String)
+  }
+  return [
+    "role": boundedText(element["role"] as? String, 64) as Any,
+    "subrole": boundedText(element["subrole"] as? String, 64) as Any,
+    "title": normalized(element["title"]) as Any,
+    "value": normalized(element["value"]) as Any,
+    "description": normalized(element["description"]) as Any,
+    "writable": element["writable"] as? Bool == true,
+    "pressable": element["pressable"] as? Bool == true,
+    "relativeBounds": [
+      "x": ((elementX - windowX) * 100).rounded() / 100,
+      "y": ((elementY - windowY) * 100).rounded() / 100,
+      "width": width,
+      "height": height,
+    ],
+  ]
+}
+
+func mcpJsonObjectsEqual(_ left: [String: Any], _ right: [String: Any]) -> Bool {
+  guard JSONSerialization.isValidJSONObject(left),
+    JSONSerialization.isValidJSONObject(right),
+    let leftData = try? JSONSerialization.data(withJSONObject: left, options: [.sortedKeys]),
+    let rightData = try? JSONSerialization.data(withJSONObject: right, options: [.sortedKeys])
+  else {
+    return false
+  }
+  return leftData == rightData
+}
+
+func mcpValidateBindingGuard(
+  _ bindingGuard: [String: Any],
+  session: McpComputerUseSession
+) throws {
+  let currentIdentity = mcpExactBindingIdentity(session.observation)
+  guard mcpBindingIdentityMatches(currentIdentity, session.bindingIdentity) else {
+    throw McpServerError(
+      code: -32602,
+      message: "Computer Use binding is stale because the exact application/window identity changed"
+    )
+  }
+  let currentGeometry = mcpWindowGeometry(currentIdentity)
+  if bindingGuard["requireGeometry"] as? Bool == true {
+    guard let expected = bindingGuard["geometry"] as? [String: Any],
+      let current = currentGeometry,
+      mcpJsonObjectsEqual(expected, current) else {
+      throw McpServerError(
+        code: -32602,
+        message: "The exact target window geometry changed after the referenced observation"
+      )
+    }
+  }
+  if let expectedElement = bindingGuard["element"] as? [String: Any] {
+    guard let geometry = currentGeometry,
+      let expectedGeometry = bindingGuard["elementGeometry"] as? [String: Any] else {
+      throw McpServerError(code: -32602, message: "Element reference requires window geometry")
+    }
+    guard let expectedFingerprint = mcpElementPropertyFingerprint(
+      expectedElement,
+      windowGeometry: expectedGeometry
+    ) else {
+      throw McpServerError(code: -32602, message: "Element reference is incomplete")
+    }
+    let perception = session.observation?["perception"] as? [String: Any]
+    let candidates = (perception?["accessibilityElements"] as? [[String: Any]]) ?? []
+    let matches = candidates.filter {
+      guard let fingerprint = mcpElementPropertyFingerprint($0, windowGeometry: geometry) else {
+        return false
+      }
+      return mcpJsonObjectsEqual(fingerprint, expectedFingerprint)
+    }
+    guard matches.count == 1 else {
+      throw McpServerError(
+        code: -32602,
+        message: "The referenced Accessibility element is stale or ambiguous"
+      )
+    }
+  }
+}
+
 func handleMcpMessage(_ message: [String: Any], sessions: inout [String: McpComputerUseSession]) throws -> [String: Any]? {
   let method = message["method"] as? String
   switch method {
@@ -3833,15 +4143,69 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
     ],
     includeImageContent: session.includeScreenshotData,
     includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
+  case "computer.bind_app":
+    let app = try mcpRequiredString(args["app"], "app")
+    var bindingArgs = args
+    bindingArgs["app"] = app
+    bindingArgs["sessionId"] = "app-\(UUID().uuidString)"
+    let session = McpComputerUseSession(
+      id: bindingArgs["sessionId"] as? String ?? UUID().uuidString,
+      args: bindingArgs
+    )
+    guard observeMcpSession(session, reason: "bind"),
+      let identity = mcpExactBindingIdentity(session.observation),
+      let resolution = session.observation?["resolution"] as? [String: Any],
+      resolution["status"] as? String == "unique" else {
+      let resolutionStatus = (session.observation?["resolution"] as? [String: Any])?["status"] as? String
+      mcpDestroyOverlay(session)
+      return formatMcpToolResult([
+        "ok": false,
+        "tool": name,
+        "status": "failed",
+        "error": resolutionStatus == "ambiguous"
+          ? "App binding is ambiguous; provide an exact windowId"
+          : "App binding requires one exact non-minimized application window",
+        "resolution": session.observation?["resolution"] as Any,
+      ], includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
+    }
+    session.bindingToken = "cua-app-\(UUID().uuidString)"
+    session.bindingIdentity = identity
+    session.touchedAtMs = nowUnixTimestampMs()
+    let observationReference = try mcpCaptureObservationReference(session)
+    let boundSessions = sessions.values
+      .filter { $0.bindingToken != nil }
+      .sorted { $0.touchedAtMs < $1.touchedAtMs }
+    if boundSessions.count >= maxMcpAppBindings, let oldest = boundSessions.first {
+      sessions.removeValue(forKey: oldest.id)
+      mcpDestroyOverlay(oldest)
+    }
+    sessions[session.id] = session
+    return formatMcpToolResult([
+      "ok": true,
+      "tool": name,
+      "status": "completed",
+      "binding": mcpBindingFact(session) as Any,
+      "observationRef": observationReference,
+      "permissions": mcpPermissions(from: session.observation),
+      "state": session.state(),
+    ],
+    includeImageContent: session.includeScreenshotData,
+    includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   case "computer.observe":
-    let session = mcpGetOrCreateSession(args, sessions: &sessions)
+    let boundSession = try mcpBindingSession(args, sessions: &sessions)
+    let session = boundSession ?? mcpGetOrCreateSession(args, sessions: &sessions)
     observeMcpSession(session, reason: "mcp")
+    let observationReference = boundSession == nil
+      ? nil
+      : try mcpCaptureObservationReference(session)
     return formatMcpToolResult([
       "ok": true,
       "tool": name,
       "sessionId": session.id,
       "status": "completed",
       "permissions": mcpPermissions(from: session.observation),
+      "binding": mcpBindingFact(session) as Any,
+      "observationRef": observationReference as Any,
       "state": session.state(),
     ],
     includeImageContent: session.includeScreenshotData,
@@ -3912,16 +4276,32 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
     guard let action = args["action"] as? [String: Any] else {
       throw McpServerError(code: -32602, message: "action must be an object")
     }
-    _ = try normalizeMcpAction(action)
-    let session = mcpGetOrCreateSession(args, sessions: &sessions)
-    let result = try mcpRunAction(action, session: session)
+    try rejectLegacyMcpExecutionMode(action)
+    if args["bindingToken"] == nil {
+      _ = try normalizeMcpAction(action)
+    }
+    let boundSession = try mcpBindingSession(args, sessions: &sessions)
+    let session = boundSession ?? mcpGetOrCreateSession(args, sessions: &sessions)
+    let prepared = try boundSession.map {
+      try mcpPrepareBoundAction(action, args: args, session: $0)
+    }
+    _ = try normalizeMcpAction(prepared?.0 ?? action)
+    var result = try mcpRunAction(
+      prepared?.0 ?? action,
+      session: session,
+      bindingGuard: prepared?.1
+    )
+    if let binding = mcpBindingFact(session) {
+      result["binding"] = binding
+    }
     return formatMcpToolResult(
       result,
       includeImageContent: session.includeScreenshotData,
       includeDiagnostics: args["includeDiagnostics"] as? Bool == true
     )
   case "computer.stop":
-    let id = mcpSessionId(args)
+    let boundSession = try mcpBindingSession(args, sessions: &sessions)
+    let id = boundSession?.id ?? mcpSessionId(args)
     let session = sessions.removeValue(forKey: id)
     session?.status = "stopped"
     session?.updatedAtMs = nowUnixTimestampMs()
@@ -4125,11 +4505,15 @@ func mcpInitializeSessionCursor(_ session: McpComputerUseSession) {
   session.cursorNeedsInitialization = false
 }
 
-func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throws -> [String: Any] {
+func mcpRunAction(
+  _ action: [String: Any],
+  session: McpComputerUseSession,
+  bindingGuard: [String: Any]? = nil
+) throws -> [String: Any] {
   let normalized = try normalizeMcpAction(action)
   let observationSucceeded = observeMcpSession(session, reason: "pre-action")
   let beforeObservation = session.observation
-  let dispatchObservation = session.observation
+  var dispatchObservation = session.observation
   if !observationSucceeded {
     let reason = session.error?["message"] as? String ?? "Pre-action observation failed."
     let preActionObservationError = session.error
@@ -4181,6 +4565,9 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
       "state": session.state(),
     ]
   }
+  if let bindingGuard = bindingGuard {
+    try mcpValidateBindingGuard(bindingGuard, session: session)
+  }
   let policy = mcpPolicyForAction(normalized, session: session)
   session.policy = policy
   if policy["allowed"] as? Bool != true {
@@ -4220,7 +4607,21 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
   var errorMessage: String?
   var finalPolicy = policy
   do {
-    rawEvidence = try executeMcpAction(normalized, session: session)
+    if bindingGuard?["element"] != nil {
+      guard observeMcpSession(session, reason: "pre-dispatch") else {
+        throw McpServerError(
+          code: -32602,
+          message: session.error?["message"] as? String ?? "Pre-dispatch observation failed"
+        )
+      }
+      dispatchObservation = session.observation
+      try mcpValidateBindingGuard(bindingGuard ?? [:], session: session)
+    }
+    rawEvidence = try executeMcpAction(
+      normalized,
+      session: session,
+      bindingGuard: bindingGuard
+    )
     let evidenceObject = rawEvidence as? [String: Any]
     let limitation = evidenceObject?["limitation"] as? [String: Any]
     status = evidenceObject?["ok"] as? Bool == false ? "failed" : "completed"
@@ -4454,7 +4855,11 @@ func mcpActionEvidence(
   return evidence
 }
 
-func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) throws -> Any {
+func executeMcpAction(
+  _ action: [String: Any],
+  session: McpComputerUseSession,
+  bindingGuard: [String: Any]? = nil
+) throws -> Any {
   let type = action["type"] as? String ?? ""
   switch type {
   case "move":
@@ -4491,6 +4896,20 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
     ).map(Int.init)
     if let targetWindowId = session.targetWindowId ?? observedWindowId {
       nativeAction["targetWindowId"] = targetWindowId
+    }
+    if let identity = session.bindingIdentity,
+      let targetPid = number(identity["processIdentifier"]).map(Int.init) {
+      nativeAction["targetPid"] = targetPid
+      var dispatchGuard: [String: Any] = [
+        "processIdentifier": targetPid,
+        "bundleIdentifier": identity["bundleIdentifier"] as Any,
+        "windowId": identity["windowId"] as Any,
+      ]
+      if bindingGuard?["requireGeometry"] as? Bool == true {
+        dispatchGuard["requireGeometry"] = true
+        dispatchGuard["geometry"] = bindingGuard?["geometry"]
+      }
+      nativeAction["dispatchGuard"] = dispatchGuard
     }
     return runNativeHelperCommand("click", nativeAction)
   case "doubleClick", "rightClick", "scroll", "drag":
@@ -5092,9 +5511,7 @@ func mcpFindText(
 }
 
 func normalizeMcpAction(_ action: [String: Any]) throws -> [String: Any] {
-  if action.keys.contains("executionMode") {
-    throw McpServerError(code: -32602, message: "executionMode is no longer supported; actions are target-bound or return a typed capability result")
-  }
+  try rejectLegacyMcpExecutionMode(action)
   guard let type = action["type"] as? String else {
     throw McpServerError(code: -32602, message: "Computer Use action requires type")
   }
@@ -5137,6 +5554,12 @@ func normalizeMcpAction(_ action: [String: Any]) throws -> [String: Any] {
     throw McpServerError(code: -32602, message: "Unsupported Computer Use action: \(type)")
   }
   return normalized
+}
+
+func rejectLegacyMcpExecutionMode(_ action: [String: Any]) throws {
+  if action.keys.contains("executionMode") {
+    throw McpServerError(code: -32602, message: "executionMode is no longer supported; actions are target-bound or return a typed capability result")
+  }
 }
 
 func pointFromMcpAction(_ action: [String: Any]) throws {
@@ -5436,15 +5859,20 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
     "status": result["status"] ?? "unknown",
   ]
   mcpAssign(&compact, "sessionId", result["sessionId"])
+  mcpAssign(&compact, "binding", result["binding"])
+  mcpAssign(&compact, "observationRef", result["observationRef"])
   mcpAssign(&compact, "sequence", observation?["sequence"] ?? state?["sequence"])
   mcpAssign(&compact, "error", result["error"])
   let tool = result["tool"] as? String ?? ""
   let policy = result["policy"] as? [String: Any]
   let evidence = result["evidence"] as? [String: Any]
+  if tool == "computer.bind_app" {
+    mcpAssign(&compact, "resolution", result["resolution"])
+  }
 
   if tool == "computer.inventory" ||
     tool == "computer.permissions_status" || tool == "computer.start_session" ||
-    tool == "computer.observe" ||
+    tool == "computer.bind_app" || tool == "computer.observe" ||
     policy?["kind"] as? String == "needs-permission" {
     compact["permissions"] = mcpCompactPermissions(result["permissions"])
   }
@@ -5463,7 +5891,7 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   switch tool {
   case "computer.inventory":
     compact["inventory"] = result["inventory"]
-  case "computer.observe":
+  case "computer.bind_app", "computer.observe":
     compact["observation"] = mcpCompactObservation(state, observation: observation)
   case "computer.find_text":
     compact["result"] = mcpCompactFindTextResult(
@@ -5677,6 +6105,9 @@ func mcpCompactLimitation(_ limitation: [String: Any]) -> [String: Any] {
 let mcpCompactBudgetBytes = 1_200
 
 func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
+  if value["binding"] != nil || value["observationRef"] != nil {
+    return mcpEnforceAppInterfaceCompactBudget(value)
+  }
   let firstPass = mcpBoundCompactValue(
     value,
     stringLimit: 160,
@@ -5709,6 +6140,8 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
   ]
   for key in [
     "sessionId",
+    "binding",
+    "observationRef",
     "sequence",
     "action",
     "permissions",
@@ -5740,6 +6173,80 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
   )
 }
 
+func mcpEnforceAppInterfaceCompactBudget(_ value: [String: Any]) -> [String: Any] {
+  let binding = value["binding"] as? [String: Any]
+  let observationReference = value["observationRef"] as? [String: Any]
+  func exactObservationReference(elementLimit: Int) -> [String: Any]? {
+    guard let observationReference = observationReference else {
+      return nil
+    }
+    var result: [String: Any] = [:]
+    for key in ["observationId", "generation", "geometry", "elementReferenceKind"] {
+      if let item = observationReference[key] {
+        result[key] = item
+      }
+    }
+    if elementLimit > 0,
+      let elements = observationReference["elements"] as? [[String: Any]] {
+      result["elements"] = Array(elements.prefix(elementLimit))
+    }
+    return result
+  }
+  for elementLimit in [8, 1, 0] {
+    var candidate = mcpBoundCompactValue(
+      value,
+      stringLimit: elementLimit > 1 ? 160 : 80,
+      arrayLimit: max(1, elementLimit)
+    ) as? [String: Any] ?? value
+    candidate["binding"] = binding
+    candidate["observationRef"] = exactObservationReference(elementLimit: elementLimit)
+    if elementLimit <= 1 {
+      for key in ["observation", "overlay", "helper", "limitations"] {
+        candidate.removeValue(forKey: key)
+      }
+    }
+    candidate = mcpPrunedJsonObject(candidate)
+    if mcpJsonByteCount(candidate) <= mcpCompactBudgetBytes {
+      return candidate
+    }
+  }
+  var essential: [String: Any] = [
+    "protocol": value["protocol"] ?? "computer-use-facts-v1",
+    "ok": value["ok"] as? Bool == true,
+    "tool": value["tool"] ?? "computer.unknown",
+    "status": value["status"] ?? "unknown",
+  ]
+  if let binding = binding {
+    let application = binding["application"] as? [String: Any]
+    let window = binding["window"] as? [String: Any]
+    var minimalBinding: [String: Any] = [:]
+    mcpAssign(&minimalBinding, "token", binding["token"])
+    var minimalApplication: [String: Any] = [:]
+    mcpAssign(&minimalApplication, "processIdentifier", application?["processIdentifier"])
+    mcpAssign(&minimalApplication, "identifier", application?["identifier"])
+    mcpAssign(&minimalBinding, "application", minimalApplication)
+    var minimalWindow: [String: Any] = [:]
+    mcpAssign(&minimalWindow, "id", window?["id"])
+    mcpAssign(&minimalBinding, "window", minimalWindow)
+    mcpAssign(&essential, "binding", minimalBinding)
+  }
+  mcpAssign(&essential, "observationRef", exactObservationReference(elementLimit: 0))
+  let pruned = mcpPrunedJsonObject(essential)
+  if mcpJsonByteCount(pruned) <= mcpCompactBudgetBytes {
+    return pruned
+  }
+  return [
+    "protocol": "computer-use-facts-v1",
+    "ok": false,
+    "tool": value["tool"] ?? "computer.unknown",
+    "status": "failed",
+    "error": [
+      "code": "app-interface-identity-exceeds-compact-budget",
+      "message": "The exact app binding identity could not fit in the Computer Use result budget.",
+    ],
+  ]
+}
+
 func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
   let target = value["target"] as? [String: Any]
   let application = target?["application"] as? [String: Any]
@@ -5754,7 +6261,7 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
     "tool": value["tool"] ?? "computer.unknown",
     "status": value["status"] ?? "unknown",
   ]
-  for key in ["sessionId", "sequence", "error"] {
+  for key in ["sessionId", "binding", "observationRef", "sequence", "error"] {
     mcpAssign(&essential, key, value[key])
   }
   if let action = value["action"] as? [String: Any],
@@ -6302,6 +6809,19 @@ func mcpToolDefinitions() -> [[String: Any]] {
       ]),
     ],
     [
+      "name": "computer.bind_app",
+      "description": "Bind one exact application window and return an opaque capability token plus an indexed observation reference.",
+      "inputSchema": objectSchema([
+        "app": stringSchema("Bundle identifier or exact app name to bind."),
+        "windowId": integerSchema("Optional exact window id used to disambiguate the target.", 1, Int.max),
+        "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
+        "includePerception": booleanSchema("Include bounded Accessibility/window perception facts. Defaults to true."),
+        "perceptionLimit": integerSchema("Maximum returned perception elements, from 0 to 80.", 0, 80),
+        "axDetail": enumSchema(["bounded", "full"], "Accessibility detail level. Defaults to bounded."),
+        "includeDiagnostics": booleanSchema("Include the full internal result for explicit debugging. Defaults to false."),
+      ], required: ["app"]),
+    ],
+    [
       "name": "computer.start_session",
       "description": "Start a Computer Use session bound to an optional target app and return typed observation evidence.",
       "inputSchema": objectSchema([
@@ -6322,6 +6842,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "description": "Observe the current Computer Use target and return screenshot, target, permission, and perception evidence.",
       "inputSchema": objectSchema([
         "sessionId": stringSchema("Session id returned by computer.start_session."),
+        "bindingToken": stringSchema("Opaque binding token returned by computer.bind_app."),
         "app": stringSchema("Optional app target if the session must be created first."),
         "windowId": integerSchema("Optional explicit target window id. Explicit targets bypass default main-window ranking.", 1, Int.max),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
@@ -6348,6 +6869,9 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "inputSchema": objectSchema([
         "action": ["type": "object", "description": "Computer Use action. click, pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
+        "bindingToken": stringSchema("Opaque binding token returned by computer.bind_app."),
+        "observationId": stringSchema("Observation id returned for the current binding generation."),
+        "elementIndex": integerSchema("Optional indexed Accessibility property selector for setText or selectText.", 0, 79),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ], required: ["action"]),
@@ -6357,6 +6881,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "description": "Stop a Computer Use session and clean up temporary screenshot/overlay state.",
       "inputSchema": objectSchema([
         "sessionId": stringSchema("Session id returned by computer.start_session."),
+        "bindingToken": stringSchema("Opaque binding token returned by computer.bind_app."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ]),

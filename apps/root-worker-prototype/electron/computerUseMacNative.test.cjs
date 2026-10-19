@@ -874,6 +874,53 @@ struct Probe {
       ],
       "error": longText,
     ])
+    let exactBindingToken = "cua-app-12345678-1234-1234-1234-123456789abc"
+    let exactObservationId = "cua-observation-12345678-1234-1234-1234-123456789abc"
+    let appInterfaceCompact = mcpEnforceCompactBudget([
+      "protocol": "computer-use-facts-v1",
+      "ok": true,
+      "tool": "computer.observe",
+      "status": "completed",
+      "binding": [
+        "token": exactBindingToken,
+        "application": ["identifier": "com.example.target"],
+        "window": ["id": 123],
+      ],
+      "observationRef": [
+        "observationId": exactObservationId,
+        "generation": 42,
+        "elementReferenceKind": "ax-property-selector-v1",
+        "elements": longMatches,
+      ],
+      "observation": [
+        "noise": Dictionary(
+          uniqueKeysWithValues: (0..<100).map {
+            ("field-\\($0)", longText)
+          }
+        ),
+      ],
+    ])
+    let impossibleAppInterfaceCompact = mcpEnforceCompactBudget([
+      "protocol": "computer-use-facts-v1",
+      "ok": true,
+      "tool": "computer.observe",
+      "status": "completed",
+      "binding": [
+        "token": exactBindingToken,
+        "application": [
+          "processIdentifier": 42,
+          "identifier": longText,
+          "name": longText,
+        ],
+        "window": ["id": 123, "geometry": ["x": 0, "y": 0, "width": 100, "height": 100]],
+      ],
+      "observationRef": [
+        "observationId": exactObservationId,
+        "generation": 42,
+        "elementReferenceKind": "ax-property-selector-v1",
+      ],
+      "error": longText,
+    ])
     let screenshotOptionSession = McpComputerUseSession(
       id: "screenshot-options",
       args: ["includeScreenshotData": true]
@@ -1641,6 +1688,12 @@ struct Probe {
       "longCompact": longCompact,
       "forcedFallbackBytes": try jsonBytes(forcedFallback),
       "forcedFallback": forcedFallback,
+      "appInterfaceCompactBytes": try jsonBytes(appInterfaceCompact),
+      "appInterfaceCompact": appInterfaceCompact,
+      "exactBindingToken": exactBindingToken,
+      "exactObservationId": exactObservationId,
+      "impossibleAppInterfaceCompactBytes": try jsonBytes(impossibleAppInterfaceCompact),
+      "impossibleAppInterfaceCompact": impossibleAppInterfaceCompact,
       "screenshotOptionSequence": [
         screenshotInitiallyEnabled,
         screenshotOmittedAfterEnable,
@@ -1814,6 +1867,39 @@ function callSwiftMcp(binaryPath, messages) {
   });
 }
 
+test("Swift MCP app bindings are exact-window scoped and invalidate opaque tokens", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  assert.match(
+    helperSource,
+    /case "computer\.bind_app":[\s\S]*mcpExactBindingIdentity\(session\.observation\)[\s\S]*session\.bindingToken = "cua-app-/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpExactBindingIdentity[\s\S]*processIdentifier[\s\S]*bundleIdentifier[\s\S]*windowId/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpRequireBinding[\s\S]*sessions\.values\.first\(where: \{ \$0\.bindingToken == token \}\)/,
+  );
+  assert.match(
+    helperSource,
+    /case "computer\.stop":[\s\S]*mcpBindingSession[\s\S]*sessions\.removeValue\(forKey: id\)/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpPrepareBoundAction[\s\S]*Coordinate and element-index actions require observationId[\s\S]*\["setText", "selectText"\]/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpValidateBindingGuard[\s\S]*mcpBindingIdentityMatches[\s\S]*matches\.count == 1/,
+  );
+  assert.match(
+    helperSource,
+    /nativeAction\["targetPid"\] = targetPid[\s\S]*nativeAction\["dispatchGuard"\] = dispatchGuard/,
+  );
+  assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|javascript|eval\(/i);
+});
+
 test("Swift native Computer Use helper serves MCP tools over stdio", async (t) => {
   const binaryPath = compileNativeHelper(t);
   if (!binaryPath) {
@@ -1878,6 +1964,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     responses[1].result.tools.map((tool) => tool.name),
     [
       "computer.inventory",
+      "computer.bind_app",
       "computer.start_session",
       "computer.observe",
       "computer.find_text",
@@ -1889,9 +1976,24 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   const startTool = responses[1].result.tools.find(
     (tool) => tool.name === "computer.start_session",
   );
+  const bindTool = responses[1].result.tools.find(
+    (tool) => tool.name === "computer.bind_app",
+  );
+  const observeTool = responses[1].result.tools.find(
+    (tool) => tool.name === "computer.observe",
+  );
   const actTool = responses[1].result.tools.find(
     (tool) => tool.name === "computer.act",
   );
+  const stopTool = responses[1].result.tools.find(
+    (tool) => tool.name === "computer.stop",
+  );
+  assert.deepEqual(bindTool.inputSchema.required, ["app"]);
+  assert.equal(observeTool.inputSchema.properties.bindingToken.type, "string");
+  assert.equal(actTool.inputSchema.properties.bindingToken.type, "string");
+  assert.equal(actTool.inputSchema.properties.observationId.type, "string");
+  assert.equal(actTool.inputSchema.properties.elementIndex.maximum, 79);
+  assert.equal(stopTool.inputSchema.properties.bindingToken.type, "string");
   assert.equal(startTool.inputSchema.properties.windowId.type, "integer");
   assert.match(
     startTool.inputSchema.properties.includeScreenshotData.description,
@@ -2067,6 +2169,26 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     "target-bound-action-unsupported",
   );
   assert.equal(output.forcedFallback.execution.executed, false);
+  assert.ok(output.appInterfaceCompactBytes <= 1200);
+  assert.equal(
+    output.appInterfaceCompact.binding.token,
+    output.exactBindingToken,
+  );
+  assert.equal(
+    output.appInterfaceCompact.observationRef.observationId,
+    output.exactObservationId,
+  );
+  assert.equal(output.appInterfaceCompact.observationRef.generation, 42);
+  assert.equal(
+    output.appInterfaceCompact.observationRef.elementReferenceKind,
+    "ax-property-selector-v1",
+  );
+  assert.ok(output.impossibleAppInterfaceCompactBytes <= 1200);
+  assert.equal(output.impossibleAppInterfaceCompact.status, "failed");
+  assert.equal(
+    output.impossibleAppInterfaceCompact.error.code,
+    "app-interface-identity-exceeds-compact-budget",
+  );
   assert.deepEqual(output.screenshotOptionSequence, [true, false, false]);
   assert.equal(output.uniquePressableMatch.matchStatus, "unique");
   assert.equal(output.uniquePressableMatch.matches.length, 1);

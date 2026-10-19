@@ -191,7 +191,7 @@ class ComputerUseManager {
     return this.nativeClient.permissionsStatus();
   }
 
-  async act(action) {
+  async act(action, options = {}) {
     this.ensureSession();
     const normalized = normalizeAction(action);
     let policy = this.initialPolicyForAction(normalized);
@@ -273,13 +273,28 @@ class ComputerUseManager {
     }
 
     const beforeActionObservation = observationAuditEvidence(this.session);
-    policy = this.policyBeforeAction(normalized);
-    traceItem.policy = policy;
-    applyUnsupportedCapabilityEvidence(traceItem, policy);
     traceItem.observationSequence = this.session.observation?.sequence ?? null;
     traceItem.audit = createActionAudit(policy, this.session, this.safety, "pre-action");
     traceItem.audit.before = beforeActionObservation;
-    traceItem.audit.dispatch = observationAuditEvidence(this.session);
+    traceItem.audit.dispatch = beforeActionObservation;
+    try {
+      validateActionGuard(this.session, options.guard);
+    } catch (error) {
+      traceItem.status = "failed";
+      traceItem.error = errorMessage(error);
+      traceItem.completedAtMs = this.clock();
+      completeActionAudit(traceItem, this.session, "failed");
+      this.applyError(error, "pre-action-guard");
+      this.clearPendingAction(actionGeneration);
+      return this.state();
+    }
+    policy = this.policyBeforeAction(normalized);
+    traceItem.policy = policy;
+    applyUnsupportedCapabilityEvidence(traceItem, policy);
+    traceItem.audit.riskLevel = policy.riskLevel ?? "unknown";
+    traceItem.audit.riskCategories = Array.isArray(policy.riskCategories)
+      ? policy.riskCategories.slice(0, 8)
+      : [];
     if (!policy.allowed) {
       traceItem.status = "blocked";
       traceItem.error = policy.reason;
@@ -354,11 +369,18 @@ class ComputerUseManager {
         const targetWindowId = targetWindowIdentifier(
           this.session.target?.window,
         );
+        await this.validateBeforeDispatch(actionGeneration, options.guard, traceItem);
         const actionResult = await this.nativeClient.act({
           type: "click",
           targetApp: this.session.target?.app,
+          ...(Number.isSafeInteger(this.session.targetApp?.processIdentifier)
+            ? { targetPid: this.session.targetApp.processIdentifier }
+            : {}),
           ...(targetWindowId
             ? { targetWindowId }
+            : {}),
+          ...(options.guard
+            ? { dispatchGuard: nativeDispatchGuard(options.guard) }
             : {}),
           x: normalized.x,
           y: normalized.y,
@@ -418,6 +440,7 @@ class ComputerUseManager {
           dispatchAttempted: true,
           dispatched: null,
         });
+        await this.validateBeforeDispatch(actionGeneration, options.guard, traceItem);
         const actionResult = await this.nativeClient.act({
           type: "pressText",
           targetApp: this.session.target?.app,
@@ -472,6 +495,7 @@ class ComputerUseManager {
           dispatchAttempted: true,
           dispatched: null,
         });
+        await this.validateBeforeDispatch(actionGeneration, options.guard, traceItem);
         const actionResult = await this.nativeClient.act({
           type: "pressText",
           targetApp: this.session.target?.app,
@@ -533,6 +557,7 @@ class ComputerUseManager {
           match.candidates[0],
           normalized.query,
         );
+        await this.validateBeforeDispatch(actionGeneration, options.guard, traceItem);
         const actionResult = await this.nativeClient.act({
           type: "setText",
           targetApp: this.session.target?.app,
@@ -582,6 +607,7 @@ class ComputerUseManager {
           dispatchAttempted: true,
           dispatched: null,
         });
+        await this.validateBeforeDispatch(actionGeneration, options.guard, traceItem);
         const actionResult = await this.nativeClient.act({
           ...normalized,
           targetApp: this.session.target?.app,
@@ -622,6 +648,7 @@ class ComputerUseManager {
           dispatchAttempted: true,
           dispatched: null,
         });
+        await this.validateBeforeDispatch(actionGeneration, options.guard, traceItem);
         const actionResult = await this.nativeClient.act({
           type: "confirmText",
           targetApp: this.session.target?.app,
@@ -654,6 +681,7 @@ class ComputerUseManager {
         } else if (normalized.type === "drag") {
           await this.dragAgentCursor(normalized, traceItem);
         }
+        await this.validateBeforeDispatch(actionGeneration, options.guard, traceItem);
         const actionResult = await this.nativeClient.act({
           ...normalized,
           targetApp: this.session.target?.app,
@@ -898,6 +926,29 @@ class ComputerUseManager {
       (observationGeneration == null ||
         this.ownsObservation(observationGeneration)),
     );
+  }
+
+  async validateBeforeDispatch(actionGeneration, guard, traceItem) {
+    if (!guard) {
+      return;
+    }
+    const observationGeneration = ++this.observationGeneration;
+    const applied = await this.observeNow(
+      "pre-dispatch-guard",
+      actionGeneration,
+      observationGeneration,
+    );
+    if (!applied || !this.ownsAction(actionGeneration)) {
+      throw new Error(
+        "Computer Use action was superseded before guarded dispatch",
+      );
+    }
+    if (traceItem?.audit) {
+      traceItem.observationSequence =
+        this.session.observation?.sequence ?? traceItem.observationSequence;
+      traceItem.audit.dispatch = observationAuditEvidence(this.session);
+    }
+    validateActionGuard(this.session, guard);
   }
 
   ensureSession() {
@@ -2934,6 +2985,120 @@ function targetWindowBounds(window) {
 function targetWindowIdentifier(window) {
   const value = Number(window?.windowId ?? window?.id);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function validateActionGuard(session, guard) {
+  if (!guard || typeof guard !== "object") {
+    return;
+  }
+  const targetApp = session?.targetApp;
+  const targetWindow = targetApp?.window ?? session?.target?.window;
+  const currentIdentity = {
+    processIdentifier: Number.isSafeInteger(targetApp?.processIdentifier)
+      ? targetApp.processIdentifier
+      : null,
+    bundleIdentifier:
+      typeof targetApp?.bundleIdentifier === "string"
+        ? targetApp.bundleIdentifier
+        : null,
+    windowId: targetWindowIdentifier(targetWindow),
+  };
+  const expected = guard.binding;
+  if (
+    expected &&
+    (!Number.isSafeInteger(expected.processIdentifier) ||
+      expected.processIdentifier <= 0 ||
+      typeof expected.bundleIdentifier !== "string" ||
+      expected.bundleIdentifier.length === 0 ||
+      !Number.isSafeInteger(expected.windowId) ||
+      expected.windowId <= 0 ||
+      currentIdentity.processIdentifier !== expected.processIdentifier ||
+      currentIdentity.bundleIdentifier !== expected.bundleIdentifier ||
+      currentIdentity.windowId !== expected.windowId)
+  ) {
+    throw new Error(
+      "Computer Use app binding is stale because the exact application/window identity changed",
+    );
+  }
+  if (
+    guard.requireGeometry === true &&
+    (!normalizeRect(guard.geometry) ||
+      !sameRect(targetWindowBounds(targetWindow), guard.geometry))
+  ) {
+    throw new Error(
+      "Computer Use observation is stale because the exact target window geometry changed",
+    );
+  }
+  if (guard.element && !matchesGuardedElement(session, guard.element)) {
+    throw new Error(
+      "Computer Use element reference is stale because the observed Accessibility element changed",
+    );
+  }
+}
+
+function nativeDispatchGuard(guard) {
+  return {
+    processIdentifier: guard?.binding?.processIdentifier,
+    bundleIdentifier: guard?.binding?.bundleIdentifier,
+    windowId: guard?.binding?.windowId,
+    requireGeometry: guard?.requireGeometry === true,
+    geometry: guard?.geometry,
+  };
+}
+
+function matchesGuardedElement(session, expected) {
+  const elements = session?.observation?.perception?.accessibilityElements;
+  const windowBounds = targetWindowBounds(
+    session?.targetApp?.window ?? session?.target?.window,
+  );
+  if (!Array.isArray(elements) || !windowBounds) {
+    return false;
+  }
+  return (
+    elements.filter((element) =>
+      sameAccessibilityFingerprint(
+        accessibilityElementFingerprint(element, windowBounds),
+        expected,
+      ),
+    ).length === 1
+  );
+}
+
+function accessibilityElementFingerprint(element, windowBounds) {
+  const bounds = normalizeRect(element?.bounds);
+  if (!bounds || !windowBounds) {
+    return null;
+  }
+  return {
+    role: boundedString(element?.role, 64),
+    subrole: boundedString(element?.subrole, 64),
+    title: normalizeAccessibilityText(element?.title),
+    value: normalizeAccessibilityText(element?.value),
+    description: normalizeAccessibilityText(element?.description),
+    writable: element?.writable === true,
+    pressable: element?.pressable === true,
+    relativeBounds: {
+      x: roundPointCoordinate(bounds.x - windowBounds.x),
+      y: roundPointCoordinate(bounds.y - windowBounds.y),
+      width: bounds.width,
+      height: bounds.height,
+    },
+  };
+}
+
+function sameAccessibilityFingerprint(left, right) {
+  return (
+    left !== null &&
+    right !== null &&
+    left.role === right.role &&
+    left.subrole === right.subrole &&
+    left.title === right.title &&
+    left.value === right.value &&
+    left.description === right.description &&
+    left.writable === right.writable &&
+    left.pressable === right.pressable &&
+    sameRect(left.relativeBounds, right.relativeBounds)
+  );
 }
 
 function sameRect(left, right) {
