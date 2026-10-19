@@ -62,10 +62,10 @@ function openBrowserPanelDevToolsForSurface(panel, payload) {
   if (!tab || tab.view.webContents.isDestroyed()) {
     throw new Error("Browser tab is no longer available");
   }
-  if (typeof tab.view.webContents.openDevTools !== "function") {
+  if (typeof panel.openDevToolsForTab !== "function") {
     throw new Error("Browser DevTools are unavailable");
   }
-  tab.view.webContents.openDevTools({ mode: "undocked" });
+  panel.openDevToolsForTab(tab);
   return tab;
 }
 

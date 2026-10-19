@@ -93,14 +93,13 @@ test("hideAllBrowserPanelSurfaces clears every visible surface", () => {
   assert.deepEqual([...panel.visibleSurfaceIds], []);
 });
 
-test("open DevTools undocked targets the exact tab attached to the requested surface", () => {
+test("open DevTools delegates the exact tab attached to the requested surface", () => {
   const calls = [];
   const first = {
     id: "tab-1",
     view: {
       webContents: {
         isDestroyed: () => false,
-        openDevTools: (options) => calls.push(["tab-1", options]),
       },
     },
   };
@@ -109,13 +108,13 @@ test("open DevTools undocked targets the exact tab attached to the requested sur
     view: {
       webContents: {
         isDestroyed: () => false,
-        openDevTools: (options) => calls.push(["tab-2", options]),
       },
     },
   };
   const panel = {
     tabs: [first, second],
     attachedTabIdBySurfaceId: new Map([["workspace", "tab-1"]]),
+    openDevToolsForTab: (tab) => calls.push(tab.id),
   };
 
   assert.equal(
@@ -133,10 +132,7 @@ test("open DevTools undocked targets the exact tab attached to the requested sur
     }),
     second,
   );
-  assert.deepEqual(calls, [
-    ["tab-1", { mode: "undocked" }],
-    ["tab-2", { mode: "undocked" }],
-  ]);
+  assert.deepEqual(calls, ["tab-1", "tab-2"]);
 });
 
 test("open DevTools fails closed for missing, stale, destroyed, and unsupported tabs", () => {
@@ -152,6 +148,7 @@ test("open DevTools fails closed for missing, stale, destroyed, and unsupported 
   const panel = {
     tabs: [tab],
     attachedTabIdBySurfaceId: new Map([["workspace", "tab-1"]]),
+    openDevToolsForTab() {},
   };
 
   assert.throws(
@@ -178,7 +175,7 @@ test("open DevTools fails closed for missing, stale, destroyed, and unsupported 
   );
 
   tab.view.webContents.isDestroyed = () => false;
-  tab.view.webContents.openDevTools = undefined;
+  panel.openDevToolsForTab = undefined;
   assert.throws(
     () =>
       openBrowserPanelDevToolsForSurface(panel, {

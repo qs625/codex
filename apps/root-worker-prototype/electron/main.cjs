@@ -31,6 +31,9 @@ const {
   browserSessionPartition,
 } = require("./browserPanelConfig.cjs");
 const {
+  createBrowserPanelDevToolsController,
+} = require("./browserPanelDevTools.cjs");
+const {
   browserPanelLoadErrorMessage,
   browserPanelNavigationTimeoutMessage,
   browserPanelUrlsEqual,
@@ -2020,6 +2023,12 @@ function browserPanelForWindow(window) {
     activeTabId: null,
     destroying: false,
   };
+  panel.devToolsController = createBrowserPanelDevToolsController({
+    BrowserWindow,
+    logger: console,
+  });
+  panel.openDevToolsForTab = (tab) =>
+    panel.devToolsController.openForTab(tab);
 
   browserPanelsByWindowId.set(window.id, panel);
   createBrowserPanelTab(panel, { activate: true });
@@ -2275,6 +2284,7 @@ function destroyBrowserPanel(window) {
   }
   panel.destroying = true;
   browserPanelsByWindowId.delete(window.id);
+  panel.devToolsController.closeAll();
   detachBrowserPanel(panel);
   for (const tab of [...panel.tabs]) {
     void disposeBrowserPanelTab(panel, tab).catch((error) => {
@@ -3290,6 +3300,7 @@ function removeDestroyedBrowserPanelTab(panel, tab) {
   if (index === -1) {
     return;
   }
+  panel.devToolsController.closeForTab(tab);
   const wasActive = panel.activeTabId === tab.id;
   panel.tabs.splice(index, 1);
   if (panel.attachedTabId === tab.id) {
@@ -3319,6 +3330,7 @@ async function disposeBrowserPanelTab(panel, tab) {
   });
   detachBrowserPanelTabFromAllSurfaces(panel, tab);
   stopBrowserPanelNavigation(tab);
+  panel.devToolsController.closeForTab(tab);
   await destroyBrowserPanelTabWebContents(tab);
   browserPanelTrace("tab:dispose:done", tab);
 }
