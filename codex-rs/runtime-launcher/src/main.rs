@@ -179,7 +179,12 @@ mod supported {
             unsafe impl NSApplicationDelegate for AppDelegate {
                 #[unsafe(method(applicationDidFinishLaunching:))]
                 fn did_finish_launching(&self, _notification: &NSNotification) {
-                    self.ivars().activation_requests.request_activation();
+                    request_activation(&self.ivars().activation_requests);
+                }
+
+                #[unsafe(method(applicationDidBecomeActive:))]
+                fn did_become_active(&self, _notification: &NSNotification) {
+                    request_activation(&self.ivars().activation_requests);
                 }
 
                 #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
@@ -188,7 +193,7 @@ mod supported {
                     _application: &NSApplication,
                     _has_visible_windows: bool,
                 ) -> bool {
-                    self.ivars().activation_requests.request_activation();
+                    request_activation(&self.ivars().activation_requests);
                     false
                 }
 
@@ -204,6 +209,10 @@ mod supported {
                 }
             }
         );
+
+        fn request_activation(activation_requests: &ActivationRequests) -> u64 {
+            activation_requests.request_activation()
+        }
 
         impl AppDelegate {
             fn new(
@@ -231,8 +240,30 @@ mod supported {
                 let code = work(activation_requests);
                 std::process::exit(code);
             });
+            app.run();
+
+            // `applicationShouldTerminate:` keeps normal quit attempts under
+            // Launcher supervision. If AppKit nevertheless returns, keep the
+            // main thread idle while the supervisor remains the sole owner of
+            // payload cleanup and process exit. Never re-enter the event loop.
             loop {
-                app.run();
+                std::thread::park();
+            }
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+
+            #[test]
+            fn delegate_activation_routes_share_one_request_sequence() {
+                let requests = ActivationRequests::default();
+
+                // Each delegate callback routes its event through this helper;
+                // activation.rs separately verifies pending-request coalescing.
+                assert_eq!(request_activation(&requests), 1);
+                assert_eq!(request_activation(&requests), 2);
+                assert_eq!(request_activation(&requests), 3);
             }
         }
     }
