@@ -1108,6 +1108,44 @@ pub struct ThreadReadResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(optional))]
     pub run_config: Option<protocol::protocol::ThreadRunConfig>,
+    /// Ordered durable restart recovery facts reconstructed from this thread's rollout.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_restart_history: Vec<RuntimeRestartHistoryEvent>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct RuntimeRestartHistoryEvent {
+    #[serde(rename = "type")]
+    pub event_type: RuntimeRestartHistoryEventType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_generation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classification: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub enum RuntimeRestartHistoryEventType {
+    Interruption,
+    TurnStarted,
+    UserMessage,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

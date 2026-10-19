@@ -216,6 +216,8 @@ pub enum CodexErr {
     LandlockSandboxExecutableNotProvided,
     #[error("unsupported operation: {0}")]
     UnsupportedOperation(String),
+    #[error("runtime restart preparation is sealed; retry this input after recovery")]
+    RuntimeRestartPreparing,
     #[error("{0}")]
     RefreshTokenFailed(RefreshTokenFailedError),
     #[error("Fatal error: {0}")]
@@ -268,7 +270,8 @@ impl CodexErr {
             | CodexErr::UsageLimitReached(_)
             | CodexErr::ServerOverloaded
             | CodexErr::CyberPolicy { .. } => false,
-            CodexErr::Stream(..)
+            CodexErr::RuntimeRestartPreparing
+            | CodexErr::Stream(..)
             | CodexErr::Timeout
             | CodexErr::UnexpectedStatus(_)
             | CodexErr::ResponseStreamFailed(_)

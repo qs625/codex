@@ -14,13 +14,13 @@ use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::AgentDirectoryListResult;
 use thread_service_api::AgentReferenceResolution;
 use thread_service_api::AgentReferenceResolutionRequest;
-use thread_service_api::ExternalThreadInputRoute;
-use thread_service_api::ExternalThreadReactivateRequest;
 use thread_service_api::ExternalRootThreadProvider;
-use thread_service_api::ExternalThreadRuntime;
 use thread_service_api::ExternalRootThreadStartRequest;
 use thread_service_api::ExternalRootThreadStartResult;
 use thread_service_api::ExternalRootThreadStartupConfig;
+use thread_service_api::ExternalThreadInputRoute;
+use thread_service_api::ExternalThreadReactivateRequest;
+use thread_service_api::ExternalThreadRuntime;
 use thread_service_api::LiveExternalThreadFacts;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
@@ -328,6 +328,13 @@ fn from_runtime_read_agent_result(
 }
 
 impl ThreadLifecycleRuntime for ThreadService {
+    fn prepare_runtime_restart<'a>(
+        &'a self,
+        request: thread_service_api::RuntimeRestartPrepareRequest,
+    ) -> ThreadServiceFuture<'a, thread_service_api::RuntimeRestartPrepareReport> {
+        Box::pin(ThreadService::prepare_runtime_restart(self, request))
+    }
+
     fn shutdown_all_threads_bounded<'a>(
         &'a self,
         timeout: Duration,
@@ -659,9 +666,9 @@ impl PersistedThreadProviderFactsRuntime for ThreadService {
         &'a self,
         selector: PersistedThreadProviderFactsSelector,
     ) -> ThreadServiceFuture<'a, CodexResult<Option<PersistedExternalThreadFacts>>> {
-        Box::pin(async move {
-            ThreadService::persisted_external_thread_facts(self, selector).await
-        })
+        Box::pin(
+            async move { ThreadService::persisted_external_thread_facts(self, selector).await },
+        )
     }
 }
 
@@ -714,9 +721,7 @@ impl ExternalThreadRuntime for ThreadService {
         &'a self,
         thread_id: protocol::ThreadId,
     ) -> ThreadServiceFuture<'a, CodexResult<ExternalThreadInputRoute>> {
-        Box::pin(
-            async move { ThreadService::external_thread_input_route(self, thread_id).await },
-        )
+        Box::pin(async move { ThreadService::external_thread_input_route(self, thread_id).await })
     }
 
     fn submit_external_input<'a>(

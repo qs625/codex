@@ -686,6 +686,17 @@ pub enum Op {
     /// Request to shut down codex instance.
     Shutdown,
 
+    /// Atomically interrupt the named active turn for a Runtime Capsule restart.
+    RuntimeRestartPrepare {
+        turn_id: String,
+        occurrence_id: String,
+        activation_id: String,
+        release_id: String,
+        source_generation: String,
+        classification: String,
+        provider: String,
+    },
+
     /// Execute a user-initiated one-off shell command (triggered by "!cmd").
     ///
     /// The command string is executed using the user's default shell and may
@@ -958,6 +969,7 @@ impl Op {
             Self::Review { .. } => "review",
             Self::ApproveGuardianDeniedAction { .. } => "approve_guardian_denied_action",
             Self::Shutdown => "shutdown",
+            Self::RuntimeRestartPrepare { .. } => "runtime_restart_prepare",
             Self::RunUserShellCommand { .. } => "run_user_shell_command",
         }
     }

@@ -151,6 +151,8 @@ use thread_store_api::ThreadStoreResult;
 use thread_store_api::UpdateThreadMetadataParams;
 use thread_store_api::external_live_restore_eligibility;
 use thread_store_api::persisted_external_provider_id;
+use tokio::sync::Mutex;
+use tokio::sync::OwnedMutexGuard;
 use tokio::sync::RwLock;
 use tokio::sync::broadcast;
 use tracing::warn;
@@ -338,6 +340,7 @@ pub(crate) struct ResumeThreadWithHistoryOptions {
 /// `Arc` reference that can be downgraded to by `AgentControl` while preventing every single
 /// function to require an `Arc<&Self>`.
 pub(crate) struct ThreadServiceState {
+    restart_prepare_gate: Arc<RestartPrepareGate>,
     threads: Arc<RwLock<HashMap<ThreadId, Arc<CodexThread>>>>,
     resumed_thread_materializations: std::sync::Mutex<HashSet<ThreadId>>,
     #[cfg(test)]
@@ -382,6 +385,35 @@ pub(crate) struct ThreadServiceState {
     tool_service: Arc<crate::ToolServiceApi>,
     // Captures submitted ops for testing purpose when test mode is enabled.
     ops_log: Option<SharedCapturedOps>,
+}
+
+pub(crate) struct RuntimeRestartPermit {
+    _guard: OwnedMutexGuard<()>,
+}
+
+struct RestartPrepareGate {
+    closed: AtomicBool,
+    mutex: Arc<Mutex<()>>,
+}
+
+impl RestartPrepareGate {
+    fn new() -> Self {
+        Self {
+            closed: AtomicBool::new(false),
+            mutex: Arc::new(Mutex::new(())),
+        }
+    }
+
+    async fn acquire(&self) -> CodexResult<RuntimeRestartPermit> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CodexErr::RuntimeRestartPreparing);
+        }
+        let guard = Arc::clone(&self.mutex).lock_owned().await;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CodexErr::RuntimeRestartPreparing);
+        }
+        Ok(RuntimeRestartPermit { _guard: guard })
+    }
 }
 
 pub(crate) struct ResumedThreadMaterializationReservation<'a> {
@@ -567,6 +599,7 @@ impl ThreadService {
             ));
         Self {
             state: Arc::new(ThreadServiceState {
+                restart_prepare_gate: Arc::new(RestartPrepareGate::new()),
                 threads: Arc::new(RwLock::new(HashMap::new())),
                 resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
                 #[cfg(test)]
@@ -746,6 +779,7 @@ impl ThreadService {
         let auth_runtime: SharedAuthRuntime = auth_manager;
         Self {
             state: Arc::new(ThreadServiceState {
+                restart_prepare_gate: Arc::new(RestartPrepareGate::new()),
                 threads: Arc::new(RwLock::new(HashMap::new())),
                 resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
                 #[cfg(test)]
@@ -1729,6 +1763,13 @@ impl ThreadService {
         report
     }
 
+    pub async fn prepare_runtime_restart(
+        &self,
+        request: thread_service_api::RuntimeRestartPrepareRequest,
+    ) -> thread_service_api::RuntimeRestartPrepareReport {
+        self.state.prepare_runtime_restart(request).await
+    }
+
     pub async fn shutdown_all_threads_for_runtime_teardown_bounded(
         &self,
         timeout: Duration,
@@ -1885,6 +1926,194 @@ impl ThreadService {
 }
 
 impl ThreadServiceState {
+    pub(crate) async fn acquire_runtime_restart_permit(&self) -> CodexResult<RuntimeRestartPermit> {
+        self.restart_prepare_gate.acquire().await
+    }
+
+    async fn prepare_runtime_restart(
+        &self,
+        request: thread_service_api::RuntimeRestartPrepareRequest,
+    ) -> thread_service_api::RuntimeRestartPrepareReport {
+        use thread_service_api::RuntimeRestartPrepareStatus;
+        use thread_service_api::RuntimeRestartThreadOutcome;
+
+        if self
+            .restart_prepare_gate
+            .closed
+            .swap(true, Ordering::AcqRel)
+        {
+            return thread_service_api::RuntimeRestartPrepareReport {
+                status: RuntimeRestartPrepareStatus::Blocked,
+                sealed: true,
+                threads: Vec::new(),
+            };
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let Ok(_drained) = tokio::time::timeout_at(
+            deadline,
+            Arc::clone(&self.restart_prepare_gate.mutex).lock_owned(),
+        )
+        .await
+        else {
+            return thread_service_api::RuntimeRestartPrepareReport {
+                status: RuntimeRestartPrepareStatus::Blocked,
+                sealed: true,
+                threads: Vec::new(),
+            };
+        };
+
+        let external = self.external_live_threads.read().await;
+        let mut outcomes: Vec<_> = external
+            .iter()
+            .filter(|(_, record)| {
+                matches!(
+                    record.status,
+                    AgentStatus::PendingInit | AgentStatus::Running | AgentStatus::Interrupted
+                )
+            })
+            .map(
+                |(thread_id, record)| RuntimeRestartThreadOutcome::UnsupportedExternal {
+                    thread_id: *thread_id,
+                    provider: record.snapshot.config_snapshot.model_provider_id.clone(),
+                },
+            )
+            .collect();
+        drop(external);
+        if !outcomes.is_empty() {
+            self.restart_prepare_gate
+                .closed
+                .store(false, Ordering::Release);
+            return thread_service_api::RuntimeRestartPrepareReport {
+                status: RuntimeRestartPrepareStatus::Blocked,
+                sealed: false,
+                threads: outcomes,
+            };
+        }
+
+        let threads: Vec<_> = self
+            .threads
+            .read()
+            .await
+            .iter()
+            .map(|(id, thread)| (*id, Arc::clone(thread)))
+            .collect();
+        let mut failed = false;
+        let mut in_flight_timeout = false;
+        let mut terminated = Vec::new();
+        for (thread_id, thread) in threads {
+            let provider = "native".to_string();
+            let turn_id = thread.codex.session.active_turn_id().await;
+            let op = match turn_id.as_ref() {
+                Some(turn_id) => Op::RuntimeRestartPrepare {
+                    turn_id: turn_id.clone(),
+                    occurrence_id: request.occurrence_id.clone(),
+                    activation_id: request.activation_id.clone(),
+                    release_id: request.release_id.clone(),
+                    source_generation: request.source_generation.clone(),
+                    classification: "active_turn".to_string(),
+                    provider: provider.clone(),
+                },
+                None => Op::Shutdown,
+            };
+            match thread.submit(op).await {
+                Ok(_) => {
+                    if tokio::time::timeout_at(deadline, thread.wait_until_terminated())
+                        .await
+                        .is_err()
+                    {
+                        failed = true;
+                        in_flight_timeout = true;
+                        outcomes.push(RuntimeRestartThreadOutcome::Failed {
+                            thread_id,
+                            provider,
+                            message: "timed out waiting for restart receipt flush".to_string(),
+                        });
+                        continue;
+                    }
+                    let receipt_found = if let Some(turn_id) = turn_id.as_ref() {
+                        thread
+                            .codex
+                            .session
+                            .display_rollout_items
+                            .lock()
+                            .await
+                            .iter()
+                            .any(|item| {
+                                matches!(
+                                    item,
+                                    RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                                        if event.turn_id.as_deref() == Some(turn_id.as_str())
+                                            && matches!(
+                                                &event.reason,
+                                                protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted {
+                                                    occurrence_id,
+                                                    activation_id,
+                                                    release_id,
+                                                    source_generation,
+                                                    ..
+                                                } if occurrence_id == &request.occurrence_id
+                                                    && activation_id == &request.activation_id
+                                                    && release_id == &request.release_id
+                                                    && source_generation == &request.source_generation
+                                            )
+                                )
+                            })
+                    } else {
+                        false
+                    };
+                    let outcome = match (turn_id, receipt_found) {
+                        (Some(turn_id), true) => RuntimeRestartThreadOutcome::Interrupted {
+                            thread_id,
+                            provider,
+                            turn_id,
+                        },
+                        (Some(_), false) => {
+                            failed = true;
+                            RuntimeRestartThreadOutcome::Failed {
+                                thread_id,
+                                provider,
+                                message: "active turn ended without a durable restart receipt"
+                                    .to_string(),
+                            }
+                        }
+                        _ => RuntimeRestartThreadOutcome::NoActiveTurn {
+                            thread_id,
+                            provider,
+                        },
+                    };
+                    terminated.push(thread_id);
+                    outcomes.push(outcome);
+                }
+                Err(err) => {
+                    failed = true;
+                    outcomes.push(RuntimeRestartThreadOutcome::Failed {
+                        thread_id,
+                        provider,
+                        message: err.to_string(),
+                    });
+                }
+            }
+        }
+        if failed && !in_flight_timeout {
+            let mut live = self.threads.write().await;
+            for thread_id in terminated {
+                live.remove(&thread_id);
+            }
+            self.restart_prepare_gate
+                .closed
+                .store(false, Ordering::Release);
+        }
+        thread_service_api::RuntimeRestartPrepareReport {
+            status: if failed {
+                RuntimeRestartPrepareStatus::Blocked
+            } else {
+                RuntimeRestartPrepareStatus::Prepared
+            },
+            sealed: !failed || in_flight_timeout,
+            threads: outcomes,
+        }
+    }
+
     #[cfg(test)]
     async fn pause_resume_before_claim_for_test(&self) {
         let hook = self
@@ -2718,6 +2947,7 @@ impl ThreadServiceState {
         environments: Vec<TurnEnvironmentSelection>,
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
     ) -> CodexResult<NewThread> {
+        let _restart_permit = self.acquire_runtime_restart_permit().await?;
         let is_resumed_thread = matches!(&initial_history, InitialHistory::Resumed(_));
         if let Some(new_thread) = self.resume_live_thread_if_running(&initial_history).await? {
             return Ok(new_thread);
@@ -2950,6 +3180,14 @@ impl thread_service_api::LiveThreadActivitySource for ThreadServiceState {
 }
 
 impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
+    fn prepare_runtime_restart<'a>(
+        &'a self,
+        request: thread_service_api::RuntimeRestartPrepareRequest,
+    ) -> thread_service_api::ThreadServiceFuture<'a, thread_service_api::RuntimeRestartPrepareReport>
+    {
+        Box::pin(ThreadServiceState::prepare_runtime_restart(self, request))
+    }
+
     fn shutdown_all_threads_bounded<'a>(
         &'a self,
         timeout: Duration,

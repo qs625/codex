@@ -19,8 +19,73 @@ const {
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
+  runtimeRestartRecoveryDisposition,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
+
+test("runtime restart history requires exact receipt and honors later recovery facts", () => {
+  const identity = {
+    occurrenceId: "runtime-restart:r1",
+    activationId: "a1",
+    releaseId: "new",
+    sourceGeneration: "{\"releaseId\":\"old\"}",
+    turnId: "turn-old",
+  };
+  const receipt = {
+    type: "interruption",
+    occurrenceId: identity.occurrenceId,
+    activationId: identity.activationId,
+    releaseId: identity.releaseId,
+    sourceGeneration: identity.sourceGeneration,
+    turnId: identity.turnId,
+  };
+  assert.equal(
+    runtimeRestartRecoveryDisposition(
+      { runtimeRestartHistory: [receipt] },
+      identity,
+      identity.occurrenceId,
+    ),
+    "eligible",
+  );
+  assert.equal(
+    runtimeRestartRecoveryDisposition(
+      {
+        runtimeRestartHistory: [
+          receipt,
+          { type: "turnStarted", turnId: "turn-new" },
+          {
+            type: "userMessage",
+            message: autoResumePromptForOccurrence(identity.occurrenceId),
+          },
+        ],
+      },
+      identity,
+      identity.occurrenceId,
+    ),
+    "consumed",
+  );
+  assert.equal(
+    runtimeRestartRecoveryDisposition(
+      {
+        runtimeRestartHistory: [
+          receipt,
+          { type: "userMessage", message: "manual takeover" },
+        ],
+      },
+      identity,
+      identity.occurrenceId,
+    ),
+    "superseded",
+  );
+  assert.equal(
+    runtimeRestartRecoveryDisposition(
+      { runtimeRestartHistory: [{ ...receipt, activationId: "other" }] },
+      identity,
+      identity.occurrenceId,
+    ),
+    "blocked",
+  );
+});
 
 test("durable requester sender uses the effective notification turn for active steer", async () => {
   const notifications = new EventEmitter();

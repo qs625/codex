@@ -537,6 +537,15 @@ impl ThreadRequestProcessor {
         }
     }
 
+    pub(crate) async fn prepare_runtime_restart(
+        &self,
+        request: thread_service_api::RuntimeRestartPrepareRequest,
+    ) -> thread_service_api::RuntimeRestartPrepareReport {
+        self.thread_lifecycle_runtime
+            .prepare_runtime_restart(request)
+            .await
+    }
+
     async fn persist_runtime_teardown_thread_statuses(&self) {
         for thread_id in self.live_thread_inspection.list_live_thread_ids().await {
             let thread_id_string = thread_id.to_string();

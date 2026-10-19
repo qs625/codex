@@ -815,6 +815,43 @@ pub(super) async fn submission_loop(
                     false
                 }
                 Op::Shutdown => shutdown(&sess, sub.id.clone()).await,
+                Op::RuntimeRestartPrepare {
+                    turn_id,
+                    occurrence_id,
+                    activation_id,
+                    release_id,
+                    source_generation,
+                    classification,
+                    provider,
+                } => {
+                    let reason = TurnAbortReason::RuntimeRestartInterrupted {
+                        occurrence_id,
+                        activation_id,
+                        release_id,
+                        source_generation,
+                        classification,
+                        provider,
+                    };
+                    if sess.abort_turn_if_active(&turn_id, reason).await {
+                        if let Err(err) = sess.flush_rollout().await {
+                            sess.send_event_raw(Event {
+                                id: sub.id,
+                                msg: EventMsg::Error(ErrorEvent {
+                                    message: format!(
+                                        "failed to persist runtime-restart interruption: {err}"
+                                    ),
+                                    codex_error_info: Some(CodexErrorInfo::Other),
+                                }),
+                            })
+                            .await;
+                            false
+                        } else {
+                            shutdown(&sess, sub.id.clone()).await
+                        }
+                    } else {
+                        shutdown(&sess, sub.id.clone()).await
+                    }
+                }
                 Op::Review { review_request } => {
                     review(&sess, &config, sub.id.clone(), review_request).await;
                     false

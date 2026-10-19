@@ -132,11 +132,7 @@ enum FinishedTurnPreparation {
 }
 
 impl FinishedTurnPreparation {
-    async fn record_leftover(
-        self,
-        sess: &Session,
-        turn_context: &TurnContext,
-    ) -> Option<bool> {
+    async fn record_leftover(self, sess: &Session, turn_context: &TurnContext) -> Option<bool> {
         match self {
             FinishedTurnPreparation::Noop => None,
             FinishedTurnPreparation::Ready {
@@ -328,12 +324,28 @@ where
 }
 
 impl Session {
+    pub(crate) async fn active_turn_id(&self) -> Option<String> {
+        self.active_turn
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|turn| turn.tasks.first().map(|(turn_id, _)| turn_id.clone()))
+    }
+
     pub(crate) async fn spawn_task<T: SessionTask>(
         self: &Arc<Self>,
         turn_context: Arc<TurnContext>,
         input: Vec<UserInput>,
         task: T,
     ) {
+        let Ok(_restart_permit) = self
+            .services
+            .agent_control
+            .acquire_runtime_restart_permit()
+            .await
+        else {
+            return;
+        };
         self.abort_all_tasks(TurnAbortReason::Replaced).await;
         self.clear_connector_selection().await;
         self.start_task(turn_context, input, task).await;
@@ -584,9 +596,20 @@ impl Session {
         clippy::await_holding_invalid_type,
         reason = "regular turn reservation must atomically check and set active-turn state"
     )]
-    pub(crate) fn start_regular_turn_if_idle_with_sub_id(self: &Arc<Self>, sub_id: String) -> BoxFuture<'static, bool> {
+    pub(crate) fn start_regular_turn_if_idle_with_sub_id(
+        self: &Arc<Self>,
+        sub_id: String,
+    ) -> BoxFuture<'static, bool> {
         let session = Arc::clone(self);
         Box::pin(async move {
+            let Ok(_restart_permit) = session
+                .services
+                .agent_control
+                .acquire_runtime_restart_permit()
+                .await
+            else {
+                return false;
+            };
             {
                 let _scheduler = session.scheduler.lock().await;
                 let mut active_turn = session.active_turn.lock().await;
@@ -601,7 +624,11 @@ impl Session {
                 .maybe_emit_unknown_model_warning_for_turn(turn_context.as_ref())
                 .await;
             session
-                .start_task(turn_context, Vec::new(), RegularTask::allow_empty_follow_up())
+                .start_task(
+                    turn_context,
+                    Vec::new(),
+                    RegularTask::allow_empty_follow_up(),
+                )
                 .await;
             true
         })
@@ -620,6 +647,14 @@ impl Session {
         self: &Arc<Self>,
         sub_id: String,
     ) {
+        let Ok(_restart_permit) = self
+            .services
+            .agent_control
+            .acquire_runtime_restart_permit()
+            .await
+        else {
+            return;
+        };
         {
             let _scheduler = self.scheduler.lock().await;
             self.sync_mailbox_pending_buffer().await;
@@ -998,7 +1033,10 @@ impl Session {
                 spawn_follow_up_turn_start(Arc::clone(self), FollowUpTurnStart::PendingWork);
             }
             FinishedTurnAction::StartLeftoverPendingInput => {
-                spawn_follow_up_turn_start(Arc::clone(self), FollowUpTurnStart::LeftoverPendingInput);
+                spawn_follow_up_turn_start(
+                    Arc::clone(self),
+                    FollowUpTurnStart::LeftoverPendingInput,
+                );
             }
             FinishedTurnAction::ContinueGoalOrNotifyParent => {
                 if let Err(err) = self

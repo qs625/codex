@@ -994,6 +994,47 @@ test("authoritative Launcher proof requires a matching committed activation rece
   assert.equal(proof.sourceLaunchInstanceId, "launch-old");
 });
 
+test("unarmed pending candidate proves source generation recovery without waiting forever", () => {
+  const selected = { kind: "external", capsule: capsule("release-old") };
+  const restartedSource = generation(
+    "release-old",
+    "launch-source-restarted",
+    4299,
+  );
+  const proof = evaluateRuntimeRestartProof(expectedRecord, {
+    control: {
+      revision: 7,
+      selected,
+      externalCurrent: capsule("release-old"),
+      activeLaunch: {
+        selected,
+        phase: "running",
+        launchInstanceId: restartedSource.launchInstanceId,
+        spawnAttemptId: "source-spawn",
+        payloadRegistration: {
+          releaseId: restartedSource.releaseId,
+          launchInstanceId: restartedSource.launchInstanceId,
+          spawnAttemptId: "source-spawn",
+          payload: restartedSource.payload,
+          processGroup: restartedSource.processGroup,
+        },
+      },
+      pendingSelection: {
+        activationId: expectedRecord.expectedActivationId,
+        candidate: capsule(expectedRecord.expectedReleaseId),
+        sourceGeneration,
+        handoffReady: false,
+      },
+      committedSelection: null,
+    },
+    failure: null,
+  });
+
+  assert.equal(proof.kind, "source_recovered_before_arm");
+  assert.equal(proof.sourceLaunchInstanceId, "launch-old");
+  assert.equal(proof.launchInstanceId, "launch-source-restarted");
+});
+
 test("receipt activation release and source mismatches never complete a restart", () => {
   const cases = [
     committedLauncherStatus({ activationId: "activation-other" }),
@@ -1140,7 +1181,7 @@ test("matching receipt remains in progress between commit and running payload re
   assert.equal(spawnPlanned.stage, "candidate_spawn_planned");
 });
 
-test("old release relaunch is a mismatch rather than completed proof", () => {
+test("old release relaunch proves source recovery before candidate arm", () => {
   const proof = evaluateRuntimeRestartProof(
     expectedRecord,
     committedLauncherStatus({
@@ -1149,8 +1190,8 @@ test("old release relaunch is a mismatch rather than completed proof", () => {
     }),
   );
 
-  assert.equal(proof.kind, "mismatch");
-  assert.equal(proof.actualSelectedReleaseId, "release-old");
+  assert.equal(proof.kind, "source_recovered_before_arm");
+  assert.equal(proof.sourceReleaseId, "release-old");
 });
 
 test("matching Launcher failure evidence projects previous and Seed fallback", () => {
@@ -1273,36 +1314,28 @@ test("fallback proof requires failure evidence for the same activation and sourc
   assert.equal(evaluateRuntimeRestartProof(expectedRecord, status).kind, "mismatch");
 });
 
-test("pending or armed candidate remains in progress", () => {
-  for (const handoffReady of [false, true]) {
-    const proof = evaluateRuntimeRestartProof(
-      expectedRecord,
-      {
-        control: {
-          selected: {
-            kind: "external",
-            capsule: { releaseId: "release-old" },
-          },
-          externalCurrent: { releaseId: "release-old" },
-          activeLaunch: null,
-          pendingSelection: {
-            activationId: "activation-1",
-            candidate: { releaseId: "release-new" },
-            sourceGeneration,
-            handoffReady,
-          },
-          committedSelection: null,
-        },
-        failure: null,
+test("armed candidate remains in progress", () => {
+  const proof = evaluateRuntimeRestartProof(expectedRecord, {
+    control: {
+      selected: {
+        kind: "external",
+        capsule: { releaseId: "release-old" },
       },
-    );
+      externalCurrent: { releaseId: "release-old" },
+      activeLaunch: null,
+      pendingSelection: {
+        activationId: "activation-1",
+        candidate: { releaseId: "release-new" },
+        sourceGeneration,
+        handoffReady: true,
+      },
+      committedSelection: null,
+    },
+    failure: null,
+  });
 
-    assert.equal(proof.kind, "in_progress");
-    assert.equal(
-      proof.stage,
-      handoffReady ? "armed_pending_commit" : "pending_commit",
-    );
-  }
+  assert.equal(proof.kind, "in_progress");
+  assert.equal(proof.stage, "armed_pending_commit");
 });
 
 test("same-release restart requires a new active generation", () => {
@@ -1614,7 +1647,10 @@ test("bootstrap recovery outcomes retain request-group identity across mixed pro
       byRequest.get("restart-committed").requestedByThreadId,
       "thread-committed",
     );
-    assert.equal(byRequest.get("restart-mismatch").kind, "mismatch");
+    assert.equal(
+      byRequest.get("restart-mismatch").kind,
+      "source_recovered_before_arm",
+    );
     assert.equal(
       byRequest.get("restart-mismatch").requestedByThreadId,
       "thread-mismatch",

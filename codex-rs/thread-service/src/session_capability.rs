@@ -802,9 +802,16 @@ impl ThreadContextCapability for Session {
     ) -> SessionCapabilityFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let submission_id = uuid::Uuid::new_v4().to_string();
-            let should_start_turn = self
-                .enqueue_async_input(crate::PendingInputItem::from(item))
-                .await;
+            let should_start_turn = {
+                let _restart_permit = self
+                    .services
+                    .agent_control
+                    .acquire_runtime_restart_permit()
+                    .await
+                    .map_err(|err| err.to_string())?;
+                self.enqueue_async_input(crate::PendingInputItem::from(item))
+                    .await
+            };
             if should_start_turn
                 && let Some(session) = self.self_weak.get().and_then(std::sync::Weak::upgrade)
             {

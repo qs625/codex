@@ -192,6 +192,26 @@ function createRuntimeRestartIntentStore(
       });
     },
 
+    recordPrepareReport(requestId, report) {
+      const normalized = normalizePrepareReport(report);
+      return transact((state) => {
+        const updated = [];
+        const timestamp = now();
+        for (const record of state.records) {
+          if (
+            record.requestId !== requestId &&
+            record.coalescedInto !== requestId
+          ) {
+            continue;
+          }
+          record.prepareReport = normalized;
+          record.updatedAtMs = timestamp;
+          updated.push({ ...record, phase: effectivePhase(record) });
+        }
+        return updated;
+      });
+    },
+
     claimRecoverable(
       claimId,
       currentHostInstanceId = null,
@@ -525,8 +545,17 @@ async function runAcceptedRestart({
       clearTerminalRecords(records);
       return records;
     };
+    const markRuntimeRestartPrepared = async (report) => {
+      const records = await store.recordPrepareReport(requestId, report);
+      if (records.length === 0) {
+        throw new Error("Runtime restart prepare report has no durable intent");
+      }
+      reportProgress(broadcastStatus, records[0]);
+      return records;
+    };
     const result = await execute(notification, {
       markExpectedRestartHandoffReady,
+      markRuntimeRestartPrepared,
     });
     if (result?.ok) {
       if (!expectedCandidateRecords) {
@@ -681,10 +710,9 @@ function groupRecoveryRecords(records) {
   const groups = new Map();
   for (const record of records) {
     const primaryRequestId = record.coalescedInto ?? record.requestId;
-    const key = `${primaryRequestId}\0${record.requestedByThreadId}`;
-    const group = groups.get(key) ?? [];
+    const group = groups.get(primaryRequestId) ?? [];
     group.push(record);
-    groups.set(key, group);
+    groups.set(primaryRequestId, group);
   }
   return [...groups.values()].map((group) =>
     group.sort((left, right) => {
@@ -719,6 +747,7 @@ async function recoverClaimedGroup(
       ...record,
       phase: outcome.phase,
       outcomeProof: outcome.proof,
+      recoveryRecords: records,
     });
     const consumed = await store.consumeClaims(requestIds, claimId, {
       phase: outcome.phase,
@@ -805,7 +834,10 @@ async function resolveRecoveryOutcome(record, inspectLauncherStatus) {
   try {
     const status = await inspectLauncherStatus(record);
     const proof = evaluateRuntimeRestartProof(record, status);
-    if (proof.kind === "committed_active") {
+    if (
+      proof.kind === "committed_active" ||
+      proof.kind === "source_recovered_before_arm"
+    ) {
       return { terminal: true, phase: "completed", proof };
     }
     if (proof.kind === "fallback") {
@@ -917,15 +949,38 @@ function evaluateRuntimeRestartProof(record, status) {
     };
   }
 
-  if (pendingExpected) {
+  if (pendingExpected && pending?.handoffReady) {
     return {
       kind: "in_progress",
-      stage: pending?.handoffReady ? "armed_pending_commit" : "pending_commit",
+      stage: "armed_pending_commit",
       expectedActivationId,
       expectedReleaseId,
       actualSelectedKind: selected.kind,
       actualSelectedReleaseId: selected.releaseId,
       activeReleaseId: active.releaseId,
+      launchInstanceId: active.launchInstanceId,
+    };
+  }
+
+  if (
+    (pending == null || (pendingExpected && pending?.handoffReady !== true)) &&
+    active.phase === "running" &&
+    active.kind === "external" &&
+    active.releaseId === sourceGeneration.releaseId &&
+    active.generation &&
+    active.generation.releaseId === sourceGeneration.releaseId &&
+    runtimeGenerationIsDistinct(active.generation, sourceGeneration) &&
+    selected.kind === "external" &&
+    selected.releaseId === sourceGeneration.releaseId &&
+    !committedExpected &&
+    normalizeString(status?.failure?.activationId) !== expectedActivationId
+  ) {
+    return {
+      kind: "source_recovered_before_arm",
+      expectedActivationId,
+      expectedReleaseId,
+      sourceReleaseId: sourceGeneration.releaseId,
+      sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
       launchInstanceId: active.launchInstanceId,
     };
   }
@@ -1314,6 +1369,35 @@ function normalizeExpectedCandidate(expectation) {
     expectedReleaseId,
     ...(sourceGeneration ? { sourceGeneration } : {}),
   };
+}
+
+function normalizePrepareReport(report) {
+  const status = normalizeString(report?.status);
+  if (status !== "prepared" && status !== "blocked") {
+    throw new Error("Runtime restart prepare report has an invalid status");
+  }
+  const threads = Array.isArray(report?.threads)
+    ? report.threads.map((outcome) => {
+        const outcomeStatus = normalizeString(outcome?.status);
+        const threadId = normalizeString(outcome?.threadId);
+        const provider = normalizeString(outcome?.provider);
+        if (!outcomeStatus || !threadId || !provider) {
+          throw new Error("Runtime restart prepare report has an invalid outcome");
+        }
+        return {
+          status: outcomeStatus,
+          threadId,
+          provider,
+          ...(normalizeString(outcome?.turnId)
+            ? { turnId: normalizeString(outcome.turnId) }
+            : {}),
+          ...(normalizeString(outcome?.message)
+            ? { message: normalizeString(outcome.message) }
+            : {}),
+        };
+      })
+    : [];
+  return { status, sealed: report?.sealed === true, threads };
 }
 
 function normalizeSourceGeneration(generation) {

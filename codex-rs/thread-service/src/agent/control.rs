@@ -92,7 +92,6 @@ use protocol::items::InjectedContextItem;
 use protocol::items::InjectedContextSection;
 use protocol::items::TurnItem;
 use protocol::items::UserMessageItem;
-use protocol::user_input::UserInput;
 #[cfg(test)]
 use protocol::models::ResponseItem;
 use protocol::protocol::AgentMessageEvent;
@@ -119,6 +118,7 @@ use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
+use protocol::user_input::UserInput;
 use serde::Deserialize;
 use serde_json::json;
 use state_api::AgentDeletionAdmission;
@@ -517,16 +517,14 @@ fn external_reactivation_history_context(history: &[RolloutItem]) -> String {
                     _ => None,
                 }
             }
-            RolloutItem::EventMsg(
-                protocol::protocol::EventMsg::ExternalToolCallCompleted(event),
-            ) => Some(ExternalReactivationHistoryFact::ExternalToolCall { event }),
+            RolloutItem::EventMsg(protocol::protocol::EventMsg::ExternalToolCallCompleted(
+                event,
+            )) => Some(ExternalReactivationHistoryFact::ExternalToolCall { event }),
             RolloutItem::EventMsg(
                 protocol::protocol::EventMsg::InterAgentCommunicationCompleted(event),
-            ) => Some(
-                ExternalReactivationHistoryFact::InterAgentCommunication {
-                    communication: &event.communication,
-                },
-            ),
+            ) => Some(ExternalReactivationHistoryFact::InterAgentCommunication {
+                communication: &event.communication,
+            }),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -535,8 +533,7 @@ fn external_reactivation_history_context(history: &[RolloutItem]) -> String {
     let bounded = loop {
         let serialized = serde_json::to_string(included_facts)
             .unwrap_or_else(|err| format!("[history serialization failed: {err}]"));
-        if serialized.chars().count() <= MAX_REACTIVATION_HISTORY_CHARS
-            || included_facts.len() <= 1
+        if serialized.chars().count() <= MAX_REACTIVATION_HISTORY_CHARS || included_facts.len() <= 1
         {
             break serialized;
         }
@@ -568,6 +565,10 @@ fn sort_thread_shutdown_report(report: &mut ThreadShutdownReport) {
 }
 
 impl AgentControl {
+    pub(crate) async fn acquire_runtime_restart_permit(&self) -> CodexResult<impl Send + use<>> {
+        self.upgrade()?.acquire_runtime_restart_permit().await
+    }
+
     pub(crate) fn new_with_external_registry(
         manager: Weak<ThreadServiceState>,
         state: Arc<AgentRegistry>,
@@ -647,6 +648,8 @@ impl AgentControl {
         agent_metadata: Option<AgentMetadata>,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     ) -> CodexResult<NewExternalRootThread> {
+        let state = self.upgrade()?;
+        let _restart_permit = state.acquire_runtime_restart_permit().await?;
         if provider == SpawnAgentProvider::Native {
             return Err(CodexErr::UnsupportedOperation(
                 "native is not an external CLI provider".to_string(),
@@ -657,8 +660,6 @@ impl AgentControl {
         config.model_provider_id = provider_label(provider).to_string();
         external_session_spec(provider, config.cwd.as_path())
             .map_err(CodexErr::UnsupportedOperation)?;
-        let state = self.upgrade()?;
-
         let thread_id = ThreadId::new();
         let mut agent_metadata = agent_metadata.unwrap_or_default();
         if agent_metadata.agent_path.is_none()
@@ -854,8 +855,8 @@ impl AgentControl {
             return Ok(());
         }
         let state = self.upgrade()?;
-        let _materialization =
-            state.reserve_resumed_thread_id_materialization(thread_id)?;
+        let _restart_permit = state.acquire_runtime_restart_permit().await?;
+        let _materialization = state.reserve_resumed_thread_id_materialization(thread_id)?;
         if self.external_agents.get(thread_id).is_some() {
             return Ok(());
         }
@@ -888,7 +889,10 @@ impl AgentControl {
         let (parent_thread_id, depth, source_agent_path) =
             external_run_tree_facts(thread_id, &stored_thread.source);
         let persisted_metadata = match state.thread_state_runtime() {
-            Some(state_db) => self.persisted_agent_metadata(thread_id, state_db.as_ref()).await,
+            Some(state_db) => {
+                self.persisted_agent_metadata(thread_id, state_db.as_ref())
+                    .await
+            }
             None => None,
         };
         let agent_path = persisted_metadata
@@ -938,17 +942,15 @@ impl AgentControl {
                 )));
             }
             Some(_) if depth > 0 => {
-                resumed_registered_subagent_reservation = self
-                    .state
-                    .reserve_registered_agent_count(
+                resumed_registered_subagent_reservation =
+                    self.state.reserve_registered_agent_count(
                         agent_metadata.clone(),
                         config.agent_max_threads,
                     )?;
             }
             Some(_) => {}
             None if depth > 0 => {
-                let mut reservation =
-                    self.state.reserve_spawn_slot(config.agent_max_threads)?;
+                let mut reservation = self.state.reserve_spawn_slot(config.agent_max_threads)?;
                 reservation.reserve_agent_path(&agent_path)?;
                 resumed_subagent_reservation = Some(reservation);
             }
@@ -1007,13 +1009,11 @@ impl AgentControl {
                     &config,
                     thread_id,
                     stored_thread.source.clone(),
-                    stored_thread
-                        .thread_source
-                        .unwrap_or(if depth > 0 {
-                            ThreadSource::Subagent
-                        } else {
-                            ThreadSource::User
-                        }),
+                    stored_thread.thread_source.unwrap_or(if depth > 0 {
+                        ThreadSource::Subagent
+                    } else {
+                        ThreadSource::User
+                    }),
                     &agent_metadata,
                 ),
                 config.session_layers.clone(),
@@ -1151,10 +1151,7 @@ impl AgentControl {
         Ok(turn_id)
     }
 
-    pub(crate) async fn close_external_thread(
-        &self,
-        thread_id: ThreadId,
-    ) -> CodexResult<String> {
+    pub(crate) async fn close_external_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
         if !self.has_external_thread(thread_id) {
             return Err(CodexErr::ThreadNotFound(thread_id));
         }
@@ -1281,6 +1278,8 @@ impl AgentControl {
     ) -> BoxFuture<'static, CodexResult<LiveAgent>> {
         let control = self.clone();
         Box::pin(async move {
+            let state = control.upgrade()?;
+            let _restart_permit = state.acquire_runtime_restart_permit().await?;
             external_session_spec(provider, config.cwd.as_path())
                 .map_err(CodexErr::UnsupportedOperation)?;
             let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
@@ -1510,7 +1509,7 @@ impl AgentControl {
                 None => external_agent_context_prompt(&message),
             };
             self.persist_external_user_message(thread_id, current_turn_id.as_deref(), &message)
-            .await;
+                .await;
             if let Err(err) = provider_input.send(initial_input) {
                 self.persist_external_error_with_turn_id(
                     thread_id,
@@ -1906,7 +1905,9 @@ impl AgentControl {
             warn!("failed to flush external thread items for {thread_id}: {err}");
         }
         let stored_thread = live_thread
-            .read_thread(/*include_archived*/ false, /*include_history*/ false)
+            .read_thread(
+                /*include_archived*/ false, /*include_history*/ false,
+            )
             .await
             .map_err(|err| {
                 warn!("failed to refresh external thread presentation for {thread_id}: {err}");
