@@ -341,8 +341,8 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     surfaceSource,
-    /function openBrowserPanelDevToolsForSurface\(panel, payload\)[\s\S]*attachedTabIdBySurfaceId\.get\(surfaceId\) !== tabId[\s\S]*panel\.tabs\.find\(\(candidate\) => candidate\.id === tabId\)[\s\S]*isDestroyed\(\)[\s\S]*openDevTools\(\{ mode: "detach" \}\)/,
-    "DevTools must open detached on the exact live WebContentsView owned by the requested surface",
+    /function openBrowserPanelDevToolsForSurface\(panel, payload\)[\s\S]*attachedTabIdBySurfaceId\.get\(surfaceId\) !== tabId[\s\S]*panel\.tabs\.find\(\(candidate\) => candidate\.id === tabId\)[\s\S]*isDestroyed\(\)[\s\S]*openDevTools\(\{ mode: "undocked" \}\)/,
+    "DevTools must open in a separate undocked window on the exact live WebContentsView owned by the requested surface",
   );
   assert.doesNotMatch(
     sourceSlice(

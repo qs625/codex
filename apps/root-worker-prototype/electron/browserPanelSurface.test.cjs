@@ -93,7 +93,7 @@ test("hideAllBrowserPanelSurfaces clears every visible surface", () => {
   assert.deepEqual([...panel.visibleSurfaceIds], []);
 });
 
-test("open DevTools targets the exact tab attached to the requested surface", () => {
+test("open DevTools undocked targets the exact tab attached to the requested surface", () => {
   const calls = [];
   const first = {
     id: "tab-1",
@@ -134,8 +134,8 @@ test("open DevTools targets the exact tab attached to the requested surface", ()
     second,
   );
   assert.deepEqual(calls, [
-    ["tab-1", { mode: "detach" }],
-    ["tab-2", { mode: "detach" }],
+    ["tab-1", { mode: "undocked" }],
+    ["tab-2", { mode: "undocked" }],
   ]);
 });
 
