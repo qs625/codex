@@ -557,6 +557,10 @@ declare global {
         surfaceId?: string | null;
         tabId?: string | null;
       }) => Promise<BrowserPanelState>;
+      openBrowserDevTools?: (options: {
+        surfaceId: string;
+        tabId: string;
+      }) => Promise<BrowserPanelState>;
       stopBrowserView: (options?: {
         surfaceId?: string | null;
         tabId?: string | null;

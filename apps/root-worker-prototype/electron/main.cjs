@@ -59,6 +59,7 @@ const {
   forgetBrowserPanelTabFromSurfaces,
   hideAllBrowserPanelSurfaces,
   hideBrowserPanelSurface,
+  openBrowserPanelDevToolsForSurface,
   rememberBrowserPanelAttachedTab,
   showBrowserPanelSurface,
 } = require("./browserPanelSurface.cjs");
@@ -1230,6 +1231,12 @@ ipcMain.handle("codex:browser:reload", async (event, options) => {
     tab.state.loading = true;
     tab.view.webContents.reload();
   }
+  return browserPanelState(panel);
+});
+
+ipcMain.handle("codex:browser:openDevTools", async (event, options) => {
+  const panel = browserPanelForEvent(event);
+  openBrowserPanelDevToolsForSurface(panel, options);
   return browserPanelState(panel);
 });
 
