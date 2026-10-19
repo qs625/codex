@@ -6204,7 +6204,7 @@ body.macos-window-chrome
 
 .browser-toolbar {
   display: grid;
-  grid-template-columns: 28px 28px 28px minmax(0, 1fr) auto;
+  grid-template-columns: 28px 28px 28px 28px minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
   padding: 8px 10px;

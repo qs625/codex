@@ -49,6 +49,26 @@ function browserPanelBoundsForSurface(panel, surfaceId) {
   return panel.boundsBySurfaceId.get(surfaceId) ?? panel.bounds;
 }
 
+function openBrowserPanelDevToolsForSurface(panel, payload) {
+  const surfaceId = browserSurfaceIdFromPayload(payload);
+  const tabId = browserTabIdFromPayload(payload);
+  if (!tabId) {
+    throw new Error("Browser tab is unavailable");
+  }
+  if (panel.attachedTabIdBySurfaceId.get(surfaceId) !== tabId) {
+    throw new Error("Browser tab is no longer active on this surface");
+  }
+  const tab = panel.tabs.find((candidate) => candidate.id === tabId);
+  if (!tab || tab.view.webContents.isDestroyed()) {
+    throw new Error("Browser tab is no longer available");
+  }
+  if (typeof tab.view.webContents.openDevTools !== "function") {
+    throw new Error("Browser DevTools are unavailable");
+  }
+  tab.view.webContents.openDevTools({ mode: "detach" });
+  return tab;
+}
+
 function updateBrowserPanelAttachedTabId(panel) {
   panel.attachedTabId =
     panel.attachedTabIdBySurfaceId.get(DEFAULT_BROWSER_SURFACE_ID) ??
@@ -105,6 +125,7 @@ module.exports = {
   forgetBrowserPanelTabFromSurfaces,
   hideAllBrowserPanelSurfaces,
   hideBrowserPanelSurface,
+  openBrowserPanelDevToolsForSurface,
   rememberBrowserPanelAttachedTab,
   showBrowserPanelSurface,
   updateBrowserPanelAttachedTabId,

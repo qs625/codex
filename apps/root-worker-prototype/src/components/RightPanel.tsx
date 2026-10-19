@@ -90,6 +90,7 @@ export {
   nextBrowserBoundsSequence,
   normalizeBrowserPanelState,
   resolveCreatedWorkspaceBrowserTab,
+  runBrowserDevToolsCommand,
   resolveBrowserPanelChromeLabels,
   resolveBrowserPanelTabSelection,
   shouldClearBrowserLocalError,

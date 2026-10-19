@@ -336,6 +336,25 @@ test("closeBrowserPanelTabLifecycle leaves the active visible tab alone when clo
 test("browser panel native view lifecycle raises only on explicit show or tab actions", () => {
   assert.match(
     mainSource,
+    /ipcMain\.handle\("codex:browser:openDevTools"[\s\S]*browserPanelForEvent\(event\)[\s\S]*openBrowserPanelDevToolsForSurface\(panel, options\)[\s\S]*browserPanelState\(panel\)/,
+    "DevTools IPC must resolve the sender window panel and delegate exact surface/tab validation",
+  );
+  assert.match(
+    surfaceSource,
+    /function openBrowserPanelDevToolsForSurface\(panel, payload\)[\s\S]*attachedTabIdBySurfaceId\.get\(surfaceId\) !== tabId[\s\S]*panel\.tabs\.find\(\(candidate\) => candidate\.id === tabId\)[\s\S]*isDestroyed\(\)[\s\S]*openDevTools\(\{ mode: "detach" \}\)/,
+    "DevTools must open detached on the exact live WebContentsView owned by the requested surface",
+  );
+  assert.doesNotMatch(
+    sourceSlice(
+      surfaceSource,
+      "function openBrowserPanelDevToolsForSurface(",
+      "function updateBrowserPanelAttachedTabId(",
+    ),
+    /activeBrowserPanelTab|panel\.activeTabId|tabs\[0\]/,
+    "stale DevTools targets must not retarget to another Browser tab",
+  );
+  assert.match(
+    mainSource,
     /ipcMain\.handle\("codex:browser:show"[\s\S]*const surfaceId = browserSurfaceIdFromPayload\(bounds\);[\s\S]*const tabId = browserTabIdFromPayload\(bounds\);[\s\S]*setBrowserPanelBounds\(panel, browserBoundsFromPayload\(bounds\), \{[\s\S]*surfaceId,[\s\S]*tabId,[\s\S]*\}\);[\s\S]*attachBrowserPanel\(panel, \{[\s\S]*surfaceId,[\s\S]*tabId,[\s\S]*\}\);/,
   );
   assert.match(

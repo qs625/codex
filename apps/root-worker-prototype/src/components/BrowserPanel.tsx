@@ -10,6 +10,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BrowserIcon,
+  CodeIcon,
   OpenIcon,
   PlusIcon,
   RefreshIcon,
@@ -68,7 +69,12 @@ type BrowserPanelApi = Pick<
   | "showBrowserView"
   | "stopBrowserView"
   | "subscribeBrowserState"
->;
+> &
+  Partial<Pick<Window["codexDesktop"], "openBrowserDevTools">>;
+
+type BrowserDevToolsCommandPending = {
+  current: boolean;
+};
 
 let browserPanelSurfaceCounter = 0;
 
@@ -87,6 +93,81 @@ const EMPTY_BROWSER_STATE: BrowserPanelState = {
   activeTabId: null,
   tabs: [],
 };
+
+function BrowserDevToolsButton({
+  disabled,
+  onClick,
+}: {
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="browser-icon-button"
+      aria-label="Open DevTools"
+      title="Open DevTools"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <CodeIcon />
+    </button>
+  );
+}
+
+function BrowserStatusRow({
+  displayUrl,
+  error,
+  loading,
+}: {
+  displayUrl: string;
+  error: string | null;
+  loading: boolean;
+}) {
+  return (
+    <div className="browser-status-row" role="status">
+      <span className={`browser-status-dot ${loading ? "loading" : "idle"}`} />
+      <span title={error ?? displayUrl}>
+        {error ?? (displayUrl || "Ready")}
+      </span>
+    </div>
+  );
+}
+
+export async function runBrowserDevToolsCommand({
+  openDevTools,
+  onPendingChange,
+  pending,
+  selectTabForSurface,
+  showTab,
+  surfaceId,
+  tab,
+}: {
+  openDevTools: (options: {
+    surfaceId: string;
+    tabId: string;
+  }) => Promise<BrowserPanelState>;
+  onPendingChange: (pending: boolean) => void;
+  pending: BrowserDevToolsCommandPending;
+  selectTabForSurface: () => Promise<void>;
+  showTab: (tab: BrowserPanelTabState) => Promise<void>;
+  surfaceId: string;
+  tab: BrowserPanelTabState;
+}) {
+  if (pending.current) {
+    return null;
+  }
+  pending.current = true;
+  onPendingChange(true);
+  try {
+    await selectTabForSurface();
+    await showTab(tab);
+    return await openDevTools({ surfaceId, tabId: tab.id });
+  } finally {
+    pending.current = false;
+    onPendingChange(false);
+  }
+}
 
 export function resolveBrowserPanelTabSelection({
   tabs,
@@ -179,6 +260,7 @@ export function BrowserPanel({
     resizing,
   });
   const workspaceBrowserTabCreatePendingRef = useRef(false);
+  const browserDevToolsCommandPendingRef = useRef(false);
   const browserSurfaceRef = useRef({
     activeBrowserTabId,
     detachedBrowserTabIds,
@@ -194,12 +276,15 @@ export function BrowserPanel({
   const [state, setState] = useState<BrowserPanelState>(EMPTY_BROWSER_STATE);
   const stateRef = useRef<BrowserPanelState>(EMPTY_BROWSER_STATE);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [openingDevTools, setOpeningDevTools] = useState(false);
   const [nativeFrozenPreview, setNativeFrozenPreview] = useState<string | null>(
     null,
   );
   const [nativeFrozenPreviewUnavailable, setNativeFrozenPreviewUnavailable] =
     useState(false);
   const hasBrowserApi = currentBrowserPanelApi() !== null;
+  const hasBrowserDevToolsApi =
+    currentBrowserPanelApi()?.openBrowserDevTools != null;
   const isManagerVariant = variant === "manager";
   onBrowserTabIdsChangeRef.current = onBrowserTabIdsChange;
   nativePreviewOverlayActiveRef.current = nativePreviewOverlayActive;
@@ -806,6 +891,35 @@ export function BrowserPanel({
     surfaceId: browserSurfaceIdRef.current,
     tabId: activeTab?.id ?? null,
   });
+  const openActiveTabDevTools = () => {
+    const tab = activeTab;
+    const browserApi = currentBrowserPanelApi();
+    if (!tab || !browserApi?.openBrowserDevTools || openingDevTools) {
+      return;
+    }
+    setLocalError(null);
+    void runBrowserDevToolsCommand({
+      openDevTools: browserApi.openBrowserDevTools,
+      onPendingChange: setOpeningDevTools,
+      pending: browserDevToolsCommandPendingRef,
+      selectTabForSurface: () => selectBrowserTabForSurfaceIfNeeded(browserApi),
+      showTab: (targetTab) => showNativeBrowserView(browserApi, targetTab),
+      surfaceId: browserSurfaceIdRef.current,
+      tab,
+    })
+      .then((nextState) => {
+        if (nextState) {
+          applyBrowserState(nextState);
+        }
+      })
+      .catch((commandError) =>
+        setLocalError(
+          toBrowserError(commandError) || "Could not open DevTools.",
+        ),
+      );
+  };
+  const devToolsButtonDisabled =
+    !activeTab || !hasBrowserDevToolsApi || openingDevTools;
 
   const createTab = () => {
     const browserApi = currentBrowserPanelApi();
@@ -1018,6 +1132,10 @@ export function BrowserPanel({
                 >
                   {activeTab.loading ? <StopIcon /> : <RefreshIcon />}
                 </button>
+                <BrowserDevToolsButton
+                  disabled={devToolsButtonDisabled}
+                  onClick={openActiveTabDevTools}
+                />
                 <input
                   aria-label="Browser URL"
                   value={address}
@@ -1037,14 +1155,11 @@ export function BrowserPanel({
                 </button>
               </form>
 
-              <div className="browser-status-row" role="status">
-                <span
-                  className={`browser-status-dot ${activeTab.loading ? "loading" : "idle"}`}
-                />
-                <span title={error ?? displayUrl}>
-                  {error ?? (displayUrl || "Ready")}
-                </span>
-              </div>
+              <BrowserStatusRow
+                displayUrl={displayUrl}
+                error={error}
+                loading={activeTab.loading}
+              />
             </>
           ) : null}
         </>
@@ -1109,6 +1224,10 @@ export function BrowserPanel({
           >
             {activeTab?.loading ? <StopIcon /> : <RefreshIcon />}
           </button>
+          <BrowserDevToolsButton
+            disabled={devToolsButtonDisabled}
+            onClick={openActiveTabDevTools}
+          />
           <input
             aria-label="Workspace browser URL"
             value={address}
@@ -1127,6 +1246,13 @@ export function BrowserPanel({
             Go
           </button>
         </form>
+      ) : null}
+      {!isManagerVariant && !workspaceSelectionMissing ? (
+        <BrowserStatusRow
+          displayUrl={displayUrl}
+          error={error}
+          loading={activeTab?.loading ?? false}
+        />
       ) : null}
 
       <div ref={viewportRef} className="browser-native-viewport">

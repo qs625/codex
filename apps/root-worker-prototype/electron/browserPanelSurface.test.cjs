@@ -13,6 +13,7 @@ const {
   forgetBrowserPanelTabFromSurfaces,
   hideAllBrowserPanelSurfaces,
   hideBrowserPanelSurface,
+  openBrowserPanelDevToolsForSurface,
   rememberBrowserPanelAttachedTab,
   showBrowserPanelSurface,
 } = require("./browserPanelSurface.cjs");
@@ -90,4 +91,100 @@ test("hideAllBrowserPanelSurfaces clears every visible surface", () => {
 
   assert.equal(panel.visible, false);
   assert.deepEqual([...panel.visibleSurfaceIds], []);
+});
+
+test("open DevTools targets the exact tab attached to the requested surface", () => {
+  const calls = [];
+  const first = {
+    id: "tab-1",
+    view: {
+      webContents: {
+        isDestroyed: () => false,
+        openDevTools: (options) => calls.push(["tab-1", options]),
+      },
+    },
+  };
+  const second = {
+    id: "tab-2",
+    view: {
+      webContents: {
+        isDestroyed: () => false,
+        openDevTools: (options) => calls.push(["tab-2", options]),
+      },
+    },
+  };
+  const panel = {
+    tabs: [first, second],
+    attachedTabIdBySurfaceId: new Map([["workspace", "tab-1"]]),
+  };
+
+  assert.equal(
+    openBrowserPanelDevToolsForSurface(panel, {
+      surfaceId: "workspace",
+      tabId: "tab-1",
+    }),
+    first,
+  );
+  rememberBrowserPanelAttachedTab(panel, "workspace", "tab-2");
+  assert.equal(
+    openBrowserPanelDevToolsForSurface(panel, {
+      surfaceId: "workspace",
+      tabId: "tab-2",
+    }),
+    second,
+  );
+  assert.deepEqual(calls, [
+    ["tab-1", { mode: "detach" }],
+    ["tab-2", { mode: "detach" }],
+  ]);
+});
+
+test("open DevTools fails closed for missing, stale, destroyed, and unsupported tabs", () => {
+  const tab = {
+    id: "tab-1",
+    view: {
+      webContents: {
+        isDestroyed: () => false,
+        openDevTools() {},
+      },
+    },
+  };
+  const panel = {
+    tabs: [tab],
+    attachedTabIdBySurfaceId: new Map([["workspace", "tab-1"]]),
+  };
+
+  assert.throws(
+    () => openBrowserPanelDevToolsForSurface(panel, { surfaceId: "workspace" }),
+    /Browser tab is unavailable/,
+  );
+  assert.throws(
+    () =>
+      openBrowserPanelDevToolsForSurface(panel, {
+        surfaceId: "workspace",
+        tabId: "tab-2",
+      }),
+    /Browser tab is no longer active on this surface/,
+  );
+
+  tab.view.webContents.isDestroyed = () => true;
+  assert.throws(
+    () =>
+      openBrowserPanelDevToolsForSurface(panel, {
+        surfaceId: "workspace",
+        tabId: "tab-1",
+      }),
+    /Browser tab is no longer available/,
+  );
+
+  tab.view.webContents.isDestroyed = () => false;
+  tab.view.webContents.openDevTools = undefined;
+  assert.throws(
+    () =>
+      openBrowserPanelDevToolsForSurface(panel, {
+        surfaceId: "workspace",
+        tabId: "tab-1",
+      }),
+    /Browser DevTools are unavailable/,
+  );
 });

@@ -18,6 +18,7 @@ import type {
 import { CHAT_COMPAT_CWD_BASENAME } from "../lib/chatCompat";
 import type { RuntimeRestartProgress } from "../lib/runtimeRestartProgress";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
+import type { BrowserPanelTabState } from "./BrowserPanel";
 import {
   createTerminalStateRequestSequencer,
   isTerminalCommandFocusRequestForThread,
@@ -54,6 +55,7 @@ const {
   nextBrowserBoundsSequence,
   openCwdTreeFilePreview,
   resolveCreatedWorkspaceBrowserTab,
+  runBrowserDevToolsCommand,
   resolveBrowserPanelChromeLabels,
   resolveBrowserPanelTabSelection,
   resolveThreadAnalysisCommandFocus,
@@ -1595,6 +1597,134 @@ test("browser API detection requires tab actions", () => {
   }
 });
 
+test("browser DevTools keeps optional capability detection and one shared toolbar action", () => {
+  const browserPanelSource = readSource("browserPanel");
+  const stylesSource = readSource("styles");
+  const openDevToolsSource = sourceSlice(
+    browserPanelSource,
+    "const openActiveTabDevTools = () => {",
+    "const createTab = () => {",
+  );
+  const commandRunnerSource = sourceSlice(
+    browserPanelSource,
+    "export async function runBrowserDevToolsCommand",
+    "export function resolveBrowserPanelTabSelection",
+  );
+
+  assertMatches(browserPanelSource, [
+    /function BrowserDevToolsButton\(\{/,
+    /function BrowserStatusRow\(\{/,
+    /aria-label="Open DevTools"/,
+    /title="Open DevTools"/,
+    /const hasBrowserDevToolsApi =[\s\S]*currentBrowserPanelApi\(\)\?\.openBrowserDevTools != null/,
+    /<BrowserDevToolsButton[\s\S]*disabled=\{devToolsButtonDisabled\}[\s\S]*onClick=\{openActiveTabDevTools\}/,
+  ]);
+  assert.equal(
+    [...browserPanelSource.matchAll(/<BrowserDevToolsButton/g)].length,
+    2,
+  );
+  assertMatches(openDevToolsSource, [
+    /const tab = activeTab/,
+    /!tab \|\| !browserApi\?\.openBrowserDevTools \|\| openingDevTools/,
+    /runBrowserDevToolsCommand\(\{[\s\S]*openDevTools: browserApi\.openBrowserDevTools,[\s\S]*surfaceId: browserSurfaceIdRef\.current,[\s\S]*tab,/,
+    /setLocalError\([\s\S]*Could not open DevTools\./,
+  ]);
+  assertMatches(commandRunnerSource, [
+    /if \(pending\.current\) \{[\s\S]*return null/,
+    /await selectTabForSurface\(\)/,
+    /await showTab\(tab\)/,
+    /openDevTools\(\{ surfaceId, tabId: tab\.id \}\)/,
+    /finally \{[\s\S]*pending\.current = false[\s\S]*onPendingChange\(false\)/,
+  ]);
+  assert.equal(
+    [...browserPanelSource.matchAll(/<BrowserStatusRow/g)].length,
+    2,
+  );
+  assert.match(
+    stylesSource,
+    /\.browser-toolbar \{[\s\S]*grid-template-columns: 28px 28px 28px 28px minmax\(0, 1fr\) auto;/,
+  );
+});
+
+test("browser DevTools command pins the clicked tab, suppresses duplicates, and retries after failure", async () => {
+  const requests: Array<{ surfaceId: string; tabId: string }> = [];
+  const pendingChanges: boolean[] = [];
+  const shownTabs: string[] = [];
+  const pending = { current: false };
+  let releaseShow = () => {};
+  let rejectOpen = true;
+  const clickedTab = {
+    id: "tab-a",
+    url: "https://a.example/",
+    title: "A",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
+  };
+  const nextTab = { ...clickedTab, id: "tab-b", title: "B" };
+  const showBlocked = new Promise<void>((resolve) => {
+    releaseShow = resolve;
+  });
+  const options = {
+    openDevTools: async (request: { surfaceId: string; tabId: string }) => {
+      requests.push(request);
+      if (rejectOpen) {
+        throw new Error("DevTools failed");
+      }
+      return {
+        url: null,
+        title: null,
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        error: null,
+        activeTabId: request.tabId,
+        tabs: [],
+      };
+    },
+    onPendingChange: (value: boolean) => pendingChanges.push(value),
+    pending,
+    selectTabForSurface: async () => {},
+    showTab: async (tab: BrowserPanelTabState) => {
+      shownTabs.push(tab.id);
+      await showBlocked;
+    },
+    surfaceId: "workspace-surface",
+    tab: clickedTab,
+  };
+
+  const firstAttempt = runBrowserDevToolsCommand(options);
+  const duplicateAttempt = runBrowserDevToolsCommand({
+    ...options,
+    tab: nextTab,
+  });
+  assert.equal(await duplicateAttempt, null);
+  releaseShow();
+  await assert.rejects(firstAttempt, /DevTools failed/);
+  assert.deepEqual(shownTabs, ["tab-a"]);
+  assert.deepEqual(requests, [
+    { surfaceId: "workspace-surface", tabId: "tab-a" },
+  ]);
+  assert.deepEqual(pendingChanges, [true, false]);
+  assert.equal(pending.current, false);
+
+  rejectOpen = false;
+  const retry = await runBrowserDevToolsCommand({
+    ...options,
+    showTab: async (tab) => {
+      shownTabs.push(tab.id);
+    },
+    tab: nextTab,
+  });
+  assert.equal(retry?.activeTabId, "tab-b");
+  assert.deepEqual(requests[1], {
+    surfaceId: "workspace-surface",
+    tabId: "tab-b",
+  });
+  assert.deepEqual(pendingChanges, [true, false, true, false]);
+});
+
 test("collapsed browser panel keeps rail and omits browser content", () => {
   const markup = renderRightPanel(makeThread([]), "browser", null, {
     isCollapsed: true,
@@ -2274,7 +2404,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /browser-tab-strip/,
     /\{activeTab \? \(/,
     /browser-toolbar/,
-    /browser-status-row/,
+    /BrowserStatusRow/,
   ]);
   assertMatches(rightPanelSource, [
     /const fileSourcePanelView: FilePanelView =[\s\S]*\? "preview"[\s\S]*: "tree"/,
