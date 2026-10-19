@@ -3358,6 +3358,7 @@ dependencies = [
  "protocol",
  "reqwest",
  "rmcp",
+ "runtime-launcher",
  "serde",
  "serde_json",
  "serial_test",

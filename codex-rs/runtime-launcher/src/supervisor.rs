@@ -2086,6 +2086,25 @@ mod tests {
         crate::control::write_json_atomic(&paths.control.control, &state).expect("control");
         crate::verify_payload_capsule_entry(&identity, &target, "bin/runtime")
             .expect("running tuple");
+
+        let guard = crate::begin_cooperative_capsule_spawn(identity, target, "bin/runtime")
+            .expect("cooperative spawn guard");
+        let (acquired_tx, acquired_rx) = std::sync::mpsc::channel();
+        let control_paths = paths.control.clone();
+        let waiter = std::thread::spawn(move || {
+            let _lock = crate::control::StateLock::acquire(&control_paths).expect("waiter lock");
+            acquired_tx.send(()).expect("send acquired");
+        });
+        assert!(
+            acquired_rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "control mutation must wait while spawn proof is open"
+        );
+        guard.confirm().expect("confirm cooperative spawn");
+        drop(guard);
+        acquired_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("control mutation resumes after confirmation");
+        waiter.join().expect("waiter");
     }
 
     #[test]

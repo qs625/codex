@@ -18,6 +18,10 @@ use crate::ToolPluginProvenance;
 
 const CODEX_CONNECTORS_TOKEN_ENV_VAR: &str = "CODEX_CONNECTORS_TOKEN";
 pub const COMPUTER_USE_MCP_SERVER_NAME: &str = "computer_use";
+pub const PACKAGED_COMPUTER_USE_CAPSULE_ENTRY: &str = concat!(
+    "payload/Root Worker Runtime.app/Contents/Resources/computer-use-helper/",
+    "Root Worker Computer Use.app/Contents/MacOS/Root Worker Computer Use"
+);
 const COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE";
 const COMPUTER_USE_OVERLAY_SOCKET_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH";
 
@@ -57,6 +61,29 @@ pub struct ObservedComputerUseCapsuleEntry {
     pub capsule_root: PathBuf,
     pub target_os: String,
     pub target_arch: String,
+    pub executable_path: PathBuf,
+    pub executable_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CooperativeProcessIdentity {
+    pub pid: i32,
+    pub start_identity: u64,
+}
+
+/// Live, connection-scoped proof that the host directly spawned and owns the
+/// packaged Computer Use helper under the cooperative same-UID contract.
+///
+/// This type is deliberately non-Serde. It is not an authorization decision
+/// and is valid only while the exact child-backed connection remains live.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackagedComputerUse {
+    pub connection_id: String,
+    pub process: CooperativeProcessIdentity,
+    pub observation_key: String,
+    pub release_id: String,
+    pub launch_instance_id: String,
+    pub spawn_attempt_id: String,
     pub executable_path: PathBuf,
     pub executable_sha256: String,
 }
@@ -145,13 +172,28 @@ pub fn effective_mcp_servers_from_configured(
     config: &McpConfig,
     auth_context: Option<&CodexAppsAuthContext>,
 ) -> HashMap<String, EffectiveMcpServer> {
-    let servers = configured_servers
+    let mut servers = configured_servers
         .into_iter()
         .map(|(name, server)| {
             let server = augment_configured_mcp_server(&name, server);
             (name, EffectiveMcpServer::configured(server))
         })
         .collect::<HashMap<_, _>>();
+    if let Some(observation) = config
+        .runtime_mcp_registrations
+        .registrations()
+        .iter()
+        .find_map(|registration| match registration {
+            RuntimeMcpRegistration::ObservedComputerUseCapsuleEntry(observation) => {
+                Some(observation.clone())
+            }
+        })
+    {
+        servers.insert(
+            COMPUTER_USE_MCP_SERVER_NAME.to_string(),
+            EffectiveMcpServer::packaged_computer_use(observation),
+        );
+    }
     with_codex_apps_mcp(servers, auth_context, config)
 }
 
@@ -323,11 +365,14 @@ mod tests {
     }
 
     #[test]
-    fn runtime_registrations_do_not_change_effective_servers() {
-        let mut without_registration = test_mcp_config(PathBuf::from("/tmp/morpheus"));
+    fn runtime_observation_replaces_only_the_fixed_computer_use_slot() {
+        let mut config = test_mcp_config(PathBuf::from("/tmp/morpheus"));
+        config.configured_mcp_servers.insert(
+            COMPUTER_USE_MCP_SERVER_NAME.to_string(),
+            stdio_mcp_server("sh", vec!["-c", "exit 0"], Vec::new()),
+        );
         let auth_context = test_codex_apps_auth_context();
-        let expected = effective_mcp_servers(&without_registration, Some(&auth_context));
-        without_registration.runtime_mcp_registrations = RuntimeMcpRegistrations::new(vec![
+        config.runtime_mcp_registrations = RuntimeMcpRegistrations::new(vec![
             RuntimeMcpRegistration::ObservedComputerUseCapsuleEntry(
                 ObservedComputerUseCapsuleEntry {
                     observation_id: "opaque-observation".to_string(),
@@ -344,16 +389,17 @@ mod tests {
             ),
         ]);
 
-        let actual = effective_mcp_servers(&without_registration, Some(&auth_context));
-        assert_eq!(actual.len(), expected.len());
-        for (name, expected_server) in expected {
-            assert_eq!(
-                actual
-                    .get(&name)
-                    .and_then(EffectiveMcpServer::configured_config),
-                expected_server.configured_config()
-            );
-        }
+        let effective = effective_mcp_servers(&config, Some(&auth_context));
+        let computer_use = effective
+            .get(COMPUTER_USE_MCP_SERVER_NAME)
+            .expect("computer use");
+        assert!(computer_use.configured_config().is_none());
+        assert_eq!(
+            computer_use
+                .packaged_computer_use_observation()
+                .map(|observation| observation.observation_id.as_str()),
+            Some("opaque-observation")
+        );
     }
 
     fn stdio_mcp_server(command: &str, args: Vec<&str>, env_vars: Vec<&str>) -> McpServerConfig {
