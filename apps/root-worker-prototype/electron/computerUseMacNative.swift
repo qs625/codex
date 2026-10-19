@@ -30,6 +30,7 @@ func targetBoundActionError(
     "ok": false,
     "error": message,
     "method": method,
+    "dispatchMode": "unsupported",
     "dispatched": false,
   ]
   if let query = query {
@@ -619,6 +620,19 @@ func axString(_ element: AXUIElement, _ attribute: String) -> String? {
     return value as? String
   }
   return nil
+}
+
+func isStringAXValue(_ value: CFTypeRef?) -> Bool {
+  guard let value = value else { return false }
+  return CFGetTypeID(value) == CFStringGetTypeID()
+}
+
+func axHasStringValue(_ element: AXUIElement, _ attribute: String) -> Bool {
+  var value: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+    return false
+  }
+  return isStringAXValue(value)
 }
 
 func axPoint(_ element: AXUIElement, _ attribute: String) -> [String: Double]? {
@@ -1260,6 +1274,65 @@ func targetApplication(_ identifier: String?) -> NSRunningApplication? {
   }
 }
 
+func matchingApplications(app: String?, bundle: String?) -> [NSRunningApplication] {
+  NSWorkspace.shared.runningApplications.filter { candidate in
+    guard candidate.activationPolicy == .regular else { return false }
+    if let bundle = bundle, candidate.bundleIdentifier != bundle {
+      return false
+    }
+    if let app = app, !appMatches(candidate, app) {
+      return false
+    }
+    return app != nil || bundle != nil || candidate.localizedName != nil
+  }
+}
+
+func applicationInventory(_ object: [String: Any]) -> [String: Any] {
+  let appFilter = object["app"] as? String
+  let bundleFilter = object["bundle"] as? String
+  let windowFilter = number(object["windowId"]).map(Int.init)
+  let trusted = AXIsProcessTrusted()
+  var apps: [[String: Any]] = []
+  for app in matchingApplications(app: appFilter, bundle: bundleFilter) {
+    var windows: [[String: Any]] = []
+    if trusted {
+      windows = windowElements(pid: app.processIdentifier)
+        .map { windowSummary($0, pid: app.processIdentifier) }
+        .filter { summary in
+          windowFilter == nil ||
+            number(summary["windowId"]).map(Int.init) == windowFilter
+        }
+    }
+    if windowFilter != nil && windows.isEmpty {
+      continue
+    }
+    var fact: [String: Any] = [
+      "processIdentifier": Int(app.processIdentifier),
+      "windows": windows,
+    ]
+    fact["name"] = app.localizedName
+    fact["bundleIdentifier"] = app.bundleIdentifier
+    apps.append(fact)
+  }
+  let requested = appFilter != nil || bundleFilter != nil || windowFilter != nil
+  let status = apps.isEmpty ? "not-found" : apps.count == 1 ? "unique" : "ambiguous"
+  return [
+    "apps": apps,
+    "appCount": apps.count,
+    "windowCount": apps.reduce(0) { $0 + (($1["windows"] as? [[String: Any]])?.count ?? 0) },
+    "accessibilityTrusted": trusted,
+    "screenRecordingGranted": CGPreflightScreenCaptureAccess(),
+    "resolution": [
+      "requested": requested,
+      "status": status,
+      "matchCount": apps.count,
+      "app": appFilter as Any,
+      "bundle": bundleFilter as Any,
+      "windowId": windowFilter as Any,
+    ],
+  ]
+}
+
 func accessibilityFocusedApplication() -> NSRunningApplication? {
   guard AXIsProcessTrusted() else {
     return nil
@@ -1569,7 +1642,10 @@ func resolvedFrontmostApplication() -> NSRunningApplication? {
 func observe(_ object: [String: Any]) {
   let trusted = AXIsProcessTrusted()
   let includePerception = (object["includePerception"] as? Bool) ?? true
-  let perceptionLimit = min(max(Int(number(object["perceptionLimit"]) ?? 40), 0), 80)
+  let axDetail = object["axDetail"] as? String == "full" ? "full" : "bounded"
+  let perceptionLimit = axDetail == "full"
+    ? 400
+    : min(max(Int(number(object["perceptionLimit"]) ?? 40), 0), 80)
   let cursor = CGEvent(source: nil)?.location ?? CGPoint.zero
   let frontmostResolution = resolvedFrontmost()
   let frontmost = frontmostResolution.app
@@ -1579,7 +1655,10 @@ func observe(_ object: [String: Any]) {
   }
   let targetIdentifier = object["targetApp"] as? String
   let targetWindowId = number(object["targetWindowId"]).map(Int.init)
-  let target = targetApplication(targetIdentifier)
+  let targetMatches = targetIdentifier.map {
+    matchingApplications(app: $0, bundle: nil)
+  } ?? []
+  let target = targetMatches.count == 1 ? targetMatches[0] : nil
   var targetApp: [String: Any]? = nil
   var targetVisibility = "unknown"
   if let target = target {
@@ -1611,6 +1690,28 @@ func observe(_ object: [String: Any]) {
   if let targetWindowId = targetWindowId {
     response["targetWindowId"] = targetWindowId
   }
+  let requestedMatches = targetMatches
+  let resolutionStatus: String
+  if targetIdentifier == nil {
+    resolutionStatus = targetApp == nil ? "not-found" : "implicit-frontmost"
+  } else if requestedMatches.isEmpty {
+    resolutionStatus = "not-found"
+  } else if requestedMatches.count > 1 {
+    resolutionStatus = "ambiguous"
+  } else if targetWindowId != nil &&
+      number(targetApp?["window"].flatMap { ($0 as? [String: Any])?["windowId"] }).map(Int.init) != targetWindowId {
+    resolutionStatus = "window-not-found"
+  } else {
+    resolutionStatus = "unique"
+  }
+  response["resolution"] = [
+    "status": resolutionStatus,
+    "matchCount": requestedMatches.count,
+    "requestedApp": targetIdentifier as Any,
+    "requestedWindowId": targetWindowId as Any,
+    "application": canonicalAppFact(targetApp),
+    "window": canonicalWindowFact(targetApp?["window"] as? [String: Any]),
+  ]
   if let interference = frontmostResolution.interference {
     response["interference"] = interference
   }
@@ -1618,6 +1719,8 @@ func observe(_ object: [String: Any]) {
   var perception: [String: Any] = [
     "enabled": includePerception,
     "source": "macos-accessibility",
+    "detail": axDetail,
+    "hardCap": axDetail == "full" ? 400 : 80,
     "limit": perceptionLimit,
     "accessibilityElements": [],
     "limitations": [],
@@ -1665,6 +1768,9 @@ func observe(_ object: [String: Any]) {
     ])
   }
   perception["limitations"] = perceptionLimitations
+  perception["truncated"] = perceptionLimitations.contains {
+    ($0["code"] ?? "").contains("truncated")
+  }
   response["perception"] = perception
   if !limitations.isEmpty {
     response["limitations"] = limitations
@@ -1684,6 +1790,244 @@ func permissionsStatus() {
 
 func currentCursor() -> CGPoint {
   CGEvent(source: nil)?.location ?? CGPoint.zero
+}
+
+let supportedDispatchModes = Set([
+  "target-bound-background",
+  "verified-foreground-fallback",
+  "unsupported",
+])
+
+func unsupportedDispatch(
+  _ message: String,
+  method: String,
+  visibility: String = "unknown",
+  code: String = "target-bound-action-unsupported",
+  extra: [String: Any] = [:]
+) {
+  var result: [String: Any] = [
+    "ok": false,
+    "method": method,
+    "targetVisibility": visibility,
+    "dispatchMode": "unsupported",
+    "dispatched": false,
+    "limitation": ["code": code, "message": message],
+  ]
+  for (key, value) in extra {
+    result[key] = value
+  }
+  json(result)
+}
+
+func exactForegroundRecipient(
+  target: NSRunningApplication,
+  windowId: Int
+) -> (ok: Bool, evidence: [String: Any]) {
+  let workspace = NSWorkspace.shared.frontmostApplication
+  let focused = accessibilityFocusedApplication()
+  let focusedWindow = focused.flatMap {
+    focusedWindowElement(pid: $0.processIdentifier)
+  }
+  let focusedSummary = focusedWindow.map {
+    windowSummary($0, pid: target.processIdentifier)
+  }
+  let focusedWindowId = number(focusedSummary?["windowId"]).map(Int.init)
+  let ok = workspace?.processIdentifier == target.processIdentifier &&
+    focused?.processIdentifier == target.processIdentifier &&
+    focusedWindowId == windowId
+  return (
+    ok,
+    [
+      "verified": ok,
+      "targetPid": Int(target.processIdentifier),
+      "targetBundleIdentifier": target.bundleIdentifier as Any,
+      "targetWindowId": windowId,
+      "workspaceFrontmostPid": workspace.map { Int($0.processIdentifier) } as Any,
+      "systemFocusedPid": focused.map { Int($0.processIdentifier) } as Any,
+      "systemFocusedWindowId": focusedWindowId as Any,
+      "verifiedBy": [
+        "workspace-frontmost-application",
+        "system-focused-application",
+        "system-focused-exact-window",
+      ],
+    ]
+  )
+}
+
+func keyCode(_ key: String) -> CGKeyCode? {
+  let keys: [String: CGKeyCode] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7,
+    "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15,
+    "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22,
+    "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29,
+    "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "return": 36,
+    "enter": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42,
+    ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "tab": 48, "space": 49,
+    "`": 50, "delete": 51, "escape": 53, "left": 123, "right": 124,
+    "down": 125, "up": 126,
+  ]
+  return keys[key.lowercased()]
+}
+
+func eventFlags(_ modifiers: [String]) -> CGEventFlags {
+  var flags: CGEventFlags = []
+  for modifier in modifiers.map({ $0.lowercased() }) {
+    if ["cmd", "command", "meta"].contains(modifier) { flags.insert(.maskCommand) }
+    if modifier == "shift" { flags.insert(.maskShift) }
+    if ["option", "alt"].contains(modifier) { flags.insert(.maskAlternate) }
+    if ["control", "ctrl"].contains(modifier) { flags.insert(.maskControl) }
+  }
+  return flags
+}
+
+func verifiedKeyboardFallback(_ object: [String: Any]) {
+  let actionType = object["type"] as? String ?? "key"
+  let method = "keyboard-pid-fallback"
+  if actionType == "paste" {
+    unsupportedDispatch(
+      "Public pasteboard APIs do not provide a reliable acknowledgement that the exact target consumed injected paste contents.",
+      method: "pasteboard-keyboard-fallback",
+      code: "paste-consumption-unverifiable"
+    )
+    return
+  }
+  guard AXIsProcessTrusted(),
+    let targetIdentifier = object["targetApp"] as? String,
+    let targetPid = number(object["targetPid"]).map(Int.init),
+    let windowId = number(object["targetWindowId"]).map(Int.init),
+    let target = NSWorkspace.shared.runningApplications.first(where: {
+      Int($0.processIdentifier) == targetPid && appMatches($0, targetIdentifier)
+    }) else {
+    unsupportedDispatch(
+      "Keyboard fallback requires Accessibility and an observed app identity with matching bundle/name, PID, and exact window id.",
+      method: method
+    )
+    return
+  }
+  let visibility =
+    resolvedFrontmostApplication()?.processIdentifier == target.processIdentifier
+      ? "frontmost" : "background"
+  guard let selection = preferredWindow(
+    pid: target.processIdentifier,
+    explicitWindowId: windowId
+  ), number(selection.summary["windowId"]).map(Int.init) == windowId,
+    selection.summary["minimized"] as? Bool != true else {
+    unsupportedDispatch("The exact target window is unavailable or minimized.", method: method, visibility: visibility)
+    return
+  }
+  let before = exactForegroundRecipient(target: target, windowId: windowId)
+  guard before.ok else {
+    unsupportedDispatch(
+      "Public APIs cannot route raw keyboard input to a background exact window; verified foreground recipient proof was unavailable.",
+      method: method,
+      visibility: visibility,
+      code: "verified-foreground-recipient-required",
+      extra: ["recipientBefore": before.evidence]
+    )
+    return
+  }
+  let pid = target.processIdentifier
+  let down: CGEvent
+  let up: CGEvent
+  if actionType == "type" || actionType == "typeText" {
+    guard let text = object["text"] as? String else {
+      unsupportedDispatch("typeText requires text.", method: method, visibility: visibility)
+      return
+    }
+    guard let createdDown = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
+      let createdUp = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else {
+      unsupportedDispatch("Could not create Unicode keyboard events.", method: method, visibility: visibility)
+      return
+    }
+    down = createdDown
+    up = createdUp
+    let utf16 = Array(text.utf16)
+    utf16.withUnsafeBufferPointer { buffer in
+      down.keyboardSetUnicodeString(
+        stringLength: buffer.count,
+        unicodeString: buffer.baseAddress
+      )
+      up.keyboardSetUnicodeString(
+        stringLength: buffer.count,
+        unicodeString: buffer.baseAddress
+      )
+    }
+  } else {
+    let key = object["key"] as? String ?? ""
+    guard let code = keyCode(key),
+      let createdDown = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+      let createdUp = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+      unsupportedDispatch("The requested key has no supported public virtual-key mapping.", method: method, visibility: visibility)
+      return
+    }
+    down = createdDown
+    up = createdUp
+    let modifiers = object["modifiers"] as? [String] ?? []
+    down.flags = eventFlags(modifiers)
+    up.flags = eventFlags(modifiers)
+  }
+  let dispatchRecipient = exactForegroundRecipient(
+    target: target,
+    windowId: windowId
+  )
+  guard dispatchRecipient.ok else {
+    unsupportedDispatch(
+      "Keyboard recipient focus drifted while preparing the event; nothing was dispatched.",
+      method: method,
+      visibility: visibility,
+      code: "keyboard-recipient-focus-drift",
+      extra: [
+        "recipientInitial": before.evidence,
+        "recipientBefore": dispatchRecipient.evidence,
+      ]
+    )
+    return
+  }
+  // Once keyDown is posted, always post its paired keyUp to avoid leaving
+  // a key or modifier logically held if focus changes between the events.
+  down.postToPid(pid)
+  up.postToPid(pid)
+  usleep(20_000)
+  let after = exactForegroundRecipient(target: target, windowId: windowId)
+  guard after.ok else {
+    json([
+      "ok": false,
+      "method": method,
+      "targetVisibility": visibility,
+      "dispatchMode": "verified-foreground-fallback",
+      "dispatchState": "partial",
+      "dispatched": true,
+      "recipientInitial": before.evidence,
+      "recipientBefore": dispatchRecipient.evidence,
+      "recipientAfter": after.evidence,
+      "error": "Keyboard recipient focus drifted after the paired event dispatch.",
+      "limitation": [
+        "code": "keyboard-recipient-focus-drift",
+        "message": "The keyDown/keyUp pair was delivered, but recipient proof changed before completion.",
+      ],
+    ])
+    return
+  }
+  json([
+    "ok": true,
+    "method": method,
+    "targetVisibility": visibility,
+    "dispatchMode": "verified-foreground-fallback",
+    "dispatchState": "complete",
+    "dispatched": true,
+    "recipientInitial": before.evidence,
+    "recipientBefore": dispatchRecipient.evidence,
+    "recipientAfter": after.evidence,
+  ])
+}
+
+func unsupportedPointerAction(_ object: [String: Any]) {
+  let type = object["type"] as? String ?? "pointer"
+  unsupportedDispatch(
+    "Public APIs do not provide verified background exact-window routing for \(type); no raw pointer event was posted.",
+    method: "pointer-routing",
+    code: "background-exact-window-routing-unsupported"
+  )
 }
 
 func hitTestExactWindowTarget(
@@ -1753,17 +2097,12 @@ func coordinateClick(_ object: [String: Any]) {
   let point = CGPoint(x: coordinateX ?? 0, y: coordinateY ?? 0)
   var visibility = "unknown"
   func unsupported(_ message: String) {
-    json([
-      "ok": false,
-      "method": "accessibility-coordinate-action",
-      "targetVisibility": visibility,
-      "point": ["x": point.x, "y": point.y],
-      "dispatched": false,
-      "limitation": [
-        "code": "target-bound-action-unsupported",
-        "message": message,
-      ],
-    ])
+    unsupportedDispatch(
+      message,
+      method: "accessibility-coordinate-action",
+      visibility: visibility,
+      extra: ["point": ["x": point.x, "y": point.y]]
+    )
   }
   guard AXIsProcessTrusted(),
     coordinateX?.isFinite == true,
@@ -1824,6 +2163,7 @@ func coordinateClick(_ object: [String: Any]) {
     "point": ["x": point.x, "y": point.y],
     "matchStatus": "unique",
     "matchedElement": hit.candidate,
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -1926,6 +2266,22 @@ func setText(_ object: [String: Any]) {
       candidates: [candidate]
     )
   }
+  guard axHasStringValue(element, kAXValueAttribute) else {
+    json([
+      "ok": false,
+      "method": "accessibility-set-value",
+      "query": query,
+      "matchStatus": "unique",
+      "matchedElement": candidate,
+      "dispatchMode": "unsupported",
+      "dispatched": false,
+      "limitation": [
+        "code": "ax-string-value-required",
+        "message": "The matched writable AXValue is not a string value.",
+      ],
+    ])
+    return
+  }
   let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFTypeRef)
   guard result == .success else {
     targetBoundActionError(
@@ -1944,6 +2300,165 @@ func setText(_ object: [String: Any]) {
     "matchStatus": "unique",
     "matchedElement": candidate,
     "characterCount": text.count,
+    "valueType": "string",
+    "dispatchMode": "target-bound-background",
+    "dispatched": true,
+  ])
+}
+
+func selectedTextRanges(
+  value: String,
+  selectionType: String,
+  text: String,
+  prefix: String?,
+  suffix: String?
+) -> [NSRange] {
+  let nsValue = value as NSString
+  var ranges: [NSRange] = []
+  var search = NSRange(location: 0, length: nsValue.length)
+  while search.length > 0 {
+    let found = nsValue.range(of: text, options: [], range: search)
+    if found.location == NSNotFound { break }
+    let before = found.location
+    let after = found.location + found.length
+    let prefixMatches = prefix == nil ||
+      (before >= (prefix! as NSString).length &&
+        nsValue.substring(with: NSRange(
+          location: before - (prefix! as NSString).length,
+          length: (prefix! as NSString).length
+        )) == prefix!)
+    let suffixMatches = suffix == nil ||
+      (after + (suffix! as NSString).length <= nsValue.length &&
+        nsValue.substring(with: NSRange(
+          location: after,
+          length: (suffix! as NSString).length
+        )) == suffix!)
+    if prefixMatches && suffixMatches {
+      ranges.append(selectionType == "text"
+        ? found
+        : NSRange(
+            location: selectionType == "cursor_before"
+              ? found.location
+              : found.location + found.length,
+            length: 0
+          ))
+    }
+    let firstCharacter = nsValue.rangeOfComposedCharacterSequence(at: found.location)
+    let next = NSMaxRange(firstCharacter)
+    search = NSRange(location: next, length: max(nsValue.length - next, 0))
+  }
+  return ranges
+}
+
+func selectText(_ object: [String: Any]) {
+  let method = "accessibility-set-selected-text-range"
+  guard AXIsProcessTrusted() else {
+    targetBoundActionError("Accessibility permission is required before selecting AX text", method: method)
+  }
+  guard let targetIdentifier = object["targetApp"] as? String,
+    let query = object["query"] as? String,
+    let targetWindowId = number(object["targetWindowId"]).map(Int.init),
+    let selector = object["selector"] as? [String: Any],
+    isValidAccessibilityCandidateSelector(selector),
+    let target = targetApplication(targetIdentifier),
+    let window = preferredWindow(
+      pid: target.processIdentifier,
+      explicitWindowId: targetWindowId
+    )?.element else {
+    targetBoundActionError("selectText requires one resolved target app, window, and observed AX selector", method: method)
+  }
+  let matched = matchingWritableElements(
+    window: window,
+    query: query,
+    limit: 2,
+    selector: selector
+  )
+  guard !matched.truncated, matched.matches.count == 1 else {
+    targetBoundActionError(
+      "selectText requires one unique writable AX candidate",
+      method: method,
+      query: query,
+      matchStatus: matched.truncated ? "incomplete" : matched.matches.isEmpty ? "none" : "multiple",
+      candidates: matched.matches.map { $0.1 }
+    )
+  }
+  let (element, candidate) = matched.matches[0]
+  guard axAttributeSettable(element, kAXSelectedTextRangeAttribute),
+    let value = axString(element, kAXValueAttribute) else {
+    json([
+      "ok": false,
+      "method": method,
+      "matchStatus": "unique",
+      "matchedElement": candidate,
+      "dispatchMode": "unsupported",
+      "dispatched": false,
+      "limitation": [
+        "code": "ax-selected-text-range-unsupported",
+        "message": "The matched text control does not expose a settable AXSelectedTextRange string range.",
+      ],
+    ])
+    return
+  }
+  let selectionType = object["selectionType"] as? String ?? ""
+  let selectionText = object["text"] as? String
+  let prefix = object["prefix"] as? String
+  let suffix = object["suffix"] as? String
+  guard ["text", "cursor_before", "cursor_after"].contains(selectionType),
+    let selectionText = selectionText,
+    !selectionText.isEmpty else {
+    targetBoundActionError(
+      "selectText requires selectionType text, cursor_before, or cursor_after and non-empty text",
+      method: method,
+      query: query
+    )
+  }
+  let ranges = selectedTextRanges(
+    value: value,
+    selectionType: selectionType,
+    text: selectionText,
+    prefix: prefix,
+    suffix: suffix
+  )
+  guard ranges.count == 1 else {
+    targetBoundActionError(
+      ranges.isEmpty ? "No text range matched the requested selection" : "Multiple text ranges matched; add prefix or suffix",
+      method: method,
+      query: query,
+      matchStatus: ranges.isEmpty ? "none" : "multiple",
+      candidates: [candidate]
+    )
+  }
+  var range = CFRange(location: ranges[0].location, length: ranges[0].length)
+  guard let rangeValue = AXValueCreate(.cfRange, &range) else {
+    targetBoundActionError("Could not encode AX selected text range", method: method, query: query)
+  }
+  let result = AXUIElementSetAttributeValue(
+    element,
+    kAXSelectedTextRangeAttribute as CFString,
+    rangeValue
+  )
+  guard result == .success else {
+    json([
+      "ok": false,
+      "method": method,
+      "matchStatus": "unique",
+      "matchedElement": candidate,
+      "dispatched": false,
+      "limitation": [
+        "code": "ax-selected-text-range-unsupported",
+        "message": "AXSelectedTextRange rejected the requested string range.",
+      ],
+    ])
+    return
+  }
+  json([
+    "ok": true,
+    "method": method,
+    "matchStatus": "unique",
+    "matchedElement": candidate,
+    "selectionType": selectionType,
+    "range": ["location": range.location, "length": range.length],
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -2003,6 +2518,7 @@ func pressText(_ object: [String: Any]) {
     "query": text,
     "matchStatus": "unique",
     "matchedElement": candidate,
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -2078,6 +2594,7 @@ func confirmText(_ object: [String: Any]) {
     "query": query,
     "matchStatus": "unique",
     "matchedElement": candidate,
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -2633,6 +3150,7 @@ final class McpComputerUseSession {
   var includeScreenshotData: Bool
   var includePerception: Bool
   var perceptionLimit: Int
+  var axDetail: String
   var confirmRisk: String?
   var planOnly: Bool
   var status: String = "idle"
@@ -2642,7 +3160,10 @@ final class McpComputerUseSession {
   var policy: [String: Any]?
   var error: [String: Any]?
   var agentCursor: [String: Double]?
+  var cursorEstablished = false
   var cursorEstablishedByAction = false
+  var cursorSource: String?
+  var cursorNeedsInitialization = true
   var cursorTargetWindowId: Int?
   var cursorWindowOffset: [String: Double]?
   var pointerPath: [[String: Any]] = []
@@ -2664,6 +3185,7 @@ final class McpComputerUseSession {
     self.includeScreenshotData = (args["includeScreenshotData"] as? Bool) == true
     self.includePerception = (args["includePerception"] as? Bool) ?? true
     self.perceptionLimit = boundedMcpInt(args["perceptionLimit"], fallback: 40, min: 0, max: 80)
+    self.axDetail = args["axDetail"] as? String == "full" ? "full" : "bounded"
     self.confirmRisk = args["confirmRisk"] as? String
     self.planOnly = (args["planOnly"] as? Bool) == true
     self.createdAtMs = nowUnixTimestampMs()
@@ -2682,6 +3204,9 @@ final class McpComputerUseSession {
     includeScreenshotData = args["includeScreenshotData"] as? Bool == true
     includePerception = (args["includePerception"] as? Bool) ?? includePerception
     perceptionLimit = boundedMcpInt(args["perceptionLimit"], fallback: perceptionLimit, min: 0, max: 80)
+    if let detail = args["axDetail"] as? String {
+      axDetail = detail == "full" ? "full" : "bounded"
+    }
     if let confirm = args["confirmRisk"] as? String {
       confirmRisk = confirm
     }
@@ -2691,6 +3216,14 @@ final class McpComputerUseSession {
     if targetApp != previousTargetApp ||
       targetWindowId != previousTargetWindowId {
       mcpRotateOverlayOwner(self)
+      agentCursor = nil
+      cursorEstablished = false
+      cursorEstablishedByAction = false
+      cursorSource = nil
+      cursorTargetWindowId = nil
+      cursorWindowOffset = nil
+      pointerPath.removeAll()
+      cursorNeedsInitialization = true
     }
   }
 
@@ -2713,7 +3246,9 @@ final class McpComputerUseSession {
       "systemCursor": observation?["systemCursor"] ?? observation?["cursor"] ?? NSNull(),
       "agentCursor": agentCursor as Any,
       "cursor": agentCursor as Any,
+      "cursorEstablished": cursorEstablished,
       "cursorEstablishedByAction": cursorEstablishedByAction,
+      "cursorSource": cursorSource as Any,
       "cursorTargetWindowId": cursorTargetWindowId as Any,
       "cursorWindowOffset": cursorWindowOffset as Any,
       "pointerPath": pointerPath,
@@ -2723,6 +3258,7 @@ final class McpComputerUseSession {
       "pendingAction": NSNull(),
       "policy": policy as Any,
       "error": error as Any,
+      "resolution": observation?["resolution"] ?? NSNull(),
     ]
   }
 }
@@ -2885,7 +3421,13 @@ func mcpPublishOverlay(
     ? mcpAgentCursorPath(from: origin, to: point, source: actionType ?? "action")
     : []
   session.agentCursor = point
-  session.cursorEstablishedByAction = true
+  session.cursorEstablished = true
+  if recordMovement {
+    session.cursorEstablishedByAction = true
+    session.cursorSource = "action"
+  } else if session.cursorSource == nil {
+    session.cursorSource = "session-start"
+  }
   if recordMovement {
     session.pointerPath.append(contentsOf: path)
     if session.pointerPath.count > maxMcpPointerPathItems {
@@ -3176,7 +3718,9 @@ func mcpDestroyOverlay(
   _ = mcpOverlayRequest(["type": "destroy", "payload": payload])
   if clearLogicalCursor {
     session.agentCursor = nil
+    session.cursorEstablished = false
     session.cursorEstablishedByAction = false
+    session.cursorSource = nil
     session.cursorTargetWindowId = nil
     session.cursorWindowOffset = nil
     session.pointerPath.removeAll()
@@ -3255,6 +3799,16 @@ func handleMcpMessage(_ message: [String: Any], sessions: inout [String: McpComp
 
 func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String: McpComputerUseSession]) throws -> [String: Any] {
   switch name {
+  case "computer.inventory":
+    let inventory = applicationInventory(args)
+    return formatMcpToolResult([
+      "ok": true,
+      "tool": name,
+      "status": "completed",
+      "permissions": mcpPermissions(from: inventory),
+      "inventory": inventory,
+    ],
+    includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   case "computer.permissions_status":
     return formatMcpToolResult(
       mcpPermissionsStatus(args),
@@ -3406,6 +3960,7 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
   var request: [String: Any] = [
     "includePerception": session.includePerception,
     "perceptionLimit": session.perceptionLimit,
+    "axDetail": session.axDetail,
   ]
   if let targetApp = session.targetApp {
     request["targetApp"] = targetApp
@@ -3452,10 +4007,8 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
     window["minimized"] as? Bool != true {
     session.targetWindowId = number(window["windowId"] ?? window["id"]).map(Int.init)
   }
-  if !hadObservation &&
-    session.agentCursor == nil &&
-    !session.cursorEstablishedByAction {
-    session.agentCursor = mcpPoint(result["systemCursor"] ?? result["cursor"])
+  if !hadObservation || session.cursorNeedsInitialization {
+    mcpInitializeSessionCursor(session)
   }
   session.updatedAtMs = nowUnixTimestampMs()
   mcpReconcileOverlayAfterObservation(session)
@@ -3463,7 +4016,7 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
 }
 
 func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
-  guard session.cursorEstablishedByAction, var point = session.agentCursor else {
+  guard session.cursorEstablished, var point = session.agentCursor else {
     return
   }
   guard
@@ -3476,7 +4029,9 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
   else {
     mcpClaimHiddenOverlay(session)
     session.agentCursor = nil
+    session.cursorEstablished = false
     session.cursorEstablishedByAction = false
+    session.cursorSource = nil
     session.cursorTargetWindowId = nil
     session.cursorWindowOffset = nil
     session.pointerPath.removeAll()
@@ -3486,7 +4041,9 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
     anchoredWindowId != windowId {
     mcpClaimHiddenOverlay(session)
     session.agentCursor = nil
+    session.cursorEstablished = false
     session.cursorEstablishedByAction = false
+    session.cursorSource = nil
     session.cursorTargetWindowId = nil
     session.cursorWindowOffset = nil
     session.pointerPath.removeAll()
@@ -3514,9 +4071,58 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
     point: point,
     actionType: nil,
     actionState: session.overlay["state"] as? String ?? "active",
-    method: "session-reconcile",
+    method: session.cursorSource == "session-start"
+      ? "session-start"
+      : "session-reconcile",
     recordMovement: false
   )
+}
+
+func mcpInitializeSessionCursor(_ session: McpComputerUseSession) {
+  guard
+    session.cursorNeedsInitialization,
+    let targetApp = session.observation?["targetApp"] as? [String: Any],
+    let window = targetApp["window"] as? [String: Any],
+    window["minimized"] as? Bool != true,
+    let windowId = number(window["windowId"] ?? window["id"]).map(Int.init),
+    let bounds = mcpWindowBounds(window),
+    let x = number(bounds["x"]),
+    let y = number(bounds["y"]),
+    let width = number(bounds["width"]),
+    let height = number(bounds["height"]),
+    width > 0,
+    height > 0
+  else {
+    return
+  }
+  let systemCursor = mcpPoint(
+    session.observation?["systemCursor"] ?? session.observation?["cursor"]
+  )
+  let point: [String: Double]
+  if let systemCursor = systemCursor,
+    let cursorX = systemCursor["x"],
+    let cursorY = systemCursor["y"],
+    cursorX >= x,
+    cursorX <= x + width,
+    cursorY >= y,
+    cursorY <= y + height {
+    point = systemCursor
+  } else {
+    point = [
+      "x": x + width / 2,
+      "y": y + height / 2,
+    ]
+  }
+  session.agentCursor = point
+  session.cursorEstablished = true
+  session.cursorEstablishedByAction = false
+  session.cursorSource = "session-start"
+  session.cursorTargetWindowId = windowId
+  session.cursorWindowOffset = [
+    "x": (point["x"] ?? x) - x,
+    "y": (point["y"] ?? y) - y,
+  ]
+  session.cursorNeedsInitialization = false
 }
 
 func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throws -> [String: Any] {
@@ -3617,12 +4223,11 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     rawEvidence = try executeMcpAction(normalized, session: session)
     let evidenceObject = rawEvidence as? [String: Any]
     let limitation = evidenceObject?["limitation"] as? [String: Any]
-    let limitationCode = limitation?["code"] as? String
     status = evidenceObject?["ok"] as? Bool == false ? "failed" : "completed"
     errorMessage = evidenceObject?["error"] as? String ??
       evidenceObject?["reason"] as? String ??
       limitation?["message"] as? String
-    if limitationCode == "target-bound-action-unsupported" &&
+    if evidenceObject?["dispatchMode"] as? String == "unsupported" &&
       evidenceObject?["dispatched"] as? Bool != true {
       status = "blocked"
       finalPolicy = mcpPolicy(
@@ -3820,7 +4425,6 @@ func mcpIsUnsupportedTargetBoundAction(_ action: [String: Any]) -> Bool {
   let type = action["type"] as? String ?? ""
   return [
     "doubleClick", "rightClick", "scroll", "drag",
-    "type", "key", "hotkey",
   ].contains(type)
 }
 
@@ -3830,6 +4434,7 @@ func mcpBlockedEvidence(_ policy: [String: Any]) -> Any {
   }
   return [
     "ok": false,
+    "dispatchMode": "unsupported",
     "dispatched": false,
     "limitation": [
       "code": "target-bound-action-unsupported",
@@ -3888,6 +4493,33 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       nativeAction["targetWindowId"] = targetWindowId
     }
     return runNativeHelperCommand("click", nativeAction)
+  case "doubleClick", "rightClick", "scroll", "drag":
+    var nativeAction = action
+    nativeAction["targetApp"] = session.targetApp as Any
+    nativeAction["targetWindowId"] = session.targetWindowId as Any
+    return runNativeHelperCommand(type, nativeAction)
+  case "type", "typeText", "key", "pressKey", "hotkey", "paste":
+    guard let targetApp = session.targetApp,
+      let targetWindowId = session.targetWindowId else {
+      return [
+        "ok": false,
+        "dispatchMode": "unsupported",
+        "dispatched": false,
+        "limitation": [
+          "code": "target-window-unavailable",
+          "message": "Keyboard dispatch requires an exact target app and window.",
+        ],
+      ]
+    }
+    var nativeAction = action
+    nativeAction["type"] = type
+    nativeAction["targetApp"] = targetApp
+    nativeAction["targetWindowId"] = targetWindowId
+    if let targetAppFact = session.observation?["targetApp"] as? [String: Any],
+      let targetPid = number(targetAppFact["processIdentifier"]).map(Int.init) {
+      nativeAction["targetPid"] = targetPid
+    }
+    return runNativeHelperCommand(type, nativeAction)
   case "wait":
     let waitMs = boundedMcpInt(action["ms"], fallback: 1_000, min: 0, max: 10_000)
     usleep(useconds_t(waitMs * 1_000))
@@ -3957,6 +4589,29 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       method: "accessibility-set-value"
     )
     return mergeDictionaries(match, runNativeHelperCommand("setText", nativeAction))
+  case "selectText":
+    guard let targetApp = session.targetApp else {
+      return ["ok": false, "reason": "selectText requires a target app", "dispatched": false]
+    }
+    let query = try mcpRequiredString(action["query"], "query")
+    let match = mcpFindText(
+      query: query,
+      maxMatches: 2,
+      session: session,
+      requireWritable: true
+    )
+    guard match["matchStatus"] as? String == "unique",
+      let candidate = (match["matches"] as? [[String: Any]])?.first else {
+      return mergeDictionaries(match, ["ok": false, "dispatched": false])
+    }
+    var nativeAction = action
+    nativeAction["targetApp"] = targetApp
+    nativeAction["query"] = query
+    nativeAction["selector"] = accessibilityCandidateSelector(candidate, query: query)
+    if let targetWindowId = session.targetWindowId {
+      nativeAction["targetWindowId"] = targetWindowId
+    }
+    return mergeDictionaries(match, runNativeHelperCommand("selectText", nativeAction))
   case "pressText":
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "pressText requires a target app"]
@@ -4458,12 +5113,23 @@ func normalizeMcpAction(_ action: [String: Any]) throws -> [String: Any] {
     normalized["text"] = try mcpRequiredString(action["text"] ?? action["query"] ?? action["target"], "text")
   case "setText":
     normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"] ?? action["textQuery"], "query")
-    normalized["text"] = action["text"] as? String ?? ""
+    guard let text = action["text"] as? String else {
+      throw McpServerError(code: -32602, message: "setText text must be a string AXValue")
+    }
+    normalized["text"] = text
+  case "selectText":
+    normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"], "query")
+    guard let selectionType = action["selectionType"] as? String,
+      ["text", "cursor_before", "cursor_after"].contains(selectionType) else {
+      throw McpServerError(code: -32602, message: "selectText selectionType must be text, cursor_before, or cursor_after")
+    }
+    normalized["selectionType"] = selectionType
+    normalized["text"] = try mcpRequiredString(action["text"], "text")
   case "confirmText":
     normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"] ?? action["text"], "query")
-  case "type":
+  case "type", "typeText", "paste":
     normalized["text"] = action["text"] as? String ?? ""
-  case "key", "hotkey":
+  case "key", "pressKey", "hotkey":
     normalized["key"] = try mcpRequiredString(action["key"], "key")
   case "wait":
     normalized["ms"] = boundedMcpInt(action["ms"], fallback: 1_000, min: 0, max: 10_000)
@@ -4581,14 +5247,14 @@ func mcpRiskLevel(_ action: [String: Any]) -> String {
       return "high"
     }
   }
-  if (type == "key" || type == "hotkey"),
+  if (type == "key" || type == "pressKey" || type == "hotkey"),
     let key = (action["key"] as? String)?.lowercased(),
     let modifiers = action["modifiers"] as? [String],
     modifiers.map({ $0.lowercased() }).contains(where: { ["cmd", "command", "meta"].contains($0) }),
     ["delete", "q", "w"].contains(key) {
     return "high"
   }
-  return ["click", "clickText", "pressText", "doubleClick", "rightClick", "scroll", "type", "key", "hotkey", "drag", "setText", "confirmText"].contains(type) ? "medium" : "low"
+  return ["click", "clickText", "pressText", "doubleClick", "rightClick", "scroll", "type", "typeText", "paste", "key", "pressKey", "hotkey", "drag", "setText", "selectText", "confirmText"].contains(type) ? "medium" : "low"
 }
 
 func appendMcpTrace(
@@ -4694,11 +5360,27 @@ func mcpAudit(
 }
 
 func traceMcpAction(_ action: [String: Any]) -> [String: Any] {
-  if action["type"] as? String == "setText" {
+  if action["type"] as? String == "setText" ||
+    action["type"] as? String == "selectText" ||
+    action["type"] as? String == "type" ||
+    action["type"] as? String == "typeText" ||
+    action["type"] as? String == "paste" {
     var copy = action
     let text = copy.removeValue(forKey: "text") as? String ?? ""
     copy["textOmitted"] = true
     copy["characterCount"] = text.count
+    if action["type"] as? String == "selectText" {
+      let prefix = copy.removeValue(forKey: "prefix") as? String
+      let suffix = copy.removeValue(forKey: "suffix") as? String
+      copy["prefixProvided"] = prefix != nil
+      copy["suffixProvided"] = suffix != nil
+      if let prefix = prefix {
+        copy["prefixCharacterCount"] = prefix.count
+      }
+      if let suffix = suffix {
+        copy["suffixCharacterCount"] = suffix.count
+      }
+    }
     return copy
   }
   return action
@@ -4760,7 +5442,8 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   let policy = result["policy"] as? [String: Any]
   let evidence = result["evidence"] as? [String: Any]
 
-  if tool == "computer.permissions_status" || tool == "computer.start_session" ||
+  if tool == "computer.inventory" ||
+    tool == "computer.permissions_status" || tool == "computer.start_session" ||
     tool == "computer.observe" ||
     policy?["kind"] as? String == "needs-permission" {
     compact["permissions"] = mcpCompactPermissions(result["permissions"])
@@ -4773,8 +5456,13 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   if let target = mcpCompactTarget(state: state, observation: observation) {
     compact["target"] = target
   }
+  if tool == "computer.start_session", let resolution = state?["resolution"] {
+    compact["resolution"] = resolution
+  }
 
   switch tool {
+  case "computer.inventory":
+    compact["inventory"] = result["inventory"]
   case "computer.observe":
     compact["observation"] = mcpCompactObservation(state, observation: observation)
   case "computer.find_text":
@@ -4909,8 +5597,13 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
     "ok": evidence?["ok"] as? Bool ?? ((result["status"] as? String) == "completed"),
   ]
   mcpAssign(&compact, "method", evidence?["method"])
+  mcpAssign(&compact, "dispatchMode", evidence?["dispatchMode"])
+  mcpAssign(&compact, "dispatchState", evidence?["dispatchState"])
   mcpAssign(&compact, "matchStatus", evidence?["matchStatus"])
   mcpAssign(&compact, "characterCount", evidence?["characterCount"])
+  mcpAssign(&compact, "valueType", evidence?["valueType"])
+  mcpAssign(&compact, "selectionType", evidence?["selectionType"])
+  mcpAssign(&compact, "range", evidence?["range"])
   mcpAssign(&compact, "waitMs", evidence?["waitMs"])
   mcpAssign(&compact, "dispatched", evidence?["dispatched"])
   if let matched = evidence?["matchedElement"] as? [String: Any] {
@@ -4944,7 +5637,8 @@ func mcpCompactExecution(_ result: [String: Any]) -> [String: Any] {
       (usesNativeDispatch
         ? evidence?["dispatched"] as? Bool == true
         : evidence?["ok"] as? Bool == true),
-    "dispatch": usesNativeDispatch ? "target-bound" : "none",
+    "dispatch": evidence?["dispatchMode"] ??
+      (usesNativeDispatch ? "unsupported" : "none"),
   ]
 }
 
@@ -5598,6 +6292,16 @@ func mergeDictionaries(_ left: [String: Any], _ right: [String: Any]) -> [String
 func mcpToolDefinitions() -> [[String: Any]] {
   [
     [
+      "name": "computer.inventory",
+      "description": "List running applications and their Accessibility windows without creating a session.",
+      "inputSchema": objectSchema([
+        "app": stringSchema("Optional app name or bundle identifier filter."),
+        "bundle": stringSchema("Optional exact bundle identifier filter."),
+        "windowId": integerSchema("Optional exact window id filter.", 1, Int.max),
+        "includeDiagnostics": booleanSchema("Include the full internal result for explicit debugging. Defaults to false."),
+      ]),
+    ],
+    [
       "name": "computer.start_session",
       "description": "Start a Computer Use session bound to an optional target app and return typed observation evidence.",
       "inputSchema": objectSchema([
@@ -5606,6 +6310,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includePerception": booleanSchema("Include bounded Accessibility/window perception facts. Defaults to true."),
         "perceptionLimit": integerSchema("Maximum returned perception elements, from 0 to 80.", 0, 80),
+        "axDetail": enumSchema(["bounded", "full"], "Accessibility detail level. Defaults to bounded; full uses a fixed safety cap and reports truncation."),
         "confirmRisk": enumSchema(["high", "all"], "Risk confirmation level for high-risk actions in this session."),
         "planOnly": booleanSchema("Preflight side effects but block native input. Defaults to false."),
         "sessionId": stringSchema("Optional stable session id. Defaults to the server's default session."),
@@ -5622,6 +6327,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includePerception": booleanSchema("Include bounded Accessibility/window perception facts. Defaults to true."),
         "perceptionLimit": integerSchema("Maximum returned perception elements, from 0 to 80.", 0, 80),
+        "axDetail": enumSchema(["bounded", "full"], "Accessibility detail level. Defaults to bounded; full uses a fixed safety cap and reports truncation."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ]),
     ],
@@ -5640,7 +6346,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "name": "computer.act",
       "description": "Run a typed Computer Use action through the shared safety policy, permission gate, and audit trail.",
       "inputSchema": objectSchema([
-        "action": ["type": "object", "description": "Computer Use action. click, pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.", "additionalProperties": true],
+        "action": ["type": "object", "description": "Computer Use action. click, pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
@@ -5700,8 +6406,22 @@ func dispatch(_ command: String, _ object: [String: Any]) {
     permissionsStatus()
   case "click":
     coordinateClick(object)
+  case "doubleClick", "rightClick", "scroll", "drag":
+    var action = object
+    action["type"] = command
+    unsupportedPointerAction(action)
+  case "type", "typeText", "key", "pressKey", "hotkey", "paste":
+    var action = object
+    action["type"] = command
+    verifiedKeyboardFallback(action)
   case "setText":
     setText(object)
+  case "selectText":
+    selectText(object)
+  case "inventory":
+    var result = applicationInventory(object)
+    result["ok"] = true
+    json(result)
   case "pressText":
     pressText(object)
   case "confirmText":

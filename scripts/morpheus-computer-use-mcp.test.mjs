@@ -37,6 +37,36 @@ function fakeNativeClient(options = {}) {
   return {
     actPayloads,
     observeCalls,
+    async inventory(filters = {}) {
+      if (options.inventoryResult) {
+        return options.inventoryResult(filters);
+      }
+      return {
+        apps: [
+          {
+            name: "Finder",
+            bundleIdentifier: "com.apple.finder",
+            processIdentifier: 42,
+            windows: [targetWindow],
+          },
+        ],
+        appCount: 1,
+        windowCount: 1,
+        accessibilityTrusted: true,
+        resolution: {
+          requested: Object.keys(filters).length > 0,
+          status: "unique",
+          matchCount: 1,
+        },
+      };
+    },
+    async permissionsStatus() {
+      return {
+        accessibilityTrusted: options.accessibilityTrusted ?? true,
+        screenRecording:
+          options.screenRecordingGranted === false ? "denied" : "granted",
+      };
+    },
     async observe(payload = {}) {
       observeCalls.push(payload);
       observeCount += 1;
@@ -65,6 +95,7 @@ function fakeNativeClient(options = {}) {
           options.targetVisibilitySequence?.[observeCount - 1] ??
           options.targetVisibility ??
           "frontmost",
+        resolution: options.resolution,
         recipientProof: options.recipientProof ?? {
           kind: "keyboard-recipient",
           verified: true,
@@ -148,6 +179,7 @@ function fakeNativeClient(options = {}) {
             bounds: { x: payload.x - 20, y: payload.y - 10, width: 40, height: 20 },
             center: { x: payload.x, y: payload.y },
           },
+          dispatchMode: "target-bound-background",
           dispatched: true,
         };
       }
@@ -168,6 +200,8 @@ function fakeNativeClient(options = {}) {
             bounds: { x: 20, y: 40, width: 100, height: 30 },
             center: { x: 70, y: 55 },
           },
+          dispatchMode: "target-bound-background",
+          dispatched: true,
         };
       }
       if (payload.type === "setText") {
@@ -185,6 +219,41 @@ function fakeNativeClient(options = {}) {
             center: { x: 140, y: 105 },
           },
           characterCount: payload.text.length,
+          valueType: "string",
+          dispatchMode: "target-bound-background",
+          dispatched: true,
+        };
+      }
+      if (payload.type === "selectText") {
+        return {
+          ok: options.selectTextSupported !== false,
+          method: "accessibility-set-selected-text-range",
+          matchStatus: "unique",
+          matchedElement: {
+            role: "AXTextField",
+            title: payload.query,
+            writable: true,
+            bounds: { x: 20, y: 90, width: 240, height: 30 },
+            center: { x: 140, y: 105 },
+          },
+          dispatchMode:
+            options.selectTextSupported !== false
+              ? "target-bound-background"
+              : "unsupported",
+          dispatched: options.selectTextSupported !== false,
+          selectionType: payload.selectionType,
+          range: {
+            location: payload.selectionType === "cursor_after" ? 12 : 7,
+            length: payload.selectionType === "text" ? payload.text.length : 0,
+          },
+          ...(options.selectTextSupported === false
+            ? {
+                limitation: {
+                  code: "ax-selected-text-range-unsupported",
+                  message: "AXSelectedTextRange is not settable.",
+                },
+              }
+            : {}),
         };
       }
       if (payload.type === "confirmText") {
@@ -199,6 +268,7 @@ function fakeNativeClient(options = {}) {
               bounds: { x: 20, y: 90, width: 240, height: 30 },
               center: { x: 140, y: 105 },
             },
+            dispatchMode: "unsupported",
             dispatched: false,
             limitation: {
               code: "target-bound-action-unsupported",
@@ -219,7 +289,56 @@ function fakeNativeClient(options = {}) {
             bounds: { x: 20, y: 90, width: 240, height: 30 },
             center: { x: 140, y: 105 },
           },
+          dispatchMode: "target-bound-background",
           dispatched: true,
+        };
+      }
+      if (["doubleClick", "rightClick", "scroll", "drag"].includes(payload.type)) {
+        return {
+          ok: false,
+          method: "pointer-routing",
+          dispatchMode: "unsupported",
+          dispatched: false,
+          limitation: {
+            code: "background-exact-window-routing-unsupported",
+            message: "No verified exact-window raw pointer route.",
+          },
+        };
+      }
+      if (payload.type === "paste") {
+        return {
+          ok: false,
+          method: "pasteboard-keyboard-fallback",
+          dispatchMode: "unsupported",
+          dispatched: false,
+          limitation: {
+            code: "paste-consumption-unverifiable",
+            message: "Paste consumption cannot be acknowledged.",
+          },
+        };
+      }
+      if (["type", "typeText", "key", "pressKey", "hotkey"].includes(payload.type)) {
+        if ((options.targetVisibility ?? "frontmost") === "frontmost") {
+          return {
+            ok: true,
+            method: "keyboard-pid-fallback",
+            dispatchMode: "verified-foreground-fallback",
+            dispatchState: "complete",
+            dispatched: true,
+            recipientInitial: { verified: true },
+            recipientBefore: { verified: true },
+            recipientAfter: { verified: true },
+          };
+        }
+        return {
+          ok: false,
+          method: "keyboard-pid-fallback",
+          dispatchMode: "unsupported",
+          dispatched: false,
+          limitation: {
+            code: "verified-foreground-recipient-required",
+            message: "Exact foreground recipient proof unavailable.",
+          },
         };
       }
       return { ok: true, method: payload.type };
@@ -254,6 +373,7 @@ function managerFactoryWithNative(nativeClient) {
       nativeClient,
       includePerception: options.includePerception,
       perceptionLimit: options.perceptionLimit,
+      axDetail: options.axDetail,
       safety: {
         operationBoundary: "computer-use-mcp-session",
         confirmRisk: options.confirmRisk,
@@ -269,6 +389,7 @@ function managerFactoryWithNativeAndOverlay(nativeClient, overlayController) {
       overlayController,
       includePerception: options.includePerception,
       perceptionLimit: options.perceptionLimit,
+      axDetail: options.axDetail,
       safety: {
         operationBoundary: "computer-use-mcp-session",
         confirmRisk: options.confirmRisk,
@@ -309,6 +430,7 @@ test("computer use MCP lists typed tools", () => {
   });
   const names = server.listTools().map((tool) => tool.name);
   assert.deepEqual(names, [
+    "computer.inventory",
     "computer.start_session",
     "computer.observe",
     "computer.find_text",
@@ -321,14 +443,181 @@ test("computer use MCP lists typed tools", () => {
   assert.equal(act.inputSchema.properties.action.type, "object");
   assert.match(act.inputSchema.properties.action.description, /pressText/);
   assert.match(act.inputSchema.properties.action.description, /confirmText/);
+  assert.match(act.inputSchema.properties.action.description, /selectText/);
   assert.doesNotMatch(
     act.inputSchema.properties.action.description,
     /executionMode|foreground mode|background mode/,
   );
   assert.match(
     act.inputSchema.properties.action.description,
-    /same typed capability result/,
+    /typed unsupported result/,
   );
+});
+
+test("computer use MCP inventory is sessionless and returns typed app/window resolution", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient()),
+  });
+  const result = await server.callTool("computer.inventory", {
+    bundle: "com.apple.finder",
+    windowId: 123,
+  });
+  assert.equal(result.structuredContent.tool, "computer.inventory");
+  assert.equal(result.structuredContent.inventory.appCount, 1);
+  assert.equal(result.structuredContent.inventory.windowCount, 1);
+  assert.equal(result.structuredContent.inventory.resolution.status, "unique");
+  assert.equal(result.structuredContent.sessionId, undefined);
+  await server.close();
+});
+
+test("computer use MCP inventory preserves ambiguous and not-found resolution evidence", async () => {
+  for (const expectedStatus of ["ambiguous", "not-found"]) {
+    const server = createComputerUseMcpServer({
+      managerFactory: managerFactoryWithNative(
+        fakeNativeClient({
+          inventoryResult(filters) {
+            const apps =
+              expectedStatus === "ambiguous"
+                ? [
+                    {
+                      name: "Browser",
+                      bundleIdentifier: "example.browser.one",
+                      windows: [{ windowId: 11 }, { windowId: 12 }],
+                    },
+                    {
+                      name: "Browser",
+                      bundleIdentifier: "example.browser.two",
+                      windows: [{ windowId: 21 }],
+                    },
+                  ]
+                : [];
+            return {
+              apps,
+              appCount: apps.length,
+              windowCount: apps.reduce(
+                (count, app) => count + app.windows.length,
+                0,
+              ),
+              accessibilityTrusted: true,
+              screenRecordingGranted: false,
+              resolution: {
+                requested: true,
+                status: expectedStatus,
+                matchCount: apps.length,
+                app: filters.app,
+              },
+            };
+          },
+        }),
+      ),
+    });
+    const result = await server.callTool("computer.inventory", {
+      app: "Browser",
+    });
+    assert.equal(
+      result.structuredContent.inventory.resolution.status,
+      expectedStatus,
+    );
+    assert.equal(
+      result.structuredContent.inventory.windowCount,
+      expectedStatus === "ambiguous" ? 3 : 0,
+    );
+    assert.equal(
+      result.structuredContent.permissions.accessibilityTrusted,
+      true,
+    );
+    await server.close();
+  }
+});
+
+test("computer use MCP selectText never reports execution when AX range dispatch is unsupported", async () => {
+  const nativeClient = fakeNativeClient({ selectTextSupported: false });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  await server.callTool("computer.start_session", {});
+  const result = await server.callTool("computer.act", {
+    action: {
+      type: "selectText",
+      query: "Search",
+      selectionType: "text",
+      text: "draft",
+      prefix: "before",
+    },
+  });
+  assert.equal(result.structuredContent.result.ok, false);
+  assert.equal(result.structuredContent.result.dispatched, false);
+  assert.equal(result.structuredContent.execution.executed, false);
+  assert.equal(
+    result.structuredContent.result.limitation.code,
+    "ax-selected-text-range-unsupported",
+  );
+  await server.close();
+});
+
+test("computer use MCP selectText preserves text and cursor range modes with context", async () => {
+  const nativeClient = fakeNativeClient();
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  await server.callTool("computer.start_session", {});
+
+  for (const selectionType of ["text", "cursor_before", "cursor_after"]) {
+    const result = await server.callTool("computer.act", {
+      action: {
+        type: "selectText",
+        query: "Search",
+        selectionType,
+        text: "draft",
+        prefix: "before ",
+        suffix: " after",
+      },
+    });
+    assert.equal(result.structuredContent.execution.executed, true);
+    assert.equal(result.structuredContent.result.selectionType, selectionType);
+    assert.equal(
+      result.structuredContent.result.range.length,
+      selectionType === "text" ? 5 : 0,
+    );
+  }
+  assert.equal(nativeClient.actPayloads.length, 3);
+  assert.equal(nativeClient.actPayloads[2].prefix, "before ");
+  assert.equal(nativeClient.actPayloads[2].suffix, " after");
+  await server.close();
+});
+
+test("computer use MCP rejects non-string setText AXValue", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient()),
+  });
+  await server.callTool("computer.start_session", {});
+  await assert.rejects(
+    server.callTool("computer.act", {
+      action: { type: "setText", query: "Search", text: 42 },
+    }),
+    /string AXValue/,
+  );
+  await server.close();
+});
+
+test("computer use MCP start returns resolved bind identity and typed ambiguity evidence", async () => {
+  const resolution = {
+    status: "ambiguous",
+    matchCount: 2,
+    requestedApp: "Browser",
+  };
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(
+      fakeNativeClient({ resolution }),
+    ),
+  });
+
+  const result = await server.callTool("computer.start_session", {
+    app: "Browser",
+  });
+
+  assert.deepEqual(result.structuredContent.resolution, resolution);
+  await server.close();
 });
 
 test("computer use MCP observe returns typed evidence without screenshot data by default", async () => {
@@ -433,38 +722,67 @@ test("computer use MCP blocks find_text when Accessibility is not trusted", asyn
   await server.close();
 });
 
-test("computer use MCP returns visibility-neutral capability results for unsupported input actions", async () => {
-  const actions = [
-    { type: "key", key: "Tab" },
-    { type: "hotkey", key: "p", modifiers: ["cmd"] },
-    { type: "type", text: "hello" },
+test("computer use MCP reports unsupported pointer routing and verified keyboard fallback", async () => {
+  const pointerActions = [
     { type: "doubleClick", x: 70, y: 55 },
     { type: "rightClick", x: 70, y: 55 },
     { type: "scroll", x: 70, y: 55, deltaY: -120 },
     { type: "drag", from: { x: 10, y: 20 }, to: { x: 30, y: 40 } },
   ];
+  const keyboardActions = [
+    { type: "key", key: "Tab" },
+    { type: "hotkey", key: "p", modifiers: ["cmd"] },
+    { type: "type", text: "hello" },
+  ];
+  const pasteAction = { type: "paste", text: "unicode 😀" };
   for (const targetVisibility of ["frontmost", "background"]) {
     const nativeClient = fakeNativeClient({ targetVisibility });
     const server = createComputerUseMcpServer({
       managerFactory: managerFactoryWithNative(nativeClient),
     });
     await server.callTool("computer.start_session", {});
-    for (const action of actions) {
+    for (const action of pointerActions) {
       const result = await server.callTool("computer.act", { action });
       assert.equal(result.structuredContent.status, "blocked");
       assert.equal(
         result.structuredContent.policy.kind,
         "target-bound-action-unsupported",
       );
-      assert.equal(result.structuredContent.execution.dispatch, "none");
+      assert.equal(result.structuredContent.execution.dispatch, "unsupported");
       assert.equal(result.structuredContent.execution.executed, false);
       assert.equal(result.structuredContent.result.dispatched, false);
       assert.equal(
         result.structuredContent.result.limitation.code,
-        "target-bound-action-unsupported",
+        "background-exact-window-routing-unsupported",
       );
     }
-    assert.deepEqual(nativeClient.actPayloads, []);
+    for (const action of keyboardActions) {
+      const result = await server.callTool("computer.act", { action });
+      if (targetVisibility === "frontmost") {
+        assert.equal(result.structuredContent.status, "completed");
+        assert.equal(result.structuredContent.execution.executed, true);
+        assert.equal(
+          result.structuredContent.result.dispatchMode,
+          "verified-foreground-fallback",
+        );
+      } else {
+        assert.equal(result.structuredContent.status, "blocked");
+        assert.equal(result.structuredContent.execution.executed, false);
+        assert.equal(result.structuredContent.execution.dispatch, "unsupported");
+      }
+    }
+    const pasteResult = await server.callTool("computer.act", {
+      action: pasteAction,
+    });
+    assert.equal(pasteResult.structuredContent.status, "blocked");
+    assert.equal(
+      pasteResult.structuredContent.result.dispatchMode,
+      "unsupported",
+    );
+    assert.equal(
+      nativeClient.actPayloads.length,
+      pointerActions.length + keyboardActions.length + 1,
+    );
     await server.close();
   }
 });
@@ -490,7 +808,10 @@ test("computer use MCP dispatches coordinate click through exact-window Accessib
 
     assert.equal(result.structuredContent.status, "completed");
     assert.equal(result.structuredContent.result.method, "accessibility-press");
-    assert.equal(result.structuredContent.execution.dispatch, "target-bound");
+    assert.equal(
+      result.structuredContent.execution.dispatch,
+      "target-bound-background",
+    );
     assert.equal(
       result.structuredContent.debug.fullResult.state.trace.at(-1)
         .visualProof.systemCursorMoved,
@@ -577,7 +898,10 @@ test("computer use MCP background semantic actions do not activate the target", 
     const result = await server.callTool("computer.act", { action });
     assert.equal(result.structuredContent.status, "completed");
     assert.equal(result.structuredContent.execution.mode, undefined);
-    assert.equal(result.structuredContent.execution.dispatch, "target-bound");
+    assert.equal(
+      result.structuredContent.execution.dispatch,
+      "target-bound-background",
+    );
   }
   assert.equal(nativeClient.actPayloads.length, 5);
   assert(
@@ -628,7 +952,10 @@ test("computer use MCP setText accepts one writable AXComboBox matched by descri
   });
 
   assert.equal(result.structuredContent.status, "completed");
-  assert.equal(result.structuredContent.execution.dispatch, "target-bound");
+  assert.equal(
+    result.structuredContent.execution.dispatch,
+    "target-bound-background",
+  );
   assert.equal(result.structuredContent.result.matchStatus, "unique");
   assert.equal(nativeClient.actPayloads.length, 1);
   assert.deepEqual(nativeClient.actPayloads[0], {
@@ -820,7 +1147,15 @@ test("computer use MCP keeps the exact-window cursor host published for backgrou
     ),
   });
 
-  await server.callTool("computer.start_session", { app: "com.apple.finder" });
+  const started = await server.callTool("computer.start_session", {
+    app: "com.apple.finder",
+    includeDiagnostics: true,
+  });
+  const startUpdateCount = overlayController.updates.length;
+  assert.equal(
+    started.structuredContent.debug.fullResult.state.cursorSource,
+    "session-start",
+  );
   const result = await server.callTool("computer.act", {
     action: { type: "pressText", text: "Continue" },
     includeDiagnostics: true,
@@ -832,7 +1167,7 @@ test("computer use MCP keeps the exact-window cursor host published for backgrou
     result.structuredContent.debug.fullResult.state.overlay.visible,
     true,
   );
-  assert.equal(overlayController.updates.length, 2);
+  assert.equal(overlayController.updates.length, startUpdateCount + 2);
   assert.equal(overlayController.destroyed, 0);
   assert.equal(overlayController.updates.at(-1).targetVisibility, "background");
   const state = result.structuredContent.debug.fullResult.state;
@@ -1011,7 +1346,7 @@ test("computer use MCP reports ambiguous or missing action evidence as not execu
   });
   assert.equal(ambiguous.structuredContent.status, "completed");
   assert.equal(ambiguous.structuredContent.result.dispatched, undefined);
-  assert.equal(ambiguous.structuredContent.execution.dispatch, "target-bound");
+  assert.equal(ambiguous.structuredContent.execution.dispatch, "unsupported");
   assert.equal(ambiguous.structuredContent.execution.executed, false);
   assert.equal(
     ambiguous.structuredContent.result.visualProof.nativeDispatch,
@@ -1329,7 +1664,7 @@ test("computer use compact budget fallback preserves actionable failure facts", 
     },
     policy: { kind: "target-bound-action-unsupported", reason: longText },
     error: longText,
-    execution: { executed: false, dispatch: "target-bound" },
+    execution: { executed: false, dispatch: "unsupported" },
   });
 
   assert.equal(compact.tool, "computer.act");
@@ -2013,7 +2348,7 @@ test("computer use MCP stdio defaults to RMCP line JSON initialize, tools/list, 
 
   const responses = lines.map((line) => JSON.parse(line));
   assert.equal(responses[0].result.serverInfo.name, "morpheus-computer-use");
-  assert.equal(responses[1].result.tools.length, 6);
+  assert.equal(responses[1].result.tools.length, 7);
   assert.equal(
     responses[2].result.structuredContent.debug.fullResult.diagnostics
       .permissionSubject.packagedNativeHelperExecutable,
@@ -2074,7 +2409,7 @@ async function runFramedCompatibilityMode(transportMode) {
   await done;
 
   assert.equal(responses[0].result.serverInfo.name, "morpheus-computer-use");
-  assert.equal(responses[1].result.tools.length, 6);
+  assert.equal(responses[1].result.tools.length, 7);
   assert.equal(responses[2].result.structuredContent.tool, "computer.observe");
 }
 

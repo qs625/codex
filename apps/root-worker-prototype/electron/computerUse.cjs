@@ -19,6 +19,7 @@ const MAX_TRACE_ITEMS = 80;
 const MAX_POINTER_PATH_ITEMS = 48;
 const DEFAULT_PERCEPTION_LIMIT = 40;
 const MAX_PERCEPTION_LIMIT = 80;
+const FULL_AX_DETAIL_LIMIT = 400;
 const AGENT_CURSOR_MOVE_SAMPLES = 10;
 const AGENT_CURSOR_MOVE_DURATION_MS = 180;
 const MAX_WAIT_ACTION_MS = 10_000;
@@ -54,6 +55,7 @@ class ComputerUseManager {
     this.perception = {
       enabled: options.includePerception !== false,
       limit: boundedPerceptionLimit(options.perceptionLimit),
+      detail: normalizeAxDetail(options.axDetail),
     };
     this.includeScreenshotData = options.includeScreenshotData === true;
     this.safety = normalizeSafetyOptions(options.safety);
@@ -62,6 +64,7 @@ class ComputerUseManager {
     this.actionGeneration = 0;
     this.pendingActionGeneration = null;
     this.observationGeneration = 0;
+    this.pendingOverlayUpdates = new Set();
   }
 
   async cleanup() {
@@ -71,14 +74,49 @@ class ComputerUseManager {
       this.session.status = "stopped";
       this.session.updatedAtMs = this.clock();
     }
+    await this.drainOverlayUpdates();
     this.markOverlayStopped();
     await this.nativeClient.cleanup?.();
     await this.destroyOwnedOverlay();
   }
 
   async startSession(options = {}) {
-    this.includeScreenshotData = options.includeScreenshotData === true;
-    if (!this.session || this.session.status === "stopped") {
+    if (options.includeScreenshotData !== undefined) {
+      this.includeScreenshotData = options.includeScreenshotData === true;
+    }
+    if (options.axDetail !== undefined) {
+      this.perception.detail = normalizeAxDetail(options.axDetail);
+    }
+    const hasRequestedApp = typeof options.app === "string";
+    const hasRequestedWindowId = Number.isSafeInteger(Number(options.windowId));
+    const requestedApp =
+      hasRequestedApp ? options.app : this.session?.target?.app;
+    const appChanged =
+      hasRequestedApp && requestedApp !== this.session?.target?.app;
+    const requestedWindowId = hasRequestedWindowId
+      ? Number(options.windowId)
+      : appChanged
+        ? null
+        : this.session?.target?.windowId;
+    const targetChanged =
+      this.session &&
+      this.session.status !== "stopped" &&
+      (requestedApp !== this.session.target?.app ||
+        requestedWindowId !== this.session.target?.windowId);
+    if (targetChanged) {
+      this.cancelActionOwnership();
+      this.observationGeneration += 1;
+      await this.drainOverlayUpdates();
+      this.markOverlayStopped(
+        "Agent cursor overlay was retired because the session target changed.",
+      );
+      await this.destroyOwnedOverlay();
+      this.session = createEmptySession(this.clock(), {
+        ...options,
+        app: requestedApp,
+        windowId: requestedWindowId,
+      });
+    } else if (!this.session || this.session.status === "stopped") {
       this.session = createEmptySession(this.clock(), options);
     }
     await this.observe("start");
@@ -93,6 +131,7 @@ class ComputerUseManager {
     this.session.updatedAtMs = this.clock();
     this.cancelActionOwnership();
     this.observationGeneration += 1;
+    await this.drainOverlayUpdates();
     this.markOverlayStopped();
     await this.nativeClient.cleanup?.();
     await this.destroyOwnedOverlay();
@@ -130,6 +169,16 @@ class ComputerUseManager {
 
   configureObservation(options = {}) {
     this.includeScreenshotData = options.includeScreenshotData === true;
+    if (options.axDetail !== undefined) {
+      this.perception.detail = normalizeAxDetail(options.axDetail);
+    }
+  }
+
+  async inventory(filters = {}) {
+    if (typeof this.nativeClient.inventory !== "function") {
+      throw new Error("Native Computer Use inventory is unavailable");
+    }
+    return this.nativeClient.inventory(filters);
   }
 
   async permissionsStatus() {
@@ -185,6 +234,7 @@ class ComputerUseManager {
       "clickText",
       "pressText",
       "setText",
+      "selectText",
       "confirmText",
     ].includes(normalized.type);
     if (hadPendingAction) {
@@ -513,6 +563,40 @@ class ComputerUseManager {
         applyActionEvidence(traceItem, {
           visualProof: traceItem.visualProof,
         });
+      } else if (normalized.type === "selectText") {
+        const match = findTextInObservation(
+          { ...normalized, requireWritable: true },
+          this.session.observation,
+        );
+        applyActionEvidence(traceItem, {
+          ...match,
+          targetVisibility: this.session.targetVisibility ?? "unknown",
+        });
+        if (!match.ok || match.matchStatus !== "unique") {
+          throw new Error(
+            match.reason ||
+              `Could not uniquely match writable text: ${normalized.query}`,
+          );
+        }
+        applyActionEvidence(traceItem, {
+          dispatchAttempted: true,
+          dispatched: null,
+        });
+        const actionResult = await this.nativeClient.act({
+          ...normalized,
+          targetApp: this.session.target?.app,
+          ...(Number.isSafeInteger(this.session.targetApp?.processIdentifier)
+            ? { targetPid: this.session.targetApp.processIdentifier }
+            : {}),
+          ...(this.session.target?.windowId
+            ? { targetWindowId: this.session.target.windowId }
+            : {}),
+          selector: accessibilityCandidateSelector(
+            match.candidates[0],
+            normalized.query,
+          ),
+        });
+        applyTargetBoundActionResult(traceItem, actionResult);
       } else if (normalized.type === "confirmText") {
         const match = findTextInObservation(
           { ...normalized, text: normalized.query, requireWritable: true },
@@ -570,8 +654,17 @@ class ComputerUseManager {
         } else if (normalized.type === "drag") {
           await this.dragAgentCursor(normalized, traceItem);
         }
-        const actionResult = await this.nativeClient.act(normalized);
-        applyActionEvidence(traceItem, actionResult);
+        const actionResult = await this.nativeClient.act({
+          ...normalized,
+          targetApp: this.session.target?.app,
+          ...(Number.isSafeInteger(this.session.targetApp?.processIdentifier)
+            ? { targetPid: this.session.targetApp.processIdentifier }
+            : {}),
+          ...(this.session.target?.windowId
+            ? { targetWindowId: this.session.target.windowId }
+            : {}),
+        });
+        applyTargetBoundActionResult(traceItem, actionResult);
       }
       if (!this.ownsAction(actionGeneration)) {
         this.markActionSuperseded(traceItem);
@@ -707,10 +800,6 @@ class ComputerUseManager {
   }
 
   policyBeforeAction(action) {
-    const capabilityPolicy = unsupportedTargetBoundPolicy(action);
-    if (capabilityPolicy) {
-      return capabilityPolicy;
-    }
     const basePolicy = this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action));
     if (!basePolicy.allowed) {
       return basePolicy;
@@ -772,10 +861,7 @@ class ComputerUseManager {
   }
 
   initialPolicyForAction(action) {
-    return (
-      unsupportedTargetBoundPolicy(action) ??
-      this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action))
-    );
+    return this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action));
   }
 
   state() {
@@ -792,7 +878,11 @@ class ComputerUseManager {
       targetApp: this.session?.target?.app ?? null,
       targetWindowId: this.session?.target?.windowId ?? null,
       includePerception: this.perception.enabled,
-      perceptionLimit: this.perception.limit,
+      perceptionLimit:
+        this.perception.detail === "full"
+          ? FULL_AX_DETAIL_LIMIT
+          : this.perception.limit,
+      axDetail: this.perception.detail,
       includeScreenshotData: this.includeScreenshotData,
     });
     if (
@@ -847,7 +937,10 @@ class ComputerUseManager {
       targetVisibility,
       screenshot: observation.screenshot ?? null,
       explicitWindowId: this.session.target?.windowId ?? null,
-      limit: this.perception.limit,
+      limit:
+        this.perception.detail === "full"
+          ? FULL_AX_DETAIL_LIMIT
+          : this.perception.limit,
       enabled: this.perception.enabled,
     });
     this.session.observation = {
@@ -870,6 +963,7 @@ class ComputerUseManager {
           : null,
       screenshot: observation.screenshot ?? null,
       perception,
+      resolution: observation.resolution ?? null,
       error: null,
     };
     if (!this.session.target.app && frontmostApp) {
@@ -887,17 +981,9 @@ class ComputerUseManager {
     this.session.targetVisibility = targetVisibility;
     this.session.limitations = limitations;
     this.session.systemCursor = systemCursor;
-    if (
-      previousSequence === 0 &&
-      !this.session.agentCursor &&
-      systemCursor &&
-      !this.session.cursorEstablishedByAction
-    ) {
-      this.session.agentCursor = systemCursor;
-      this.session.cursor = systemCursor;
-    } else {
-      this.session.cursor = this.session.agentCursor;
-    }
+    this.session.resolution = observation.resolution ?? null;
+    this.initializeSessionCursor(systemCursor);
+    this.session.cursor = this.session.agentCursor;
     this.session.status = "active";
     this.session.error = null;
     this.session.updatedAtMs = now;
@@ -923,7 +1009,9 @@ class ComputerUseManager {
     });
     this.session.agentCursor = destination;
     this.session.cursor = destination;
+    this.session.cursorEstablished = true;
     this.session.cursorEstablishedByAction = true;
+    this.session.cursorSource = "action";
     this.updateCursorAnchor(destination);
     for (const sample of pathSamples) {
       pushPointerPoint(this.session, sample, sample.atMs, sample.source);
@@ -1234,7 +1322,7 @@ class ComputerUseManager {
     }
     let overlayResult;
     try {
-      overlayResult = await this.overlayController.update?.({
+      overlayResult = await this.publishOverlayUpdate({
         ownerId: this.session.id,
         agentCursor: this.session.agentCursor,
         durationMs,
@@ -1308,7 +1396,7 @@ class ComputerUseManager {
   }
 
   async reconcileOverlayAfterObservation(ownsObservation = () => true) {
-    if (!this.session?.cursorEstablishedByAction || !this.session?.agentCursor) {
+    if (!this.session?.cursorEstablished || !this.session?.agentCursor) {
       return ownsObservation();
     }
     const targetWindow = this.session.target?.window;
@@ -1396,7 +1484,9 @@ class ComputerUseManager {
     }
     this.session.agentCursor = null;
     this.session.cursor = null;
+    this.session.cursorEstablished = false;
     this.session.cursorEstablishedByAction = false;
+    this.session.cursorSource = null;
     this.session.cursorTargetWindowId = null;
     this.session.cursorWindowOffset = null;
     this.session.pointerPath = [];
@@ -1420,6 +1510,30 @@ class ComputerUseManager {
       x: point.x - bounds.x,
       y: point.y - bounds.y,
     };
+  }
+
+  initializeSessionCursor(systemCursor) {
+    if (this.session.cursorEstablished || this.session.agentCursor) {
+      return;
+    }
+    const bounds = targetWindowBounds(this.session.target?.window);
+    const windowId = targetWindowIdentifier(this.session.target?.window);
+    if (!bounds || !windowId || this.session.target?.window?.minimized === true) {
+      return;
+    }
+    const point =
+      systemCursor && pointInRect(systemCursor, bounds)
+        ? systemCursor
+        : {
+            x: bounds.x + bounds.width / 2,
+            y: bounds.y + bounds.height / 2,
+          };
+    this.session.agentCursor = point;
+    this.session.cursor = point;
+    this.session.cursorEstablished = true;
+    this.session.cursorEstablishedByAction = false;
+    this.session.cursorSource = "session-start";
+    this.updateCursorAnchor(point);
   }
 
   repositionCursorFromAnchor(bounds, windowId) {
@@ -1449,7 +1563,7 @@ class ComputerUseManager {
       return;
     }
     try {
-      await this.overlayController.update?.({
+      await this.publishOverlayUpdate({
         ownerId: this.session.id,
         agentCursor: this.session.agentCursor,
         targetVisibility: "hidden",
@@ -1463,6 +1577,25 @@ class ComputerUseManager {
       // Hidden publication is best-effort. Background target-bound AX actions
       // must remain executable without activating or raising the target app.
     }
+  }
+
+  async publishOverlayUpdate(payload) {
+    const publication = Promise.resolve().then(() =>
+      this.overlayController?.update?.(payload),
+    );
+    this.pendingOverlayUpdates.add(publication);
+    try {
+      return await publication;
+    } finally {
+      this.pendingOverlayUpdates.delete(publication);
+    }
+  }
+
+  async drainOverlayUpdates() {
+    if (this.pendingOverlayUpdates.size === 0) {
+      return;
+    }
+    await Promise.allSettled([...this.pendingOverlayUpdates]);
   }
 
   ownsAction(generation) {
@@ -1541,20 +1674,25 @@ function createEmptySession(now, options) {
     updatedAtMs: now,
     target: {
       app: typeof options.app === "string" ? options.app : null,
-      windowId: Number.isSafeInteger(Number(options.windowId))
+      windowId:
+        options.windowId != null &&
+        Number.isSafeInteger(Number(options.windowId))
         ? Number(options.windowId)
         : null,
       window: null,
     },
     sequence: 0,
     observation: null,
+    resolution: null,
     frontmostApp: null,
     targetApp: null,
     targetVisibility: "unknown",
     systemCursor: null,
     agentCursor: null,
     cursor: null,
+    cursorEstablished: false,
     cursorEstablishedByAction: false,
+    cursorSource: null,
     cursorTargetWindowId: null,
     cursorWindowOffset: null,
     pointerPath: [],
@@ -1745,8 +1883,14 @@ function traceAction(action) {
   if (!action || typeof action !== "object") {
     return action;
   }
-  if (action.type === "setText") {
+  if (
+    ["setText", "selectText", "type", "typeText", "paste"].includes(
+      action.type,
+    )
+  ) {
     const { text, ...rest } = action;
+    delete rest.prefix;
+    delete rest.suffix;
     return {
       ...rest,
       textOmitted: true,
@@ -1770,12 +1914,15 @@ function classifyComputerUseAction(action) {
   const riskyText = textIntentForRisk(action);
   if (
     ((action.type === "type" ||
+      action.type === "typeText" ||
+      action.type === "paste" ||
       action.type === "clickText" ||
       action.type === "pressText" ||
       action.type === "setText" ||
+      action.type === "selectText" ||
       action.type === "confirmText") &&
       riskyTextPattern.test(riskyText ?? "")) ||
-    ((action.type === "key" || action.type === "hotkey") &&
+    ((action.type === "key" || action.type === "pressKey" || action.type === "hotkey") &&
       modifiers.includes("cmd") &&
       ["delete", "q", "w"].includes(String(action.key ?? "").toLowerCase()))
   ) {
@@ -1795,10 +1942,14 @@ function classifyComputerUseAction(action) {
       "rightClick",
       "scroll",
       "type",
+      "typeText",
+      "paste",
       "key",
+      "pressKey",
       "hotkey",
       "drag",
       "setText",
+      "selectText",
       "confirmText",
     ].includes(action.type)
   ) {
@@ -1826,24 +1977,27 @@ function riskyActionCategories(action) {
   const categories = ["native-side-effect", "sensitive-or-destructive"];
   if (
     action.type === "type" ||
+    action.type === "typeText" ||
+    action.type === "paste" ||
     action.type === "clickText" ||
     action.type === "pressText" ||
     action.type === "setText" ||
+    action.type === "selectText" ||
     action.type === "confirmText"
   ) {
     categories.push("text-intent");
   }
-  if (action.type === "key" || action.type === "hotkey") {
+  if (action.type === "key" || action.type === "pressKey" || action.type === "hotkey") {
     categories.push("destructive-shortcut");
   }
   return categories;
 }
 
 function textIntentForRisk(action) {
-  if (action.type === "type" || action.type === "clickText" || action.type === "pressText") {
+  if (action.type === "type" || action.type === "typeText" || action.type === "paste" || action.type === "clickText" || action.type === "pressText") {
     return action.text;
   }
-  if (action.type === "setText") {
+  if (action.type === "setText" || action.type === "selectText") {
     return action.text;
   }
   if (action.type === "confirmText") {
@@ -1914,10 +2068,14 @@ function isSideEffectAction(action) {
     "rightClick",
     "scroll",
     "type",
+    "typeText",
+    "paste",
     "key",
+    "pressKey",
     "hotkey",
     "drag",
     "setText",
+    "selectText",
     "confirmText",
   ].includes(action?.type);
 }
@@ -1941,9 +2099,6 @@ function isUnsupportedTargetBoundAction(action) {
     "rightClick",
     "scroll",
     "drag",
-    "type",
-    "key",
-    "hotkey",
   ].includes(action?.type);
 }
 
@@ -1964,8 +2119,9 @@ function applyUnsupportedCapabilityEvidence(traceItem, policy) {
 function targetBoundActionUnsupportedReason(evidence) {
   if (
     evidence?.ok !== false ||
-    evidence?.limitation?.code !== "target-bound-action-unsupported" ||
-    evidence?.dispatched === true
+    evidence?.dispatched === true ||
+    (evidence?.dispatchMode !== "unsupported" &&
+      evidence?.limitation?.code !== "target-bound-action-unsupported")
   ) {
     return null;
   }
@@ -2030,10 +2186,26 @@ function normalizeAction(action) {
         visualization: normalizeVisualizationMode(action.visualization),
       };
     case "setText":
+      if (typeof action.text !== "string") {
+        throw new Error("setText text must be a string AXValue");
+      }
       return {
         type: "setText",
         query: requireTextQuery(action.query ?? action.target ?? action.textQuery),
-        text: String(action.text ?? ""),
+        text: action.text,
+        maxMatches: boundedMaxMatches(action.maxMatches),
+        visualization: normalizeVisualizationMode(action.visualization),
+      };
+    case "selectText":
+      return {
+        type: "selectText",
+        query: requireTextQuery(action.query ?? action.target),
+        selectionType: normalizeSelectionType(action.selectionType),
+        text: requireTextQuery(action.text),
+        prefix:
+          action.prefix == null ? undefined : requireTextContext(action.prefix),
+        suffix:
+          action.suffix == null ? undefined : requireTextContext(action.suffix),
         maxMatches: boundedMaxMatches(action.maxMatches),
         visualization: normalizeVisualizationMode(action.visualization),
       };
@@ -2045,13 +2217,20 @@ function normalizeAction(action) {
         visualization: normalizeVisualizationMode(action.visualization),
       };
     case "type":
+    case "typeText":
       return {
-        type: "type",
+        type: action.type,
         text: String(action.text ?? ""),
       };
     case "key":
+    case "pressKey":
     case "hotkey":
       return normalizeKeyboardAction(action);
+    case "paste":
+      if (typeof action.text !== "string") {
+        throw new Error("paste text must be a string");
+      }
+      return { type: "paste", text: action.text };
     case "drag":
       return {
         type: "drag",
@@ -2098,6 +2277,14 @@ function requireTextQuery(value) {
   return text;
 }
 
+function requireTextContext(value) {
+  const text = String(value ?? "");
+  if (!text.trim()) {
+    throw new Error("Text selection context requires non-empty text");
+  }
+  return text;
+}
+
 function boundedMaxMatches(value) {
   if (value === undefined || value === null || value === "") {
     return 8;
@@ -2107,6 +2294,25 @@ function boundedMaxMatches(value) {
     throw new Error("Text targeting maxMatches must be between 1 and 20");
   }
   return parsed;
+}
+
+function normalizeAxDetail(value) {
+  if (value === undefined || value === null || value === "bounded") {
+    return "bounded";
+  }
+  if (value === "full") {
+    return value;
+  }
+  throw new Error("axDetail must be bounded or full");
+}
+
+function normalizeSelectionType(value) {
+  if (["text", "cursor_before", "cursor_after"].includes(value)) {
+    return value;
+  }
+  throw new Error(
+    "selectText selectionType must be text, cursor_before, or cursor_after",
+  );
 }
 
 function boundedPerceptionLimit(value) {
@@ -2471,6 +2677,19 @@ function applyTargetBoundActionResult(traceItem, actionResult) {
   applyActionEvidence(traceItem, actionResult);
   if (
     actionResult?.ok === true &&
+    actionResult?.dispatchMode === "verified-foreground-fallback" &&
+    (actionResult.dispatched !== true ||
+      actionResult.dispatchState !== "complete" ||
+      !["recipientInitial", "recipientBefore", "recipientAfter"].every(
+        (key) => actionResult[key]?.verified === true,
+      ))
+  ) {
+    throw new Error(
+      "Verified foreground keyboard dispatch completed without full recipient proof",
+    );
+  }
+  if (
+    actionResult?.ok === true &&
     !Object.hasOwn(actionResult, "dispatched")
   ) {
     applyActionEvidence(traceItem, { dispatched: true });
@@ -2507,8 +2726,38 @@ function applyActionEvidence(traceItem, actionResult) {
   if (Number.isFinite(actionResult.characterCount)) {
     evidence.characterCount = actionResult.characterCount;
   }
+  if (actionResult.valueType === "string") {
+    evidence.valueType = "string";
+  }
+  if (
+    ["text", "cursor_before", "cursor_after"].includes(
+      actionResult.selectionType,
+    )
+  ) {
+    evidence.selectionType = actionResult.selectionType;
+  }
+  if (
+    Number.isSafeInteger(actionResult.range?.location) &&
+    actionResult.range.location >= 0 &&
+    Number.isSafeInteger(actionResult.range?.length) &&
+    actionResult.range.length >= 0 &&
+    Number.isSafeInteger(
+      actionResult.range.location + actionResult.range.length,
+    )
+  ) {
+    evidence.range = {
+      location: actionResult.range.location,
+      length: actionResult.range.length,
+    };
+  }
   if (typeof actionResult.method === "string") {
     evidence.method = actionResult.method;
+  }
+  if (supportedDispatchMode(actionResult.dispatchMode)) {
+    evidence.dispatchMode = actionResult.dispatchMode;
+  }
+  if (["complete", "partial"].includes(actionResult.dispatchState)) {
+    evidence.dispatchState = actionResult.dispatchState;
   }
   if (typeof actionResult.button === "string") {
     evidence.button = actionResult.button;
@@ -2814,11 +3063,18 @@ function normalizeObservationPerception({
   return {
     enabled: enabled === true,
     source: "macos-accessibility",
+    detail: nativePerception.detail === "full" ? "full" : "bounded",
+    hardCap: Number.isSafeInteger(nativePerception.hardCap)
+      ? nativePerception.hardCap
+      : limit,
     limit,
     coordinateSpace: "screen",
     windowCrop,
     accessibilityElements: elements,
     limitations: dedupeLimitations(limitations),
+    truncated: limitations.some((item) =>
+      String(item?.code ?? "").includes("truncated"),
+    ),
   };
 }
 
@@ -3014,7 +3270,8 @@ function findTextInObservation(action, observation) {
   if (
     (action.type === "clickText" ||
       action.type === "pressText" ||
-      action.type === "setText") &&
+      action.type === "setText" ||
+      action.type === "selectText") &&
     incompleteReason
   ) {
     return {
@@ -3400,12 +3657,19 @@ function createMacNativeComputerUseClientWithAdapters({
       }
     },
     async act(action) {
-      if (!["click", "pressText", "setText", "confirmText"].includes(action?.type)) {
+      if (![
+        "click", "pressText", "setText", "selectText", "confirmText",
+        "doubleClick", "rightClick", "scroll", "drag",
+        "type", "typeText", "key", "pressKey", "hotkey", "paste",
+      ].includes(action?.type)) {
         throw new Error(
           `Native Computer Use action ${String(action?.type)} has no safe target-bound implementation`,
         );
       }
       return runNative(executablePath ?? scriptPath, action.type, action);
+    },
+    async inventory(filters = {}) {
+      return runNative(executablePath ?? scriptPath, "inventory", filters);
     },
     async permissionsStatus() {
       return runNative(
@@ -3425,6 +3689,14 @@ function createMacNativeComputerUseClientWithAdapters({
       lastCropScreenshotPath = null;
     },
   };
+}
+
+function supportedDispatchMode(value) {
+  return [
+    "target-bound-background",
+    "verified-foreground-fallback",
+    "unsupported",
+  ].includes(value);
 }
 
 async function runNativeComputerUseExecutable(executablePath, command, payload) {

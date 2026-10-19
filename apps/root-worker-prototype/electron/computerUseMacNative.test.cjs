@@ -139,7 +139,7 @@ test("Swift coordinate click verifies exact-window ownership before bounded AX d
   );
   assert.match(
     clickSource,
-    /"code": "target-bound-action-unsupported"/,
+    /unsupportedDispatch\(/,
   );
   assert.doesNotMatch(
     clickSource,
@@ -193,6 +193,10 @@ test("Swift setText reuses the observed writable AX candidate selector", () => {
     helperSource.slice(nativeSetTextStart, nativeSetTextEnd),
     /guard let selector = object\["selector"\] as\? \[String: Any\],[\s\S]*isValidAccessibilityCandidateSelector\(selector\)/,
   );
+  assert.match(
+    helperSource.slice(nativeSetTextStart, nativeSetTextEnd),
+    /guard axHasStringValue\(element, kAXValueAttribute\)[\s\S]*"code": "ax-string-value-required"/,
+  );
   assert.doesNotMatch(
     setTextDispatchSource,
     /org\.mozilla|Firefox|Google|输入网址/,
@@ -233,6 +237,89 @@ test("Swift target-bound MCP actions publish the persistent cursor without visib
   assert.doesNotMatch(moveSource, /targetVisibility|return false/);
   assert.doesNotMatch(executeSource, /overlayPublicationFailed/);
   assert.doesNotMatch(helperSource, /CGWarpMouseCursorPosition/);
+});
+
+test("Swift MCP start establishes and publishes a session-owned exact-window cursor", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+
+  assert.match(
+    helperSource,
+    /var cursorEstablished = false[\s\S]*var cursorEstablishedByAction = false[\s\S]*var cursorSource: String\?/,
+  );
+  assert.match(
+    helperSource,
+    /observeMcpSession\(session, reason: "start"\)[\s\S]*"state": session\.state\(\)/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpInitializeSessionCursor\([\s\S]*window\["minimized"\] as\? Bool != true[\s\S]*width \/ 2[\s\S]*cursorSource = "session-start"[\s\S]*cursorNeedsInitialization = false/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpReconcileOverlayAfterObservation\([\s\S]*guard session\.cursorEstablished[\s\S]*method: session\.cursorSource == "session-start"[\s\S]*recordMovement: false/,
+  );
+  assert.match(
+    helperSource,
+    /if recordMovement \{[\s\S]*cursorEstablishedByAction = true[\s\S]*cursorSource = "action"[\s\S]*\} else if session\.cursorSource == nil/,
+  );
+});
+
+test("Swift P1 facade shares resolution facts and bounds full AX detail", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+
+  assert.match(
+    helperSource,
+    /func matchingApplications\([\s\S]*func applicationInventory\([\s\S]*matchingApplications\(app: appFilter, bundle: bundleFilter\)/,
+  );
+  assert.match(
+    helperSource,
+    /func observe\([\s\S]*let targetMatches = targetIdentifier\.map \{[\s\S]*matchingApplications\(app: \$0, bundle: nil\)[\s\S]*requestedMatches = targetMatches/,
+  );
+  assert.match(
+    helperSource,
+    /let perceptionLimit = axDetail == "full"[\s\S]*\? 400[\s\S]*"hardCap": axDetail == "full" \? 400 : 80/,
+  );
+  assert.match(
+    helperSource,
+    /func selectText\([\s\S]*kAXSelectedTextRangeAttribute[\s\S]*ax-selected-text-range-unsupported[\s\S]*dispatched": false/,
+  );
+  assert.match(
+    helperSource,
+    /case "setText":[\s\S]*setText text must be a string AXValue/,
+  );
+});
+
+test("Swift P2 routing never activates targets and gates raw input on exact foreground recipient proof", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const start = helperSource.indexOf("func verifiedKeyboardFallback(");
+  const end = helperSource.indexOf("func hitTestExactWindowTarget(", start);
+  const routingSource = helperSource.slice(start, end);
+
+  assert.match(
+    helperSource,
+    /workspace-frontmost-application[\s\S]*system-focused-application[\s\S]*system-focused-exact-window/,
+  );
+  assert.match(routingSource, /down\.postToPid\(pid\)[\s\S]*up\.postToPid\(pid\)/);
+  assert.match(
+    routingSource,
+    /let dispatchRecipient = exactForegroundRecipient\([\s\S]*guard dispatchRecipient\.ok[\s\S]*return[\s\S]*down\.postToPid\(pid\)/,
+  );
+  assert.match(routingSource, /dispatchMode": "verified-foreground-fallback"/);
+  assert.match(routingSource, /keyboard-recipient-focus-drift/);
+  assert.match(routingSource, /paste-consumption-unverifiable/);
+  assert.doesNotMatch(routingSource, /NSPasteboard\.general|clearContents\(\)/);
+  assert.match(routingSource, /let targetPid = number\(object\["targetPid"\]\)/);
+  assert.match(routingSource, /guard let selection = preferredWindow\(/);
+  assert.match(
+    routingSource,
+    /background-exact-window-routing-unsupported/,
+  );
+  assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
+  assert.doesNotMatch(helperSource, /NSRunningApplication\.activate|activateIgnoringOtherApps/);
+  assert.match(
+    helperSource,
+    /evidenceObject\?\["dispatchMode"\] as\? String == "unsupported"[\s\S]*evidenceObject\?\["dispatched"\] as\? Bool != true[\s\S]*status = "blocked"/,
+  );
 });
 
 test("Swift transient observation failure hides the owned host without clearing the logical cursor", () => {
@@ -1080,10 +1167,12 @@ struct Probe {
         "window": ["windowId": 123, "minimized": false],
       ],
     ]
-    let unsupportedActions: [[String: Any]] = [
+    let keyboardFallbackActions: [[String: Any]] = [
       ["type": "key", "key": "tab"],
       ["type": "hotkey", "key": "p", "modifiers": ["command"]],
       ["type": "type", "text": "hello"],
+    ]
+    let unsupportedActions: [[String: Any]] = [
       ["type": "doubleClick", "x": 1, "y": 2],
       ["type": "rightClick", "x": 1, "y": 2],
       ["type": "scroll", "x": 1, "y": 2],
@@ -1093,6 +1182,12 @@ struct Probe {
       mcpPolicyForAction($0, session: frontmostSession)
     }
     let backgroundUnsupportedPolicies = unsupportedActions.map {
+      mcpPolicyForAction($0, session: backgroundSession)
+    }
+    let frontmostKeyboardPolicies = keyboardFallbackActions.map {
+      mcpPolicyForAction($0, session: frontmostSession)
+    }
+    let backgroundKeyboardPolicies = keyboardFallbackActions.map {
       mcpPolicyForAction($0, session: backgroundSession)
     }
     let clickAction: [String: Any] = [
@@ -1319,6 +1414,123 @@ struct Probe {
         ],
       ],
     ])
+    let ambiguousSelectionRanges = selectedTextRanges(
+      value: "before draft after before draft end",
+      selectionType: "text",
+      text: "draft",
+      prefix: nil,
+      suffix: nil
+    )
+    let contextualSelectionRanges = selectedTextRanges(
+      value: "before draft after before draft end",
+      selectionType: "text",
+      text: "draft",
+      prefix: "before ",
+      suffix: " after"
+    )
+    let cursorBeforeRanges = selectedTextRanges(
+      value: "before draft after",
+      selectionType: "cursor_before",
+      text: "draft",
+      prefix: "before ",
+      suffix: " after"
+    )
+    let cursorAfterRanges = selectedTextRanges(
+      value: "before draft after",
+      selectionType: "cursor_after",
+      text: "draft",
+      prefix: "before ",
+      suffix: " after"
+    )
+    let overlappingSelectionRanges = selectedTextRanges(
+      value: "aaa",
+      selectionType: "text",
+      text: "aa",
+      prefix: nil,
+      suffix: nil
+    )
+    let emojiSelectionRanges = selectedTextRanges(
+      value: "😀😀",
+      selectionType: "text",
+      text: "😀",
+      prefix: nil,
+      suffix: nil
+    )
+    let stringAXValue = "draft" as CFString
+    let numberAXValue = NSNumber(value: 7)
+    let redactedSelectionTrace = traceMcpAction([
+      "type": "selectText",
+      "text": "secret",
+      "prefix": "private-before",
+      "suffix": "private-after",
+    ])
+    func cursorInitializationState(
+      cursor: [String: Double]?,
+      minimized: Bool = false
+    ) -> [String: Any] {
+      let session = McpComputerUseSession(
+        id: "cursor-initialization",
+        args: ["app": "target.app", "windowId": 123]
+      )
+      session.observation = [
+        "systemCursor": cursor as Any,
+        "targetApp": [
+          "bundleIdentifier": "target.app",
+          "window": [
+            "windowId": 123,
+            "minimized": minimized,
+            "position": ["x": 10, "y": 20],
+            "size": ["width": 300, "height": 200],
+          ],
+        ],
+      ]
+      mcpInitializeSessionCursor(session)
+      return session.state()
+    }
+    let insideCursorState = cursorInitializationState(
+      cursor: ["x": 40, "y": 60]
+    )
+    let outsideCursorState = cursorInitializationState(
+      cursor: ["x": 900, "y": 900]
+    )
+    let minimizedCursorState = cursorInitializationState(
+      cursor: ["x": 40, "y": 60],
+      minimized: true
+    )
+    let reboundCursorSession = McpComputerUseSession(
+      id: "cursor-rebind",
+      args: ["app": "target.app", "windowId": 123]
+    )
+    reboundCursorSession.observation = [
+      "systemCursor": ["x": 40, "y": 60],
+      "targetApp": [
+        "window": [
+          "windowId": 123,
+          "minimized": false,
+          "position": ["x": 10, "y": 20],
+          "size": ["width": 300, "height": 200],
+        ],
+      ],
+    ]
+    mcpInitializeSessionCursor(reboundCursorSession)
+    reboundCursorSession.updateOptions([
+      "app": "target.app",
+      "windowId": 456,
+    ])
+    let reboundClearedState = reboundCursorSession.state()
+    reboundCursorSession.observation = [
+      "systemCursor": ["x": 730, "y": 80],
+      "targetApp": [
+        "window": [
+          "windowId": 456,
+          "minimized": false,
+          "position": ["x": 700, "y": 50],
+          "size": ["width": 300, "height": 200],
+        ],
+      ],
+    ]
+    mcpInitializeSessionCursor(reboundCursorSession)
+    let reboundInitializedState = reboundCursorSession.state()
     var trickleSockets = [Int32](repeating: -1, count: 2)
     guard socketpair(AF_UNIX, SOCK_STREAM, 0, &trickleSockets) == 0 else {
       throw NSError(domain: "Probe", code: 1)
@@ -1461,6 +1673,8 @@ struct Probe {
       "movePolicy": movePolicy,
       "frontmostUnsupportedPolicies": frontmostUnsupportedPolicies,
       "backgroundUnsupportedPolicies": backgroundUnsupportedPolicies,
+      "frontmostKeyboardPolicies": frontmostKeyboardPolicies,
+      "backgroundKeyboardPolicies": backgroundKeyboardPolicies,
       "frontmostClickPolicy": frontmostClickPolicy,
       "backgroundClickPolicy": backgroundClickPolicy,
       "frontmostSemanticPolicy": frontmostSemanticPolicy,
@@ -1483,6 +1697,36 @@ struct Probe {
       "frontmostOverlayContext": frontmostOverlayContext as Any,
       "backgroundOverlayContext": backgroundOverlayContext as Any,
       "minimizedOverlayContext": minimizedOverlayContext as Any,
+      "selectionRanges": [
+        "ambiguous": ambiguousSelectionRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "contextual": contextualSelectionRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "cursorBefore": cursorBeforeRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "cursorAfter": cursorAfterRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "overlapping": overlappingSelectionRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "emoji": emojiSelectionRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+      ],
+      "axValueTypes": [
+        "string": isStringAXValue(stringAXValue),
+        "number": isStringAXValue(numberAXValue),
+      ],
+      "redactedSelectionTrace": redactedSelectionTrace,
+      "insideCursorState": insideCursorState,
+      "outsideCursorState": outsideCursorState,
+      "minimizedCursorState": minimizedCursorState,
+      "reboundClearedState": reboundClearedState,
+      "reboundInitializedState": reboundInitializedState,
       "socketDeadline": [
         "trickleTimedOut": trickleLine == nil,
         "trickleElapsedMs": trickleElapsedMs,
@@ -1633,6 +1877,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.deepEqual(
     responses[1].result.tools.map((tool) => tool.name),
     [
+      "computer.inventory",
       "computer.start_session",
       "computer.observe",
       "computer.find_text",
@@ -1776,7 +2021,7 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.contractSamples.act.observation, undefined);
   assert.equal(output.contractSamples.act.permissions, undefined);
   assert.equal(output.contractSamples.act.execution.mode, undefined);
-  assert.equal(output.contractSamples.act.execution.dispatch, "target-bound");
+  assert.equal(output.contractSamples.act.execution.dispatch, "unsupported");
   assert.equal(output.contractSamples.act.execution.executed, false);
   assert.equal(output.contractSamples.act.result.control.category, "text-input");
   assert.equal(output.contractSamples.act.result.control.bounds, undefined);
@@ -1902,6 +2147,14 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     assert.equal(policy.kind, "target-bound-action-unsupported");
     assert.equal(policy.allowed, false);
   }
+  assert.deepEqual(
+    output.frontmostKeyboardPolicies,
+    output.backgroundKeyboardPolicies,
+  );
+  for (const policy of output.frontmostKeyboardPolicies) {
+    assert.equal(policy.kind, "side-effect");
+    assert.equal(policy.allowed, true);
+  }
   assert.deepEqual(output.frontmostClickPolicy, output.backgroundClickPolicy);
   assert.equal(output.frontmostClickPolicy.allowed, true);
   assert.deepEqual(
@@ -1945,6 +2198,62 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.pointlessOverlay.visible, false);
   assert.deepEqual(output.pointlessOverlayAgentCursor, { x: 10, y: 20 });
   assert.equal(output.pointlessOverlayPathCount, 1);
+  assert.deepEqual(output.insideCursorState.agentCursor, { x: 40, y: 60 });
+  assert.equal(output.insideCursorState.cursorEstablished, true);
+  assert.equal(output.insideCursorState.cursorEstablishedByAction, false);
+  assert.equal(output.insideCursorState.cursorSource, "session-start");
+  assert.deepEqual(output.outsideCursorState.agentCursor, { x: 160, y: 120 });
+  assert.deepEqual(output.outsideCursorState.cursorWindowOffset, {
+    x: 150,
+    y: 100,
+  });
+  assert.equal(output.minimizedCursorState.cursorEstablished, false);
+  assert.equal(output.minimizedCursorState.agentCursor, null);
+  assert.equal(output.reboundClearedState.cursorEstablished, false);
+  assert.equal(output.reboundClearedState.cursorTargetWindowId, null);
+  assert.deepEqual(output.reboundInitializedState.agentCursor, {
+    x: 730,
+    y: 80,
+  });
+  assert.equal(output.reboundInitializedState.cursorTargetWindowId, 456);
+  assert.deepEqual(output.reboundInitializedState.cursorWindowOffset, {
+    x: 30,
+    y: 30,
+  });
+  assert.deepEqual(output.selectionRanges.ambiguous, [
+    { location: 7, length: 5 },
+    { location: 26, length: 5 },
+  ]);
+  assert.deepEqual(output.selectionRanges.contextual, [
+    { location: 7, length: 5 },
+  ]);
+  assert.deepEqual(output.selectionRanges.cursorBefore, [
+    { location: 7, length: 0 },
+  ]);
+  assert.deepEqual(output.selectionRanges.cursorAfter, [
+    { location: 12, length: 0 },
+  ]);
+  assert.deepEqual(output.selectionRanges.overlapping, [
+    { location: 0, length: 2 },
+    { location: 1, length: 2 },
+  ]);
+  assert.deepEqual(output.selectionRanges.emoji, [
+    { location: 0, length: 2 },
+    { location: 2, length: 2 },
+  ]);
+  assert.deepEqual(output.axValueTypes, {
+    string: true,
+    number: false,
+  });
+  assert.deepEqual(output.redactedSelectionTrace, {
+    type: "selectText",
+    textOmitted: true,
+    characterCount: 6,
+    prefixProvided: true,
+    prefixCharacterCount: 14,
+    suffixProvided: true,
+    suffixCharacterCount: 13,
+  });
   assert.equal(output.frontmostOverlayContext.targetWindowId, 123);
   assert.deepEqual(output.frontmostOverlayContext.targetBounds, {
     x: 10,
