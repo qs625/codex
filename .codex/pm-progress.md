@@ -14,6 +14,44 @@ Release `sha256:bdac3acbb21ee6ca5dd4b0394c46292d5e4ea1429a0f83740f93015475c60b78
 
 ## Active Work
 
+- id: browser-tab-devtools-button
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `feature/browser-tab-devtools-button`
+  task_type: browser_panel_ui_and_electron_feature
+  depends_on: canonical `90406fe07`; existing Browser panel WebContentsView and remote debugging target publication
+  files: Browser panel toolbar component/styles/tests; Electron Browser-tab IPC/preload/types/main lifecycle and focused tests
+  base_commit: `90406fe07`
+  status: canonical_validated_pending_capsule
+  product_contract: Add a compact toolbar button that opens detached Chromium DevTools for the currently active Browser panel tab. The action must resolve the exact active Browser tab and never open DevTools for the Morpheus renderer or another tab. Disabled/unavailable states and target-destroyed failures remain visible in the Browser status/error surface; retry is a normal second click.
+  design_intent: Reuse the existing Browser toolbar icon-button language and native Electron `webContents.openDevTools({mode:"detach"})` boundary. Give users a direct debugging entry without requiring chrome://inspect or manual CDP target discovery.
+  invariants: current-tab identity and surface ownership remain authoritative; no new page/tab navigation; no forced reload; ordinary browsing continues if DevTools publication/opening fails; manager/workspace Browser variants behave consistently where an active native tab exists.
+  prohibited_paths: no renderer `window.open` to a DevTools frontend URL; no hard-coded target id or backend CDP port; no opening the main renderer DevTools; no broad toolbar redesign; no image-generation requirement for this established small control.
+  regression_matrix: active tab opens its own detached DevTools; switching tabs changes target; no active tab/unsupported API disables or fails clearly; destroyed/stale tab returns typed failure without retargeting; manager and workspace toolbar placement; existing back/forward/reload/address actions remain unchanged; accessible label/title and narrow-toolbar layout.
+  next_action: Build/activate a complete Runtime Capsule and perform installed manager/workspace exact-tab DevTools smoke.
+  validation: Fixed reviewer found one P1 workspace-error visibility gap and one P2 renderer timing coverage gap; owner fixed both, and two subsequent rounds reported P0/P1/P2=0. Owner reports Electron Browser surface/tab/preload suites 23/23, RightPanel 79/79, production frontend build and diff check pass. Full `tsc --noEmit` remains blocked by pre-existing repository diagnostics; touched-file diagnostics are clear. PM inspected exact surface/tab ownership and fail-closed behavior, merged by Git, then repeated Electron 23/23, RightPanel 79/79, production frontend build and diff check successfully; only the existing Vite large-chunk warning remains.
+  commit: owner `4db6e9a68fda8dfd35c0981a26f5ee4705d199f4`; canonical merge `f15ed582c`
+
+- id: computer-use-app-interface
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `feature/computer-use-app-interface`
+  task_type: computer_use_typed_high_level_interface
+  depends_on: canonical `90406fe07`; installed P0/P1/P2 Computer Use capability parity
+  files: `apps/root-worker-prototype/electron/computerUse.cjs`; `scripts/morpheus-computer-use-mcp.mjs`; focused manager/MCP tests; native helper only if evidence proves the interface cannot be implemented over existing facts
+  base_commit: `90406fe07`
+  status: dispatched
+  product_contract: Add a typed app-bound high-level interface over the existing Computer Use session/action primitives. It must support binding an exact app/window and producing observation-scoped element references that existing single-step actions can consume. Per the user's scope correction, this slice does not add `perform` or any other batch-execution API.
+  design_intent: Expose the existing safe Computer Use capabilities in an App-handle-shaped contract without arbitrary JavaScript execution, batch semantics or duplicated native dispatch logic. Observation identity should protect element/coordinate references from stale window, rebind and geometry changes while actions that need no observation can remain app/window bound.
+  invariants: Preserve exact-window ownership, existing confirmation policy, action-level dispatch validation/audit, fail-closed behavior, no fake success, no implicit activation/raise and no new native authority. Existing single-step actions remain the only execution path.
+  prohibited_paths: No batch/macro API, arbitrary JS/Node eval, filesystem/network access, new native input route, bypass of per-action confirmation or recipient proof, hidden retries, broad persisted state machine, or large catalogue of task-specific helpers.
+  regression_matrix: exact app/window binding and ambiguous/not-found cases; observation ID creation and element-index resolution; stale ID after stop/restart/rebind/window replacement/move/resize where geometry matters; foreground drift and dispatch failure propagation; audit/dispatchMode preservation; direct legacy actions remain compatible; coordinate step requires a valid observation; bounded cleanup.
+  next_action: Owner implementation, fixed-reviewer review, focused validation, then PM acceptance and merge.
+  validation: pending
+  commit: pending
+
 - id: computer-use-capability-parity
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
