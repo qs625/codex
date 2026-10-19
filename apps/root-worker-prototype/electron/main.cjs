@@ -2038,10 +2038,7 @@ function browserPanelForWindow(window) {
     activeTabId: null,
     destroying: false,
   };
-  panel.devToolsController = createBrowserPanelDevToolsController({
-    BrowserWindow,
-    logger: console,
-  });
+  panel.devToolsController = createBrowserPanelDevToolsController();
   panel.openDevToolsForTab = (tab) =>
     panel.devToolsController.openForTab(tab);
 
@@ -2299,7 +2296,7 @@ function destroyBrowserPanel(window) {
   }
   panel.destroying = true;
   browserPanelsByWindowId.delete(window.id);
-  panel.devToolsController.closeAll();
+  panel.devToolsController.closeAll(panel.tabs);
   detachBrowserPanel(panel);
   for (const tab of [...panel.tabs]) {
     void disposeBrowserPanelTab(panel, tab).catch((error) => {
