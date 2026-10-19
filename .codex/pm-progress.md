@@ -42,15 +42,15 @@ Release `sha256:bdac3acbb21ee6ca5dd4b0394c46292d5e4ea1429a0f83740f93015475c60b78
   depends_on: canonical `90406fe07`; installed P0/P1/P2 Computer Use capability parity
   files: `apps/root-worker-prototype/electron/computerUse.cjs`; `scripts/morpheus-computer-use-mcp.mjs`; focused manager/MCP tests; native helper only if evidence proves the interface cannot be implemented over existing facts
   base_commit: `90406fe07`
-  status: dispatched
+  status: canonical_validated_pending_capsule
   product_contract: Add a typed app-bound high-level interface over the existing Computer Use session/action primitives. It must support binding an exact app/window and producing observation-scoped element references that existing single-step actions can consume. Per the user's scope correction, this slice does not add `perform` or any other batch-execution API.
   design_intent: Expose the existing safe Computer Use capabilities in an App-handle-shaped contract without arbitrary JavaScript execution, batch semantics or duplicated native dispatch logic. Observation identity should protect element/coordinate references from stale window, rebind and geometry changes while actions that need no observation can remain app/window bound.
   invariants: Preserve exact-window ownership, existing confirmation policy, action-level dispatch validation/audit, fail-closed behavior, no fake success, no implicit activation/raise and no new native authority. Existing single-step actions remain the only execution path.
   prohibited_paths: No batch/macro API, arbitrary JS/Node eval, filesystem/network access, new native input route, bypass of per-action confirmation or recipient proof, hidden retries, broad persisted state machine, or large catalogue of task-specific helpers.
   regression_matrix: exact app/window binding and ambiguous/not-found cases; observation ID creation and element-index resolution; stale ID after stop/restart/rebind/window replacement/move/resize where geometry matters; foreground drift and dispatch failure propagation; audit/dispatchMode preservation; direct legacy actions remain compatible; coordinate step requires a valid observation; bounded cleanup.
-  next_action: Owner implementation, fixed-reviewer review, focused validation, then PM acceptance and merge.
-  validation: pending
-  commit: pending
+  next_action: Build/activate a complete Runtime Capsule and perform installed bind/observe/indexed single-action/stale-token smoke.
+  validation: Owner reports typed `computer.bind_app` parity across Node dev/test and installed Swift MCP, opaque exact PID+bundle+window tokens capped at 16, bounded cleanup/invalidation, observation generation and indexed AX property selectors capped at 80, single-step act integration, pre-action/pre-dispatch fingerprint checks, coordinate target PID/geometry guard, and compact-budget preservation. Fixed reviewer completed twelve rounds and finally approved with no blockers after a Swift invalid-action ordering regression was repaired. Owner reports manager, MCP, compiled Swift helper/probes 16/16, overlay 53/53, syntax/typecheck/diff checks all pass, and production search proves no perform/batch/JS/eval entry point. PM inspected the narrowed contract and accepted the implementation complexity as Node/Swift authority parity plus regression coverage rather than speculative abstraction. Canonical merge repeated manager, MCP, compiled Swift helper/probes 16/16, overlay 53/53, node syntax, diff check, no-batch production search and production frontend build successfully; only the existing Vite large-chunk warning remains.
+  commit: owner `d8cfd9f938ed49842bdf4a45cb01c94d61e7066e`; canonical merge `035dbd88da`
 
 - id: computer-use-capability-parity
   owner: /self/owner_dev_3
