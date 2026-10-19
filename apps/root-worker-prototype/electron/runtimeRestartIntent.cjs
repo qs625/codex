@@ -834,10 +834,7 @@ async function resolveRecoveryOutcome(record, inspectLauncherStatus) {
   try {
     const status = await inspectLauncherStatus(record);
     const proof = evaluateRuntimeRestartProof(record, status);
-    if (
-      proof.kind === "committed_active" ||
-      proof.kind === "source_recovered_before_arm"
-    ) {
+    if (proof.kind === "committed_active") {
       return { terminal: true, phase: "completed", proof };
     }
     if (proof.kind === "fallback") {
@@ -977,6 +974,7 @@ function evaluateRuntimeRestartProof(record, status) {
   ) {
     return {
       kind: "source_recovered_before_arm",
+      retryable: true,
       expectedActivationId,
       expectedReleaseId,
       sourceReleaseId: sourceGeneration.releaseId,
