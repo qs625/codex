@@ -8,7 +8,9 @@ import { buildProjectAgentSidebar } from "../lib/thread";
 import type { Thread, ThreadLifecycleStatus, TreeNode } from "../types";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
-const { AgentTreeNode } = await import("./AgentTree");
+const { AgentTreeNode, formatAgentTreeDisplayLabel } = await import(
+  "./AgentTree"
+);
 
 function makeThread(
   id: string,
@@ -161,7 +163,7 @@ test("AgentTreeNode separates identity and lifecycle status while reserving coun
   assert.match(markup, /class="tree-node-button selected /);
   assert.match(
     markup,
-    /class="tree-node-identity"[\s\S]*<strong[^>]*>\/root\/owner_with_a_long_node_name_that_must_truncate<\/strong>[\s\S]*class="tree-node-role"[^>]*>feature-owner-with-a-long-role-name<\/span>/,
+    /class="tree-node-identity"[\s\S]*<strong title="\/root\/owner_with_a_long_node_name_that_must_truncate">owner_with_a_long_node_name_that_must_truncate<\/strong>[\s\S]*class="tree-node-role"[^>]*>feature-owner-with-a-long-role-name<\/span>/,
   );
   assert.match(
     markup,
@@ -172,6 +174,95 @@ test("AgentTreeNode separates identity and lifecycle status while reserving coun
     /aria-label="\/root\/owner_with_a_long_node_name_that_must_truncate, feature-owner-with-a-long-role-name, Active, 2 descendants"/,
   );
   assert.match(markup, /tree-inline-status doing[^>]*aria-label="Active"/);
+});
+
+test("AgentTreeNode shows local path segments while preserving canonical identity", () => {
+  const reviewer = makeNode(
+    "reviewer-thread",
+    { type: "final", result: { type: "completed" } },
+    [],
+    { label: "/self/owner_dev/reviewer", role: "code-review" },
+  );
+  const owner = makeNode(
+    "owner-thread",
+    { type: "waiting", reason: "child" },
+    [reviewer],
+    { label: "/self/owner_dev", role: "feature-owner" },
+  );
+  const root = makeNode(
+    "self-thread",
+    { type: "active", activeFlags: ["running"] },
+    [owner],
+    { label: "/self", role: "project-pm" },
+  );
+
+  const markup = renderNode(root);
+
+  assert.match(markup, /<strong title="\/self">self<\/strong>/);
+  assert.match(markup, /<strong title="\/self\/owner_dev">owner_dev<\/strong>/);
+  assert.match(
+    markup,
+    /<strong title="\/self\/owner_dev\/reviewer">reviewer<\/strong>/,
+  );
+  assert.match(markup, /data-thread-id="self-thread"/);
+  assert.match(markup, /data-thread-id="owner-thread"/);
+  assert.match(markup, /data-thread-id="reviewer-thread"/);
+  assert.match(
+    markup,
+    /aria-label="\/self\/owner_dev\/reviewer, code-review, Done"/,
+  );
+  assert.match(
+    markup,
+    /aria-label="\/self, project-pm, Active, 2 descendants"/,
+  );
+});
+
+test("AgentTreeNode keeps same leaf segments under distinct parent identities", () => {
+  const left = makeNode(
+    "left-reviewer",
+    { type: "final", result: { type: "completed" } },
+    [],
+    { label: "/self/owner_a/reviewer", role: "code-review" },
+  );
+  const right = makeNode(
+    "right-reviewer",
+    { type: "final", result: { type: "completed" } },
+    [],
+    { label: "/self/owner_b/reviewer", role: "code-review" },
+  );
+  const root = makeNode(
+    "self-thread",
+    { type: "active", activeFlags: ["running"] },
+    [
+      makeNode("owner-a", { type: "waiting", reason: "child" }, [left], {
+        label: "/self/owner_a",
+      }),
+      makeNode("owner-b", { type: "waiting", reason: "child" }, [right], {
+        label: "/self/owner_b",
+      }),
+    ],
+    { label: "/self" },
+  );
+
+  const markup = renderNode(root);
+
+  assert.equal(
+    [
+      ...markup.matchAll(
+        /<strong title="\/self\/owner_[ab]\/reviewer">reviewer<\/strong>/g,
+      ),
+    ].length,
+    2,
+  );
+  assert.match(markup, /data-thread-id="left-reviewer"/);
+  assert.match(markup, /data-thread-id="right-reviewer"/);
+});
+
+test("formatAgentTreeDisplayLabel handles roots, trailing slashes, and ordinary labels", () => {
+  assert.equal(formatAgentTreeDisplayLabel("/self"), "self");
+  assert.equal(formatAgentTreeDisplayLabel("/self/owner_dev/"), "owner_dev");
+  assert.equal(formatAgentTreeDisplayLabel("/"), "/");
+  assert.equal(formatAgentTreeDisplayLabel("Project Alpha"), "Project Alpha");
 });
 
 test("AgentTreeNode lifecycle text and status dot share the typed status label", () => {
@@ -262,6 +353,7 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
   const placeholderMarkup = renderNode(placeholder);
 
   assert.match(placeholderMarkup, /aria-label="pending, Starting worker…"/);
+  assert.match(placeholderMarkup, /<strong title="pending">pending<\/strong>/);
   assert.match(
     placeholderMarkup,
     /class="tree-node-status">Starting worker…<\/span>/,
@@ -330,14 +422,11 @@ test("duplicate project roots keep depth-one layout and agent role identity", ()
   assert.doesNotMatch(markup, /class="tree-node tree-node-root"/);
   assert.match(
     markup,
-    /class="tree-node-identity"[\s\S]*Long duplicate root label[\s\S]*class="tree-node-role"[^>]*>research-owner<\/span>/,
+    /class="tree-node-identity"[\s\S]*<strong title="project">project<\/strong>[\s\S]*class="tree-node-role"[^>]*>research-owner<\/span>/,
   );
   assert.match(markup, /class="tree-node-status">Done<\/span>/);
   assert.match(markup, /tree-inline-status done[^>]*aria-label="Done"/);
-  assert.match(
-    markup,
-    /aria-label="Long duplicate root label, research-owner, Done"/,
-  );
+  assert.match(markup, /aria-label="project, research-owner, Done"/);
 });
 
 test("thread tree depth and truncation use one stable layout formula", () => {

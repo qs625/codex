@@ -9,6 +9,14 @@ import {
 import type { TreeMenuState, TreeNode } from "../types";
 import { ChevronDownIcon, RobotIcon } from "./icons";
 
+export function formatAgentTreeDisplayLabel(label: string) {
+  if (!label.startsWith("/")) {
+    return label;
+  }
+  const normalizedPath = label.replace(/\/+$/, "");
+  return normalizedPath.split("/").at(-1) || "/";
+}
+
 export function AgentTreeNode({
   collapsedSet,
   deletingThreadIds,
@@ -39,6 +47,9 @@ export function AgentTreeNode({
     ? node.path
     : treeThreadLifecycleStatusLabelForNode(node);
   const roleLabel = node.thread ? node.path : null;
+  const displayLabel = node.isPlaceholder
+    ? node.label
+    : formatAgentTreeDisplayLabel(node.label);
   const accessibleLabel = [
     node.label,
     roleLabel,
@@ -108,7 +119,7 @@ export function AgentTreeNode({
         </span>
         <span className="tree-node-copy">
           <span className="tree-node-identity">
-            <strong title={node.label}>{node.label}</strong>
+            <strong title={node.label}>{displayLabel}</strong>
             {roleLabel ? (
               <span className="tree-node-role" title={roleLabel}>
                 {roleLabel}
