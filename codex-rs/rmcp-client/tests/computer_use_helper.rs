@@ -15,6 +15,7 @@ use codex_rmcp_client::RmcpClient;
 use futures::FutureExt as _;
 use mcp_types::McpClientElicitationSupport;
 use mcp_types::McpConfig;
+use mcp_types::RuntimeMcpRegistrations;
 use mcp_types::effective_mcp_servers;
 use plugin_service_api::PluginCapabilitySummary;
 use protocol::protocol::AskForApproval;
@@ -238,6 +239,7 @@ fn computer_use_config_missing_overlay_env() -> McpConfig {
         apps_enabled: false,
         client_elicitation_support: McpClientElicitationSupport::Disabled,
         configured_mcp_servers,
+        runtime_mcp_registrations: RuntimeMcpRegistrations::default(),
         plugin_capability_summaries: Vec::<PluginCapabilitySummary>::new(),
     }
 }

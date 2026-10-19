@@ -272,6 +272,7 @@ codex-mcp-server = { path = "mcp-server" }
 mcp-service = { path = "mcp-service" }
 mcp-service-api = { path = "mcp-service-api" }
 mcp-types = { path = "mcp-types" }
+runtime-launcher = { path = "runtime-launcher" }
 metrics-api = { path = "metrics-api" }
 codex-model-input = { path = "model-input" }
 codex-network-proxy = { path = "network-proxy" }

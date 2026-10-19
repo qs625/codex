@@ -668,7 +668,9 @@ fn launch_selected(
         .envs(build_payload_environment(
             paths,
             launcher_path,
+            &verified.root,
             &verified.release_id,
+            &verified.manifest.target,
             &launch_instance_id,
             &spawn_attempt_id,
         ))
@@ -1117,7 +1119,9 @@ fn launch_identity() -> (String, String) {
 fn build_payload_environment(
     paths: &LauncherPaths,
     launcher_path: &Path,
+    capsule_root: &Path,
     release_id: &str,
+    target: &CapsuleTarget,
     launch_instance_id: &str,
     spawn_attempt_id: &str,
 ) -> BTreeMap<String, String> {
@@ -1162,7 +1166,10 @@ fn build_payload_environment(
             "RUNTIME_CAPSULE_LAUNCHER_HOME",
             paths.root.display().to_string(),
         ),
+        ("RUNTIME_CAPSULE_ROOT", capsule_root.display().to_string()),
         ("RUNTIME_CAPSULE_RELEASE_ID", release_id.to_string()),
+        ("RUNTIME_CAPSULE_TARGET_OS", target.os.clone()),
+        ("RUNTIME_CAPSULE_TARGET_ARCH", target.arch.clone()),
         (
             "RUNTIME_CAPSULE_LAUNCH_INSTANCE_ID",
             launch_instance_id.to_string(),
@@ -2006,6 +2013,79 @@ mod tests {
             std::fs::Permissions::from_mode(0o644),
         )
         .expect("manifest mode");
+    }
+
+    #[test]
+    fn payload_capsule_entry_accepts_reserved_and_running_launch_tuples() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let target = CapsuleTarget {
+            os: "darwin".to_string(),
+            arch: "arm64".to_string(),
+        };
+        let capsule_root = temp.path().join("capsule");
+        write_incoming_capsule(&capsule_root, &target, b"runtime");
+        let manifest: crate::capsule::CapsuleManifest = serde_json::from_slice(
+            &std::fs::read(capsule_root.join("capsule.json")).expect("manifest"),
+        )
+        .expect("parse manifest");
+        let capsule = CapsuleRef {
+            release_id: manifest.release_id.clone(),
+            root: capsule_root.clone(),
+            entrypoint: capsule_root.join("bin/runtime"),
+            metadata: serde_json::Value::Null,
+        };
+        let mut state = ControlState::initialize(TrustedSeed {
+            capsule,
+            trust_anchor: temp.path().join("outer.app"),
+            metadata: serde_json::Value::Null,
+        });
+        state.active_launch = Some(ActiveLaunchRecord {
+            selected: state.selected.clone(),
+            launch_instance_id: "launch-1".to_string(),
+            spawn_attempt_id: "spawn-1".to_string(),
+            phase: ActiveLaunchPhase::SpawnPlanned,
+            payload_registration: None,
+            known_descendants: Vec::new(),
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state).expect("control");
+        let identity = crate::PayloadCapsuleIdentity {
+            state_root: paths.root.clone(),
+            capsule_root: capsule_root.clone(),
+            release_id: manifest.release_id.clone(),
+            launch_instance_id: "launch-1".to_string(),
+            spawn_attempt_id: "spawn-1".to_string(),
+        };
+
+        crate::verify_payload_capsule_entry(&identity, &target, "bin/runtime")
+            .expect("reserved tuple");
+        let mut mismatched = identity.clone();
+        mismatched.spawn_attempt_id = "spawn-other".to_string();
+        assert!(matches!(
+            crate::verify_payload_capsule_entry(&mismatched, &target, "bin/runtime"),
+            Err(LauncherError::Conflict(_))
+        ));
+
+        let payload = ProcessIdentity {
+            pid: 42,
+            start_identity: 7,
+        };
+        let active = state.active_launch.as_mut().expect("active launch");
+        active.phase = ActiveLaunchPhase::Running;
+        active.payload_registration = Some(PayloadRegistration {
+            release_id: manifest.release_id,
+            launch_instance_id: "launch-1".to_string(),
+            spawn_attempt_id: "spawn-1".to_string(),
+            payload,
+            process_group: ProcessGroupRecord {
+                leader: payload,
+                pgid: payload.pid,
+            },
+        });
+        crate::control::write_json_atomic(&paths.control.control, &state).expect("control");
+        crate::verify_payload_capsule_entry(&identity, &target, "bin/runtime")
+            .expect("running tuple");
     }
 
     #[test]
@@ -3798,15 +3878,36 @@ mod tests {
         let environment = build_payload_environment(
             &paths,
             Path::new("/Applications/Runtime.app/Contents/MacOS/MorpheusLauncher"),
+            Path::new("/tmp/runtime-launcher-state/artifacts/release-1"),
             "release-1",
+            &CapsuleTarget {
+                os: "darwin".to_string(),
+                arch: "arm64".to_string(),
+            },
             "launch-1",
             "spawn-1",
+        );
+        assert_eq!(
+            environment.get("RUNTIME_CAPSULE_ROOT").map(String::as_str),
+            Some("/tmp/runtime-launcher-state/artifacts/release-1")
         );
         assert_eq!(
             environment
                 .get("RUNTIME_CAPSULE_RELEASE_ID")
                 .map(String::as_str),
             Some("release-1")
+        );
+        assert_eq!(
+            environment
+                .get("RUNTIME_CAPSULE_TARGET_OS")
+                .map(String::as_str),
+            Some("darwin")
+        );
+        assert_eq!(
+            environment
+                .get("RUNTIME_CAPSULE_TARGET_ARCH")
+                .map(String::as_str),
+            Some("arm64")
         );
         assert_eq!(
             environment

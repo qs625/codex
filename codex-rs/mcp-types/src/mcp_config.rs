@@ -21,6 +21,46 @@ pub const COMPUTER_USE_MCP_SERVER_NAME: &str = "computer_use";
 const COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE";
 const COMPUTER_USE_OVERLAY_SOCKET_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH";
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RuntimeMcpRegistrations {
+    registrations: Vec<RuntimeMcpRegistration>,
+}
+
+impl RuntimeMcpRegistrations {
+    pub fn new(registrations: Vec<RuntimeMcpRegistration>) -> Self {
+        Self { registrations }
+    }
+
+    pub fn registrations(&self) -> &[RuntimeMcpRegistration] {
+        &self.registrations
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimeMcpRegistration {
+    ObservedComputerUseCapsuleEntry(ObservedComputerUseCapsuleEntry),
+}
+
+/// A point-in-time integrity observation for the Computer Use executable in
+/// the Runtime Capsule selected by the launch tuple.
+///
+/// This is not proof that the current process was started by the Launcher and
+/// must not be used as an authorization or trusted-source decision. A future
+/// consumer must reverify the original tuple and entry immediately before use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservedComputerUseCapsuleEntry {
+    pub observation_id: String,
+    pub launcher_state_root: PathBuf,
+    pub release_id: String,
+    pub launch_instance_id: String,
+    pub spawn_attempt_id: String,
+    pub capsule_root: PathBuf,
+    pub target_os: String,
+    pub target_arch: String,
+    pub executable_path: PathBuf,
+    pub executable_sha256: String,
+}
+
 /// MCP runtime settings derived from `codex_core::config::Config`.
 ///
 /// This struct contains long-lived configuration values needed to compute the
@@ -59,6 +99,9 @@ pub struct McpConfig {
     ///
     /// Runtime-only additions are merged later by [`effective_mcp_servers`].
     pub configured_mcp_servers: HashMap<String, McpServerConfig>,
+    /// Non-authorizing, point-in-time Runtime Capsule observations. These are
+    /// intentionally inert and never merged into configured/effective servers.
+    pub runtime_mcp_registrations: RuntimeMcpRegistrations,
     /// Plugin metadata used to attribute MCP tools/connectors to plugin display names.
     pub plugin_capability_summaries: Vec<PluginCapabilitySummary>,
 }
@@ -265,6 +308,7 @@ mod tests {
             apps_enabled: false,
             client_elicitation_support: McpClientElicitationSupport::Disabled,
             configured_mcp_servers: HashMap::new(),
+            runtime_mcp_registrations: RuntimeMcpRegistrations::default(),
             plugin_capability_summaries: Vec::new(),
         }
     }
@@ -275,6 +319,40 @@ mod tests {
             account_id: Some("acct_test".to_string()),
             chatgpt_user_id: Some("user_test".to_string()),
             is_workspace_account: false,
+        }
+    }
+
+    #[test]
+    fn runtime_registrations_do_not_change_effective_servers() {
+        let mut without_registration = test_mcp_config(PathBuf::from("/tmp/morpheus"));
+        let auth_context = test_codex_apps_auth_context();
+        let expected = effective_mcp_servers(&without_registration, Some(&auth_context));
+        without_registration.runtime_mcp_registrations = RuntimeMcpRegistrations::new(vec![
+            RuntimeMcpRegistration::ObservedComputerUseCapsuleEntry(
+                ObservedComputerUseCapsuleEntry {
+                    observation_id: "opaque-observation".to_string(),
+                    launcher_state_root: PathBuf::from("/runtime-launcher"),
+                    release_id: "release".to_string(),
+                    launch_instance_id: "launch".to_string(),
+                    spawn_attempt_id: "spawn".to_string(),
+                    capsule_root: PathBuf::from("/runtime-launcher/artifacts/release"),
+                    target_os: "darwin".to_string(),
+                    target_arch: "arm64".to_string(),
+                    executable_path: PathBuf::from("/runtime-launcher/artifacts/release/helper"),
+                    executable_sha256: "digest".to_string(),
+                },
+            ),
+        ]);
+
+        let actual = effective_mcp_servers(&without_registration, Some(&auth_context));
+        assert_eq!(actual.len(), expected.len());
+        for (name, expected_server) in expected {
+            assert_eq!(
+                actual
+                    .get(&name)
+                    .and_then(EffectiveMcpServer::configured_config),
+                expected_server.configured_config()
+            );
         }
     }
 
