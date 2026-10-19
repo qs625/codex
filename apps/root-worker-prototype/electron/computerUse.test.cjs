@@ -4097,6 +4097,7 @@ test("coordinate click dispatches only through exact-window native Accessibility
       {
         type: "click",
         targetApp: "org.mozilla.firefox",
+        targetPid: 42,
         targetWindowId: 123,
         x: 320,
         y: 240,

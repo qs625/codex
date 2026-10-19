@@ -23,6 +23,12 @@ const {
 
 function fakeNativeClient(options = {}) {
   let observeCount = 0;
+  const bundleIdentifier = Object.hasOwn(options, "bundleIdentifier")
+    ? options.bundleIdentifier
+    : "com.apple.finder";
+  const processIdentifier = Object.hasOwn(options, "processIdentifier")
+    ? options.processIdentifier
+    : 42;
   const observeCalls = [];
   const actPayloads = [];
   const targetWindow =
@@ -70,6 +76,8 @@ function fakeNativeClient(options = {}) {
     async observe(payload = {}) {
       observeCalls.push(payload);
       observeCount += 1;
+      options.onObserve?.(observeCount, targetWindow);
+      await options.observeGate?.(observeCount);
       const accessibilityTrusted =
         options.accessibilityTrustedSequence?.[observeCount - 1] ??
         options.accessibilityTrusted ??
@@ -79,15 +87,15 @@ function fakeNativeClient(options = {}) {
         systemCursor: { x: 100 + observeCount, y: 200 + observeCount },
         frontmostApp: {
           name: options.activeAppName ?? "Finder",
-          bundleIdentifier: options.bundleIdentifier ?? "com.apple.finder",
-          processIdentifier: 42,
+          bundleIdentifier,
+          processIdentifier,
           frontmost: true,
           window: options.frontmostWindow ?? targetWindow,
         },
         targetApp: {
           name: options.activeAppName ?? "Finder",
-          bundleIdentifier: options.bundleIdentifier ?? "com.apple.finder",
-          processIdentifier: 42,
+          bundleIdentifier,
+          processIdentifier,
           frontmost: true,
           window: targetWindow,
         },
@@ -95,14 +103,16 @@ function fakeNativeClient(options = {}) {
           options.targetVisibilitySequence?.[observeCount - 1] ??
           options.targetVisibility ??
           "frontmost",
-        resolution: options.resolution,
+        resolution: Object.hasOwn(options, "resolution")
+          ? options.resolution
+          : { status: "unique", matchCount: 1 },
         recipientProof: options.recipientProof ?? {
           kind: "keyboard-recipient",
           verified: true,
           source: "system-focused-application",
           application: {
             name: options.activeAppName ?? "Finder",
-            identifier: options.bundleIdentifier ?? "com.apple.finder",
+            identifier: bundleIdentifier,
           },
           window: targetWindow
             ? {
@@ -161,6 +171,9 @@ function fakeNativeClient(options = {}) {
     },
     async act(payload) {
       actPayloads.push(payload);
+      if (typeof options.act === "function") {
+        return options.act(payload, actPayloads.length - 1);
+      }
       if (payload.type === "click") {
         if (options.clickResult !== undefined) {
           return options.clickResult;
@@ -343,7 +356,9 @@ function fakeNativeClient(options = {}) {
       }
       return { ok: true, method: payload.type };
     },
-    async cleanup() {},
+    async cleanup() {
+      await options.cleanup?.();
+    },
   };
 }
 
@@ -432,6 +447,7 @@ test("computer use MCP lists typed tools", () => {
   assert.deepEqual(names, [
     "computer.inventory",
     "computer.start_session",
+    "computer.bind_app",
     "computer.observe",
     "computer.find_text",
     "computer.act",
@@ -451,6 +467,462 @@ test("computer use MCP lists typed tools", () => {
   assert.match(
     act.inputSchema.properties.action.description,
     /typed unsupported result/,
+  );
+  const bind = server
+    .listTools()
+    .find((tool) => tool.name === "computer.bind_app");
+  assert.doesNotMatch(
+    `${bind.description} ${JSON.stringify(bind.inputSchema)}`,
+    /perform|javascript|eval/i,
+  );
+});
+
+test("computer use MCP binds one exact app window and indexes one observation", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient()),
+  });
+  const result = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+
+  assert.equal(result.structuredContent.status, "completed");
+  assert.match(result.structuredContent.binding.token, /^cua-app-/);
+  assert.equal(result.structuredContent.binding.window.id, 123);
+  assert.match(
+    result.structuredContent.observationRef.observationId,
+    /^cua-observation-/,
+  );
+  assert.equal(result.structuredContent.observationRef.generation, 1);
+  assert.equal(
+    result.structuredContent.observationRef.elementReferenceKind,
+    "ax-property-selector-v1",
+  );
+  assert.deepEqual(
+    result.structuredContent.observationRef.elements.map(
+      (element) => element.index,
+    ),
+    [0, 1],
+  );
+  await server.close();
+});
+
+test("computer use MCP bind fails closed for every non-unique resolution", async () => {
+  for (const status of [
+    "ambiguous",
+    "not-found",
+    "window-not-found",
+    "implicit-frontmost",
+    "unknown",
+    undefined,
+  ]) {
+    const server = createComputerUseMcpServer({
+      managerFactory: managerFactoryWithNative(
+        fakeNativeClient({
+          resolution:
+            status === undefined
+              ? undefined
+              : { status, matchCount: status === "ambiguous" ? 2 : 0 },
+        }),
+      ),
+    });
+    const result = await server.callTool("computer.bind_app", {
+      app: "Browser",
+    });
+    assert.equal(result.structuredContent.status, "failed");
+    assert.match(
+      result.structuredContent.error,
+      status === "ambiguous" ? /ambiguous/ : /exact non-minimized/,
+    );
+    await server.close();
+  }
+});
+
+test("computer use MCP bind requires exact PID, bundle, and window identity", async () => {
+  for (const options of [
+    { processIdentifier: null },
+    { bundleIdentifier: null },
+  ]) {
+    const server = createComputerUseMcpServer({
+      managerFactory: managerFactoryWithNative(fakeNativeClient(options)),
+    });
+    const result = await server.callTool("computer.bind_app", {
+      app: "Finder",
+      windowId: 123,
+    });
+    assert.equal(result.structuredContent.status, "failed");
+    assert.match(result.structuredContent.error, /exact non-minimized/);
+    await server.close();
+  }
+});
+
+test("computer use MCP act resolves one indexed semantic element on an exact binding", async () => {
+  const nativeClient = fakeNativeClient();
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const bindingToken = bound.structuredContent.binding.token;
+  const observationId =
+    bound.structuredContent.observationRef.observationId;
+  const result = await server.callTool("computer.act", {
+    bindingToken,
+    observationId,
+    elementIndex: 1,
+    action: { type: "setText", text: "draft" },
+  });
+
+  assert.equal(result.structuredContent.status, "completed");
+  assert.equal(
+    result.structuredContent.execution.dispatch,
+    "target-bound-background",
+  );
+  assert.equal(nativeClient.actPayloads.length, 1);
+  assert.equal(nativeClient.actPayloads[0].query, "Search");
+  await server.close();
+});
+
+test("computer use MCP bound act preserves verified foreground dispatch results", async () => {
+  const nativeClient = fakeNativeClient();
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const result = await server.callTool("computer.act", {
+    bindingToken: bound.structuredContent.binding.token,
+    action: { type: "key", key: "Tab" },
+  });
+
+  assert.equal(result.structuredContent.status, "completed");
+  assert.equal(
+    result.structuredContent.execution.dispatch,
+    "verified-foreground-fallback",
+  );
+  assert.equal(nativeClient.actPayloads.length, 1);
+  await server.close();
+});
+
+test("computer use MCP invalidates coordinate observations on geometry change but keeps semantic references", async () => {
+  const targetWindow = {
+    windowId: 123,
+    title: "Target",
+    position: { x: 10, y: 20 },
+    size: { width: 640, height: 480 },
+  };
+  const field = {
+    role: "AXTextField",
+    title: "Search",
+    writable: true,
+    bounds: { x: 20, y: 40, width: 100, height: 30 },
+    center: { x: 70, y: 55 },
+  };
+  const nativeClient = fakeNativeClient({
+    targetWindow,
+    accessibilityElements: [field],
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const bindingToken = bound.structuredContent.binding.token;
+  const observationId =
+    bound.structuredContent.observationRef.observationId;
+  targetWindow.position.x = 40;
+  field.bounds.x += 30;
+  field.center.x += 30;
+
+  const coordinate = await server.callTool("computer.act", {
+    bindingToken,
+    observationId,
+    action: { type: "click", x: 70, y: 55 },
+    includeDiagnostics: true,
+  });
+  assert.equal(coordinate.structuredContent.status, "failed");
+  assert.match(
+    coordinate.structuredContent.error,
+    /geometry changed/,
+  );
+  assert.equal(nativeClient.actPayloads.length, 0);
+  const failedTrace =
+    coordinate.structuredContent.debug.fullResult.state.trace.at(-1);
+  assert.equal(failedTrace.audit.before.observationSequence, 2);
+  assert.notEqual(failedTrace.evidence?.dispatched, true);
+
+  const semantic = await server.callTool("computer.act", {
+    bindingToken,
+    observationId,
+    elementIndex: 0,
+    action: { type: "setText", text: "draft" },
+  });
+  assert.equal(semantic.structuredContent.status, "completed");
+  assert.equal(nativeClient.actPayloads.length, 1);
+  await server.close();
+});
+
+test("computer use MCP revalidates coordinate geometry immediately before dispatch", async () => {
+  const targetWindow = {
+    windowId: 123,
+    title: "Target",
+    position: { x: 10, y: 20 },
+    size: { width: 640, height: 480 },
+  };
+  const nativeClient = fakeNativeClient({
+    targetWindow,
+    onObserve(count, window) {
+      if (count === 3) {
+        window.position.x = 80;
+      }
+    },
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const result = await server.callTool("computer.act", {
+    bindingToken: bound.structuredContent.binding.token,
+    observationId: bound.structuredContent.observationRef.observationId,
+    action: { type: "click", x: 70, y: 55 },
+  });
+  assert.equal(result.structuredContent.status, "failed");
+  assert.match(result.structuredContent.error, /geometry changed/);
+  assert.equal(nativeClient.actPayloads.length, 0);
+  await server.close();
+});
+
+test("computer use MCP fails closed when an indexed element is replaced by a same-name control", async () => {
+  const targetWindow = {
+    windowId: 123,
+    title: "Target",
+    position: { x: 10, y: 20 },
+    size: { width: 640, height: 480 },
+  };
+  const field = {
+    role: "AXTextField",
+    title: "Search",
+    writable: true,
+    bounds: { x: 20, y: 40, width: 100, height: 30 },
+    center: { x: 70, y: 55 },
+  };
+  const nativeClient = fakeNativeClient({
+    targetWindow,
+    accessibilityElements: [field],
+    onObserve(count) {
+      if (count === 3) {
+        field.bounds.x = 220;
+        field.center.x = 270;
+      }
+    },
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const result = await server.callTool("computer.act", {
+    bindingToken: bound.structuredContent.binding.token,
+    observationId: bound.structuredContent.observationRef.observationId,
+    elementIndex: 0,
+    action: { type: "setText", text: "draft" },
+  });
+  assert.equal(result.structuredContent.status, "failed");
+  assert.match(result.structuredContent.error, /element reference is stale/);
+  assert.equal(nativeClient.actPayloads.length, 0);
+  await server.close();
+});
+
+test("computer use MCP rejects coordinate references without complete geometry", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(
+      fakeNativeClient({
+        targetWindow: { windowId: 123, title: "Target" },
+      }),
+    ),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  await assert.rejects(
+    server.callTool("computer.act", {
+      bindingToken: bound.structuredContent.binding.token,
+      observationId: bound.structuredContent.observationRef.observationId,
+      action: { type: "click", x: 70, y: 55 },
+    }),
+    /complete target window geometry/,
+  );
+  await server.close();
+});
+
+test("computer use MCP invalidates bindings on exact-window replacement and stop", async () => {
+  const targetWindow = {
+    windowId: 123,
+    title: "Target",
+    position: { x: 10, y: 20 },
+    size: { width: 640, height: 480 },
+  };
+  const nativeClient = fakeNativeClient({ targetWindow });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const bindingToken = bound.structuredContent.binding.token;
+  targetWindow.windowId = 456;
+  const replaced = await server.callTool("computer.act", {
+    bindingToken,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(replaced.structuredContent.status, "failed");
+  assert.match(replaced.structuredContent.error, /binding is stale/);
+  assert.equal(nativeClient.actPayloads.length, 0);
+
+  await server.callTool("computer.stop", { bindingToken });
+  await assert.rejects(
+    server.callTool("computer.act", {
+      bindingToken,
+      action: { type: "key", key: "Tab" },
+    }),
+    /Unknown or expired/,
+  );
+  await server.close();
+});
+
+test("computer use MCP keeps app bindings bounded and expires the oldest token", async () => {
+  const options = {};
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient(options)),
+  });
+  const tokens = [];
+  for (let index = 0; index < 16; index += 1) {
+    const bound = await server.callTool("computer.bind_app", {
+      app: "com.apple.finder",
+      windowId: 123,
+    });
+    tokens.push(bound.structuredContent.binding.token);
+  }
+  options.resolution = { status: "ambiguous", matchCount: 2 };
+  const failed = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  assert.equal(failed.structuredContent.status, "failed");
+  const oldestStillValid = await server.callTool("computer.act", {
+    bindingToken: tokens[0],
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(oldestStillValid.structuredContent.status, "completed");
+
+  options.resolution = { status: "unique", matchCount: 1 };
+  options.cleanup = async () => {
+    throw new Error("cleanup failed");
+  };
+  const newestBinding = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  tokens.push(newestBinding.structuredContent.binding.token);
+  assert.equal(newestBinding.structuredContent.status, "completed");
+  await assert.rejects(
+    server.callTool("computer.act", {
+      bindingToken: tokens[1],
+      action: { type: "key", key: "Tab" },
+    }),
+    /Unknown or expired/,
+  );
+  const newest = await server.callTool("computer.act", {
+    bindingToken: tokens.at(-1),
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(newest.structuredContent.status, "completed");
+  await server.close();
+});
+
+test("computer use MCP bounds eviction cleanup that never resolves", async () => {
+  const options = {};
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient(options)),
+  });
+  const tokens = [];
+  for (let index = 0; index < 16; index += 1) {
+    const bound = await server.callTool("computer.bind_app", {
+      app: "com.apple.finder",
+      windowId: 123,
+    });
+    tokens.push(bound.structuredContent.binding.token);
+  }
+  options.cleanup = () => new Promise(() => {});
+  const startedAt = Date.now();
+  const newest = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  assert.equal(newest.structuredContent.status, "completed");
+  assert.ok(Date.now() - startedAt < 2_000);
+  await assert.rejects(
+    server.callTool("computer.act", {
+      bindingToken: tokens[0],
+      action: { type: "key", key: "Tab" },
+    }),
+    /Unknown or expired/,
+  );
+  options.cleanup = async () => {};
+  await server.close();
+});
+
+test("computer use MCP close blocks an in-flight bind from committing a live token", async () => {
+  let releaseObserve;
+  let observed;
+  const enteredObserve = new Promise((resolve) => {
+    observed = resolve;
+  });
+  const gatePromise = new Promise((resolve) => {
+    releaseObserve = resolve;
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(
+      fakeNativeClient({
+        observeGate(count) {
+          if (count === 1) {
+            observed();
+            return gatePromise;
+          }
+          return undefined;
+        },
+      }),
+    ),
+  });
+  const bindingPromise = server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  await enteredObserve;
+  const closePromise = server.close();
+  releaseObserve();
+  const [binding] = await Promise.all([bindingPromise, closePromise]);
+  assert.equal(binding.structuredContent.status, "failed");
+  assert.match(binding.structuredContent.error, /server is closing/);
+  await assert.rejects(
+    server.callTool("computer.act", {
+      bindingToken: "any",
+      action: { type: "key", key: "Tab" },
+    }),
+    /server is closing/,
   );
 });
 
@@ -821,6 +1293,7 @@ test("computer use MCP dispatches coordinate click through exact-window Accessib
       {
         type: "click",
         targetApp: "com.apple.finder",
+        targetPid: 42,
         targetWindowId: 123,
         x: 70,
         y: 55,
@@ -1445,9 +1918,10 @@ test("computer use MCP projects concise tool-specific facts without duplicated t
   assert.deepEqual(Object.keys(started.structuredContent).sort(), [
     "ok",
     "overlay",
-    "permissions",
-    "protocol",
-    "sequence",
+      "permissions",
+      "protocol",
+      "resolution",
+      "sequence",
     "sessionId",
     "status",
     "target",
@@ -1681,6 +2155,43 @@ test("computer use compact budget fallback preserves actionable failure facts", 
   assert.equal(compact.execution.executed, false);
   assert.ok(Buffer.byteLength(JSON.stringify(compact), "utf8") <= 1200);
   assert.doesNotMatch(JSON.stringify(compact), /:null/);
+});
+
+test("computer use compact fallback preserves opaque binding and observation references", () => {
+  const token = "cua-app-12345678-1234-1234-1234-123456789abc";
+  const observationId =
+    "cua-observation-12345678-1234-1234-1234-123456789abc";
+  const compact = enforceCompactBudget(
+    {
+      protocol: "computer-use-facts-v1",
+      ok: true,
+      tool: "computer.bind_app",
+      status: "completed",
+      binding: {
+        token,
+        application: {
+          processIdentifier: 42,
+          identifier: "com.example.target",
+        },
+        window: { id: 123 },
+      },
+      observationRef: {
+        observationId,
+        generation: 7,
+        geometry: { x: 10, y: 20, width: 640, height: 480 },
+        elements: Array.from({ length: 80 }, (_, index) => ({
+          index,
+          role: "button",
+          name: `Very long control name ${index} ${"x".repeat(100)}`,
+        })),
+      },
+    },
+    500,
+  );
+  assert.equal(compact.binding.token, token);
+  assert.equal(compact.observationRef.observationId, observationId);
+  assert.equal(compact.observationRef.generation, 7);
+  assert.ok((compact.observationRef.elements?.length ?? 0) < 80);
 });
 
 test("computer use MCP permissions_status reports helper subject diagnostics", async () => {
@@ -2348,7 +2859,7 @@ test("computer use MCP stdio defaults to RMCP line JSON initialize, tools/list, 
 
   const responses = lines.map((line) => JSON.parse(line));
   assert.equal(responses[0].result.serverInfo.name, "morpheus-computer-use");
-  assert.equal(responses[1].result.tools.length, 7);
+  assert.equal(responses[1].result.tools.length, 8);
   assert.equal(
     responses[2].result.structuredContent.debug.fullResult.diagnostics
       .permissionSubject.packagedNativeHelperExecutable,
@@ -2409,7 +2920,7 @@ async function runFramedCompatibilityMode(transportMode) {
   await done;
 
   assert.equal(responses[0].result.serverInfo.name, "morpheus-computer-use");
-  assert.equal(responses[1].result.tools.length, 7);
+  assert.equal(responses[1].result.tools.length, 8);
   assert.equal(responses[2].result.structuredContent.tool, "computer.observe");
 }
 

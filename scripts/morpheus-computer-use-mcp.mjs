@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
 import fsSync from "node:fs";
 import { createInterface } from "node:readline";
 import { dirname } from "node:path";
@@ -23,6 +24,8 @@ const SERVER_INFO = {
 const PROTOCOL_VERSION = "2025-06-18";
 const DEFAULT_SESSION_ID = "default";
 const SIDE_EFFECT_TOOLS = new Set(["computer.act"]);
+const MAX_APP_BINDINGS = 16;
+const BINDING_CLEANUP_TIMEOUT_MS = 1_000;
 const NATIVE_HELPER_EXECUTABLE_FILE = "Root Worker Computer Use";
 const LEGACY_NATIVE_HELPER_EXECUTABLE_FILE = "morpheus-computer-use-native";
 const MCP_TRANSPORT_ENV = "MORPHEUS_COMPUTER_USE_MCP_TRANSPORT";
@@ -84,11 +87,52 @@ const TOOL_DEFINITIONS = [
     }),
   },
   {
+    name: "computer.bind_app",
+    description:
+      "Bind one exact application window and return an opaque App handle token for observe and single-action calls.",
+    inputSchema: objectSchema(
+      {
+        app: stringSchema("Bundle identifier or app name to bind."),
+        windowId: integerSchema(
+          "Optional exact window id. Binding fails unless one exact non-minimized window resolves.",
+          1,
+          2147483647,
+        ),
+        includePerception: booleanSchema(
+          "Include bounded Accessibility elements in the initial observation. Defaults to true.",
+        ),
+        perceptionLimit: integerSchema(
+          "Maximum returned perception elements, from 0 to 80.",
+          0,
+          80,
+        ),
+        axDetail: enumSchema(
+          ["bounded", "full"],
+          "Accessibility detail level. Defaults to bounded.",
+        ),
+        confirmRisk: enumSchema(
+          ["high", "all"],
+          "Risk confirmation level applied to each single action on this binding.",
+        ),
+        planOnly: booleanSchema(
+          "Preflight side effects but block native input. Defaults to false.",
+        ),
+        includeDiagnostics: booleanSchema(
+          "Include the full internal result for explicit debugging. Defaults to false.",
+        ),
+      },
+      ["app"],
+    ),
+  },
+  {
     name: "computer.observe",
     description:
       "Observe the current Computer Use target and return screenshot, target, permission, and perception evidence.",
     inputSchema: objectSchema({
       sessionId: stringSchema("Session id returned by computer.start_session."),
+      bindingToken: stringSchema(
+        "Opaque binding token returned by computer.bind_app.",
+      ),
       app: stringSchema(
         "Optional app target if the session must be created first.",
       ),
@@ -157,6 +201,17 @@ const TOOL_DEFINITIONS = [
         sessionId: stringSchema(
           "Session id returned by computer.start_session.",
         ),
+        bindingToken: stringSchema(
+          "Opaque binding token returned by computer.bind_app.",
+        ),
+        observationId: stringSchema(
+          "Observation id returned for this binding. Required for coordinate actions and elementIndex.",
+        ),
+        elementIndex: integerSchema(
+          "AX property-selector index from the referenced observation. Supported for setText/selectText; it revalidates the indexed role, text properties, flags, and relative bounds, not persistent AX object identity.",
+          0,
+          79,
+        ),
         includeScreenshotData: booleanSchema(
           "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
         ),
@@ -173,6 +228,9 @@ const TOOL_DEFINITIONS = [
       "Stop a Computer Use session and clean up temporary screenshot/overlay state.",
     inputSchema: objectSchema({
       sessionId: stringSchema("Session id returned by computer.start_session."),
+      bindingToken: stringSchema(
+        "Opaque binding token returned by computer.bind_app.",
+      ),
       includeScreenshotData: booleanSchema(
         "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
       ),
@@ -213,10 +271,16 @@ const TOOL_DEFINITIONS = [
 export function createComputerUseMcpServer(options = {}) {
   const managerFactory = options.managerFactory ?? defaultManagerFactory;
   const sessions = new Map();
+  let bindingCommit = Promise.resolve();
+  const inFlightBindings = new Set();
+  let closing = false;
   const diagnosticsFactory =
     options.diagnosticsFactory ?? (() => defaultPermissionDiagnostics());
 
   async function callTool(name, args = {}) {
+    if (closing) {
+      throw new Error("Computer Use MCP server is closing");
+    }
     if (name === "computer.inventory") {
       const manager = await managerFactory({});
       try {
@@ -272,13 +336,46 @@ export function createComputerUseMcpServer(options = {}) {
       );
     }
 
+    if (name === "computer.bind_app") {
+      const bindingTask = bindApp({
+          args,
+          managerFactory,
+          sessions,
+          commitBinding(session) {
+            const commit = bindingCommit.then(async () => {
+              if (closing) {
+                throw new Error("Computer Use MCP server is closing");
+              }
+              await reserveBindingCapacity(sessions);
+              if (closing) {
+                throw new Error("Computer Use MCP server is closing");
+              }
+              sessions.set(session.id, session);
+            });
+            bindingCommit = commit.catch(() => {});
+            return commit;
+          },
+        });
+      inFlightBindings.add(bindingTask);
+      try {
+        return formatToolResult(await bindingTask, args);
+      } finally {
+        inFlightBindings.delete(bindingTask);
+      }
+    }
+
     if (name === "computer.observe") {
-      const session = await getOrCreateSession(args, managerFactory, sessions);
+      const session = args.bindingToken
+        ? requireBinding(args.bindingToken, sessions)
+        : await getOrCreateSession(args, managerFactory, sessions);
       session.manager.configureObservation({
         includeScreenshotData: args.includeScreenshotData === true,
         axDetail: args.axDetail,
       });
       const state = await session.manager.observe("mcp");
+      const observationRef = session.bindingToken
+        ? captureObservationReference(session, state)
+        : null;
       return formatToolResult(
         {
           ok: true,
@@ -286,6 +383,10 @@ export function createComputerUseMcpServer(options = {}) {
           sessionId: session.id,
           status: "completed",
           permissions: permissionsFromState(state),
+          binding: session.bindingToken
+            ? compactBindingFact(session.bindingToken, session.bindingIdentity)
+            : null,
+          observationRef,
           state: sanitizeState(state, args),
         },
         args,
@@ -319,8 +420,11 @@ export function createComputerUseMcpServer(options = {}) {
     }
 
     if (name === "computer.stop") {
-      const id = sessionIdFromArgs(args);
-      const session = sessions.get(id);
+      const boundSession = args.bindingToken
+        ? requireBinding(args.bindingToken, sessions)
+        : null;
+      const id = boundSession?.id ?? sessionIdFromArgs(args);
+      const session = boundSession ?? sessions.get(id);
       if (!session) {
         return formatToolResult(
           {
@@ -374,8 +478,15 @@ export function createComputerUseMcpServer(options = {}) {
   }
 
   async function close() {
+    closing = true;
+    await Promise.allSettled([...inFlightBindings]);
+    await bindingCommit;
     for (const session of sessions.values()) {
-      await session.manager.cleanup?.();
+      try {
+        await session.manager.cleanup?.();
+      } catch {
+        // Continue invalidating all capability tokens during shutdown.
+      }
     }
     sessions.clear();
   }
@@ -567,19 +678,37 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
       "executionMode is no longer supported; actions are target-bound or return a typed capability result",
     );
   }
-  const session = await getOrCreateSession(args, managerFactory, sessions);
+  const session = args.bindingToken
+    ? requireBinding(args.bindingToken, sessions)
+    : await getOrCreateSession(args, managerFactory, sessions);
+  const prepared = session.bindingToken
+    ? prepareBoundAction(session, {
+        action,
+        observationId: args.observationId,
+        elementIndex: args.elementIndex,
+      })
+    : { action, guard: undefined };
   session.manager.configureObservation({
     includeScreenshotData: args.includeScreenshotData === true,
     axDetail: args.axDetail,
   });
   const traceCursor = managerTraceCursor(session.manager);
-  const state = await session.manager.act(action);
-  const traceItem = newTraceItemForAction(state, action, traceCursor);
+  const state = await session.manager.act(prepared.action, {
+    guard: prepared.guard,
+  });
+  const traceItem = newTraceItemForAction(
+    state,
+    prepared.action,
+    traceCursor,
+  );
   return {
     ok: true,
     tool: name,
     sessionId: session.id,
-    action,
+    action: prepared.action,
+    binding: session.bindingToken
+      ? compactBindingFact(session.bindingToken, session.bindingIdentity)
+      : null,
     status: traceItem?.status ?? "completed",
     policy: traceItem?.policy ?? null,
     evidence: traceItem?.evidence ?? null,
@@ -588,6 +717,348 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
     permissions: permissionsFromState(state),
     state: sanitizeState(state, args),
   };
+}
+
+async function bindApp({ args, managerFactory, sessions, commitBinding }) {
+  const id = `app-${randomUUID()}`;
+  const session = await newSession(args, managerFactory, id);
+  try {
+    const state = await session.manager.startSession({
+      app: requireString(args.app, "app"),
+      windowId: args.windowId,
+      includeScreenshotData: args.includeScreenshotData === true,
+    });
+    const identity = exactBindingIdentity(state);
+    const resolutionStatus =
+      state?.resolution?.status ?? state?.observation?.resolution?.status;
+    if (resolutionStatus !== "unique" || !identity) {
+      throw new Error(
+        resolutionStatus === "ambiguous"
+          ? "App binding is ambiguous; provide an exact windowId"
+          : "App binding requires one exact non-minimized application window",
+      );
+    }
+    session.bindingToken = `cua-app-${randomUUID()}`;
+    session.bindingIdentity = identity;
+    session.createdAtMs = Date.now();
+    session.touchedAtMs = session.createdAtMs;
+    const observationRef = captureObservationReference(session, state);
+    await commitBinding(session);
+    return {
+      ok: true,
+      tool: "computer.bind_app",
+      status: "completed",
+      binding: compactBindingFact(session.bindingToken, identity),
+      observationRef,
+      permissions: permissionsFromState(state),
+      state: sanitizeState(state, args),
+    };
+  } catch (error) {
+    await session.manager.cleanup?.();
+    return {
+      ok: false,
+      tool: "computer.bind_app",
+      status: "failed",
+      error: errorMessage(error),
+    };
+  }
+}
+
+function prepareBoundAction(session, step) {
+  const action = { ...requireObject(step.action, "step.action") };
+  const coordinateAction = [
+    "move",
+    "click",
+    "doubleClick",
+    "rightClick",
+    "scroll",
+    "drag",
+  ].includes(action.type);
+  const hasElement = Number.isSafeInteger(step.elementIndex);
+  if ((coordinateAction || hasElement) && typeof step.observationId !== "string") {
+    throw new Error(
+      "Coordinate and element-index actions require observationId",
+    );
+  }
+  const observation = step.observationId
+    ? requireObservationReference(session, step.observationId)
+    : null;
+  if (hasElement) {
+    const element = observation.elements[step.elementIndex];
+    if (!element) {
+      throw new Error(`Unknown elementIndex ${step.elementIndex}`);
+    }
+    const query = elementReferenceText(element);
+    if (!query) {
+      throw new Error(
+        `Element ${step.elementIndex} has no stable semantic text reference`,
+      );
+    }
+    if (["setText", "selectText"].includes(action.type)) {
+      action.query = query;
+    } else {
+      throw new Error(
+        `elementIndex property selectors are unsupported for action type ${action.type ?? "unknown"}`,
+      );
+    }
+  }
+  if (coordinateAction && !validGeometry(observation?.geometry)) {
+    throw new Error(
+      "Coordinate action requires an observation with complete target window geometry",
+    );
+  }
+  return {
+    action,
+    guard: {
+      binding: session.bindingIdentity,
+      ...(coordinateAction
+        ? { requireGeometry: true, geometry: observation.geometry }
+        : {}),
+      ...(hasElement
+        ? {
+            element: elementFingerprint(
+              observation.elements[step.elementIndex],
+              observation.geometry,
+            ),
+          }
+        : {}),
+    },
+  };
+}
+
+function requireBinding(token, sessions) {
+  const session = [...sessions.values()].find(
+    (candidate) => candidate.bindingToken === token,
+  );
+  if (!session) {
+    throw new Error(
+      "Unknown or expired Computer Use binding token; bind the app again",
+    );
+  }
+  session.touchedAtMs = Date.now();
+  return session;
+}
+
+function requireObservationReference(session, observationId) {
+  if (
+    !session.observationRef ||
+    session.observationRef.observationId !== observationId
+  ) {
+    throw new Error(
+      "Unknown or stale Computer Use observationId; observe the binding again",
+    );
+  }
+  return session.observationRef;
+}
+
+function captureObservationReference(session, state) {
+  const identity = exactBindingIdentity(state);
+  if (!sameBindingIdentity(identity, session.bindingIdentity)) {
+    session.observationRef = null;
+    throw new Error(
+      "Computer Use binding is stale because the exact application/window identity changed",
+    );
+  }
+  const observation = state?.observation;
+  const elements = Array.isArray(
+    observation?.perception?.accessibilityElements,
+  )
+    ? observation.perception.accessibilityElements
+    : [];
+  const ref = {
+    observationId: `cua-observation-${randomUUID()}`,
+    generation: observation?.sequence ?? 0,
+    geometry: windowGeometry(identity.window),
+    elements: elements.slice(0, 80),
+  };
+  session.observationRef = ref;
+  return publicObservationReference(ref);
+}
+
+function publicObservationReference(ref) {
+  return {
+    observationId: ref.observationId,
+    generation: ref.generation,
+    geometry: ref.geometry,
+    elementReferenceKind: "ax-property-selector-v1",
+    elements: ref.elements.map((element, index) => ({
+      index,
+      ...compactControl(element),
+    })),
+  };
+}
+
+function exactBindingIdentity(state) {
+  const targetApp =
+    state?.observation?.targetApp ?? state?.targetApp ?? null;
+  const window = targetApp?.window ?? state?.target?.window ?? null;
+  const windowId = Number(window?.windowId ?? window?.id);
+  if (
+    !targetApp ||
+    !Number.isSafeInteger(targetApp.processIdentifier) ||
+    targetApp.processIdentifier <= 0 ||
+    typeof targetApp.bundleIdentifier !== "string" ||
+    targetApp.bundleIdentifier.length === 0 ||
+    window?.minimized === true ||
+    !Number.isSafeInteger(windowId) ||
+    windowId <= 0
+  ) {
+    return null;
+  }
+  return {
+    processIdentifier: targetApp.processIdentifier,
+    bundleIdentifier: targetApp.bundleIdentifier,
+    name: typeof targetApp.name === "string" ? targetApp.name : null,
+    windowId,
+    window,
+  };
+}
+
+function sameBindingIdentity(left, right) {
+  return (
+    left &&
+    right &&
+    left.windowId === right.windowId &&
+    left.processIdentifier === right.processIdentifier &&
+    left.bundleIdentifier === right.bundleIdentifier
+  );
+}
+
+function compactBindingFact(token, identity) {
+  return {
+    token,
+    application: pruneEmpty({
+      processIdentifier: identity?.processIdentifier,
+      identifier: identity?.bundleIdentifier,
+      name: identity?.name,
+    }),
+    window: pruneEmpty({
+      id: identity?.windowId,
+      geometry: windowGeometry(identity?.window),
+    }),
+  };
+}
+
+function windowGeometry(window) {
+  const x = Number(window?.position?.x ?? window?.bounds?.x);
+  const y = Number(window?.position?.y ?? window?.bounds?.y);
+  const width = Number(window?.size?.width ?? window?.bounds?.width);
+  const height = Number(window?.size?.height ?? window?.bounds?.height);
+  return [x, y, width, height].every(Number.isFinite)
+    ? { x, y, width, height }
+    : null;
+}
+
+function validGeometry(geometry) {
+  return (
+    geometry &&
+    Number.isFinite(geometry.x) &&
+    Number.isFinite(geometry.y) &&
+    Number.isFinite(geometry.width) &&
+    Number.isFinite(geometry.height) &&
+    geometry.width > 0 &&
+    geometry.height > 0
+  );
+}
+
+function elementFingerprint(element, geometry) {
+  if (!validGeometry(geometry) || !validGeometry(element?.bounds)) {
+    throw new Error(
+      "Element reference requires complete element and window geometry",
+    );
+  }
+  return {
+    role: normalizedBoundedText(element.role, 64),
+    subrole: normalizedBoundedText(element.subrole, 64),
+    title: normalizedElementText(element.title),
+    value: normalizedElementText(element.value),
+    description: normalizedElementText(element.description),
+    writable: element.writable === true,
+    pressable: element.pressable === true,
+    relativeBounds: {
+      x: roundedCoordinate(element.bounds.x - geometry.x),
+      y: roundedCoordinate(element.bounds.y - geometry.y),
+      width: element.bounds.width,
+      height: element.bounds.height,
+    },
+  };
+}
+
+function normalizedElementText(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  return (
+    value
+      .normalize("NFKC")
+      .replace(/\s/gu, " ")
+      .replace(/[\p{Cc}\p{Cf}]/gu, "")
+      .replace(/ +/gu, " ")
+      .trim() || null
+  );
+}
+
+function normalizedBoundedText(value, maxLength) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return null;
+  }
+  return normalized.length > maxLength
+    ? `${normalized.slice(0, maxLength - 1)}…`
+    : normalized;
+}
+
+function roundedCoordinate(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function elementReferenceText(element) {
+  for (const value of [
+    element?.title,
+    element?.label,
+    element?.description,
+    element?.value,
+  ]) {
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return null;
+}
+
+async function reserveBindingCapacity(sessions) {
+  const bound = [...sessions.values()]
+    .filter((session) => session.bindingToken)
+    .sort((left, right) => left.touchedAtMs - right.touchedAtMs);
+  while (bound.length >= MAX_APP_BINDINGS) {
+    const oldest = bound.shift();
+    sessions.delete(oldest.id);
+    await boundedBestEffortCleanup(oldest.manager);
+  }
+}
+
+async function boundedBestEffortCleanup(manager) {
+  if (typeof manager?.cleanup !== "function") {
+    return;
+  }
+  let timeout;
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => manager.cleanup()),
+      new Promise((resolve) => {
+        timeout = setTimeout(resolve, BINDING_CLEANUP_TIMEOUT_MS);
+        timeout.unref?.();
+      }),
+    ]);
+  } catch {
+    // Token invalidation is authoritative. Native cleanup is best effort and
+    // must not prevent a replacement binding from committing.
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function createOrReplaceSession(args, managerFactory, sessions) {
@@ -690,6 +1161,8 @@ function compactComputerUseResult(result) {
     status: result?.status ?? "unknown",
   };
   assignIfPresent(compact, "sessionId", result?.sessionId);
+  assignIfPresent(compact, "binding", result?.binding);
+  assignIfPresent(compact, "observationRef", result?.observationRef);
   assignIfPresent(
     compact,
     "sequence",
@@ -703,6 +1176,7 @@ function compactComputerUseResult(result) {
   if (
     tool === "computer.inventory" ||
     tool === "computer.permissions_status" ||
+    tool === "computer.bind_app" ||
     tool === "computer.start_session" ||
     tool === "computer.observe" ||
     policyKind === "needs-permission"
@@ -1123,6 +1597,9 @@ export function enforceCompactBudget(
   if (compactByteLength(bounded) <= budgetBytes) {
     return bounded;
   }
+  if (value?.binding || value?.observationRef) {
+    return enforceAppInterfaceBudget(value, budgetBytes);
+  }
   while (
     compactByteLength(bounded) > budgetBytes &&
     trimLargestArray(bounded)
@@ -1169,6 +1646,44 @@ export function enforceCompactBudget(
     return pruneEmpty(boundedFallback);
   }
   return fitEssentialFactsToBudget(boundedFallback, budgetBytes);
+}
+
+function enforceAppInterfaceBudget(value, budgetBytes) {
+  const elements = Array.isArray(value?.observationRef?.elements)
+    ? value.observationRef.elements
+    : [];
+  for (let count = elements.length; count >= 0; count -= 1) {
+    const candidate = pruneEmpty({
+      protocol: value.protocol ?? "computer-use-facts-v1",
+      ok: value.ok === true,
+      tool: value.tool,
+      status: value.status,
+      binding: value.binding,
+      observationRef: value.observationRef
+        ? {
+            observationId: value.observationRef.observationId,
+            generation: value.observationRef.generation,
+            geometry: value.observationRef.geometry,
+            elementReferenceKind:
+              value.observationRef.elementReferenceKind,
+            elements: elements.slice(0, count),
+            elementsTruncated: count < elements.length ? true : undefined,
+          }
+        : undefined,
+      action: value.action,
+      policy: value.policy,
+      result: compactFallbackResult(value.result),
+      execution: value.execution,
+      error: value.error,
+    });
+    const bounded = boundCompactStrings(candidate, 80);
+    if (compactByteLength(bounded) <= budgetBytes) {
+      return bounded;
+    }
+  }
+  throw new RangeError(
+    `Computer Use App binding facts exceed the ${budgetBytes}-byte budget`,
+  );
 }
 
 function compactFallbackResult(result) {
