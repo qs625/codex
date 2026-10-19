@@ -23,14 +23,14 @@ Release `sha256:bdac3acbb21ee6ca5dd4b0394c46292d5e4ea1429a0f83740f93015475c60b78
   depends_on: canonical `ed1748999`; completed read-only API gap audit
   files: `apps/root-worker-prototype/electron/computerUseMacNative.swift`; `computerUse.cjs`; `computerUseOverlay.cjs`; `scripts/morpheus-computer-use-mcp.mjs`; focused Computer Use tests and only directly required bridge/schema files
   base_commit: `ed1748999`
-  status: phase_p0_deving
+  status: phase_p1_deving
   pending_sync_from_main: `2c5902d48`; owner is active, so the checkout is intentionally not synchronized until the current phase reaches a safe boundary.
   product_contract: Deliver three serial slices: P0 start_session immediately establishes a persistent exact-window virtual cursor/overlay until normal stop, with lifecycle safety exceptions; P1 exposes app/window inventory and read-only AX/screenshot/select-text capabilities over existing trusted facts; P2 prioritizes exact-window background target-bound click/drag/scroll/key/type/paste without implicit activation, raise, or system-cursor movement, and uses verified-foreground dispatch only as an explicit typed fallback where macOS cannot safely route an action to a background window.
   invariants: preserve stable helper permission subject, exact-window ownership, owner lease/generation ordering, normal z-order occlusion, click-through overlay, typed fail-closed evidence, confirmation policy and audit trail; never silently retarget another window or send input after focus drift.
   prohibited_paths: no AppleScript/System Events/temporary global-input bypass; no unverified CGEvent post; no implicit app activation; no global always-on-top overlay; no mixing all phases into one unreviewable commit.
-  next_action: Owner implements and reviews P0 first, then P1 and P2 as separate commits/review gates; PM merges only after full contract acceptance and installs one complete Runtime Capsule.
-  validation: Pending. Required matrices are recorded in the completed audit: start foreground/background/minimized/rebind/replacement/stop/EOF/stale lease; facade permission and exact-window reads; P2 background Firefox new-tab/search while the foreground app remains unchanged, dispatch-mode evidence, recipient PID/bundle/window proof, stale coordinates, focus drift, multi-window, pasteboard reconciliation and zero fake success.
-  commit: pending
+  next_action: P0 is accepted. Owner implements/reviews P1, then P2 as a separate commit/review gate; PM merges only after full contract acceptance and installs one complete Runtime Capsule.
+  validation: P0 commit `1ce06c106` passed fixed reviewer multi-round review and focused suites: JS manager tests, Swift native tests 13/13, overlay tests 53/53, MCP tests 36/36, related syntax checks and diff check. It covers immediate foreground/background start publication, cursor inside/outside initialization, Screen Recording denial, failed/minimized recovery, geometry, exact rebind/replacement, stale publication barrier and terminal cleanup. P1/P2 validation remains pending: facade permission and exact-window reads; background Firefox new-tab/search while the foreground app remains unchanged, dispatch-mode evidence, recipient PID/bundle/window proof, stale coordinates, focus drift, multi-window, pasteboard reconciliation and zero fake success.
+  commit: P0 `1ce06c106`; P1/P2 pending
 
 - id: agent-tree-local-path-segments
   owner: /self/owner_dev_2
