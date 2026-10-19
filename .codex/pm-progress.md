@@ -20,17 +20,17 @@ Release `sha256:bdac3acbb21ee6ca5dd4b0394c46292d5e4ea1429a0f83740f93015475c60b78
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
   branch: `fix/agent-tree-local-path-segments`
   task_type: frontend_display_bugfix
-  depends_on: canonical `568272ddd`; installed release `c56d8a6b…`
+  depends_on: canonical `568272ddd`; delivered from merged canonical `7b53c81f3`
   files: `apps/root-worker-prototype/src/components/AgentTree.tsx`; focused AgentTree tests and only directly required display helper
   base_commit: `568272ddd`
-  status: pm_accepted_merge_pending
+  status: installed_complete
   evidence: Agent Tree currently renders `node.label` directly; canonical nodes can therefore show full paths such as `/self/owner_dev/reviewer` even though the tree indentation already communicates ancestry.
   product_contract: Each visible tree row shows only its own local agent-path segment: `/self` -> `self`, `/self/owner_dev` -> `owner_dev`, `/self/owner_dev/reviewer` -> `reviewer`. Canonical full paths remain unchanged for identity, selection, actions, accessibility context and optional title/tooltip evidence.
   invariants: no backend/path/schema mutation; no change to tree hierarchy, indentation, role, lifecycle status, count, selection, collapse persistence or placeholder rows; duplicate local segments under different parents remain distinct through thread identity and ancestry.
   prohibited_paths: no rewriting `agentPath`, `TreeNode.label` globally, persisted data or resolver semantics; no basename heuristic applied to ordinary non-agent placeholder labels; no unrelated tree visual redesign.
-  next_action: Merge owner commit through Git, rerun canonical focused tests/build, then deliver as a low-risk complete Runtime Capsule.
-  validation: Owner added a presentation-only formatter at the AgentTree row boundary: only slash-prefixed labels are trimmed to their final path segment; root `/`, ordinary labels and placeholders remain unchanged. Visible strong text uses the local segment while title, aria, threadId/key and all actions retain canonical identity. Tests cover root/child/grandchild, duplicate leaf segments under distinct parents, trailing slash, root slash, ordinary labels, placeholders, status/count and collapsed behavior. Fixed reviewer completed two rounds with P0/P1/P2=0. Owner reports AgentTree 11/11, Prettier, production build and diff check pass.
-  commit: owner `d9e92d6ce6acfeb2fe6310ae9d06fddd5f50e089`
+  next_action: None; merged, installed and verified in the running desktop client.
+  validation: Owner added a presentation-only formatter at the AgentTree row boundary: only slash-prefixed labels are trimmed to their final path segment; root `/`, ordinary labels and placeholders remain unchanged. Visible strong text uses the local segment while title, aria, threadId/key and all actions retain canonical identity. Tests cover root/child/grandchild, duplicate leaf segments under distinct parents, trailing slash, root slash, ordinary labels, placeholders, status/count and collapsed behavior. Fixed reviewer completed two rounds with P0/P1/P2=0. Owner reports AgentTree 11/11, Prettier, production build and diff check pass. PM canonical validation repeated AgentTree 11/11, Prettier, production build and diff check. Runtime restart request `call_bf20ff161d424c6fb15d4f5659a3ebb5` committed release `sha256:e0744185618867cffaa20615eb71d7ce05ceaac728c1c5103dc43e1ae7404e51`; selected/current/active agree with no pending selection or last failure. Playwright attached to the existing Electron renderer at `127.0.0.1:9222` and verified `/self` remains visible as `/self`, `/self/owner_dev_2` renders `owner_dev_2`, and `/self/owner_dev_2/reviewer` renders `reviewer`; corresponding title and aria retain full canonical paths. Renderer console reported 0 errors and 0 warnings, and `.app-error-boundary` count was 0.
+  commit: owner `d9e92d6ce6acfeb2fe6310ae9d06fddd5f50e089`; acceptance `cdb5be310`; merge `7b53c81f3`
 
 - id: runtime-restart-dock-double-client
   owner: /self/owner_dev
