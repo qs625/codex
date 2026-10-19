@@ -558,6 +558,11 @@ test("closing Browser tabs destroys webContents before replacement tabs navigate
   );
   assert.match(
     destroyPanelFunction,
+    /panel\.devToolsController\.closeAll\(panel\.tabs\);[\s\S]*for \(const tab of \[\.\.\.panel\.tabs\]\) \{[\s\S]*panel\.tabs = \[\];/,
+    "window teardown must close managed DevTools for the explicit tab collection before disposing and clearing tabs",
+  );
+  assert.match(
+    destroyPanelFunction,
     /for \(const tab of \[\.\.\.panel\.tabs\]\) \{[\s\S]*void disposeBrowserPanelTab\(panel, tab\)\.catch\(\(error\) => \{[\s\S]*console\.warn\(/,
     "window teardown must dispose a tab snapshot with a rejection handler because destroy events can mutate panel.tabs",
   );
