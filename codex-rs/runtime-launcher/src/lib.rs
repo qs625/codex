@@ -12,10 +12,12 @@ pub use capsule::CapsuleLaunch;
 pub use capsule::CapsuleManifest;
 pub use capsule::CapsuleRecord;
 pub use capsule::CapsuleTarget;
+pub use capsule::CooperativeExecutableFingerprint;
 pub use capsule::ImportRequest;
 pub use capsule::VerifiedCapsuleEntry;
 pub use capsule::compute_release_id;
 pub use capsule::compute_release_preimage;
+pub use capsule::fingerprint_verified_entry;
 pub use capsule::verify_capsule_entry;
 pub use control::CapsuleRef;
 pub use control::CommittedSelectionReceipt;
@@ -23,6 +25,8 @@ pub use control::ControlState;
 pub use control::FailureProjection;
 pub use control::SelectedRuntime;
 pub use control::TrustedSeed;
+pub use process::ProcessIdentity;
+pub use process::process_group_exists;
 pub use supervisor::LauncherPaths;
 pub use supervisor::RunOutcome;
 pub use supervisor::SelectCandidateResult;
@@ -59,6 +63,8 @@ pub enum LauncherError {
     Blocked(String),
     #[error("runtime launch failed: {0}")]
     Launch(String),
+    #[error("unsupported runtime operation: {0}")]
+    Unsupported(String),
 }
 
 pub(crate) fn io_error(context: impl Into<String>, source: std::io::Error) -> LauncherError {
@@ -99,6 +105,60 @@ pub struct PayloadCapsuleIdentity {
     pub release_id: String,
     pub launch_instance_id: String,
     pub spawn_attempt_id: String,
+}
+
+pub struct CooperativeCapsuleSpawnGuard {
+    _state_lock: control::StateLock,
+    identity: PayloadCapsuleIdentity,
+    target: CapsuleTarget,
+    fixed_entry: String,
+    verified_entry: VerifiedCapsuleEntry,
+    fingerprint: CooperativeExecutableFingerprint,
+}
+
+impl CooperativeCapsuleSpawnGuard {
+    pub fn verified_entry(&self) -> &VerifiedCapsuleEntry {
+        &self.verified_entry
+    }
+
+    pub fn confirm(&self) -> Result<CooperativeExecutableFingerprint> {
+        let verified_entry =
+            verify_payload_capsule_entry(&self.identity, &self.target, &self.fixed_entry)?;
+        let fingerprint = fingerprint_verified_entry(&verified_entry)?;
+        if verified_entry != self.verified_entry || fingerprint != self.fingerprint {
+            return Err(LauncherError::Conflict(
+                "Runtime Capsule executable changed during cooperative spawn".to_string(),
+            ));
+        }
+        Ok(fingerprint)
+    }
+}
+
+/// Holds the Launcher control-state mutation lock across use-time tuple
+/// verification and direct process creation. Call [`CooperativeCapsuleSpawnGuard::confirm`]
+/// immediately after spawn. Confirmation deliberately borrows the guard so a
+/// caller can retain the lock through deterministic cleanup on failure; drop
+/// the guard before performing MCP initialization.
+///
+/// This is a cooperative same-UID race guard, not hostile same-UID attestation.
+pub fn begin_cooperative_capsule_spawn(
+    identity: PayloadCapsuleIdentity,
+    target: CapsuleTarget,
+    fixed_entry: impl Into<String>,
+) -> Result<CooperativeCapsuleSpawnGuard> {
+    let paths = LauncherPaths::new(identity.state_root.clone());
+    let state_lock = control::StateLock::acquire(&paths.control)?;
+    let fixed_entry = fixed_entry.into();
+    let verified_entry = verify_payload_capsule_entry(&identity, &target, &fixed_entry)?;
+    let fingerprint = fingerprint_verified_entry(&verified_entry)?;
+    Ok(CooperativeCapsuleSpawnGuard {
+        _state_lock: state_lock,
+        identity,
+        target,
+        fixed_entry,
+        verified_entry,
+        fingerprint,
+    })
 }
 
 /// Verifies that a payload-provided tuple names the launch generation reserved

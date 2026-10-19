@@ -1,10 +1,5 @@
 use super::*;
 
-const PACKAGED_COMPUTER_USE_ENTRY: &str = concat!(
-    "payload/Root Worker Runtime.app/Contents/Resources/computer-use-helper/",
-    "Root Worker Computer Use.app/Contents/MacOS/Root Worker Computer Use"
-);
-
 #[cfg(unix)]
 const RUNTIME_CAPSULE_ENV_KEYS: [&str; 7] = [
     "RUNTIME_CAPSULE_LAUNCHER_HOME",
@@ -62,7 +57,7 @@ fn runtime_mcp_registrations_from(
     let verified = match runtime_launcher::verify_payload_capsule_entry(
         &identity,
         &target,
-        PACKAGED_COMPUTER_USE_ENTRY,
+        mcp_types::PACKAGED_COMPUTER_USE_CAPSULE_ENTRY,
     ) {
         Ok(verified) => verified,
         Err(error) => {

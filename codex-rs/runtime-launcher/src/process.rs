@@ -500,6 +500,10 @@ fn signal_group(pgid: i32, signal: i32) -> io::Result<bool> {
     }
 }
 
+pub fn process_group_exists(pgid: i32) -> io::Result<bool> {
+    signal_group(pgid, 0)
+}
+
 fn signal_identity(identity: ProcessIdentity, signal: i32) -> io::Result<bool> {
     if !identity.is_alive()? {
         return Ok(false);

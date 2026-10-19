@@ -127,6 +127,17 @@ pub struct VerifiedCapsuleEntry {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CooperativeExecutableFingerprint {
+    pub canonical_path: PathBuf,
+    pub device: u64,
+    pub inode: u64,
+    pub size: u64,
+    pub modified_seconds: i64,
+    pub modified_nanoseconds: i64,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImportRequest {
     pub state_root: PathBuf,
     pub activation_id: String,
@@ -340,6 +351,43 @@ pub fn verify_capsule_entry(
         path,
         sha256: sha256.clone(),
     })
+}
+
+#[cfg(unix)]
+pub fn fingerprint_verified_entry(
+    entry: &VerifiedCapsuleEntry,
+) -> Result<CooperativeExecutableFingerprint> {
+    use std::os::unix::fs::MetadataExt;
+
+    let canonical_path = std::fs::canonicalize(&entry.path)
+        .map_err(|error| io_error(format!("canonicalize {}", entry.path.display()), error))?;
+    if canonical_path != entry.path {
+        return Err(LauncherError::Conflict(format!(
+            "verified capsule entry path changed from {} to {}",
+            entry.path.display(),
+            canonical_path.display()
+        )));
+    }
+    let metadata = std::fs::metadata(&canonical_path)
+        .map_err(|error| io_error(format!("inspect {}", canonical_path.display()), error))?;
+    Ok(CooperativeExecutableFingerprint {
+        canonical_path,
+        device: metadata.dev(),
+        inode: metadata.ino(),
+        size: metadata.size(),
+        modified_seconds: metadata.mtime(),
+        modified_nanoseconds: metadata.mtime_nsec(),
+        sha256: entry.sha256.clone(),
+    })
+}
+
+#[cfg(not(unix))]
+pub fn fingerprint_verified_entry(
+    _entry: &VerifiedCapsuleEntry,
+) -> Result<CooperativeExecutableFingerprint> {
+    Err(LauncherError::Unsupported(
+        "cooperative executable fingerprinting is unavailable on this platform".to_string(),
+    ))
 }
 
 pub fn import_incoming(
