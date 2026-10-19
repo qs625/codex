@@ -1,6 +1,5 @@
 #![cfg(unix)]
 
-mod activation;
 mod capsule;
 mod control;
 mod migration;
@@ -8,7 +7,6 @@ mod process;
 mod seed;
 mod supervisor;
 
-pub use activation::ActivationRequests;
 pub use capsule::CapsuleEntry;
 pub use capsule::CapsuleLaunch;
 pub use capsule::CapsuleManifest;
@@ -120,29 +118,7 @@ pub fn run(
     target: CapsuleTarget,
     launcher_path: &Path,
 ) -> Result<RunOutcome> {
-    supervisor::run(
-        paths,
-        outer_bundle,
-        target,
-        launcher_path,
-        ActivationRequests::default(),
-    )
-}
-
-pub fn run_with_activation(
-    paths: &LauncherPaths,
-    outer_bundle: &Path,
-    target: CapsuleTarget,
-    launcher_path: &Path,
-    activation_requests: ActivationRequests,
-) -> Result<RunOutcome> {
-    supervisor::run(
-        paths,
-        outer_bundle,
-        target,
-        launcher_path,
-        activation_requests,
-    )
+    supervisor::run(paths, outer_bundle, target, launcher_path)
 }
 
 pub fn state_root(explicit: Option<PathBuf>) -> Result<PathBuf> {
