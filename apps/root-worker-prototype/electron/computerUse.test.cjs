@@ -327,6 +327,419 @@ function assertHiddenOverlayClaim(overlayController, ownerId) {
   assert.equal(hiddenUpdates.at(-1).ownerId, ownerId);
 }
 
+test("start session immediately publishes a window-scoped cursor without action semantics", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        cursor: { x: 900, y: 900 },
+        activeApp: {
+          name: "Finder",
+          bundleIdentifier: "com.apple.finder",
+          processIdentifier: 43,
+        },
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            title: "Firefox background",
+            position: { x: 40, y: 50 },
+            size: { width: 500, height: 400 },
+          },
+        },
+        targetVisibility: "background",
+        accessibilityTrusted: true,
+        screenshot: {
+          available: false,
+          permission: "denied",
+        },
+      },
+    ],
+  });
+  const overlayController = fakeOverlayController();
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+
+  const state = await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  assert.deepEqual(state.agentCursor, { x: 290, y: 250 });
+  assert.equal(state.cursorEstablished, true);
+  assert.equal(state.cursorEstablishedByAction, false);
+  assert.equal(state.cursorSource, "session-start");
+  assert.equal(state.cursorTargetWindowId, 123);
+  assert.deepEqual(state.cursorWindowOffset, { x: 250, y: 200 });
+  assert.equal(state.overlay.visible, true);
+  assert.equal(state.overlay.publication, "window-bound");
+  assert.equal(overlayController.updates.length, 1);
+  assert.equal(overlayController.updates[0].targetWindowId, 123);
+  assert.equal(overlayController.updates[0].targetVisibility, "background");
+  assert.deepEqual(overlayController.updates[0].pathSamples, []);
+
+  const observed = await manager.observe("manual");
+  assert.deepEqual(observed.agentCursor, { x: 290, y: 250 });
+  assert.equal(overlayController.updates.length, 1);
+
+  const stopped = await manager.stopSession();
+  assert.equal(stopped.cursorEstablished, false);
+  assert.equal(stopped.agentCursor, null);
+  assert.equal(overlayController.destroyed, 1);
+});
+
+test("start session reuses an in-window cursor and follows session-start window geometry", async () => {
+  const window = (position) => ({
+    windowId: 123,
+    position,
+    size: { width: 500, height: 400 },
+  });
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        cursor: { x: 90, y: 100 },
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: window({ x: 40, y: 50 }),
+        },
+        targetVisibility: "background",
+      },
+      {
+        cursor: { x: 900, y: 900 },
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: window({ x: 140, y: 150 }),
+        },
+        targetVisibility: "background",
+      },
+    ],
+  });
+  const overlayController = fakeOverlayController();
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+
+  const started = await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+  assert.deepEqual(started.agentCursor, { x: 90, y: 100 });
+  assert.deepEqual(started.cursorWindowOffset, { x: 50, y: 50 });
+
+  const moved = await manager.observe("manual");
+  assert.deepEqual(moved.agentCursor, { x: 190, y: 200 });
+  assert.equal(moved.cursorSource, "session-start");
+  assert.deepEqual(overlayController.updates.at(-1).pathSamples, []);
+});
+
+test("failed or minimized first observation initializes when an exact window becomes available", async () => {
+  const nativeClient = fakeNativeClient({
+    failObserveAt: 1,
+    observations: [
+      {},
+      {
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            minimized: true,
+            position: { x: 40, y: 50 },
+            size: { width: 500, height: 400 },
+          },
+        },
+        targetVisibility: "background",
+      },
+      {
+        cursor: { x: 90, y: 100 },
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            minimized: false,
+            position: { x: 40, y: 50 },
+            size: { width: 500, height: 400 },
+          },
+        },
+        targetVisibility: "background",
+      },
+    ],
+  });
+  const overlayController = fakeOverlayController();
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+
+  const failed = await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+  assert.equal(failed.cursorEstablished, false);
+
+  const minimized = await manager.observe("manual");
+  assert.equal(minimized.cursorEstablished, false);
+  assert.equal(minimized.overlay.visible, false);
+
+  const restored = await manager.observe("manual");
+  assert.equal(restored.cursorEstablished, true);
+  assert.deepEqual(restored.agentCursor, { x: 90, y: 100 });
+  assert.equal(restored.overlay.visible, true);
+});
+
+test("active start with a new exact window retires the old owner and rebuilds its anchor", async () => {
+  const observation = (windowId, x) => ({
+    cursor: { x: x + 20, y: 80 },
+    targetApp: {
+      name: "Firefox",
+      bundleIdentifier: "org.mozilla.firefox",
+      processIdentifier: 42,
+      window: {
+        windowId,
+        position: { x, y: 50 },
+        size: { width: 500, height: 400 },
+      },
+    },
+    targetVisibility: "background",
+  });
+  const nativeClient = fakeNativeClient({
+    observations: [observation(123, 40), observation(456, 700)],
+  });
+  const overlayController = fakeOverlayController();
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+
+  const first = await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+  const firstOwner = first.id;
+  const rebound = await manager.startSession({
+    windowId: 456,
+  });
+
+  assert.notEqual(rebound.id, firstOwner);
+  assert.equal(rebound.target.app, "org.mozilla.firefox");
+  assert.equal(rebound.target.windowId, 456);
+  assert.equal(rebound.cursorTargetWindowId, 456);
+  assert.deepEqual(rebound.agentCursor, { x: 720, y: 80 });
+  assert.deepEqual(rebound.cursorWindowOffset, { x: 20, y: 30 });
+  assert.equal(rebound.cursorSource, "session-start");
+  assert.deepEqual(overlayController.destroys, [{ ownerId: firstOwner }]);
+  assert.equal(overlayController.updates.at(-1).ownerId, rebound.id);
+});
+
+test("app-only rebind clears the old app window id and resolves the new exact window", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            position: { x: 40, y: 50 },
+            size: { width: 500, height: 400 },
+          },
+        },
+        targetVisibility: "background",
+      },
+      {
+        targetApp: {
+          name: "Safari",
+          bundleIdentifier: "com.apple.Safari",
+          processIdentifier: 44,
+          window: {
+            windowId: 789,
+            position: { x: 700, y: 50 },
+            size: { width: 500, height: 400 },
+          },
+        },
+        targetVisibility: "background",
+      },
+    ],
+  });
+  const manager = createComputerUseManager({
+    nativeClient,
+    overlayController: fakeOverlayController(),
+  });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const rebound = await manager.startSession({ app: "com.apple.Safari" });
+
+  assert.equal(nativeClient.observePayloads.at(-1).targetApp, "com.apple.Safari");
+  assert.equal(nativeClient.observePayloads.at(-1).targetWindowId, null);
+  assert.equal(rebound.target.app, "com.apple.Safari");
+  assert.equal(rebound.target.windowId, 789);
+  assert.equal(rebound.cursorTargetWindowId, 789);
+});
+
+test("replacement drains an in-flight old-owner publication before installing the new owner", async () => {
+  let releaseOldUpdate;
+  let markOldUpdateStarted;
+  const oldUpdate = new Promise((resolve) => {
+    releaseOldUpdate = resolve;
+  });
+  const oldUpdateStarted = new Promise((resolve) => {
+    markOldUpdateStarted = resolve;
+  });
+  const observations = [
+    {
+      targetApp: {
+        name: "Firefox",
+        bundleIdentifier: "org.mozilla.firefox",
+        processIdentifier: 42,
+        window: {
+          windowId: 123,
+          position: { x: 40, y: 50 },
+          size: { width: 500, height: 400 },
+        },
+      },
+      targetVisibility: "background",
+    },
+    {
+      targetApp: {
+        name: "Firefox",
+        bundleIdentifier: "org.mozilla.firefox",
+        processIdentifier: 42,
+        window: {
+          windowId: 123,
+          position: { x: 140, y: 150 },
+          size: { width: 500, height: 400 },
+        },
+      },
+      targetVisibility: "background",
+    },
+    {
+      targetApp: {
+        name: "Firefox",
+        bundleIdentifier: "org.mozilla.firefox",
+        processIdentifier: 42,
+        window: {
+          windowId: 456,
+          position: { x: 700, y: 50 },
+          size: { width: 500, height: 400 },
+        },
+      },
+      targetVisibility: "background",
+    },
+  ];
+  const nativeClient = fakeNativeClient({ observations });
+  const overlayController = fakeOverlayController();
+  let blockOldOwner = false;
+  const baseUpdate = overlayController.update.bind(overlayController);
+  overlayController.update = async (payload) => {
+    await baseUpdate(payload);
+    if (blockOldOwner && payload.targetWindowId === 123) {
+      blockOldOwner = false;
+      markOldUpdateStarted();
+      await oldUpdate;
+    }
+  };
+  const manager = createComputerUseManager({ nativeClient, overlayController });
+  const started = await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+  blockOldOwner = true;
+  const oldObservation = manager.observe("old-window-move");
+  await oldUpdateStarted;
+
+  let replacementFinished = false;
+  const replacement = manager.startSession({ windowId: 456 }).then((state) => {
+    replacementFinished = true;
+    return state;
+  });
+  await Promise.resolve();
+  assert.equal(replacementFinished, false);
+  assert.equal(overlayController.destroys.length, 0);
+
+  releaseOldUpdate();
+  await oldObservation;
+  const rebound = await replacement;
+
+  assert.deepEqual(overlayController.destroys, [{ ownerId: started.id }]);
+  assert.equal(rebound.cursorTargetWindowId, 456);
+  assert.equal(overlayController.updates.at(-1).ownerId, rebound.id);
+  assert.notEqual(overlayController.updates.at(-1).ownerId, started.id);
+});
+
+for (const terminalMethod of ["stopSession", "cleanup"]) {
+  test(`${terminalMethod} drains an in-flight observation before publishing the final stopped state`, async () => {
+    let releaseUpdate;
+    let markUpdateStarted;
+    const blockedUpdate = new Promise((resolve) => {
+      releaseUpdate = resolve;
+    });
+    const updateStarted = new Promise((resolve) => {
+      markUpdateStarted = resolve;
+    });
+    const observation = (x) => ({
+      targetApp: {
+        name: "Firefox",
+        bundleIdentifier: "org.mozilla.firefox",
+        processIdentifier: 42,
+        window: {
+          windowId: 123,
+          position: { x, y: 50 },
+          size: { width: 500, height: 400 },
+        },
+      },
+      targetVisibility: "background",
+    });
+    const nativeClient = fakeNativeClient({
+      observations: [observation(40), observation(140)],
+    });
+    const overlayController = fakeOverlayController();
+    const baseUpdate = overlayController.update.bind(overlayController);
+    let blockNextUpdate = false;
+    overlayController.update = async (payload) => {
+      await baseUpdate(payload);
+      if (blockNextUpdate && payload.targetBounds?.x === 140) {
+        blockNextUpdate = false;
+        markUpdateStarted();
+        await blockedUpdate;
+      }
+    };
+    const manager = createComputerUseManager({
+      nativeClient,
+      overlayController,
+    });
+    await manager.startSession({
+      app: "org.mozilla.firefox",
+      windowId: 123,
+    });
+    blockNextUpdate = true;
+    const pendingObservation = manager.observe("pending-terminal");
+    await updateStarted;
+
+    let terminalFinished = false;
+    const terminal = manager[terminalMethod]().then((result) => {
+      terminalFinished = true;
+      return result;
+    });
+    await Promise.resolve();
+    assert.equal(terminalFinished, false);
+    assert.equal(overlayController.destroyed, 0);
+
+    releaseUpdate();
+    await pendingObservation;
+    await terminal;
+    const finalState = manager.state();
+
+    assert.equal(finalState.status, "stopped");
+    assert.equal(finalState.overlay.visible, false);
+    assert.equal(finalState.cursorEstablished, false);
+    assert.equal(finalState.agentCursor, null);
+    assert.equal(overlayController.destroyed, 1);
+  });
+}
+
 function assertVisualStateCleared(state, reasonPattern) {
   assert.equal(state.overlay.visible, false);
   assert.match(state.overlay.reason, reasonPattern);
@@ -419,7 +832,11 @@ test("computer use session starts with observe evidence", async () => {
   assert.deepEqual(state.systemCursor, { x: 101, y: 201 });
   assert.deepEqual(state.agentCursor, { x: 101, y: 201 });
   assert.deepEqual(state.cursor, state.agentCursor);
-  assert.equal(overlayController.updates.length, 0);
+  assert.equal(state.cursorEstablished, true);
+  assert.equal(state.cursorEstablishedByAction, false);
+  assert.equal(state.cursorSource, "session-start");
+  assert.equal(overlayController.updates.length, 1);
+  assert.deepEqual(overlayController.updates[0].pathSamples, []);
 });
 
 test("observe adds bounded foreground perception facts", async () => {
@@ -874,13 +1291,14 @@ test("foreground semantic action publishes cursor movement before target-bound A
     act(action) {
       events.push("native-dispatch");
       assert.equal(action.type, "pressText");
-      assert.equal(overlayController.updates.length, 1);
-      assert.deepEqual(overlayController.updates[0].agentCursor, {
+      const actionUpdate = overlayController.updates.at(-1);
+      assert.equal(overlayController.updates.length, 2);
+      assert.deepEqual(actionUpdate.agentCursor, {
         x: 120,
         y: 105,
       });
       assert.equal(
-        overlayController.updates[0].visualProof.nativeDispatch,
+        actionUpdate.visualProof.nativeDispatch,
         "pending",
       );
       return {
@@ -901,6 +1319,7 @@ test("foreground semantic action publishes cursor movement before target-bound A
   };
   const manager = createComputerUseManager({ nativeClient, overlayController });
   await manager.startSession({ app: "Firefox" });
+  events.length = 0;
 
   const state = await manager.act({ type: "pressText", text: "Send" });
 
@@ -1339,10 +1758,11 @@ test("manual observation keeps an existing persistent target-bound cursor withou
   const overlayController = fakeOverlayController();
   const manager = createComputerUseManager({ nativeClient, overlayController });
   await manager.startSession({ app: "org.mozilla.firefox" });
+  const startUpdateCount = overlayController.updates.length;
 
   const acted = await manager.act({ type: "pressText", text: "Send" });
   assert.equal(acted.trace.at(-1).status, "completed");
-  assert.equal(overlayController.updates.length, 2);
+  assert.equal(overlayController.updates.length, startUpdateCount + 2);
 
   const observed = await manager.observe("manual");
 
@@ -1350,7 +1770,7 @@ test("manual observation keeps an existing persistent target-bound cursor withou
   assert.deepEqual(observed.agentCursor, acted.agentCursor);
   assert.equal(
     overlayController.updates.length,
-    2,
+    startUpdateCount + 2,
     "unchanged observation must not replay cursor movement",
   );
 });
@@ -1374,6 +1794,7 @@ test("persistent target-bound cursor does not expire with time", async () => {
     clock: () => now,
   });
   await manager.startSession({ app: "org.mozilla.firefox" });
+  const startUpdateCount = overlayController.updates.length;
 
   const acted = await manager.act({ type: "pressText", text: "Send" });
   assert.equal(acted.overlay.visible, true);
@@ -1387,7 +1808,7 @@ test("persistent target-bound cursor does not expire with time", async () => {
   assert.deepEqual(persistent.agentCursor, acted.agentCursor);
   assert.deepEqual(persistent.lastVisualProof, acted.lastVisualProof);
   assertCompletedTracePreserved(persistent, completedTrace);
-  assert.equal(overlayController.updates.length, 2);
+  assert.equal(overlayController.updates.length, startUpdateCount + 2);
 });
 
 test("observation repositions the persistent cursor when target geometry changes", async () => {
@@ -1418,8 +1839,9 @@ test("observation repositions the persistent cursor when target geometry changes
   const overlayController = fakeOverlayController();
   const manager = createComputerUseManager({ nativeClient, overlayController });
   await manager.startSession({ app: "org.mozilla.firefox" });
+  const startUpdateCount = overlayController.updates.length;
   await manager.act({ type: "pressText", text: "Send" });
-  assert.equal(overlayController.updates.length, 2);
+  assert.equal(overlayController.updates.length, startUpdateCount + 2);
 
   const observed = await manager.observe("manual");
 
@@ -1427,7 +1849,7 @@ test("observation repositions the persistent cursor when target geometry changes
   assert.deepEqual(observed.agentCursor, { x: 160, y: 155 });
   assert.equal(observed.cursorEstablishedByAction, true);
   assert.notEqual(observed.lastVisualProof, null);
-  assert.equal(overlayController.updates.length, 3);
+  assert.equal(overlayController.updates.length, startUpdateCount + 3);
   assert.deepEqual(overlayController.updates.at(-1).agentCursor, {
     x: 160,
     y: 155,
@@ -1905,6 +2327,7 @@ test("completed dispatch records a failed proof when post-dispatch publication t
   };
   const manager = createComputerUseManager({ nativeClient, overlayController });
   await manager.startSession({ app: "Firefox" });
+  updateCount = 0;
 
   const state = await manager.act({ type: "pressText", text: "Send" });
   const trace = state.trace.at(-1);
@@ -2036,6 +2459,7 @@ test("typed ignored overlay result cancels current manager visual ownership", as
     overlayController,
   });
   await manager.startSession({ app: "Firefox" });
+  updateCount = 0;
   const first = await manager.act({ type: "move", x: 320, y: 240 });
   assert.equal(first.overlay.visible, true);
 
@@ -2056,22 +2480,21 @@ test("stop cancels a semantic proof awaiting a typed ignored overlay result", { 
   const updateStarted = new Promise((resolve) => {
     markUpdateStarted = resolve;
   });
+  let blockNextUpdate = false;
   const overlayController = {
     destroyed: 0,
     update() {
-      markUpdateStarted();
-      return new Promise((resolve) => {
-        resolveUpdate = resolve;
-      });
+      if (blockNextUpdate) {
+        blockNextUpdate = false;
+        markUpdateStarted();
+        return new Promise((resolve) => {
+          resolveUpdate = resolve;
+        });
+      }
+      return { available: true, visible: true, targetWindowId: 123 };
     },
     async destroy() {
       this.destroyed += 1;
-      resolveUpdate?.({
-        available: true,
-        visible: false,
-        superseded: true,
-        ignored: true,
-      });
     },
   };
   const nativeClient = fakeNativeClient({
@@ -2086,10 +2509,18 @@ test("stop cancels a semantic proof awaiting a typed ignored overlay result", { 
   });
   const manager = createComputerUseManager({ nativeClient, overlayController });
   await manager.startSession({ app: "Firefox" });
+  blockNextUpdate = true;
 
   const action = manager.act({ type: "pressText", text: "Send" });
   await updateStarted;
-  const stopped = await manager.stopSession();
+  const stopping = manager.stopSession();
+  resolveUpdate({
+    available: true,
+    visible: false,
+    superseded: true,
+    ignored: true,
+  });
+  const stopped = await stopping;
   const finalState = await action;
 
   assert.equal(stopped.status, "stopped");
@@ -2108,11 +2539,11 @@ test("manual observation cancels a semantic proof awaiting a typed ignored overl
   const updateStarted = new Promise((resolve) => {
     markUpdateStarted = resolve;
   });
-  let updateCount = 0;
+  let blockNextUpdate = false;
   const overlayController = {
     async update() {
-      updateCount += 1;
-      if (updateCount === 1) {
+      if (blockNextUpdate) {
+        blockNextUpdate = false;
         markUpdateStarted();
         return new Promise((resolve) => {
           resolveUpdate = resolve;
@@ -2134,6 +2565,7 @@ test("manual observation cancels a semantic proof awaiting a typed ignored overl
   });
   const manager = createComputerUseManager({ nativeClient, overlayController });
   await manager.startSession({ app: "Firefox" });
+  blockNextUpdate = true;
 
   const action = manager.act({ type: "pressText", text: "Send" });
   await updateStarted;
@@ -2161,7 +2593,7 @@ test("manual observation cancels a semantic proof awaiting a typed ignored overl
 
 for (const olderOverlayOutcome of ["visible", "declined", "rejected"]) {
   test(`newer semantic proof survives an older ${olderOverlayOutcome} overlay result`, { timeout: 2_000 }, async (t) => {
-    let updateCount = 0;
+    let blockNextUpdate = false;
     let releaseOlderUpdate;
     let markOlderUpdateStarted;
     const olderUpdate = new Promise((resolve) => {
@@ -2174,8 +2606,8 @@ for (const olderOverlayOutcome of ["visible", "declined", "rejected"]) {
     const overlayController = {
       destroyed: 0,
       async update() {
-        updateCount += 1;
-        if (updateCount === 1) {
+        if (blockNextUpdate) {
+          blockNextUpdate = false;
           markOlderUpdateStarted();
           await olderUpdate;
           if (olderOverlayOutcome === "rejected") {
@@ -2221,6 +2653,7 @@ for (const olderOverlayOutcome of ["visible", "declined", "rejected"]) {
     });
     const manager = createComputerUseManager({ nativeClient, overlayController });
     await manager.startSession({ app: "Firefox" });
+    blockNextUpdate = true;
 
     const olderAction = manager.act({ type: "pressText", text: "Older" });
     await olderUpdateStarted;
@@ -2831,9 +3264,16 @@ test("newer action survives ownership switching while an older observation await
   const overlayController = {
     updates: [],
     destroyed: 0,
+    blockOlderGeometry: false,
     async update(payload) {
       this.updates.push(payload);
-      if (this.updates.length === 3) {
+      if (
+        this.blockOlderGeometry &&
+        payload.durationMs === 0 &&
+        payload.pathSamples.length === 0 &&
+        payload.targetBounds?.x === 40
+      ) {
+        this.blockOlderGeometry = false;
         markOlderUpdateStarted();
         await olderUpdate;
       }
@@ -2852,6 +3292,7 @@ test("newer action survives ownership switching while an older observation await
     text: "Send",
   });
   assert.equal(previous.overlay.visible, true);
+  overlayController.blockOlderGeometry = true;
 
   const olderObserve = manager.observe("older-geometry");
   await olderUpdateStarted;

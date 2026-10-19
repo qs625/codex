@@ -820,7 +820,15 @@ test("computer use MCP keeps the exact-window cursor host published for backgrou
     ),
   });
 
-  await server.callTool("computer.start_session", { app: "com.apple.finder" });
+  const started = await server.callTool("computer.start_session", {
+    app: "com.apple.finder",
+    includeDiagnostics: true,
+  });
+  const startUpdateCount = overlayController.updates.length;
+  assert.equal(
+    started.structuredContent.debug.fullResult.state.cursorSource,
+    "session-start",
+  );
   const result = await server.callTool("computer.act", {
     action: { type: "pressText", text: "Continue" },
     includeDiagnostics: true,
@@ -832,7 +840,7 @@ test("computer use MCP keeps the exact-window cursor host published for backgrou
     result.structuredContent.debug.fullResult.state.overlay.visible,
     true,
   );
-  assert.equal(overlayController.updates.length, 2);
+  assert.equal(overlayController.updates.length, startUpdateCount + 2);
   assert.equal(overlayController.destroyed, 0);
   assert.equal(overlayController.updates.at(-1).targetVisibility, "background");
   const state = result.structuredContent.debug.fullResult.state;

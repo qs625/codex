@@ -235,6 +235,31 @@ test("Swift target-bound MCP actions publish the persistent cursor without visib
   assert.doesNotMatch(helperSource, /CGWarpMouseCursorPosition/);
 });
 
+test("Swift MCP start establishes and publishes a session-owned exact-window cursor", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+
+  assert.match(
+    helperSource,
+    /var cursorEstablished = false[\s\S]*var cursorEstablishedByAction = false[\s\S]*var cursorSource: String\?/,
+  );
+  assert.match(
+    helperSource,
+    /observeMcpSession\(session, reason: "start"\)[\s\S]*"state": session\.state\(\)/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpInitializeSessionCursor\([\s\S]*window\["minimized"\] as\? Bool != true[\s\S]*width \/ 2[\s\S]*cursorSource = "session-start"[\s\S]*cursorNeedsInitialization = false/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpReconcileOverlayAfterObservation\([\s\S]*guard session\.cursorEstablished[\s\S]*method: session\.cursorSource == "session-start"[\s\S]*recordMovement: false/,
+  );
+  assert.match(
+    helperSource,
+    /if recordMovement \{[\s\S]*cursorEstablishedByAction = true[\s\S]*cursorSource = "action"[\s\S]*\} else if session\.cursorSource == nil/,
+  );
+});
+
 test("Swift transient observation failure hides the owned host without clearing the logical cursor", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const observeStart = helperSource.indexOf("func observeMcpSession(");
@@ -1319,6 +1344,73 @@ struct Probe {
         ],
       ],
     ])
+    func cursorInitializationState(
+      cursor: [String: Double]?,
+      minimized: Bool = false
+    ) -> [String: Any] {
+      let session = McpComputerUseSession(
+        id: "cursor-initialization",
+        args: ["app": "target.app", "windowId": 123]
+      )
+      session.observation = [
+        "systemCursor": cursor as Any,
+        "targetApp": [
+          "bundleIdentifier": "target.app",
+          "window": [
+            "windowId": 123,
+            "minimized": minimized,
+            "position": ["x": 10, "y": 20],
+            "size": ["width": 300, "height": 200],
+          ],
+        ],
+      ]
+      mcpInitializeSessionCursor(session)
+      return session.state()
+    }
+    let insideCursorState = cursorInitializationState(
+      cursor: ["x": 40, "y": 60]
+    )
+    let outsideCursorState = cursorInitializationState(
+      cursor: ["x": 900, "y": 900]
+    )
+    let minimizedCursorState = cursorInitializationState(
+      cursor: ["x": 40, "y": 60],
+      minimized: true
+    )
+    let reboundCursorSession = McpComputerUseSession(
+      id: "cursor-rebind",
+      args: ["app": "target.app", "windowId": 123]
+    )
+    reboundCursorSession.observation = [
+      "systemCursor": ["x": 40, "y": 60],
+      "targetApp": [
+        "window": [
+          "windowId": 123,
+          "minimized": false,
+          "position": ["x": 10, "y": 20],
+          "size": ["width": 300, "height": 200],
+        ],
+      ],
+    ]
+    mcpInitializeSessionCursor(reboundCursorSession)
+    reboundCursorSession.updateOptions([
+      "app": "target.app",
+      "windowId": 456,
+    ])
+    let reboundClearedState = reboundCursorSession.state()
+    reboundCursorSession.observation = [
+      "systemCursor": ["x": 730, "y": 80],
+      "targetApp": [
+        "window": [
+          "windowId": 456,
+          "minimized": false,
+          "position": ["x": 700, "y": 50],
+          "size": ["width": 300, "height": 200],
+        ],
+      ],
+    ]
+    mcpInitializeSessionCursor(reboundCursorSession)
+    let reboundInitializedState = reboundCursorSession.state()
     var trickleSockets = [Int32](repeating: -1, count: 2)
     guard socketpair(AF_UNIX, SOCK_STREAM, 0, &trickleSockets) == 0 else {
       throw NSError(domain: "Probe", code: 1)
@@ -1483,6 +1575,11 @@ struct Probe {
       "frontmostOverlayContext": frontmostOverlayContext as Any,
       "backgroundOverlayContext": backgroundOverlayContext as Any,
       "minimizedOverlayContext": minimizedOverlayContext as Any,
+      "insideCursorState": insideCursorState,
+      "outsideCursorState": outsideCursorState,
+      "minimizedCursorState": minimizedCursorState,
+      "reboundClearedState": reboundClearedState,
+      "reboundInitializedState": reboundInitializedState,
       "socketDeadline": [
         "trickleTimedOut": trickleLine == nil,
         "trickleElapsedMs": trickleElapsedMs,
@@ -1945,6 +2042,28 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.pointlessOverlay.visible, false);
   assert.deepEqual(output.pointlessOverlayAgentCursor, { x: 10, y: 20 });
   assert.equal(output.pointlessOverlayPathCount, 1);
+  assert.deepEqual(output.insideCursorState.agentCursor, { x: 40, y: 60 });
+  assert.equal(output.insideCursorState.cursorEstablished, true);
+  assert.equal(output.insideCursorState.cursorEstablishedByAction, false);
+  assert.equal(output.insideCursorState.cursorSource, "session-start");
+  assert.deepEqual(output.outsideCursorState.agentCursor, { x: 160, y: 120 });
+  assert.deepEqual(output.outsideCursorState.cursorWindowOffset, {
+    x: 150,
+    y: 100,
+  });
+  assert.equal(output.minimizedCursorState.cursorEstablished, false);
+  assert.equal(output.minimizedCursorState.agentCursor, null);
+  assert.equal(output.reboundClearedState.cursorEstablished, false);
+  assert.equal(output.reboundClearedState.cursorTargetWindowId, null);
+  assert.deepEqual(output.reboundInitializedState.agentCursor, {
+    x: 730,
+    y: 80,
+  });
+  assert.equal(output.reboundInitializedState.cursorTargetWindowId, 456);
+  assert.deepEqual(output.reboundInitializedState.cursorWindowOffset, {
+    x: 30,
+    y: 30,
+  });
   assert.equal(output.frontmostOverlayContext.targetWindowId, 123);
   assert.deepEqual(output.frontmostOverlayContext.targetBounds, {
     x: 10,

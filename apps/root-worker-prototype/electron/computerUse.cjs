@@ -62,6 +62,7 @@ class ComputerUseManager {
     this.actionGeneration = 0;
     this.pendingActionGeneration = null;
     this.observationGeneration = 0;
+    this.pendingOverlayUpdates = new Set();
   }
 
   async cleanup() {
@@ -71,6 +72,7 @@ class ComputerUseManager {
       this.session.status = "stopped";
       this.session.updatedAtMs = this.clock();
     }
+    await this.drainOverlayUpdates();
     this.markOverlayStopped();
     await this.nativeClient.cleanup?.();
     await this.destroyOwnedOverlay();
@@ -78,7 +80,36 @@ class ComputerUseManager {
 
   async startSession(options = {}) {
     this.includeScreenshotData = options.includeScreenshotData === true;
-    if (!this.session || this.session.status === "stopped") {
+    const hasRequestedApp = typeof options.app === "string";
+    const hasRequestedWindowId = Number.isSafeInteger(Number(options.windowId));
+    const requestedApp =
+      hasRequestedApp ? options.app : this.session?.target?.app;
+    const appChanged =
+      hasRequestedApp && requestedApp !== this.session?.target?.app;
+    const requestedWindowId = hasRequestedWindowId
+      ? Number(options.windowId)
+      : appChanged
+        ? null
+        : this.session?.target?.windowId;
+    const targetChanged =
+      this.session &&
+      this.session.status !== "stopped" &&
+      (requestedApp !== this.session.target?.app ||
+        requestedWindowId !== this.session.target?.windowId);
+    if (targetChanged) {
+      this.cancelActionOwnership();
+      this.observationGeneration += 1;
+      await this.drainOverlayUpdates();
+      this.markOverlayStopped(
+        "Agent cursor overlay was retired because the session target changed.",
+      );
+      await this.destroyOwnedOverlay();
+      this.session = createEmptySession(this.clock(), {
+        ...options,
+        app: requestedApp,
+        windowId: requestedWindowId,
+      });
+    } else if (!this.session || this.session.status === "stopped") {
       this.session = createEmptySession(this.clock(), options);
     }
     await this.observe("start");
@@ -93,6 +124,7 @@ class ComputerUseManager {
     this.session.updatedAtMs = this.clock();
     this.cancelActionOwnership();
     this.observationGeneration += 1;
+    await this.drainOverlayUpdates();
     this.markOverlayStopped();
     await this.nativeClient.cleanup?.();
     await this.destroyOwnedOverlay();
@@ -887,17 +919,8 @@ class ComputerUseManager {
     this.session.targetVisibility = targetVisibility;
     this.session.limitations = limitations;
     this.session.systemCursor = systemCursor;
-    if (
-      previousSequence === 0 &&
-      !this.session.agentCursor &&
-      systemCursor &&
-      !this.session.cursorEstablishedByAction
-    ) {
-      this.session.agentCursor = systemCursor;
-      this.session.cursor = systemCursor;
-    } else {
-      this.session.cursor = this.session.agentCursor;
-    }
+    this.initializeSessionCursor(systemCursor);
+    this.session.cursor = this.session.agentCursor;
     this.session.status = "active";
     this.session.error = null;
     this.session.updatedAtMs = now;
@@ -923,7 +946,9 @@ class ComputerUseManager {
     });
     this.session.agentCursor = destination;
     this.session.cursor = destination;
+    this.session.cursorEstablished = true;
     this.session.cursorEstablishedByAction = true;
+    this.session.cursorSource = "action";
     this.updateCursorAnchor(destination);
     for (const sample of pathSamples) {
       pushPointerPoint(this.session, sample, sample.atMs, sample.source);
@@ -1234,7 +1259,7 @@ class ComputerUseManager {
     }
     let overlayResult;
     try {
-      overlayResult = await this.overlayController.update?.({
+      overlayResult = await this.publishOverlayUpdate({
         ownerId: this.session.id,
         agentCursor: this.session.agentCursor,
         durationMs,
@@ -1308,7 +1333,7 @@ class ComputerUseManager {
   }
 
   async reconcileOverlayAfterObservation(ownsObservation = () => true) {
-    if (!this.session?.cursorEstablishedByAction || !this.session?.agentCursor) {
+    if (!this.session?.cursorEstablished || !this.session?.agentCursor) {
       return ownsObservation();
     }
     const targetWindow = this.session.target?.window;
@@ -1396,7 +1421,9 @@ class ComputerUseManager {
     }
     this.session.agentCursor = null;
     this.session.cursor = null;
+    this.session.cursorEstablished = false;
     this.session.cursorEstablishedByAction = false;
+    this.session.cursorSource = null;
     this.session.cursorTargetWindowId = null;
     this.session.cursorWindowOffset = null;
     this.session.pointerPath = [];
@@ -1420,6 +1447,30 @@ class ComputerUseManager {
       x: point.x - bounds.x,
       y: point.y - bounds.y,
     };
+  }
+
+  initializeSessionCursor(systemCursor) {
+    if (this.session.cursorEstablished || this.session.agentCursor) {
+      return;
+    }
+    const bounds = targetWindowBounds(this.session.target?.window);
+    const windowId = targetWindowIdentifier(this.session.target?.window);
+    if (!bounds || !windowId || this.session.target?.window?.minimized === true) {
+      return;
+    }
+    const point =
+      systemCursor && pointInRect(systemCursor, bounds)
+        ? systemCursor
+        : {
+            x: bounds.x + bounds.width / 2,
+            y: bounds.y + bounds.height / 2,
+          };
+    this.session.agentCursor = point;
+    this.session.cursor = point;
+    this.session.cursorEstablished = true;
+    this.session.cursorEstablishedByAction = false;
+    this.session.cursorSource = "session-start";
+    this.updateCursorAnchor(point);
   }
 
   repositionCursorFromAnchor(bounds, windowId) {
@@ -1449,7 +1500,7 @@ class ComputerUseManager {
       return;
     }
     try {
-      await this.overlayController.update?.({
+      await this.publishOverlayUpdate({
         ownerId: this.session.id,
         agentCursor: this.session.agentCursor,
         targetVisibility: "hidden",
@@ -1463,6 +1514,25 @@ class ComputerUseManager {
       // Hidden publication is best-effort. Background target-bound AX actions
       // must remain executable without activating or raising the target app.
     }
+  }
+
+  async publishOverlayUpdate(payload) {
+    const publication = Promise.resolve().then(() =>
+      this.overlayController?.update?.(payload),
+    );
+    this.pendingOverlayUpdates.add(publication);
+    try {
+      return await publication;
+    } finally {
+      this.pendingOverlayUpdates.delete(publication);
+    }
+  }
+
+  async drainOverlayUpdates() {
+    if (this.pendingOverlayUpdates.size === 0) {
+      return;
+    }
+    await Promise.allSettled([...this.pendingOverlayUpdates]);
   }
 
   ownsAction(generation) {
@@ -1541,7 +1611,9 @@ function createEmptySession(now, options) {
     updatedAtMs: now,
     target: {
       app: typeof options.app === "string" ? options.app : null,
-      windowId: Number.isSafeInteger(Number(options.windowId))
+      windowId:
+        options.windowId != null &&
+        Number.isSafeInteger(Number(options.windowId))
         ? Number(options.windowId)
         : null,
       window: null,
@@ -1554,7 +1626,9 @@ function createEmptySession(now, options) {
     systemCursor: null,
     agentCursor: null,
     cursor: null,
+    cursorEstablished: false,
     cursorEstablishedByAction: false,
+    cursorSource: null,
     cursorTargetWindowId: null,
     cursorWindowOffset: null,
     pointerPath: [],

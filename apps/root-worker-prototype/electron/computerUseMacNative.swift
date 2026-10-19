@@ -2642,7 +2642,10 @@ final class McpComputerUseSession {
   var policy: [String: Any]?
   var error: [String: Any]?
   var agentCursor: [String: Double]?
+  var cursorEstablished = false
   var cursorEstablishedByAction = false
+  var cursorSource: String?
+  var cursorNeedsInitialization = true
   var cursorTargetWindowId: Int?
   var cursorWindowOffset: [String: Double]?
   var pointerPath: [[String: Any]] = []
@@ -2691,6 +2694,14 @@ final class McpComputerUseSession {
     if targetApp != previousTargetApp ||
       targetWindowId != previousTargetWindowId {
       mcpRotateOverlayOwner(self)
+      agentCursor = nil
+      cursorEstablished = false
+      cursorEstablishedByAction = false
+      cursorSource = nil
+      cursorTargetWindowId = nil
+      cursorWindowOffset = nil
+      pointerPath.removeAll()
+      cursorNeedsInitialization = true
     }
   }
 
@@ -2713,7 +2724,9 @@ final class McpComputerUseSession {
       "systemCursor": observation?["systemCursor"] ?? observation?["cursor"] ?? NSNull(),
       "agentCursor": agentCursor as Any,
       "cursor": agentCursor as Any,
+      "cursorEstablished": cursorEstablished,
       "cursorEstablishedByAction": cursorEstablishedByAction,
+      "cursorSource": cursorSource as Any,
       "cursorTargetWindowId": cursorTargetWindowId as Any,
       "cursorWindowOffset": cursorWindowOffset as Any,
       "pointerPath": pointerPath,
@@ -2885,7 +2898,13 @@ func mcpPublishOverlay(
     ? mcpAgentCursorPath(from: origin, to: point, source: actionType ?? "action")
     : []
   session.agentCursor = point
-  session.cursorEstablishedByAction = true
+  session.cursorEstablished = true
+  if recordMovement {
+    session.cursorEstablishedByAction = true
+    session.cursorSource = "action"
+  } else if session.cursorSource == nil {
+    session.cursorSource = "session-start"
+  }
   if recordMovement {
     session.pointerPath.append(contentsOf: path)
     if session.pointerPath.count > maxMcpPointerPathItems {
@@ -3176,7 +3195,9 @@ func mcpDestroyOverlay(
   _ = mcpOverlayRequest(["type": "destroy", "payload": payload])
   if clearLogicalCursor {
     session.agentCursor = nil
+    session.cursorEstablished = false
     session.cursorEstablishedByAction = false
+    session.cursorSource = nil
     session.cursorTargetWindowId = nil
     session.cursorWindowOffset = nil
     session.pointerPath.removeAll()
@@ -3452,10 +3473,8 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
     window["minimized"] as? Bool != true {
     session.targetWindowId = number(window["windowId"] ?? window["id"]).map(Int.init)
   }
-  if !hadObservation &&
-    session.agentCursor == nil &&
-    !session.cursorEstablishedByAction {
-    session.agentCursor = mcpPoint(result["systemCursor"] ?? result["cursor"])
+  if !hadObservation || session.cursorNeedsInitialization {
+    mcpInitializeSessionCursor(session)
   }
   session.updatedAtMs = nowUnixTimestampMs()
   mcpReconcileOverlayAfterObservation(session)
@@ -3463,7 +3482,7 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
 }
 
 func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
-  guard session.cursorEstablishedByAction, var point = session.agentCursor else {
+  guard session.cursorEstablished, var point = session.agentCursor else {
     return
   }
   guard
@@ -3476,7 +3495,9 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
   else {
     mcpClaimHiddenOverlay(session)
     session.agentCursor = nil
+    session.cursorEstablished = false
     session.cursorEstablishedByAction = false
+    session.cursorSource = nil
     session.cursorTargetWindowId = nil
     session.cursorWindowOffset = nil
     session.pointerPath.removeAll()
@@ -3486,7 +3507,9 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
     anchoredWindowId != windowId {
     mcpClaimHiddenOverlay(session)
     session.agentCursor = nil
+    session.cursorEstablished = false
     session.cursorEstablishedByAction = false
+    session.cursorSource = nil
     session.cursorTargetWindowId = nil
     session.cursorWindowOffset = nil
     session.pointerPath.removeAll()
@@ -3514,9 +3537,58 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
     point: point,
     actionType: nil,
     actionState: session.overlay["state"] as? String ?? "active",
-    method: "session-reconcile",
+    method: session.cursorSource == "session-start"
+      ? "session-start"
+      : "session-reconcile",
     recordMovement: false
   )
+}
+
+func mcpInitializeSessionCursor(_ session: McpComputerUseSession) {
+  guard
+    session.cursorNeedsInitialization,
+    let targetApp = session.observation?["targetApp"] as? [String: Any],
+    let window = targetApp["window"] as? [String: Any],
+    window["minimized"] as? Bool != true,
+    let windowId = number(window["windowId"] ?? window["id"]).map(Int.init),
+    let bounds = mcpWindowBounds(window),
+    let x = number(bounds["x"]),
+    let y = number(bounds["y"]),
+    let width = number(bounds["width"]),
+    let height = number(bounds["height"]),
+    width > 0,
+    height > 0
+  else {
+    return
+  }
+  let systemCursor = mcpPoint(
+    session.observation?["systemCursor"] ?? session.observation?["cursor"]
+  )
+  let point: [String: Double]
+  if let systemCursor = systemCursor,
+    let cursorX = systemCursor["x"],
+    let cursorY = systemCursor["y"],
+    cursorX >= x,
+    cursorX <= x + width,
+    cursorY >= y,
+    cursorY <= y + height {
+    point = systemCursor
+  } else {
+    point = [
+      "x": x + width / 2,
+      "y": y + height / 2,
+    ]
+  }
+  session.agentCursor = point
+  session.cursorEstablished = true
+  session.cursorEstablishedByAction = false
+  session.cursorSource = "session-start"
+  session.cursorTargetWindowId = windowId
+  session.cursorWindowOffset = [
+    "x": (point["x"] ?? x) - x,
+    "y": (point["y"] ?? y) - y,
+  ]
+  session.cursorNeedsInitialization = false
 }
 
 func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throws -> [String: Any] {
