@@ -127,12 +127,54 @@ function fakeNativeClient(options = {}) {
           "rightClick",
           "drag",
           "scroll",
-          "type",
-          "key",
-          "hotkey",
         ].includes(action.type)
       ) {
-        throw new Error(`Unsupported native test dispatch: ${action.type}`);
+        return {
+          ok: false,
+          method: "pointer-routing",
+          dispatchMode: "unsupported",
+          dispatched: false,
+          limitation: {
+            code: "background-exact-window-routing-unsupported",
+            message: "No verified exact-window raw pointer route.",
+          },
+        };
+      }
+      if (action.type === "paste") {
+        return {
+          ok: false,
+          method: "pasteboard-keyboard-fallback",
+          dispatchMode: "unsupported",
+          dispatched: false,
+          limitation: {
+            code: "paste-consumption-unverifiable",
+            message: "Paste consumption cannot be acknowledged.",
+          },
+        };
+      }
+      if (["type", "typeText", "key", "pressKey", "hotkey"].includes(action.type)) {
+        if ((options.targetVisibility ?? "frontmost") === "frontmost") {
+          return {
+            ok: true,
+            method: "keyboard-pid-fallback",
+            dispatchMode: "verified-foreground-fallback",
+            dispatchState: "complete",
+            dispatched: true,
+            recipientInitial: { verified: true },
+            recipientBefore: { verified: true },
+            recipientAfter: { verified: true },
+          };
+        }
+        return {
+          ok: false,
+          method: "keyboard-pid-fallback",
+          dispatchMode: "unsupported",
+          dispatched: false,
+          limitation: {
+            code: "verified-foreground-recipient-required",
+            message: "Exact foreground recipient proof unavailable.",
+          },
+        };
       }
       if (action.type === "click") {
         if (options.clickResult !== undefined) {
@@ -141,6 +183,7 @@ function fakeNativeClient(options = {}) {
         return {
           ok: true,
           method: "accessibility-press",
+          dispatchMode: "target-bound-background",
           targetVisibility:
             options.nativeActionTargetVisibility ??
             latestTargetVisibility ??
@@ -3585,11 +3628,6 @@ test("older action completion cannot clear a newer pending action", { timeout: 2
   assert.equal(afterOlder.pendingAction.text, "Newer");
   assert.equal(afterOlder.status, "acting");
 
-  const blocked = await manager.act({ type: "key", key: "Tab" });
-  assert.equal(blocked.trace.at(-1).status, "blocked");
-  assert.equal(blocked.pendingAction.text, "Newer");
-  assert.equal(blocked.status, "acting");
-
   releases.get("Newer")();
   const finalState = await newerAction;
   assert.equal(finalState.pendingAction, null);
@@ -3896,23 +3934,26 @@ test("frontmost target move outside target window hides target-bound overlay", a
   assert.equal(overlayController.destroyed, 0);
 });
 
-test("unsupported input actions return the same target-bound capability result for frontmost and background targets", async () => {
-  const actions = [
+test("pointer actions remain unsupported while raw keyboard requires verified foreground", async () => {
+  const pointerActions = [
     { type: "doubleClick", x: 320, y: 240 },
     { type: "rightClick", x: 320, y: 240 },
     { type: "scroll", x: 320, y: 240, deltaY: -240 },
     { type: "drag", from: { x: 10, y: 20 }, to: { x: 30, y: 40 } },
-    { type: "type", text: "send password" },
+  ];
+  const keyboardActions = [
+    { type: "type", text: "hello" },
     { type: "key", key: "Tab" },
     { type: "hotkey", key: "p", modifiers: ["cmd", "shift"] },
   ];
+  const pasteAction = { type: "paste", text: "unicode 😀" };
 
   for (const targetVisibility of ["frontmost", "background"]) {
     const nativeClient = fakeNativeClient({ targetVisibility });
     const manager = createComputerUseManager({ nativeClient });
     await manager.startSession({ app: "org.mozilla.firefox" });
 
-    for (const action of actions) {
+    for (const action of pointerActions) {
       const state = await manager.act(action);
       const trace = state.trace.at(-1);
       assert.equal(trace.status, "blocked");
@@ -3921,10 +3962,117 @@ test("unsupported input actions return the same target-bound capability result f
       assert.equal(trace.evidence.dispatched, false);
       assert.equal(
         trace.evidence.limitation.code,
-        "target-bound-action-unsupported",
+        "background-exact-window-routing-unsupported",
       );
+      assert.equal(trace.evidence.dispatchMode, "unsupported");
     }
-    assert.deepEqual(nativeClient.actions, []);
+    for (const action of keyboardActions) {
+      const state = await manager.act(action);
+      const trace = state.trace.at(-1);
+      if (targetVisibility === "frontmost") {
+        assert.equal(trace.status, "completed");
+        assert.equal(trace.evidence.dispatched, true);
+        assert.equal(
+          trace.evidence.dispatchMode,
+          "verified-foreground-fallback",
+        );
+      } else {
+        assert.equal(trace.status, "blocked");
+        assert.equal(trace.evidence.dispatched, false);
+        assert.equal(trace.evidence.dispatchMode, "unsupported");
+      }
+    }
+    const pasteState = await manager.act(pasteAction);
+    assert.equal(pasteState.trace.at(-1).status, "blocked");
+    assert.equal(pasteState.trace.at(-1).evidence.dispatchMode, "unsupported");
+    assert.equal(
+      nativeClient.actions.length,
+      pointerActions.length + keyboardActions.length + 1,
+    );
+    assert.equal(
+      nativeClient.actions.every((action) => action.targetPid === 42),
+      true,
+    );
+  }
+});
+
+test("partial keyboard dispatch is failed with paired-event evidence, never completed", async () => {
+  const nativeClient = fakeNativeClient({
+    targetVisibility: "frontmost",
+    act(action) {
+      assert.equal(action.type, "key");
+      return {
+        ok: false,
+        method: "keyboard-pid-fallback",
+        dispatchMode: "verified-foreground-fallback",
+        dispatchState: "partial",
+        dispatched: true,
+        error: "recipient drifted after paired dispatch",
+        limitation: {
+          code: "keyboard-recipient-focus-drift",
+          message: "recipient drifted after paired dispatch",
+        },
+      };
+    },
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const state = await manager.act({ type: "key", key: "Tab" });
+  const trace = state.trace.at(-1);
+  assert.equal(trace.status, "failed");
+  assert.equal(trace.evidence.ok, false);
+  assert.equal(trace.evidence.dispatched, true);
+  assert.equal(trace.evidence.dispatchState, "partial");
+  assert.equal(trace.evidence.dispatchMode, "verified-foreground-fallback");
+});
+
+test("verified keyboard fallback fails closed without complete recipient proof", async () => {
+  for (const incompleteResult of [
+    {
+      dispatched: true,
+      recipientInitial: { verified: true },
+      recipientBefore: { verified: true },
+    },
+    {
+      dispatched: false,
+      recipientInitial: { verified: true },
+      recipientBefore: { verified: true },
+      recipientAfter: { verified: true },
+    },
+    {
+      recipientInitial: { verified: true },
+      recipientBefore: { verified: true },
+      recipientAfter: { verified: true },
+    },
+    {
+      dispatched: null,
+      recipientInitial: { verified: true },
+      recipientBefore: { verified: true },
+      recipientAfter: { verified: true },
+    },
+  ]) {
+    const nativeClient = fakeNativeClient({
+      targetVisibility: "frontmost",
+      act() {
+        return {
+          ok: true,
+          method: "keyboard-pid-fallback",
+          dispatchMode: "verified-foreground-fallback",
+          dispatchState: "complete",
+          ...incompleteResult,
+        };
+      },
+    });
+    const manager = createComputerUseManager({ nativeClient });
+    await manager.startSession({ app: "org.mozilla.firefox", windowId: 123 });
+
+    const state = await manager.act({ type: "key", key: "Tab" });
+    assert.equal(state.trace.at(-1).status, "failed");
+    assert.match(state.trace.at(-1).error, /full recipient proof/);
   }
 });
 
@@ -4127,20 +4275,22 @@ test("wait remains low-risk for background targets without native side effects",
   assert.equal(state.trace[0].evidence.waitMs, 0);
 });
 
-test("global keyboard input returns target-bound capability evidence", async () => {
+test("keyboard input delegates to the verified native recipient gate", async () => {
   const nativeClient = fakeNativeClient();
   const manager = createComputerUseManager({ nativeClient });
   await manager.startSession();
 
   const state = await manager.act({ type: "key", key: "Tab" });
 
-  assert.deepEqual(nativeClient.actions, []);
-  assert.equal(state.trace.at(-1).status, "blocked");
+  assert.equal(nativeClient.actions.length, 1);
+  assert.equal(nativeClient.actions[0].targetPid, 42);
+  assert.equal(nativeClient.actions[0].targetWindowId, 123);
+  assert.equal(state.trace.at(-1).status, "completed");
   assert.equal(
-    state.trace.at(-1).policy.kind,
-    "target-bound-action-unsupported",
+    state.trace.at(-1).evidence.dispatchMode,
+    "verified-foreground-fallback",
   );
-  assert.equal(state.trace.at(-1).evidence.dispatched, false);
+  assert.equal(state.trace.at(-1).evidence.dispatched, true);
 });
 
 test("confirmText query participates in high-risk confirmation", async () => {

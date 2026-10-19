@@ -30,6 +30,7 @@ func targetBoundActionError(
     "ok": false,
     "error": message,
     "method": method,
+    "dispatchMode": "unsupported",
     "dispatched": false,
   ]
   if let query = query {
@@ -1791,6 +1792,244 @@ func currentCursor() -> CGPoint {
   CGEvent(source: nil)?.location ?? CGPoint.zero
 }
 
+let supportedDispatchModes = Set([
+  "target-bound-background",
+  "verified-foreground-fallback",
+  "unsupported",
+])
+
+func unsupportedDispatch(
+  _ message: String,
+  method: String,
+  visibility: String = "unknown",
+  code: String = "target-bound-action-unsupported",
+  extra: [String: Any] = [:]
+) {
+  var result: [String: Any] = [
+    "ok": false,
+    "method": method,
+    "targetVisibility": visibility,
+    "dispatchMode": "unsupported",
+    "dispatched": false,
+    "limitation": ["code": code, "message": message],
+  ]
+  for (key, value) in extra {
+    result[key] = value
+  }
+  json(result)
+}
+
+func exactForegroundRecipient(
+  target: NSRunningApplication,
+  windowId: Int
+) -> (ok: Bool, evidence: [String: Any]) {
+  let workspace = NSWorkspace.shared.frontmostApplication
+  let focused = accessibilityFocusedApplication()
+  let focusedWindow = focused.flatMap {
+    focusedWindowElement(pid: $0.processIdentifier)
+  }
+  let focusedSummary = focusedWindow.map {
+    windowSummary($0, pid: target.processIdentifier)
+  }
+  let focusedWindowId = number(focusedSummary?["windowId"]).map(Int.init)
+  let ok = workspace?.processIdentifier == target.processIdentifier &&
+    focused?.processIdentifier == target.processIdentifier &&
+    focusedWindowId == windowId
+  return (
+    ok,
+    [
+      "verified": ok,
+      "targetPid": Int(target.processIdentifier),
+      "targetBundleIdentifier": target.bundleIdentifier as Any,
+      "targetWindowId": windowId,
+      "workspaceFrontmostPid": workspace.map { Int($0.processIdentifier) } as Any,
+      "systemFocusedPid": focused.map { Int($0.processIdentifier) } as Any,
+      "systemFocusedWindowId": focusedWindowId as Any,
+      "verifiedBy": [
+        "workspace-frontmost-application",
+        "system-focused-application",
+        "system-focused-exact-window",
+      ],
+    ]
+  )
+}
+
+func keyCode(_ key: String) -> CGKeyCode? {
+  let keys: [String: CGKeyCode] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7,
+    "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15,
+    "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22,
+    "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29,
+    "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "return": 36,
+    "enter": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42,
+    ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "tab": 48, "space": 49,
+    "`": 50, "delete": 51, "escape": 53, "left": 123, "right": 124,
+    "down": 125, "up": 126,
+  ]
+  return keys[key.lowercased()]
+}
+
+func eventFlags(_ modifiers: [String]) -> CGEventFlags {
+  var flags: CGEventFlags = []
+  for modifier in modifiers.map({ $0.lowercased() }) {
+    if ["cmd", "command", "meta"].contains(modifier) { flags.insert(.maskCommand) }
+    if modifier == "shift" { flags.insert(.maskShift) }
+    if ["option", "alt"].contains(modifier) { flags.insert(.maskAlternate) }
+    if ["control", "ctrl"].contains(modifier) { flags.insert(.maskControl) }
+  }
+  return flags
+}
+
+func verifiedKeyboardFallback(_ object: [String: Any]) {
+  let actionType = object["type"] as? String ?? "key"
+  let method = "keyboard-pid-fallback"
+  if actionType == "paste" {
+    unsupportedDispatch(
+      "Public pasteboard APIs do not provide a reliable acknowledgement that the exact target consumed injected paste contents.",
+      method: "pasteboard-keyboard-fallback",
+      code: "paste-consumption-unverifiable"
+    )
+    return
+  }
+  guard AXIsProcessTrusted(),
+    let targetIdentifier = object["targetApp"] as? String,
+    let targetPid = number(object["targetPid"]).map(Int.init),
+    let windowId = number(object["targetWindowId"]).map(Int.init),
+    let target = NSWorkspace.shared.runningApplications.first(where: {
+      Int($0.processIdentifier) == targetPid && appMatches($0, targetIdentifier)
+    }) else {
+    unsupportedDispatch(
+      "Keyboard fallback requires Accessibility and an observed app identity with matching bundle/name, PID, and exact window id.",
+      method: method
+    )
+    return
+  }
+  let visibility =
+    resolvedFrontmostApplication()?.processIdentifier == target.processIdentifier
+      ? "frontmost" : "background"
+  guard let selection = preferredWindow(
+    pid: target.processIdentifier,
+    explicitWindowId: windowId
+  ), number(selection.summary["windowId"]).map(Int.init) == windowId,
+    selection.summary["minimized"] as? Bool != true else {
+    unsupportedDispatch("The exact target window is unavailable or minimized.", method: method, visibility: visibility)
+    return
+  }
+  let before = exactForegroundRecipient(target: target, windowId: windowId)
+  guard before.ok else {
+    unsupportedDispatch(
+      "Public APIs cannot route raw keyboard input to a background exact window; verified foreground recipient proof was unavailable.",
+      method: method,
+      visibility: visibility,
+      code: "verified-foreground-recipient-required",
+      extra: ["recipientBefore": before.evidence]
+    )
+    return
+  }
+  let pid = target.processIdentifier
+  let down: CGEvent
+  let up: CGEvent
+  if actionType == "type" || actionType == "typeText" {
+    guard let text = object["text"] as? String else {
+      unsupportedDispatch("typeText requires text.", method: method, visibility: visibility)
+      return
+    }
+    guard let createdDown = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
+      let createdUp = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else {
+      unsupportedDispatch("Could not create Unicode keyboard events.", method: method, visibility: visibility)
+      return
+    }
+    down = createdDown
+    up = createdUp
+    let utf16 = Array(text.utf16)
+    utf16.withUnsafeBufferPointer { buffer in
+      down.keyboardSetUnicodeString(
+        stringLength: buffer.count,
+        unicodeString: buffer.baseAddress
+      )
+      up.keyboardSetUnicodeString(
+        stringLength: buffer.count,
+        unicodeString: buffer.baseAddress
+      )
+    }
+  } else {
+    let key = object["key"] as? String ?? ""
+    guard let code = keyCode(key),
+      let createdDown = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+      let createdUp = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+      unsupportedDispatch("The requested key has no supported public virtual-key mapping.", method: method, visibility: visibility)
+      return
+    }
+    down = createdDown
+    up = createdUp
+    let modifiers = object["modifiers"] as? [String] ?? []
+    down.flags = eventFlags(modifiers)
+    up.flags = eventFlags(modifiers)
+  }
+  let dispatchRecipient = exactForegroundRecipient(
+    target: target,
+    windowId: windowId
+  )
+  guard dispatchRecipient.ok else {
+    unsupportedDispatch(
+      "Keyboard recipient focus drifted while preparing the event; nothing was dispatched.",
+      method: method,
+      visibility: visibility,
+      code: "keyboard-recipient-focus-drift",
+      extra: [
+        "recipientInitial": before.evidence,
+        "recipientBefore": dispatchRecipient.evidence,
+      ]
+    )
+    return
+  }
+  // Once keyDown is posted, always post its paired keyUp to avoid leaving
+  // a key or modifier logically held if focus changes between the events.
+  down.postToPid(pid)
+  up.postToPid(pid)
+  usleep(20_000)
+  let after = exactForegroundRecipient(target: target, windowId: windowId)
+  guard after.ok else {
+    json([
+      "ok": false,
+      "method": method,
+      "targetVisibility": visibility,
+      "dispatchMode": "verified-foreground-fallback",
+      "dispatchState": "partial",
+      "dispatched": true,
+      "recipientInitial": before.evidence,
+      "recipientBefore": dispatchRecipient.evidence,
+      "recipientAfter": after.evidence,
+      "error": "Keyboard recipient focus drifted after the paired event dispatch.",
+      "limitation": [
+        "code": "keyboard-recipient-focus-drift",
+        "message": "The keyDown/keyUp pair was delivered, but recipient proof changed before completion.",
+      ],
+    ])
+    return
+  }
+  json([
+    "ok": true,
+    "method": method,
+    "targetVisibility": visibility,
+    "dispatchMode": "verified-foreground-fallback",
+    "dispatchState": "complete",
+    "dispatched": true,
+    "recipientInitial": before.evidence,
+    "recipientBefore": dispatchRecipient.evidence,
+    "recipientAfter": after.evidence,
+  ])
+}
+
+func unsupportedPointerAction(_ object: [String: Any]) {
+  let type = object["type"] as? String ?? "pointer"
+  unsupportedDispatch(
+    "Public APIs do not provide verified background exact-window routing for \(type); no raw pointer event was posted.",
+    method: "pointer-routing",
+    code: "background-exact-window-routing-unsupported"
+  )
+}
+
 func hitTestExactWindowTarget(
   pid: pid_t,
   window: AXUIElement,
@@ -1858,17 +2097,12 @@ func coordinateClick(_ object: [String: Any]) {
   let point = CGPoint(x: coordinateX ?? 0, y: coordinateY ?? 0)
   var visibility = "unknown"
   func unsupported(_ message: String) {
-    json([
-      "ok": false,
-      "method": "accessibility-coordinate-action",
-      "targetVisibility": visibility,
-      "point": ["x": point.x, "y": point.y],
-      "dispatched": false,
-      "limitation": [
-        "code": "target-bound-action-unsupported",
-        "message": message,
-      ],
-    ])
+    unsupportedDispatch(
+      message,
+      method: "accessibility-coordinate-action",
+      visibility: visibility,
+      extra: ["point": ["x": point.x, "y": point.y]]
+    )
   }
   guard AXIsProcessTrusted(),
     coordinateX?.isFinite == true,
@@ -1929,6 +2163,7 @@ func coordinateClick(_ object: [String: Any]) {
     "point": ["x": point.x, "y": point.y],
     "matchStatus": "unique",
     "matchedElement": hit.candidate,
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -2038,6 +2273,7 @@ func setText(_ object: [String: Any]) {
       "query": query,
       "matchStatus": "unique",
       "matchedElement": candidate,
+      "dispatchMode": "unsupported",
       "dispatched": false,
       "limitation": [
         "code": "ax-string-value-required",
@@ -2065,6 +2301,7 @@ func setText(_ object: [String: Any]) {
     "matchedElement": candidate,
     "characterCount": text.count,
     "valueType": "string",
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -2153,6 +2390,7 @@ func selectText(_ object: [String: Any]) {
       "method": method,
       "matchStatus": "unique",
       "matchedElement": candidate,
+      "dispatchMode": "unsupported",
       "dispatched": false,
       "limitation": [
         "code": "ax-selected-text-range-unsupported",
@@ -2220,6 +2458,7 @@ func selectText(_ object: [String: Any]) {
     "matchedElement": candidate,
     "selectionType": selectionType,
     "range": ["location": range.location, "length": range.length],
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -2279,6 +2518,7 @@ func pressText(_ object: [String: Any]) {
     "query": text,
     "matchStatus": "unique",
     "matchedElement": candidate,
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -2354,6 +2594,7 @@ func confirmText(_ object: [String: Any]) {
     "query": query,
     "matchStatus": "unique",
     "matchedElement": candidate,
+    "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
 }
@@ -3982,12 +4223,11 @@ func mcpRunAction(_ action: [String: Any], session: McpComputerUseSession) throw
     rawEvidence = try executeMcpAction(normalized, session: session)
     let evidenceObject = rawEvidence as? [String: Any]
     let limitation = evidenceObject?["limitation"] as? [String: Any]
-    let limitationCode = limitation?["code"] as? String
     status = evidenceObject?["ok"] as? Bool == false ? "failed" : "completed"
     errorMessage = evidenceObject?["error"] as? String ??
       evidenceObject?["reason"] as? String ??
       limitation?["message"] as? String
-    if limitationCode == "target-bound-action-unsupported" &&
+    if evidenceObject?["dispatchMode"] as? String == "unsupported" &&
       evidenceObject?["dispatched"] as? Bool != true {
       status = "blocked"
       finalPolicy = mcpPolicy(
@@ -4185,7 +4425,6 @@ func mcpIsUnsupportedTargetBoundAction(_ action: [String: Any]) -> Bool {
   let type = action["type"] as? String ?? ""
   return [
     "doubleClick", "rightClick", "scroll", "drag",
-    "type", "key", "hotkey",
   ].contains(type)
 }
 
@@ -4195,6 +4434,7 @@ func mcpBlockedEvidence(_ policy: [String: Any]) -> Any {
   }
   return [
     "ok": false,
+    "dispatchMode": "unsupported",
     "dispatched": false,
     "limitation": [
       "code": "target-bound-action-unsupported",
@@ -4253,6 +4493,33 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       nativeAction["targetWindowId"] = targetWindowId
     }
     return runNativeHelperCommand("click", nativeAction)
+  case "doubleClick", "rightClick", "scroll", "drag":
+    var nativeAction = action
+    nativeAction["targetApp"] = session.targetApp as Any
+    nativeAction["targetWindowId"] = session.targetWindowId as Any
+    return runNativeHelperCommand(type, nativeAction)
+  case "type", "typeText", "key", "pressKey", "hotkey", "paste":
+    guard let targetApp = session.targetApp,
+      let targetWindowId = session.targetWindowId else {
+      return [
+        "ok": false,
+        "dispatchMode": "unsupported",
+        "dispatched": false,
+        "limitation": [
+          "code": "target-window-unavailable",
+          "message": "Keyboard dispatch requires an exact target app and window.",
+        ],
+      ]
+    }
+    var nativeAction = action
+    nativeAction["type"] = type
+    nativeAction["targetApp"] = targetApp
+    nativeAction["targetWindowId"] = targetWindowId
+    if let targetAppFact = session.observation?["targetApp"] as? [String: Any],
+      let targetPid = number(targetAppFact["processIdentifier"]).map(Int.init) {
+      nativeAction["targetPid"] = targetPid
+    }
+    return runNativeHelperCommand(type, nativeAction)
   case "wait":
     let waitMs = boundedMcpInt(action["ms"], fallback: 1_000, min: 0, max: 10_000)
     usleep(useconds_t(waitMs * 1_000))
@@ -4860,9 +5127,9 @@ func normalizeMcpAction(_ action: [String: Any]) throws -> [String: Any] {
     normalized["text"] = try mcpRequiredString(action["text"], "text")
   case "confirmText":
     normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"] ?? action["text"], "query")
-  case "type":
+  case "type", "typeText", "paste":
     normalized["text"] = action["text"] as? String ?? ""
-  case "key", "hotkey":
+  case "key", "pressKey", "hotkey":
     normalized["key"] = try mcpRequiredString(action["key"], "key")
   case "wait":
     normalized["ms"] = boundedMcpInt(action["ms"], fallback: 1_000, min: 0, max: 10_000)
@@ -4980,14 +5247,14 @@ func mcpRiskLevel(_ action: [String: Any]) -> String {
       return "high"
     }
   }
-  if (type == "key" || type == "hotkey"),
+  if (type == "key" || type == "pressKey" || type == "hotkey"),
     let key = (action["key"] as? String)?.lowercased(),
     let modifiers = action["modifiers"] as? [String],
     modifiers.map({ $0.lowercased() }).contains(where: { ["cmd", "command", "meta"].contains($0) }),
     ["delete", "q", "w"].contains(key) {
     return "high"
   }
-  return ["click", "clickText", "pressText", "doubleClick", "rightClick", "scroll", "type", "key", "hotkey", "drag", "setText", "selectText", "confirmText"].contains(type) ? "medium" : "low"
+  return ["click", "clickText", "pressText", "doubleClick", "rightClick", "scroll", "type", "typeText", "paste", "key", "pressKey", "hotkey", "drag", "setText", "selectText", "confirmText"].contains(type) ? "medium" : "low"
 }
 
 func appendMcpTrace(
@@ -5094,7 +5361,10 @@ func mcpAudit(
 
 func traceMcpAction(_ action: [String: Any]) -> [String: Any] {
   if action["type"] as? String == "setText" ||
-    action["type"] as? String == "selectText" {
+    action["type"] as? String == "selectText" ||
+    action["type"] as? String == "type" ||
+    action["type"] as? String == "typeText" ||
+    action["type"] as? String == "paste" {
     var copy = action
     let text = copy.removeValue(forKey: "text") as? String ?? ""
     copy["textOmitted"] = true
@@ -5327,6 +5597,8 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
     "ok": evidence?["ok"] as? Bool ?? ((result["status"] as? String) == "completed"),
   ]
   mcpAssign(&compact, "method", evidence?["method"])
+  mcpAssign(&compact, "dispatchMode", evidence?["dispatchMode"])
+  mcpAssign(&compact, "dispatchState", evidence?["dispatchState"])
   mcpAssign(&compact, "matchStatus", evidence?["matchStatus"])
   mcpAssign(&compact, "characterCount", evidence?["characterCount"])
   mcpAssign(&compact, "valueType", evidence?["valueType"])
@@ -5365,7 +5637,8 @@ func mcpCompactExecution(_ result: [String: Any]) -> [String: Any] {
       (usesNativeDispatch
         ? evidence?["dispatched"] as? Bool == true
         : evidence?["ok"] as? Bool == true),
-    "dispatch": usesNativeDispatch ? "target-bound" : "none",
+    "dispatch": evidence?["dispatchMode"] ??
+      (usesNativeDispatch ? "unsupported" : "none"),
   ]
 }
 
@@ -6133,6 +6406,14 @@ func dispatch(_ command: String, _ object: [String: Any]) {
     permissionsStatus()
   case "click":
     coordinateClick(object)
+  case "doubleClick", "rightClick", "scroll", "drag":
+    var action = object
+    action["type"] = command
+    unsupportedPointerAction(action)
+  case "type", "typeText", "key", "pressKey", "hotkey", "paste":
+    var action = object
+    action["type"] = command
+    verifiedKeyboardFallback(action)
   case "setText":
     setText(object)
   case "selectText":

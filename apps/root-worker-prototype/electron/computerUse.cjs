@@ -585,6 +585,9 @@ class ComputerUseManager {
         const actionResult = await this.nativeClient.act({
           ...normalized,
           targetApp: this.session.target?.app,
+          ...(Number.isSafeInteger(this.session.targetApp?.processIdentifier)
+            ? { targetPid: this.session.targetApp.processIdentifier }
+            : {}),
           ...(this.session.target?.windowId
             ? { targetWindowId: this.session.target.windowId }
             : {}),
@@ -651,8 +654,17 @@ class ComputerUseManager {
         } else if (normalized.type === "drag") {
           await this.dragAgentCursor(normalized, traceItem);
         }
-        const actionResult = await this.nativeClient.act(normalized);
-        applyActionEvidence(traceItem, actionResult);
+        const actionResult = await this.nativeClient.act({
+          ...normalized,
+          targetApp: this.session.target?.app,
+          ...(Number.isSafeInteger(this.session.targetApp?.processIdentifier)
+            ? { targetPid: this.session.targetApp.processIdentifier }
+            : {}),
+          ...(this.session.target?.windowId
+            ? { targetWindowId: this.session.target.windowId }
+            : {}),
+        });
+        applyTargetBoundActionResult(traceItem, actionResult);
       }
       if (!this.ownsAction(actionGeneration)) {
         this.markActionSuperseded(traceItem);
@@ -788,10 +800,6 @@ class ComputerUseManager {
   }
 
   policyBeforeAction(action) {
-    const capabilityPolicy = unsupportedTargetBoundPolicy(action);
-    if (capabilityPolicy) {
-      return capabilityPolicy;
-    }
     const basePolicy = this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action));
     if (!basePolicy.allowed) {
       return basePolicy;
@@ -853,10 +861,7 @@ class ComputerUseManager {
   }
 
   initialPolicyForAction(action) {
-    return (
-      unsupportedTargetBoundPolicy(action) ??
-      this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action))
-    );
+    return this.applyRuntimeSafetyPolicy(classifyComputerUseAction(action));
   }
 
   state() {
@@ -1878,7 +1883,11 @@ function traceAction(action) {
   if (!action || typeof action !== "object") {
     return action;
   }
-  if (action.type === "setText" || action.type === "selectText") {
+  if (
+    ["setText", "selectText", "type", "typeText", "paste"].includes(
+      action.type,
+    )
+  ) {
     const { text, ...rest } = action;
     delete rest.prefix;
     delete rest.suffix;
@@ -1905,13 +1914,15 @@ function classifyComputerUseAction(action) {
   const riskyText = textIntentForRisk(action);
   if (
     ((action.type === "type" ||
+      action.type === "typeText" ||
+      action.type === "paste" ||
       action.type === "clickText" ||
       action.type === "pressText" ||
       action.type === "setText" ||
       action.type === "selectText" ||
       action.type === "confirmText") &&
       riskyTextPattern.test(riskyText ?? "")) ||
-    ((action.type === "key" || action.type === "hotkey") &&
+    ((action.type === "key" || action.type === "pressKey" || action.type === "hotkey") &&
       modifiers.includes("cmd") &&
       ["delete", "q", "w"].includes(String(action.key ?? "").toLowerCase()))
   ) {
@@ -1931,7 +1942,10 @@ function classifyComputerUseAction(action) {
       "rightClick",
       "scroll",
       "type",
+      "typeText",
+      "paste",
       "key",
+      "pressKey",
       "hotkey",
       "drag",
       "setText",
@@ -1963,6 +1977,8 @@ function riskyActionCategories(action) {
   const categories = ["native-side-effect", "sensitive-or-destructive"];
   if (
     action.type === "type" ||
+    action.type === "typeText" ||
+    action.type === "paste" ||
     action.type === "clickText" ||
     action.type === "pressText" ||
     action.type === "setText" ||
@@ -1971,14 +1987,14 @@ function riskyActionCategories(action) {
   ) {
     categories.push("text-intent");
   }
-  if (action.type === "key" || action.type === "hotkey") {
+  if (action.type === "key" || action.type === "pressKey" || action.type === "hotkey") {
     categories.push("destructive-shortcut");
   }
   return categories;
 }
 
 function textIntentForRisk(action) {
-  if (action.type === "type" || action.type === "clickText" || action.type === "pressText") {
+  if (action.type === "type" || action.type === "typeText" || action.type === "paste" || action.type === "clickText" || action.type === "pressText") {
     return action.text;
   }
   if (action.type === "setText" || action.type === "selectText") {
@@ -2052,7 +2068,10 @@ function isSideEffectAction(action) {
     "rightClick",
     "scroll",
     "type",
+    "typeText",
+    "paste",
     "key",
+    "pressKey",
     "hotkey",
     "drag",
     "setText",
@@ -2080,9 +2099,6 @@ function isUnsupportedTargetBoundAction(action) {
     "rightClick",
     "scroll",
     "drag",
-    "type",
-    "key",
-    "hotkey",
   ].includes(action?.type);
 }
 
@@ -2103,8 +2119,9 @@ function applyUnsupportedCapabilityEvidence(traceItem, policy) {
 function targetBoundActionUnsupportedReason(evidence) {
   if (
     evidence?.ok !== false ||
-    evidence?.limitation?.code !== "target-bound-action-unsupported" ||
-    evidence?.dispatched === true
+    evidence?.dispatched === true ||
+    (evidence?.dispatchMode !== "unsupported" &&
+      evidence?.limitation?.code !== "target-bound-action-unsupported")
   ) {
     return null;
   }
@@ -2200,13 +2217,20 @@ function normalizeAction(action) {
         visualization: normalizeVisualizationMode(action.visualization),
       };
     case "type":
+    case "typeText":
       return {
-        type: "type",
+        type: action.type,
         text: String(action.text ?? ""),
       };
     case "key":
+    case "pressKey":
     case "hotkey":
       return normalizeKeyboardAction(action);
+    case "paste":
+      if (typeof action.text !== "string") {
+        throw new Error("paste text must be a string");
+      }
+      return { type: "paste", text: action.text };
     case "drag":
       return {
         type: "drag",
@@ -2653,6 +2677,19 @@ function applyTargetBoundActionResult(traceItem, actionResult) {
   applyActionEvidence(traceItem, actionResult);
   if (
     actionResult?.ok === true &&
+    actionResult?.dispatchMode === "verified-foreground-fallback" &&
+    (actionResult.dispatched !== true ||
+      actionResult.dispatchState !== "complete" ||
+      !["recipientInitial", "recipientBefore", "recipientAfter"].every(
+        (key) => actionResult[key]?.verified === true,
+      ))
+  ) {
+    throw new Error(
+      "Verified foreground keyboard dispatch completed without full recipient proof",
+    );
+  }
+  if (
+    actionResult?.ok === true &&
     !Object.hasOwn(actionResult, "dispatched")
   ) {
     applyActionEvidence(traceItem, { dispatched: true });
@@ -2715,6 +2752,12 @@ function applyActionEvidence(traceItem, actionResult) {
   }
   if (typeof actionResult.method === "string") {
     evidence.method = actionResult.method;
+  }
+  if (supportedDispatchMode(actionResult.dispatchMode)) {
+    evidence.dispatchMode = actionResult.dispatchMode;
+  }
+  if (["complete", "partial"].includes(actionResult.dispatchState)) {
+    evidence.dispatchState = actionResult.dispatchState;
   }
   if (typeof actionResult.button === "string") {
     evidence.button = actionResult.button;
@@ -3614,7 +3657,11 @@ function createMacNativeComputerUseClientWithAdapters({
       }
     },
     async act(action) {
-      if (!["click", "pressText", "setText", "selectText", "confirmText"].includes(action?.type)) {
+      if (![
+        "click", "pressText", "setText", "selectText", "confirmText",
+        "doubleClick", "rightClick", "scroll", "drag",
+        "type", "typeText", "key", "pressKey", "hotkey", "paste",
+      ].includes(action?.type)) {
         throw new Error(
           `Native Computer Use action ${String(action?.type)} has no safe target-bound implementation`,
         );
@@ -3642,6 +3689,14 @@ function createMacNativeComputerUseClientWithAdapters({
       lastCropScreenshotPath = null;
     },
   };
+}
+
+function supportedDispatchMode(value) {
+  return [
+    "target-bound-background",
+    "verified-foreground-fallback",
+    "unsupported",
+  ].includes(value);
 }
 
 async function runNativeComputerUseExecutable(executablePath, command, payload) {

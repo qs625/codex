@@ -139,7 +139,7 @@ test("Swift coordinate click verifies exact-window ownership before bounded AX d
   );
   assert.match(
     clickSource,
-    /"code": "target-bound-action-unsupported"/,
+    /unsupportedDispatch\(/,
   );
   assert.doesNotMatch(
     clickSource,
@@ -286,6 +286,39 @@ test("Swift P1 facade shares resolution facts and bounds full AX detail", () => 
   assert.match(
     helperSource,
     /case "setText":[\s\S]*setText text must be a string AXValue/,
+  );
+});
+
+test("Swift P2 routing never activates targets and gates raw input on exact foreground recipient proof", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const start = helperSource.indexOf("func verifiedKeyboardFallback(");
+  const end = helperSource.indexOf("func hitTestExactWindowTarget(", start);
+  const routingSource = helperSource.slice(start, end);
+
+  assert.match(
+    helperSource,
+    /workspace-frontmost-application[\s\S]*system-focused-application[\s\S]*system-focused-exact-window/,
+  );
+  assert.match(routingSource, /down\.postToPid\(pid\)[\s\S]*up\.postToPid\(pid\)/);
+  assert.match(
+    routingSource,
+    /let dispatchRecipient = exactForegroundRecipient\([\s\S]*guard dispatchRecipient\.ok[\s\S]*return[\s\S]*down\.postToPid\(pid\)/,
+  );
+  assert.match(routingSource, /dispatchMode": "verified-foreground-fallback"/);
+  assert.match(routingSource, /keyboard-recipient-focus-drift/);
+  assert.match(routingSource, /paste-consumption-unverifiable/);
+  assert.doesNotMatch(routingSource, /NSPasteboard\.general|clearContents\(\)/);
+  assert.match(routingSource, /let targetPid = number\(object\["targetPid"\]\)/);
+  assert.match(routingSource, /guard let selection = preferredWindow\(/);
+  assert.match(
+    routingSource,
+    /background-exact-window-routing-unsupported/,
+  );
+  assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
+  assert.doesNotMatch(helperSource, /NSRunningApplication\.activate|activateIgnoringOtherApps/);
+  assert.match(
+    helperSource,
+    /evidenceObject\?\["dispatchMode"\] as\? String == "unsupported"[\s\S]*evidenceObject\?\["dispatched"\] as\? Bool != true[\s\S]*status = "blocked"/,
   );
 });
 
@@ -1134,10 +1167,12 @@ struct Probe {
         "window": ["windowId": 123, "minimized": false],
       ],
     ]
-    let unsupportedActions: [[String: Any]] = [
+    let keyboardFallbackActions: [[String: Any]] = [
       ["type": "key", "key": "tab"],
       ["type": "hotkey", "key": "p", "modifiers": ["command"]],
       ["type": "type", "text": "hello"],
+    ]
+    let unsupportedActions: [[String: Any]] = [
       ["type": "doubleClick", "x": 1, "y": 2],
       ["type": "rightClick", "x": 1, "y": 2],
       ["type": "scroll", "x": 1, "y": 2],
@@ -1147,6 +1182,12 @@ struct Probe {
       mcpPolicyForAction($0, session: frontmostSession)
     }
     let backgroundUnsupportedPolicies = unsupportedActions.map {
+      mcpPolicyForAction($0, session: backgroundSession)
+    }
+    let frontmostKeyboardPolicies = keyboardFallbackActions.map {
+      mcpPolicyForAction($0, session: frontmostSession)
+    }
+    let backgroundKeyboardPolicies = keyboardFallbackActions.map {
       mcpPolicyForAction($0, session: backgroundSession)
     }
     let clickAction: [String: Any] = [
@@ -1632,6 +1673,8 @@ struct Probe {
       "movePolicy": movePolicy,
       "frontmostUnsupportedPolicies": frontmostUnsupportedPolicies,
       "backgroundUnsupportedPolicies": backgroundUnsupportedPolicies,
+      "frontmostKeyboardPolicies": frontmostKeyboardPolicies,
+      "backgroundKeyboardPolicies": backgroundKeyboardPolicies,
       "frontmostClickPolicy": frontmostClickPolicy,
       "backgroundClickPolicy": backgroundClickPolicy,
       "frontmostSemanticPolicy": frontmostSemanticPolicy,
@@ -1978,7 +2021,7 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.contractSamples.act.observation, undefined);
   assert.equal(output.contractSamples.act.permissions, undefined);
   assert.equal(output.contractSamples.act.execution.mode, undefined);
-  assert.equal(output.contractSamples.act.execution.dispatch, "target-bound");
+  assert.equal(output.contractSamples.act.execution.dispatch, "unsupported");
   assert.equal(output.contractSamples.act.execution.executed, false);
   assert.equal(output.contractSamples.act.result.control.category, "text-input");
   assert.equal(output.contractSamples.act.result.control.bounds, undefined);
@@ -2103,6 +2146,14 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   for (const policy of output.frontmostUnsupportedPolicies) {
     assert.equal(policy.kind, "target-bound-action-unsupported");
     assert.equal(policy.allowed, false);
+  }
+  assert.deepEqual(
+    output.frontmostKeyboardPolicies,
+    output.backgroundKeyboardPolicies,
+  );
+  for (const policy of output.frontmostKeyboardPolicies) {
+    assert.equal(policy.kind, "side-effect");
+    assert.equal(policy.allowed, true);
   }
   assert.deepEqual(output.frontmostClickPolicy, output.backgroundClickPolicy);
   assert.equal(output.frontmostClickPolicy.allowed, true);
