@@ -285,20 +285,33 @@ impl ThreadRequestProcessor {
         if auto_resume_skipped_for_unknown_agent_role && thread.active_command_items.is_none() {
             thread.active_command_items = Some(Vec::new());
         }
-        let run_config = if auto_resume_skipped_for_unknown_agent_role {
-            latest_thread_run_config(
-                &read_thread_history_items(self.thread_store.as_ref(), thread_uuid)
+        let persisted_items = if auto_resume_skipped_for_unknown_agent_role || include_turns {
+            Some(
+                read_thread_history_items(self.thread_store.as_ref(), thread_uuid)
                     .await
                     .map_err(|err| {
                         internal_error(format!(
-                            "failed to read persisted run config for thread {thread_uuid}: {err}"
+                            "failed to read persisted history for thread {thread_uuid}: {err}"
                         ))
                     })?,
             )
         } else {
+            None
+        };
+        let run_config = if auto_resume_skipped_for_unknown_agent_role {
+            latest_thread_run_config(persisted_items.as_deref().unwrap_or_default())
+        } else {
             persisted_run_config
         };
-        Ok(ThreadReadResponse { thread, run_config })
+        let runtime_restart_history = persisted_items
+            .as_deref()
+            .map(runtime_restart_history)
+            .unwrap_or_default();
+        Ok(ThreadReadResponse {
+            thread,
+            run_config,
+            runtime_restart_history,
+        })
     }
 
     async fn list_threads_common(
@@ -990,6 +1003,72 @@ impl ThreadRequestProcessor {
             | Some(ThreadRuntimeStatus::Complete) => None,
         }
     }
+}
+
+fn runtime_restart_history(
+    items: &[RolloutItem],
+) -> Vec<app_server_protocol::RuntimeRestartHistoryEvent> {
+    use app_server_protocol::RuntimeRestartHistoryEvent;
+    use app_server_protocol::RuntimeRestartHistoryEventType;
+
+    items
+        .iter()
+        .filter_map(|item| {
+            let RolloutItem::EventMsg(event) = item else {
+                return None;
+            };
+            let projected = match event {
+                EventMsg::TurnAborted(event) => {
+                    let protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted {
+                        occurrence_id,
+                        activation_id,
+                        release_id,
+                        source_generation,
+                        classification,
+                        provider,
+                    } = &event.reason
+                    else {
+                        return None;
+                    };
+                    RuntimeRestartHistoryEvent {
+                        event_type: RuntimeRestartHistoryEventType::Interruption,
+                        turn_id: Some(event.turn_id.clone()?),
+                        occurrence_id: Some(occurrence_id.clone()),
+                        activation_id: Some(activation_id.clone()),
+                        release_id: Some(release_id.clone()),
+                        source_generation: Some(source_generation.clone()),
+                        classification: Some(classification.clone()),
+                        provider: Some(provider.clone()),
+                        message: None,
+                    }
+                }
+                EventMsg::TurnStarted(event) => RuntimeRestartHistoryEvent {
+                    event_type: RuntimeRestartHistoryEventType::TurnStarted,
+                    turn_id: Some(event.turn_id.clone()),
+                    occurrence_id: None,
+                    activation_id: None,
+                    release_id: None,
+                    source_generation: None,
+                    classification: None,
+                    provider: None,
+                    message: None,
+                },
+                EventMsg::UserMessage(event) => RuntimeRestartHistoryEvent {
+                    event_type: RuntimeRestartHistoryEventType::UserMessage,
+                    turn_id: None,
+                    occurrence_id: None,
+                    activation_id: None,
+                    release_id: None,
+                    source_generation: None,
+                    classification: None,
+                    provider: None,
+                    message: Some(event.message.clone()),
+                },
+                _ => return None,
+            };
+            Some(projected)
+        })
+        .collect()
 }
 
 pub(super) fn project_thread_from_runtime_snapshots(

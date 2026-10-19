@@ -204,6 +204,9 @@ async function runRuntimeRecoveryFanout({
   listedThreads = [],
   listLoadedThreadIds,
   readThread,
+  recoveryIdentity = null,
+  recoveryThreadIds = null,
+  recoveryTurnIds = null,
   recoveryOccurrenceId = null,
   logger = console,
 } = {}) {
@@ -231,14 +234,98 @@ async function runRuntimeRecoveryFanout({
       ? expectedRestart.expectedThreadIds
       : [],
   );
-  return autoResumeCoordinator.runAfterRuntimeRestartRecovery({
+  const exactRecoveryThreadIds = Array.isArray(recoveryThreadIds)
+    ? new Set(recoveryThreadIds)
+    : null;
+  const eligibleThreads = [];
+  const blockedThreadIds = [];
+  for (const thread of recoveryThreads) {
+    if (
+      requesterThreadIds.has(thread?.id) ||
+      (exactRecoveryThreadIds && !exactRecoveryThreadIds.has(thread?.id))
+    ) {
+      continue;
+    }
+    if (recoveryIdentity) {
+      const readResult = await readThread(thread.id, true);
+      const disposition = runtimeRestartRecoveryDisposition(
+        readResult,
+        {
+          ...recoveryIdentity,
+          turnId: recoveryTurnIds?.[thread.id] ?? recoveryIdentity.turnId,
+        },
+        occurrenceId,
+      );
+      if (disposition === "blocked" && exactRecoveryThreadIds) {
+        blockedThreadIds.push(thread.id);
+      }
+      if (disposition !== "eligible") {
+        continue;
+      }
+    }
+    eligibleThreads.push(thread);
+  }
+  const result = await autoResumeCoordinator.runAfterRuntimeRestartRecovery({
     hasDurableRestartRecovery,
     recoveryOccurrenceId,
-    threads: recoveryThreads.filter(
-      (thread) => !requesterThreadIds.has(thread?.id),
-    ),
+    threads: eligibleThreads,
     expectedRestart,
   });
+  if (blockedThreadIds.length > 0) {
+    result.failedThreadIds.push(...blockedThreadIds);
+    result.errors.push(
+      ...blockedThreadIds.map((threadId) => ({
+        threadId,
+        message: "exact runtime restart receipt is missing or ambiguous",
+      })),
+    );
+  }
+  return result;
+}
+
+function runtimeRestartRecoveryDisposition(
+  readResult,
+  identity,
+  occurrenceId,
+) {
+  const events = Array.isArray(readResult?.runtimeRestartHistory)
+    ? readResult.runtimeRestartHistory
+    : [];
+  const receiptIndexes = events
+    .map((event, index) => ({ event, index }))
+    .filter(
+      ({ event }) =>
+        event?.type === "interruption" &&
+        event.occurrenceId === identity.occurrenceId &&
+        event.activationId === identity.activationId &&
+        event.releaseId === identity.releaseId &&
+        event.sourceGeneration === identity.sourceGeneration &&
+        (!identity.turnId || event.turnId === identity.turnId),
+    )
+    .map(({ index }) => index);
+  if (receiptIndexes.length !== 1) {
+    return "blocked";
+  }
+  const receiptIndex = receiptIndexes[0];
+  const recoveryPrompt = autoResumePromptForOccurrence(occurrenceId);
+  const later = events.slice(receiptIndex + 1);
+  if (
+    later.some(
+      (event) =>
+        event?.type === "userMessage" && event.message === recoveryPrompt,
+    )
+  ) {
+    return "consumed";
+  }
+  if (
+    later.some(
+      (event) =>
+        event?.type === "userMessage" || event?.type === "turnStarted",
+    )
+  ) {
+    return "superseded";
+  }
+  return "eligible";
 }
 
 function scheduleRuntimeRecoveryFanoutRetries({
@@ -684,5 +771,6 @@ module.exports = {
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
+  runtimeRestartRecoveryDisposition,
   scheduleRuntimeRecoveryFanoutRetries,
 };

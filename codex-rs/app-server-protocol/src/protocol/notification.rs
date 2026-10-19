@@ -81,6 +81,64 @@ pub struct ClientLifecycleRegisterResponse {
 pub struct ClientLifecycleShutdownParams {
     /// Optional human-readable reason supplied by the trusted Electron Host.
     pub reason: Option<String>,
+    /// Present only for a Runtime Capsule handoff. Ordinary shutdown leaves this unset.
+    pub runtime_restart: Option<RuntimeRestartPrepareParams>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct RuntimeRestartPrepareParams {
+    pub occurrence_id: String,
+    pub activation_id: String,
+    pub release_id: String,
+    /// Canonical JSON for the exact Launcher source generation.
+    pub source_generation: String,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct RuntimeRestartPrepareReport {
+    pub status: RuntimeRestartPrepareStatus,
+    pub sealed: bool,
+    pub threads: Vec<RuntimeRestartThreadOutcome>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub enum RuntimeRestartPrepareStatus {
+    Prepared,
+    Blocked,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub enum RuntimeRestartThreadOutcome {
+    Interrupted {
+        thread_id: String,
+        provider: String,
+        turn_id: String,
+    },
+    NoActiveTurn {
+        thread_id: String,
+        provider: String,
+    },
+    UnsupportedExternal {
+        thread_id: String,
+        provider: String,
+    },
+    Failed {
+        thread_id: String,
+        provider: String,
+        message: String,
+    },
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -90,6 +148,7 @@ pub struct ClientLifecycleShutdownParams {
 pub struct ClientLifecycleShutdownResponse {
     pub shutdown: bool,
     pub reason: Option<String>,
+    pub runtime_restart: Option<RuntimeRestartPrepareReport>,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

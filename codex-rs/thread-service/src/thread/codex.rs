@@ -453,11 +453,19 @@ impl CodexThread {
     /// can consume that pending input through the normal turn pipeline.
     pub async fn append_message(&self, message: ResponseItem) -> CodexResult<String> {
         let submission_id = uuid::Uuid::new_v4().to_string();
-        let should_start_turn = self
-            .codex
-            .session
-            .enqueue_async_input(PendingInputItem::from(message))
-            .await;
+        let should_start_turn = {
+            let _restart_permit = self
+                .codex
+                .session
+                .services
+                .agent_control
+                .acquire_runtime_restart_permit()
+                .await?;
+            self.codex
+                .session
+                .enqueue_async_input(PendingInputItem::from(message))
+                .await
+        };
         if should_start_turn {
             self.codex.session.maybe_start_turn_for_pending_work().await;
         }

@@ -668,6 +668,14 @@ impl Session {
         reason = "goal continuation reservation must atomically check pending work and reserve the active turn"
     )]
     async fn maybe_start_goal_continuation_turn(self: &Arc<Self>) {
+        let Ok(restart_permit) = self
+            .services
+            .agent_control
+            .acquire_runtime_restart_permit()
+            .await
+        else {
+            return;
+        };
         let Ok(_continuation_guard) = self.goal_runtime.continuation_lock.acquire().await else {
             tracing::warn!("goal continuation semaphore closed");
             return;
@@ -698,6 +706,7 @@ impl Session {
             .goal_continuation_still_active_after_reservation(&candidate.goal_id, &turn_state)
             .await
         {
+            drop(restart_permit);
             self.maybe_start_turn_for_pending_work().await;
             return;
         }
@@ -716,13 +725,18 @@ impl Session {
         if !still_reserved {
             self.clear_reserved_goal_continuation_turn(&turn_state)
                 .await;
+            drop(restart_permit);
             self.maybe_start_turn_for_pending_work().await;
             return;
         }
         self.mark_thread_goal_continuation_turn_started(turn_context.sub_id.clone())
             .await;
-        self.start_task_without_external_pending_input(turn_context, Vec::new(), RegularTask::new())
-            .await;
+        self.start_task_without_external_pending_input(
+            turn_context,
+            Vec::new(),
+            RegularTask::new(),
+        )
+        .await;
     }
 
     pub(crate) async fn goal_continuation_still_active_after_reservation(
@@ -766,7 +780,11 @@ impl Session {
 
     #[cfg(test)]
     async fn goal_continuation_before_launch_hook(&self) {
-        let hook = self.goal_continuation_before_launch_hook.lock().await.clone();
+        let hook = self
+            .goal_continuation_before_launch_hook
+            .lock()
+            .await
+            .clone();
         let Some(hook) = hook else {
             return;
         };

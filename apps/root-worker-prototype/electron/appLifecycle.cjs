@@ -135,6 +135,10 @@ function createClientRelaunchNotificationHandler({
         typeof handoff.markExpectedRestartHandoffReady === "function"
           ? handoff.markExpectedRestartHandoffReady
           : null,
+      markRuntimeRestartPrepared:
+        typeof handoff.markRuntimeRestartPrepared === "function"
+          ? handoff.markRuntimeRestartPrepared
+          : null,
     }).finally(() => {
       inFlight = null;
     });
@@ -146,6 +150,7 @@ async function runClientRelaunchNotification({
   fullRelaunch,
   installedArtifactUpdate,
   markExpectedRestartHandoffReady,
+  markRuntimeRestartPrepared,
   reason,
   requestId,
 }) {
@@ -156,7 +161,7 @@ async function runClientRelaunchNotification({
     const result = await installedArtifactUpdate.requestUpdateAndRelaunch(
       reason,
       requestId,
-      { markExpectedRestartHandoffReady },
+      { markExpectedRestartHandoffReady, markRuntimeRestartPrepared },
     );
     if (!result?.unsupported || result?.disabled) {
       return result;
@@ -274,6 +279,10 @@ function createInstalledArtifactUpdateLifecycleAdapter({
           typeof options?.markExpectedRestartHandoffReady === "function"
             ? options.markExpectedRestartHandoffReady
             : null,
+        markRuntimeRestartPrepared:
+          typeof options?.markRuntimeRestartPrepared === "function"
+            ? options.markRuntimeRestartPrepared
+            : null,
       }).finally(() => {
         inFlight = null;
       });
@@ -296,6 +305,7 @@ async function resolveAndRunInstalledArtifactUpdate({
   reason,
   requestId,
   markExpectedRestartHandoffReady,
+  markRuntimeRestartPrepared,
 }) {
   let plan;
   try {
@@ -339,6 +349,7 @@ async function resolveAndRunInstalledArtifactUpdate({
     reason,
     requestId,
     markExpectedRestartHandoffReady,
+    markRuntimeRestartPrepared,
     gracefulShutdownAppServer,
   });
 }
@@ -357,6 +368,7 @@ async function runInstalledArtifactUpdate({
   reason,
   requestId,
   markExpectedRestartHandoffReady,
+  markRuntimeRestartPrepared,
 }) {
   if (typeof updateArtifacts !== "function") {
     return {
@@ -433,6 +445,15 @@ async function runInstalledArtifactUpdate({
         reason,
       },
     });
+    const sourceGeneration =
+      selected?.control?.pendingSelection?.sourceGeneration ?? null;
+    if (typeof markExpectedRestartHandoffReady === "function") {
+      await markExpectedRestartHandoffReady({
+        activationId: update.activationId,
+        releaseId: update.releaseId,
+        sourceGeneration,
+      });
+    }
     if (typeof appExit !== "function") {
       throw new Error(
         "Application exit is unavailable after Runtime Capsule selection",
@@ -451,7 +472,15 @@ async function runInstalledArtifactUpdate({
       });
       const shutdown = await gracefulShutdownAppServer(
         reason ?? "Runtime Capsule switch",
+        {
+          occurrenceId: `runtime-restart:${requestId}`,
+          activationId: update.activationId,
+          releaseId: update.releaseId,
+          sourceGeneration,
+          markRuntimeRestartPrepared,
+        },
       );
+      appServerStopped = shutdown?.sealed === true;
       if (shutdown && typeof shutdown === "object" && shutdown.ok === false) {
         throw new Error(
           shutdown.reason ?? "app-server graceful shutdown did not complete",
@@ -473,14 +502,6 @@ async function runInstalledArtifactUpdate({
       throw new Error(
         "Runtime Capsule launcher did not durably arm the staged candidate",
       );
-    }
-    if (typeof markExpectedRestartHandoffReady === "function") {
-      await markExpectedRestartHandoffReady({
-        activationId: update.activationId,
-        releaseId: update.releaseId,
-        sourceGeneration:
-          armed?.control?.pendingSelection?.sourceGeneration ?? null,
-      });
     }
     selected = armed;
     appExit(CAPSULE_SWITCH_EXIT_CODE);

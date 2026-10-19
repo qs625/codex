@@ -490,10 +490,10 @@ test("complete candidate selection exits with the capsule switch code", async ()
       "status",
       "select",
       "status",
+      "handoff-ready",
       "status",
       "shutdown",
       "arm",
-      "handoff-ready",
       "exit",
       "status",
     ],
@@ -530,13 +530,13 @@ test("complete candidate selection exits with the capsule switch code", async ()
       },
     },
   });
-  assert.equal(events[3].status.lifecycle.phase, "shuttingDownAppServer");
-  assert.deepEqual(events[4], { type: "shutdown", reason: "update" });
-  assert.deepEqual(events[5], {
+  assert.equal(events[4].status.lifecycle.phase, "shuttingDownAppServer");
+  assert.deepEqual(events[5], { type: "shutdown", reason: "update" });
+  assert.deepEqual(events[6], {
     type: "arm",
     request: { activationId: "candidate-1" },
   });
-  assert.deepEqual(events[6], {
+  assert.deepEqual(events[3], {
     type: "handoff-ready",
     expectation: {
       activationId: "candidate-1",
@@ -585,7 +585,7 @@ test("candidate selection fails before handoff when app-server graceful shutdown
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /shutdown timed out/);
-  assert.equal(handoffMarkers, 0);
+  assert.equal(handoffMarkers, 1);
   assert.equal(exits, 0);
 });
 
@@ -628,7 +628,7 @@ test("candidate selection fails before handoff when app-server graceful shutdown
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /shutdown rejected/);
-  assert.equal(handoffMarkers, 0);
+  assert.equal(handoffMarkers, 1);
   assert.equal(exits, 0);
 });
 
@@ -679,11 +679,11 @@ test("arm failure after app-server stop exits so the launcher can restore the cu
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /arm failed/);
-  assert.equal(handoffMarkers, 0);
+  assert.equal(handoffMarkers, 1);
   assert.deepEqual(exits, [CAPSULE_SWITCH_EXIT_CODE]);
 });
 
-test("handoff marker failure after app-server stop exits after arming the candidate", async () => {
+test("handoff marker failure stops before app-server shutdown and candidate arm", async () => {
   const exits = [];
   let armCalls = 0;
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
@@ -734,8 +734,8 @@ test("handoff marker failure after app-server stop exits after arming the candid
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /marker failed/);
-  assert.equal(armCalls, 1);
-  assert.deepEqual(exits, [CAPSULE_SWITCH_EXIT_CODE]);
+  assert.equal(armCalls, 0);
+  assert.deepEqual(exits, []);
 });
 
 test("selection failure removes only the unselected incoming candidate", async () => {

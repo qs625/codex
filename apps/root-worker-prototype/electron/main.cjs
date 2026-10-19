@@ -314,8 +314,23 @@ const installedArtifactUpdateLifecycle =
     resolvePlan: () => resolveInstalledArtifactUpdatePlanInWorker(),
     runtimeLauncher,
     updateArtifacts: (plan) => updateInstalledArtifactsInWorker(plan),
-    gracefulShutdownAppServer: (reason) =>
-      appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch"),
+    gracefulShutdownAppServer: (reason, restart = null) =>
+      appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch", {
+        ...(restart
+          ? {
+              runtimeRestart: {
+                occurrenceId: restart.occurrenceId,
+                activationId: restart.activationId,
+                releaseId: restart.releaseId,
+                sourceGeneration: JSON.stringify(restart.sourceGeneration),
+              },
+              beforeStop: (response) =>
+                restart.markRuntimeRestartPrepared?.(
+                  response?.runtimeRestart ?? null,
+                ),
+            }
+          : {}),
+      }),
     broadcastStatus: broadcastRuntimeStatus,
     logger: console,
   });
@@ -3696,6 +3711,13 @@ function getAutoResumeCoordinator() {
 function getBootstrapRuntimeRecovery() {
   if (!bootstrapRuntimeRecovery) {
     const runFanout = ({ expectedRestart, listedThreads }) => {
+      if (expectedRestart?.recoveryOutcomes?.length > 0) {
+        return Promise.resolve({
+          resumedThreadIds: [],
+          failedThreadIds: [],
+          errors: [],
+        });
+      }
       const recoveryOccurrenceId =
         expectedRestart?.recoveryOccurrenceId ??
         startupRuntimeRecovery.recoveryOccurrenceId;
@@ -3793,36 +3815,71 @@ async function recoverRuntimeRestartRecord(record) {
     throw new Error("runtime restart recovery requires a request id");
   }
   const recoveryOccurrenceId = `runtime-restart:${requestId}`;
-  const requesterThreadId =
-    typeof record?.requestedByThreadId === "string" &&
-    record.requestedByThreadId.trim()
-      ? record.requestedByThreadId.trim()
-      : null;
-  if (!requesterThreadId) {
+  const requesterThreadIds = [
+    ...new Set(
+      (Array.isArray(record?.recoveryRecords)
+        ? record.recoveryRecords
+        : [record]
+      )
+        .map((candidate) =>
+          typeof candidate?.requestedByThreadId === "string"
+            ? candidate.requestedByThreadId.trim()
+            : "",
+        )
+        .filter(Boolean),
+    ),
+  ];
+  if (requesterThreadIds.length === 0) {
     throw new Error("runtime restart recovery requires a requester thread id");
   }
-  await getAutoResumeCoordinator().deliverRestartRequesterResult({
-    threadId: requesterThreadId,
-    recoveryOccurrenceId,
-    text: formatRuntimeRestartRequesterPrompt({
-      phase: record.phase,
-      requestId,
-      reason: record.outcomeProof?.reason ?? record.error,
-      outcomeProof: record.outcomeProof,
-    }),
-  });
+  for (const requesterThreadId of requesterThreadIds) {
+    await getAutoResumeCoordinator().deliverRestartRequesterResult({
+      threadId: requesterThreadId,
+      recoveryOccurrenceId,
+      text: formatRuntimeRestartRequesterPrompt({
+        phase: record.phase,
+        requestId,
+        reason: record.outcomeProof?.reason ?? record.error,
+        outcomeProof: record.outcomeProof,
+      }),
+    });
+  }
+  const interruptedThreadIds = Array.isArray(record?.prepareReport?.threads)
+    ? record.prepareReport.threads
+        .filter((outcome) => outcome?.status === "interrupted")
+        .map((outcome) => outcome.threadId)
+        .filter(Boolean)
+    : null;
+  const recoveryTurnIds = Object.fromEntries(
+    (record?.prepareReport?.threads ?? [])
+      .filter(
+        (outcome) =>
+          outcome?.status === "interrupted" &&
+          outcome.threadId &&
+          outcome.turnId,
+      )
+      .map((outcome) => [outcome.threadId, outcome.turnId]),
+  );
   const listResult = await listThreads(defaultWorkspace);
   const result = await runRuntimeRecoveryFanout({
     autoResumeCoordinator: getAutoResumeCoordinator(),
     expectedRestart: {
       expectedRequestIds: [requestId],
-      expectedThreadIds: [requesterThreadId],
+      expectedThreadIds: requesterThreadIds,
       recoveryOccurrenceId,
     },
     hasDurableRestartRecovery: true,
     listedThreads: listResult.threads,
     listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
     readThread: (threadId, includeTurns) => readThread(threadId, includeTurns),
+    recoveryIdentity: {
+      occurrenceId: recoveryOccurrenceId,
+      activationId: record.expectedActivationId,
+      releaseId: record.expectedReleaseId,
+      sourceGeneration: JSON.stringify(record.sourceGeneration),
+    },
+    recoveryThreadIds: interruptedThreadIds,
+    recoveryTurnIds,
     recoveryOccurrenceId,
     logger: console,
   });

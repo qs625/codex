@@ -1409,6 +1409,54 @@ test("app-server graceful shutdown accepts a child already cleared by its exit h
   assert.equal(client.child, null);
 });
 
+test("sealed restart stops the child when prepare report persistence fails", async () => {
+  const client = new AppServerClient({ autoStart: false });
+  client.child = { pid: 11, exitCode: null };
+  client.request = async () => ({
+    shutdown: false,
+    runtimeRestart: { status: "blocked", sealed: true, threads: [] },
+  });
+  let stops = 0;
+  client.stopChildProcess = async () => {
+    stops += 1;
+    return { ok: true, forced: false };
+  };
+
+  const result = await client.gracefulShutdown("capsule switch", {
+    runtimeRestart: {},
+    beforeStop: async () => {
+      throw new Error("persist failed");
+    },
+  });
+
+  assert.equal(stops, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.sealed, true);
+  assert.match(result.reason, /persist failed/);
+});
+
+test("nonsealed blocked restart does not stop after persistence failure", async () => {
+  const client = new AppServerClient({ autoStart: false });
+  client.child = { pid: 11, exitCode: null };
+  client.request = async () => ({
+    shutdown: false,
+    runtimeRestart: { status: "blocked", sealed: false, threads: [] },
+  });
+  client.stopChildProcess = async () => {
+    throw new Error("nonsealed child must remain running");
+  };
+
+  await assert.rejects(
+    client.gracefulShutdown("capsule switch", {
+      runtimeRestart: {},
+      beforeStop: async () => {
+        throw new Error("persist failed");
+      },
+    }),
+    /persist failed/,
+  );
+});
+
 test("app-server client treats signal-exited children as stopped", async () => {
   const child = new EventEmitter();
   child.pid = 11;

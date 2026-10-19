@@ -63,6 +63,9 @@ use app_server_protocol::JSONRPCErrorError;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::JSONRPCResponse;
+use app_server_protocol::RuntimeRestartPrepareReport;
+use app_server_protocol::RuntimeRestartPrepareStatus;
+use app_server_protocol::RuntimeRestartThreadOutcome;
 use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::experimental_required_message;
 use async_trait::async_trait;
@@ -1165,13 +1168,33 @@ impl MessageProcessor {
                         "client/lifecycle/shutdown requires the registered Electron Host connection",
                     ))
                 } else {
-                    self.clear_all_thread_listeners().await;
-                    self.drain_background_tasks().await;
-                    self.shutdown_threads().await;
+                    let runtime_restart = if let Some(prepare) = params.runtime_restart {
+                        let report = self
+                            .thread_processor
+                            .prepare_runtime_restart(
+                                thread_service_api::RuntimeRestartPrepareRequest {
+                                    occurrence_id: prepare.occurrence_id,
+                                    activation_id: prepare.activation_id,
+                                    release_id: prepare.release_id,
+                                    source_generation: prepare.source_generation,
+                                },
+                            )
+                            .await;
+                        Some(runtime_restart_prepare_report(report))
+                    } else {
+                        self.clear_all_thread_listeners().await;
+                        self.drain_background_tasks().await;
+                        self.shutdown_threads().await;
+                        None
+                    };
+                    let shutdown = runtime_restart.as_ref().is_none_or(|report| {
+                        report.status == RuntimeRestartPrepareStatus::Prepared
+                    });
                     Ok(Some(
                         ClientLifecycleShutdownResponse {
-                            shutdown: true,
+                            shutdown,
                             reason: params.reason,
+                            runtime_restart,
                         }
                         .into(),
                     ))
@@ -1711,6 +1734,59 @@ impl MessageProcessor {
             }
         }
         Ok(())
+    }
+}
+
+fn runtime_restart_prepare_report(
+    report: thread_service_api::RuntimeRestartPrepareReport,
+) -> RuntimeRestartPrepareReport {
+    use thread_service_api::RuntimeRestartPrepareStatus as CoreStatus;
+    use thread_service_api::RuntimeRestartThreadOutcome as CoreOutcome;
+
+    RuntimeRestartPrepareReport {
+        status: match report.status {
+            CoreStatus::Prepared => RuntimeRestartPrepareStatus::Prepared,
+            CoreStatus::Blocked => RuntimeRestartPrepareStatus::Blocked,
+        },
+        sealed: report.sealed,
+        threads: report
+            .threads
+            .into_iter()
+            .map(|outcome| match outcome {
+                CoreOutcome::Interrupted {
+                    thread_id,
+                    provider,
+                    turn_id,
+                } => RuntimeRestartThreadOutcome::Interrupted {
+                    thread_id: thread_id.to_string(),
+                    provider,
+                    turn_id,
+                },
+                CoreOutcome::NoActiveTurn {
+                    thread_id,
+                    provider,
+                } => RuntimeRestartThreadOutcome::NoActiveTurn {
+                    thread_id: thread_id.to_string(),
+                    provider,
+                },
+                CoreOutcome::UnsupportedExternal {
+                    thread_id,
+                    provider,
+                } => RuntimeRestartThreadOutcome::UnsupportedExternal {
+                    thread_id: thread_id.to_string(),
+                    provider,
+                },
+                CoreOutcome::Failed {
+                    thread_id,
+                    provider,
+                    message,
+                } => RuntimeRestartThreadOutcome::Failed {
+                    thread_id: thread_id.to_string(),
+                    provider,
+                    message,
+                },
+            })
+            .collect(),
     }
 }
 

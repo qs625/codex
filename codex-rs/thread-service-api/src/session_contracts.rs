@@ -758,6 +758,51 @@ where
 /// Boxed future returned by thread domain service APIs.
 pub type ThreadServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RuntimeRestartPrepareRequest {
+    pub occurrence_id: String,
+    pub activation_id: String,
+    pub release_id: String,
+    pub source_generation: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeRestartPrepareStatus {
+    Prepared,
+    Blocked,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum RuntimeRestartThreadOutcome {
+    Interrupted {
+        thread_id: ThreadId,
+        provider: String,
+        turn_id: String,
+    },
+    NoActiveTurn {
+        thread_id: ThreadId,
+        provider: String,
+    },
+    UnsupportedExternal {
+        thread_id: ThreadId,
+        provider: String,
+    },
+    Failed {
+        thread_id: ThreadId,
+        provider: String,
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RuntimeRestartPrepareReport {
+    pub status: RuntimeRestartPrepareStatus,
+    pub sealed: bool,
+    pub threads: Vec<RuntimeRestartThreadOutcome>,
+}
+
 /// Provider-neutral lifecycle runtime boundary.
 ///
 /// This surface owns thread-level lifecycle coordination that is independent of
@@ -766,6 +811,19 @@ pub type ThreadServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a
 /// traits until those request DTOs can move here without introducing dependency
 /// cycles.
 pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
+    fn prepare_runtime_restart<'a>(
+        &'a self,
+        _request: RuntimeRestartPrepareRequest,
+    ) -> ThreadServiceFuture<'a, RuntimeRestartPrepareReport> {
+        Box::pin(async {
+            RuntimeRestartPrepareReport {
+                status: RuntimeRestartPrepareStatus::Blocked,
+                sealed: false,
+                threads: Vec::new(),
+            }
+        })
+    }
+
     fn shutdown_all_threads_bounded<'a>(
         &'a self,
         timeout: Duration,
@@ -1280,10 +1338,7 @@ pub trait ExternalThreadRuntime: Send + Sync + 'static {
         request: ExternalThreadReactivateRequest,
     ) -> ThreadServiceFuture<'a, CodexResult<()>>;
 
-    fn live_external_thread_facts(
-        &self,
-        thread_id: ThreadId,
-    ) -> Option<LiveExternalThreadFacts>;
+    fn live_external_thread_facts(&self, thread_id: ThreadId) -> Option<LiveExternalThreadFacts>;
 
     fn external_thread_input_route<'a>(
         &'a self,

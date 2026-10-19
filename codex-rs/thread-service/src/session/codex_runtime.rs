@@ -642,10 +642,17 @@ impl thread_service_api::SessionCommandHandle for Codex {
     ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
         async move {
             let submission_id = uuid::Uuid::new_v4().to_string();
-            let should_start_turn = self
-                .session
-                .enqueue_async_input(PendingInputItem::from(item))
-                .await;
+            let should_start_turn = {
+                let _restart_permit = self
+                    .session
+                    .services
+                    .agent_control
+                    .acquire_runtime_restart_permit()
+                    .await?;
+                self.session
+                    .enqueue_async_input(PendingInputItem::from(item))
+                    .await
+            };
             if should_start_turn {
                 self.session.maybe_start_turn_for_pending_work().await;
             }
