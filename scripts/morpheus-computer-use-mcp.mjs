@@ -30,6 +30,19 @@ const TEXT_ACTION_TOOLS = new Map([["computer.find_text", "findText"]]);
 
 const TOOL_DEFINITIONS = [
   {
+    name: "computer.inventory",
+    description:
+      "List running applications and their Accessibility windows without creating a session.",
+    inputSchema: objectSchema({
+      app: stringSchema("Optional app name or bundle identifier filter."),
+      bundle: stringSchema("Optional exact bundle identifier filter."),
+      windowId: integerSchema("Optional exact window id filter.", 1, 2147483647),
+      includeDiagnostics: booleanSchema(
+        "Include the full internal result for explicit debugging. Defaults to false.",
+      ),
+    }),
+  },
+  {
     name: "computer.start_session",
     description:
       "Start a Computer Use session bound to an optional target app and return typed observation evidence.",
@@ -50,6 +63,10 @@ const TOOL_DEFINITIONS = [
         "Maximum returned perception elements, from 0 to 80.",
         0,
         80,
+      ),
+      axDetail: enumSchema(
+        ["bounded", "full"],
+        "Accessibility detail level. Defaults to bounded; full uses a fixed safety cap and reports truncation.",
       ),
       confirmRisk: enumSchema(
         ["high", "all"],
@@ -91,6 +108,10 @@ const TOOL_DEFINITIONS = [
         0,
         80,
       ),
+      axDetail: enumSchema(
+        ["bounded", "full"],
+        "Accessibility detail level. Defaults to bounded; full uses a fixed safety cap and reports truncation.",
+      ),
       includeDiagnostics: booleanSchema(
         "Include the full internal session result for explicit debugging. Defaults to false.",
       ),
@@ -130,7 +151,7 @@ const TOOL_DEFINITIONS = [
         action: {
           type: "object",
           description:
-            "Computer Use action. click, pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.",
+            "Computer Use action. click, pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.",
           additionalProperties: true,
         },
         sessionId: stringSchema(
@@ -196,6 +217,30 @@ export function createComputerUseMcpServer(options = {}) {
     options.diagnosticsFactory ?? (() => defaultPermissionDiagnostics());
 
   async function callTool(name, args = {}) {
+    if (name === "computer.inventory") {
+      const manager = await managerFactory({});
+      try {
+        const inventory = await manager.inventory({
+          app: args.app,
+          bundle: args.bundle,
+          windowId: args.windowId,
+        });
+        const permissions = await manager.permissionsStatus();
+        return formatToolResult(
+          {
+            ok: true,
+            tool: name,
+            status: "completed",
+            permissions,
+            inventory,
+          },
+          args,
+        );
+      } finally {
+        await manager.cleanup?.();
+      }
+    }
+
     if (name === "computer.permissions_status") {
       return formatToolResult(
         await permissionsStatus({ args, managerFactory, diagnosticsFactory }),
@@ -231,6 +276,7 @@ export function createComputerUseMcpServer(options = {}) {
       const session = await getOrCreateSession(args, managerFactory, sessions);
       session.manager.configureObservation({
         includeScreenshotData: args.includeScreenshotData === true,
+        axDetail: args.axDetail,
       });
       const state = await session.manager.observe("mcp");
       return formatToolResult(
@@ -524,6 +570,7 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
   const session = await getOrCreateSession(args, managerFactory, sessions);
   session.manager.configureObservation({
     includeScreenshotData: args.includeScreenshotData === true,
+    axDetail: args.axDetail,
   });
   const traceCursor = managerTraceCursor(session.manager);
   const state = await session.manager.act(action);
@@ -575,6 +622,7 @@ async function newSession(args, managerFactory, id = sessionIdFromArgs(args)) {
   const manager = await managerFactory({
     includePerception: args.includePerception !== false,
     perceptionLimit: args.perceptionLimit,
+    axDetail: args.axDetail,
     includeScreenshotData: args.includeScreenshotData === true,
     confirmRisk: args.confirmRisk,
     planOnly: args.planOnly,
@@ -592,6 +640,7 @@ async function defaultManagerFactory(options = {}) {
       : null,
     includePerception: options.includePerception,
     perceptionLimit: options.perceptionLimit,
+    axDetail: options.axDetail,
     includeScreenshotData: options.includeScreenshotData === true,
     safety: {
       operationBoundary: "computer-use-mcp-session",
@@ -648,7 +697,11 @@ function compactComputerUseResult(result) {
   );
   assignIfPresent(compact, "error", result?.error);
   const policyKind = result?.policy?.kind;
+  if (tool === "computer.inventory") {
+    compact.inventory = result?.inventory;
+  }
   if (
+    tool === "computer.inventory" ||
     tool === "computer.permissions_status" ||
     tool === "computer.start_session" ||
     tool === "computer.observe" ||
@@ -688,6 +741,9 @@ function compactComputerUseResult(result) {
     observation?.screenshot?.imageContentIncluded === true
   ) {
     compact.image = compactScreenshot(observation.screenshot);
+  }
+  if (tool === "computer.start_session" && state?.resolution) {
+    compact.resolution = state.resolution;
   }
   if (tool === "computer.permissions_status") {
     const helper = compactHelperIdentity(result?.diagnostics);
@@ -805,6 +861,9 @@ function compactActionResult(result) {
     "method",
     "matchStatus",
     "characterCount",
+    "valueType",
+    "selectionType",
+    "range",
     "waitMs",
     "dispatched",
   ]) {

@@ -19,6 +19,7 @@ const MAX_TRACE_ITEMS = 80;
 const MAX_POINTER_PATH_ITEMS = 48;
 const DEFAULT_PERCEPTION_LIMIT = 40;
 const MAX_PERCEPTION_LIMIT = 80;
+const FULL_AX_DETAIL_LIMIT = 400;
 const AGENT_CURSOR_MOVE_SAMPLES = 10;
 const AGENT_CURSOR_MOVE_DURATION_MS = 180;
 const MAX_WAIT_ACTION_MS = 10_000;
@@ -54,6 +55,7 @@ class ComputerUseManager {
     this.perception = {
       enabled: options.includePerception !== false,
       limit: boundedPerceptionLimit(options.perceptionLimit),
+      detail: normalizeAxDetail(options.axDetail),
     };
     this.includeScreenshotData = options.includeScreenshotData === true;
     this.safety = normalizeSafetyOptions(options.safety);
@@ -79,7 +81,12 @@ class ComputerUseManager {
   }
 
   async startSession(options = {}) {
-    this.includeScreenshotData = options.includeScreenshotData === true;
+    if (options.includeScreenshotData !== undefined) {
+      this.includeScreenshotData = options.includeScreenshotData === true;
+    }
+    if (options.axDetail !== undefined) {
+      this.perception.detail = normalizeAxDetail(options.axDetail);
+    }
     const hasRequestedApp = typeof options.app === "string";
     const hasRequestedWindowId = Number.isSafeInteger(Number(options.windowId));
     const requestedApp =
@@ -162,6 +169,16 @@ class ComputerUseManager {
 
   configureObservation(options = {}) {
     this.includeScreenshotData = options.includeScreenshotData === true;
+    if (options.axDetail !== undefined) {
+      this.perception.detail = normalizeAxDetail(options.axDetail);
+    }
+  }
+
+  async inventory(filters = {}) {
+    if (typeof this.nativeClient.inventory !== "function") {
+      throw new Error("Native Computer Use inventory is unavailable");
+    }
+    return this.nativeClient.inventory(filters);
   }
 
   async permissionsStatus() {
@@ -217,6 +234,7 @@ class ComputerUseManager {
       "clickText",
       "pressText",
       "setText",
+      "selectText",
       "confirmText",
     ].includes(normalized.type);
     if (hadPendingAction) {
@@ -545,6 +563,37 @@ class ComputerUseManager {
         applyActionEvidence(traceItem, {
           visualProof: traceItem.visualProof,
         });
+      } else if (normalized.type === "selectText") {
+        const match = findTextInObservation(
+          { ...normalized, requireWritable: true },
+          this.session.observation,
+        );
+        applyActionEvidence(traceItem, {
+          ...match,
+          targetVisibility: this.session.targetVisibility ?? "unknown",
+        });
+        if (!match.ok || match.matchStatus !== "unique") {
+          throw new Error(
+            match.reason ||
+              `Could not uniquely match writable text: ${normalized.query}`,
+          );
+        }
+        applyActionEvidence(traceItem, {
+          dispatchAttempted: true,
+          dispatched: null,
+        });
+        const actionResult = await this.nativeClient.act({
+          ...normalized,
+          targetApp: this.session.target?.app,
+          ...(this.session.target?.windowId
+            ? { targetWindowId: this.session.target.windowId }
+            : {}),
+          selector: accessibilityCandidateSelector(
+            match.candidates[0],
+            normalized.query,
+          ),
+        });
+        applyTargetBoundActionResult(traceItem, actionResult);
       } else if (normalized.type === "confirmText") {
         const match = findTextInObservation(
           { ...normalized, text: normalized.query, requireWritable: true },
@@ -824,7 +873,11 @@ class ComputerUseManager {
       targetApp: this.session?.target?.app ?? null,
       targetWindowId: this.session?.target?.windowId ?? null,
       includePerception: this.perception.enabled,
-      perceptionLimit: this.perception.limit,
+      perceptionLimit:
+        this.perception.detail === "full"
+          ? FULL_AX_DETAIL_LIMIT
+          : this.perception.limit,
+      axDetail: this.perception.detail,
       includeScreenshotData: this.includeScreenshotData,
     });
     if (
@@ -879,7 +932,10 @@ class ComputerUseManager {
       targetVisibility,
       screenshot: observation.screenshot ?? null,
       explicitWindowId: this.session.target?.windowId ?? null,
-      limit: this.perception.limit,
+      limit:
+        this.perception.detail === "full"
+          ? FULL_AX_DETAIL_LIMIT
+          : this.perception.limit,
       enabled: this.perception.enabled,
     });
     this.session.observation = {
@@ -902,6 +958,7 @@ class ComputerUseManager {
           : null,
       screenshot: observation.screenshot ?? null,
       perception,
+      resolution: observation.resolution ?? null,
       error: null,
     };
     if (!this.session.target.app && frontmostApp) {
@@ -919,6 +976,7 @@ class ComputerUseManager {
     this.session.targetVisibility = targetVisibility;
     this.session.limitations = limitations;
     this.session.systemCursor = systemCursor;
+    this.session.resolution = observation.resolution ?? null;
     this.initializeSessionCursor(systemCursor);
     this.session.cursor = this.session.agentCursor;
     this.session.status = "active";
@@ -1620,6 +1678,7 @@ function createEmptySession(now, options) {
     },
     sequence: 0,
     observation: null,
+    resolution: null,
     frontmostApp: null,
     targetApp: null,
     targetVisibility: "unknown",
@@ -1819,8 +1878,10 @@ function traceAction(action) {
   if (!action || typeof action !== "object") {
     return action;
   }
-  if (action.type === "setText") {
+  if (action.type === "setText" || action.type === "selectText") {
     const { text, ...rest } = action;
+    delete rest.prefix;
+    delete rest.suffix;
     return {
       ...rest,
       textOmitted: true,
@@ -1847,6 +1908,7 @@ function classifyComputerUseAction(action) {
       action.type === "clickText" ||
       action.type === "pressText" ||
       action.type === "setText" ||
+      action.type === "selectText" ||
       action.type === "confirmText") &&
       riskyTextPattern.test(riskyText ?? "")) ||
     ((action.type === "key" || action.type === "hotkey") &&
@@ -1873,6 +1935,7 @@ function classifyComputerUseAction(action) {
       "hotkey",
       "drag",
       "setText",
+      "selectText",
       "confirmText",
     ].includes(action.type)
   ) {
@@ -1903,6 +1966,7 @@ function riskyActionCategories(action) {
     action.type === "clickText" ||
     action.type === "pressText" ||
     action.type === "setText" ||
+    action.type === "selectText" ||
     action.type === "confirmText"
   ) {
     categories.push("text-intent");
@@ -1917,7 +1981,7 @@ function textIntentForRisk(action) {
   if (action.type === "type" || action.type === "clickText" || action.type === "pressText") {
     return action.text;
   }
-  if (action.type === "setText") {
+  if (action.type === "setText" || action.type === "selectText") {
     return action.text;
   }
   if (action.type === "confirmText") {
@@ -1992,6 +2056,7 @@ function isSideEffectAction(action) {
     "hotkey",
     "drag",
     "setText",
+    "selectText",
     "confirmText",
   ].includes(action?.type);
 }
@@ -2104,10 +2169,26 @@ function normalizeAction(action) {
         visualization: normalizeVisualizationMode(action.visualization),
       };
     case "setText":
+      if (typeof action.text !== "string") {
+        throw new Error("setText text must be a string AXValue");
+      }
       return {
         type: "setText",
         query: requireTextQuery(action.query ?? action.target ?? action.textQuery),
-        text: String(action.text ?? ""),
+        text: action.text,
+        maxMatches: boundedMaxMatches(action.maxMatches),
+        visualization: normalizeVisualizationMode(action.visualization),
+      };
+    case "selectText":
+      return {
+        type: "selectText",
+        query: requireTextQuery(action.query ?? action.target),
+        selectionType: normalizeSelectionType(action.selectionType),
+        text: requireTextQuery(action.text),
+        prefix:
+          action.prefix == null ? undefined : requireTextContext(action.prefix),
+        suffix:
+          action.suffix == null ? undefined : requireTextContext(action.suffix),
         maxMatches: boundedMaxMatches(action.maxMatches),
         visualization: normalizeVisualizationMode(action.visualization),
       };
@@ -2172,6 +2253,14 @@ function requireTextQuery(value) {
   return text;
 }
 
+function requireTextContext(value) {
+  const text = String(value ?? "");
+  if (!text.trim()) {
+    throw new Error("Text selection context requires non-empty text");
+  }
+  return text;
+}
+
 function boundedMaxMatches(value) {
   if (value === undefined || value === null || value === "") {
     return 8;
@@ -2181,6 +2270,25 @@ function boundedMaxMatches(value) {
     throw new Error("Text targeting maxMatches must be between 1 and 20");
   }
   return parsed;
+}
+
+function normalizeAxDetail(value) {
+  if (value === undefined || value === null || value === "bounded") {
+    return "bounded";
+  }
+  if (value === "full") {
+    return value;
+  }
+  throw new Error("axDetail must be bounded or full");
+}
+
+function normalizeSelectionType(value) {
+  if (["text", "cursor_before", "cursor_after"].includes(value)) {
+    return value;
+  }
+  throw new Error(
+    "selectText selectionType must be text, cursor_before, or cursor_after",
+  );
 }
 
 function boundedPerceptionLimit(value) {
@@ -2581,6 +2689,30 @@ function applyActionEvidence(traceItem, actionResult) {
   if (Number.isFinite(actionResult.characterCount)) {
     evidence.characterCount = actionResult.characterCount;
   }
+  if (actionResult.valueType === "string") {
+    evidence.valueType = "string";
+  }
+  if (
+    ["text", "cursor_before", "cursor_after"].includes(
+      actionResult.selectionType,
+    )
+  ) {
+    evidence.selectionType = actionResult.selectionType;
+  }
+  if (
+    Number.isSafeInteger(actionResult.range?.location) &&
+    actionResult.range.location >= 0 &&
+    Number.isSafeInteger(actionResult.range?.length) &&
+    actionResult.range.length >= 0 &&
+    Number.isSafeInteger(
+      actionResult.range.location + actionResult.range.length,
+    )
+  ) {
+    evidence.range = {
+      location: actionResult.range.location,
+      length: actionResult.range.length,
+    };
+  }
   if (typeof actionResult.method === "string") {
     evidence.method = actionResult.method;
   }
@@ -2888,11 +3020,18 @@ function normalizeObservationPerception({
   return {
     enabled: enabled === true,
     source: "macos-accessibility",
+    detail: nativePerception.detail === "full" ? "full" : "bounded",
+    hardCap: Number.isSafeInteger(nativePerception.hardCap)
+      ? nativePerception.hardCap
+      : limit,
     limit,
     coordinateSpace: "screen",
     windowCrop,
     accessibilityElements: elements,
     limitations: dedupeLimitations(limitations),
+    truncated: limitations.some((item) =>
+      String(item?.code ?? "").includes("truncated"),
+    ),
   };
 }
 
@@ -3088,7 +3227,8 @@ function findTextInObservation(action, observation) {
   if (
     (action.type === "clickText" ||
       action.type === "pressText" ||
-      action.type === "setText") &&
+      action.type === "setText" ||
+      action.type === "selectText") &&
     incompleteReason
   ) {
     return {
@@ -3474,12 +3614,15 @@ function createMacNativeComputerUseClientWithAdapters({
       }
     },
     async act(action) {
-      if (!["click", "pressText", "setText", "confirmText"].includes(action?.type)) {
+      if (!["click", "pressText", "setText", "selectText", "confirmText"].includes(action?.type)) {
         throw new Error(
           `Native Computer Use action ${String(action?.type)} has no safe target-bound implementation`,
         );
       }
       return runNative(executablePath ?? scriptPath, action.type, action);
+    },
+    async inventory(filters = {}) {
+      return runNative(executablePath ?? scriptPath, "inventory", filters);
     },
     async permissionsStatus() {
       return runNative(

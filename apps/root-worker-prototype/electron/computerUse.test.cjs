@@ -1436,6 +1436,139 @@ test("background setText writes one unique writable AX element without activatio
   assert.equal(overlayController.destroyed, 0);
 });
 
+test("selectText dispatches one exact editable candidate with cursor and context semantics", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        targetVisibility: "background",
+        targetApp: {
+          name: "Firefox",
+          bundleIdentifier: "org.mozilla.firefox",
+          processIdentifier: 42,
+          window: {
+            windowId: 123,
+            position: { x: 40, y: 50 },
+            size: { width: 500, height: 400 },
+          },
+        },
+        perception: {
+          accessibilityElements: [
+            {
+              ...axTextField("Editor"),
+              value: "before draft after before draft end",
+            },
+          ],
+        },
+      },
+    ],
+    act(action) {
+      assert.equal(action.type, "selectText");
+      assert.equal(action.targetWindowId, 123);
+      assert.equal(action.selectionType, "cursor_after");
+      assert.equal(action.text, "draft");
+      assert.equal(action.prefix, "before ");
+      assert.equal(action.suffix, " after");
+      return {
+        ok: true,
+        method: "accessibility-set-selected-text-range",
+        matchStatus: "unique",
+        dispatched: true,
+        selectionType: "cursor_after",
+        range: { location: 12, length: 0 },
+      };
+    },
+  });
+  const manager = createComputerUseManager({
+    nativeClient,
+    overlayController: fakeOverlayController(),
+  });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const state = await manager.act({
+    type: "selectText",
+    query: "Editor",
+    selectionType: "cursor_after",
+    text: "draft",
+    prefix: "before ",
+    suffix: " after",
+  });
+
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(state.trace.at(-1).evidence.dispatched, true);
+  assert.equal(state.trace.at(-1).action.text, undefined);
+  assert.equal(state.trace.at(-1).action.prefix, undefined);
+  assert.equal(state.trace.at(-1).action.suffix, undefined);
+});
+
+test("selectText rejects read-only and ambiguous editable candidates before native dispatch", async () => {
+  for (const accessibilityElements of [
+    [axStaticText("Editor")],
+    [axTextField("Editor"), axTextField("Editor")],
+  ]) {
+    const nativeClient = fakeNativeClient({
+      observations: [
+        {
+          targetVisibility: "frontmost",
+          perception: { accessibilityElements },
+        },
+      ],
+    });
+    const manager = createComputerUseManager({ nativeClient });
+    await manager.startSession({ app: "Firefox" });
+    const state = await manager.act({
+      type: "selectText",
+      query: "Editor",
+      selectionType: "text",
+      text: "draft",
+    });
+    assert.equal(state.trace.at(-1).status, "failed");
+    assert.equal(nativeClient.actions.length, 0);
+  }
+});
+
+test("full AX detail uses a fixed hard cap while remaining composable with screenshots", async () => {
+  const nativeClient = fakeNativeClient({
+    observations: [
+      {
+        targetVisibility: "frontmost",
+        perception: {
+          detail: "full",
+          hardCap: 400,
+          limit: 400,
+          accessibilityElements: [],
+          limitations: [
+            {
+              code: "accessibility-elements-truncated",
+              message: "hard cap reached",
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const manager = createComputerUseManager({
+    nativeClient,
+    axDetail: "full",
+    includeScreenshotData: true,
+  });
+
+  const state = await manager.startSession({ app: "Firefox" });
+
+  assert.equal(nativeClient.observePayloads[0].axDetail, "full");
+  assert.equal(nativeClient.observePayloads[0].perceptionLimit, 400);
+  assert.equal(nativeClient.observePayloads[0].includeScreenshotData, true);
+  assert.equal(state.observation.perception.detail, "full");
+  assert.equal(state.observation.perception.hardCap, 400);
+  assert.equal(
+    state.observation.perception.limitations[0].code,
+    "accessibility-elements-truncated",
+  );
+  assert.equal(state.observation.screenshot.mimeType, "image/png");
+});
+
 test("background setText matches a writable AXComboBox by description only", async () => {
   const bounds = { x: 376.5, y: 36, width: 1077.5, height: 32 };
   const nativeClient = fakeNativeClient({

@@ -193,6 +193,10 @@ test("Swift setText reuses the observed writable AX candidate selector", () => {
     helperSource.slice(nativeSetTextStart, nativeSetTextEnd),
     /guard let selector = object\["selector"\] as\? \[String: Any\],[\s\S]*isValidAccessibilityCandidateSelector\(selector\)/,
   );
+  assert.match(
+    helperSource.slice(nativeSetTextStart, nativeSetTextEnd),
+    /guard axHasStringValue\(element, kAXValueAttribute\)[\s\S]*"code": "ax-string-value-required"/,
+  );
   assert.doesNotMatch(
     setTextDispatchSource,
     /org\.mozilla|Firefox|Google|输入网址/,
@@ -257,6 +261,31 @@ test("Swift MCP start establishes and publishes a session-owned exact-window cur
   assert.match(
     helperSource,
     /if recordMovement \{[\s\S]*cursorEstablishedByAction = true[\s\S]*cursorSource = "action"[\s\S]*\} else if session\.cursorSource == nil/,
+  );
+});
+
+test("Swift P1 facade shares resolution facts and bounds full AX detail", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+
+  assert.match(
+    helperSource,
+    /func matchingApplications\([\s\S]*func applicationInventory\([\s\S]*matchingApplications\(app: appFilter, bundle: bundleFilter\)/,
+  );
+  assert.match(
+    helperSource,
+    /func observe\([\s\S]*let targetMatches = targetIdentifier\.map \{[\s\S]*matchingApplications\(app: \$0, bundle: nil\)[\s\S]*requestedMatches = targetMatches/,
+  );
+  assert.match(
+    helperSource,
+    /let perceptionLimit = axDetail == "full"[\s\S]*\? 400[\s\S]*"hardCap": axDetail == "full" \? 400 : 80/,
+  );
+  assert.match(
+    helperSource,
+    /func selectText\([\s\S]*kAXSelectedTextRangeAttribute[\s\S]*ax-selected-text-range-unsupported[\s\S]*dispatched": false/,
+  );
+  assert.match(
+    helperSource,
+    /case "setText":[\s\S]*setText text must be a string AXValue/,
   );
 });
 
@@ -1344,6 +1373,56 @@ struct Probe {
         ],
       ],
     ])
+    let ambiguousSelectionRanges = selectedTextRanges(
+      value: "before draft after before draft end",
+      selectionType: "text",
+      text: "draft",
+      prefix: nil,
+      suffix: nil
+    )
+    let contextualSelectionRanges = selectedTextRanges(
+      value: "before draft after before draft end",
+      selectionType: "text",
+      text: "draft",
+      prefix: "before ",
+      suffix: " after"
+    )
+    let cursorBeforeRanges = selectedTextRanges(
+      value: "before draft after",
+      selectionType: "cursor_before",
+      text: "draft",
+      prefix: "before ",
+      suffix: " after"
+    )
+    let cursorAfterRanges = selectedTextRanges(
+      value: "before draft after",
+      selectionType: "cursor_after",
+      text: "draft",
+      prefix: "before ",
+      suffix: " after"
+    )
+    let overlappingSelectionRanges = selectedTextRanges(
+      value: "aaa",
+      selectionType: "text",
+      text: "aa",
+      prefix: nil,
+      suffix: nil
+    )
+    let emojiSelectionRanges = selectedTextRanges(
+      value: "😀😀",
+      selectionType: "text",
+      text: "😀",
+      prefix: nil,
+      suffix: nil
+    )
+    let stringAXValue = "draft" as CFString
+    let numberAXValue = NSNumber(value: 7)
+    let redactedSelectionTrace = traceMcpAction([
+      "type": "selectText",
+      "text": "secret",
+      "prefix": "private-before",
+      "suffix": "private-after",
+    ])
     func cursorInitializationState(
       cursor: [String: Double]?,
       minimized: Bool = false
@@ -1575,6 +1654,31 @@ struct Probe {
       "frontmostOverlayContext": frontmostOverlayContext as Any,
       "backgroundOverlayContext": backgroundOverlayContext as Any,
       "minimizedOverlayContext": minimizedOverlayContext as Any,
+      "selectionRanges": [
+        "ambiguous": ambiguousSelectionRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "contextual": contextualSelectionRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "cursorBefore": cursorBeforeRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "cursorAfter": cursorAfterRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "overlapping": overlappingSelectionRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+        "emoji": emojiSelectionRanges.map {
+          ["location": $0.location, "length": $0.length]
+        },
+      ],
+      "axValueTypes": [
+        "string": isStringAXValue(stringAXValue),
+        "number": isStringAXValue(numberAXValue),
+      ],
+      "redactedSelectionTrace": redactedSelectionTrace,
       "insideCursorState": insideCursorState,
       "outsideCursorState": outsideCursorState,
       "minimizedCursorState": minimizedCursorState,
@@ -1730,6 +1834,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.deepEqual(
     responses[1].result.tools.map((tool) => tool.name),
     [
+      "computer.inventory",
       "computer.start_session",
       "computer.observe",
       "computer.find_text",
@@ -2063,6 +2168,40 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.deepEqual(output.reboundInitializedState.cursorWindowOffset, {
     x: 30,
     y: 30,
+  });
+  assert.deepEqual(output.selectionRanges.ambiguous, [
+    { location: 7, length: 5 },
+    { location: 26, length: 5 },
+  ]);
+  assert.deepEqual(output.selectionRanges.contextual, [
+    { location: 7, length: 5 },
+  ]);
+  assert.deepEqual(output.selectionRanges.cursorBefore, [
+    { location: 7, length: 0 },
+  ]);
+  assert.deepEqual(output.selectionRanges.cursorAfter, [
+    { location: 12, length: 0 },
+  ]);
+  assert.deepEqual(output.selectionRanges.overlapping, [
+    { location: 0, length: 2 },
+    { location: 1, length: 2 },
+  ]);
+  assert.deepEqual(output.selectionRanges.emoji, [
+    { location: 0, length: 2 },
+    { location: 2, length: 2 },
+  ]);
+  assert.deepEqual(output.axValueTypes, {
+    string: true,
+    number: false,
+  });
+  assert.deepEqual(output.redactedSelectionTrace, {
+    type: "selectText",
+    textOmitted: true,
+    characterCount: 6,
+    prefixProvided: true,
+    prefixCharacterCount: 14,
+    suffixProvided: true,
+    suffixCharacterCount: 13,
   });
   assert.equal(output.frontmostOverlayContext.targetWindowId, 123);
   assert.deepEqual(output.frontmostOverlayContext.targetBounds, {

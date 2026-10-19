@@ -621,6 +621,19 @@ func axString(_ element: AXUIElement, _ attribute: String) -> String? {
   return nil
 }
 
+func isStringAXValue(_ value: CFTypeRef?) -> Bool {
+  guard let value = value else { return false }
+  return CFGetTypeID(value) == CFStringGetTypeID()
+}
+
+func axHasStringValue(_ element: AXUIElement, _ attribute: String) -> Bool {
+  var value: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+    return false
+  }
+  return isStringAXValue(value)
+}
+
 func axPoint(_ element: AXUIElement, _ attribute: String) -> [String: Double]? {
   var value: CFTypeRef?
   guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
@@ -1260,6 +1273,65 @@ func targetApplication(_ identifier: String?) -> NSRunningApplication? {
   }
 }
 
+func matchingApplications(app: String?, bundle: String?) -> [NSRunningApplication] {
+  NSWorkspace.shared.runningApplications.filter { candidate in
+    guard candidate.activationPolicy == .regular else { return false }
+    if let bundle = bundle, candidate.bundleIdentifier != bundle {
+      return false
+    }
+    if let app = app, !appMatches(candidate, app) {
+      return false
+    }
+    return app != nil || bundle != nil || candidate.localizedName != nil
+  }
+}
+
+func applicationInventory(_ object: [String: Any]) -> [String: Any] {
+  let appFilter = object["app"] as? String
+  let bundleFilter = object["bundle"] as? String
+  let windowFilter = number(object["windowId"]).map(Int.init)
+  let trusted = AXIsProcessTrusted()
+  var apps: [[String: Any]] = []
+  for app in matchingApplications(app: appFilter, bundle: bundleFilter) {
+    var windows: [[String: Any]] = []
+    if trusted {
+      windows = windowElements(pid: app.processIdentifier)
+        .map { windowSummary($0, pid: app.processIdentifier) }
+        .filter { summary in
+          windowFilter == nil ||
+            number(summary["windowId"]).map(Int.init) == windowFilter
+        }
+    }
+    if windowFilter != nil && windows.isEmpty {
+      continue
+    }
+    var fact: [String: Any] = [
+      "processIdentifier": Int(app.processIdentifier),
+      "windows": windows,
+    ]
+    fact["name"] = app.localizedName
+    fact["bundleIdentifier"] = app.bundleIdentifier
+    apps.append(fact)
+  }
+  let requested = appFilter != nil || bundleFilter != nil || windowFilter != nil
+  let status = apps.isEmpty ? "not-found" : apps.count == 1 ? "unique" : "ambiguous"
+  return [
+    "apps": apps,
+    "appCount": apps.count,
+    "windowCount": apps.reduce(0) { $0 + (($1["windows"] as? [[String: Any]])?.count ?? 0) },
+    "accessibilityTrusted": trusted,
+    "screenRecordingGranted": CGPreflightScreenCaptureAccess(),
+    "resolution": [
+      "requested": requested,
+      "status": status,
+      "matchCount": apps.count,
+      "app": appFilter as Any,
+      "bundle": bundleFilter as Any,
+      "windowId": windowFilter as Any,
+    ],
+  ]
+}
+
 func accessibilityFocusedApplication() -> NSRunningApplication? {
   guard AXIsProcessTrusted() else {
     return nil
@@ -1569,7 +1641,10 @@ func resolvedFrontmostApplication() -> NSRunningApplication? {
 func observe(_ object: [String: Any]) {
   let trusted = AXIsProcessTrusted()
   let includePerception = (object["includePerception"] as? Bool) ?? true
-  let perceptionLimit = min(max(Int(number(object["perceptionLimit"]) ?? 40), 0), 80)
+  let axDetail = object["axDetail"] as? String == "full" ? "full" : "bounded"
+  let perceptionLimit = axDetail == "full"
+    ? 400
+    : min(max(Int(number(object["perceptionLimit"]) ?? 40), 0), 80)
   let cursor = CGEvent(source: nil)?.location ?? CGPoint.zero
   let frontmostResolution = resolvedFrontmost()
   let frontmost = frontmostResolution.app
@@ -1579,7 +1654,10 @@ func observe(_ object: [String: Any]) {
   }
   let targetIdentifier = object["targetApp"] as? String
   let targetWindowId = number(object["targetWindowId"]).map(Int.init)
-  let target = targetApplication(targetIdentifier)
+  let targetMatches = targetIdentifier.map {
+    matchingApplications(app: $0, bundle: nil)
+  } ?? []
+  let target = targetMatches.count == 1 ? targetMatches[0] : nil
   var targetApp: [String: Any]? = nil
   var targetVisibility = "unknown"
   if let target = target {
@@ -1611,6 +1689,28 @@ func observe(_ object: [String: Any]) {
   if let targetWindowId = targetWindowId {
     response["targetWindowId"] = targetWindowId
   }
+  let requestedMatches = targetMatches
+  let resolutionStatus: String
+  if targetIdentifier == nil {
+    resolutionStatus = targetApp == nil ? "not-found" : "implicit-frontmost"
+  } else if requestedMatches.isEmpty {
+    resolutionStatus = "not-found"
+  } else if requestedMatches.count > 1 {
+    resolutionStatus = "ambiguous"
+  } else if targetWindowId != nil &&
+      number(targetApp?["window"].flatMap { ($0 as? [String: Any])?["windowId"] }).map(Int.init) != targetWindowId {
+    resolutionStatus = "window-not-found"
+  } else {
+    resolutionStatus = "unique"
+  }
+  response["resolution"] = [
+    "status": resolutionStatus,
+    "matchCount": requestedMatches.count,
+    "requestedApp": targetIdentifier as Any,
+    "requestedWindowId": targetWindowId as Any,
+    "application": canonicalAppFact(targetApp),
+    "window": canonicalWindowFact(targetApp?["window"] as? [String: Any]),
+  ]
   if let interference = frontmostResolution.interference {
     response["interference"] = interference
   }
@@ -1618,6 +1718,8 @@ func observe(_ object: [String: Any]) {
   var perception: [String: Any] = [
     "enabled": includePerception,
     "source": "macos-accessibility",
+    "detail": axDetail,
+    "hardCap": axDetail == "full" ? 400 : 80,
     "limit": perceptionLimit,
     "accessibilityElements": [],
     "limitations": [],
@@ -1665,6 +1767,9 @@ func observe(_ object: [String: Any]) {
     ])
   }
   perception["limitations"] = perceptionLimitations
+  perception["truncated"] = perceptionLimitations.contains {
+    ($0["code"] ?? "").contains("truncated")
+  }
   response["perception"] = perception
   if !limitations.isEmpty {
     response["limitations"] = limitations
@@ -1926,6 +2031,21 @@ func setText(_ object: [String: Any]) {
       candidates: [candidate]
     )
   }
+  guard axHasStringValue(element, kAXValueAttribute) else {
+    json([
+      "ok": false,
+      "method": "accessibility-set-value",
+      "query": query,
+      "matchStatus": "unique",
+      "matchedElement": candidate,
+      "dispatched": false,
+      "limitation": [
+        "code": "ax-string-value-required",
+        "message": "The matched writable AXValue is not a string value.",
+      ],
+    ])
+    return
+  }
   let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFTypeRef)
   guard result == .success else {
     targetBoundActionError(
@@ -1944,6 +2064,162 @@ func setText(_ object: [String: Any]) {
     "matchStatus": "unique",
     "matchedElement": candidate,
     "characterCount": text.count,
+    "valueType": "string",
+    "dispatched": true,
+  ])
+}
+
+func selectedTextRanges(
+  value: String,
+  selectionType: String,
+  text: String,
+  prefix: String?,
+  suffix: String?
+) -> [NSRange] {
+  let nsValue = value as NSString
+  var ranges: [NSRange] = []
+  var search = NSRange(location: 0, length: nsValue.length)
+  while search.length > 0 {
+    let found = nsValue.range(of: text, options: [], range: search)
+    if found.location == NSNotFound { break }
+    let before = found.location
+    let after = found.location + found.length
+    let prefixMatches = prefix == nil ||
+      (before >= (prefix! as NSString).length &&
+        nsValue.substring(with: NSRange(
+          location: before - (prefix! as NSString).length,
+          length: (prefix! as NSString).length
+        )) == prefix!)
+    let suffixMatches = suffix == nil ||
+      (after + (suffix! as NSString).length <= nsValue.length &&
+        nsValue.substring(with: NSRange(
+          location: after,
+          length: (suffix! as NSString).length
+        )) == suffix!)
+    if prefixMatches && suffixMatches {
+      ranges.append(selectionType == "text"
+        ? found
+        : NSRange(
+            location: selectionType == "cursor_before"
+              ? found.location
+              : found.location + found.length,
+            length: 0
+          ))
+    }
+    let firstCharacter = nsValue.rangeOfComposedCharacterSequence(at: found.location)
+    let next = NSMaxRange(firstCharacter)
+    search = NSRange(location: next, length: max(nsValue.length - next, 0))
+  }
+  return ranges
+}
+
+func selectText(_ object: [String: Any]) {
+  let method = "accessibility-set-selected-text-range"
+  guard AXIsProcessTrusted() else {
+    targetBoundActionError("Accessibility permission is required before selecting AX text", method: method)
+  }
+  guard let targetIdentifier = object["targetApp"] as? String,
+    let query = object["query"] as? String,
+    let targetWindowId = number(object["targetWindowId"]).map(Int.init),
+    let selector = object["selector"] as? [String: Any],
+    isValidAccessibilityCandidateSelector(selector),
+    let target = targetApplication(targetIdentifier),
+    let window = preferredWindow(
+      pid: target.processIdentifier,
+      explicitWindowId: targetWindowId
+    )?.element else {
+    targetBoundActionError("selectText requires one resolved target app, window, and observed AX selector", method: method)
+  }
+  let matched = matchingWritableElements(
+    window: window,
+    query: query,
+    limit: 2,
+    selector: selector
+  )
+  guard !matched.truncated, matched.matches.count == 1 else {
+    targetBoundActionError(
+      "selectText requires one unique writable AX candidate",
+      method: method,
+      query: query,
+      matchStatus: matched.truncated ? "incomplete" : matched.matches.isEmpty ? "none" : "multiple",
+      candidates: matched.matches.map { $0.1 }
+    )
+  }
+  let (element, candidate) = matched.matches[0]
+  guard axAttributeSettable(element, kAXSelectedTextRangeAttribute),
+    let value = axString(element, kAXValueAttribute) else {
+    json([
+      "ok": false,
+      "method": method,
+      "matchStatus": "unique",
+      "matchedElement": candidate,
+      "dispatched": false,
+      "limitation": [
+        "code": "ax-selected-text-range-unsupported",
+        "message": "The matched text control does not expose a settable AXSelectedTextRange string range.",
+      ],
+    ])
+    return
+  }
+  let selectionType = object["selectionType"] as? String ?? ""
+  let selectionText = object["text"] as? String
+  let prefix = object["prefix"] as? String
+  let suffix = object["suffix"] as? String
+  guard ["text", "cursor_before", "cursor_after"].contains(selectionType),
+    let selectionText = selectionText,
+    !selectionText.isEmpty else {
+    targetBoundActionError(
+      "selectText requires selectionType text, cursor_before, or cursor_after and non-empty text",
+      method: method,
+      query: query
+    )
+  }
+  let ranges = selectedTextRanges(
+    value: value,
+    selectionType: selectionType,
+    text: selectionText,
+    prefix: prefix,
+    suffix: suffix
+  )
+  guard ranges.count == 1 else {
+    targetBoundActionError(
+      ranges.isEmpty ? "No text range matched the requested selection" : "Multiple text ranges matched; add prefix or suffix",
+      method: method,
+      query: query,
+      matchStatus: ranges.isEmpty ? "none" : "multiple",
+      candidates: [candidate]
+    )
+  }
+  var range = CFRange(location: ranges[0].location, length: ranges[0].length)
+  guard let rangeValue = AXValueCreate(.cfRange, &range) else {
+    targetBoundActionError("Could not encode AX selected text range", method: method, query: query)
+  }
+  let result = AXUIElementSetAttributeValue(
+    element,
+    kAXSelectedTextRangeAttribute as CFString,
+    rangeValue
+  )
+  guard result == .success else {
+    json([
+      "ok": false,
+      "method": method,
+      "matchStatus": "unique",
+      "matchedElement": candidate,
+      "dispatched": false,
+      "limitation": [
+        "code": "ax-selected-text-range-unsupported",
+        "message": "AXSelectedTextRange rejected the requested string range.",
+      ],
+    ])
+    return
+  }
+  json([
+    "ok": true,
+    "method": method,
+    "matchStatus": "unique",
+    "matchedElement": candidate,
+    "selectionType": selectionType,
+    "range": ["location": range.location, "length": range.length],
     "dispatched": true,
   ])
 }
@@ -2633,6 +2909,7 @@ final class McpComputerUseSession {
   var includeScreenshotData: Bool
   var includePerception: Bool
   var perceptionLimit: Int
+  var axDetail: String
   var confirmRisk: String?
   var planOnly: Bool
   var status: String = "idle"
@@ -2667,6 +2944,7 @@ final class McpComputerUseSession {
     self.includeScreenshotData = (args["includeScreenshotData"] as? Bool) == true
     self.includePerception = (args["includePerception"] as? Bool) ?? true
     self.perceptionLimit = boundedMcpInt(args["perceptionLimit"], fallback: 40, min: 0, max: 80)
+    self.axDetail = args["axDetail"] as? String == "full" ? "full" : "bounded"
     self.confirmRisk = args["confirmRisk"] as? String
     self.planOnly = (args["planOnly"] as? Bool) == true
     self.createdAtMs = nowUnixTimestampMs()
@@ -2685,6 +2963,9 @@ final class McpComputerUseSession {
     includeScreenshotData = args["includeScreenshotData"] as? Bool == true
     includePerception = (args["includePerception"] as? Bool) ?? includePerception
     perceptionLimit = boundedMcpInt(args["perceptionLimit"], fallback: perceptionLimit, min: 0, max: 80)
+    if let detail = args["axDetail"] as? String {
+      axDetail = detail == "full" ? "full" : "bounded"
+    }
     if let confirm = args["confirmRisk"] as? String {
       confirmRisk = confirm
     }
@@ -2736,6 +3017,7 @@ final class McpComputerUseSession {
       "pendingAction": NSNull(),
       "policy": policy as Any,
       "error": error as Any,
+      "resolution": observation?["resolution"] ?? NSNull(),
     ]
   }
 }
@@ -3276,6 +3558,16 @@ func handleMcpMessage(_ message: [String: Any], sessions: inout [String: McpComp
 
 func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String: McpComputerUseSession]) throws -> [String: Any] {
   switch name {
+  case "computer.inventory":
+    let inventory = applicationInventory(args)
+    return formatMcpToolResult([
+      "ok": true,
+      "tool": name,
+      "status": "completed",
+      "permissions": mcpPermissions(from: inventory),
+      "inventory": inventory,
+    ],
+    includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   case "computer.permissions_status":
     return formatMcpToolResult(
       mcpPermissionsStatus(args),
@@ -3427,6 +3719,7 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
   var request: [String: Any] = [
     "includePerception": session.includePerception,
     "perceptionLimit": session.perceptionLimit,
+    "axDetail": session.axDetail,
   ]
   if let targetApp = session.targetApp {
     request["targetApp"] = targetApp
@@ -4029,6 +4322,29 @@ func executeMcpAction(_ action: [String: Any], session: McpComputerUseSession) t
       method: "accessibility-set-value"
     )
     return mergeDictionaries(match, runNativeHelperCommand("setText", nativeAction))
+  case "selectText":
+    guard let targetApp = session.targetApp else {
+      return ["ok": false, "reason": "selectText requires a target app", "dispatched": false]
+    }
+    let query = try mcpRequiredString(action["query"], "query")
+    let match = mcpFindText(
+      query: query,
+      maxMatches: 2,
+      session: session,
+      requireWritable: true
+    )
+    guard match["matchStatus"] as? String == "unique",
+      let candidate = (match["matches"] as? [[String: Any]])?.first else {
+      return mergeDictionaries(match, ["ok": false, "dispatched": false])
+    }
+    var nativeAction = action
+    nativeAction["targetApp"] = targetApp
+    nativeAction["query"] = query
+    nativeAction["selector"] = accessibilityCandidateSelector(candidate, query: query)
+    if let targetWindowId = session.targetWindowId {
+      nativeAction["targetWindowId"] = targetWindowId
+    }
+    return mergeDictionaries(match, runNativeHelperCommand("selectText", nativeAction))
   case "pressText":
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "pressText requires a target app"]
@@ -4530,7 +4846,18 @@ func normalizeMcpAction(_ action: [String: Any]) throws -> [String: Any] {
     normalized["text"] = try mcpRequiredString(action["text"] ?? action["query"] ?? action["target"], "text")
   case "setText":
     normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"] ?? action["textQuery"], "query")
-    normalized["text"] = action["text"] as? String ?? ""
+    guard let text = action["text"] as? String else {
+      throw McpServerError(code: -32602, message: "setText text must be a string AXValue")
+    }
+    normalized["text"] = text
+  case "selectText":
+    normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"], "query")
+    guard let selectionType = action["selectionType"] as? String,
+      ["text", "cursor_before", "cursor_after"].contains(selectionType) else {
+      throw McpServerError(code: -32602, message: "selectText selectionType must be text, cursor_before, or cursor_after")
+    }
+    normalized["selectionType"] = selectionType
+    normalized["text"] = try mcpRequiredString(action["text"], "text")
   case "confirmText":
     normalized["query"] = try mcpRequiredString(action["query"] ?? action["target"] ?? action["text"], "query")
   case "type":
@@ -4660,7 +4987,7 @@ func mcpRiskLevel(_ action: [String: Any]) -> String {
     ["delete", "q", "w"].contains(key) {
     return "high"
   }
-  return ["click", "clickText", "pressText", "doubleClick", "rightClick", "scroll", "type", "key", "hotkey", "drag", "setText", "confirmText"].contains(type) ? "medium" : "low"
+  return ["click", "clickText", "pressText", "doubleClick", "rightClick", "scroll", "type", "key", "hotkey", "drag", "setText", "selectText", "confirmText"].contains(type) ? "medium" : "low"
 }
 
 func appendMcpTrace(
@@ -4766,11 +5093,24 @@ func mcpAudit(
 }
 
 func traceMcpAction(_ action: [String: Any]) -> [String: Any] {
-  if action["type"] as? String == "setText" {
+  if action["type"] as? String == "setText" ||
+    action["type"] as? String == "selectText" {
     var copy = action
     let text = copy.removeValue(forKey: "text") as? String ?? ""
     copy["textOmitted"] = true
     copy["characterCount"] = text.count
+    if action["type"] as? String == "selectText" {
+      let prefix = copy.removeValue(forKey: "prefix") as? String
+      let suffix = copy.removeValue(forKey: "suffix") as? String
+      copy["prefixProvided"] = prefix != nil
+      copy["suffixProvided"] = suffix != nil
+      if let prefix = prefix {
+        copy["prefixCharacterCount"] = prefix.count
+      }
+      if let suffix = suffix {
+        copy["suffixCharacterCount"] = suffix.count
+      }
+    }
     return copy
   }
   return action
@@ -4832,7 +5172,8 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   let policy = result["policy"] as? [String: Any]
   let evidence = result["evidence"] as? [String: Any]
 
-  if tool == "computer.permissions_status" || tool == "computer.start_session" ||
+  if tool == "computer.inventory" ||
+    tool == "computer.permissions_status" || tool == "computer.start_session" ||
     tool == "computer.observe" ||
     policy?["kind"] as? String == "needs-permission" {
     compact["permissions"] = mcpCompactPermissions(result["permissions"])
@@ -4845,8 +5186,13 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   if let target = mcpCompactTarget(state: state, observation: observation) {
     compact["target"] = target
   }
+  if tool == "computer.start_session", let resolution = state?["resolution"] {
+    compact["resolution"] = resolution
+  }
 
   switch tool {
+  case "computer.inventory":
+    compact["inventory"] = result["inventory"]
   case "computer.observe":
     compact["observation"] = mcpCompactObservation(state, observation: observation)
   case "computer.find_text":
@@ -4983,6 +5329,9 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
   mcpAssign(&compact, "method", evidence?["method"])
   mcpAssign(&compact, "matchStatus", evidence?["matchStatus"])
   mcpAssign(&compact, "characterCount", evidence?["characterCount"])
+  mcpAssign(&compact, "valueType", evidence?["valueType"])
+  mcpAssign(&compact, "selectionType", evidence?["selectionType"])
+  mcpAssign(&compact, "range", evidence?["range"])
   mcpAssign(&compact, "waitMs", evidence?["waitMs"])
   mcpAssign(&compact, "dispatched", evidence?["dispatched"])
   if let matched = evidence?["matchedElement"] as? [String: Any] {
@@ -5670,6 +6019,16 @@ func mergeDictionaries(_ left: [String: Any], _ right: [String: Any]) -> [String
 func mcpToolDefinitions() -> [[String: Any]] {
   [
     [
+      "name": "computer.inventory",
+      "description": "List running applications and their Accessibility windows without creating a session.",
+      "inputSchema": objectSchema([
+        "app": stringSchema("Optional app name or bundle identifier filter."),
+        "bundle": stringSchema("Optional exact bundle identifier filter."),
+        "windowId": integerSchema("Optional exact window id filter.", 1, Int.max),
+        "includeDiagnostics": booleanSchema("Include the full internal result for explicit debugging. Defaults to false."),
+      ]),
+    ],
+    [
       "name": "computer.start_session",
       "description": "Start a Computer Use session bound to an optional target app and return typed observation evidence.",
       "inputSchema": objectSchema([
@@ -5678,6 +6037,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includePerception": booleanSchema("Include bounded Accessibility/window perception facts. Defaults to true."),
         "perceptionLimit": integerSchema("Maximum returned perception elements, from 0 to 80.", 0, 80),
+        "axDetail": enumSchema(["bounded", "full"], "Accessibility detail level. Defaults to bounded; full uses a fixed safety cap and reports truncation."),
         "confirmRisk": enumSchema(["high", "all"], "Risk confirmation level for high-risk actions in this session."),
         "planOnly": booleanSchema("Preflight side effects but block native input. Defaults to false."),
         "sessionId": stringSchema("Optional stable session id. Defaults to the server's default session."),
@@ -5694,6 +6054,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includePerception": booleanSchema("Include bounded Accessibility/window perception facts. Defaults to true."),
         "perceptionLimit": integerSchema("Maximum returned perception elements, from 0 to 80.", 0, 80),
+        "axDetail": enumSchema(["bounded", "full"], "Accessibility detail level. Defaults to bounded; full uses a fixed safety cap and reports truncation."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ]),
     ],
@@ -5712,7 +6073,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "name": "computer.act",
       "description": "Run a typed Computer Use action through the shared safety policy, permission gate, and audit trail.",
       "inputSchema": objectSchema([
-        "action": ["type": "object", "description": "Computer Use action. click, pressText, clickText, setText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.", "additionalProperties": true],
+        "action": ["type": "object", "description": "Computer Use action. click, pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
@@ -5774,6 +6135,12 @@ func dispatch(_ command: String, _ object: [String: Any]) {
     coordinateClick(object)
   case "setText":
     setText(object)
+  case "selectText":
+    selectText(object)
+  case "inventory":
+    var result = applicationInventory(object)
+    result["ok"] = true
+    json(result)
   case "pressText":
     pressText(object)
   case "confirmText":
