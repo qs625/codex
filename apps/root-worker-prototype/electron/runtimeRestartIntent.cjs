@@ -15,7 +15,6 @@ const RECOVERABLE_PHASES = new Set([
 ]);
 const PARTICIPANT_RECOVERY_FAILURE_REASONS = new Set([
   "exact_runtime_restart_receipt_missing_or_ambiguous",
-  "exact_runtime_restart_receipt_superseded",
   "runtime_restart_participant_recovery_failed",
 ]);
 const MAX_RECOVERY_FAILURE_THREAD_IDS = 100;

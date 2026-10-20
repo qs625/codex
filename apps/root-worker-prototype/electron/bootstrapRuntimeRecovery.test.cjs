@@ -17,7 +17,6 @@ const {
   autoResumePromptForOccurrence,
   createThreadAutoResumeCoordinator,
   mergeAutoResumeResults,
-  runRuntimeRecoveryFanout,
   runtimeRestartThreadReadResult,
 } = require("./threadAutoResume.cjs");
 
@@ -453,34 +452,12 @@ test("delayed proof retry consumes persisted same-release participant recovery",
       execute: async () => {
         throw new Error("recovery must not execute another restart");
       },
-      recoverParticipants: async (record) => {
-        const result = await runRuntimeRecoveryFanout({
-          autoResumeCoordinator: coordinator,
-          expectedRestart: {
-            expectedRequestIds: [record.requestId],
-            expectedThreadIds: [record.requestedByThreadId],
-            recoveryOccurrenceId: occurrenceId,
-          },
-          hasDurableRestartRecovery: true,
-          listedThreads: [participant],
-          readThread: coordinatorRead,
-          recoveryIdentity: {
-            occurrenceId,
-            activationId: record.expectedActivationId,
-            releaseId: record.expectedReleaseId,
-            sourceGeneration: JSON.stringify(record.sourceGeneration),
-            classification: "active_turn",
-            provider: "native",
-          },
-          recoveryThreadIds: [participantThreadId],
-          recoveryTurnIds: {
-            [participantThreadId]: participantTurnId,
-          },
+      recoverParticipants: async () => {
+        await coordinator.deliverRestartParticipantRecovery({
+          threadId: participantThreadId,
+          turnId: participantTurnId,
           recoveryOccurrenceId: occurrenceId,
         });
-        if (result.failedThreadIds.length > 0) {
-          throw new Error("participant recovery failed");
-        }
       },
       recover: async () => {
         requesterRecoveries += 1;
@@ -492,12 +469,6 @@ test("delayed proof retry consumes persisted same-release participant recovery",
       hostInstanceId: "host-new",
       logger: { error: () => {}, warn: () => {} },
     });
-    async function coordinatorRead() {
-      return runtimeRestartThreadReadResult(
-        participant,
-        productionReadResponse(),
-      );
-    }
     let delayedRetry = null;
     const bootstrap = createBootstrapRuntimeRecovery({
       listThreads: async () => ({ threads: [participant] }),
