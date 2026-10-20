@@ -9,6 +9,16 @@ export type ComposerDraft = {
 
 export type ComposerDraftsByThreadId = Record<string, ComposerDraft>;
 
+export type SubmittedComposerDraftConsumption = {
+  remainingDraft: ComposerDraft | null;
+  consumedImages: ComposerImage[];
+};
+
+export type ComposerDraftStoreConsumption = {
+  draftsByThreadId: ComposerDraftsByThreadId;
+  consumedImages: ComposerImage[];
+};
+
 export type GoalComposerCommand =
   | {
       type: "set";
@@ -72,6 +82,91 @@ export function clearComposerDraft(
   const next = { ...draftsByThreadId };
   delete next[threadId];
   return next;
+}
+
+export function planSubmittedComposerDraftConsumption(
+  currentDraft: ComposerDraft,
+  submittedDraft: ComposerDraft,
+): SubmittedComposerDraftConsumption {
+  if (
+    !currentDraft.text.startsWith(submittedDraft.text) ||
+    !hasSkillPrefix(currentDraft.skills, submittedDraft.skills) ||
+    !hasImagePrefix(currentDraft.images, submittedDraft.images)
+  ) {
+    return {
+      remainingDraft: currentDraft,
+      consumedImages: [],
+    };
+  }
+
+  const remainingDraft = {
+    text: currentDraft.text.slice(submittedDraft.text.length),
+    skills: currentDraft.skills.slice(submittedDraft.skills.length),
+    images: currentDraft.images.slice(submittedDraft.images.length),
+  };
+  const consumedImages = currentDraft.images.slice(
+    0,
+    submittedDraft.images.length,
+  );
+
+  return {
+    remainingDraft:
+      remainingDraft.text.length === 0 &&
+      remainingDraft.skills.length === 0 &&
+      remainingDraft.images.length === 0
+        ? null
+        : remainingDraft,
+    consumedImages,
+  };
+}
+
+export function consumeSubmittedComposerDraft(
+  draftsByThreadId: ComposerDraftsByThreadId,
+  threadId: string,
+  submittedDraft: ComposerDraft,
+): ComposerDraftStoreConsumption {
+  const currentDraft = draftsByThreadId[threadId];
+  if (!currentDraft) {
+    return {
+      draftsByThreadId,
+      consumedImages: [],
+    };
+  }
+
+  const consumption = planSubmittedComposerDraftConsumption(
+    currentDraft,
+    submittedDraft,
+  );
+  if (consumption.remainingDraft === currentDraft) {
+    return {
+      draftsByThreadId,
+      consumedImages: [],
+    };
+  }
+
+  return {
+    draftsByThreadId: consumption.remainingDraft
+      ? {
+          ...draftsByThreadId,
+          [threadId]: consumption.remainingDraft,
+        }
+      : clearComposerDraft(draftsByThreadId, threadId),
+    consumedImages: consumption.consumedImages,
+  };
+}
+
+function hasSkillPrefix(current: DraftSkill[], submitted: DraftSkill[]) {
+  return submitted.every(
+    (skill, index) =>
+      current[index]?.name === skill.name &&
+      current[index]?.path === skill.path,
+  );
+}
+
+function hasImagePrefix(current: ComposerImage[], submitted: ComposerImage[]) {
+  return submitted.every(
+    (image, index) => current[index]?.id === image.id,
+  );
 }
 
 export function isClearComposerCommand(draft: ComposerDraft) {

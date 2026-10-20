@@ -42,6 +42,7 @@ import {
 } from "./components/icons";
 import {
   clearComposerDraft,
+  consumeSubmittedComposerDraft,
   getComposerDraft,
   isClearComposerCommand,
   parseGoalComposerCommand,
@@ -1738,21 +1739,23 @@ function App() {
     setComposerDraftsByThreadId(next);
   }
 
-  function consumeSubmittedComposerDraft(
+  function consumeSubmittedComposerDraftForThread(
     threadId: string,
     submittedDraft: ComposerDraft,
   ) {
-    if (composerDraftsRef.current[threadId] !== submittedDraft) {
-      return;
-    }
-    for (const image of submittedDraft.images) {
+    let consumedImages: ComposerImage[] = [];
+    replaceComposerDrafts((current) => {
+      const consumption = consumeSubmittedComposerDraft(
+        current,
+        threadId,
+        submittedDraft,
+      );
+      consumedImages = consumption.consumedImages;
+      return consumption.draftsByThreadId;
+    });
+    for (const image of consumedImages) {
       revokeComposerImage(image);
     }
-    replaceComposerDrafts((current) =>
-      current[threadId] === submittedDraft
-        ? clearComposerDraft(current, threadId)
-        : current,
-    );
   }
 
   function clearComposerDraftsForThreads(threadIds: Iterable<string>) {
@@ -2381,7 +2384,7 @@ function App() {
             updateThreadTurnSnapshot(thread, turn),
           );
         },
-        consumeDraft: consumeSubmittedComposerDraft,
+        consumeDraft: consumeSubmittedComposerDraftForThread,
       });
     } catch (sendError) {
       setError(toErrorMessage(sendError));

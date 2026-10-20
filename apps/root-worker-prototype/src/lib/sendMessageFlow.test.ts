@@ -7,7 +7,11 @@ import {
   submitThreadMessage,
   type SendMessagePayload,
 } from "./sendMessageFlow";
-import type { ComposerDraft } from "./composerDraft";
+import {
+  consumeSubmittedComposerDraft,
+  type ComposerDraft,
+  type ComposerDraftsByThreadId,
+} from "./composerDraft";
 import type { Thread, Turn } from "../types";
 
 function makeDraft(): ComposerDraft {
@@ -212,11 +216,12 @@ test("submitThreadMessage releases a rejected attempt for retry", async () => {
   assert.equal(sendCount, 2);
 });
 
-test("submitThreadMessage keeps a newer draft created while the request is pending", async () => {
+test("submitThreadMessage consumes an equivalent new draft reference after acceptance", async () => {
   const gate = createThreadMessageSubmissionGate();
   const submittedDraft = makeDraft();
-  const newerDraft = makeDraft();
-  let currentDraft = submittedDraft;
+  let drafts: ComposerDraftsByThreadId = {
+    "cp-http-api-root": submittedDraft,
+  };
   let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
   const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
     resolveSend = resolve;
@@ -230,23 +235,73 @@ test("submitThreadMessage keeps a newer draft created while the request is pendi
     submissionGate: gate,
     sendMessage: () => pendingSend,
     applyTurn: () => {},
-    consumeDraft: (_threadId, draft) => {
-      if (currentDraft === draft) {
-        currentDraft = {
-          text: "",
-          skills: [],
-          images: [],
-        };
-      }
+    consumeDraft: (threadId, draft) => {
+      drafts = consumeSubmittedComposerDraft(drafts, threadId, draft)
+        .draftsByThreadId;
     },
   });
 
-  currentDraft = newerDraft;
+  drafts = {
+    "cp-http-api-root": {
+      text: submittedDraft.text,
+      skills: [...submittedDraft.skills],
+      images: [...submittedDraft.images],
+    },
+  };
   resolveSend?.({});
 
   assert.equal(await submission, true);
-  assert.equal(currentDraft, newerDraft);
-  const nextAttempt = beginThreadMessageSubmission(gate, newerDraft);
+  assert.equal(drafts["cp-http-api-root"], undefined);
+});
+
+test("submitThreadMessage preserves content appended while the request is pending", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  const submittedDraft = makeDraft();
+  const addedImage = {
+    ...submittedDraft.images[0]!,
+    id: "image-2",
+    previewUrl: "blob:added",
+  };
+  let drafts: ComposerDraftsByThreadId = {
+    "cp-http-api-root": submittedDraft,
+  };
+  let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
+  const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
+    resolveSend = resolve;
+  });
+  const attempt = beginThreadMessageSubmission(gate, submittedDraft);
+  assert.ok(attempt);
+  const submission = submitThreadMessage({
+    attempt,
+    thread: makeThread(),
+    threadId: "cp-http-api-root",
+    submissionGate: gate,
+    sendMessage: () => pendingSend,
+    applyTurn: () => {},
+    consumeDraft: (threadId, draft) => {
+      drafts = consumeSubmittedComposerDraft(drafts, threadId, draft)
+        .draftsByThreadId;
+    },
+  });
+
+  const newerDraft = {
+    text: `${submittedDraft.text} keep typing`,
+    skills: submittedDraft.skills,
+    images: [...submittedDraft.images, addedImage],
+  };
+  drafts = { "cp-http-api-root": newerDraft };
+  resolveSend?.({});
+
+  assert.equal(await submission, true);
+  assert.deepEqual(drafts["cp-http-api-root"], {
+    text: " keep typing",
+    skills: [],
+    images: [addedImage],
+  });
+  const nextAttempt = beginThreadMessageSubmission(
+    gate,
+    drafts["cp-http-api-root"]!,
+  );
   assert.ok(nextAttempt);
 });
 

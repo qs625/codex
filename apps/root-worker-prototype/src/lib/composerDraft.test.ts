@@ -3,13 +3,35 @@ import assert from "node:assert/strict";
 
 import {
   clearComposerDraft,
+  consumeSubmittedComposerDraft,
   getComposerDraft,
   isClearComposerCommand,
   isGoalCancelComposerCommand,
   parseGoalComposerCommand,
+  planSubmittedComposerDraftConsumption,
   updateComposerDraft,
+  type ComposerDraft,
   type ComposerDraftsByThreadId,
 } from "./composerDraft";
+
+function makeImage(id: string) {
+  return {
+    id,
+    name: `${id}.png`,
+    mimeType: "image/png",
+    byteSize: 3,
+    bytes: new ArrayBuffer(3),
+    previewUrl: `blob:${id}`,
+  };
+}
+
+function makeSubmittedDraft(): ComposerDraft {
+  return {
+    text: "send this",
+    skills: [{ name: "review", path: "skills/review.md" }],
+    images: [makeImage("image-1")],
+  };
+}
 
 test("keeps composer drafts isolated by thread", () => {
   let drafts: ComposerDraftsByThreadId = {};
@@ -74,6 +96,141 @@ test("stores attachments and skills with the thread draft", () => {
       previewUrl: "blob:screen",
     },
   ]);
+});
+
+test("consumes an equivalent submitted draft with a new reference", () => {
+  const submitted = makeSubmittedDraft();
+  const current = {
+    text: submitted.text,
+    skills: submitted.skills.map((skill) => ({ ...skill })),
+    images: submitted.images.map((image) => ({ ...image })),
+  };
+
+  const consumption = planSubmittedComposerDraftConsumption(
+    current,
+    submitted,
+  );
+
+  assert.equal(consumption.remainingDraft, null);
+  assert.deepEqual(consumption.consumedImages, current.images);
+});
+
+test("consumes an unchanged submitted draft with the same reference", () => {
+  const submitted = makeSubmittedDraft();
+  const drafts = { "thread-a": submitted };
+
+  const consumption = consumeSubmittedComposerDraft(
+    drafts,
+    "thread-a",
+    submitted,
+  );
+
+  assert.equal(consumption.draftsByThreadId["thread-a"], undefined);
+  assert.deepEqual(consumption.consumedImages, submitted.images);
+});
+
+test("consumes only the submitted prefix added before a send completes", () => {
+  const submitted = makeSubmittedDraft();
+  const addedImage = makeImage("image-2");
+  const addedSkill = { name: "test", path: "skills/test.md" };
+  const current = {
+    text: `${submitted.text} and keep this`,
+    skills: [...submitted.skills, addedSkill],
+    images: [...submitted.images, addedImage],
+  };
+
+  const consumption = planSubmittedComposerDraftConsumption(
+    current,
+    submitted,
+  );
+
+  assert.deepEqual(consumption.remainingDraft, {
+    text: " and keep this",
+    skills: [addedSkill],
+    images: [addedImage],
+  });
+  assert.deepEqual(consumption.consumedImages, [submitted.images[0]]);
+  assert.equal(consumption.remainingDraft?.skills[0], addedSkill);
+  assert.equal(consumption.remainingDraft?.images[0], addedImage);
+});
+
+test("preserves edits that cannot be proven to extend the submitted draft", () => {
+  const submitted = makeSubmittedDraft();
+  const editedText = {
+    ...submitted,
+    text: "replace this instead",
+  };
+  const reorderedSkills = {
+    ...submitted,
+    skills: [
+      { name: "test", path: "skills/test.md" },
+      ...submitted.skills,
+    ],
+  };
+  const replacedImages = {
+    ...submitted,
+    images: [makeImage("replacement"), ...submitted.images],
+  };
+
+  for (const current of [editedText, reorderedSkills, replacedImages]) {
+    const consumption = planSubmittedComposerDraftConsumption(
+      current,
+      submitted,
+    );
+    assert.equal(consumption.remainingDraft, current);
+    assert.deepEqual(consumption.consumedImages, []);
+  }
+});
+
+test("consumes only the submitted thread and reports exactly removed images", () => {
+  const submitted = makeSubmittedDraft();
+  const retainedImage = makeImage("image-2");
+  const otherThreadDraft = {
+    text: "keep other thread",
+    skills: [],
+    images: [makeImage("other-image")],
+  };
+  const drafts = {
+    "thread-a": {
+      text: `${submitted.text} plus new input`,
+      skills: submitted.skills,
+      images: [...submitted.images, retainedImage],
+    },
+    "thread-b": otherThreadDraft,
+  };
+
+  const consumption = consumeSubmittedComposerDraft(
+    drafts,
+    "thread-a",
+    submitted,
+  );
+
+  assert.deepEqual(consumption.draftsByThreadId["thread-a"], {
+    text: " plus new input",
+    skills: [],
+    images: [retainedImage],
+  });
+  assert.equal(consumption.draftsByThreadId["thread-b"], otherThreadDraft);
+  assert.deepEqual(consumption.consumedImages, [submitted.images[0]]);
+});
+
+test("keeps the draft store reference when submitted content cannot be matched", () => {
+  const submitted = makeSubmittedDraft();
+  const drafts = {
+    "thread-a": {
+      ...submitted,
+      text: "edited while sending",
+    },
+  };
+
+  const consumption = consumeSubmittedComposerDraft(
+    drafts,
+    "thread-a",
+    submitted,
+  );
+
+  assert.equal(consumption.draftsByThreadId, drafts);
+  assert.deepEqual(consumption.consumedImages, []);
 });
 
 test("detects clear command only when the draft has no attachments", () => {
