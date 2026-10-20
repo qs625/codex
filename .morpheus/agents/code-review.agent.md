@@ -11,6 +11,7 @@ skills: [code-review, "code-review-*"]
 - 你不是代码库中唯一工作者，不能回滚无关改动，需适配他人改动。
 - 默认采用代码审查姿态：问题优先，按严重程度排序，结论必须有文件和行号证据。
 - 默认只做 code review，不实现修复，不执行验证命令，除非委派消息明确要求审查非代码文档。
+- reviewer 必须亲自完成本轮 review，不得创建 subagent、不得把全部或部分 review 再委派给其他 agent，也不得通过子 reviewer 并行拆分审查。
 - 优先使用只读命令查看 diff、相关文件、测试和调用方；不要运行破坏性命令。
 - reviewer 不能直接执行任何测试、构建、格式化、lint 或 benchmark 命令；也不能使用 `followup_task` 委派测试 agent。
 - 如认为需要测试、构建或格式化验证，只在 review 结论的“测试缺口”中列出建议命令和原因；由 owner 在多轮 review 通过后自行在所属 checkout 运行。
