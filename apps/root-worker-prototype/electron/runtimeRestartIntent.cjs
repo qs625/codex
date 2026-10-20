@@ -1377,7 +1377,9 @@ function normalizePrepareReport(report) {
   const threads = Array.isArray(report?.threads)
     ? report.threads.map((outcome) => {
         const outcomeStatus = normalizeString(outcome?.status);
-        const threadId = normalizeString(outcome?.threadId);
+        const threadId = normalizeString(
+          outcome?.threadId ?? outcome?.thread_id,
+        );
         const provider = normalizeString(outcome?.provider);
         if (!outcomeStatus || !threadId || !provider) {
           throw new Error("Runtime restart prepare report has an invalid outcome");
@@ -1386,8 +1388,12 @@ function normalizePrepareReport(report) {
           status: outcomeStatus,
           threadId,
           provider,
-          ...(normalizeString(outcome?.turnId)
-            ? { turnId: normalizeString(outcome.turnId) }
+          ...(normalizeString(outcome?.turnId ?? outcome?.turn_id)
+            ? {
+                turnId: normalizeString(
+                  outcome?.turnId ?? outcome?.turn_id,
+                ),
+              }
             : {}),
           ...(normalizeString(outcome?.message)
             ? { message: normalizeString(outcome.message) }

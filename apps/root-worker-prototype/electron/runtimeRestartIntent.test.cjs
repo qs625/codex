@@ -276,6 +276,52 @@ test("controller can persist completed handoff before expected Host exit", async
   });
 });
 
+test("controller captures snake_case restart prepare outcomes from app-server", async () => {
+  await withStore(async (store) => {
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async (_notification, handoff) => {
+        await handoff.markExpectedRestartHandoffReady(expectedCandidate);
+        await handoff.markRuntimeRestartPrepared({
+          status: "prepared",
+          sealed: true,
+          threads: [
+            {
+              status: "interrupted",
+              thread_id: "participant-thread",
+              provider: "native",
+              turn_id: "participant-turn",
+            },
+          ],
+        });
+        return { ok: true, ...expectedCandidate };
+      },
+      recover: async () => {
+        throw new Error("completed restart must recover after Host restart");
+      },
+      hostInstanceId: "host-1",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    await controller.handle(notification("restart-1"));
+    await controller.waitForIdle();
+
+    const [record] = await store.recoverable();
+    assert.deepEqual(record.prepareReport, {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "interrupted",
+          threadId: "participant-thread",
+          provider: "native",
+          turnId: "participant-turn",
+        },
+      ],
+    });
+  });
+});
+
 test("concurrent restart requests coalesce into one Runtime Capsule restart", async () => {
   await withStore(async (store) => {
     let releaseExecution;
