@@ -52,6 +52,21 @@ function terminalTabNeedsLiveSessionRefresh(tab) {
   );
 }
 
+function isTerminalRelevantNotification(notification) {
+  switch (notification?.method) {
+    case "command/exec/started":
+    case "command/exec/outputDelta":
+    case "command/exec/exited":
+    case "item/commandExecution/outputDelta":
+      return true;
+    case "item/started":
+    case "item/completed":
+      return notification.params?.item?.type === "commandExecution";
+    default:
+      return false;
+  }
+}
+
 function replayBufferFromDescriptor(descriptor) {
   const replay = descriptor.replayBase64
     ? Buffer.from(descriptor.replayBase64, "base64")
@@ -674,6 +689,7 @@ module.exports = {
   replayBufferFromDescriptor,
   setTerminalTabSize,
   isTerminalSessionDetached,
+  isTerminalRelevantNotification,
   isRunningCommandStatus,
   selectTerminalTab,
   terminalPanelSnapshot,

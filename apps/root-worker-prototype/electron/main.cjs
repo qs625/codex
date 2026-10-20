@@ -193,6 +193,7 @@ const {
   mergeTerminalSessions,
   reattachTerminalSessions,
   isTerminalSessionDetached,
+  isTerminalRelevantNotification,
   setTerminalTabSize,
   selectTerminalTab,
   terminalPanelSnapshot,
@@ -1735,6 +1736,9 @@ function sendTerminalPanelState(panel, event = { type: "snapshot" }) {
 
 function routeTerminalNotification(notification) {
   cacheTerminalNotification(notification);
+  if (!isTerminalRelevantNotification(notification)) {
+    return;
+  }
   for (const panel of terminalPanelsByWindowId.values()) {
     if (panel.refreshPromise) {
       panel.pendingNotifications.push(notification);
