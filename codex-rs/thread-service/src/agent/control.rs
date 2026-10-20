@@ -150,6 +150,7 @@ use thread_service_api::LiveThreadInfo;
 use thread_service_api::LiveThreadInspectionRuntime;
 use thread_service_api::LiveThreadSnapshot;
 use thread_service_api::LiveThreadStateRuntimeSource;
+use thread_service_api::ThreadDirectoryMetadata;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_service_api::ThreadPollEvent;
 use thread_service_api::ThreadShutdownReport;
@@ -185,6 +186,10 @@ pub(crate) struct AgentControl {
         Arc<std::sync::Mutex<Option<Arc<ResumeBeforeRegistrationHook>>>>,
     #[cfg(test)]
     thread_spawn_edge_persist_attempts: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    global_directory_scan_attempts: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    exact_directory_metadata_reads: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[cfg(test)]
@@ -4839,6 +4844,115 @@ impl AgentControl {
         Ok(AgentDirectoryListResult { entries })
     }
 
+    pub(crate) async fn thread_directory_metadata(
+        &self,
+        thread_ids: Vec<ThreadId>,
+    ) -> CodexResult<Vec<ThreadDirectoryMetadata>> {
+        let state = self.upgrade()?;
+        let state_db_ctx = state.thread_state_runtime();
+        let durable_unavailable_agent_ids = if let Some(state_db_ctx) = state_db_ctx.as_ref() {
+            state_db_ctx
+                .list_unavailable_agent_ids()
+                .await
+                .map_err(|err| {
+                    CodexErr::Fatal(format!(
+                        "failed to load durable agent deletion states: {err}"
+                    ))
+                })?
+                .into_iter()
+                .collect::<HashSet<_>>()
+        } else {
+            HashSet::new()
+        };
+
+        let rows = futures::stream::iter(thread_ids.into_iter().map(|thread_id| {
+            let state_db_ctx = state_db_ctx.as_deref();
+            let durable_unavailable_agent_ids = &durable_unavailable_agent_ids;
+            async move {
+                self.thread_directory_metadata_for_id(
+                    thread_id,
+                    state_db_ctx,
+                    durable_unavailable_agent_ids,
+                )
+                .await
+            }
+        }))
+        .buffered(8)
+        .collect::<Vec<_>>()
+        .await;
+
+        let mut metadata = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let Some(row) = row? {
+                metadata.push(row);
+            }
+        }
+        Ok(metadata)
+    }
+
+    async fn thread_directory_metadata_for_id(
+        &self,
+        thread_id: ThreadId,
+        state_db_ctx: Option<&dyn state_api::StateDbRuntime>,
+        durable_unavailable_agent_ids: &HashSet<ThreadId>,
+    ) -> CodexResult<Option<ThreadDirectoryMetadata>> {
+        if self.state.agent_is_unavailable(thread_id)
+            || durable_unavailable_agent_ids.contains(&thread_id)
+        {
+            return Ok(None);
+        }
+        if let Some(run) = self.external_agents.get(thread_id) {
+            return Ok(Some(ThreadDirectoryMetadata {
+                thread_id,
+                last_task_message: external_metadata(&run).last_task_message,
+            }));
+        }
+        if let Some(metadata) = self.state.agent_metadata_for_thread(thread_id) {
+            return Ok(Some(ThreadDirectoryMetadata {
+                thread_id,
+                last_task_message: metadata.last_task_message,
+            }));
+        }
+        let Some(state_db_ctx) = state_db_ctx else {
+            return Ok(None);
+        };
+        #[cfg(test)]
+        self.exact_directory_metadata_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let Some(metadata) = state_db_ctx.get_thread(thread_id).await.map_err(|err| {
+            CodexErr::Fatal(format!(
+                "failed to load persisted directory metadata for {thread_id}: {err}"
+            ))
+        })?
+        else {
+            return Ok(None);
+        };
+        if metadata.archived_at.is_some() {
+            return Ok(None);
+        }
+        let agent_metadata = if let Some(metadata) =
+            persisted_agent_metadata_from_state_metadata(thread_id, &metadata)
+        {
+            Some(metadata)
+        } else {
+            let Some(target) = self
+                .persisted_agent_target_for_thread_metadata(&metadata)
+                .await?
+            else {
+                return Ok(None);
+            };
+            if target.subagent_tree_facts().is_some() {
+                None
+            } else {
+                root_thread_agent_metadata_from_state_metadata(thread_id, &metadata)
+            }
+        };
+        Ok(agent_metadata.map(|metadata| ThreadDirectoryMetadata {
+            thread_id,
+            last_task_message: metadata.last_task_message,
+        }))
+    }
+
     async fn listed_thread_lifecycle(&self, thread_id: ThreadId) -> Option<ThreadLifecycleStatus> {
         if self.is_agent_unavailable(thread_id).await {
             return None;
@@ -5150,6 +5264,9 @@ impl AgentControl {
         resolved_prefix: Option<&AgentPath>,
         fail_on_ambiguity: bool,
     ) -> CodexResult<()> {
+        #[cfg(test)]
+        self.global_directory_scan_attempts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(());
@@ -5749,6 +5866,16 @@ pub(crate) fn root_agent_path_from_cwd(cwd: &Path) -> Option<AgentPath> {
 
 #[cfg(test)]
 impl AgentControl {
+    pub(crate) fn global_directory_scan_attempts(&self) -> usize {
+        self.global_directory_scan_attempts
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn exact_directory_metadata_reads(&self) -> usize {
+        self.exact_directory_metadata_reads
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Resume an existing agent thread from a recorded rollout file in lifecycle tests.
     pub(crate) async fn resume_agent_from_rollout(
         &self,

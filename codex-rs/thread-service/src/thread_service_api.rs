@@ -650,6 +650,18 @@ impl ThreadAgentDirectoryRuntime for ThreadService {
                 .await
         })
     }
+
+    fn thread_directory_metadata<'a>(
+        &'a self,
+        thread_ids: Vec<protocol::ThreadId>,
+    ) -> ThreadServiceFuture<'a, CodexResult<Vec<thread_service_api::ThreadDirectoryMetadata>>>
+    {
+        Box::pin(async move {
+            self.agent_control()
+                .thread_directory_metadata(thread_ids)
+                .await
+        })
+    }
 }
 
 impl ThreadAgentDeletionRuntime for ThreadService {
