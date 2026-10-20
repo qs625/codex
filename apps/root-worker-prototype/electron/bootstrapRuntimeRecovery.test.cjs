@@ -1,9 +1,24 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
 
 const {
   createBootstrapRuntimeRecovery,
+  restartRecoveryNeedsRetry,
 } = require("./bootstrapRuntimeRecovery.cjs");
+const {
+  createRuntimeRestartController,
+  createRuntimeRestartIntentStore,
+} = require("./runtimeRestartIntent.cjs");
+const {
+  autoResumeFingerprint,
+  autoResumePromptForOccurrence,
+  createThreadAutoResumeCoordinator,
+  mergeAutoResumeResults,
+  runRuntimeRecoveryFanout,
+} = require("./threadAutoResume.cjs");
 
 function deferred() {
   let resolve;
@@ -243,13 +258,17 @@ test("typed fanout failures keep the occurrence re-enterable", async () => {
 });
 
 test("delayed retry refreshes semantic metadata for cold candidates", async () => {
+  let recoverCalls = 0;
   let retryFanout = null;
   const fanoutCandidates = [];
   const bootstrap = createBootstrapRuntimeRecovery({
     listThreads: async () => ({
       threads: [{ id: "cold-active", lifecycleStatus: { type: "active" } }],
     }),
-    recoverPending: async () => ({}),
+    recoverPending: async () => {
+      recoverCalls += 1;
+      return { attempt: recoverCalls };
+    },
     runRecoveryFanout: async ({ listedThreads }) => {
       fanoutCandidates.push(listedThreads.map((thread) => thread.id));
       return { resumedThreadIds: [], failedThreadIds: [] };
@@ -267,9 +286,300 @@ test("delayed retry refreshes semantic metadata for cold candidates", async () =
   await bootstrap.recoveryTask();
   await retryFanout();
 
+  assert.equal(recoverCalls, 2);
   assert.deepEqual(fanoutCandidates, [
     ["cold-active"],
     ["cold-active"],
     ["cold-active"],
   ]);
 });
+
+test("retry classification keeps pending proof and failed recovery re-enterable", () => {
+  assert.equal(
+    restartRecoveryNeedsRetry({
+      recoveryOutcomes: [{ kind: "in_progress" }],
+    }),
+    true,
+  );
+  assert.equal(
+    restartRecoveryNeedsRetry({
+      recoveryOutcomes: [{ kind: "proof_unavailable", retryable: true }],
+    }),
+    true,
+  );
+  assert.equal(
+    restartRecoveryNeedsRetry({
+      failedThreadIds: ["requester"],
+      recoveryOutcomes: [{ kind: "committed_active" }],
+    }),
+    true,
+  );
+  assert.equal(
+    restartRecoveryNeedsRetry({
+      recoveredThreadIds: ["requester"],
+      recoveryOutcomes: [{ kind: "committed_active" }],
+    }),
+    false,
+  );
+  assert.equal(
+    restartRecoveryNeedsRetry({
+      recoveredThreadIds: ["requester"],
+      recoveryOutcomes: [{ kind: "fallback" }],
+    }),
+    false,
+  );
+  assert.equal(
+    restartRecoveryNeedsRetry({
+      recoveryOutcomes: [
+        { kind: "source_recovered_before_arm", retryable: true },
+      ],
+    }),
+    true,
+  );
+});
+
+test("delayed proof retry consumes persisted same-release participant recovery", async () => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "bootstrap-runtime-recovery-test-"),
+  );
+  try {
+    const intentPath = path.join(directory, "intents.json");
+    const sourceGeneration = {
+      releaseId: "release-same",
+      launchInstanceId: "launch-old",
+      payload: { pid: 41, startIdentity: 410 },
+      processGroup: {
+        leader: { pid: 41, startIdentity: 410 },
+        pgid: 41,
+      },
+    };
+    const occurrenceId = "runtime-restart:restart-1";
+    const participantThreadId = "participant-thread";
+    const participantTurnId = "participant-turn";
+    await fs.writeFile(
+      intentPath,
+      JSON.stringify({
+        version: 3,
+        records: [
+          {
+            requestId: "restart-1",
+            requestedByThreadId: "requester-thread",
+            reason: "runtime update",
+            phase: "awaiting_candidate",
+            createdAtMs: 1,
+            updatedAtMs: 2,
+            expectedActivationId: "activation-1",
+            expectedReleaseId: "release-same",
+            sourceGeneration,
+            handoffRecordedByHostInstanceId: "host-old",
+            prepareReport: {
+              status: "prepared",
+              sealed: true,
+              threads: [
+                {
+                  status: "interrupted",
+                  threadId: participantThreadId,
+                  provider: "native",
+                  turnId: participantTurnId,
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      "utf8",
+    );
+    const store = createRuntimeRestartIntentStore(intentPath, { fs });
+    const completed = new Set();
+    const sent = [];
+    const recoveryPrompt = autoResumePromptForOccurrence(occurrenceId);
+    const participant = {
+      id: participantThreadId,
+      cwd: "/workspace/project",
+      source: "appServer",
+      threadSource: "user",
+      lifecycleStatus: { type: "active", activeFlags: ["running"] },
+      model: "gpt",
+      modelProvider: "openai",
+      turns: [],
+    };
+    const receipt = {
+      type: "interruption",
+      occurrenceId,
+      activationId: "activation-1",
+      releaseId: "release-same",
+      sourceGeneration: JSON.stringify(sourceGeneration),
+      turnId: participantTurnId,
+    };
+    const coordinator = createThreadAutoResumeCoordinator({
+      readThread: async () => ({
+        thread: participant,
+        runtimeRestartHistory: [
+          receipt,
+          ...sent.map((message) => ({ type: "userMessage", message })),
+        ],
+      }),
+      subscribeThread: async () => {},
+      sendResumeInput: async (_thread, text) => {
+        sent.push(text);
+      },
+      stateStore: {
+        has: async (key) => completed.has(key),
+        mark: async (key) => completed.add(key),
+      },
+    });
+    let proofReady = false;
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recover: async (record) => {
+        const result = await runRuntimeRecoveryFanout({
+          autoResumeCoordinator: coordinator,
+          expectedRestart: {
+            expectedRequestIds: [record.requestId],
+            expectedThreadIds: [record.requestedByThreadId],
+            recoveryOccurrenceId: occurrenceId,
+          },
+          hasDurableRestartRecovery: true,
+          listedThreads: [participant],
+          readThread: coordinatorRead,
+          recoveryIdentity: {
+            occurrenceId,
+            activationId: record.expectedActivationId,
+            releaseId: record.expectedReleaseId,
+            sourceGeneration: JSON.stringify(record.sourceGeneration),
+          },
+          recoveryThreadIds: [participantThreadId],
+          recoveryTurnIds: {
+            [participantThreadId]: participantTurnId,
+          },
+          recoveryOccurrenceId: occurrenceId,
+        });
+        if (result.failedThreadIds.length > 0) {
+          throw new Error("participant recovery failed");
+        }
+      },
+      inspectLauncherStatus: () =>
+        proofReady
+          ? committedSameReleaseStatus(sourceGeneration)
+          : armedSameReleaseStatus(sourceGeneration),
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+    async function coordinatorRead() {
+      return {
+        thread: participant,
+        runtimeRestartHistory: [
+          receipt,
+          ...sent.map((message) => ({ type: "userMessage", message })),
+        ],
+      };
+    }
+    let delayedRetry = null;
+    const bootstrap = createBootstrapRuntimeRecovery({
+      listThreads: async () => ({ threads: [participant] }),
+      recoverPending: () => controller.recoverPending(),
+      runRecoveryFanout: async () => ({
+        resumedThreadIds: [],
+        skippedThreadIds: [],
+        failedThreadIds: [],
+        errors: [],
+      }),
+      scheduleRecoveryRetries: ({ runFanout }) => {
+        delayedRetry = runFanout;
+      },
+      mergeRecoveryResults: mergeAutoResumeResults,
+    });
+
+    await bootstrap.loadMetadata();
+    const initial = await bootstrap.recoveryTask();
+    assert.equal(initial.expectedRestart.recoveryOutcomes[0].kind, "in_progress");
+    assert.equal(bootstrap.recoveryTask(), null);
+    assert.deepEqual(sent, []);
+    assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
+
+    proofReady = true;
+    await delayedRetry();
+
+    assert.deepEqual(sent, [recoveryPrompt]);
+    assert.equal(
+      completed.has(autoResumeFingerprint(participant, occurrenceId)),
+      true,
+    );
+    assert.deepEqual(await store.recoverable(), []);
+    const persisted = JSON.parse(await fs.readFile(intentPath, "utf8"));
+    assert.equal(persisted.records[0].phase, "consumed");
+    assert.equal(persisted.records[0].outcomePhase, "completed");
+    assert.equal(
+      persisted.records[0].outcomeProof.kind,
+      "committed_active",
+    );
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+function capsule(releaseId) {
+  return {
+    releaseId,
+    root: `/runtime/${releaseId}`,
+    entrypoint: `/runtime/${releaseId}/bin/runtime`,
+  };
+}
+
+function armedSameReleaseStatus(sourceGeneration) {
+  return {
+    control: {
+      revision: 10,
+      selected: { kind: "external", capsule: capsule("release-same") },
+      externalCurrent: capsule("release-same"),
+      activeLaunch: null,
+      pendingSelection: {
+        activationId: "activation-1",
+        candidate: capsule("release-same"),
+        sourceGeneration,
+        handoffReady: true,
+      },
+      committedSelection: null,
+    },
+    failure: null,
+  };
+}
+
+function committedSameReleaseStatus(sourceGeneration) {
+  const selected = { kind: "external", capsule: capsule("release-same") };
+  return {
+    control: {
+      revision: 12,
+      selected,
+      externalCurrent: capsule("release-same"),
+      activeLaunch: {
+        selected,
+        launchInstanceId: "launch-new",
+        spawnAttemptId: "spawn-new",
+        phase: "running",
+        payloadRegistration: {
+          releaseId: "release-same",
+          launchInstanceId: "launch-new",
+          spawnAttemptId: "spawn-new",
+          payload: { pid: 42, startIdentity: 420 },
+          processGroup: {
+            leader: { pid: 42, startIdentity: 420 },
+            pgid: 42,
+          },
+        },
+      },
+      pendingSelection: null,
+      committedSelection: {
+        activationId: "activation-1",
+        candidate: capsule("release-same"),
+        sourceGeneration,
+        committedAt: "2026-10-20T00:00:00Z",
+        controlRevision: 11,
+      },
+    },
+    failure: null,
+  };
+}

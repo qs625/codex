@@ -29,9 +29,10 @@ function createBootstrapRuntimeRecovery({
         scheduleRecoveryRetries({
           expectedRestart,
           runFanout: async () => {
+            const retryExpectedRestart = await recoverPending();
             const retryList = await listThreads();
             return runRecoveryFanout({
-              expectedRestart,
+              expectedRestart: retryExpectedRestart,
               listedThreads: retryList.threads,
             });
           },
@@ -47,8 +48,9 @@ function createBootstrapRuntimeRecovery({
         });
         const autoResume = mergeRecoveryResults(initial, late);
         if (
-          Array.isArray(autoResume?.failedThreadIds) &&
-          autoResume.failedThreadIds.length > 0
+          restartRecoveryNeedsRetry(expectedRestart) ||
+          (Array.isArray(autoResume?.failedThreadIds) &&
+            autoResume.failedThreadIds.length > 0)
         ) {
           // Per-thread recovery failures are typed results rather than rejected
           // promises. Leave the occurrence re-enterable while delayed retries
@@ -74,6 +76,20 @@ function createBootstrapRuntimeRecovery({
   }
 }
 
+function restartRecoveryNeedsRetry(expectedRestart) {
+  if (
+    Array.isArray(expectedRestart?.failedThreadIds) &&
+    expectedRestart.failedThreadIds.length > 0
+  ) {
+    return true;
+  }
+  return (expectedRestart?.recoveryOutcomes ?? []).some(
+    (outcome) =>
+      outcome?.kind === "in_progress" || outcome?.retryable === true,
+  );
+}
+
 module.exports = {
   createBootstrapRuntimeRecovery,
+  restartRecoveryNeedsRetry,
 };
