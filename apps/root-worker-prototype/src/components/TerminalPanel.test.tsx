@@ -28,7 +28,7 @@ test("TerminalPanel attaches xterm input forwarding before replay writes", () =>
   );
   const replayWriteIndex = sourceIndex(
     source,
-    "terminal.write(decodeBase64(activeTab.replayBase64))",
+    "terminal.write(decodeBase64(mountedTab.replayBase64))",
   );
   const postReplayFitIndex = sourceIndex(
     source,
@@ -101,7 +101,7 @@ test("TerminalPanel converts LF-only output only for read-only command views", (
   const constructorIndex = sourceIndex(source, "terminal = new Terminal({");
   sourceIndex(
     source,
-    "convertEol: shouldConvertTerminalEol(activeTab)",
+    "convertEol: shouldConvertTerminalEol(mountedTab)",
     constructorIndex,
   );
 });
@@ -136,28 +136,36 @@ test("TerminalPanel viewport chrome uses the light panel surface", () => {
   assert.doesNotMatch(terminalViewportSource, /#111827/);
 });
 
-test("TerminalPanel rebuilds xterm when fallback upgrades to live capabilities", () => {
+test("TerminalPanel updates live capabilities without rebuilding xterm", () => {
   const dependencies = sourceSlice(
     terminalPanelSource(),
     "  }, [\n    activeTab?.id,",
     "  ]);",
   );
 
-  assert.match(dependencies, /activeTab\?\.canResize/);
-  assert.match(dependencies, /activeTab\?\.canWrite/);
-  assert.match(dependencies, /activeTab\?\.readOnlyOutput/);
+  assert.doesNotMatch(dependencies, /activeTab\?\.canResize/);
+  assert.doesNotMatch(dependencies, /activeTab\?\.canWrite/);
+  assert.doesNotMatch(dependencies, /activeTab\?\.readOnlyOutput/);
+  assert.match(
+    terminalPanelSource(),
+    /terminal\.options\.convertEol = shouldConvertTerminalEol\(activeTab\)/,
+  );
 });
 
-test("TerminalPanel rebuilds xterm when a focused command receives replay output", () => {
+test("TerminalPanel reconciles snapshot replay without rebuilding xterm", () => {
+  const source = terminalPanelSource();
   const dependencies = sourceSlice(
-    terminalPanelSource(),
+    source,
     "  }, [\n    activeTab?.id,",
     "  ]);",
   );
 
-  assert.match(dependencies, /activeTab\?\.replayBase64/);
-  assert.match(dependencies, /activeTab\?\.replayTruncated/);
-  assert.match(dependencies, /activeTab\?\.hasSequenceGap/);
+  assert.doesNotMatch(dependencies, /activeTab\?\.replayBase64/);
+  assert.doesNotMatch(dependencies, /activeTab\?\.replayTruncated/);
+  assert.doesNotMatch(dependencies, /activeTab\?\.hasSequenceGap/);
+  sourceIndex(source, "shouldReconcileTerminalSnapshot(");
+  sourceIndex(source, "replayTerminalSnapshot(terminal, activeTab);");
+  sourceIndex(source, "terminal.reset();");
 });
 
 test("TerminalPanel does not rebuild xterm for streaming output deltas", () => {
@@ -167,13 +175,50 @@ test("TerminalPanel does not rebuild xterm for streaming output deltas", () => {
     "  }, [\n    activeTab?.id,",
     "  ]);",
   );
-  sourceIndex(
-    source,
-    "terminalRef.current?.write(decodeBase64(event.deltaBase64));",
-  );
+  sourceIndex(source, "terminal.write(decodeBase64(event.deltaBase64));");
 
   assert.doesNotMatch(dependencies, /activeTab\?\.replayThroughSequence/);
   assert.doesNotMatch(dependencies, /activeTab\?\.status/);
+});
+
+test("TerminalPanel replays the latest tab snapshot after delayed xterm loading", () => {
+  const source = terminalPanelSource();
+  const importIndex = sourceIndex(
+    source,
+    'Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")])',
+  );
+  const latestReplayIndex = sourceIndex(
+    source,
+    "const mountedTab = terminalReplayForMount(",
+    importIndex,
+  );
+  const replayWriteIndex = sourceIndex(
+    source,
+    "terminal.write(decodeBase64(mountedTab.replayBase64));",
+    latestReplayIndex,
+  );
+  const subscriptionIndex = sourceIndex(
+    source,
+    "if (!terminal && event.tabId === activeTabIdRef.current)",
+  );
+  const pendingReplayIndex = sourceIndex(
+    source,
+    "appendPendingTerminalDelta(",
+    subscriptionIndex,
+  );
+  const guardedWriteIndex = sourceIndex(
+    source,
+    "terminal.write(decodeBase64(event.deltaBase64));",
+    pendingReplayIndex,
+  );
+
+  assert.ok(latestReplayIndex < replayWriteIndex);
+  assert.ok(subscriptionIndex < pendingReplayIndex);
+  assert.ok(pendingReplayIndex < guardedWriteIndex);
+  assert.match(
+    source.slice(pendingReplayIndex, guardedWriteIndex),
+    /if \(\s*terminal &&/,
+  );
 });
 
 test("TerminalPanel input and resize handlers read the latest active tab runtime", () => {
@@ -211,7 +256,7 @@ test("TerminalPanel writes terminal exit markers without remounting xterm", () =
   const helperIndex = sourceIndex(source, "function writeTerminalStatusMarker");
   const mountMarkerIndex = sourceIndex(
     source,
-    "writeTerminalStatusMarker(terminal, activeTab, terminalStatusMarkerRef);",
+    "writeTerminalStatusMarker(\n          terminal,\n          mountedTab,\n          terminalStatusMarkerRef,\n        );",
   );
   sourceIndex(
     source,
@@ -326,7 +371,7 @@ test("TerminalPanel passive state refreshes do not request xterm focus", () => {
   assert.match(subscriptionSource, /setState\(event\.state\)/);
   assert.match(
     subscriptionSource,
-    /terminalRef\.current\?\.write\(decodeBase64\(event\.deltaBase64\)\)/,
+    /terminal\.write\(decodeBase64\(event\.deltaBase64\)\)/,
   );
   assert.doesNotMatch(subscriptionSource, /requestTerminalViewportFocus/);
   assert.doesNotMatch(subscriptionSource, /terminal\.focus\(\)/);

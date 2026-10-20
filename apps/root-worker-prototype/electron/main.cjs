@@ -183,6 +183,7 @@ const {
   appendTerminalOutput,
   applyCommandOutputCacheToDescriptor,
   closeTerminalTab,
+  createTerminalRefreshScheduler,
   commandFocusDescriptorForTerminalFocus,
   deleteCommandOutputCache,
   focusCommandTerminal,
@@ -199,6 +200,7 @@ const {
   terminalPanelSnapshot,
   terminalTabMetadata,
   terminalTabNeedsLiveSessionRefresh,
+  terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
 } = require("./terminalPanel.cjs");
 const {
@@ -208,9 +210,7 @@ const {
   COMPUTER_USE_OVERLAY_SOCKET_ENV,
   createComputerUseOverlayBridgeServer,
 } = require("./computerUseOverlayBridge.cjs");
-const {
-  createPayloadLaunchGuard,
-} = require("./payloadLaunch.cjs");
+const { createPayloadLaunchGuard } = require("./payloadLaunch.cjs");
 
 const rendererMode = process.env.ROOT_WORKER_RENDERER_MODE ?? "built";
 const isDev = rendererMode === "dev";
@@ -509,6 +509,8 @@ async function createWindow() {
   window.on("closed", () => {
     rendererRecovery.dispose();
     destroyBrowserPanel(window);
+    const terminalPanel = terminalPanelsByWindowId.get(window.id);
+    terminalPanel?.fallbackRefreshScheduler?.dispose();
     terminalPanelsByWindowId.delete(window.id);
     rendererRecoveryByWindowId.delete(window.id);
     rendererThreadContextByWindowId.delete(window.id);
@@ -1584,71 +1586,73 @@ function requestPayloadWindowActivation() {
 }
 
 if (payloadLaunchClaim.ok) {
-  app.whenReady().then(async () => {
-    registerLocalFilePreviewProtocol();
-    startRemoteDebuggingCompatibilityProxy();
-    configurePermissionHandlers(
-      session.defaultSession,
-      ({ webContents, permission }) =>
-        allowDefaultSessionPermission({
-          webContents,
-          permission,
-          isBrowserPanelWebContents,
-        }),
-    );
-    configurePermissionHandlers(
-      session.fromPartition(browserSessionPartition),
-      allowBrowserPanelPermission,
-    );
-    void ensureDefaultWorkspace()
-      .then(async () => {
-        await appServerClient.ready();
-        startupRuntimeRecovery = await recoverLauncherStateAtStartup({
-          recordLauncherRecovery: () =>
-            recordLauncherRecoveryIfPresent({
-              appServerClient,
-              evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
-              fs,
-              listThreads: () => listThreads(defaultWorkspace),
-              subscribeThread,
-            }),
-          recoverPayloadFailure: () =>
-            recoverPayloadRuntimeFailureIfPresent({
-              evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
-              formatPayloadRuntimeRecoveryPrompt,
-              fs,
-              sendSelfCommand: async (text) =>
-                sendSelfCommandToThread({
-                  appServerClient,
-                  buildTurnInput,
-                  loadThreadForTurn: async (threadId) =>
-                    (await subscribeThread(threadId)).thread ?? null,
-                  normalizeThread,
-                  persistSystemThreadId: persistCurrentSystemSelfThreadId,
-                  project: await ensureSelfProjectForCurrentApp(),
-                  rememberThreadRuntime,
-                  startThreadTurn,
-                  text,
-                  threads: await listAllThreads(
+  app
+    .whenReady()
+    .then(async () => {
+      registerLocalFilePreviewProtocol();
+      startRemoteDebuggingCompatibilityProxy();
+      configurePermissionHandlers(
+        session.defaultSession,
+        ({ webContents, permission }) =>
+          allowDefaultSessionPermission({
+            webContents,
+            permission,
+            isBrowserPanelWebContents,
+          }),
+      );
+      configurePermissionHandlers(
+        session.fromPartition(browserSessionPartition),
+        allowBrowserPanelPermission,
+      );
+      void ensureDefaultWorkspace()
+        .then(async () => {
+          await appServerClient.ready();
+          startupRuntimeRecovery = await recoverLauncherStateAtStartup({
+            recordLauncherRecovery: () =>
+              recordLauncherRecoveryIfPresent({
+                appServerClient,
+                evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
+                fs,
+                listThreads: () => listThreads(defaultWorkspace),
+                subscribeThread,
+              }),
+            recoverPayloadFailure: () =>
+              recoverPayloadRuntimeFailureIfPresent({
+                evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
+                formatPayloadRuntimeRecoveryPrompt,
+                fs,
+                sendSelfCommand: async (text) =>
+                  sendSelfCommandToThread({
                     appServerClient,
+                    buildTurnInput,
+                    loadThreadForTurn: async (threadId) =>
+                      (await subscribeThread(threadId)).thread ?? null,
                     normalizeThread,
-                  ),
-                }),
-            }),
-        });
-        const window = await activateCurrentPayloadWindow();
-        resolvePayloadStartupReady();
-        // Keep the first window visible before a system permission prompt can
-        // wait for user input.
-        void primeMicrophoneAccessPrompt();
-        return window;
-      })
-      .catch(handleStartupError);
-    app.on("activate", () => {
-      void requestPayloadWindowActivation().catch(handleStartupError);
-    });
-  })
-  .catch(handleStartupError);
+                    persistSystemThreadId: persistCurrentSystemSelfThreadId,
+                    project: await ensureSelfProjectForCurrentApp(),
+                    rememberThreadRuntime,
+                    startThreadTurn,
+                    text,
+                    threads: await listAllThreads(
+                      appServerClient,
+                      normalizeThread,
+                    ),
+                  }),
+              }),
+          });
+          const window = await activateCurrentPayloadWindow();
+          resolvePayloadStartupReady();
+          // Keep the first window visible before a system permission prompt can
+          // wait for user input.
+          void primeMicrophoneAccessPrompt();
+          return window;
+        })
+        .catch(handleStartupError);
+      app.on("activate", () => {
+        void requestPayloadWindowActivation().catch(handleStartupError);
+      });
+    })
+    .catch(handleStartupError);
 }
 
 app.on("window-all-closed", () => {
@@ -1714,6 +1718,9 @@ function terminalPanelForEvent(event) {
     pendingNotifications: [],
     userTerminalResumeTokens: new Map(),
   };
+  panel.fallbackRefreshScheduler = createTerminalRefreshScheduler({
+    refresh: (threadId) => refreshTerminalPanelSessions(panel, threadId),
+  });
   terminalPanelsByWindowId.set(window.id, panel);
   return panel;
 }
@@ -1741,6 +1748,11 @@ function routeTerminalNotification(notification) {
   }
   for (const panel of terminalPanelsByWindowId.values()) {
     if (panel.refreshPromise) {
+      if (terminalNotificationNeedsFallbackRefresh(panel, notification)) {
+        panel.fallbackRefreshScheduler.request(
+          notification.params?.threadId ?? null,
+        );
+      }
       panel.pendingNotifications.push(notification);
       if (
         panel.pendingNotifications.length > MAX_PENDING_TERMINAL_NOTIFICATIONS
@@ -1755,6 +1767,20 @@ function routeTerminalNotification(notification) {
       applyTerminalNotification(panel, notification, true);
     }
   }
+}
+
+function terminalNotificationNeedsFallbackRefresh(panel, notification) {
+  if (notification.method !== "item/commandExecution/outputDelta") {
+    return false;
+  }
+  const params = notification.params ?? {};
+  return panel.state.tabs.some(
+    (tab) =>
+      tab.origin === "model" &&
+      tab.threadId === params.threadId &&
+      tab.commandItemId === params.itemId &&
+      terminalTabNeedsLiveSessionRefresh(tab),
+  );
 }
 
 function cacheTerminalNotification(notification) {
@@ -1885,7 +1911,11 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
         tab: terminalTabMetadata(tab),
       });
       if (allowRefresh && (tab.hasSequenceGap || needsLiveRefresh)) {
-        void refreshTerminalPanelSessions(panel, params.threadId);
+        if (tab.hasSequenceGap) {
+          void refreshTerminalPanelSessions(panel, params.threadId);
+        } else {
+          panel.fallbackRefreshScheduler.request(params.threadId);
+        }
       }
     } else if (
       !tab &&
@@ -1920,6 +1950,11 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
     if (tab) {
       markTerminalExited(tab, params.item.exitCode);
       sendTerminalPanelState(panel);
+    }
+    if (
+      !terminalTabsNeedLiveSessionRefresh(panel.state.tabs, params.threadId)
+    ) {
+      panel.fallbackRefreshScheduler.cancel(params.threadId);
     }
   }
 }
@@ -2040,8 +2075,7 @@ function browserPanelForWindow(window) {
     destroying: false,
   };
   panel.devToolsController = createBrowserPanelDevToolsController();
-  panel.openDevToolsForTab = (tab) =>
-    panel.devToolsController.openForTab(tab);
+  panel.openDevToolsForTab = (tab) => panel.devToolsController.openForTab(tab);
 
   browserPanelsByWindowId.set(window.id, panel);
   createBrowserPanelTab(panel, { activate: true });
@@ -3872,7 +3906,9 @@ async function recoverRuntimeRestartParticipants(record) {
       deliveredThreadIds.push(threadId);
     } catch (error) {
       throw Object.assign(
-        new Error(`runtime restart participant recovery failed for: ${threadId}`),
+        new Error(
+          `runtime restart participant recovery failed for: ${threadId}`,
+        ),
         {
           reason: "runtime_restart_participant_recovery_failed",
           failedThreadIds: [threadId],
