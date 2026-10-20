@@ -647,7 +647,10 @@ test("participant recovery failure releases the claim before proof or requester 
         throw new Error("recovery must not execute another restart");
       },
       recoverParticipants: async () => {
-        throw new Error("participant durable send failed");
+        throw Object.assign(new Error("participant durable send failed"), {
+          reason: "exact_runtime_restart_receipt_missing_or_ambiguous",
+          failedThreadIds: ["participant-1"],
+        });
       },
       recover: async () => {
         requesterRecoveries += 1;
@@ -669,9 +672,63 @@ test("participant recovery failure releases the claim before proof or requester 
       "participant_recovery_failed",
     );
     assert.equal(result.recoveryOutcomes[0].retryable, true);
+    assert.equal(
+      result.recoveryOutcomes[0].reason,
+      "exact_runtime_restart_receipt_missing_or_ambiguous",
+    );
+    assert.deepEqual(result.recoveryOutcomes[0].failedThreadIds, [
+      "participant-1",
+    ]);
     assert.equal(proofInspections, 0);
     assert.equal(requesterRecoveries, 0);
     assert.equal(record.phase, "awaiting_candidate");
+  });
+});
+
+test("participant recovery diagnostics reject untyped and unbounded callback details", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-1"));
+    await store.recordExpectedCandidate(
+      "restart-1",
+      expectedCandidate,
+      "host-old",
+    );
+    await store.recordPrepareReport("restart-1", interruptedPrepareReport);
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recoverParticipants: async () => {
+        throw Object.assign(new Error("private callback detail"), {
+          reason: `unknown_${"x".repeat(1_000)}`,
+          failedThreadIds: [
+            "participant-1",
+            "y".repeat(1_000),
+            "participant-1",
+          ],
+        });
+      },
+      recover: async () => {
+        throw new Error("requester recovery must stay blocked");
+      },
+      inspectLauncherStatus: () => {
+        throw new Error("proof inspection must stay blocked");
+      },
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const result = await controller.recoverPending();
+
+    assert.equal(
+      result.recoveryOutcomes[0].reason,
+      "runtime_restart_participant_recovery_failed",
+    );
+    assert.deepEqual(result.recoveryOutcomes[0].failedThreadIds, [
+      "participant-1",
+    ]);
+    assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
   });
 });
 

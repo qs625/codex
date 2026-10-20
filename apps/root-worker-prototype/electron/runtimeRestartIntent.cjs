@@ -13,6 +13,12 @@ const RECOVERABLE_PHASES = new Set([
   "failed",
   "completed",
 ]);
+const PARTICIPANT_RECOVERY_FAILURE_REASONS = new Set([
+  "exact_runtime_restart_receipt_missing_or_ambiguous",
+  "runtime_restart_participant_recovery_failed",
+]);
+const MAX_RECOVERY_FAILURE_THREAD_IDS = 100;
+const MAX_RECOVERY_FAILURE_THREAD_ID_LENGTH = 256;
 
 function createRuntimeRestartIntentStore(
   filePath,
@@ -747,12 +753,31 @@ async function recoverClaimedGroup(
       });
     } catch (error) {
       await store.releaseClaims(requestIds, claimId).catch(() => {});
+      const proposedReason = normalizeString(error?.reason);
+      const reason = PARTICIPANT_RECOVERY_FAILURE_REASONS.has(proposedReason)
+        ? proposedReason
+        : "runtime_restart_participant_recovery_failed";
+      const failedThreadIds = Array.isArray(error?.failedThreadIds)
+        ? [
+            ...new Set(
+              error.failedThreadIds
+                .map(normalizeString)
+                .filter(
+                  (threadId) =>
+                    threadId &&
+                    threadId.length <= MAX_RECOVERY_FAILURE_THREAD_ID_LENGTH,
+                ),
+            ),
+          ].slice(0, MAX_RECOVERY_FAILURE_THREAD_IDS)
+        : [];
       logger.warn?.(
         "[prototype] failed to recover runtime restart participants",
         JSON.stringify({
           requestIds,
           threadId: record.requestedByThreadId,
-          reason: errorMessage(error),
+          reason,
+          failedThreadIds,
+          detail: errorMessage(error),
         }),
       );
       return {
@@ -760,6 +785,8 @@ async function recoverClaimedGroup(
         outcome: {
           kind: "participant_recovery_failed",
           retryable: true,
+          reason,
+          failedThreadIds,
         },
       };
     }

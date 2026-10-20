@@ -18,6 +18,7 @@ const {
   createThreadAutoResumeCoordinator,
   mergeAutoResumeResults,
   runRuntimeRecoveryFanout,
+  runtimeRestartThreadReadResult,
 } = require("./threadAutoResume.cjs");
 
 function deferred() {
@@ -413,14 +414,23 @@ test("delayed proof retry consumes persisted same-release participant recovery",
       provider: "native",
       turnId: participantTurnId,
     };
+    const productionReadResponse = () => ({
+      thread: participant,
+      runConfig: {
+        model: participant.model,
+        modelProvider: participant.modelProvider,
+      },
+      runtimeRestartHistory: [
+        receipt,
+        ...sent.map((message) => ({ type: "userMessage", message })),
+      ],
+    });
     const coordinator = createThreadAutoResumeCoordinator({
-      readThread: async () => ({
-        thread: participant,
-        runtimeRestartHistory: [
-          receipt,
-          ...sent.map((message) => ({ type: "userMessage", message })),
-        ],
-      }),
+      readThread: async () =>
+        runtimeRestartThreadReadResult(
+          participant,
+          productionReadResponse(),
+        ),
       subscribeThread: async () => {},
       sendResumeInput: async (_thread, text) => {
         sent.push(text);
@@ -477,13 +487,10 @@ test("delayed proof retry consumes persisted same-release participant recovery",
       logger: { error: () => {}, warn: () => {} },
     });
     async function coordinatorRead() {
-      return {
-        thread: participant,
-        runtimeRestartHistory: [
-          receipt,
-          ...sent.map((message) => ({ type: "userMessage", message })),
-        ],
-      };
+      return runtimeRestartThreadReadResult(
+        participant,
+        productionReadResponse(),
+      );
     }
     let delayedRetry = null;
     const bootstrap = createBootstrapRuntimeRecovery({

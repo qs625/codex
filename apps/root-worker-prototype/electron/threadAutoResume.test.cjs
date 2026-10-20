@@ -19,9 +19,35 @@ const {
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
+  runtimeRestartThreadReadResult,
   runtimeRestartRecoveryDisposition,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
+
+test("production thread/read response preserves typed runtime restart facts", () => {
+  const thread = { id: "thread-1", turns: [] };
+  const runtimeRestartHistory = [
+    {
+      type: "interruption",
+      occurrenceId: "runtime-restart:r1",
+      activationId: "activation-1",
+      releaseId: "release-1",
+      sourceGeneration: "{\"releaseId\":\"source-1\"}",
+      classification: "active_turn",
+      provider: "native",
+      turnId: "turn-1",
+    },
+  ];
+
+  assert.deepEqual(
+    runtimeRestartThreadReadResult(thread, {
+      thread,
+      runConfig: { model: "gpt" },
+      runtimeRestartHistory,
+    }),
+    { thread, runtimeRestartHistory },
+  );
+});
 
 test("runtime restart history requires exact receipt and honors later recovery facts", () => {
   const identity = {

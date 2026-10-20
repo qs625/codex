@@ -152,6 +152,7 @@ const {
   hasDurableRuntimeRestartRecovery,
   mergeAutoResumeResults,
   runRuntimeRecoveryFanout,
+  runtimeRestartThreadReadResult,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
 const {
@@ -3881,8 +3882,28 @@ async function recoverRuntimeRestartParticipants(record) {
     logger: console,
   });
   if (result.failedThreadIds.length > 0) {
-    throw new Error(
-      `runtime restart participant recovery failed for: ${result.failedThreadIds.join(", ")}`,
+    const exactReceiptFailureIds = new Set(
+      result.errors
+        .filter(
+          (error) =>
+            error?.message ===
+            "exact runtime restart receipt is missing or ambiguous",
+        )
+        .map((error) => error.threadId),
+    );
+    const reason = result.failedThreadIds.every((threadId) =>
+      exactReceiptFailureIds.has(threadId),
+    )
+      ? "exact_runtime_restart_receipt_missing_or_ambiguous"
+      : "runtime_restart_participant_recovery_failed";
+    throw Object.assign(
+      new Error(
+        `runtime restart participant recovery failed for: ${result.failedThreadIds.join(", ")}`,
+      ),
+      {
+        reason,
+        failedThreadIds: [...result.failedThreadIds],
+      },
     );
   }
   return result;
@@ -3979,12 +4000,13 @@ async function readThread(threadId, includeTurns, runtime = null) {
     threadId,
     includeTurns,
   });
-  return {
-    thread: applyPersistedRunConfig(
+  return runtimeRestartThreadReadResult(
+    applyPersistedRunConfig(
       normalizeThread(response.thread, runtime),
       response.runConfig,
     ),
-  };
+    response,
+  );
 }
 
 async function subscribeThread(threadId) {

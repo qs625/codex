@@ -331,6 +331,14 @@ function runtimeRestartRecoveryDisposition(
   return "eligible";
 }
 
+function runtimeRestartThreadReadResult(thread, response) {
+  const result = { thread };
+  if (Array.isArray(response?.runtimeRestartHistory)) {
+    result.runtimeRestartHistory = response.runtimeRestartHistory;
+  }
+  return result;
+}
+
 function scheduleRuntimeRecoveryFanoutRetries({
   delaysMs = [],
   logger = console,
@@ -774,6 +782,7 @@ module.exports = {
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
+  runtimeRestartThreadReadResult,
   runtimeRestartRecoveryDisposition,
   scheduleRuntimeRecoveryFanoutRetries,
 };
