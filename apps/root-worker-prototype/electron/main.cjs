@@ -156,6 +156,7 @@ const {
 } = require("./threadAutoResume.cjs");
 const {
   createBootstrapRuntimeRecovery,
+  restartRecoveryNeedsRetry,
 } = require("./bootstrapRuntimeRecovery.cjs");
 const { resolveInitialThreadName } = require("./threadCreateName.cjs");
 const {
@@ -3703,6 +3704,19 @@ function getAutoResumeCoordinator() {
 
 function getBootstrapRuntimeRecovery() {
   if (!bootstrapRuntimeRecovery) {
+    const shouldRunRecovery = (expectedRestart) => {
+      const recoveryOccurrenceId =
+        expectedRestart?.recoveryOccurrenceId ??
+        startupRuntimeRecovery.recoveryOccurrenceId;
+      return (
+        hasDurableRuntimeRestartRecovery({
+          expectedRestart,
+          hasDurableRestartRecovery:
+            startupRuntimeRecovery.hasDurableRestartRecovery,
+          recoveryOccurrenceId,
+        }) || restartRecoveryNeedsRetry(expectedRestart)
+      );
+    };
     const runFanout = ({ expectedRestart, listedThreads }) => {
       if (expectedRestart?.recoveryOutcomes?.length > 0) {
         return Promise.resolve({
@@ -3728,19 +3742,10 @@ function getBootstrapRuntimeRecovery() {
     bootstrapRuntimeRecovery = createBootstrapRuntimeRecovery({
       listThreads: () => listThreads(defaultWorkspace),
       recoverPending: () => getRuntimeRestartController().recoverPending(),
+      shouldRunRecovery,
       runRecoveryFanout: runFanout,
       scheduleRecoveryRetries: ({ expectedRestart, runFanout }) => {
-        const recoveryOccurrenceId =
-          expectedRestart?.recoveryOccurrenceId ??
-          startupRuntimeRecovery.recoveryOccurrenceId;
-        if (
-          !hasDurableRuntimeRestartRecovery({
-            expectedRestart,
-            hasDurableRestartRecovery:
-              startupRuntimeRecovery.hasDurableRestartRecovery,
-            recoveryOccurrenceId,
-          })
-        ) {
+        if (!shouldRunRecovery(expectedRestart)) {
           return [];
         }
         return scheduleRuntimeRecoveryFanoutRetries({

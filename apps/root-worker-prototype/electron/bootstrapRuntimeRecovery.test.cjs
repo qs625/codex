@@ -91,6 +91,79 @@ test("multiple bootstrap loads share one background recovery task", async () => 
   assert.equal(calls.filter((call) => call === "fanout").length, 2);
 });
 
+test("bootstrap skips recovery orchestration when typed recovery facts are absent", async () => {
+  const calls = [];
+  const bootstrap = createBootstrapRuntimeRecovery({
+    listThreads: async () => {
+      calls.push("list");
+      return { threads: [{ id: "thread-a" }] };
+    },
+    recoverPending: async () => {
+      calls.push("recover");
+      return {};
+    },
+    shouldRunRecovery: (expectedRestart) => {
+      calls.push("gate");
+      return Boolean(expectedRestart.recoveryOccurrenceId);
+    },
+    runRecoveryFanout: async () => {
+      calls.push("fanout");
+      return {};
+    },
+    scheduleRecoveryRetries: () => calls.push("schedule"),
+    mergeRecoveryResults: (...results) => {
+      calls.push("merge");
+      return { resultCount: results.length };
+    },
+  });
+
+  const listResult = await bootstrap.loadMetadata();
+  const recoveryResult = await bootstrap.recoveryTask();
+
+  assert.deepEqual(listResult.threads, [{ id: "thread-a" }]);
+  assert.deepEqual(calls, ["list", "recover", "gate", "merge"]);
+  assert.deepEqual(recoveryResult, {
+    expectedRestart: {},
+    autoResume: { resultCount: 0 },
+  });
+});
+
+test("pending recovery outcome keeps two-phase fanout and retry scheduling", async () => {
+  const calls = [];
+  const expectedRestart = {
+    recoveryOutcomes: [{ kind: "in_progress" }],
+  };
+  const bootstrap = createBootstrapRuntimeRecovery({
+    listThreads: async () => {
+      calls.push("list");
+      return { threads: [{ id: "thread-a" }] };
+    },
+    recoverPending: async () => {
+      calls.push("recover");
+      return expectedRestart;
+    },
+    shouldRunRecovery: restartRecoveryNeedsRetry,
+    runRecoveryFanout: async () => {
+      calls.push("fanout");
+      return {};
+    },
+    scheduleRecoveryRetries: () => calls.push("schedule"),
+    mergeRecoveryResults: (...results) => results,
+  });
+
+  await bootstrap.loadMetadata();
+  await bootstrap.recoveryTask();
+
+  assert.deepEqual(calls, [
+    "list",
+    "recover",
+    "schedule",
+    "fanout",
+    "list",
+    "fanout",
+  ]);
+});
+
 test("bootstrap preserves metadata list errors and does not start recovery", async () => {
   let recoveryCalls = 0;
   const bootstrap = createBootstrapRuntimeRecovery({

@@ -3,6 +3,7 @@ function createBootstrapRuntimeRecovery({
   recoverPending,
   runRecoveryFanout,
   scheduleRecoveryRetries,
+  shouldRunRecovery = () => true,
   mergeRecoveryResults,
   logger = console,
 } = {}) {
@@ -24,6 +25,12 @@ function createBootstrapRuntimeRecovery({
     recoveryTask = Promise.resolve()
       .then(async () => {
         const expectedRestart = await recoverPending();
+        if (!shouldRunRecovery(expectedRestart)) {
+          return {
+            expectedRestart,
+            autoResume: mergeRecoveryResults(),
+          };
+        }
         // Establish delayed attempts before the first fanout. A transient
         // loaded-list/read failure must not disable durable recovery.
         scheduleRecoveryRetries({
