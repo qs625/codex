@@ -1,6 +1,8 @@
 use crate::config_manager::ConfigManager;
 use codex_config_types::McpServerConfig;
+use futures::StreamExt;
 use futures::future::BoxFuture;
+use futures::stream;
 use protocol::ThreadId;
 use protocol::error::CodexErr;
 use protocol::protocol::McpServerRefreshConfig;
@@ -13,6 +15,8 @@ use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadConfigRefreshSnapshot;
 use thread_service_api::LiveThreadInspectionRuntime;
 use tracing::warn;
+
+const MCP_REFRESH_PLANNING_CONCURRENCY: usize = 8;
 
 /// Runtime capability needed to plan and queue MCP refreshes for live threads.
 ///
@@ -43,27 +47,41 @@ struct McpRefreshQueueItem {
     config: McpServerRefreshConfig,
 }
 
+enum McpRefreshPlanningFailureKind {
+    Snapshot,
+    Config,
+}
+
+struct McpRefreshPlanningFailure {
+    thread_id: ThreadId,
+    kind: McpRefreshPlanningFailureKind,
+    error: io::Error,
+}
+
 pub(crate) async fn queue_strict_refresh<R>(
     runtime: &R,
     config_manager: &ConfigManager,
 ) -> io::Result<()>
 where
-    R: McpRefreshRuntime
-        + LiveThreadInspectionRuntime
-        + LiveThreadCommandRuntime
-        + ?Sized,
+    R: McpRefreshRuntime + LiveThreadInspectionRuntime + LiveThreadCommandRuntime + ?Sized,
 {
     config_manager
         .load_latest_config(/*fallback_cwd*/ None)
         .await?;
-    let mut refresh_plan = Vec::new();
-    for thread_id in runtime.list_live_thread_ids().await {
-        let refresh_snapshot = live_thread_config_refresh_snapshot(runtime, thread_id).await?;
-        refresh_plan.push(
-            build_refresh_queue_item(runtime, config_manager, thread_id, &refresh_snapshot).await?,
-        );
+    let refresh_plan = plan_refreshes(
+        runtime,
+        config_manager,
+        runtime.list_live_thread_ids().await,
+    )
+    .await;
+    let mut queue_items = Vec::with_capacity(refresh_plan.len());
+    for result in refresh_plan {
+        match result {
+            Ok(item) => queue_items.push(item),
+            Err(failure) => return Err(failure.error),
+        }
     }
-    for item in refresh_plan {
+    for item in queue_items {
         queue_refresh_item(runtime, item).await?;
     }
     Ok(())
@@ -71,33 +89,66 @@ where
 
 pub(crate) async fn queue_best_effort_refresh<R>(runtime: &R, config_manager: &ConfigManager)
 where
-    R: McpRefreshRuntime
-        + LiveThreadInspectionRuntime
-        + LiveThreadCommandRuntime
-        + ?Sized,
+    R: McpRefreshRuntime + LiveThreadInspectionRuntime + LiveThreadCommandRuntime + ?Sized,
 {
-    for thread_id in runtime.list_live_thread_ids().await {
-        let refresh_snapshot = match live_thread_config_refresh_snapshot(runtime, thread_id).await {
-            Ok(refresh_snapshot) => refresh_snapshot,
-            Err(err) => {
-                warn!("failed to load thread {thread_id} for MCP refresh: {err}");
-                continue;
-            }
-        };
-        let item =
-            match build_refresh_queue_item(runtime, config_manager, thread_id, &refresh_snapshot)
-                .await
-            {
-                Ok(item) => item,
-                Err(err) => {
-                    warn!("failed to build MCP refresh config for thread {thread_id}: {err}");
-                    continue;
+    let refresh_plan = plan_refreshes(
+        runtime,
+        config_manager,
+        runtime.list_live_thread_ids().await,
+    )
+    .await;
+    for result in refresh_plan {
+        match result {
+            Ok(item) => {
+                if let Err(err) = queue_refresh_item(runtime, item).await {
+                    warn!("{err}");
                 }
-            };
-        if let Err(err) = queue_refresh_item(runtime, item).await {
-            warn!("{err}");
+            }
+            Err(McpRefreshPlanningFailure {
+                thread_id,
+                kind: McpRefreshPlanningFailureKind::Snapshot,
+                error,
+            }) => {
+                warn!("failed to load thread {thread_id} for MCP refresh: {error}");
+            }
+            Err(McpRefreshPlanningFailure {
+                thread_id,
+                kind: McpRefreshPlanningFailureKind::Config,
+                error,
+            }) => {
+                warn!("failed to build MCP refresh config for thread {thread_id}: {error}");
+            }
         }
     }
+}
+
+async fn plan_refreshes<R>(
+    runtime: &R,
+    config_manager: &ConfigManager,
+    thread_ids: Vec<ThreadId>,
+) -> Vec<Result<McpRefreshQueueItem, McpRefreshPlanningFailure>>
+where
+    R: McpRefreshRuntime + LiveThreadInspectionRuntime + ?Sized,
+{
+    stream::iter(thread_ids.into_iter().map(|thread_id| async move {
+        let refresh_snapshot = live_thread_config_refresh_snapshot(runtime, thread_id)
+            .await
+            .map_err(|error| McpRefreshPlanningFailure {
+                thread_id,
+                kind: McpRefreshPlanningFailureKind::Snapshot,
+                error,
+            })?;
+        build_refresh_queue_item(runtime, config_manager, thread_id, &refresh_snapshot)
+            .await
+            .map_err(|error| McpRefreshPlanningFailure {
+                thread_id,
+                kind: McpRefreshPlanningFailureKind::Config,
+                error,
+            })
+    }))
+    .buffered(MCP_REFRESH_PLANNING_CONCURRENCY)
+    .collect()
+    .await
 }
 
 async fn build_refresh_queue_item<R>(
@@ -194,6 +245,8 @@ mod tests {
     use std::sync::atomic::Ordering;
     use tempfile::TempDir;
     use thread_service::config::ConfigOverrides;
+    use tokio::time::Duration;
+    use tokio::time::Instant;
 
     #[tokio::test]
     async fn strict_refresh_reports_thread_planning_failures() -> anyhow::Result<()> {
@@ -314,6 +367,202 @@ mod tests {
 
         assert_eq!(err.to_string(), "failed to load refresh config");
         assert_eq!(runtime.submitted_thread_ids(), Vec::<ThreadId>::new());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn refresh_planning_is_bounded_concurrent_and_submission_stays_ordered()
+    -> anyhow::Result<()> {
+        const THREAD_COUNT: usize = 100;
+        const LOAD_DELAY: Duration = Duration::from_millis(5);
+
+        let temp_dir = TempDir::new()?;
+        let refresh_cwd = temp_dir.path().join("refresh");
+        std::fs::create_dir_all(&refresh_cwd)?;
+        let loader = Arc::new(DelayedThreadConfigLoader {
+            delay: LOAD_DELAY,
+            current_loads: AtomicUsize::new(0),
+            max_loads: AtomicUsize::new(0),
+            total_loads: AtomicUsize::new(0),
+        });
+        let config_manager = ConfigManager::new(
+            temp_dir.path().to_path_buf(),
+            Vec::new(),
+            LoaderOverrides::without_managed_config_for_tests(),
+            /*strict_config*/ false,
+            CloudRequirementsLoader::default(),
+            Arg0DispatchPaths::default(),
+            loader.clone(),
+        );
+        let thread_ids = (0..THREAD_COUNT)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        let refresh_snapshot = LiveThreadConfigRefreshSnapshot {
+            cwd: AbsolutePathBuf::try_from(refresh_cwd)?,
+            session_layers: Vec::new(),
+        };
+        let runtime = FakeRefreshRuntime {
+            live_thread_ids: thread_ids.clone(),
+            refresh_snapshots: thread_ids
+                .iter()
+                .copied()
+                .map(|thread_id| (thread_id, refresh_snapshot.clone()))
+                .collect(),
+            rejected_thread_id: ThreadId::new(),
+            submitted_thread_ids: Mutex::new(Vec::new()),
+        };
+
+        let serial_start = Instant::now();
+        for thread_id in thread_ids.iter().copied() {
+            build_refresh_queue_item(&runtime, &config_manager, thread_id, &refresh_snapshot)
+                .await?;
+        }
+        let serial_elapsed = serial_start.elapsed();
+        loader.reset();
+
+        let concurrent_start = Instant::now();
+        queue_strict_refresh(&runtime, &config_manager).await?;
+        let concurrent_elapsed = concurrent_start.elapsed();
+
+        assert_eq!(runtime.submitted_thread_ids(), thread_ids);
+        assert_eq!(loader.total_loads.load(Ordering::SeqCst), THREAD_COUNT + 1);
+        assert!(loader.max_loads.load(Ordering::SeqCst) > 1);
+        assert!(loader.max_loads.load(Ordering::SeqCst) <= MCP_REFRESH_PLANNING_CONCURRENCY);
+        assert!(
+            concurrent_elapsed < serial_elapsed,
+            "expected bounded concurrent planning ({concurrent_elapsed:?}) to beat serial planning ({serial_elapsed:?})"
+        );
+        eprintln!(
+            "100-thread MCP refresh planning: serial={serial_elapsed:?}, bounded={concurrent_elapsed:?}, max_concurrency={}",
+            loader.max_loads.load(Ordering::SeqCst)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn strict_refresh_handles_empty_and_single_thread_inputs() -> anyhow::Result<()> {
+        let temp_dir = TempDir::new()?;
+        let refresh_cwd = temp_dir.path().join("refresh");
+        std::fs::create_dir_all(&refresh_cwd)?;
+        let loader = Arc::new(CountingThreadConfigLoader {
+            good_cwd: AbsolutePathBuf::try_from(refresh_cwd.clone())?,
+            bad_cwd: AbsolutePathBuf::try_from(temp_dir.path().join("unused"))?,
+            good_loads: AtomicUsize::new(0),
+            bad_loads: AtomicUsize::new(0),
+        });
+        let config_manager = ConfigManager::new(
+            temp_dir.path().to_path_buf(),
+            Vec::new(),
+            LoaderOverrides::without_managed_config_for_tests(),
+            /*strict_config*/ false,
+            CloudRequirementsLoader::default(),
+            Arg0DispatchPaths::default(),
+            loader,
+        );
+        let mut runtime = FakeRefreshRuntime {
+            live_thread_ids: Vec::new(),
+            refresh_snapshots: HashMap::new(),
+            rejected_thread_id: ThreadId::new(),
+            submitted_thread_ids: Mutex::new(Vec::new()),
+        };
+
+        queue_strict_refresh(&runtime, &config_manager).await?;
+        assert!(runtime.submitted_thread_ids().is_empty());
+
+        let thread_id = ThreadId::new();
+        runtime.live_thread_ids.push(thread_id);
+        runtime.refresh_snapshots.insert(
+            thread_id,
+            LiveThreadConfigRefreshSnapshot {
+                cwd: AbsolutePathBuf::try_from(refresh_cwd)?,
+                session_layers: Vec::new(),
+            },
+        );
+        queue_strict_refresh(&runtime, &config_manager).await?;
+        assert_eq!(runtime.submitted_thread_ids(), vec![thread_id]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn refresh_failures_preserve_input_order_and_best_effort_submission_order()
+    -> anyhow::Result<()> {
+        let temp_dir = TempDir::new()?;
+        let good_cwd = temp_dir.path().join("good");
+        let bad_cwd = temp_dir.path().join("bad");
+        std::fs::create_dir_all(&good_cwd)?;
+        std::fs::create_dir_all(&bad_cwd)?;
+        let loader = Arc::new(CountingThreadConfigLoader {
+            good_cwd: AbsolutePathBuf::try_from(good_cwd.clone())?,
+            bad_cwd: AbsolutePathBuf::try_from(bad_cwd.clone())?,
+            good_loads: AtomicUsize::new(0),
+            bad_loads: AtomicUsize::new(0),
+        });
+        let config_manager = ConfigManager::new(
+            temp_dir.path().to_path_buf(),
+            Vec::new(),
+            LoaderOverrides::without_managed_config_for_tests(),
+            /*strict_config*/ false,
+            CloudRequirementsLoader::default(),
+            Arg0DispatchPaths::default(),
+            loader.clone(),
+        );
+        let missing_thread_id = ThreadId::new();
+        let first_good_thread_id = ThreadId::new();
+        let bad_thread_id = ThreadId::new();
+        let second_good_thread_id = ThreadId::new();
+        let good_snapshot = LiveThreadConfigRefreshSnapshot {
+            cwd: AbsolutePathBuf::try_from(good_cwd)?,
+            session_layers: Vec::new(),
+        };
+        let runtime = FakeRefreshRuntime {
+            live_thread_ids: vec![
+                missing_thread_id,
+                first_good_thread_id,
+                bad_thread_id,
+                second_good_thread_id,
+            ],
+            refresh_snapshots: HashMap::from([
+                (first_good_thread_id, good_snapshot.clone()),
+                (
+                    bad_thread_id,
+                    LiveThreadConfigRefreshSnapshot {
+                        cwd: AbsolutePathBuf::try_from(bad_cwd)?,
+                        session_layers: Vec::new(),
+                    },
+                ),
+                (second_good_thread_id, good_snapshot),
+            ]),
+            rejected_thread_id: ThreadId::new(),
+            submitted_thread_ids: Mutex::new(Vec::new()),
+        };
+
+        queue_best_effort_refresh(&runtime, &config_manager).await;
+
+        assert_eq!(loader.good_loads.load(Ordering::Relaxed), 2);
+        assert_eq!(loader.bad_loads.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            runtime.submitted_thread_ids(),
+            vec![first_good_thread_id, second_good_thread_id]
+        );
+
+        let second_missing_thread_id = ThreadId::new();
+        let strict_runtime = FakeRefreshRuntime {
+            live_thread_ids: vec![missing_thread_id, second_missing_thread_id],
+            refresh_snapshots: HashMap::new(),
+            rejected_thread_id: ThreadId::new(),
+            submitted_thread_ids: Mutex::new(Vec::new()),
+        };
+        let error = queue_strict_refresh(&strict_runtime, &config_manager)
+            .await
+            .expect_err("strict refresh should return the first planning failure");
+
+        assert!(error.to_string().contains(&missing_thread_id.to_string()));
+        assert!(
+            !error
+                .to_string()
+                .contains(&second_missing_thread_id.to_string())
+        );
+        assert!(strict_runtime.submitted_thread_ids().is_empty());
         Ok(())
     }
 
@@ -480,6 +729,43 @@ mod tests {
                         "failed to load refresh config",
                     ));
                 }
+                Ok(Vec::new())
+            })
+        }
+    }
+
+    struct DelayedThreadConfigLoader {
+        delay: Duration,
+        current_loads: AtomicUsize,
+        max_loads: AtomicUsize,
+        total_loads: AtomicUsize,
+    }
+
+    impl DelayedThreadConfigLoader {
+        fn reset(&self) {
+            self.current_loads.store(0, Ordering::SeqCst);
+            self.max_loads.store(0, Ordering::SeqCst);
+            self.total_loads.store(0, Ordering::SeqCst);
+        }
+    }
+
+    impl ThreadConfigLoader for DelayedThreadConfigLoader {
+        fn load(
+            &self,
+            _context: ThreadConfigContext,
+        ) -> Pin<
+            Box<
+                dyn Future<Output = Result<Vec<ThreadConfigSource>, ThreadConfigLoadError>>
+                    + Send
+                    + '_,
+            >,
+        > {
+            Box::pin(async move {
+                self.total_loads.fetch_add(1, Ordering::SeqCst);
+                let current = self.current_loads.fetch_add(1, Ordering::SeqCst) + 1;
+                self.max_loads.fetch_max(current, Ordering::SeqCst);
+                tokio::time::sleep(self.delay).await;
+                self.current_loads.fetch_sub(1, Ordering::SeqCst);
                 Ok(Vec::new())
             })
         }
