@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -123,7 +124,7 @@ export function planConversationCellMeasurement({
   };
 }
 
-export function ConversationVirtualList({
+export const ConversationVirtualList = memo(function ConversationVirtualList({
   cells,
   conversationKey = null,
   containerRef,
@@ -613,7 +614,7 @@ export function ConversationVirtualList({
         })}
     </div>
   );
-}
+});
 
 export function conversationCellInstanceKey(
   conversationKey: string | null | undefined,

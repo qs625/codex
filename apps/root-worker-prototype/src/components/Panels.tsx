@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1410,6 +1411,20 @@ export function ConversationPanel({
   >("external");
   const selectedSlashOptionRef = useRef<HTMLButtonElement | null>(null);
   const conversationSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const openLocalFileRef = useRef(onOpenLocalFile);
+  const openArtifactUrlRef = useRef(onOpenArtifactUrl);
+  useLayoutEffect(() => {
+    openLocalFileRef.current = onOpenLocalFile;
+    openArtifactUrlRef.current = onOpenArtifactUrl;
+  }, [onOpenArtifactUrl, onOpenLocalFile]);
+  const openLocalFile = useCallback(
+    (target: string) => openLocalFileRef.current(target),
+    [],
+  );
+  const openArtifactUrl = useCallback(
+    (url: string) => openArtifactUrlRef.current(url),
+    [],
+  );
   const slashQuery = getActiveComposerSlashQuery(draft);
   const slashSuggestions = useMemo(
     () =>
@@ -1706,8 +1721,8 @@ export function ConversationPanel({
               conversationKey={selectedThreadId}
               containerRef={conversationScrollRef}
               focusedItem={focusedConversationListItem}
-              onOpenLocalFile={onOpenLocalFile}
-              onOpenArtifactUrl={onOpenArtifactUrl}
+              onOpenLocalFile={openLocalFile}
+              onOpenArtifactUrl={openArtifactUrl}
               searchCurrentCellId={activeSearchResult?.cellId ?? null}
               searchMatchCellIds={conversationSearchMatchingCellIds}
             />

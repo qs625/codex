@@ -1158,6 +1158,59 @@ test("virtual list renders url artifacts with browser action", () => {
   assert.match(markup, /data-conversation-key="thread-1"/);
 });
 
+test("composer rerenders preserve the default-shallow virtual list boundary", () => {
+  const virtualListSource = readFileSync(
+    new URL("./ConversationVirtualList.tsx", import.meta.url),
+    "utf8",
+  );
+  const panelsSource = readFileSync(
+    new URL("./Panels.tsx", import.meta.url),
+    "utf8",
+  );
+  const appSource = readFileSync(
+    new URL("../App.tsx", import.meta.url),
+    "utf8",
+  );
+  const virtualListStart = virtualListSource.indexOf(
+    "export const ConversationVirtualList = memo(",
+  );
+  const virtualListEnd = virtualListSource.indexOf(
+    "export function conversationCellInstanceKey",
+    virtualListStart,
+  );
+  const memoizedVirtualListSource = virtualListSource.slice(
+    virtualListStart,
+    virtualListEnd,
+  );
+
+  assert.notEqual(virtualListStart, -1);
+  assert.notEqual(virtualListEnd, -1);
+  assert.match(
+    memoizedVirtualListSource,
+    /^export const ConversationVirtualList = memo\(function ConversationVirtualList\([\s\S]*\n\}\);\s*$/,
+  );
+  assert.match(
+    panelsSource,
+    /useLayoutEffect\(\(\) => \{\s*openLocalFileRef\.current = onOpenLocalFile;\s*openArtifactUrlRef\.current = onOpenArtifactUrl;\s*\}, \[onOpenArtifactUrl, onOpenLocalFile\]\);/,
+  );
+  assert.match(
+    panelsSource,
+    /<ConversationVirtualList[\s\S]*onOpenLocalFile=\{openLocalFile\}[\s\S]*onOpenArtifactUrl=\{openArtifactUrl\}/,
+  );
+  assert.match(
+    panelsSource,
+    /const openLocalFile = useCallback\(\s*\(target: string\) => openLocalFileRef\.current\(target\),\s*\[\],\s*\);/,
+  );
+  assert.match(
+    panelsSource,
+    /const openArtifactUrl = useCallback\(\s*\(url: string\) => openArtifactUrlRef\.current\(url\),\s*\[\],\s*\);/,
+  );
+  assert.match(
+    appSource,
+    /const conversationCells = useMemo\(\(\) => \{[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread\]\);/,
+  );
+});
+
 test("virtual list cell instance keys are scoped to their conversation", () => {
   assert.equal(
     conversationCellInstanceKey("thread-1", "item-1"),
