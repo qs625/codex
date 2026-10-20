@@ -302,21 +302,6 @@ function isLivePtyTerminalTab(tab) {
   );
 }
 
-function activeCommandForTerminalFocus(thread, command) {
-  if (!thread || !Array.isArray(thread.activeCommandItems)) {
-    return null;
-  }
-  return (
-    thread.activeCommandItems.find(
-      (item) =>
-        item &&
-        item.type === "commandExecution" &&
-        item.id === command.commandItemId &&
-        isRunningCommandStatus(item.status),
-    ) ?? null
-  );
-}
-
 function liveCommandSessionForTerminalFocus(state, command) {
   if (!state || !Array.isArray(state.tabs)) {
     return null;
@@ -340,42 +325,13 @@ function liveCommandSessionForTerminalFocus(state, command) {
   );
 }
 
-function commandFocusDescriptor(command, activeCommand) {
-  return {
-    sessionId: `command:${command.threadId}:${command.commandItemId}`,
-    generation: command.commandItemId,
-    origin: "model",
-    threadId: command.threadId,
-    commandItemId: command.commandItemId,
-    processId: activeCommand.processId || command.processId || activeCommand.id,
-    title: activeCommand.command,
-    cwd: activeCommand.cwd,
-    replayBase64: activeCommand.aggregatedOutput
-      ? Buffer.from(activeCommand.aggregatedOutput).toString("base64")
-      : null,
-    replayTruncated: false,
-    replayThroughSequence: 0,
-    size: null,
-    canResize: false,
-    canWrite: false,
-    canTerminate: false,
-  };
-}
-
 function commandFocusDescriptorForTerminalFocus(
   command,
-  activeCommand,
   liveSession,
   options = {},
 ) {
   if (options.liveSessionRefreshed === true && liveSession) {
     return commandFocusDescriptorFromLiveSession(command, liveSession);
-  }
-  if (activeCommand) {
-    return commandFocusDescriptor(command, activeCommand);
-  }
-  if (options.liveSessionRefreshed !== true) {
-    return commandFocusDescriptorFromRequest(command);
   }
   return commandFocusDescriptorFromRequest(command);
 }
@@ -699,9 +655,7 @@ function normalizeTerminalSizeDescriptor(size) {
 
 module.exports = {
   MAX_TERMINAL_REPLAY_BYTES,
-  activeCommandForTerminalFocus,
   addUserTerminal,
-  commandFocusDescriptor,
   commandFocusDescriptorForTerminalFocus,
   commandFocusDescriptorFromRequest,
   commandFocusDescriptorFromLiveSession,

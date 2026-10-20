@@ -177,7 +177,6 @@ const {
 const { applyRemoteDebuggingConfig } = require("./remoteDebugging.cjs");
 const { startRemoteDebuggingProxy } = require("./remoteDebuggingProxy.cjs");
 const {
-  activeCommandForTerminalFocus,
   addUserTerminal,
   appendCommandOutputCache,
   appendTerminalOutput,
@@ -1338,8 +1337,6 @@ ipcMain.handle("codex:terminal:focusCommand", async (event, command) => {
   ) {
     throw new Error("Live command is no longer available");
   }
-  const { thread } = await readThread(command.threadId, true);
-  const activeCommand = activeCommandForTerminalFocus(thread, command);
   panel.threadId = command.threadId;
   const refreshed = await refreshTerminalPanelSessions(panel, command.threadId);
   const liveSession = refreshed
@@ -1347,7 +1344,6 @@ ipcMain.handle("codex:terminal:focusCommand", async (event, command) => {
     : null;
   const focusDescriptor = commandFocusDescriptorForTerminalFocus(
     command,
-    activeCommand,
     liveSession,
     { liveSessionRefreshed: refreshed },
   );

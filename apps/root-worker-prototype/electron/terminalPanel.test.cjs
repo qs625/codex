@@ -1,15 +1,15 @@
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
 const test = require("node:test");
 
 const {
   MAX_TERMINAL_REPLAY_BYTES,
-  activeCommandForTerminalFocus,
   addUserTerminal,
   appendCommandOutputCache,
   appendTerminalOutput,
   applyCommandOutputCacheToDescriptor,
   closeTerminalTab,
-  commandFocusDescriptor,
   commandFocusDescriptorForTerminalFocus,
   commandFocusDescriptorFromRequest,
   commandFocusDescriptorFromLiveSession,
@@ -348,48 +348,6 @@ test("focusing an existing model terminal reuses and selects its tab", () => {
   assert.equal(terminalTabSupports(existing, "terminate"), true);
 });
 
-test("focus descriptor keeps running active command available despite process mismatch", () => {
-  const command = {
-    threadId: "thread",
-    commandItemId: "call",
-    processId: "stale-renderer-process",
-  };
-  const activeCommand = {
-    type: "commandExecution",
-    id: "call",
-    command: "npm test",
-    cwd: "/repo",
-    processId: "runtime-process",
-    status: "running",
-    aggregatedOutput: "ready\n",
-  };
-
-  assert.equal(
-    activeCommandForTerminalFocus(
-      { activeCommandItems: [activeCommand] },
-      command,
-    ),
-    activeCommand,
-  );
-  assert.deepEqual(commandFocusDescriptor(command, activeCommand), {
-    sessionId: "command:thread:call",
-    generation: "call",
-    origin: "model",
-    threadId: "thread",
-    commandItemId: "call",
-    processId: "runtime-process",
-    title: "npm test",
-    cwd: "/repo",
-    replayBase64: Buffer.from("ready\n").toString("base64"),
-    replayTruncated: false,
-    replayThroughSequence: 0,
-    size: null,
-    canResize: false,
-    canWrite: false,
-    canTerminate: false,
-  });
-});
-
 test("command output cache hydrates focused running command replay", () => {
   const state = createTerminalPanelState();
   appendCommandOutputCache(
@@ -423,44 +381,6 @@ test("command output cache hydrates focused running command replay", () => {
   assert.equal(tab.replay.toString(), "first\nsecond\n");
   assert.equal(tab.lastSequence, 2);
   assert.equal(tab.canResize, false);
-});
-
-test("focused read-only command hydrates replay when active output arrives later", () => {
-  const state = createTerminalPanelState();
-  const command = {
-    threadId: "thread",
-    commandItemId: "call",
-    processId: "42",
-    command: "npm test",
-    cwd: "/repo",
-    status: "running",
-  };
-  const fallback = focusCommandTerminal(
-    state,
-    commandFocusDescriptorFromRequest(command),
-  );
-
-  assert.equal(fallback.replay.toString(), "");
-  assert.equal(fallback.lastSequence, 0);
-
-  const hydrated = focusCommandTerminal(
-    state,
-    commandFocusDescriptor(command, {
-      type: "commandExecution",
-      id: "call",
-      command: "npm test",
-      cwd: "/repo",
-      processId: "42",
-      status: "running",
-      aggregatedOutput: "cached output\n",
-    }),
-  );
-
-  assert.equal(hydrated, fallback);
-  assert.equal(state.tabs.length, 1);
-  assert.equal(state.activeTabId, fallback.id);
-  assert.equal(hydrated.replay.toString(), "cached output\n");
-  assert.equal(hydrated.lastSequence, 0);
 });
 
 test("command output cache can be shared before terminal panel opens", () => {
@@ -630,34 +550,6 @@ test("command output cache can be deleted after command completion", () => {
   assert.equal(descriptorWithCache.replayBase64, null);
 });
 
-test("focus descriptor rejects truly stale command items", () => {
-  const command = { threadId: "thread", commandItemId: "call" };
-
-  assert.equal(activeCommandForTerminalFocus(null, command), null);
-  assert.equal(
-    activeCommandForTerminalFocus({ activeCommandItems: [] }, command),
-    null,
-  );
-  assert.equal(
-    activeCommandForTerminalFocus(
-      {
-        activeCommandItems: [
-          {
-            type: "commandExecution",
-            id: "call",
-            command: "npm test",
-            cwd: "/repo",
-            status: "completed",
-            aggregatedOutput: "done\n",
-          },
-        ],
-      },
-      command,
-    ),
-    null,
-  );
-});
-
 test("live command session keeps focus available when active snapshot is stale", () => {
   const state = createTerminalPanelState();
   mergeTerminalSessions(
@@ -682,7 +574,7 @@ test("live command session keeps focus available when active snapshot is stale",
   const session = liveCommandSessionForTerminalFocus(state, command);
   assert.equal(session, state.tabs[0]);
   assert.deepEqual(
-    commandFocusDescriptorForTerminalFocus(command, null, session, {
+    commandFocusDescriptorForTerminalFocus(command, session, {
       liveSessionRefreshed: true,
     }),
     commandFocusDescriptorFromLiveSession(command, session),
@@ -734,7 +626,7 @@ test("background command output does not select or focus the command tab", () =>
   assert.equal(commandTab.backgroundActivity, false);
 });
 
-test("live command session wins over active command fallback descriptor", () => {
+test("live command session wins over request fallback descriptor", () => {
   const state = createTerminalPanelState();
   mergeTerminalSessions(
     state,
@@ -754,19 +646,10 @@ test("live command session wins over active command fallback descriptor", () => 
     commandItemId: "call",
     processId: null,
   };
-  const activeCommand = {
-    type: "commandExecution",
-    id: "call",
-    command: "npm test",
-    cwd: "/repo",
-    processId: null,
-    status: "running",
-    aggregatedOutput: null,
-  };
   const session = liveCommandSessionForTerminalFocus(state, command);
 
   assert.deepEqual(
-    commandFocusDescriptorForTerminalFocus(command, activeCommand, session, {
+    commandFocusDescriptorForTerminalFocus(command, session, {
       liveSessionRefreshed: true,
     }),
     commandFocusDescriptorFromLiveSession(command, session),
@@ -785,34 +668,28 @@ test("live command session cannot prove focus when session refresh failed", () =
 
   assert.equal(session, state.tabs[0]);
   assert.equal(
-    commandFocusDescriptorForTerminalFocus(command, null, session, {
+    commandFocusDescriptorForTerminalFocus(command, session, {
       liveSessionRefreshed: false,
     }),
     null,
   );
 });
 
-test("active command item proves focus even when session refresh failed", () => {
+test("renderer live command summary proves focus when session refresh failed", () => {
   const command = {
     threadId: "thread",
     commandItemId: "call",
     processId: "stale-renderer-process",
-  };
-  const activeCommand = {
-    type: "commandExecution",
-    id: "call",
     command: "npm test",
     cwd: "/repo",
-    processId: "runtime-process",
     status: "running",
-    aggregatedOutput: null,
   };
 
   assert.deepEqual(
-    commandFocusDescriptorForTerminalFocus(command, activeCommand, null, {
+    commandFocusDescriptorForTerminalFocus(command, null, {
       liveSessionRefreshed: false,
     }),
-    commandFocusDescriptor(command, activeCommand),
+    commandFocusDescriptorFromRequest(command),
   );
 });
 
@@ -827,7 +704,7 @@ test("renderer live command summary proves focus without process id or live sess
   };
 
   assert.deepEqual(
-    commandFocusDescriptorForTerminalFocus(command, null, null, {
+    commandFocusDescriptorForTerminalFocus(command, null, {
       liveSessionRefreshed: true,
     }),
     commandFocusDescriptorFromRequest(command),
@@ -846,11 +723,27 @@ test("renderer completed command summary does not prove focus", () => {
         status: "completed",
       },
       null,
-      null,
       { liveSessionRefreshed: true },
     ),
     null,
   );
+});
+
+test("terminal command focus does not read full thread history", () => {
+  const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  const handlerStart = mainSource.indexOf(
+    'ipcMain.handle("codex:terminal:focusCommand"',
+  );
+  const handlerEnd = mainSource.indexOf(
+    'ipcMain.handle("codex:terminal:close"',
+    handlerStart,
+  );
+  const handlerSource = mainSource.slice(handlerStart, handlerEnd);
+
+  assert.notEqual(handlerStart, -1);
+  assert.notEqual(handlerEnd, -1);
+  assert.match(handlerSource, /refreshTerminalPanelSessions/);
+  assert.doesNotMatch(handlerSource, /readThread/);
 });
 
 test("live session merge upgrades a read-only request fallback", () => {
