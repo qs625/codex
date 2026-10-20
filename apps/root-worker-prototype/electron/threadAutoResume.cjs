@@ -300,6 +300,9 @@ function runtimeRestartRecoveryDisposition(
         event.activationId === identity.activationId &&
         event.releaseId === identity.releaseId &&
         event.sourceGeneration === identity.sourceGeneration &&
+        (!identity.classification ||
+          event.classification === identity.classification) &&
+        (!identity.provider || event.provider === identity.provider) &&
         (!identity.turnId || event.turnId === identity.turnId),
     )
     .map(({ index }) => index);

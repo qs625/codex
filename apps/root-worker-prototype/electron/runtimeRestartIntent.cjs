@@ -332,6 +332,7 @@ function createRuntimeRestartController({
   store,
   execute,
   recover,
+  recoverParticipants,
   inspectLauncherStatus,
   broadcastStatus,
   hostInstanceId = randomUUID(),
@@ -351,6 +352,7 @@ function createRuntimeRestartController({
     const result = await recoverPendingRuntimeRestarts({
       store,
       recover,
+      recoverParticipants,
       inspectLauncherStatus,
       logger,
       claimId: recoveryClaimId,
@@ -493,6 +495,7 @@ function createRuntimeRestartController({
         recoverPendingPromise = recoverPendingRuntimeRestarts({
           store,
           recover,
+          recoverParticipants,
           inspectLauncherStatus,
           logger,
           claimId: recoveryClaimId,
@@ -610,6 +613,7 @@ async function runAcceptedRestart({
 async function recoverPendingRuntimeRestarts({
   store,
   recover,
+  recoverParticipants,
   inspectLauncherStatus,
   logger = console,
   claimId = randomUUID(),
@@ -636,6 +640,7 @@ async function recoverPendingRuntimeRestarts({
       group,
       claimId,
       recover,
+      recoverParticipants,
       inspectLauncherStatus,
       logger,
     );
@@ -728,11 +733,37 @@ async function recoverClaimedGroup(
   records,
   claimId,
   recover,
+  recoverParticipants,
   inspectLauncherStatus,
   logger,
 ) {
   const record = records[0];
   const requestIds = records.map((candidate) => candidate.requestId);
+  if (typeof recoverParticipants === "function") {
+    try {
+      await recoverParticipants({
+        ...record,
+        recoveryRecords: records,
+      });
+    } catch (error) {
+      await store.releaseClaims(requestIds, claimId).catch(() => {});
+      logger.warn?.(
+        "[prototype] failed to recover runtime restart participants",
+        JSON.stringify({
+          requestIds,
+          threadId: record.requestedByThreadId,
+          reason: errorMessage(error),
+        }),
+      );
+      return {
+        disposition: "failed",
+        outcome: {
+          kind: "participant_recovery_failed",
+          retryable: true,
+        },
+      };
+    }
+  }
   const outcome = await resolveRecoveryOutcome(record, inspectLauncherStatus);
   if (!outcome.terminal) {
     await store.releaseClaims(requestIds, claimId);
