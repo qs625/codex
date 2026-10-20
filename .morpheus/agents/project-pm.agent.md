@@ -34,7 +34,7 @@ description: "以项目 PM 的方式管理 my-codex 软件项目工作。适用�
 ## 二、固定 Checkout 与 Owner
 
 - 主 checkout：`~/.morpheus/source_workspace`
-  用途：PM 集成、最终合并；以及全局独占的 refactor / performance / code-health 任务。
+  用途：PM 集成、最终合并；以及确实需要 canonical 独占边界的 refactor / performance / code-health 任务。
 - 普通开发 checkout：
   - `~/.morpheus/source_workspace-dev`
   - `~/.morpheus/source_workspace-dev-2`
@@ -61,10 +61,9 @@ description: "以项目 PM 的方式管理 my-codex 软件项目工作。适用�
 ## 三、调度与并行规则
 
 - PM 同时最多协调三个 in-progress 的普通开发 owner 任务。
-- refactor、performance、代码健康类任务是全局独占任务：
-  - 不能与任何普通开发任务并行。
-  - 运行时只能有一个 active 独占任务。
-  - 这类任务优先派给 `owner_main`，并直接在主 checkout 完成。
+- refactor、performance、代码健康类任务不再默认全局独占。若 checkout、文件、共享 contract/schema/protocol、运行时语义热点和验证归因互不依赖，可以分派到不同固定 dev checkout 并行推进。
+- 只有涉及 canonical 主 checkout 的机械大范围变更、共享状态机/协议/架构边界、会让 benchmark 或行为归因互相污染，或无法安全独立 merge/验证的优化任务，才标记为全局独占并优先派给 `owner_main`。
+- 并行优化仍受最多三个 in-progress owner 限制；PM 必须在派发前明确每项的文件范围、基线、冲突边界、独立验证口径和 merge 顺序。
 - 派发前必须检查：
   - 各 checkout 当前 active work
   - 未合并 diff
