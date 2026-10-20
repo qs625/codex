@@ -71,6 +71,8 @@ function createThreadAutoResumeCoordinator({
       recoveryOccurrenceId = null,
       threads = [],
       expectedRestart,
+      exactParticipantRecovery = false,
+      exactRecoveryIdentities = null,
     } = {}) {
       const occurrence = autoResumeOccurrence({
         expectedRestart,
@@ -87,18 +89,31 @@ function createThreadAutoResumeCoordinator({
       ) {
         return emptyAutoResumeResult();
       }
-      return run(threads, occurrence);
+      return run(
+        threads,
+        occurrence,
+        exactParticipantRecovery,
+        exactRecoveryIdentities,
+      );
     },
   };
 
-  async function run(threads = [], occurrence = { id: null, source: "none" }) {
+  async function run(
+    threads = [],
+    occurrence = { id: null, source: "none" },
+    exactParticipantRecovery = false,
+    exactRecoveryIdentities = null,
+  ) {
     const occurrenceId = occurrence.id;
     const resumedThreadIds = [];
+    const reconciledThreadIds = [];
     const skippedThreadIds = [];
     const failedThreadIds = [];
     const errors = [];
 
-    for (const thread of pickAutoResumeCandidates(threads)) {
+    for (const thread of pickAutoResumeCandidates(threads, {
+      includeFinal: exactParticipantRecovery,
+    })) {
       const key = autoResumeFingerprint(thread, occurrenceId);
       if (!key || inFlightKeys.has(key)) {
         skippedThreadIds.push(thread.id);
@@ -109,12 +124,18 @@ function createThreadAutoResumeCoordinator({
       try {
         if (await hasCompletedAutoResume(stateStore, key)) {
           completedKeys.add(key);
-          skippedThreadIds.push(thread.id);
+          (exactParticipantRecovery
+            ? reconciledThreadIds
+            : skippedThreadIds
+          ).push(thread.id);
           continue;
         }
         if (completedKeys.has(key)) {
           await markCompletedAutoResume(stateStore, key);
-          skippedThreadIds.push(thread.id);
+          (exactParticipantRecovery
+            ? reconciledThreadIds
+            : skippedThreadIds
+          ).push(thread.id);
           continue;
         }
         const readResult = await readThread(thread.id, true);
@@ -124,7 +145,40 @@ function createThreadAutoResumeCoordinator({
             `thread/read returned an invalid recovery snapshot for ${thread.id}`,
           );
         }
-        if (!isAutoResumeEligibleThread(restoredThread)) {
+        if (exactParticipantRecovery) {
+          const disposition = runtimeRestartRecoveryDisposition(
+            readResult,
+            exactRecoveryIdentities?.[thread.id],
+            occurrenceId,
+          );
+          if (disposition === "consumed") {
+            completedKeys.add(key);
+            await markCompletedAutoResume(stateStore, key);
+            reconciledThreadIds.push(thread.id);
+            continue;
+          }
+          if (disposition !== "eligible") {
+            failedThreadIds.push(thread.id);
+            const reason =
+              disposition === "superseded"
+                ? "exact_runtime_restart_receipt_superseded"
+                : "exact_runtime_restart_receipt_missing_or_ambiguous";
+            errors.push({
+              threadId: thread.id,
+              reason,
+              message:
+                disposition === "superseded"
+                  ? "exact runtime restart receipt was superseded"
+                  : "exact runtime restart receipt is missing or ambiguous",
+            });
+            continue;
+          }
+        }
+        if (
+          !isAutoResumeEligibleThread(restoredThread, {
+            exactParticipantRecovery,
+          })
+        ) {
           skippedThreadIds.push(thread.id);
           continue;
         }
@@ -151,6 +205,7 @@ function createThreadAutoResumeCoordinator({
 
     return {
       resumedThreadIds,
+      ...(exactParticipantRecovery ? { reconciledThreadIds } : {}),
       skippedThreadIds,
       failedThreadIds,
       errors,
@@ -237,9 +292,25 @@ async function runRuntimeRecoveryFanout({
   const exactRecoveryThreadIds = Array.isArray(recoveryThreadIds)
     ? new Set(recoveryThreadIds)
     : null;
+  const exactParticipantRecovery = Boolean(
+    recoveryIdentity && exactRecoveryThreadIds,
+  );
   const eligibleThreads = [];
+  const exactRecoveryIdentities = {};
+  const reconciledThreadIds = [];
   const blockedThreadIds = [];
-  for (const thread of recoveryThreads) {
+  const blockedReasons = new Map();
+  const recoveryThreadsById = new Map(
+    recoveryThreads
+      .filter((thread) => typeof thread?.id === "string")
+      .map((thread) => [thread.id, thread]),
+  );
+  const candidates = exactParticipantRecovery
+    ? [...exactRecoveryThreadIds]
+        .filter((threadId) => !requesterThreadIds.has(threadId))
+        .map((threadId) => recoveryThreadsById.get(threadId) ?? { id: threadId })
+    : recoveryThreads;
+  for (const thread of candidates) {
     if (
       requesterThreadIds.has(thread?.id) ||
       (exactRecoveryThreadIds && !exactRecoveryThreadIds.has(thread?.id))
@@ -258,10 +329,26 @@ async function runRuntimeRecoveryFanout({
       );
       if (disposition === "blocked" && exactRecoveryThreadIds) {
         blockedThreadIds.push(thread.id);
+        blockedReasons.set(
+          thread.id,
+          "exact_runtime_restart_receipt_missing_or_ambiguous",
+        );
+      } else if (disposition === "superseded" && exactRecoveryThreadIds) {
+        blockedThreadIds.push(thread.id);
+        blockedReasons.set(
+          thread.id,
+          "exact_runtime_restart_receipt_superseded",
+        );
+      } else if (disposition === "consumed" && exactRecoveryThreadIds) {
+        reconciledThreadIds.push(thread.id);
       }
       if (disposition !== "eligible") {
         continue;
       }
+      exactRecoveryIdentities[thread.id] = {
+        ...recoveryIdentity,
+        turnId: recoveryTurnIds?.[thread.id] ?? recoveryIdentity.turnId,
+      };
     }
     eligibleThreads.push(thread);
   }
@@ -270,13 +357,23 @@ async function runRuntimeRecoveryFanout({
     recoveryOccurrenceId,
     threads: eligibleThreads,
     expectedRestart,
+    exactParticipantRecovery,
+    exactRecoveryIdentities,
   });
+  if (exactParticipantRecovery) {
+    result.reconciledThreadIds.push(...reconciledThreadIds);
+  }
   if (blockedThreadIds.length > 0) {
     result.failedThreadIds.push(...blockedThreadIds);
     result.errors.push(
       ...blockedThreadIds.map((threadId) => ({
         threadId,
-        message: "exact runtime restart receipt is missing or ambiguous",
+        reason: blockedReasons.get(threadId),
+        message:
+          blockedReasons.get(threadId) ===
+          "exact_runtime_restart_receipt_superseded"
+            ? "exact runtime restart receipt was superseded"
+            : "exact runtime restart receipt is missing or ambiguous",
       })),
     );
   }
@@ -337,6 +434,33 @@ function runtimeRestartThreadReadResult(thread, response) {
     result.runtimeRestartHistory = response.runtimeRestartHistory;
   }
   return result;
+}
+
+function incompleteRuntimeRestartParticipantIds({
+  expectedThreadIds = [],
+  requesterThreadIds = [],
+  result,
+} = {}) {
+  const requesterIds = new Set(requesterThreadIds);
+  const completedIds = new Set([
+    ...(Array.isArray(result?.resumedThreadIds)
+      ? result.resumedThreadIds
+      : []),
+    ...(Array.isArray(result?.reconciledThreadIds)
+      ? result.reconciledThreadIds
+      : []),
+  ]);
+  return [
+    ...new Set(
+      expectedThreadIds.filter(
+        (threadId) =>
+          typeof threadId === "string" &&
+          threadId &&
+          !requesterIds.has(threadId) &&
+          !completedIds.has(threadId),
+      ),
+    ),
+  ];
 }
 
 function scheduleRuntimeRecoveryFanoutRetries({
@@ -441,7 +565,7 @@ function removeAll(target, values) {
   }
 }
 
-function pickAutoResumeCandidates(threads = []) {
+function pickAutoResumeCandidates(threads = [], { includeFinal = false } = {}) {
   const representatives = new Map();
   for (const thread of threads) {
     if (!thread?.id) {
@@ -462,6 +586,7 @@ function pickAutoResumeCandidates(threads = []) {
       // backend-owned semantic lifecycle, so a Done thread needs no history
       // read during restart recovery.
       return (
+        includeFinal ||
         thread.lifecycleStatus == null ||
         isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus)
       );
@@ -471,8 +596,18 @@ function pickAutoResumeCandidates(threads = []) {
     );
 }
 
-function isAutoResumeEligibleThread(thread) {
-  if (!thread?.id || !isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus)) {
+function isAutoResumeEligibleThread(
+  thread,
+  { exactParticipantRecovery = false } = {},
+) {
+  if (
+    !thread?.id ||
+    (exactParticipantRecovery
+      ? !isExactRuntimeRestartParticipantLifecycleStatus(
+          thread.lifecycleStatus,
+        )
+      : !isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus))
+  ) {
     return false;
   }
   // Restart recovery can only address threads that survived as durable records.
@@ -480,6 +615,15 @@ function isAutoResumeEligibleThread(thread) {
     return false;
   }
   return true;
+}
+
+function isExactRuntimeRestartParticipantLifecycleStatus(status) {
+  return (
+    isAutoResumeTargetLifecycleStatus(status) ||
+    (status?.type === "final" &&
+      status.result?.type === "errored" &&
+      status.result?.message === "RuntimeRestartInterrupted")
+  );
 }
 
 function autoResumeFingerprint(thread, occurrenceId = null) {
@@ -779,6 +923,7 @@ module.exports = {
   isCompletedFinalLifecycleStatus,
   isActiveLifecycleStatus,
   isAutoResumeEligibleThread,
+  incompleteRuntimeRestartParticipantIds,
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
