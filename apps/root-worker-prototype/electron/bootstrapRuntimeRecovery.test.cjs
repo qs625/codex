@@ -17,7 +17,6 @@ const {
   autoResumePromptForOccurrence,
   createThreadAutoResumeCoordinator,
   mergeAutoResumeResults,
-  runtimeRestartThreadReadResult,
 } = require("./threadAutoResume.cjs");
 
 function deferred() {
@@ -409,33 +408,21 @@ test("delayed proof retry consumes persisted same-release participant recovery",
       modelProvider: "openai",
       turns: [],
     };
-    const receipt = {
-      type: "interruption",
-      occurrenceId,
-      activationId: "activation-1",
-      releaseId: "release-same",
-      sourceGeneration: JSON.stringify(sourceGeneration),
-      classification: "active_turn",
-      provider: "native",
-      turnId: participantTurnId,
-    };
-    const productionReadResponse = () => ({
-      thread: participant,
-      runConfig: {
-        model: participant.model,
-        modelProvider: participant.modelProvider,
-      },
-      runtimeRestartHistory: [
-        receipt,
-        ...sent.map((message) => ({ type: "userMessage", message })),
-      ],
-    });
     const coordinator = createThreadAutoResumeCoordinator({
-      readThread: async () =>
-        runtimeRestartThreadReadResult(
-          participant,
-          productionReadResponse(),
-        ),
+      readThread: async () => ({
+        thread: {
+          ...participant,
+          turns: sent.map((message, index) => ({
+            id: `recovery-turn-${index}`,
+            items: [
+              {
+                type: "userMessage",
+                content: [{ type: "text", text: message }],
+              },
+            ],
+          })),
+        },
+      }),
       subscribeThread: async () => {},
       sendResumeInput: async (_thread, text) => {
         sent.push(text);

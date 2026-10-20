@@ -648,7 +648,7 @@ test("participant recovery failure releases the claim before proof or requester 
       },
       recoverParticipants: async () => {
         throw Object.assign(new Error("participant durable send failed"), {
-          reason: "exact_runtime_restart_receipt_missing_or_ambiguous",
+          reason: "runtime_restart_participant_recovery_failed",
           failedThreadIds: ["participant-1"],
         });
       },
@@ -674,7 +674,7 @@ test("participant recovery failure releases the claim before proof or requester 
     assert.equal(result.recoveryOutcomes[0].retryable, true);
     assert.equal(
       result.recoveryOutcomes[0].reason,
-      "exact_runtime_restart_receipt_missing_or_ambiguous",
+      "runtime_restart_participant_recovery_failed",
     );
     assert.deepEqual(result.recoveryOutcomes[0].failedThreadIds, [
       "participant-1",

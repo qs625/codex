@@ -152,7 +152,6 @@ const {
   hasDurableRuntimeRestartRecovery,
   mergeAutoResumeResults,
   runRuntimeRecoveryFanout,
-  runtimeRestartThreadReadResult,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
 const {
@@ -3726,8 +3725,6 @@ function getBootstrapRuntimeRecovery() {
           startupRuntimeRecovery.hasDurableRestartRecovery,
         listedThreads,
         listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
-        readThread: (threadId, includeTurns) =>
-          readThread(threadId, includeTurns),
         recoveryOccurrenceId,
         logger: console,
       });
@@ -3979,13 +3976,12 @@ async function readThread(threadId, includeTurns, runtime = null) {
     threadId,
     includeTurns,
   });
-  return runtimeRestartThreadReadResult(
-    applyPersistedRunConfig(
+  return {
+    thread: applyPersistedRunConfig(
       normalizeThread(response.thread, runtime),
       response.runConfig,
     ),
-    response,
-  );
+  };
 }
 
 async function subscribeThread(threadId) {
