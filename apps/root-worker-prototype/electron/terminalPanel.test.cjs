@@ -16,6 +16,7 @@ const {
   createTerminalPanelState,
   deleteCommandOutputCache,
   focusCommandTerminal,
+  isTerminalRelevantNotification,
   liveCommandSessionForTerminalFocus,
   markTerminalExited,
   mergeTerminalSessions,
@@ -50,6 +51,84 @@ function descriptor(overrides = {}) {
     ...overrides,
   };
 }
+
+test("terminal notification routing accepts every command state and cache event", () => {
+  for (const notification of [
+    { method: "command/exec/started" },
+    { method: "command/exec/outputDelta" },
+    { method: "command/exec/exited" },
+    { method: "item/commandExecution/outputDelta" },
+    {
+      method: "item/started",
+      params: { item: { type: "commandExecution" } },
+    },
+    {
+      method: "item/completed",
+      params: { item: { type: "commandExecution" } },
+    },
+  ]) {
+    assert.equal(
+      isTerminalRelevantNotification(notification),
+      true,
+      notification.method,
+    );
+  }
+});
+
+test("terminal notification routing rejects unrelated and non-command items", () => {
+  for (const notification of [
+    null,
+    {},
+    { method: "thread/status/changed" },
+    { method: "turn/completed" },
+    { method: "item/started", params: { item: { type: "userMessage" } } },
+    {
+      method: "item/completed",
+      params: { item: { type: "agentMessage" } },
+    },
+  ]) {
+    assert.equal(
+      isTerminalRelevantNotification(notification),
+      false,
+      notification?.method,
+    );
+  }
+});
+
+test("terminal routing caches before filtering panels and preserves global delivery", () => {
+  const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  const routeStart = mainSource.indexOf(
+    "function routeTerminalNotification(notification)",
+  );
+  const routeEnd = mainSource.indexOf(
+    "function cacheTerminalNotification(notification)",
+    routeStart,
+  );
+  const routeSource = mainSource.slice(routeStart, routeEnd);
+  const listenerStart = mainSource.indexOf(
+    'appServerClient.on("notification"',
+  );
+  const listenerEnd = mainSource.indexOf(
+    'appServerClient.on("request"',
+    listenerStart,
+  );
+  const listenerSource = mainSource.slice(listenerStart, listenerEnd);
+
+  assert.notEqual(routeStart, -1);
+  assert.notEqual(routeEnd, -1);
+  assert.ok(
+    routeSource.indexOf("cacheTerminalNotification(notification)") <
+      routeSource.indexOf("isTerminalRelevantNotification(notification)"),
+  );
+  assert.ok(
+    routeSource.indexOf("isTerminalRelevantNotification(notification)") <
+      routeSource.indexOf("terminalPanelsByWindowId.values()"),
+  );
+  assert.match(listenerSource, /routeTerminalNotification/);
+  assert.match(listenerSource, /isClientRelaunchNotification/);
+  assert.match(listenerSource, /broadcast\("codex:notification"/);
+  assert.doesNotMatch(listenerSource, /isTerminalRelevantNotification/);
+});
 
 test("merge restores live sessions and marks missing sessions lost", () => {
   const state = createTerminalPanelState();
