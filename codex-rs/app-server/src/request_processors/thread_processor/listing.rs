@@ -8,9 +8,12 @@ use app_server_protocol::ThreadStatusChangedNotification;
 use codex_git_info::collect_git_info;
 use codex_git_info::get_git_repo_root;
 use futures::StreamExt;
+use std::future::Future;
 use thread_service_api::AgentDirectoryEntry;
 use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::ThreadRuntimeStatus;
+
+const THREAD_LIST_READ_CONCURRENCY: usize = 8;
 
 struct ThreadListFilters {
     model_providers: Option<Vec<String>>,
@@ -54,6 +57,14 @@ impl LiveThreadLifecycleOverlay {
             has_live_metadata_evidence,
         }
     }
+}
+
+struct ListedThreadProjection {
+    thread_id: ThreadId,
+    thread: Thread,
+    stored_lifecycle_status: Option<ThreadLifecycleStatus>,
+    lifecycle_overlay: LiveThreadLifecycleOverlay,
+    live_git_info: Option<ApiGitInfo>,
 }
 
 impl ThreadListQuery {
@@ -375,7 +386,7 @@ impl ThreadRequestProcessor {
                 (thread_id, thread, stored_lifecycle_status)
             }
         }))
-        .buffered(8)
+        .buffered(THREAD_LIST_READ_CONCURRENCY)
         .collect::<Vec<_>>()
         .await;
 
@@ -385,14 +396,45 @@ impl ThreadRequestProcessor {
                 threads.first().map(|(thread_id, _, _)| *thread_id),
             )
             .await;
-        for (thread_id, mut thread, stored_lifecycle_status) in threads {
-            let LiveThreadLifecycleOverlay {
-                status,
-                has_live_in_progress_turn,
-                has_live_metadata_evidence,
-            } = self
-                .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
-                .await;
+        let projections = collect_bounded_ordered(
+            threads,
+            THREAD_LIST_READ_CONCURRENCY,
+            |(thread_id, thread, stored_lifecycle_status)| async move {
+                let lifecycle_overlay = self
+                    .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
+                    .await;
+                let live_git_info = if lifecycle_overlay.has_live_metadata_evidence {
+                    live_thread_git_info(&thread.cwd).await
+                } else {
+                    None
+                };
+                ListedThreadProjection {
+                    thread_id,
+                    thread,
+                    stored_lifecycle_status,
+                    lifecycle_overlay,
+                    live_git_info,
+                }
+            },
+        )
+        .await;
+
+        // Preserve the store row order and keep all writes and notifications
+        // serialized. Only the read-only live facts above are collected
+        // concurrently.
+        for projection in projections {
+            let ListedThreadProjection {
+                thread_id,
+                mut thread,
+                stored_lifecycle_status,
+                lifecycle_overlay:
+                    LiveThreadLifecycleOverlay {
+                        status,
+                        has_live_in_progress_turn,
+                        has_live_metadata_evidence,
+                    },
+                live_git_info,
+            } = projection;
             set_thread_status_and_interrupt_stale_turns(
                 &mut thread,
                 status,
@@ -404,12 +446,12 @@ impl ThreadRequestProcessor {
                 &thread.lifecycle_status,
             )
             .await;
-            self.apply_live_thread_metadata_overlay(
+            Self::apply_live_thread_metadata_overlay(
                 &mut thread,
                 has_live_metadata_evidence,
                 agent_directory_entries.get(&thread_id),
-            )
-            .await;
+                live_git_info,
+            );
             projected_threads.push(thread);
         }
         projected_threads
@@ -571,11 +613,11 @@ impl ThreadRequestProcessor {
             .unwrap_or_default()
     }
 
-    async fn apply_live_thread_metadata_overlay(
-        &self,
+    fn apply_live_thread_metadata_overlay(
         thread: &mut Thread,
         has_live_metadata_evidence: bool,
         agent_directory_entry: Option<&AgentDirectoryEntry>,
+        live_git_info: Option<ApiGitInfo>,
     ) {
         if !has_live_metadata_evidence {
             return;
@@ -587,7 +629,7 @@ impl ThreadRequestProcessor {
         {
             thread.preview = preview.to_string();
         }
-        if let Some(git_info) = live_thread_git_info(&thread.cwd).await {
+        if let Some(git_info) = live_git_info {
             thread.git_info = Some(git_info);
         }
         thread.updated_at = live_overlay_updated_at(thread.updated_at);
@@ -1121,6 +1163,20 @@ fn is_unknown_agent_type_resume_error(err: &JSONRPCErrorError) -> bool {
         && err.message.starts_with("unknown agent_type ")
 }
 
+async fn collect_bounded_ordered<I, F, Fut, T>(items: I, limit: usize, collect: F) -> Vec<T>
+where
+    I: IntoIterator,
+    F: FnMut(I::Item) -> Fut,
+    Fut: Future<Output = T>,
+{
+    debug_assert!(limit > 0);
+    futures::stream::iter(items)
+        .map(collect)
+        .buffered(limit)
+        .collect()
+        .await
+}
+
 fn live_thread_lifecycle_overlay_from_facts(
     stored_status: ThreadLifecycleStatus,
     watch_status: ThreadLifecycleStatus,
@@ -1291,7 +1347,91 @@ fn is_terminal_agent_status(status: &AgentStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
     use thread_service_api::ThreadRuntimeStatus;
+    use tokio::sync::Barrier;
+
+    #[tokio::test]
+    async fn bounded_collection_runs_concurrently_and_preserves_row_order() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(Barrier::new(THREAD_LIST_READ_CONCURRENCY));
+        let row_count = THREAD_LIST_READ_CONCURRENCY * 2;
+
+        let rows =
+            collect_bounded_ordered(0..row_count, THREAD_LIST_READ_CONCURRENCY, |row_index| {
+                let active = Arc::clone(&active);
+                let max_active = Arc::clone(&max_active);
+                let barrier = Arc::clone(&barrier);
+                async move {
+                    let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_active.fetch_max(current, Ordering::SeqCst);
+                    barrier.wait().await;
+                    tokio::time::sleep(std::time::Duration::from_millis(
+                        (row_count - row_index) as u64,
+                    ))
+                    .await;
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    row_index
+                }
+            })
+            .await;
+
+        assert_eq!(rows, (0..row_count).collect::<Vec<_>>());
+        assert_eq!(
+            max_active.load(Ordering::SeqCst),
+            THREAD_LIST_READ_CONCURRENCY
+        );
+    }
+
+    #[tokio::test]
+    async fn bounded_collection_preserves_per_row_errors() {
+        let rows = collect_bounded_ordered(0..4, 2, |row_index| async move {
+            if row_index == 2 {
+                Err("unavailable")
+            } else {
+                Ok(row_index)
+            }
+        })
+        .await;
+
+        assert_eq!(rows, vec![Ok(0), Ok(1), Err("unavailable"), Ok(3)]);
+    }
+
+    #[tokio::test]
+    #[ignore = "manual 100-row latency benchmark"]
+    async fn benchmark_100_row_bounded_collection() {
+        const ROWS: usize = 100;
+        const ROW_DELAY: std::time::Duration = std::time::Duration::from_millis(2);
+
+        let serial_start = tokio::time::Instant::now();
+        let serial = collect_bounded_ordered(0..ROWS, 1, |row_index| async move {
+            tokio::time::sleep(ROW_DELAY).await;
+            row_index
+        })
+        .await;
+        let serial_elapsed = serial_start.elapsed();
+
+        let bounded_start = tokio::time::Instant::now();
+        let bounded = collect_bounded_ordered(
+            0..ROWS,
+            THREAD_LIST_READ_CONCURRENCY,
+            |row_index| async move {
+                tokio::time::sleep(ROW_DELAY).await;
+                row_index
+            },
+        )
+        .await;
+        let bounded_elapsed = bounded_start.elapsed();
+
+        assert_eq!(serial, bounded);
+        assert!(bounded_elapsed < serial_elapsed);
+        eprintln!(
+            "100-row synthetic live-read latency: serial={serial_elapsed:?}, bounded({THREAD_LIST_READ_CONCURRENCY})={bounded_elapsed:?}"
+        );
+    }
 
     #[test]
     fn live_overlay_updated_at_advances_stored_timestamp() {
