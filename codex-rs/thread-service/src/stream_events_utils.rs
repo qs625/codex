@@ -231,6 +231,7 @@ pub(crate) struct HandleOutputCtx {
     pub sampling_attempt_id: String,
     pub assistant_message_display_id: Option<String>,
     pub suppress_assistant_message_display: bool,
+    pub attempt_context: model_service_api::SharedModelAttemptInvocationContext,
 }
 
 pub(crate) fn project_assistant_message_display_id(
@@ -401,6 +402,7 @@ pub(crate) async fn handle_output_item_done(
             let turn_context = Arc::clone(&ctx.turn_context);
             let tool_inputs = Arc::clone(&ctx.tool_inputs);
             let turn_diff_tracker = Arc::clone(&ctx.turn_diff_tracker);
+            let attempt_context = Arc::clone(&ctx.attempt_context);
             let tool_future: InFlightFuture<'static> = Box::pin(async move {
                 crate::session::turn::handle_tool_call(
                     tool_service,
@@ -410,6 +412,7 @@ pub(crate) async fn handle_output_item_done(
                     turn_diff_tracker,
                     call,
                     display_item_id,
+                    attempt_context,
                     cancellation_token,
                 )
                 .await

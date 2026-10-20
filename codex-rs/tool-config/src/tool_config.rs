@@ -189,7 +189,7 @@ impl ToolsConfig {
             && features.enabled(Feature::Apps)
             && features.enabled(Feature::Plugins);
         let include_original_image_detail = can_request_original_image_detail(model_info);
-        let include_image_gen_tool = provider_capabilities.image_generation
+        let include_image_gen_tool = provider_capabilities.standalone_image_generation
             && features.enabled(Feature::ImageGeneration)
             && supports_image_generation(model_info);
         let exec_permission_approvals_enabled = features.enabled(Feature::ExecPermissionApprovals);

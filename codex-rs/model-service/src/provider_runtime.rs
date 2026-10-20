@@ -137,17 +137,24 @@ impl ModelProvider for ConfiguredModelProvider {
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
+        let standalone_image_generation = self.info.is_openai()
+            || self.info.requires_openai_auth
+            || self.info.uses_openai_actor_authorization();
         let provider_bearer_configured = self.info.api_key().ok().flatten().is_some()
             || self.info.experimental_bearer_token.is_some();
         if self.provider_id.as_deref() == Some(OPENAI_PROVIDER_ID) && !provider_bearer_configured {
             ProviderCapabilities {
                 image_generation: false,
+                standalone_image_generation,
                 hosted_web_search: HostedWebSearchCapability::Unavailable,
                 web_search_content: WebSearchContentCapability::Text,
                 ..ProviderCapabilities::default()
             }
         } else {
-            ProviderCapabilities::default()
+            ProviderCapabilities {
+                standalone_image_generation,
+                ..ProviderCapabilities::default()
+            }
         }
     }
 
@@ -155,8 +162,14 @@ impl ModelProvider for ConfiguredModelProvider {
         &self,
         setup: &ModelProviderRequestSetup,
     ) -> ProviderCapabilities {
+        let standalone_image_generation = self.info.is_openai()
+            || self.info.requires_openai_auth
+            || self.info.uses_openai_actor_authorization();
         if self.provider_id.as_deref() != Some(OPENAI_PROVIDER_ID) {
-            return ProviderCapabilities::default();
+            return ProviderCapabilities {
+                standalone_image_generation,
+                ..ProviderCapabilities::default()
+            };
         }
         let (image_generation, hosted_web_search, web_search_content) = match setup.auth_source {
             ModelProviderRequestAuthSource::ProviderConfigured => (
@@ -196,6 +209,7 @@ impl ModelProvider for ConfiguredModelProvider {
         };
         ProviderCapabilities {
             image_generation,
+            standalone_image_generation,
             hosted_web_search,
             web_search_content,
             ..ProviderCapabilities::default()
@@ -424,13 +438,56 @@ mod tests {
     }
 
     #[test]
-    fn configured_provider_uses_default_capabilities() {
+    fn configured_openai_provider_exposes_standalone_image_generation() {
         let provider = create_model_provider(
             ModelProviderInfo::create_openai_provider(/*base_url*/ None),
             /*auth_manager*/ None,
         );
 
-        assert_eq!(provider.capabilities(), ProviderCapabilities::default());
+        assert_eq!(
+            provider.capabilities(),
+            ProviderCapabilities {
+                standalone_image_generation: true,
+                ..ProviderCapabilities::default()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn standalone_image_generation_uses_exact_provider_predicate() {
+        let plain = create_model_provider_for_id(
+            "custom",
+            provider_for("https://example.test/v1".to_string()),
+            None,
+        );
+        assert!(!prepared_capabilities(&plain).await.standalone_image_generation);
+
+        let mut requires_openai_auth = provider_for("https://example.test/v1".to_string());
+        requires_openai_auth.requires_openai_auth = true;
+        let requires_openai_auth =
+            create_model_provider_for_id("custom", requires_openai_auth, None);
+        assert!(
+            prepared_capabilities(&requires_openai_auth)
+                .await
+                .standalone_image_generation
+        );
+
+        let mut actor_authorization = provider_for("https://example.test/v1".to_string());
+        actor_authorization.http_headers = Some(
+            [(
+                "x-openai-actor-authorization".to_string(),
+                "actor-token".to_string(),
+            )]
+            .into_iter()
+            .collect(),
+        );
+        let actor_authorization =
+            create_model_provider_for_id("custom", actor_authorization, None);
+        assert!(
+            prepared_capabilities(&actor_authorization)
+                .await
+                .standalone_image_generation
+        );
     }
 
     #[tokio::test]

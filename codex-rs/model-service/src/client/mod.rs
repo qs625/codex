@@ -283,6 +283,60 @@ struct CurrentClientSetup {
     api_auth: SharedAuthProvider,
 }
 
+struct AttemptInvocationContext {
+    backend: AttemptInvocationBackend,
+    visible_images: model_service_api::ModelVisibleImageIndex,
+}
+
+enum AttemptInvocationBackend {
+    Bound {
+        api_runtime_factory: model_service_api::SharedApiRuntimeFactory,
+        api_provider: ApiProvider,
+        api_auth: SharedAuthProvider,
+    },
+    Unavailable,
+}
+
+impl model_service_api::ModelAttemptInvocationContext for AttemptInvocationContext {
+    fn visible_images(&self) -> &model_service_api::ModelVisibleImageIndex {
+        &self.visible_images
+    }
+
+    fn generate_image(
+        &self,
+        request: model_service_api::ImageGenerationRequest,
+        turn_id: String,
+    ) -> model_service_api::ModelFuture<
+        '_,
+        std::result::Result<
+            model_service_api::ImageGenerationResult,
+            model_service_api::ModelRequestError,
+        >,
+    > {
+        let AttemptInvocationBackend::Bound {
+            api_runtime_factory,
+            api_provider,
+            api_auth,
+        } = &self.backend
+        else {
+            return Box::pin(async {
+                Err(model_service_api::ModelRequestError::new(
+                    "image generation is unavailable for this model transport",
+                ))
+            });
+        };
+        let client = api_runtime_factory
+            .image_generation_client(api_provider.clone(), Arc::clone(api_auth));
+        Box::pin(async move {
+            client
+                .generate(request, turn_id)
+                .await
+                .map_err(map_api_error)
+                .map_err(model_service_api::ModelRequestError::from_codex_err)
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct RequestRouteTelemetry {
     endpoint: &'static str,

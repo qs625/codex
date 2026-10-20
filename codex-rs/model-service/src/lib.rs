@@ -8,6 +8,7 @@ mod collaboration_mode_presets;
 mod compact_client;
 mod deps;
 mod endpoint_session;
+mod image_generation_client;
 pub mod manager;
 mod memories_client;
 pub mod model_info;

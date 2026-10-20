@@ -46,7 +46,10 @@ impl WebsocketSession {
 }
 
 pub(super) enum WebsocketStreamOutcome {
-    Stream(ResponseStream),
+    Stream {
+        stream: ResponseStream,
+        attempt_context: model_service_api::SharedModelAttemptInvocationContext,
+    },
     FallbackToHttp,
 }
 

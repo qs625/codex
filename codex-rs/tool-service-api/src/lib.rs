@@ -245,6 +245,7 @@ pub struct ToolParallelRequest<'a> {
 
 pub struct ToolDispatchRequest<'a> {
     pub tool: ToolSpecRequest<'a>,
+    pub attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     pub cancellation_token: CancellationToken,
     pub tracker: SharedToolTurnDiffTracker,
     pub call: ToolCall,

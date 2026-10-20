@@ -9,6 +9,7 @@ pub(crate) mod extension;
 pub(crate) mod function;
 pub(crate) mod goal;
 pub(crate) mod host_lifecycle;
+pub(crate) mod image_generation;
 pub(crate) mod mcp;
 pub(crate) mod runtime_state;
 pub(crate) mod workflow;
@@ -42,6 +43,7 @@ pub(crate) enum ToolDomain {
     Function,
     Goal,
     HostLifecycle,
+    ImageGeneration,
     Mcp,
     RuntimeState,
     Workflow,
@@ -65,6 +67,8 @@ pub(crate) fn classify_tool_name(
         ToolDomain::Goal
     } else if host_lifecycle::owns_tool_name(request, tool_name) {
         ToolDomain::HostLifecycle
+    } else if image_generation::owns_tool_name(request, tool_name) {
+        ToolDomain::ImageGeneration
     } else if mcp::owns_tool_name(request, tool_name) {
         ToolDomain::Mcp
     } else if agent::owns_tool_name(request, tool_name) {
@@ -117,6 +121,7 @@ pub(crate) fn model_visible_specs(
     specs.extend(function::specs(&request));
     specs.extend(goal::specs(&request));
     specs.extend(host_lifecycle::specs(&request));
+    specs.extend(image_generation::specs(&request));
     specs.extend(mcp::specs(&request));
     specs.extend(workflow::specs());
 
@@ -145,6 +150,7 @@ pub(crate) fn create_diff_consumer(
         ToolDomain::Function => function::create_diff_consumer(&request, tool_name),
         ToolDomain::Goal => goal::create_diff_consumer(&request, tool_name),
         ToolDomain::HostLifecycle => host_lifecycle::create_diff_consumer(&request, tool_name),
+        ToolDomain::ImageGeneration => image_generation::create_diff_consumer(&request, tool_name),
         ToolDomain::Mcp => mcp::create_diff_consumer(&request, tool_name),
         ToolDomain::RuntimeState => runtime_state::create_diff_consumer(&request, tool_name),
         ToolDomain::Workflow => workflow::create_diff_consumer(tool_name),
@@ -169,6 +175,7 @@ pub(crate) fn supports_parallel(
         ToolDomain::Function => function::supports_parallel(&request, call),
         ToolDomain::Goal => goal::supports_parallel(&request, call),
         ToolDomain::HostLifecycle => host_lifecycle::supports_parallel(&request, call),
+        ToolDomain::ImageGeneration => image_generation::supports_parallel(&request, call),
         ToolDomain::Mcp => mcp::supports_parallel(&request, call),
         ToolDomain::RuntimeState => runtime_state::supports_parallel(&request, call),
         ToolDomain::Workflow => workflow::supports_parallel(call),

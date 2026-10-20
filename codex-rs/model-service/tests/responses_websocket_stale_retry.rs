@@ -21,6 +21,7 @@ use model_service_api::ArcMonitorClientRuntime;
 use model_service_api::ChatCompletionsClientRuntime;
 use model_service_api::CompactClientRuntime;
 use model_service_api::DisabledApiRuntimeFactory;
+use model_service_api::ImageGenerationClientRuntime;
 use model_service_api::MemoriesClientRuntime;
 use model_service_api::ModelProviderAuthFuture;
 use model_service_api::ModelProviderAuthManager;
@@ -276,6 +277,14 @@ impl ApiRuntimeFactory for FakeApiRuntimeFactory {
         Box::new(FakeResponsesClient {
             state: Arc::clone(&self.websocket),
         })
+    }
+
+    fn image_generation_client(
+        &self,
+        provider: Provider,
+        auth: SharedAuthProvider,
+    ) -> Box<dyn ImageGenerationClientRuntime> {
+        DisabledApiRuntimeFactory.image_generation_client(provider, auth)
     }
 
     fn arc_monitor_client(&self) -> Box<dyn ArcMonitorClientRuntime> {
@@ -662,7 +671,7 @@ async fn stream_once(
     model_info: &ModelInfo,
     telemetry: &SharedSessionTelemetry,
 ) -> anyhow::Result<()> {
-    let mut stream = session
+    let (mut stream, _attempt_context) = session
         .stream(
             &test_prompt(),
             model_info,
@@ -715,7 +724,7 @@ async fn stream_with_input(
 ) -> anyhow::Result<()> {
     let mut prompt = test_prompt();
     prompt.input = input;
-    let stream = session
+    let (stream, _attempt_context) = session
         .stream(
             &prompt,
             model_info,
@@ -1035,7 +1044,7 @@ async fn request_local_http_fallback_does_not_change_another_session() -> anyhow
     let mut session_a = client.new_session();
     let mut session_b = client.new_session();
 
-    let stream_a = session_a
+    let (stream_a, _attempt_context_a) = session_a
         .stream(
             &test_prompt(),
             &model_info,
@@ -1047,7 +1056,7 @@ async fn request_local_http_fallback_does_not_change_another_session() -> anyhow
             &InferenceTraceContext::disabled(),
         )
         .await?;
-    let stream_b = session_b
+    let (stream_b, _attempt_context_b) = session_b
         .stream(
             &test_prompt(),
             &model_info,

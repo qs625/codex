@@ -1657,13 +1657,6 @@ pub(crate) async fn run_sampling_request(
     };
 
     let base_instructions = sess.get_base_instructions().await;
-    let _code_mode_worker = crate::code_mode_turn_bridge::start_turn_worker(
-        &sess.services.code_mode_service,
-        &sess,
-        &turn_context,
-        Arc::clone(&tool_inputs),
-        Arc::clone(&turn_diff_tracker),
-    );
     client_session.begin_request_transport();
     let mut retries = 0u64;
     let mut checkpoint_canonical_assistant_message = None;
@@ -1998,11 +1991,13 @@ pub(crate) async fn dispatch_tool_call(
     call: tool_service_api::ToolCall,
     display_item_id: String,
     source: tool_service_api::ToolCallSource,
+    attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     cancellation_token: CancellationToken,
 ) -> Result<tool_service_api::ToolCallOutcome, FunctionCallError> {
     tool_service
         .dispatch_tool(tool_service_api::ToolDispatchRequest {
             tool: tool_service_request(&sess, &turn_context, &tool_inputs),
+            attempt_context,
             cancellation_token,
             tracker,
             call,
@@ -2020,6 +2015,7 @@ pub(crate) async fn handle_tool_call(
     tracker: SharedTurnDiffTracker,
     call: tool_service_api::ToolCall,
     display_item_id: String,
+    attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     cancellation_token: CancellationToken,
 ) -> Result<crate::stream_events_utils::InFlightToolResult, CodexErr> {
     let error_call = call.clone();
@@ -2032,6 +2028,7 @@ pub(crate) async fn handle_tool_call(
         call,
         display_item_id,
         tool_service_api::ToolCallSource::Direct,
+        attempt_context,
         cancellation_token,
     )
     .await
@@ -2607,8 +2604,8 @@ async fn try_run_sampling_request(
         turn_context.model_info.slug.as_str(),
         turn_context.provider.info().name.as_str(),
     );
-    let mut stream = client_session
-        .stream_responses(TurnModelRequest {
+    let started_response = client_session
+        .stream_responses_started(TurnModelRequest {
             request: model_service_api::ResponsesModelRequest {
                 input: prompt.input.clone(),
                 tools: prompt.tools.clone(),
@@ -2634,6 +2631,16 @@ async fn try_run_sampling_request(
         .await
         .map_err(|_| CodexErr::TurnAborted)?
         .map_err(|err| err.into_codex_err())?;
+    let mut stream = started_response.stream;
+    let attempt_context = started_response.attempt_context;
+    let _code_mode_worker = crate::code_mode_turn_bridge::start_turn_worker(
+        &sess.services.code_mode_service,
+        &sess,
+        &turn_context,
+        Arc::clone(&tool_inputs),
+        Arc::clone(&turn_diff_tracker),
+        Arc::clone(&attempt_context),
+    );
     let mut in_flight: FuturesOrdered<InFlightFuture<'static>> = FuturesOrdered::new();
     let mut completed_tool_results = Vec::new();
     let mut needs_follow_up = false;
@@ -2862,6 +2869,7 @@ async fn try_run_sampling_request(
                     sampling_attempt_id: sampling_attempt_id.clone(),
                     assistant_message_display_id: projected_display_id,
                     suppress_assistant_message_display,
+                    attempt_context: Arc::clone(&attempt_context),
                 };
 
                 let preempt_for_mailbox_mail = match &item {

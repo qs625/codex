@@ -19,7 +19,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 #[test]
-fn hosted_model_tool_specs_include_web_search_and_image_generation() {
+fn hosted_model_tool_specs_exclude_native_image_generation() {
     let mut features = Features::with_defaults();
     features.enable(Feature::ImageGeneration);
     let model_info = model_info();
@@ -38,18 +38,13 @@ fn hosted_model_tool_specs_include_web_search_and_image_generation() {
 
     assert_eq!(
         hosted_model_tool_specs(&config),
-        vec![
-            ToolSpec::WebSearch {
-                external_web_access: Some(true),
-                filters: None,
-                user_location: None,
-                search_context_size: None,
-                search_content_types: None,
-            },
-            ToolSpec::ImageGeneration {
-                output_format: "png".to_string(),
-            },
-        ]
+        vec![ToolSpec::WebSearch {
+            external_web_access: Some(true),
+            filters: None,
+            user_location: None,
+            search_context_size: None,
+            search_content_types: None,
+        }]
     );
 }
 
@@ -164,7 +159,7 @@ fn disabled_provider_or_mode_omits_hosted_web_search() {
 }
 
 #[test]
-fn unavailable_hosted_web_search_does_not_remove_other_hosted_tools() {
+fn unavailable_hosted_web_search_does_not_remove_non_hosted_search_tool() {
     let mut features = Features::with_defaults();
     features.enable(Feature::ImageGeneration);
     features.enable(Feature::ToolSearch);
@@ -187,12 +182,7 @@ fn unavailable_hosted_web_search_does_not_remove_other_hosted_tools() {
         windows_sandbox_level: WindowsSandboxLevel::Disabled,
     });
 
-    assert_eq!(
-        hosted_model_tool_specs(&config),
-        vec![ToolSpec::ImageGeneration {
-            output_format: "png".to_string(),
-        }]
-    );
+    assert!(hosted_model_tool_specs(&config).is_empty());
     assert_eq!(config.unsupported_hosted_web_search_mode, None);
     assert!(
         config.search_tool,

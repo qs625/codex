@@ -4163,6 +4163,7 @@ pub(crate) async fn dispatch_tool_via_tool_service(
         },
         call_id.to_string(),
         source,
+        model_service_api::unavailable_model_attempt_context(),
         CancellationToken::new(),
     )
     .await?

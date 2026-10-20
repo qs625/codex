@@ -3563,6 +3563,7 @@ dependencies = [
  "codex-utils-string",
  "command-service-api",
  "mcp-types",
+ "model-service-api",
  "pretty_assertions",
  "protocol",
  "serde",
@@ -8885,6 +8886,7 @@ dependencies = [
  "assert_matches",
  "async-channel",
  "async-trait",
+ "base64 0.22.1",
  "bytes",
  "chrono",
  "codex-auth-types",
@@ -8921,6 +8923,7 @@ dependencies = [
  "transport-client-types",
  "tungstenite",
  "url",
+ "uuid",
  "wiremock",
 ]
 
