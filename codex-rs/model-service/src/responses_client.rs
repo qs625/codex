@@ -31,6 +31,7 @@ use crate::responses_sse::spawn_response_stream;
 pub struct ResponsesClient<T: HttpTransport> {
     session: EndpointSession<T>,
     sse_telemetry: Option<Arc<dyn SseTelemetry>>,
+    request_telemetry: Option<Arc<dyn RequestTelemetry>>,
 }
 
 impl<T: HttpTransport> ResponsesClient<T> {
@@ -38,6 +39,7 @@ impl<T: HttpTransport> ResponsesClient<T> {
         Self {
             session: EndpointSession::new(transport, provider, auth),
             sse_telemetry: None,
+            request_telemetry: None,
         }
     }
 
@@ -47,8 +49,9 @@ impl<T: HttpTransport> ResponsesClient<T> {
         sse: Option<Arc<dyn SseTelemetry>>,
     ) -> Self {
         Self {
-            session: self.session.with_request_telemetry(request),
+            session: self.session.with_request_telemetry(request.clone()),
             sse_telemetry: sse,
+            request_telemetry: request,
         }
     }
 
@@ -75,7 +78,12 @@ impl<T: HttpTransport> ResponsesClient<T> {
         make_responses_input_items_compatible(&mut request.input, &mut request.input_sources);
         validate_responses_input_items(&request.input, &request.input_sources)?;
         let input_sources = request.input_sources.clone();
-        let mut body = serde_json::to_value(&request).map_err(|error| {
+        let serialize_started = std::time::Instant::now();
+        let body_result = serde_json::to_value(&request);
+        if let Some(telemetry) = &self.request_telemetry {
+            telemetry.on_request_serialize(serialize_started.elapsed(), body_result.is_ok());
+        }
+        let mut body = body_result.map_err(|error| {
             ApiError::Stream(format!("failed to encode responses request: {error}"))
         })?;
         if request.store && self.session.provider().is_azure_responses_endpoint() {

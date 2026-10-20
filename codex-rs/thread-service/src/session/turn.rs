@@ -1635,6 +1635,41 @@ pub(crate) async fn run_sampling_request(
         cancellation_token,
         assistant_message_display_id,
     } = request;
+    let _logical_request = client_session.begin_logical_request();
+    run_sampling_request_inner(SamplingRequest {
+        tool_inputs_override,
+        sess,
+        turn_context,
+        turn_store,
+        turn_diff_tracker,
+        client_session,
+        turn_metadata_header,
+        input,
+        explicitly_enabled_connectors,
+        skills_outcome,
+        cancellation_token,
+        assistant_message_display_id,
+    })
+    .await
+}
+
+async fn run_sampling_request_inner(
+    request: SamplingRequest<'_>,
+) -> CodexResult<SamplingRequestResult> {
+    let SamplingRequest {
+        tool_inputs_override,
+        sess,
+        turn_context,
+        turn_store,
+        turn_diff_tracker,
+        client_session,
+        turn_metadata_header,
+        input,
+        explicitly_enabled_connectors,
+        skills_outcome,
+        cancellation_token,
+        assistant_message_display_id,
+    } = request;
     if let Some(err) = unsupported_hosted_web_search_error(turn_context.as_ref()) {
         return Err(err);
     }
@@ -1747,7 +1782,9 @@ pub(crate) async fn run_sampling_request(
                     client_session.reset_websocket_session();
                     client_session.begin_request_transport();
                 }
-                wait_for_retry(&cancellation_token, retry_delay(&source, retries)).await?;
+                let delay = retry_delay(&source, retries);
+                client_session.approved_note_retry_backoff(retries, delay);
+                wait_for_retry(&cancellation_token, delay).await?;
                 continue;
             }
             Err(SamplingAttemptError::Error(err)) => err,
@@ -1772,6 +1809,7 @@ pub(crate) async fn run_sampling_request(
             error = %err,
             "retryable stream failure; rebuilding the request from durable history"
         );
+        client_session.approved_note_retry_backoff(retries, delay);
         wait_for_retry(&cancellation_token, delay).await?;
     }
 }

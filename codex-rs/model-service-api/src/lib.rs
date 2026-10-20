@@ -12,6 +12,7 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use transport_client_types::Request;
 use transport_client_types::Response;
@@ -896,6 +897,18 @@ pub trait ModelTurnClientApi: Send {
     /// Start a new sampling or compact request with an independent transport phase.
     fn begin_request_transport(&mut self);
 
+    /// Delimit one caller-visible logical provider request.  This deliberately
+    /// differs from `begin_request_transport`: the latter is reset while a
+    /// request retries, whereas this pair spans those retries and a WS->HTTP
+    /// transition.  Default hooks keep small test and legacy delegates narrow.
+    fn begin_logical_request(&mut self) -> Box<dyn LogicalRequestScope> {
+        Box::new(NoopLogicalRequestScope)
+    }
+
+    /// Notes an already-approved outer retry delay. This hook is observational
+    /// only: callers retain ownership of the actual sleep and cancellation.
+    fn approved_note_retry_backoff(&mut self, _retry_ordinal: u64, _planned_delay: Duration) {}
+
     /// Whether the current request has irreversibly entered its fallback transport phase.
     fn fallback_transport_active(&self) -> bool;
 
@@ -942,3 +955,11 @@ pub trait ModelTurnClientApi: Send {
         model_info: ModelInfo,
     ) -> bool;
 }
+
+/// An owned logical-request lifetime.  It intentionally does not borrow the
+/// client, so dropping a cancelled future still closes the exact request that
+/// opened it.
+pub trait LogicalRequestScope: Send {}
+
+pub struct NoopLogicalRequestScope;
+impl LogicalRequestScope for NoopLogicalRequestScope {}

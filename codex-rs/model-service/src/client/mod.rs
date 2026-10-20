@@ -325,8 +325,8 @@ impl model_service_api::ModelAttemptInvocationContext for AttemptInvocationConte
                 ))
             });
         };
-        let client = api_runtime_factory
-            .image_generation_client(api_provider.clone(), Arc::clone(api_auth));
+        let client =
+            api_runtime_factory.image_generation_client(api_provider.clone(), Arc::clone(api_auth));
         Box::pin(async move {
             client
                 .generate(request, turn_id)
@@ -396,6 +396,25 @@ pub struct ModelClientSession {
     /// keep sending it unchanged between turn requests (e.g., for retries, incremental
     /// appends, or continuation requests), and must not send it between different turns.
     turn_state: Arc<OnceLock<String>>,
+    /// Correlation is owned by the caller-visible sampling lifecycle, not by a
+    /// particular websocket send.  A reconnect or HTTP fallback therefore
+    /// retains this id while allocating a new send ordinal.
+    logical_request: Arc<StdMutex<LogicalRequestState>>,
+}
+
+#[derive(Default)]
+struct LogicalRequestState {
+    id: Option<u64>,
+    next_send_ordinal: u64,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ProviderAttemptTiming {
+    pub(super) context: model_service_api::ProviderAttemptContext,
+    pub(super) send_started: std::time::Instant,
+    /// HTTP: response headers received. WS: request frame send completed.
+    pub(super) transport_ready: std::time::Instant,
+    pub(super) transport: &'static str,
 }
 
 #[derive(Debug, Default)]

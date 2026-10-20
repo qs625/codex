@@ -1,13 +1,6 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use transport_client::Request;
-use transport_client::Response;
-use transport_client::RetryPolicy;
-use transport_client::StreamResponse;
-use transport_client::TransportError;
-use transport_client::run_with_retry;
-use transport_client_types::RequestTelemetry;
 use eventsource_stream::Event;
 use http::StatusCode;
 use model_service_api::ApiError;
@@ -17,6 +10,13 @@ use protocol::models::ResponseItem;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message;
+use transport_client::Request;
+use transport_client::Response;
+use transport_client::RetryPolicy;
+use transport_client::StreamResponse;
+use transport_client::TransportError;
+use transport_client::run_with_retry;
+use transport_client_types::RequestTelemetry;
 
 pub(crate) fn summarize_sse_poll(
     result: &Result<
@@ -163,6 +163,9 @@ where
         let send = send.clone();
         async move {
             let start = Instant::now();
+            if let Some(telemetry) = telemetry.as_ref() {
+                telemetry.on_request_send_started(attempt);
+            }
             let result = send(request).await;
             if let Some(telemetry) = telemetry.as_ref() {
                 let (status, error) = match &result {

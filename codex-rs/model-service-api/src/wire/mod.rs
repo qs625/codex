@@ -480,9 +480,27 @@ pub trait SseTelemetry: Send + Sync {
 
 /// Telemetry for Responses WebSocket transport.
 pub trait WebsocketTelemetry: Send + Sync {
-    fn on_ws_request(&self, duration: Duration, error: Option<&ApiError>, connection_reused: bool);
+    fn on_ws_request(
+        &self,
+        context: ProviderAttemptContext,
+        duration: Duration,
+        error: Option<&ApiError>,
+        connection_reused: bool,
+    );
 
     fn on_ws_event(&self, event: Option<&WebsocketEventTelemetry>, duration: Duration);
+}
+
+/// Immutable attribution for one concrete provider send.
+///
+/// The logical request id remains stable across reconnects and fallback. The
+/// send ordinal is assigned immediately before a websocket frame is handed to
+/// the transport, preventing cached connections from inheriting the previous
+/// request's attribution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProviderAttemptContext {
+    pub logical_request_id: u64,
+    pub send_ordinal: u64,
 }
 
 pub type ApiRuntimeFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -542,6 +560,7 @@ pub trait ResponsesWebsocketConnectionRuntime: Send + Sync {
         &self,
         request: ResponsesWsRequest,
         connection_reused: bool,
+        context: ProviderAttemptContext,
     ) -> ApiRuntimeFuture<'_, Result<ResponseStream, ApiError>>;
 }
 

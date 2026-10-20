@@ -1,4 +1,35 @@
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+struct StreamTerminalGuard {
+    emitted: AtomicBool,
+    context: Option<model_service_api::ProviderAttemptContext>,
+    outcome: &'static str,
+}
+
+impl StreamTerminalGuard {
+    fn new(context: Option<model_service_api::ProviderAttemptContext>) -> Self {
+        Self {
+            emitted: AtomicBool::new(false),
+            context,
+            outcome: "caller_cancelled",
+        }
+    }
+
+    fn outcome(&mut self, outcome: &'static str) {
+        self.outcome = outcome;
+    }
+}
+
+impl Drop for StreamTerminalGuard {
+    fn drop(&mut self) {
+        if !self.emitted.swap(true, Ordering::AcqRel)
+            && let Some(context) = self.context
+        {
+            tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_terminal", logical_request_id = context.logical_request_id, send_ordinal = context.send_ordinal, outcome = self.outcome);
+        }
+    }
+}
 
 const RESPONSE_STREAM_CHANNEL_CAPACITY: usize = 1600;
 const STREAM_DROPPED_REASON: &str = "response stream dropped before provider terminal event";
@@ -14,6 +45,8 @@ pub(super) fn map_response_stream(
     session_telemetry: SharedSessionTelemetry,
     inference_trace_attempt: InferenceTraceAttempt,
     probe_lease: Option<Arc<RequestProbeLease>>,
+    attempt_timing: Option<ProviderAttemptTiming>,
+    first_event_already_timed: bool,
 ) -> (ResponseStream, oneshot::Receiver<LastResponse>) {
     let upstream_request_id = api_stream.upstream_request_id().map(str::to_string);
     map_response_events(
@@ -22,6 +55,8 @@ pub(super) fn map_response_stream(
         session_telemetry,
         inference_trace_attempt,
         probe_lease,
+        attempt_timing,
+        first_event_already_timed,
     )
 }
 
@@ -31,6 +66,8 @@ fn map_response_events<S>(
     session_telemetry: SharedSessionTelemetry,
     inference_trace_attempt: InferenceTraceAttempt,
     probe_lease: Option<Arc<RequestProbeLease>>,
+    attempt_timing: Option<ProviderAttemptTiming>,
+    first_event_already_timed: bool,
 ) -> (ResponseStream, oneshot::Receiver<LastResponse>)
 where
     S: futures::Stream<Item = std::result::Result<ResponseEvent, ApiError>>
@@ -45,7 +82,8 @@ where
     let consumer_dropped_for_stream = consumer_dropped.clone();
 
     tokio::spawn(async move {
-        let mut logged_error = false;
+        let mut terminal = StreamTerminalGuard::new(attempt_timing.map(|timing| timing.context));
+        let mut first_nonmetadata_seen = first_event_already_timed;
         let mut tx_last_response = Some(tx_last_response);
         let mut items_added: Vec<ResponseItem> = Vec::new();
         let mut api_stream = api_stream;
@@ -64,6 +102,7 @@ where
                         upstream_request_id,
                         &items_added,
                     );
+                    terminal.outcome("caller_cancelled");
                     return;
                 }
                 event = api_stream.next() => event,
@@ -71,6 +110,15 @@ where
             let Some(event) = event else {
                 break;
             };
+            if let Ok(event) = &event
+                && !first_nonmetadata_seen
+                && !response_event_is_metadata(event)
+            {
+                first_nonmetadata_seen = true;
+                if let Some(timing) = attempt_timing {
+                    record_first_event(timing);
+                }
+            }
             match event {
                 Ok(ResponseEvent::OutputItemDone(item)) => {
                     items_added.push(item.clone());
@@ -87,6 +135,7 @@ where
                             upstream_request_id,
                             &items_added,
                         );
+                        terminal.outcome("caller_cancelled");
                         return;
                     }
                 }
@@ -133,8 +182,11 @@ where
                         .await
                         .is_err()
                     {
+                        terminal.outcome("caller_cancelled");
                         return;
                     }
+                    terminal.outcome("completed");
+                    return;
                 }
                 Ok(event) => {
                     if tx_event.send(Ok(event)).await.is_err() {
@@ -146,6 +198,7 @@ where
                             upstream_request_id,
                             &items_added,
                         );
+                        terminal.outcome("caller_cancelled");
                         return;
                     }
                 }
@@ -166,13 +219,13 @@ where
                         upstream_request_id,
                         &items_added,
                     );
-                    if !logged_error {
-                        session_telemetry.see_event_completed_failed(&mapped);
-                        logged_error = true;
-                    }
+                    session_telemetry.see_event_completed_failed(&mapped);
                     if tx_event.send(Err(mapped)).await.is_err() {
+                        terminal.outcome("caller_cancelled");
                         return;
                     }
+                    terminal.outcome("provider_failure");
+                    return;
                 }
             }
         }
@@ -184,6 +237,7 @@ where
             upstream_request_id,
             &items_added,
         );
+        terminal.outcome("provider_eof");
     });
 
     (
@@ -193,4 +247,50 @@ where
         },
         rx_last_response,
     )
+}
+
+fn response_event_is_metadata(event: &ResponseEvent) -> bool {
+    matches!(
+        event,
+        ResponseEvent::ServerModel(_)
+            | ResponseEvent::ModelsEtag(_)
+            | ResponseEvent::ServerReasoningIncluded(_)
+            | ResponseEvent::RateLimits(_)
+    )
+}
+
+fn record_first_event(timing: ProviderAttemptTiming) {
+    let now = std::time::Instant::now();
+    let total_first_event_ms = now
+        .saturating_duration_since(timing.send_started)
+        .as_millis() as u64;
+    let post_ready_ms = now
+        .saturating_duration_since(timing.transport_ready)
+        .as_millis() as u64;
+    match timing.transport {
+        "http" => {
+            tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_first_event", logical_request_id = timing.context.logical_request_id, send_ordinal = timing.context.send_ordinal, total_first_event_ms, post_headers_first_event_ms = post_ready_ms)
+        }
+        "websocket" => {
+            tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_first_event", logical_request_id = timing.context.logical_request_id, send_ordinal = timing.context.send_ordinal, total_first_event_ms, post_send_first_event_ms = post_ready_ms)
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_guard_defaults_to_caller_cancelled() {
+        assert_eq!(StreamTerminalGuard::new(None).outcome, "caller_cancelled");
+    }
+
+    #[test]
+    fn provider_eof_requires_the_stream_to_set_it_explicitly() {
+        let mut guard = StreamTerminalGuard::new(None);
+        guard.outcome("provider_eof");
+        assert_eq!(guard.outcome, "provider_eof");
+    }
 }

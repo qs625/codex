@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -30,6 +29,7 @@ use model_service_api::ModelProviderInfo;
 use model_service_api::ModelProviderUnauthorizedRecovery;
 use model_service_api::ModelProviderUnauthorizedRecoveryStepResult;
 use model_service_api::Provider;
+use model_service_api::ProviderAttemptContext;
 use model_service_api::RealtimeCallClientRuntime;
 use model_service_api::RealtimeWebsocketClientRuntime;
 use model_service_api::ResponseEvent;
@@ -75,6 +75,8 @@ struct FakeWebsocketState {
     unauthorized_connections_remaining: AtomicUsize,
     fail_first_reused_send: AtomicBool,
     requests: Mutex<Vec<RecordedWebsocketRequest>>,
+    logical_request_ids: Mutex<Vec<u64>>,
+    send_contexts: Mutex<Vec<ProviderAttemptContext>>,
     connect_turn_states: Mutex<Vec<Option<String>>>,
     auth_headers: Mutex<Vec<(String, Option<String>)>>,
     http_request_turn_states: Mutex<Vec<Option<String>>>,
@@ -98,6 +100,7 @@ impl FakeWebsocketState {
         connection_id: usize,
         connection_reused: bool,
         previous_response_id: Option<String>,
+        context: model_service_api::ProviderAttemptContext,
     ) {
         self.requests
             .lock()
@@ -107,10 +110,32 @@ impl FakeWebsocketState {
                 connection_reused,
                 previous_response_id,
             });
+        self.logical_request_ids
+            .lock()
+            .expect("logical request ids mutex")
+            .push(context.logical_request_id);
+        self.send_contexts
+            .lock()
+            .expect("send contexts mutex")
+            .push(context);
     }
 
     fn requests(&self) -> Vec<RecordedWebsocketRequest> {
         self.requests.lock().expect("requests mutex").clone()
+    }
+
+    fn logical_request_ids(&self) -> Vec<u64> {
+        self.logical_request_ids
+            .lock()
+            .expect("logical request ids mutex")
+            .clone()
+    }
+
+    fn send_contexts(&self) -> Vec<ProviderAttemptContext> {
+        self.send_contexts
+            .lock()
+            .expect("send contexts mutex")
+            .clone()
     }
 
     fn connect_count(&self) -> usize {
@@ -522,14 +547,19 @@ impl ResponsesWebsocketConnectionRuntime for FakeWebsocketConnection {
         &self,
         request: ResponsesWsRequest,
         connection_reused: bool,
+        context: ProviderAttemptContext,
     ) -> model_service_api::ApiRuntimeFuture<'_, Result<ApiResponseStream, ApiError>> {
         Box::pin(async move {
             let previous_response_id = match request {
                 ResponsesWsRequest::ResponseCreate(request) => request.previous_response_id,
                 ResponsesWsRequest::ResponseProcessed(_) => None,
             };
-            self.state
-                .record_request(self.connection_id, connection_reused, previous_response_id);
+            self.state.record_request(
+                self.connection_id,
+                connection_reused,
+                previous_response_id,
+                context,
+            );
             if connection_reused
                 && self
                     .state
@@ -876,6 +906,14 @@ async fn fresh_session_reused_websocket_send_closed_reconnects_with_full_create(
 
     assert_eq!(websocket.connect_count(), 2);
     assert_eq!(websocket.http_request_count(), 0);
+    let logical_request_ids = websocket.logical_request_ids();
+    assert_eq!(logical_request_ids.len(), 3);
+    assert_ne!(logical_request_ids[0], logical_request_ids[1]);
+    assert_eq!(logical_request_ids[1], logical_request_ids[2]);
+    let send_contexts = websocket.send_contexts();
+    assert_eq!(send_contexts[0].send_ordinal, 1);
+    assert_eq!(send_contexts[1].send_ordinal, 1);
+    assert!(send_contexts[1].send_ordinal < send_contexts[2].send_ordinal);
     assert_eq!(
         websocket.requests(),
         vec![

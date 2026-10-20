@@ -204,7 +204,14 @@ async fn property_name_error_uses_actual_websocket_source_after_compatibility_fi
         .await
         .expect("connect responses websocket");
     let mut stream = connection
-        .stream_request(property_name_request(&target), false)
+        .stream_request(
+            property_name_request(&target),
+            false,
+            model_service_api::ProviderAttemptContext {
+                logical_request_id: 1,
+                send_ordinal: 1,
+            },
+        )
         .await
         .expect("start response stream");
 
@@ -259,7 +266,14 @@ async fn top_level_websocket_error_without_status_preserves_context_window_class
         .await
         .expect("connect responses websocket");
     let mut stream = connection
-        .stream_request(request(), false)
+        .stream_request(
+            request(),
+            false,
+            model_service_api::ProviderAttemptContext {
+                logical_request_id: 1,
+                send_ordinal: 1,
+            },
+        )
         .await
         .expect("start response stream");
 
@@ -310,7 +324,14 @@ async fn websocket_control_chatter_does_not_extend_idle_timeout() {
         .await
         .expect("connect responses websocket");
     let mut stream = connection
-        .stream_request(request(), false)
+        .stream_request(
+            request(),
+            false,
+            model_service_api::ProviderAttemptContext {
+                logical_request_id: 1,
+                send_ordinal: 1,
+            },
+        )
         .await
         .expect("start response stream");
 
@@ -364,7 +385,14 @@ async fn websocket_progress_resets_idle_timeout() {
         .await
         .expect("connect responses websocket");
     let mut stream = connection
-        .stream_request(request(), false)
+        .stream_request(
+            request(),
+            false,
+            model_service_api::ProviderAttemptContext {
+                logical_request_id: 1,
+                send_ordinal: 1,
+            },
+        )
         .await
         .expect("start response stream");
 
@@ -408,7 +436,14 @@ async fn websocket_backpressure_preserves_terminal_error_and_releases_connection
         .await
         .expect("connect responses websocket");
     let mut stream = connection
-        .stream_request(request(), false)
+        .stream_request(
+            request(),
+            false,
+            model_service_api::ProviderAttemptContext {
+                logical_request_id: 1,
+                send_ordinal: 1,
+            },
+        )
         .await
         .expect("start response stream");
 
