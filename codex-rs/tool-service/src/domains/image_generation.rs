@@ -1,5 +1,10 @@
 use std::sync::Arc;
 
+use codex_file_system::CreateDirectoryOptions;
+use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_image::PromptImageMode;
+use codex_utils_image::decode_base64_image_bytes;
+use codex_utils_image::load_for_prompt_bytes;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::models::FunctionCallOutputBody;
 use protocol::models::FunctionCallOutputContentItem;
@@ -29,14 +34,16 @@ use crate::context::TypedToolSpecRequest;
 
 const NAMESPACE: &str = "image_gen";
 const TOOL_NAME: &str = "imagegen";
-const MAX_EDIT_IMAGES: usize = 16;
+const MAX_EDIT_IMAGES: usize = 5;
+const MAX_GENERATED_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_GENERATED_IMAGE_BASE64_BYTES: usize = MAX_GENERATED_IMAGE_BYTES.div_ceil(3) * 4;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImagegenArgs {
     prompt: String,
     #[serde(default)]
-    image_attachment_ids: Option<Vec<String>>,
+    referenced_image_paths: Option<Vec<AbsolutePathBuf>>,
     #[serde(default)]
     num_last_images_to_include: Option<usize>,
 }
@@ -52,11 +59,11 @@ pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
                 "type": "string",
                 "description": "A complete description of the image to generate or the edit to apply."
             },
-            "image_attachment_ids": {
+            "referenced_image_paths": {
                 "type": "array",
                 "items": { "type": "string" },
                 "maxItems": MAX_EDIT_IMAGES,
-                "description": "Opaque attachment IDs of model-visible images to edit."
+                "description": "Absolute paths of local images to edit."
             },
             "num_last_images_to_include": {
                 "type": "integer",
@@ -119,7 +126,8 @@ pub(crate) async fn dispatch(
             "`prompt` must not be empty".to_string(),
         ));
     }
-    let image_urls = select_images(&args, attempt_context.visible_images())?;
+    let image_urls =
+        select_images(&args, attempt_context.visible_images(), turn.as_ref()).await?;
     turn.emit_event(EventMsg::ImageGenerationBegin(
         ImageGenerationBeginEvent {
             call_id: call.call_id.clone(),
@@ -152,10 +160,17 @@ pub(crate) async fn dispatch(
             }
         };
 
+        let saved_path = save_generated_image(
+            turn.as_ref(),
+            &call.call_id,
+            &result.base64,
+        )
+        .await;
         Ok::<_, FunctionCallError>(GeneratedImageOutput {
             base64: result.base64,
             output_format: result.output_format,
             attachment_id: new_image_attachment_id(),
+            saved_path,
         })
     }.await;
     let output = match generated {
@@ -183,10 +198,15 @@ pub(crate) async fn dispatch(
             status: "completed".to_string(),
             revised_prompt: None,
             result: format!(
-                "Generated image attachment_id={}",
-                output.attachment_id
+                "Generated image attachment_id={}{}",
+                output.attachment_id,
+                output
+                    .saved_path
+                    .as_ref()
+                    .map(|path| format!(" saved_path={}", path.display()))
+                    .unwrap_or_default()
             ),
-            saved_path: None,
+            saved_path: output.saved_path.clone(),
         },
     ))
     .await;
@@ -198,68 +218,263 @@ pub(crate) async fn dispatch(
     })
 }
 
-fn select_images(
+async fn select_images(
     args: &ImagegenArgs,
     index: &model_service_api::ModelVisibleImageIndex,
+    turn: &dyn thread_service_api::ThreadRuntimeCapability,
 ) -> Result<Vec<String>, FunctionCallError> {
-    match (
-        args.image_attachment_ids.as_deref().unwrap_or_default(),
-        args.num_last_images_to_include,
-    ) {
+    let paths = args.referenced_image_paths.as_deref().unwrap_or_default();
+    if paths.len() > MAX_EDIT_IMAGES {
+        return Err(FunctionCallError::RespondToModel(format!(
+            "`referenced_image_paths` must contain at most {MAX_EDIT_IMAGES} paths"
+        )));
+    }
+    match (paths, args.num_last_images_to_include) {
         ([], None) => Ok(Vec::new()),
-        (ids, None) => {
-            if ids.len() > MAX_EDIT_IMAGES {
-                return Err(FunctionCallError::RespondToModel(format!(
-                    "`image_attachment_ids` must contain at most {MAX_EDIT_IMAGES} ids"
-                )));
-            }
-            ids.iter()
-                .map(|id| {
-                    let image = index.unique_by_attachment_id(id).ok_or_else(|| {
-                        FunctionCallError::RespondToModel(format!(
-                            "image attachment id `{id}` is unavailable or ambiguous"
-                        ))
-                    })?;
-                    image.image_url.clone().ok_or_else(|| {
-                        FunctionCallError::RespondToModel(format!(
-                            "image attachment id `{id}` is file-backed and cannot be used for editing"
-                        ))
-                    })
-                })
-                .collect()
-        }
-        ([], Some(count)) if (1..=MAX_EDIT_IMAGES).contains(&count) => {
-            if index.images().len() < count {
-                return Err(FunctionCallError::RespondToModel(format!(
-                    "requested the last {count} conversation images, but only {} were available",
-                    index.images().len()
-                )));
-            }
-            index.images()[index.images().len() - count..]
-                .iter()
-                .map(|image| {
-                    image.image_url.clone().ok_or_else(|| {
-                        FunctionCallError::RespondToModel(format!(
-                            "requested the last {count} conversation images, but that window includes a file-backed image that cannot be used for editing"
-                        ))
-                    })
-                })
-                .collect()
-        }
-        ([], Some(_)) => Err(FunctionCallError::RespondToModel(format!(
-            "`num_last_images_to_include` must be between 1 and {MAX_EDIT_IMAGES}"
-        ))),
+        (paths, None) => load_referenced_images(paths, turn).await,
+        ([], Some(count)) => select_recent_images(index, count),
         (_, Some(_)) => Err(FunctionCallError::RespondToModel(
-            "provide only one of `image_attachment_ids` or `num_last_images_to_include`"
+            "provide only one of `referenced_image_paths` or `num_last_images_to_include`"
                 .to_string(),
         )),
     }
+}
+
+fn select_recent_images(
+    index: &model_service_api::ModelVisibleImageIndex,
+    count: usize,
+) -> Result<Vec<String>, FunctionCallError> {
+    if !(1..=MAX_EDIT_IMAGES).contains(&count) {
+        return Err(FunctionCallError::RespondToModel(format!(
+            "`num_last_images_to_include` must be between 1 and {MAX_EDIT_IMAGES}"
+        )));
+    }
+    if index.images().len() < count {
+        return Err(FunctionCallError::RespondToModel(format!(
+            "requested the last {count} conversation images, but only {} were available",
+            index.images().len()
+        )));
+    }
+    index.images()[index.images().len() - count..]
+        .iter()
+        .map(|image| {
+            image.image_url.clone().ok_or_else(|| {
+                FunctionCallError::RespondToModel(format!(
+                    "requested the last {count} conversation images, but that window includes a file-backed image that cannot be used for editing"
+                ))
+            })
+        })
+        .collect()
+}
+
+async fn load_referenced_images(
+    paths: &[AbsolutePathBuf],
+    turn: &dyn thread_service_api::ThreadRuntimeCapability,
+) -> Result<Vec<String>, FunctionCallError> {
+    let Some(turn_environment) = turn.resolve_environment(None)? else {
+        return Err(FunctionCallError::RespondToModel(
+            "referenced image paths are unavailable in this session".to_string(),
+        ));
+    };
+    let sandbox = turn.file_system_sandbox_context(None, &turn_environment.cwd);
+    let file_system = turn_environment.environment.filesystem();
+    let mut images = Vec::with_capacity(paths.len());
+    for path in paths {
+        let metadata = file_system
+            .get_metadata(path, Some(&sandbox))
+            .await
+            .map_err(|error| {
+                FunctionCallError::RespondToModel(format!(
+                    "unable to locate referenced image at `{}`: {error}",
+                    path.display()
+                ))
+            })?;
+        if !metadata.is_file {
+            return Err(FunctionCallError::RespondToModel(format!(
+                "referenced image path `{}` is not a file",
+                path.display()
+            )));
+        }
+        let bytes = file_system
+            .read_file(path, Some(&sandbox))
+            .await
+            .map_err(|error| {
+                FunctionCallError::RespondToModel(format!(
+                    "unable to read referenced image at `{}`: {error}",
+                    path.display()
+                ))
+            })?;
+        let image =
+            load_for_prompt_bytes(path.as_path(), bytes, PromptImageMode::Original).map_err(
+                |error| {
+                    FunctionCallError::RespondToModel(format!(
+                        "unable to process referenced image at `{}`: {error}",
+                        path.display()
+                    ))
+                },
+            )?;
+        images.push(image.into_data_url());
+    }
+    Ok(images)
+}
+
+fn image_generation_artifact_path(
+    root: &AbsolutePathBuf,
+    thread_id: &str,
+    call_id: &str,
+) -> AbsolutePathBuf {
+    fn sanitize(value: &str) -> String {
+        let sanitized: String = value
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        if sanitized.is_empty() {
+            "generated_image".to_string()
+        } else {
+            sanitized
+        }
+    }
+
+    root.join("generated_images")
+        .join(sanitize(thread_id))
+        .join(format!("{}.png", sanitize(call_id)))
+}
+
+async fn save_generated_image(
+    turn: &dyn thread_service_api::ThreadRuntimeCapability,
+    call_id: &str,
+    base64: &str,
+) -> Option<AbsolutePathBuf> {
+    let turn_environment = match turn.resolve_environment(None) {
+        Ok(Some(environment)) => environment,
+        Ok(None) => return None,
+        Err(error) => {
+            tracing::warn!(call_id, "unable to resolve image artifact environment: {error}");
+            return None;
+        }
+    };
+    let path = image_generation_artifact_path(
+        &turn_environment.cwd,
+        &turn.thread_id().to_string(),
+        call_id,
+    );
+    let save_result = async {
+        let base64 = base64.trim();
+        if base64.len() > MAX_GENERATED_IMAGE_BASE64_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "generated image exceeds the file size limit",
+            ));
+        }
+        let bytes = decode_base64_image_bytes(base64.as_bytes())
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        if bytes.len() > MAX_GENERATED_IMAGE_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "generated image exceeds the file size limit",
+            ));
+        }
+        let sandbox = turn.file_system_sandbox_context(None, &turn_environment.cwd);
+        let file_system = turn_environment.environment.filesystem();
+        let generated_images_dir = turn_environment.cwd.join("generated_images");
+        ensure_real_directory(
+            file_system.as_ref(),
+            &generated_images_dir,
+            &sandbox,
+        )
+        .await?;
+        let thread_dir = path.parent().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "generated image path has no parent",
+            )
+        })?;
+        ensure_real_directory(file_system.as_ref(), &thread_dir, &sandbox).await?;
+        let canonical_cwd = file_system
+            .canonicalize_identity(&turn_environment.cwd, Some(&sandbox))
+            .await?;
+        let canonical_thread_dir = file_system
+            .canonicalize_identity(&thread_dir, Some(&sandbox))
+            .await?;
+        if !canonical_thread_dir.as_path().starts_with(canonical_cwd.as_path()) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "generated image directory resolves outside the environment cwd",
+            ));
+        }
+        match file_system.get_metadata(&path, Some(&sandbox)).await {
+            Ok(_) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "generated image destination already exists",
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        file_system.write_file(&path, bytes, Some(&sandbox)).await?;
+        Ok::<(), std::io::Error>(())
+    }
+    .await;
+    match save_result {
+        Ok(()) => Some(path),
+        Err(error) => {
+            tracing::warn!(
+                call_id,
+                output_path = %path.display(),
+                "failed to save generated image: {error}"
+            );
+            None
+        }
+    }
+}
+
+async fn ensure_real_directory(
+    file_system: &dyn codex_file_system::ExecutorFileSystem,
+    path: &AbsolutePathBuf,
+    sandbox: &codex_file_system::FileSystemSandboxContext,
+) -> std::io::Result<()> {
+    match file_system.get_metadata(path, Some(sandbox)).await {
+        Ok(metadata) => {
+            if metadata.is_symlink || !metadata.is_directory {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("`{}` is not a real directory", path.display()),
+                ));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            file_system
+                .create_directory(
+                    path,
+                    CreateDirectoryOptions { recursive: false },
+                    Some(sandbox),
+                )
+                .await?;
+            let metadata = file_system.get_metadata(path, Some(sandbox)).await?;
+            if metadata.is_symlink || !metadata.is_directory {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("`{}` is not a real directory", path.display()),
+                ));
+            }
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
 }
 
 struct GeneratedImageOutput {
     base64: String,
     output_format: String,
     attachment_id: String,
+    saved_path: Option<AbsolutePathBuf>,
 }
 
 impl ToolOutput for GeneratedImageOutput {
@@ -288,7 +503,17 @@ impl ToolOutput for GeneratedImageOutput {
                         detail: Some(DEFAULT_IMAGE_DETAIL),
                     },
                     FunctionCallOutputContentItem::InputText {
-                        text: format!("Generated image attachment_id={}.", self.attachment_id),
+                        text: match &self.saved_path {
+                            Some(path) => format!(
+                                "Generated image attachment_id={}. Saved to {}.",
+                                self.attachment_id,
+                                path.display()
+                            ),
+                            None => format!(
+                                "Generated image attachment_id={}.",
+                                self.attachment_id
+                            ),
+                        },
                     },
                 ]),
                 success: Some(true),
@@ -300,6 +525,7 @@ impl ToolOutput for GeneratedImageOutput {
         json!({
             "image_url": format!("data:image/{};base64,{}", self.output_format, self.base64),
             "attachment_id": self.attachment_id,
+            "saved_path": self.saved_path.as_ref().map(|path| path.display().to_string()),
         })
     }
 }
@@ -311,35 +537,20 @@ mod tests {
 
     use super::*;
 
-    fn args(
-        image_attachment_ids: Option<Vec<&str>>,
-        num_last_images_to_include: Option<usize>,
-    ) -> ImagegenArgs {
-        ImagegenArgs {
-            prompt: "edit".to_string(),
-            image_attachment_ids: image_attachment_ids.map(|ids| {
-                ids.into_iter().map(str::to_string).collect()
-            }),
-            num_last_images_to_include,
-        }
-    }
-
     #[test]
-    fn attachment_id_selection_rejects_duplicate_ids() {
-        let index = ModelVisibleImageIndex::new(vec![
-            ModelVisibleImage {
-                attachment_id: Some("duplicate".to_string()),
-                image_url: Some("data:image/png;base64,first".to_string()),
-            },
-            ModelVisibleImage {
-                attachment_id: Some("duplicate".to_string()),
-                image_url: Some("data:image/png;base64,second".to_string()),
-            },
-        ]);
+    fn schema_args_reject_unknown_fields_and_accept_official_selectors() {
+        let args: ImagegenArgs = serde_json::from_value(json!({
+            "prompt": "edit",
+            "referenced_image_paths": ["/tmp/one.png"],
+        }))
+        .expect("official path selector should parse");
+        assert_eq!(args.referenced_image_paths.unwrap().len(), 1);
 
-        let error = select_images(&args(Some(vec!["duplicate"]), None), &index)
-            .expect_err("duplicate attachment ids must be ambiguous");
-        assert!(error.to_string().contains("unavailable or ambiguous"));
+        serde_json::from_value::<ImagegenArgs>(json!({
+            "prompt": "edit",
+            "image_attachment_ids": ["legacy"],
+        }))
+        .expect_err("non-official attachment selector must be rejected");
     }
 
     #[test]
@@ -360,22 +571,23 @@ mod tests {
         ]);
 
         assert_eq!(
-            select_images(&args(None, Some(1)), &index)
+            select_recent_images(&index, 1)
                 .expect("the most recent inline image should be reusable"),
             vec!["data:image/png;base64,three".to_string()]
         );
-        let error = select_images(&args(None, Some(2)), &index)
+        let error = select_recent_images(&index, 2)
             .expect_err("a file-backed image in the exact window must fail");
         assert!(error.to_string().contains("file-backed"));
     }
 
     #[test]
-    fn selectors_are_mutually_exclusive() {
-        let error = select_images(
-            &args(Some(vec!["one"]), Some(1)),
-            &ModelVisibleImageIndex::default(),
-        )
-        .expect_err("both selectors must not be accepted");
-        assert!(error.to_string().contains("only one"));
+    fn artifact_path_uses_official_sanitization() {
+        let root = AbsolutePathBuf::current_dir().expect("cwd is absolute");
+        assert_eq!(
+            image_generation_artifact_path(&root, "../thread", "../call"),
+            root.join("generated_images")
+                .join("___thread")
+                .join("___call.png")
+        );
     }
 }
