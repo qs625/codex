@@ -38,6 +38,10 @@ impl std::error::Error for TransportError {}
 
 /// API request telemetry callback used by higher-level clients.
 pub trait RequestTelemetry: Send + Sync {
+    /// Called immediately before each concrete transport send.  The transport
+    /// retry ordinal is stable for the lifetime of this request.
+    fn on_request_send_started(&self, _attempt: u64) {}
+
     fn on_request(
         &self,
         attempt: u64,
@@ -45,6 +49,10 @@ pub trait RequestTelemetry: Send + Sync {
         error: Option<&TransportError>,
         duration: Duration,
     );
+
+    /// Records serialization at the concrete client serde boundary.  Existing
+    /// transport users need not implement it.
+    fn on_request_serialize(&self, _duration: Duration, _succeeded: bool) {}
 }
 
 #[derive(Debug)]

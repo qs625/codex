@@ -367,6 +367,9 @@ async fn run_compact_task_inner_impl(
     }
 
     let mut retries = 0u64;
+    // Staged compact retries are one caller-visible request.  Keep this scope
+    // outside the retry loop so every isolated sampling attempt shares its id.
+    let _staged_logical_request = staged_recovery.then(|| client_session.begin_logical_request());
     // Compact is a provider-continuous phase of the owning logical turn. The strict
     // websocket prefix matcher decides whether the rewritten history can append
     // incrementally; a non-prefix replacement becomes a full create on the same
@@ -522,6 +525,7 @@ async fn run_compact_task_inner_impl(
                     error = %e,
                     "retryable compact stream failure; rebuilding the request from durable history"
                 );
+                client_session.approved_note_retry_backoff(retries, delay);
                 tokio::select! {
                     _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
                     _ = tokio::time::sleep(delay) => {}
@@ -736,6 +740,25 @@ fn compact_item_kind(item: &ResponseItem) -> Option<ModelInputItemKind> {
 }
 
 pub(crate) async fn run_isolated_compact_sampling(
+    sess: &Session,
+    turn_context: &TurnContext,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
+    turn_metadata_header: Option<&str>,
+    input: Vec<ResponseItem>,
+    summary_display_id: &str,
+) -> CodexResult<String> {
+    run_isolated_compact_sampling_inner(
+        sess,
+        turn_context,
+        client_session,
+        turn_metadata_header,
+        input,
+        summary_display_id,
+    )
+    .await
+}
+
+async fn run_isolated_compact_sampling_inner(
     sess: &Session,
     turn_context: &TurnContext,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,

@@ -1,6 +1,32 @@
 use super::*;
 use crate::responses_websocket_client::is_websocket_request_send_closed_error;
 use crate::responses_websocket_client::is_websocket_stream_disconnect_error;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+
+static NEXT_LOGICAL_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn next_logical_request_id() -> u64 {
+    NEXT_LOGICAL_REQUEST_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+struct ModelLogicalRequestScope {
+    state: Arc<StdMutex<LogicalRequestState>>,
+    id: u64,
+}
+
+impl model_service_api::LogicalRequestScope for ModelLogicalRequestScope {}
+
+impl Drop for ModelLogicalRequestScope {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.state.lock()
+            && state.id == Some(self.id)
+        {
+            state.id = None;
+            state.next_send_ordinal = 0;
+        }
+    }
+}
 
 fn same_prepared_transport(current: &CurrentClientSetup, replacement: &CurrentClientSetup) -> bool {
     let current_provider = &current.api_provider;
@@ -67,6 +93,67 @@ impl Drop for ModelClientSession {
 }
 
 impl ModelClientSession {
+    pub fn begin_logical_request(&mut self) -> Box<dyn model_service_api::LogicalRequestScope> {
+        let id = next_logical_request_id();
+        let mut state = self.logical_request.lock().expect("logical request state");
+        debug_assert!(state.id.is_none(), "logical request lifecycle overlaps");
+        state.id = Some(id);
+        state.next_send_ordinal = 0;
+        drop(state);
+        Box::new(ModelLogicalRequestScope {
+            state: Arc::clone(&self.logical_request),
+            id,
+        })
+    }
+
+    pub fn approved_note_retry_backoff(&mut self, retry_ordinal: u64, planned_delay: Duration) {
+        let logical_request_id = self
+            .logical_request
+            .lock()
+            .ok()
+            .map(|mut state| {
+                state.id.unwrap_or_else(|| {
+                    let id = next_logical_request_id();
+                    state.id = Some(id);
+                    id
+                })
+            })
+            .unwrap_or_else(next_logical_request_id);
+        tracing::trace!(
+            target: "codex_otel.trace_safe",
+            event = "provider_retry_backoff",
+            logical_request_id,
+            retry_ordinal,
+            planned_delay_ms = planned_delay.as_millis() as u64,
+        );
+    }
+
+    fn direct_logical_request_scope(
+        &mut self,
+    ) -> Option<Box<dyn model_service_api::LogicalRequestScope>> {
+        self.logical_request
+            .lock()
+            .ok()
+            .is_some_and(|state| state.id.is_none())
+            .then(|| self.begin_logical_request())
+    }
+
+    fn next_provider_attempt_context(&mut self) -> model_service_api::ProviderAttemptContext {
+        // Direct model-service consumers that do not use thread-service still
+        // receive a well-formed single-request correlation.
+        let mut state = self.logical_request.lock().expect("logical request state");
+        let logical_request_id = state.id.unwrap_or_else(|| {
+            let id = next_logical_request_id();
+            state.id = Some(id);
+            id
+        });
+        state.next_send_ordinal = state.next_send_ordinal.saturating_add(1);
+        let send_ordinal = state.next_send_ordinal;
+        model_service_api::ProviderAttemptContext {
+            logical_request_id,
+            send_ordinal,
+        }
+    }
     pub fn replace_prepared_request(
         &mut self,
         prepared_request: model_service_api::PreparedModelProviderRequest,
@@ -378,7 +465,10 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
         client_setup: CurrentClientSetup,
-    ) -> Result<(ResponseStream, model_service_api::SharedModelAttemptInvocationContext)> {
+    ) -> Result<(
+        ResponseStream,
+        model_service_api::SharedModelAttemptInvocationContext,
+    )> {
         let auth_manager = self.client.state.provider.auth_manager();
         let mut auth_recovery = auth_manager
             .as_ref()
@@ -394,12 +484,14 @@ impl ModelClientSession {
                 client_setup.api_auth.as_ref(),
                 pending_retry,
             );
-            let (request_telemetry, sse_telemetry) = Self::build_streaming_telemetry(
-                session_telemetry,
-                request_auth_context,
-                RequestRouteTelemetry::for_endpoint(RESPONSES_ENDPOINT),
-                self.client.state.auth_env_telemetry.clone(),
-            );
+            let (http_telemetry, request_telemetry, sse_telemetry) =
+                Self::build_streaming_telemetry(
+                    session_telemetry,
+                    request_auth_context,
+                    RequestRouteTelemetry::for_endpoint(RESPONSES_ENDPOINT),
+                    self.client.state.auth_env_telemetry.clone(),
+                    Some(Arc::clone(&self.logical_request)),
+                );
             let compression = self.responses_request_compression(client_setup.auth.as_ref());
             let mut options = self
                 .build_responses_options(turn_metadata_header, compression)
@@ -442,12 +534,12 @@ impl ModelClientSession {
                         session_telemetry.clone(),
                         inference_trace_attempt,
                         None,
+                        http_telemetry.latest_http_attempt_context(),
+                        false,
                     );
                     let attempt_context = Arc::new(AttemptInvocationContext {
                         backend: AttemptInvocationBackend::Bound {
-                            api_runtime_factory: Arc::clone(
-                                &self.client.state.api_runtime_factory,
-                            ),
+                            api_runtime_factory: Arc::clone(&self.client.state.api_runtime_factory),
                             api_provider: client_setup.api_provider.clone(),
                             api_auth: Arc::clone(&client_setup.api_auth),
                         },
@@ -625,6 +717,15 @@ impl ModelClientSession {
                 ResponsesWsRequest::ResponseCreate(payload) => payload.input_sources.clone(),
                 ResponsesWsRequest::ResponseProcessed(_) => Vec::new(),
             };
+            if self.websocket_session.connection.is_none() {
+                return Err(map_api_error(ApiError::Stream(
+                    "websocket connection is unavailable".to_string(),
+                )));
+            }
+            // Allocate after request preparation and connection availability
+            // are known. Each concrete send, including a stale retry, gets a
+            // fresh ordinal under the current logical request.
+            let context = self.next_provider_attempt_context();
             let websocket_connection =
                 self.websocket_session.connection.as_ref().ok_or_else(|| {
                     map_api_error(ApiError::Stream(
@@ -632,8 +733,9 @@ impl ModelClientSession {
                     ))
                 })?;
             let connection_reused = self.websocket_session.connection_reused();
+            let send_started = Instant::now();
             let stream_result = websocket_connection
-                .stream_request(ws_request, connection_reused)
+                .stream_request(ws_request, connection_reused, context)
                 .await;
             let stream_result = match stream_result {
                 Ok(stream) => stream,
@@ -668,7 +770,15 @@ impl ModelClientSession {
                     return Err(err);
                 }
             };
-            let stream_result = match preflight_websocket_stream(stream_result).await {
+            let attempt_timing = ProviderAttemptTiming {
+                context,
+                send_started,
+                transport_ready: Instant::now(),
+                transport: "websocket",
+            };
+            let stream_result = match preflight_websocket_stream(stream_result, attempt_timing)
+                .await
+            {
                 WebsocketPreflightOutcome::Stream(stream) => stream,
                 WebsocketPreflightOutcome::DisconnectedBeforeEvent(err) => {
                     self.reset_websocket_session_local();
@@ -691,6 +801,8 @@ impl ModelClientSession {
                 session_telemetry.clone(),
                 inference_trace_attempt,
                 probe_attempt.handoff(),
+                Some(attempt_timing),
+                true,
             );
             self.websocket_session.last_response_rx = Some(last_request_rx);
             let attempt_context = Arc::new(AttemptInvocationContext {
@@ -713,16 +825,22 @@ impl ModelClientSession {
         auth_context: AuthRequestTelemetryContext,
         request_route_telemetry: RequestRouteTelemetry,
         auth_env_telemetry: AuthEnvTelemetry,
-    ) -> (Arc<dyn RequestTelemetry>, Arc<dyn SseTelemetry>) {
+        logical_request: Option<Arc<StdMutex<LogicalRequestState>>>,
+    ) -> (
+        Arc<ApiTelemetry>,
+        Arc<dyn RequestTelemetry>,
+        Arc<dyn SseTelemetry>,
+    ) {
         let telemetry = Arc::new(ApiTelemetry::new(
             session_telemetry.clone(),
             auth_context,
             request_route_telemetry,
             auth_env_telemetry,
+            logical_request,
         ));
         let request_telemetry: Arc<dyn RequestTelemetry> = telemetry.clone();
-        let sse_telemetry: Arc<dyn SseTelemetry> = telemetry;
-        (request_telemetry, sse_telemetry)
+        let sse_telemetry: Arc<dyn SseTelemetry> = telemetry.clone();
+        (telemetry, request_telemetry, sse_telemetry)
     }
 
     pub(super) fn build_websocket_telemetry(
@@ -736,6 +854,7 @@ impl ModelClientSession {
             auth_context,
             request_route_telemetry,
             auth_env_telemetry,
+            None,
         ));
         let websocket_telemetry: Arc<dyn WebsocketTelemetry> = telemetry;
         websocket_telemetry
@@ -836,7 +955,13 @@ impl ModelClientSession {
         service_tier: Option<String>,
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
-    ) -> Result<(ResponseStream, model_service_api::SharedModelAttemptInvocationContext)> {
+    ) -> Result<(
+        ResponseStream,
+        model_service_api::SharedModelAttemptInvocationContext,
+    )> {
+        // Direct model-service consumers do not have thread-service's outer
+        // scope; give each call an owned scope which clears on every return.
+        let _direct_logical_request = self.direct_logical_request_scope();
         let wire_api = self.client.state.provider.info().wire_api;
         match wire_api {
             WireApi::Responses => {
@@ -904,18 +1029,19 @@ impl ModelClientSession {
                 .await
             }
             WireApi::ChatCompletions => {
-                let stream = self.stream_chat_completions_api(
-                    prompt,
-                    model_info,
-                    session_telemetry,
-                    effort,
-                    summary,
-                    service_tier,
-                    turn_metadata_header,
-                    inference_trace,
-                    ApiChatCompletionsPath::AppendChatCompletions,
-                )
-                .await?;
+                let stream = self
+                    .stream_chat_completions_api(
+                        prompt,
+                        model_info,
+                        session_telemetry,
+                        effort,
+                        summary,
+                        service_tier,
+                        turn_metadata_header,
+                        inference_trace,
+                        ApiChatCompletionsPath::AppendChatCompletions,
+                    )
+                    .await?;
                 Ok((
                     stream,
                     Arc::new(AttemptInvocationContext {
@@ -925,18 +1051,19 @@ impl ModelClientSession {
                 ))
             }
             WireApi::AzureChatCompletions => {
-                let stream = self.stream_chat_completions_api(
-                    prompt,
-                    model_info,
-                    session_telemetry,
-                    effort,
-                    summary,
-                    service_tier,
-                    turn_metadata_header,
-                    inference_trace,
-                    ApiChatCompletionsPath::FullEndpoint,
-                )
-                .await?;
+                let stream = self
+                    .stream_chat_completions_api(
+                        prompt,
+                        model_info,
+                        session_telemetry,
+                        effort,
+                        summary,
+                        service_tier,
+                        turn_metadata_header,
+                        inference_trace,
+                        ApiChatCompletionsPath::FullEndpoint,
+                    )
+                    .await?;
                 Ok((
                     stream,
                     Arc::new(AttemptInvocationContext {
@@ -968,10 +1095,29 @@ impl ModelClientSession {
         self.request_transport_phase = RequestTransportPhase::HttpFallback;
         self.websocket_transport_state = None;
         self.websocket_session = WebsocketSession::default();
+        let logical_request_id = self
+            .logical_request
+            .lock()
+            .ok()
+            .map(|mut state| {
+                state.id.unwrap_or_else(|| {
+                    let id = next_logical_request_id();
+                    state.id = Some(id);
+                    id
+                })
+            })
+            .unwrap_or_else(next_logical_request_id);
         session_telemetry.counter(
             "codex.transport.fallback_to_http",
             /*inc*/ 1,
             &[("from_wire_api", "responses_websocket")],
+        );
+        tracing::trace!(
+            target: "codex_otel.trace_safe",
+            event = "transport_fallback",
+            from_transport = "websocket",
+            to_transport = "http",
+            logical_request_id,
         );
         true
     }
@@ -982,7 +1128,10 @@ enum WebsocketPreflightOutcome {
     DisconnectedBeforeEvent(ApiError),
 }
 
-async fn preflight_websocket_stream(mut stream: ApiResponseStream) -> WebsocketPreflightOutcome {
+async fn preflight_websocket_stream(
+    mut stream: ApiResponseStream,
+    attempt_timing: ProviderAttemptTiming,
+) -> WebsocketPreflightOutcome {
     let upstream_request_id = stream.upstream_request_id().map(str::to_string);
     let mut buffered_metadata = Vec::new();
     loop {
@@ -991,9 +1140,17 @@ async fn preflight_websocket_stream(mut stream: ApiResponseStream) -> WebsocketP
                 buffered_metadata.push(Ok(event));
             }
             Some(Err(err)) if is_websocket_stream_disconnect_error(&err) => {
+                tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_terminal", logical_request_id = attempt_timing.context.logical_request_id, send_ordinal = attempt_timing.context.send_ordinal, outcome = "provider_failure");
                 return WebsocketPreflightOutcome::DisconnectedBeforeEvent(err);
             }
             Some(first) => {
+                if first
+                    .as_ref()
+                    .is_ok_and(|event| !websocket_preflight_event_is_metadata(event))
+                {
+                    let now = Instant::now();
+                    tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_first_event", logical_request_id = attempt_timing.context.logical_request_id, send_ordinal = attempt_timing.context.send_ordinal, total_first_event_ms = now.saturating_duration_since(attempt_timing.send_started).as_millis() as u64, post_send_first_event_ms = now.saturating_duration_since(attempt_timing.transport_ready).as_millis() as u64);
+                }
                 let stream = futures::stream::iter(buffered_metadata.into_iter().chain([first]))
                     .chain(stream);
                 return WebsocketPreflightOutcome::Stream(ApiResponseStream::new(
@@ -1002,6 +1159,7 @@ async fn preflight_websocket_stream(mut stream: ApiResponseStream) -> WebsocketP
                 ));
             }
             None => {
+                tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_terminal", logical_request_id = attempt_timing.context.logical_request_id, send_ordinal = attempt_timing.context.send_ordinal, outcome = "provider_eof");
                 return WebsocketPreflightOutcome::DisconnectedBeforeEvent(ApiError::Stream(
                     "responses websocket stream ended before first event".to_string(),
                 ));
@@ -1056,7 +1214,8 @@ fn model_visible_image_index(input: &[ResponseItem]) -> model_service_api::Model
                     continue;
                 };
                 for (index, content_item) in content.iter().enumerate() {
-                    if let FunctionCallOutputContentItem::InputImage { image_url, .. } = content_item
+                    if let FunctionCallOutputContentItem::InputImage { image_url, .. } =
+                        content_item
                     {
                         let attachment_id = index.checked_sub(1).and_then(|previous| {
                             let FunctionCallOutputContentItem::InputText { text } =
@@ -1069,9 +1228,7 @@ fn model_visible_image_index(input: &[ResponseItem]) -> model_service_api::Model
                         });
                         images.push(model_service_api::ModelVisibleImage {
                             attachment_id,
-                            image_url: image_url
-                                .starts_with("data:")
-                                .then(|| image_url.clone()),
+                            image_url: image_url.starts_with("data:").then(|| image_url.clone()),
                         });
                     }
                 }

@@ -118,6 +118,7 @@ impl ModelClient {
             request_transport_binding: None,
             turn_state_identity: None,
             turn_state: Arc::new(OnceLock::new()),
+            logical_request: Arc::new(StdMutex::new(LogicalRequestState::default())),
         }
     }
 
@@ -413,6 +414,7 @@ impl ModelClient {
             auth_context,
             request_route_telemetry,
             auth_env_telemetry,
+            None,
         ));
         let request_telemetry: Arc<dyn RequestTelemetry> = telemetry;
         request_telemetry

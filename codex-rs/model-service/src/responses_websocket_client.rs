@@ -12,6 +12,7 @@ use http::StatusCode;
 use model_service_api::ApiError;
 use model_service_api::ApiRuntimeFuture;
 use model_service_api::Provider;
+use model_service_api::ProviderAttemptContext;
 use model_service_api::ResponseEvent;
 use model_service_api::ResponseProcessedWsRequest;
 use model_service_api::ResponseStream;
@@ -27,6 +28,7 @@ use model_service_api::rate_limits::parse_rate_limit_event;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::map::Map as JsonMap;
+
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
@@ -264,8 +266,10 @@ impl ResponsesWebsocketConnection {
             ws_stream,
             request_body,
             self.idle_timeout,
-            self.telemetry.as_ref(),
+            // response.processed is an acknowledgement, not a provider attempt.
+            None,
             /*connection_reused*/ true,
+            None,
         )
         .await;
         if result.is_err() {
@@ -286,6 +290,7 @@ impl ResponsesWebsocketConnection {
         &self,
         mut request: ResponsesWsRequest,
         connection_reused: bool,
+        context: ProviderAttemptContext,
     ) -> Result<ResponseStream, ApiError> {
         let (tx_event, rx_event, terminal_error) = response_event_channel();
         let stream = Arc::clone(&self.stream);
@@ -297,20 +302,45 @@ impl ResponsesWebsocketConnection {
         make_responses_ws_input_items_compatible(&mut request);
         let input_sources = match &request {
             ResponsesWsRequest::ResponseCreate(payload) => {
-                validate_responses_input_items(&payload.input, &payload.input_sources)?;
+                if let Err(error) =
+                    validate_responses_input_items(&payload.input, &payload.input_sources)
+                {
+                    record_websocket_presend_failure(
+                        telemetry.as_ref(),
+                        context,
+                        connection_reused,
+                        &error,
+                    );
+                    return Err(error);
+                }
                 payload.input_sources.clone()
             }
             ResponsesWsRequest::ResponseProcessed(_) => Vec::new(),
         };
-        let request_body = serde_json::to_value(&request).map_err(|err| {
-            ApiError::Stream(format!("failed to encode websocket request: {err}"))
-        })?;
+        let request_body = match serde_json::to_value(&request) {
+            Ok(body) => body,
+            Err(err) => {
+                let error = ApiError::Stream(format!("failed to encode websocket request: {err}"));
+                record_websocket_presend_failure(
+                    telemetry.as_ref(),
+                    context,
+                    connection_reused,
+                    &error,
+                );
+                return Err(error);
+            }
+        };
 
         let mut guard = stream.lock_owned().await;
         let Some(ws_stream) = guard.as_mut() else {
-            return Err(ApiError::Stream(
-                "websocket connection is closed".to_string(),
-            ));
+            let error = ApiError::Stream("websocket connection is closed".to_string());
+            record_websocket_presend_failure(
+                telemetry.as_ref(),
+                context,
+                connection_reused,
+                &error,
+            );
+            return Err(error);
         };
         if let Err(err) = send_websocket_request(
             ws_stream,
@@ -318,6 +348,7 @@ impl ResponsesWebsocketConnection {
             idle_timeout,
             telemetry.as_ref(),
             connection_reused,
+            Some(context),
         )
         .await
         {
@@ -393,9 +424,11 @@ impl ResponsesWebsocketConnectionRuntime for ResponsesWebsocketConnection {
         &self,
         request: ResponsesWsRequest,
         connection_reused: bool,
+        context: ProviderAttemptContext,
     ) -> ApiRuntimeFuture<'_, Result<ResponseStream, ApiError>> {
         Box::pin(async move {
-            ResponsesWebsocketConnection::stream_request(self, request, connection_reused).await
+            ResponsesWebsocketConnection::stream_request(self, request, connection_reused, context)
+                .await
         })
     }
 }
@@ -856,17 +889,18 @@ async fn send_websocket_request(
     idle_timeout: Duration,
     telemetry: Option<&Arc<dyn WebsocketTelemetry>>,
     connection_reused: bool,
+    context: Option<ProviderAttemptContext>,
 ) -> Result<(), ApiError> {
     let request_text = match serde_json::to_string(&request_body) {
         Ok(text) => text,
         Err(err) => {
-            return Err(ApiError::Stream(format!(
-                "failed to encode websocket request: {err}"
-            )));
+            let error = ApiError::Stream(format!("failed to encode websocket request: {err}"));
+            if let (Some(t), Some(context)) = (telemetry.as_ref(), context) {
+                t.on_ws_request(context, Duration::ZERO, Some(&error), connection_reused);
+            }
+            return Err(error);
         }
     };
-    trace!("websocket request: {request_text}");
-
     let request_start = Instant::now();
     let result = tokio::time::timeout(
         idle_timeout,
@@ -876,8 +910,9 @@ async fn send_websocket_request(
     .map_err(|_| ApiError::Stream("idle timeout sending websocket request".into()))
     .and_then(|result| result.map_err(map_websocket_send_error));
 
-    if let Some(t) = telemetry.as_ref() {
+    if let (Some(t), Some(context)) = (telemetry.as_ref(), context) {
         t.on_ws_request(
+            context,
             request_start.elapsed(),
             result.as_ref().err(),
             connection_reused,
@@ -887,6 +922,17 @@ async fn send_websocket_request(
     result?;
 
     Ok(())
+}
+
+fn record_websocket_presend_failure(
+    telemetry: Option<&Arc<dyn WebsocketTelemetry>>,
+    context: ProviderAttemptContext,
+    connection_reused: bool,
+    error: &ApiError,
+) {
+    if let Some(telemetry) = telemetry {
+        telemetry.on_ws_request(context, Duration::ZERO, Some(error), connection_reused);
+    }
 }
 
 fn map_websocket_send_error(err: WsError) -> ApiError {

@@ -86,6 +86,8 @@ impl ModelClientSession {
                         session_telemetry.clone(),
                         inference_trace_attempt,
                         None,
+                        None,
+                        false,
                     );
                     return Ok(stream);
                 }

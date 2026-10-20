@@ -351,6 +351,19 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
         self.session.begin_request_transport();
     }
 
+    fn begin_logical_request(&mut self) -> Box<dyn model_service_api::LogicalRequestScope> {
+        self.session.begin_logical_request()
+    }
+
+    fn approved_note_retry_backoff(
+        &mut self,
+        retry_ordinal: u64,
+        planned_delay: std::time::Duration,
+    ) {
+        self.session
+            .approved_note_retry_backoff(retry_ordinal, planned_delay);
+    }
+
     fn fallback_transport_active(&self) -> bool {
         self.session.fallback_transport_active()
     }
