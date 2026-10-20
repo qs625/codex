@@ -150,7 +150,6 @@ const {
   createDurableRequesterInputSender,
   createThreadAutoResumeCoordinator,
   hasDurableRuntimeRestartRecovery,
-  incompleteRuntimeRestartParticipantIds,
   mergeAutoResumeResults,
   runRuntimeRecoveryFanout,
   runtimeRestartThreadReadResult,
@@ -3822,7 +3821,7 @@ async function recoverRuntimeRestartRecord(record) {
 }
 
 async function recoverRuntimeRestartParticipants(record) {
-  const { recoveryOccurrenceId, requestId, requesterThreadIds } =
+  const { recoveryOccurrenceId, requesterThreadIds } =
     runtimeRestartRecoveryTargets(record);
   if (record?.prepareReport?.sealed !== true) {
     return {
@@ -3853,80 +3852,40 @@ async function recoverRuntimeRestartParticipants(record) {
       focusThreadId: null,
     };
   }
-  const interruptedThreadIds = [
-    ...new Set(interruptedOutcomes.map((outcome) => outcome.threadId)),
-  ];
-  const recoveryTurnIds = Object.fromEntries(
-    interruptedOutcomes.map((outcome) => [outcome.threadId, outcome.turnId]),
-  );
-  const listResult = await listThreads(defaultWorkspace);
-  const result = await runRuntimeRecoveryFanout({
-    autoResumeCoordinator: getAutoResumeCoordinator(),
-    expectedRestart: {
-      expectedRequestIds: [requestId],
-      expectedThreadIds: requesterThreadIds,
-      recoveryOccurrenceId,
-    },
-    hasDurableRestartRecovery: true,
-    listedThreads: listResult.threads,
-    listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
-    readThread: (threadId, includeTurns) => readThread(threadId, includeTurns),
-    recoveryIdentity: {
-      occurrenceId: recoveryOccurrenceId,
-      activationId: record.expectedActivationId,
-      releaseId: record.expectedReleaseId,
-      sourceGeneration: JSON.stringify(record.sourceGeneration),
-      classification: "active_turn",
-      provider: "native",
-    },
-    recoveryThreadIds: interruptedThreadIds,
-    recoveryTurnIds,
-    recoveryOccurrenceId,
-    logger: console,
-  });
-  const incompleteThreadIds = incompleteRuntimeRestartParticipantIds({
-    expectedThreadIds: interruptedThreadIds,
-    requesterThreadIds,
-    result,
-  });
-  if (incompleteThreadIds.length > 0) {
-    const exactReceiptFailureIds = new Set(
-      result.errors
-        .filter(
-          (error) =>
-            error?.reason ===
-            "exact_runtime_restart_receipt_missing_or_ambiguous",
-        )
-        .map((error) => error.threadId),
-    );
-    const supersededThreadIds = new Set(
-      result.errors
-        .filter(
-          (error) =>
-            error?.reason === "exact_runtime_restart_receipt_superseded",
-        )
-        .map((error) => error.threadId),
-    );
-    const reason = incompleteThreadIds.every((threadId) =>
-      exactReceiptFailureIds.has(threadId),
-    )
-      ? "exact_runtime_restart_receipt_missing_or_ambiguous"
-      : incompleteThreadIds.every((threadId) =>
-            supersededThreadIds.has(threadId),
-          )
-        ? "exact_runtime_restart_receipt_superseded"
-        : "runtime_restart_participant_recovery_failed";
-    throw Object.assign(
-      new Error(
-        `runtime restart participant recovery failed for: ${incompleteThreadIds.join(", ")}`,
-      ),
-      {
-        reason,
-        failedThreadIds: incompleteThreadIds,
-      },
-    );
+  const requesterIds = new Set(requesterThreadIds);
+  const participants = new Map();
+  for (const outcome of interruptedOutcomes) {
+    if (!requesterIds.has(outcome.threadId)) {
+      participants.set(outcome.threadId, outcome.turnId);
+    }
   }
-  return result;
+  const deliveredThreadIds = [];
+  for (const [threadId, turnId] of participants) {
+    try {
+      await getAutoResumeCoordinator().deliverRestartParticipantRecovery({
+        threadId,
+        turnId,
+        recoveryOccurrenceId,
+      });
+      deliveredThreadIds.push(threadId);
+    } catch (error) {
+      throw Object.assign(
+        new Error(`runtime restart participant recovery failed for: ${threadId}`),
+        {
+          reason: "runtime_restart_participant_recovery_failed",
+          failedThreadIds: [threadId],
+          cause: error,
+        },
+      );
+    }
+  }
+  return {
+    resumedThreadIds: deliveredThreadIds,
+    skippedThreadIds: [],
+    failedThreadIds: [],
+    errors: [],
+    focusThreadId: deliveredThreadIds[0] ?? null,
+  };
 }
 
 function runtimeRestartRecoveryTargets(record) {

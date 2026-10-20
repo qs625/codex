@@ -72,6 +72,92 @@ test("production thread/read response preserves typed runtime restart facts", ()
   );
 });
 
+test("sealed participant recovery sends once without lifecycle or history gates", async () => {
+  const occurrenceId = "runtime-restart:r1";
+  const thread = projectRootThread({
+    id: "participant-1",
+    lifecycleStatus: {
+      type: "final",
+      result: { type: "errored", message: "provider failed" },
+    },
+  });
+  const calls = [];
+  const completed = new Set();
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async () => ({ thread }),
+    subscribeThread: async (threadId) =>
+      calls.push(["subscribe", threadId]),
+    sendResumeInput: async (candidate, text) =>
+      calls.push(["send", candidate.id, text]),
+    stateStore: {
+      has: async (key) => completed.has(key),
+      mark: async (key) => completed.add(key),
+    },
+  });
+
+  const first = await coordinator.deliverRestartParticipantRecovery({
+    threadId: thread.id,
+    turnId: "interrupted-turn-1",
+    recoveryOccurrenceId: occurrenceId,
+  });
+  const second = await coordinator.deliverRestartParticipantRecovery({
+    threadId: thread.id,
+    turnId: "interrupted-turn-1",
+    recoveryOccurrenceId: occurrenceId,
+  });
+
+  assert.equal(first.delivered, true);
+  assert.equal(second.alreadyDelivered, true);
+  assert.deepEqual(calls, [
+    ["subscribe", "participant-1"],
+    ["send", "participant-1", autoResumePromptForOccurrence(occurrenceId)],
+  ]);
+});
+
+test("sealed participant recovery reconciles an existing ordinary recovery message", async () => {
+  const occurrenceId = "runtime-restart:r1";
+  const text = autoResumePromptForOccurrence(occurrenceId);
+  const thread = projectRootThread({
+    id: "participant-1",
+    lifecycleStatus: {
+      type: "final",
+      result: { type: "errored", message: "RuntimeRestartInterrupted" },
+    },
+    turns: [
+      {
+        id: "recovery-turn",
+        items: [
+          {
+            type: "userMessage",
+            content: [{ type: "text", text }],
+          },
+        ],
+      },
+    ],
+  });
+  const calls = [];
+  const marked = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async () => ({ thread }),
+    subscribeThread: async () => calls.push("subscribe"),
+    sendResumeInput: async () => calls.push("send"),
+    stateStore: {
+      has: async () => false,
+      mark: async (key) => marked.push(key),
+    },
+  });
+
+  const result = await coordinator.deliverRestartParticipantRecovery({
+    threadId: thread.id,
+    turnId: "interrupted-turn-1",
+    recoveryOccurrenceId: occurrenceId,
+  });
+
+  assert.equal(result.alreadyDelivered, true);
+  assert.deepEqual(calls, []);
+  assert.equal(marked.length, 1);
+});
+
 test("exact restart receipt reactivates a real final interrupted participant", async () => {
   const occurrenceId = "runtime-restart:r1";
   const thread = projectRootThread({

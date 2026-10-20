@@ -14,6 +14,56 @@ function createThreadAutoResumeCoordinator({
   const completedKeys = new Set();
 
   return {
+    async deliverRestartParticipantRecovery({
+      threadId,
+      turnId,
+      recoveryOccurrenceId,
+    } = {}) {
+      const occurrenceId =
+        normalizeAutoResumeOccurrenceId(recoveryOccurrenceId);
+      const key = autoResumeFingerprint({ id: threadId }, occurrenceId);
+      if (!key || !normalizeAutoResumeOccurrenceId(turnId)) {
+        throw new Error(
+          "restart participant recovery requires a thread, turn, and occurrence",
+        );
+      }
+      if (inFlightKeys.has(key)) {
+        throw new Error(
+          `restart participant recovery is already in flight for ${threadId}`,
+        );
+      }
+      inFlightKeys.add(key);
+      try {
+        if (await hasCompletedAutoResume(stateStore, key)) {
+          completedKeys.add(key);
+          return { delivered: false, alreadyDelivered: true, threadId };
+        }
+        if (completedKeys.has(key)) {
+          await markCompletedAutoResume(stateStore, key);
+          return { delivered: false, alreadyDelivered: true, threadId };
+        }
+        const text = autoResumePromptForOccurrence(occurrenceId);
+        const readResult = await readThread(threadId, true);
+        const thread = readResult?.thread;
+        if (!thread?.id || thread.id !== threadId) {
+          throw new Error(
+            `thread/read returned an invalid participant recovery snapshot for ${threadId}`,
+          );
+        }
+        if (threadContainsUserInput(thread, text)) {
+          completedKeys.add(key);
+          await markCompletedAutoResume(stateStore, key);
+          return { delivered: false, alreadyDelivered: true, threadId };
+        }
+        await subscribeThread(threadId);
+        await sendResumeInput(thread, text);
+        completedKeys.add(key);
+        await markCompletedAutoResume(stateStore, key);
+        return { delivered: true, alreadyDelivered: false, threadId };
+      } finally {
+        inFlightKeys.delete(key);
+      }
+    },
     async deliverRestartRequesterResult({
       threadId,
       recoveryOccurrenceId,
