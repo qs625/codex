@@ -1269,6 +1269,10 @@ pub fn image_attachment_id(label_number: usize) -> String {
     format!("image-{label_number}")
 }
 
+pub fn new_image_attachment_id() -> String {
+    format!("img-{}", uuid::Uuid::new_v4().simple())
+}
+
 pub fn image_open_tag_text_with_attachment_id(attachment_id: &str) -> String {
     format!("{IMAGE_ATTACHMENT_OPEN_TAG_PREFIX}{attachment_id}{LOCAL_IMAGE_OPEN_TAG_SUFFIX}")
 }
@@ -1448,13 +1452,16 @@ impl From<Vec<UserInput>> for ResponseInputItem {
                 .into_iter()
                 .flat_map(|c| match c {
                     UserInput::Text { text, .. } => vec![ContentItem::InputText { text }],
-                    UserInput::Image { image_url } => {
+                    UserInput::Image {
+                        image_url,
+                        attachment_id,
+                    } => {
                         image_index += 1;
+                        let attachment_id =
+                            attachment_id.unwrap_or_else(new_image_attachment_id);
                         vec![
                             ContentItem::InputText {
-                                text: image_open_tag_text_with_attachment_id(&image_attachment_id(
-                                    image_index,
-                                )),
+                                text: image_open_tag_text_with_attachment_id(&attachment_id),
                             },
                             ContentItem::InputImage {
                                 image_url,
@@ -1465,7 +1472,7 @@ impl From<Vec<UserInput>> for ResponseInputItem {
                             },
                         ]
                     }
-                    UserInput::LocalImage { path } => {
+                    UserInput::LocalImage { path, .. } => {
                         vec![ContentItem::InputText {
                             text: format!(
                                 "Local image at `{}` must be processed by the model input adapter before it can be attached.",

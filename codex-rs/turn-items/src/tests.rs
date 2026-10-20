@@ -349,8 +349,14 @@ fn parses_user_message_with_text_and_two_images() {
                     text: "Hello world".to_string(),
                     text_elements: Vec::new(),
                 },
-                UserInput::Image { image_url: img1 },
-                UserInput::Image { image_url: img2 },
+                UserInput::Image {
+                    image_url: img1,
+                    attachment_id: None,
+                },
+                UserInput::Image {
+                    image_url: img2,
+                    attachment_id: None,
+                },
             ];
             assert_eq!(user.content, expected_content);
         }
@@ -388,7 +394,10 @@ fn skips_local_image_label_text() {
     match turn_item {
         TurnItem::UserMessage(user) => {
             let expected_content = vec![
-                UserInput::Image { image_url },
+                UserInput::Image {
+                    image_url,
+                    attachment_id: None,
+                },
                 UserInput::Text {
                     text: user_text,
                     text_elements: Vec::new(),
@@ -584,7 +593,10 @@ fn skips_unnamed_image_label_text() {
     match turn_item {
         TurnItem::UserMessage(user) => {
             let expected_content = vec![
-                UserInput::Image { image_url },
+                UserInput::Image {
+                    image_url,
+                    attachment_id: None,
+                },
                 UserInput::Text {
                     text: user_text,
                     text_elements: Vec::new(),
@@ -600,13 +612,14 @@ fn skips_unnamed_image_label_text() {
 fn skips_attachment_image_label_text() {
     let image_url = "data:image/png;base64,abc".to_string();
     let user_text = "Please review this image.".to_string();
+    let attachment_id = "img-0123456789abcdef0123456789abcdef";
 
     let item = ResponseItem::Message {
         id: None,
         role: "user".to_string(),
         content: vec![
             ContentItem::InputText {
-                text: protocol::models::image_open_tag_text_with_attachment_id("image-1"),
+                text: protocol::models::image_open_tag_text_with_attachment_id(attachment_id),
             },
             ContentItem::InputImage {
                 image_url: image_url.clone(),
@@ -627,7 +640,10 @@ fn skips_attachment_image_label_text() {
     match turn_item {
         TurnItem::UserMessage(user) => {
             let expected_content = vec![
-                UserInput::Image { image_url },
+                UserInput::Image {
+                    image_url,
+                    attachment_id: Some(attachment_id.to_string()),
+                },
                 UserInput::Text {
                     text: user_text,
                     text_elements: Vec::new(),

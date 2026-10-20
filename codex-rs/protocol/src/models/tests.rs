@@ -957,13 +957,14 @@ fn wraps_image_user_input_with_tags() -> Result<()> {
 
     let item = ResponseInputItem::from(vec![UserInput::Image {
         image_url: image_url.clone(),
+        attachment_id: Some("img-test".to_string()),
     }]);
 
     match item {
         ResponseInputItem::Message { content, .. } => {
             let expected = vec![
                 ContentItem::InputText {
-                    text: image_open_tag_text_with_attachment_id(&image_attachment_id(1)),
+                    text: image_open_tag_text_with_attachment_id("img-test"),
                 },
                 ContentItem::InputImage {
                     image_url,
