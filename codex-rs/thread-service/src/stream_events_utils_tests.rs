@@ -205,6 +205,7 @@ async fn handle_output_item_done_returns_contributed_last_agent_message() {
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
 
     let output = handle_output_item_done(&mut ctx, item, /*previously_active_item*/ None)
@@ -241,6 +242,7 @@ async fn handle_output_item_done_keeps_marker_looking_assistant_text_as_message(
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
 
     let output = handle_output_item_done(&mut ctx, item, /*previously_active_item*/ None)
@@ -274,6 +276,7 @@ async fn assert_malformed_tool_search_is_quarantined(call_id: Option<&str>, item
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
 
     let output = handle_output_item_done(&mut ctx, item, None)
@@ -378,6 +381,7 @@ async fn malformed_tool_search_with_duplicate_call_id_only_excludes_current_item
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
 
     handle_output_item_done(&mut ctx, malformed, None)

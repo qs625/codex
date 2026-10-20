@@ -162,7 +162,7 @@ impl ModelClientApi for LegacyModelClientAdapter {
                 output_schema_strict: request.output_schema_strict,
             };
             let mut session = client.new_session();
-            let stream = session
+            let (stream, _attempt_context) = session
                 .stream(
                     &prompt,
                     &model_info,
@@ -405,6 +405,13 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
         &mut self,
         request: TurnModelRequest,
     ) -> ModelFuture<'_, Result<ModelResponseStream, ModelRequestError>> {
+        Box::pin(async move { Ok(self.stream_responses_started(request).await?.stream) })
+    }
+
+    fn stream_responses_started(
+        &mut self,
+        request: TurnModelRequest,
+    ) -> ModelFuture<'_, Result<model_service_api::StartedModelResponse, ModelRequestError>> {
         Box::pin(async move {
             let prompt = Prompt {
                 input: request.request.input,
@@ -415,7 +422,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
                 output_schema: request.request.output_schema,
                 output_schema_strict: request.request.output_schema_strict,
             };
-            let stream = self
+            let (stream, attempt_context) = self
                 .session
                 .stream(
                     &prompt,
@@ -432,11 +439,14 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
                 )
                 .await
                 .map_err(ModelRequestError::from_codex_err)?;
-            Ok(Box::pin(stream.map(|event| {
-                event
-                    .map(map_legacy_response_event)
-                    .map_err(ModelRequestError::from_codex_err)
-            })) as ModelResponseStream)
+            Ok(model_service_api::StartedModelResponse {
+                stream: Box::pin(stream.map(|event| {
+                    event
+                        .map(map_legacy_response_event)
+                        .map_err(ModelRequestError::from_codex_err)
+                })) as ModelResponseStream,
+                attempt_context,
+            })
         })
     }
 

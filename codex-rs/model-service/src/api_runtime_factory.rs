@@ -5,6 +5,7 @@ use crate::RealtimeCallClient;
 use crate::RealtimeWebsocketClient;
 use crate::ResponsesClient;
 use crate::ResponsesWebsocketClient;
+use crate::image_generation_client::ImageGenerationClient;
 use transport_client::ReqwestTransport;
 use transport_client::TransportError;
 use transport_client::build_reqwest_client;
@@ -22,6 +23,9 @@ use model_service_api::CompactionOutput;
 use model_service_api::MemoriesClientRuntime;
 use model_service_api::MemorySummarizeOutput;
 use model_service_api::MemorySummarizeRuntimeRequest;
+use model_service_api::ImageGenerationClientRuntime;
+use model_service_api::ImageGenerationRequest;
+use model_service_api::ImageGenerationResult;
 use model_service_api::Provider;
 use model_service_api::RealtimeCallClientRuntime;
 use model_service_api::RealtimeCallResponse;
@@ -90,6 +94,14 @@ impl ApiRuntimeFactory for DefaultApiRuntimeFactory {
         auth: SharedAuthProvider,
     ) -> Box<dyn ResponsesClientRuntime> {
         Box::new(DefaultResponsesClientRuntime { provider, auth })
+    }
+
+    fn image_generation_client(
+        &self,
+        provider: Provider,
+        auth: SharedAuthProvider,
+    ) -> Box<dyn ImageGenerationClientRuntime> {
+        Box::new(DefaultImageGenerationClientRuntime { provider, auth })
     }
 
     fn arc_monitor_client(&self) -> Box<dyn ArcMonitorClientRuntime> {
@@ -189,6 +201,26 @@ impl RealtimeCallClientRuntime for DefaultRealtimeCallClientRuntime {
 struct DefaultResponsesClientRuntime {
     provider: Provider,
     auth: SharedAuthProvider,
+}
+
+struct DefaultImageGenerationClientRuntime {
+    provider: Provider,
+    auth: SharedAuthProvider,
+}
+
+impl ImageGenerationClientRuntime for DefaultImageGenerationClientRuntime {
+    fn generate(
+        &self,
+        request: ImageGenerationRequest,
+        turn_id: String,
+    ) -> ApiRuntimeFuture<'_, Result<ImageGenerationResult, ApiError>> {
+        Box::pin(async move {
+            let transport = ReqwestTransport::new(build_reqwest_client());
+            ImageGenerationClient::new(transport, self.provider.clone(), self.auth.clone())
+                .generate(request, turn_id)
+                .await
+        })
+    }
 }
 
 impl ResponsesClientRuntime for DefaultResponsesClientRuntime {

@@ -51,6 +51,7 @@ fn provider_capabilities_cover(
     );
     (!planned.namespace_tools || available.namespace_tools)
         && (!planned.image_generation || available.image_generation)
+        && (!planned.standalone_image_generation || available.standalone_image_generation)
         && hosted_web_search_covers
         && web_search_covers
 }
@@ -377,7 +378,7 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
         client_setup: CurrentClientSetup,
-    ) -> Result<ResponseStream> {
+    ) -> Result<(ResponseStream, model_service_api::SharedModelAttemptInvocationContext)> {
         let auth_manager = self.client.state.provider.auth_manager();
         let mut auth_recovery = auth_manager
             .as_ref()
@@ -404,7 +405,7 @@ impl ModelClientSession {
                 .build_responses_options(turn_metadata_header, compression)
                 .await;
 
-            let request = self.client.build_responses_request(
+            let mut request = self.client.build_responses_request(
                 &client_setup.api_provider,
                 prompt,
                 model_info,
@@ -412,6 +413,11 @@ impl ModelClientSession {
                 summary,
                 service_tier.clone(),
             )?;
+            crate::responses_requests::make_responses_input_items_compatible(
+                &mut request.input,
+                &mut request.input_sources,
+            );
+            let visible_images = model_visible_image_index(&request.input);
             let input_sources = request.input_sources.clone();
             let inference_trace_attempt = inference_trace.start_attempt();
             inference_trace_attempt.add_request_headers(&mut options.extra_headers);
@@ -437,7 +443,17 @@ impl ModelClientSession {
                         inference_trace_attempt,
                         None,
                     );
-                    return Ok(stream);
+                    let attempt_context = Arc::new(AttemptInvocationContext {
+                        backend: AttemptInvocationBackend::Bound {
+                            api_runtime_factory: Arc::clone(
+                                &self.client.state.api_runtime_factory,
+                            ),
+                            api_provider: client_setup.api_provider.clone(),
+                            api_auth: Arc::clone(&client_setup.api_auth),
+                        },
+                        visible_images,
+                    });
+                    return Ok((stream, attempt_context));
                 }
                 Err(ApiError::Transport(
                     unauthorized_transport @ TransportError::Http { status, .. },
@@ -532,7 +548,7 @@ impl ModelClientSession {
             let options = self
                 .build_responses_options(turn_metadata_header, compression)
                 .await;
-            let request = self.client.build_responses_request(
+            let mut request = self.client.build_responses_request(
                 &client_setup.api_provider,
                 prompt,
                 model_info,
@@ -540,6 +556,11 @@ impl ModelClientSession {
                 summary,
                 service_tier.clone(),
             )?;
+            crate::responses_requests::make_responses_input_items_compatible(
+                &mut request.input,
+                &mut request.input_sources,
+            );
+            let visible_images = model_visible_image_index(&request.input);
             let mut ws_payload = ResponseCreateWsRequest {
                 client_metadata: response_create_client_metadata(
                     Some(self.client.build_ws_client_metadata(turn_metadata_header)),
@@ -672,7 +693,18 @@ impl ModelClientSession {
                 probe_attempt.handoff(),
             );
             self.websocket_session.last_response_rx = Some(last_request_rx);
-            return Ok(WebsocketStreamOutcome::Stream(stream));
+            let attempt_context = Arc::new(AttemptInvocationContext {
+                backend: AttemptInvocationBackend::Bound {
+                    api_runtime_factory: Arc::clone(&self.client.state.api_runtime_factory),
+                    api_provider: client_setup.api_provider.clone(),
+                    api_auth: Arc::clone(&client_setup.api_auth),
+                },
+                visible_images,
+            });
+            return Ok(WebsocketStreamOutcome::Stream {
+                stream,
+                attempt_context,
+            });
         }
     }
 
@@ -768,7 +800,7 @@ impl ModelClientSession {
             )
             .await
         {
-            Ok(WebsocketStreamOutcome::Stream(mut stream)) => {
+            Ok(WebsocketStreamOutcome::Stream { mut stream, .. }) => {
                 while let Some(event) = stream.next().await {
                     match event {
                         Ok(ResponseEvent::Completed { .. }) => break,
@@ -804,7 +836,7 @@ impl ModelClientSession {
         service_tier: Option<String>,
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
-    ) -> Result<ResponseStream> {
+    ) -> Result<(ResponseStream, model_service_api::SharedModelAttemptInvocationContext)> {
         let wire_api = self.client.state.provider.info().wire_api;
         match wire_api {
             WireApi::Responses => {
@@ -831,7 +863,10 @@ impl ModelClientSession {
                         )
                         .await?
                     {
-                        WebsocketStreamOutcome::Stream(stream) => return Ok(stream),
+                        WebsocketStreamOutcome::Stream {
+                            stream,
+                            attempt_context,
+                        } => return Ok((stream, attempt_context)),
                         WebsocketStreamOutcome::FallbackToHttp => {
                             self.try_switch_fallback_transport(session_telemetry, model_info);
                         }
@@ -869,7 +904,7 @@ impl ModelClientSession {
                 .await
             }
             WireApi::ChatCompletions => {
-                self.stream_chat_completions_api(
+                let stream = self.stream_chat_completions_api(
                     prompt,
                     model_info,
                     session_telemetry,
@@ -880,10 +915,17 @@ impl ModelClientSession {
                     inference_trace,
                     ApiChatCompletionsPath::AppendChatCompletions,
                 )
-                .await
+                .await?;
+                Ok((
+                    stream,
+                    Arc::new(AttemptInvocationContext {
+                        backend: AttemptInvocationBackend::Unavailable,
+                        visible_images: model_service_api::ModelVisibleImageIndex::default(),
+                    }),
+                ))
             }
             WireApi::AzureChatCompletions => {
-                self.stream_chat_completions_api(
+                let stream = self.stream_chat_completions_api(
                     prompt,
                     model_info,
                     session_telemetry,
@@ -894,7 +936,14 @@ impl ModelClientSession {
                     inference_trace,
                     ApiChatCompletionsPath::FullEndpoint,
                 )
-                .await
+                .await?;
+                Ok((
+                    stream,
+                    Arc::new(AttemptInvocationContext {
+                        backend: AttemptInvocationBackend::Unavailable,
+                        visible_images: model_service_api::ModelVisibleImageIndex::default(),
+                    }),
+                ))
             }
         }
     }
@@ -969,6 +1018,74 @@ fn websocket_preflight_event_is_metadata(event: &ResponseEvent) -> bool {
             | ResponseEvent::ServerReasoningIncluded(_)
             | ResponseEvent::RateLimits(_)
     )
+}
+
+fn model_visible_image_index(input: &[ResponseItem]) -> model_service_api::ModelVisibleImageIndex {
+    use protocol::models::ContentItem;
+    use protocol::models::FunctionCallOutputContentItem;
+    use protocol::models::FunctionCallOutputPayload;
+
+    let mut images = Vec::new();
+    for item in input {
+        match item {
+            ResponseItem::Message { content, .. } => {
+                for (index, content_item) in content.iter().enumerate() {
+                    let ContentItem::InputImage { image_url, .. } = content_item else {
+                        continue;
+                    };
+                    let attachment_id = index.checked_sub(1).and_then(|previous| {
+                        let ContentItem::InputText { text } = &content[previous] else {
+                            return None;
+                        };
+                        protocol::models::image_attachment_id_from_open_tag_text(text)
+                            .map(str::to_string)
+                    });
+                    images.push(model_service_api::ModelVisibleImage {
+                        attachment_id,
+                        image_url: image_url.starts_with("data:").then(|| image_url.clone()),
+                    });
+                }
+            }
+            ResponseItem::FunctionCallOutput { output, .. }
+            | ResponseItem::CustomToolCallOutput { output, .. } => {
+                let FunctionCallOutputPayload {
+                    body: protocol::models::FunctionCallOutputBody::ContentItems(content),
+                    ..
+                } = output
+                else {
+                    continue;
+                };
+                for (index, content_item) in content.iter().enumerate() {
+                    if let FunctionCallOutputContentItem::InputImage { image_url, .. } = content_item
+                    {
+                        let attachment_id = index.checked_sub(1).and_then(|previous| {
+                            let FunctionCallOutputContentItem::InputText { text } =
+                                &content[previous]
+                            else {
+                                return None;
+                            };
+                            protocol::models::image_attachment_id_from_open_tag_text(text)
+                                .map(str::to_string)
+                        });
+                        images.push(model_service_api::ModelVisibleImage {
+                            attachment_id,
+                            image_url: image_url
+                                .starts_with("data:")
+                                .then(|| image_url.clone()),
+                        });
+                    }
+                }
+            }
+            ResponseItem::ImageGenerationCall { result, .. } if !result.is_empty() => {
+                images.push(model_service_api::ModelVisibleImage {
+                    attachment_id: None,
+                    image_url: Some(format!("data:image/png;base64,{result}")),
+                });
+            }
+            _ => {}
+        }
+    }
+    model_service_api::ModelVisibleImageIndex::new(images)
 }
 
 #[cfg(test)]

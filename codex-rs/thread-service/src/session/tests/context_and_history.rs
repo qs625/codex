@@ -5427,6 +5427,7 @@ async fn tool_calls_reopen_async_input_for_current_turn() {
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
 
     let output = handle_output_item_done(&mut ctx, item, /*previously_active_item*/ None)

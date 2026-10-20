@@ -34,6 +34,8 @@ pub struct ProviderCapabilities {
     /// Whether the provider route supports the hosted Responses API
     /// `image_generation` authorization and metering contract.
     pub image_generation: bool,
+    /// Whether the provider can use the standalone Images API.
+    pub standalone_image_generation: bool,
     pub hosted_web_search: HostedWebSearchCapability,
     pub web_search_content: WebSearchContentCapability,
 }
@@ -43,6 +45,7 @@ impl Default for ProviderCapabilities {
         Self {
             namespace_tools: true,
             image_generation: true,
+            standalone_image_generation: false,
             hosted_web_search: HostedWebSearchCapability::Available,
             web_search_content: WebSearchContentCapability::TextAndImage,
         }

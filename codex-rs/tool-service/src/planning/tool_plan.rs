@@ -2,7 +2,6 @@ use crate::ResponsesApiNamespaceTool;
 use crate::ToolSpec;
 use crate::WebSearchToolOptions;
 use crate::collect_code_mode_exec_prompt_tool_definitions;
-use crate::create_image_generation_tool;
 use crate::create_web_search_tool;
 use crate::default_namespace_description;
 use std::collections::BTreeMap;
@@ -22,9 +21,6 @@ pub fn hosted_model_tool_specs(config: &ToolsConfig) -> Vec<ToolSpec> {
         web_search_tool_type: config.web_search_tool_type,
     }) {
         specs.push(web_search_tool);
-    }
-    if config.image_gen_tool {
-        specs.push(create_image_generation_tool("png"));
     }
     specs
 }

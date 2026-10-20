@@ -32,6 +32,7 @@ codex-tool-service-api = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
 codex-utils-template = { workspace = true }
 bytes = { workspace = true }
+base64 = { workspace = true }
 eventsource-stream = { workspace = true }
 protocol = { workspace = true }
 regex-lite = { workspace = true }
@@ -49,6 +50,7 @@ tokio-tungstenite = { workspace = true }
 tracing = { workspace = true }
 tungstenite = { workspace = true }
 url = { workspace = true }
+uuid = { workspace = true }
 codex-utils-rustls-provider = { workspace = true }
 
 [dev-dependencies]

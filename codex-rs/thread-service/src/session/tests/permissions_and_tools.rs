@@ -100,8 +100,8 @@ async fn codex_backend_turn_configs_omit_unsupported_hosted_tools() {
         "feature-derived defaults must be filtered without blocking the turn"
     );
     assert!(
-        !turn_context.tools_config.image_gen_tool,
-        "initial rustponsesapi turn construction must omit hosted image_generation"
+        turn_context.tools_config.image_gen_tool,
+        "native image generation must not inherit the hosted image_generation capability gate"
     );
 
     let switched_context = turn_context
@@ -120,8 +120,8 @@ async fn codex_backend_turn_configs_omit_unsupported_hosted_tools() {
         "per-turn rebuild must not re-inject unsupported hosted web_search"
     );
     assert!(
-        !switched_context.tools_config.image_gen_tool,
-        "per-turn rebuild must not re-inject unsupported hosted image_generation"
+        switched_context.tools_config.image_gen_tool,
+        "per-turn rebuild must preserve native image generation eligibility"
     );
     assert!(
         switched_context
@@ -143,8 +143,8 @@ async fn codex_backend_turn_configs_omit_unsupported_hosted_tools() {
         "resume-style rebuild must not re-inject unsupported hosted web_search"
     );
     assert!(
-        !resumed_context.tools_config.image_gen_tool,
-        "resume-style rebuild must not re-inject unsupported hosted image_generation"
+        resumed_context.tools_config.image_gen_tool,
+        "resume-style rebuild must preserve native image generation eligibility"
     );
 }
 
@@ -172,7 +172,7 @@ async fn api_key_backend_keeps_supported_hosted_tools() {
     );
     assert!(
         turn_context.tools_config.image_gen_tool,
-        "supported API-key route must retain hosted image_generation"
+        "supported model must retain native image generation"
     );
 }
 
@@ -3647,6 +3647,7 @@ async fn handle_output_item_done_records_image_save_history_message() {
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
     handle_output_item_done(&mut ctx, item.clone(), /*previously_active_item*/ None)
         .await
@@ -3705,6 +3706,7 @@ async fn handle_output_item_done_skips_image_save_message_when_save_fails() {
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
     handle_output_item_done(&mut ctx, item.clone(), /*previously_active_item*/ None)
         .await

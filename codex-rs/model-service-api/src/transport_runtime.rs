@@ -9,6 +9,8 @@ use crate::CompactInputRuntimeRequest;
 use crate::CompactionOutput;
 use crate::MemorySummarizeOutput;
 use crate::MemorySummarizeRuntimeRequest;
+use crate::ImageGenerationRequest;
+use crate::ImageGenerationResult;
 use crate::RealtimeCallResponse;
 use crate::RealtimeCallRuntimeRequest;
 use crate::RealtimeWebsocketClientRuntime;
@@ -68,6 +70,12 @@ pub trait ApiRuntimeFactory: Send + Sync {
         auth: SharedAuthProvider,
     ) -> Box<dyn ResponsesClientRuntime>;
 
+    fn image_generation_client(
+        &self,
+        provider: Provider,
+        auth: SharedAuthProvider,
+    ) -> Box<dyn ImageGenerationClientRuntime>;
+
     fn arc_monitor_client(&self) -> Box<dyn ArcMonitorClientRuntime>;
 }
 
@@ -124,6 +132,14 @@ pub trait ResponsesClientRuntime: Send + Sync {
         &self,
         request: ResponsesStreamRuntimeRequest,
     ) -> ApiRuntimeFuture<'_, Result<ResponseStream, ApiError>>;
+}
+
+pub trait ImageGenerationClientRuntime: Send + Sync {
+    fn generate(
+        &self,
+        request: ImageGenerationRequest,
+        turn_id: String,
+    ) -> ApiRuntimeFuture<'_, Result<ImageGenerationResult, ApiError>>;
 }
 
 /// Runtime capability for ARC monitor HTTP checks.
@@ -196,12 +212,36 @@ impl ApiRuntimeFactory for DisabledApiRuntimeFactory {
         Box::new(DisabledResponsesClientRuntime)
     }
 
+    fn image_generation_client(
+        &self,
+        _provider: Provider,
+        _auth: SharedAuthProvider,
+    ) -> Box<dyn ImageGenerationClientRuntime> {
+        Box::new(DisabledImageGenerationClientRuntime)
+    }
+
     fn arc_monitor_client(&self) -> Box<dyn ArcMonitorClientRuntime> {
         Box::new(DisabledArcMonitorClientRuntime)
     }
 }
 
 struct DisabledResponsesWebsocketConnectorRuntime;
+
+struct DisabledImageGenerationClientRuntime;
+
+impl ImageGenerationClientRuntime for DisabledImageGenerationClientRuntime {
+    fn generate(
+        &self,
+        _request: ImageGenerationRequest,
+        _turn_id: String,
+    ) -> ApiRuntimeFuture<'_, Result<ImageGenerationResult, ApiError>> {
+        Box::pin(async {
+            Err(ApiError::Stream(
+                "image generation runtime is not configured".to_string(),
+            ))
+        })
+    }
+}
 
 impl ResponsesWebsocketConnectorRuntime for DisabledResponsesWebsocketConnectorRuntime {
     fn connect(

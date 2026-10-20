@@ -125,6 +125,118 @@ pub type ModelsManagerFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a
 pub type ModelResponseStream =
     Pin<Box<dyn Stream<Item = Result<ModelResponseEvent, ModelRequestError>> + Send + 'static>>;
 
+/// A model-visible image captured from the exact compatible input sent for a
+/// successful sampling attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelVisibleImage {
+    pub attachment_id: Option<String>,
+    /// Inline data URL when the image can be reused by the Images edit API.
+    /// File-backed images remain in the ordered index with `None`.
+    pub image_url: Option<String>,
+}
+
+/// Ordered image projection for one successful sampling attempt.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelVisibleImageIndex {
+    images: Vec<ModelVisibleImage>,
+}
+
+impl ModelVisibleImageIndex {
+    pub fn new(images: Vec<ModelVisibleImage>) -> Self {
+        Self { images }
+    }
+
+    pub fn images(&self) -> &[ModelVisibleImage] {
+        &self.images
+    }
+
+    /// Returns an image only when the attachment id identifies exactly one
+    /// entry. Legacy duplicate ids are deliberately treated as ambiguous.
+    pub fn unique_by_attachment_id(&self, attachment_id: &str) -> Option<&ModelVisibleImage> {
+        let mut matches = self
+            .images
+            .iter()
+            .filter(|image| image.attachment_id.as_deref() == Some(attachment_id));
+        let image = matches.next()?;
+        matches.next().is_none().then_some(image)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageGenerationRequest {
+    Generate {
+        prompt: String,
+    },
+    Edit {
+        prompt: String,
+        image_urls: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageGenerationResult {
+    pub base64: String,
+    pub output_format: String,
+}
+
+/// Provider/auth-bound execution context exported only after the sampling
+/// stream has started successfully.
+pub trait ModelAttemptInvocationContext: Send + Sync {
+    fn visible_images(&self) -> &ModelVisibleImageIndex;
+
+    fn generate_image(
+        &self,
+        request: ImageGenerationRequest,
+        turn_id: String,
+    ) -> ModelFuture<'_, Result<ImageGenerationResult, ModelRequestError>>;
+}
+
+pub type SharedModelAttemptInvocationContext = Arc<dyn ModelAttemptInvocationContext>;
+
+pub struct StartedModelResponse {
+    pub stream: ModelResponseStream,
+    pub attempt_context: SharedModelAttemptInvocationContext,
+}
+
+impl StartedModelResponse {
+    /// Build a response for transports/test doubles that cannot execute
+    /// attempt-bound auxiliary model operations.
+    pub fn unavailable(stream: ModelResponseStream) -> Self {
+        Self {
+            stream,
+            attempt_context: unavailable_model_attempt_context(),
+        }
+    }
+}
+
+pub fn unavailable_model_attempt_context() -> SharedModelAttemptInvocationContext {
+    Arc::new(UnavailableModelAttemptInvocationContext {
+        visible_images: ModelVisibleImageIndex::default(),
+    })
+}
+
+struct UnavailableModelAttemptInvocationContext {
+    visible_images: ModelVisibleImageIndex,
+}
+
+impl ModelAttemptInvocationContext for UnavailableModelAttemptInvocationContext {
+    fn visible_images(&self) -> &ModelVisibleImageIndex {
+        &self.visible_images
+    }
+
+    fn generate_image(
+        &self,
+        _request: ImageGenerationRequest,
+        _turn_id: String,
+    ) -> ModelFuture<'_, Result<ImageGenerationResult, ModelRequestError>> {
+        Box::pin(async {
+            Err(ModelRequestError::new(
+                "image generation is unavailable for this model transport",
+            ))
+        })
+    }
+}
+
 /// Strategy for refreshing model catalog data.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -809,6 +921,19 @@ pub trait ModelTurnClientApi: Send {
         &mut self,
         request: TurnModelRequest,
     ) -> ModelFuture<'_, Result<ModelResponseStream, ModelRequestError>>;
+
+    /// Stream one request and expose attempt-bound auxiliary capabilities.
+    /// Implementations that do not support them remain fail-closed.
+    fn stream_responses_started(
+        &mut self,
+        request: TurnModelRequest,
+    ) -> ModelFuture<'_, Result<StartedModelResponse, ModelRequestError>> {
+        Box::pin(async move {
+            self.stream_responses(request)
+                .await
+                .map(StartedModelResponse::unavailable)
+        })
+    }
 
     /// Permanently switch this request-local turn client over to fallback HTTP transport.
     fn try_switch_fallback_transport(

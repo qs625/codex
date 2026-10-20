@@ -219,6 +219,7 @@ impl ToolServiceApi for ToolService {
             .deferred_mcp_tools
             .map(<[mcp_types::ToolInfo]>::to_vec);
         let cancellation_token = request.cancellation_token;
+        let attempt_context = request.attempt_context;
         let tracker = request.tracker;
         let display_item_id = request.display_item_id;
         let host_lifecycle_direct =
@@ -299,6 +300,15 @@ impl ToolServiceApi for ToolService {
                             .await;
                     }
                     return Ok(outcome);
+                }
+                domains::ToolDomain::ImageGeneration => {
+                    domains::image_generation::dispatch(
+                        Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
+                        attempt_context,
+                        cancellation_token,
+                        call,
+                    )
+                    .await
                 }
                 domains::ToolDomain::Discovery => {
                     domains::discovery::dispatch(

@@ -39,6 +39,7 @@ pub(crate) fn start_turn_worker(
     turn: &Arc<TurnContext>,
     tool_inputs: Arc<crate::session::turn::TurnToolInputs>,
     tracker: SharedTurnDiffTracker,
+    attempt_context: model_service_api::SharedModelAttemptInvocationContext,
 ) -> Option<Box<dyn CodeModeTurnWorker>> {
     if !turn.code_mode_enabled() {
         return None;
@@ -52,6 +53,7 @@ pub(crate) fn start_turn_worker(
         exec,
         tool_inputs,
         tracker,
+        attempt_context,
     });
     Some(service.start_turn_worker(host))
 }
@@ -60,6 +62,7 @@ struct CoreTurnHost {
     exec: ExecContext,
     tool_inputs: Arc<crate::session::turn::TurnToolInputs>,
     tracker: SharedTurnDiffTracker,
+    attempt_context: model_service_api::SharedModelAttemptInvocationContext,
 }
 
 impl CodeModeTurnHost for CoreTurnHost {
@@ -70,11 +73,13 @@ impl CodeModeTurnHost for CoreTurnHost {
         let exec = self.exec.clone();
         let tool_inputs = Arc::clone(&self.tool_inputs);
         let tracker = Arc::clone(&self.tracker);
+        let attempt_context = Arc::clone(&self.attempt_context);
         Box::pin(async move {
             call_nested_tool(
                 exec,
                 tool_inputs,
                 tracker,
+                attempt_context,
                 invocation,
                 CancellationToken::new(),
             )
@@ -114,6 +119,7 @@ async fn call_nested_tool(
     exec: ExecContext,
     tool_inputs: Arc<crate::session::turn::TurnToolInputs>,
     tracker: SharedTurnDiffTracker,
+    attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     invocation: CodeModeNestedToolCall,
     cancellation_token: CancellationToken,
 ) -> Result<JsonValue, FunctionCallError> {
@@ -153,6 +159,7 @@ async fn call_nested_tool(
             cell_id,
             runtime_tool_call_id,
         },
+        attempt_context,
         cancellation_token,
     )
     .await?;
