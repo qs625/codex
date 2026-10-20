@@ -14,6 +14,25 @@ Release `sha256:515a50c8902312c3e31aaf12ca3fec339be4bc29c28f99e7d21a321d414ad8c5
 
 ## Active Work
 
+- id: frontend-renderer-performance-tranche
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: `main`
+  task_type: exclusive_frontend_performance
+  depends_on: canonical `b17a4744b35c`; installed release `515a50c8…`; existing long-conversation renderer/search/virtualization protections
+  files: one measured Root Worker renderer hotspot and its focused tests/benchmark or profiling fixture
+  base_commit: `b17a4744b35c`
+  status: dispatched
+  design_intent: Improve a real user-visible frontend bottleneck with a measurement-first, one-change-at-a-time tranche. Use installed Electron/CDP or a deterministic frontend fixture to establish before/after evidence, then apply the smallest optimization that removes proven repeated work or excessive rendering without weakening correctness.
+  current_problem_model: Long and repeatedly updated conversations remain the highest-risk renderer workload. Previous work bounded search, audit formatting, conversation DOM and crash recovery, so this tranche must profile the current installed/canonical behavior rather than assume the old hotspot remains. Candidate areas include avoidable React rerenders, repeated derivation/equality work, virtualized row invalidation, high-frequency status updates or animation/compositor pressure.
+  invariants: visible item ordering/content and typed history semantics remain exact; live updates cannot be dropped or delayed beyond existing contracts; active commands, streaming, search, Compact boundaries, tab switching and reload remain correct; expanded audit detail stays exact; accessibility and user interaction remain unchanged.
+  prohibited_paths: no optimization without baseline evidence; no deleting/truncating history or hiding content; no memoization with stale dependency risk; no global polling slowdown; no broad rewrite, new state machine or unrelated UI redesign; no benchmark-only shortcut that bypasses production behavior.
+  regression_matrix: measured baseline and identical after scenario; active streaming and command updates; long static conversation idle; search and Compact projection; tab switch/reload; collapsed and expanded tool/audit rows; focused frontend tests, production renderer build, changed-file formatting and diff check.
+  next_action: Owner profiles the installed/canonical renderer, ranks at least three observed hotspots, selects one smallest high-confidence optimization, applies it alone, measures before/after, reuses `/self/owner_main/reviewer`, and reports effect size plus correctness evidence. If profiling finds no meaningful hotspot, stop with evidence.
+  validation: pending
+  commit: pending
+
 - id: runtime-restart-source-recovered-before-arm
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
