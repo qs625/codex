@@ -507,7 +507,9 @@ pub fn render_input_preview(initial_operation: &Op) -> String {
             .map(|item| match item {
                 UserInput::Text { text, .. } => text.clone(),
                 UserInput::Image { .. } => "[image]".to_string(),
-                UserInput::LocalImage { path } => format!("[local_image:{}]", path.display()),
+                UserInput::LocalImage { path, .. } => {
+                    format!("[local_image:{}]", path.display())
+                }
                 UserInput::Skill { name, path } => format!("[skill:${name}]({})", path.display()),
                 UserInput::Mention { name, path } => format!("[mention:${name}]({path})"),
                 _ => "[input]".to_string(),
@@ -1222,6 +1224,7 @@ mod tests {
                 },
                 UserInput::Image {
                     image_url: "https://example.com/image.png".to_string(),
+                    attachment_id: None,
                 },
                 UserInput::Text {
                     text: "second".to_string(),

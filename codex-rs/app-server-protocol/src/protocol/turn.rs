@@ -48,9 +48,7 @@ pub struct TurnEnvironmentParams {
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(
-    Serialize, Deserialize, Debug, Default, Clone, PartialEq, ExperimentalApi,
-)]
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, ExperimentalApi)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct TurnStartParams {
@@ -143,9 +141,7 @@ pub struct TurnStartResponse {
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(
-    Serialize, Deserialize, Debug, Default, Clone, PartialEq, ExperimentalApi,
-)]
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, ExperimentalApi)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct TurnSteerParams {
@@ -292,8 +288,14 @@ impl UserInput {
                 text,
                 text_elements: text_elements.into_iter().map(Into::into).collect(),
             },
-            UserInput::Image { url } => CoreUserInput::Image { image_url: url },
-            UserInput::LocalImage { path } => CoreUserInput::LocalImage { path },
+            UserInput::Image { url } => CoreUserInput::Image {
+                image_url: url,
+                attachment_id: None,
+            },
+            UserInput::LocalImage { path } => CoreUserInput::LocalImage {
+                path,
+                attachment_id: None,
+            },
             UserInput::Skill { name, path } => CoreUserInput::Skill { name, path },
             UserInput::Mention { name, path } => CoreUserInput::Mention { name, path },
         }
@@ -310,8 +312,8 @@ impl From<CoreUserInput> for UserInput {
                 text,
                 text_elements: text_elements.into_iter().map(Into::into).collect(),
             },
-            CoreUserInput::Image { image_url } => UserInput::Image { url: image_url },
-            CoreUserInput::LocalImage { path } => UserInput::LocalImage { path },
+            CoreUserInput::Image { image_url, .. } => UserInput::Image { url: image_url },
+            CoreUserInput::LocalImage { path, .. } => UserInput::LocalImage { path },
             CoreUserInput::Skill { name, path } => UserInput::Skill { name, path },
             CoreUserInput::Mention { name, path } => UserInput::Mention { name, path },
             _ => unreachable!("unsupported user input variant"),

@@ -6,11 +6,23 @@ use codex_utils_image::load_for_prompt_bytes;
 use protocol::models::ContentItem;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::models::ResponseInputItem;
-use protocol::models::image_attachment_id;
 use protocol::models::image_close_tag_text;
 use protocol::models::image_open_tag_text_with_attachment_id;
 use protocol::models::local_image_open_tag_text_with_attachment_id;
+use protocol::models::new_image_attachment_id;
 use protocol::user_input::UserInput;
+
+pub fn ensure_image_attachment_ids(items: &mut [UserInput]) {
+    for item in items {
+        match item {
+            UserInput::Image { attachment_id, .. }
+            | UserInput::LocalImage { attachment_id, .. } => {
+                attachment_id.get_or_insert_with(new_image_attachment_id);
+            }
+            _ => {}
+        }
+    }
+}
 
 pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInputItem {
     let mut image_index = 0;
@@ -20,18 +32,26 @@ pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInp
             .into_iter()
             .flat_map(|item| match item {
                 UserInput::Text { text, .. } => vec![ContentItem::InputText { text }],
-                UserInput::Image { image_url } => {
+                UserInput::Image {
+                    image_url,
+                    attachment_id,
+                } => {
                     image_index += 1;
-                    image_content_items(image_url, &image_attachment_id(image_index))
+                    let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
+                    image_content_items(image_url, &attachment_id)
                 }
-                UserInput::LocalImage { path } => {
+                UserInput::LocalImage {
+                    path,
+                    attachment_id,
+                } => {
                     image_index += 1;
+                    let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
                     match std::fs::read(&path) {
                         Ok(file_bytes) => local_image_content_items_with_label_number(
                             &path,
                             file_bytes,
                             Some(image_index),
-                            Some(image_attachment_id(image_index)),
+                            Some(attachment_id),
                             PromptImageMode::ResizeToFit,
                         ),
                         Err(err) => vec![local_image_error_placeholder(&path, err)],
@@ -149,7 +169,6 @@ mod tests {
     use protocol::models::ContentItem;
     use protocol::models::DEFAULT_IMAGE_DETAIL;
     use protocol::models::ResponseInputItem;
-    use protocol::models::image_attachment_id;
     use protocol::models::image_close_tag_text;
     use protocol::models::image_open_tag_text_with_attachment_id;
     use protocol::models::local_image_open_tag_text_with_attachment_id;
@@ -157,18 +176,60 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn assigns_missing_attachment_ids_once() {
+        let mut items = vec![
+            UserInput::Image {
+                image_url: "data:image/png;base64,abc".to_string(),
+                attachment_id: None,
+            },
+            UserInput::LocalImage {
+                path: Path::new("/tmp/example.png").to_path_buf(),
+                attachment_id: Some("img-existing".to_string()),
+            },
+        ];
+
+        ensure_image_attachment_ids(&mut items);
+        let assigned = match &items[0] {
+            UserInput::Image {
+                attachment_id: Some(attachment_id),
+                ..
+            } => attachment_id.clone(),
+            other => panic!("expected assigned image attachment id, got {other:?}"),
+        };
+        assert!(assigned.starts_with("img-"));
+        assert_eq!(assigned.len(), 36);
+
+        ensure_image_attachment_ids(&mut items);
+        assert!(matches!(
+            &items[0],
+            UserInput::Image {
+                attachment_id: Some(attachment_id),
+                ..
+            } if attachment_id == &assigned
+        ));
+        assert!(matches!(
+            &items[1],
+            UserInput::LocalImage {
+                attachment_id: Some(attachment_id),
+                ..
+            } if attachment_id == "img-existing"
+        ));
+    }
+
+    #[test]
     fn wraps_image_user_input_with_tags() -> Result<()> {
         let image_url = "data:image/png;base64,abc".to_string();
 
         let item = response_input_item_from_user_input(vec![UserInput::Image {
             image_url: image_url.clone(),
+            attachment_id: Some("img-test".to_string()),
         }]);
 
         match item {
             ResponseInputItem::Message { content, .. } => {
                 let expected = vec![
                     ContentItem::InputText {
-                        text: image_open_tag_text_with_attachment_id(&image_attachment_id(1)),
+                        text: image_open_tag_text_with_attachment_id("img-test"),
                     },
                     ContentItem::InputImage {
                         image_url,
@@ -203,8 +264,12 @@ mod tests {
         let item = response_input_item_from_user_input(vec![
             UserInput::Image {
                 image_url: image_url.clone(),
+                attachment_id: Some("img-remote".to_string()),
             },
-            UserInput::LocalImage { path: local_path },
+            UserInput::LocalImage {
+                path: local_path,
+                attachment_id: Some("img-local".to_string()),
+            },
         ]);
 
         match item {
@@ -212,7 +277,7 @@ mod tests {
                 assert_eq!(
                     content.first(),
                     Some(&ContentItem::InputText {
-                        text: image_open_tag_text_with_attachment_id(&image_attachment_id(1)),
+                        text: image_open_tag_text_with_attachment_id("img-remote"),
                     })
                 );
                 assert_eq!(
@@ -233,7 +298,7 @@ mod tests {
                     Some(&ContentItem::InputText {
                         text: local_image_open_tag_text_with_attachment_id(
                             /*label_number*/ 2,
-                            &image_attachment_id(2)
+                            "img-local"
                         ),
                     })
                 );
@@ -261,6 +326,7 @@ mod tests {
 
         let item = response_input_item_from_user_input(vec![UserInput::LocalImage {
             path: missing_path.clone(),
+            attachment_id: None,
         }]);
 
         match item {
@@ -295,6 +361,7 @@ mod tests {
 
         let item = response_input_item_from_user_input(vec![UserInput::LocalImage {
             path: json_path.clone(),
+            attachment_id: None,
         }]);
 
         match item {
@@ -332,6 +399,7 @@ mod tests {
 
         let item = response_input_item_from_user_input(vec![UserInput::LocalImage {
             path: svg_path.clone(),
+            attachment_id: None,
         }]);
 
         match item {

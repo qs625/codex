@@ -14,6 +14,7 @@ use protocol::models::ReasoningItemContent;
 use protocol::models::ReasoningItemReasoningSummary;
 use protocol::models::ResponseItem;
 use protocol::models::WebSearchAction;
+use protocol::models::image_attachment_id_from_open_tag_text;
 use protocol::models::is_image_close_tag_text;
 use protocol::models::is_image_open_tag_text;
 use protocol::models::is_local_image_close_tag_text;
@@ -120,8 +121,19 @@ fn parse_user_message(message: &[ContentItem]) -> Option<UserMessageItem> {
                 });
             }
             ContentItem::InputImage { image_url, .. } => {
+                let attachment_id = idx
+                    .checked_sub(1)
+                    .and_then(|previous| message.get(previous))
+                    .and_then(|item| match item {
+                        ContentItem::InputText { text } => {
+                            image_attachment_id_from_open_tag_text(text)
+                        }
+                        _ => None,
+                    })
+                    .map(str::to_owned);
                 content.push(UserInput::Image {
                     image_url: image_url.clone(),
+                    attachment_id,
                 });
             }
             ContentItem::OutputText { text } => {

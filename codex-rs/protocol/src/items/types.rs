@@ -357,16 +357,47 @@ fn context_compaction_replacement_item_from_response_item(
             ContextCompactionReplacementItem::UserMessage(UserMessageItem {
                 id,
                 content: content
-                    .into_iter()
-                    .filter_map(|item| match item {
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(content_index, item)| match item {
                         crate::models::ContentItem::InputText { text } => {
+                            let is_adjacent_image_marker =
+                                (crate::models::is_image_open_tag_text(text)
+                                    || crate::models::is_local_image_open_tag_text(text))
+                                    && matches!(
+                                        content.get(content_index + 1),
+                                        Some(crate::models::ContentItem::InputImage { .. })
+                                    )
+                                    || content_index > 0
+                                        && (crate::models::is_image_close_tag_text(text)
+                                            || crate::models::is_local_image_close_tag_text(text))
+                                        && matches!(
+                                            content.get(content_index - 1),
+                                            Some(crate::models::ContentItem::InputImage { .. })
+                                        );
+                            if is_adjacent_image_marker {
+                                return None;
+                            }
                             Some(crate::user_input::UserInput::Text {
-                                text,
+                                text: text.clone(),
                                 text_elements: Vec::new(),
                             })
                         }
                         crate::models::ContentItem::InputImage { image_url, .. } => {
-                            Some(crate::user_input::UserInput::Image { image_url })
+                            let attachment_id = content_index
+                                .checked_sub(1)
+                                .and_then(|previous| content.get(previous))
+                                .and_then(|item| match item {
+                                    crate::models::ContentItem::InputText { text } => {
+                                        crate::models::image_attachment_id_from_open_tag_text(text)
+                                    }
+                                    _ => None,
+                                })
+                                .map(str::to_owned);
+                            Some(crate::user_input::UserInput::Image {
+                                image_url: image_url.clone(),
+                                attachment_id,
+                            })
                         }
                         _ => None,
                     })
@@ -401,7 +432,42 @@ fn context_compaction_replacement_item_from_response_item(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::ContentItem;
     use serde_json::json;
+
+    #[test]
+    fn compact_replacement_preserves_adjacent_image_attachment_id() {
+        let attachment_id = "img-0123456789abcdef0123456789abcdef";
+        let items =
+            context_compaction_replacement_items_from_response_items(vec![ResponseItem::Message {
+                id: None,
+                role: "user".to_string(),
+                content: vec![
+                    ContentItem::InputText {
+                        text: crate::models::image_open_tag_text_with_attachment_id(attachment_id),
+                    },
+                    ContentItem::InputImage {
+                        image_url: "data:image/png;base64,abc".to_string(),
+                        detail: Some(crate::models::DEFAULT_IMAGE_DETAIL),
+                    },
+                    ContentItem::InputText {
+                        text: crate::models::image_close_tag_text(),
+                    },
+                ],
+                phase: None,
+            }]);
+
+        let [ContextCompactionReplacementItem::UserMessage(user)] = items.as_slice() else {
+            panic!("expected one replacement user message");
+        };
+        assert_eq!(
+            user.content,
+            vec![crate::user_input::UserInput::Image {
+                image_url: "data:image/png;base64,abc".to_string(),
+                attachment_id: Some(attachment_id.to_string()),
+            }]
+        );
+    }
 
     #[test]
     fn old_flat_conversation_artifact_resolves_to_inline_source() {

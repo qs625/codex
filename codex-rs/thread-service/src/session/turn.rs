@@ -219,12 +219,13 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
     turn_extension_data: Arc<codex_extension_api::ExtensionData>,
-    input: Vec<UserInput>,
+    mut input: Vec<UserInput>,
     allow_empty_input_without_pending: bool,
     prewarmed_client_session: Option<OwnedModelTurnClientApi>,
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
 ) -> Option<String> {
+    codex_model_input::ensure_image_attachment_ids(&mut input);
     if input.is_empty() && !allow_empty_input_without_pending && !sess.has_pending_input().await {
         return None;
     }
