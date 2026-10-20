@@ -23,6 +23,16 @@ import {
   writeWorkspaceObjectDragData,
   type WorkspaceObjectDragPayload,
 } from "../lib/workspaceObjectDrag";
+import {
+  appendPendingTerminalDelta,
+  clearPendingTerminalReplay,
+  createPendingTerminalReplay,
+  renderedTerminalReplay,
+  shouldReconcileTerminalSnapshot,
+  shouldWriteTerminalDelta,
+  terminalReplayForMount,
+  type RenderedTerminalReplay,
+} from "../lib/terminalReplayReconciliation";
 import type { Thread } from "../types";
 
 type TerminalPanelState = Awaited<
@@ -104,12 +114,17 @@ export function TerminalPanel({
     canResize: boolean;
     canWrite: boolean;
   } | null>(null);
+  const latestActiveTabRef = useRef<TerminalPanelTabState | null>(null);
   const terminalStatusMarkerRef = useRef<{
     tabId: string;
     generation: string;
     status: "exited" | "lost";
     exitCode: number | null;
   } | null>(null);
+  const renderedReplayRef = useRef<RenderedTerminalReplay | null>(null);
+  const pendingReplayRef = useRef(
+    createPendingTerminalReplay<Omit<TerminalPanelTabState, "replayBase64">>(),
+  );
   const terminalFocusRequestTokenRef = useRef(0);
   const pendingTerminalFocusRequestRef =
     useRef<PendingTerminalViewportFocusRequest | null>(null);
@@ -165,6 +180,7 @@ export function TerminalPanel({
         canWrite: activeTab.canWrite,
       }
     : null;
+  latestActiveTabRef.current = activeTab;
   terminalFocusRequestTokenRef.current = terminalFocusRequestToken;
 
   const requestTerminalViewportFocus = useCallback(
@@ -227,6 +243,13 @@ export function TerminalPanel({
         return;
       }
       if (event.type === "snapshot") {
+        clearPendingTerminalReplay(
+          pendingReplayRef.current,
+          activeTabIdRef.current,
+        );
+        latestActiveTabRef.current =
+          event.state.tabs.find((tab) => tab.id === activeTabIdRef.current) ??
+          latestActiveTabRef.current;
         setState(event.state);
         return;
       }
@@ -236,8 +259,22 @@ export function TerminalPanel({
           tab.id === event.tabId ? { ...tab, ...event.tab } : tab,
         ),
       }));
-      if (event.tabId === activeTabIdRef.current) {
-        terminalRef.current?.write(decodeBase64(event.deltaBase64));
+      const terminal = terminalRef.current;
+      if (!terminal && event.tabId === activeTabIdRef.current) {
+        appendPendingTerminalDelta(
+          pendingReplayRef.current,
+          event.tabId,
+          decodeBase64(event.deltaBase64),
+          event.tab,
+        );
+      }
+      if (
+        terminal &&
+        event.tabId === activeTabIdRef.current &&
+        shouldWriteTerminalDelta(renderedReplayRef.current, event.tab)
+      ) {
+        terminal.write(decodeBase64(event.deltaBase64));
+        renderedReplayRef.current = renderedTerminalReplay(event.tab);
       }
     });
     const requestSeq = terminalStateRequestSeqRef.current.begin();
@@ -395,10 +432,15 @@ export function TerminalPanel({
         if (disposed) {
           return;
         }
+        const mountedTab = terminalReplayForMount(
+          mountedTabId,
+          activeTab,
+          latestActiveTabRef.current,
+        );
         terminal = new Terminal({
           allowProposedApi: false,
-          convertEol: shouldConvertTerminalEol(activeTab),
-          cursorBlink: isInteractive(activeTab.status),
+          convertEol: shouldConvertTerminalEol(mountedTab),
+          cursorBlink: isInteractive(mountedTab.status),
           cursorStyle: "bar",
           fontFamily: terminalFontFamilyValue(displayPreferences.fontFamily),
           fontSize: displayPreferences.fontSize,
@@ -424,7 +466,7 @@ export function TerminalPanel({
           return next;
         };
         const resizeToRecordedReplaySize = () => {
-          const size = normalizedTerminalSize(activeTab.size);
+          const size = normalizedTerminalSize(mountedTab.size);
           if (!terminal || !size) {
             return false;
           }
@@ -486,19 +528,38 @@ export function TerminalPanel({
             .catch((error) => setLocalError(toTerminalError(error)));
         });
         const shouldReplayAtRecordedSize =
-          Boolean(activeTab.replayBase64) && resizeToRecordedReplaySize();
+          Boolean(mountedTab.replayBase64) && resizeToRecordedReplaySize();
         if (!shouldReplayAtRecordedSize) {
           sendSize();
         }
-        if (activeTab.replayTruncated || activeTab.hasSequenceGap) {
+        const pendingReplay =
+          pendingReplayRef.current.tabId === mountedTabId
+            ? pendingReplayRef.current
+            : null;
+        if (
+          mountedTab.replayTruncated ||
+          mountedTab.hasSequenceGap ||
+          pendingReplay?.truncated
+        ) {
           terminal.writeln(
             "\r\n\u001b[33m[Earlier terminal output is unavailable.]\u001b[0m",
           );
         }
-        if (activeTab.replayBase64) {
-          terminal.write(decodeBase64(activeTab.replayBase64));
+        if (!pendingReplay?.truncated && mountedTab.replayBase64) {
+          terminal.write(decodeBase64(mountedTab.replayBase64));
         }
-        writeTerminalStatusMarker(terminal, activeTab, terminalStatusMarkerRef);
+        let renderedReplay = renderedTerminalReplay(mountedTab);
+        for (const pending of pendingReplay?.chunks ?? []) {
+          terminal.write(pending.bytes);
+          renderedReplay = renderedTerminalReplay(pending.tab);
+        }
+        renderedReplayRef.current = renderedReplay;
+        clearPendingTerminalReplay(pendingReplayRef.current, mountedTabId);
+        writeTerminalStatusMarker(
+          terminal,
+          mountedTab,
+          terminalStatusMarkerRef,
+        );
         if (shouldReplayAtRecordedSize) {
           sendSize();
         }
@@ -510,6 +571,33 @@ export function TerminalPanel({
             return;
           }
           sendSize?.();
+          const currentTab = latestActiveTabRef.current;
+          if (currentTab?.id === mountedTabId) {
+            terminal!.options.cursorBlink = isInteractive(currentTab.status);
+            terminal!.options.convertEol = shouldConvertTerminalEol(currentTab);
+          }
+          if (
+            currentTab?.id === mountedTabId &&
+            shouldReconcileTerminalSnapshot(
+              renderedReplayRef.current,
+              currentTab,
+            )
+          ) {
+            replayTerminalSnapshot(terminal!, currentTab);
+            renderedReplayRef.current = renderedTerminalReplay(currentTab);
+            terminalStatusMarkerRef.current = null;
+            writeTerminalStatusMarker(
+              terminal!,
+              currentTab,
+              terminalStatusMarkerRef,
+            );
+          } else if (currentTab?.id === mountedTabId) {
+            writeTerminalStatusMarker(
+              terminal!,
+              currentTab,
+              terminalStatusMarkerRef,
+            );
+          }
           applyPendingTerminalFocus();
         });
       })
@@ -534,19 +622,38 @@ export function TerminalPanel({
       }
       lastSizeRef.current = null;
       terminalStatusMarkerRef.current = null;
+      if (renderedReplayRef.current?.tabId === mountedTabId) {
+        renderedReplayRef.current = null;
+      }
+      clearPendingTerminalReplay(pendingReplayRef.current, mountedTabId);
     };
   }, [
     activeTab?.id,
     activeTab?.generation,
-    activeTab?.canResize,
-    activeTab?.canWrite,
-    activeTab?.readOnlyOutput,
-    activeTab?.replayBase64,
-    activeTab?.replayTruncated,
-    activeTab?.hasSequenceGap,
     applyPendingTerminalFocus,
     publishPreferredTerminalSize,
     thread?.id,
+  ]);
+
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (
+      !terminal ||
+      !activeTab ||
+      !shouldReconcileTerminalSnapshot(renderedReplayRef.current, activeTab)
+    ) {
+      return;
+    }
+    replayTerminalSnapshot(terminal, activeTab);
+    renderedReplayRef.current = renderedTerminalReplay(activeTab);
+    terminalStatusMarkerRef.current = null;
+    writeTerminalStatusMarker(terminal, activeTab, terminalStatusMarkerRef);
+  }, [
+    activeTab?.hasSequenceGap,
+    activeTab?.id,
+    activeTab?.lastSequence,
+    activeTab?.replayBase64,
+    activeTab?.replayThroughSequence,
   ]);
 
   useEffect(() => {
@@ -557,11 +664,15 @@ export function TerminalPanel({
     }
 
     terminal.options.cursorBlink = isInteractive(activeTab.status);
+    terminal.options.convertEol = shouldConvertTerminalEol(activeTab);
     writeTerminalStatusMarker(terminal, activeTab, terminalStatusMarkerRef);
   }, [
+    activeTab?.canResize,
+    activeTab?.canWrite,
     activeTab?.exitCode,
     activeTab?.generation,
     activeTab?.id,
+    activeTab?.readOnlyOutput,
     activeTab?.status,
   ]);
 
@@ -1042,6 +1153,21 @@ function normalizedTerminalSize(size: TerminalSize | null | undefined) {
 
 function shouldConvertTerminalEol(tab: TerminalPanelTabState) {
   return tab.readOnlyOutput === true || (!tab.canWrite && !tab.canResize);
+}
+
+function replayTerminalSnapshot(
+  terminal: XTermTerminal,
+  tab: TerminalPanelTabState,
+) {
+  terminal.reset();
+  if (tab.replayTruncated || tab.hasSequenceGap) {
+    terminal.writeln(
+      "\r\n\u001b[33m[Earlier terminal output is unavailable.]\u001b[0m",
+    );
+  }
+  if (tab.replayBase64) {
+    terminal.write(decodeBase64(tab.replayBase64));
+  }
 }
 
 function writeTerminalStatusMarker(

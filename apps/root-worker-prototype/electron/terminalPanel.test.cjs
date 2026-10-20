@@ -14,6 +14,7 @@ const {
   commandFocusDescriptorFromRequest,
   commandFocusDescriptorFromLiveSession,
   createTerminalPanelState,
+  createTerminalRefreshScheduler,
   deleteCommandOutputCache,
   focusCommandTerminal,
   isTerminalRelevantNotification,
@@ -29,8 +30,19 @@ const {
   terminalCommandItemKey,
   terminalSessionKey,
   terminalTabNeedsLiveSessionRefresh,
+  terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
 } = require("./terminalPanel.cjs");
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
 
 function descriptor(overrides = {}) {
   return {
@@ -75,6 +87,136 @@ test("terminal notification routing accepts every command state and cache event"
   }
 });
 
+test("terminal fallback refresh scheduler coalesces bursts into one trailing refresh", async () => {
+  let now = 0;
+  const timers = [];
+  const refreshes = [];
+  const scheduler = createTerminalRefreshScheduler({
+    cooldownMs: 250,
+    now: () => now,
+    setTimer: (callback, delay) => {
+      const timer = { callback, delay, cleared: false };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimer: (timer) => {
+      timer.cleared = true;
+    },
+    refresh: (threadId) => {
+      const pending = deferred();
+      refreshes.push({ threadId, pending });
+      return pending.promise;
+    },
+  });
+
+  scheduler.request("thread-a");
+  scheduler.request("thread-a");
+  scheduler.request("thread-a");
+  assert.equal(refreshes.length, 1);
+
+  refreshes[0].pending.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 250);
+
+  now = 250;
+  timers[0].callback();
+  assert.equal(refreshes.length, 2);
+  assert.deepEqual(
+    refreshes.map(({ threadId }) => threadId),
+    ["thread-a", "thread-a"],
+  );
+
+  refreshes[1].pending.resolve();
+  await Promise.resolve();
+  scheduler.dispose();
+});
+
+test("terminal fallback refresh scheduler preserves cooldown after a completed refresh", async () => {
+  let now = 0;
+  const timers = [];
+  const refreshes = [];
+  const scheduler = createTerminalRefreshScheduler({
+    cooldownMs: 250,
+    now: () => now,
+    setTimer: (callback, delay) => {
+      const timer = { callback, delay };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimer: () => {},
+    refresh: (threadId) => {
+      refreshes.push(threadId);
+    },
+  });
+
+  scheduler.request("thread-a");
+  await Promise.resolve();
+  await Promise.resolve();
+  now = 100;
+  scheduler.request("thread-a");
+
+  assert.deepEqual(refreshes, ["thread-a"]);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 150);
+
+  now = 250;
+  timers[0].callback();
+  await Promise.resolve();
+  assert.deepEqual(refreshes, ["thread-a", "thread-a"]);
+  scheduler.dispose();
+});
+
+test("terminal fallback refresh scheduler isolates thread cooldowns", () => {
+  const refreshes = [];
+  const scheduler = createTerminalRefreshScheduler({
+    refresh: (threadId) => {
+      refreshes.push(threadId);
+      return new Promise(() => {});
+    },
+  });
+
+  scheduler.request("thread-a");
+  scheduler.request("thread-b");
+
+  assert.deepEqual(refreshes, ["thread-a", "thread-b"]);
+  scheduler.dispose();
+});
+
+test("terminal fallback refresh scheduler cancels a trailing refresh on command completion", async () => {
+  let now = 0;
+  const timers = [];
+  const refreshes = [];
+  const scheduler = createTerminalRefreshScheduler({
+    cooldownMs: 250,
+    now: () => now,
+    setTimer: (callback, delay) => {
+      const timer = { callback, delay, cleared: false };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimer: (timer) => {
+      timer.cleared = true;
+    },
+    refresh: (threadId) => {
+      refreshes.push(threadId);
+    },
+  });
+
+  scheduler.request("thread-a");
+  await Promise.resolve();
+  await Promise.resolve();
+  now = 100;
+  scheduler.request("thread-a");
+  scheduler.cancel("thread-a");
+
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].cleared, true);
+  assert.deepEqual(refreshes, ["thread-a"]);
+  scheduler.dispose();
+});
+
 test("terminal notification routing rejects unrelated and non-command items", () => {
   for (const notification of [
     null,
@@ -105,9 +247,7 @@ test("terminal routing caches before filtering panels and preserves global deliv
     routeStart,
   );
   const routeSource = mainSource.slice(routeStart, routeEnd);
-  const listenerStart = mainSource.indexOf(
-    'appServerClient.on("notification"',
-  );
+  const listenerStart = mainSource.indexOf('appServerClient.on("notification"');
   const listenerEnd = mainSource.indexOf(
     'appServerClient.on("request"',
     listenerStart,
@@ -241,7 +381,9 @@ test("truncated command output cache hydrate starts replay at a terminal boundar
     state,
     "thread",
     "call",
-    Buffer.from("partial wrapped docker output\n#22 DONE 0.4s\n").toString("base64"),
+    Buffer.from("partial wrapped docker output\n#22 DONE 0.4s\n").toString(
+      "base64",
+    ),
     7,
   );
   const descriptorWithCache = applyCommandOutputCacheToDescriptor(
@@ -267,23 +409,41 @@ test("output sequence is idempotent and reports gaps", () => {
   const state = createTerminalPanelState();
   mergeTerminalSessions(state, [descriptor()], "thread");
   const tab = state.tabs[0];
-  assert.equal(appendTerminalOutput(tab, Buffer.from("a").toString("base64"), 1), true);
-  assert.equal(appendTerminalOutput(tab, Buffer.from("a").toString("base64"), 1), false);
-  assert.equal(appendTerminalOutput(tab, Buffer.from("c").toString("base64"), 3), true);
+  assert.equal(
+    appendTerminalOutput(tab, Buffer.from("a").toString("base64"), 1),
+    true,
+  );
+  assert.equal(
+    appendTerminalOutput(tab, Buffer.from("a").toString("base64"), 1),
+    false,
+  );
+  assert.equal(
+    appendTerminalOutput(tab, Buffer.from("c").toString("base64"), 3),
+    true,
+  );
   assert.equal(tab.hasSequenceGap, true);
-  assert.equal(Buffer.from(terminalPanelSnapshot(state).tabs[0].replayBase64, "base64").toString(), "ac");
+  assert.equal(
+    Buffer.from(
+      terminalPanelSnapshot(state).tabs[0].replayBase64,
+      "base64",
+    ).toString(),
+    "ac",
+  );
 });
 
 test("bounded replay retains the newest bytes and close only detaches", () => {
   const state = createTerminalPanelState();
-  const tab = addUserTerminal(state, descriptor({
-    sessionId: "user:one",
-    generation: "one",
-    origin: "user",
-    threadId: null,
-    commandItemId: null,
-    processId: "one",
-  }));
+  const tab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:one",
+      generation: "one",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "one",
+    }),
+  );
   appendTerminalOutput(
     tab,
     Buffer.alloc(MAX_TERMINAL_REPLAY_BYTES + 5, "x").toString("base64"),
@@ -293,14 +453,16 @@ test("bounded replay retains the newest bytes and close only detaches", () => {
   assert.equal(tab.replayTruncated, true);
   assert.equal(closeTerminalTab(state, tab.id), true);
   assert.equal(state.tabs.length, 0);
-  mergeTerminalSessions(state, [descriptor({
-    sessionId: "user:one",
-    generation: "one",
-    origin: "user",
-    threadId: null,
-    commandItemId: null,
-    processId: "one",
-  })]);
+  mergeTerminalSessions(state, [
+    descriptor({
+      sessionId: "user:one",
+      generation: "one",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "one",
+    }),
+  ]);
   assert.equal(state.tabs.length, 0);
 });
 
@@ -339,23 +501,28 @@ test("snapshot watermark replaces older deltas and rejects duplicates", () => {
 
 test("server generation replaces the optimistic user terminal identity", () => {
   const state = createTerminalPanelState();
-  const tab = addUserTerminal(state, descriptor({
-    sessionId: "user:one",
-    generation: "one",
-    origin: "user",
-    threadId: null,
-    commandItemId: null,
-    processId: "one",
-  }));
+  const tab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:one",
+      generation: "one",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "one",
+    }),
+  );
 
-  mergeTerminalSessions(state, [descriptor({
-    sessionId: "user:one",
-    generation: "runtime-generation",
-    origin: "user",
-    threadId: null,
-    commandItemId: null,
-    processId: "one",
-  })]);
+  mergeTerminalSessions(state, [
+    descriptor({
+      sessionId: "user:one",
+      generation: "runtime-generation",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "one",
+    }),
+  ]);
 
   assert.equal(state.tabs.length, 1);
   assert.equal(tab.generation, "runtime-generation");
@@ -693,7 +860,11 @@ test("background command output does not select or focus the command tab", () =>
 
   assert.equal(state.activeTabId, shellTab.id);
   assert.equal(
-    appendTerminalOutput(commandTab, Buffer.from("tick\n").toString("base64"), 1),
+    appendTerminalOutput(
+      commandTab,
+      Buffer.from("tick\n").toString("base64"),
+      1,
+    ),
     true,
   );
   commandTab.backgroundActivity = state.activeTabId !== commandTab.id;
@@ -916,14 +1087,17 @@ test("live session merge upgrades read-only fallback with placeholder process id
 
 test("live session merge finds read-only fallback after unrelated tabs", () => {
   const state = createTerminalPanelState();
-  addUserTerminal(state, descriptor({
-    sessionId: "user:one",
-    generation: "one",
-    origin: "user",
-    threadId: null,
-    commandItemId: null,
-    processId: "one",
-  }));
+  addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:one",
+      generation: "one",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "one",
+    }),
+  );
   const fallback = focusCommandTerminal(
     state,
     commandFocusDescriptorFromRequest({
@@ -1111,6 +1285,38 @@ test("read-only model command fallback requests live session refresh while outpu
   assert.equal(fallback.readOnlyOutput, undefined);
   assert.equal(fallback.canResize, true);
   assert.equal(terminalTabNeedsLiveSessionRefresh(fallback), false);
+});
+
+test("one completed fallback does not hide another fallback refresh in the same thread", () => {
+  const state = createTerminalPanelState();
+  const first = focusCommandTerminal(
+    state,
+    commandFocusDescriptorFromRequest({
+      threadId: "thread",
+      commandItemId: "call-a",
+      processId: null,
+      command: "first",
+      cwd: "/repo",
+      status: "running",
+    }),
+  );
+  const second = focusCommandTerminal(
+    state,
+    commandFocusDescriptorFromRequest({
+      threadId: "thread",
+      commandItemId: "call-b",
+      processId: null,
+      command: "second",
+      cwd: "/repo",
+      status: "running",
+    }),
+  );
+
+  markTerminalExited(first, 0);
+  assert.equal(terminalTabsNeedLiveSessionRefresh(state.tabs, "thread"), true);
+
+  markTerminalExited(second, 0);
+  assert.equal(terminalTabsNeedLiveSessionRefresh(state.tabs, "thread"), false);
 });
 
 test("closed read-only fallback detaches later live descriptor with different process id", () => {

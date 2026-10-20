@@ -1,4 +1,5 @@
 const MAX_TERMINAL_REPLAY_BYTES = 1024 * 1024;
+const DEFAULT_TERMINAL_REFRESH_COOLDOWN_MS = 250;
 
 function createTerminalPanelState(commandOutputCache = new Map()) {
   return {
@@ -52,6 +53,110 @@ function terminalTabNeedsLiveSessionRefresh(tab) {
   );
 }
 
+function terminalTabsNeedLiveSessionRefresh(tabs, threadId) {
+  return tabs.some(
+    (tab) =>
+      tab.threadId === threadId && terminalTabNeedsLiveSessionRefresh(tab),
+  );
+}
+
+function createTerminalRefreshScheduler({
+  refresh,
+  cooldownMs = DEFAULT_TERMINAL_REFRESH_COOLDOWN_MS,
+  now = Date.now,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+}) {
+  const entries = new Map();
+  let disposed = false;
+
+  const entryFor = (threadId) => {
+    let entry = entries.get(threadId);
+    if (!entry) {
+      entry = {
+        lastStartedAt: Number.NEGATIVE_INFINITY,
+        timer: null,
+        inFlight: false,
+        trailing: false,
+      };
+      entries.set(threadId, entry);
+    }
+    return entry;
+  };
+
+  const start = (threadId, entry) => {
+    if (disposed) {
+      return;
+    }
+    entry.timer = null;
+    entry.inFlight = true;
+    entry.trailing = false;
+    entry.lastStartedAt = now();
+    let refreshResult;
+    try {
+      refreshResult = refresh(threadId);
+    } catch {
+      refreshResult = false;
+    }
+    const finish = () => {
+      entry.inFlight = false;
+      if (disposed) {
+        return;
+      }
+      if (entry.trailing) {
+        request(threadId);
+      }
+    };
+    void Promise.resolve(refreshResult).then(finish, finish);
+  };
+
+  const request = (threadId) => {
+    if (disposed || !threadId) {
+      return;
+    }
+    const entry = entryFor(threadId);
+    if (entry.inFlight) {
+      entry.trailing = true;
+      return;
+    }
+    const remaining = cooldownMs - (now() - entry.lastStartedAt);
+    if (remaining <= 0) {
+      start(threadId, entry);
+      return;
+    }
+    if (entry.timer == null) {
+      entry.timer = setTimer(() => start(threadId, entry), remaining);
+    }
+  };
+
+  return {
+    request,
+    cancel(threadId) {
+      const entry = entries.get(threadId);
+      if (!entry) {
+        return;
+      }
+      entry.trailing = false;
+      if (entry.timer != null) {
+        clearTimer(entry.timer);
+        entry.timer = null;
+      }
+      if (!entry.inFlight) {
+        entries.delete(threadId);
+      }
+    },
+    dispose() {
+      disposed = true;
+      for (const entry of entries.values()) {
+        if (entry.timer != null) {
+          clearTimer(entry.timer);
+        }
+      }
+      entries.clear();
+    },
+  };
+}
+
 function isTerminalRelevantNotification(notification) {
   switch (notification?.method) {
     case "command/exec/started":
@@ -83,8 +188,7 @@ function terminalSafeTruncatedReplay(replay) {
   }
   const cr = replay.indexOf(0x0d);
   const lf = replay.indexOf(0x0a);
-  const boundary =
-    cr === -1 ? lf : lf === -1 ? cr : Math.min(cr, lf);
+  const boundary = cr === -1 ? lf : lf === -1 ? cr : Math.min(cr, lf);
   if (boundary === -1) {
     return Buffer.alloc(0);
   }
@@ -132,7 +236,10 @@ function mergeTerminalSessions(state, sessions, threadId = null) {
       tab.status = "lost";
     }
   }
-  if (!state.activeTabId || !state.tabs.some((tab) => tab.id === state.activeTabId)) {
+  if (
+    !state.activeTabId ||
+    !state.tabs.some((tab) => tab.id === state.activeTabId)
+  ) {
     state.activeTabId = state.tabs[0]?.id ?? null;
   }
   return state;
@@ -165,7 +272,10 @@ function addTerminalTabToSessionMergeIndex(
     tabOrder,
   );
   if (tab.origin === "model" && tab.readOnlyOutput === true) {
-    const commandKey = terminalCommandLookupKey(tab.threadId, tab.commandItemId);
+    const commandKey = terminalCommandLookupKey(
+      tab.threadId,
+      tab.commandItemId,
+    );
     if (commandKey) {
       setTerminalTabIndexValue(
         index.readOnlyModelByCommandKey,
@@ -189,9 +299,17 @@ function removeTerminalTabFromSessionMergeIndex(index, tab) {
   deleteTerminalTabIndexValue(index.bySessionKey, terminalSessionKey(tab), tab);
   const commandKey = terminalCommandLookupKey(tab.threadId, tab.commandItemId);
   if (commandKey) {
-    deleteTerminalTabIndexValue(index.readOnlyModelByCommandKey, commandKey, tab);
+    deleteTerminalTabIndexValue(
+      index.readOnlyModelByCommandKey,
+      commandKey,
+      tab,
+    );
   }
-  deleteTerminalTabIndexValue(index.startingUserByProcessId, tab.processId, tab);
+  deleteTerminalTabIndexValue(
+    index.startingUserByProcessId,
+    tab.processId,
+    tab,
+  );
 }
 
 function setTerminalTabIndexValue(index, key, tab, order) {
@@ -297,7 +415,9 @@ function createTerminalTab(
 function mergeFocusedCommandDescriptor(tab, descriptor) {
   const normalized = normalizeDescriptor(descriptor);
   const currentSequence = normalizeSequence(tab.lastSequence);
-  const descriptorSequence = normalizeSequence(descriptor.replayThroughSequence);
+  const descriptorSequence = normalizeSequence(
+    descriptor.replayThroughSequence,
+  );
   Object.assign(tab, normalized, {
     canResize: tab.canResize === true || normalized.canResize === true,
     canWrite: tab.canWrite === true || normalized.canWrite === true,
@@ -394,7 +514,8 @@ function commandFocusDescriptorFromLiveSession(command, session) {
       ? session.replay.toString("base64")
       : null,
     replayTruncated: Boolean(session.replayTruncated),
-    replayThroughSequence: session.lastSequence ?? session.replayThroughSequence ?? 0,
+    replayThroughSequence:
+      session.lastSequence ?? session.replayThroughSequence ?? 0,
     size: normalizeTerminalSizeDescriptor(session.size),
     canResize: session.canResize !== false,
     canWrite: session.canWrite !== false,
@@ -444,7 +565,9 @@ function appendTerminalOutput(tab, deltaBase64, sequence) {
   }
   tab.replay = Buffer.concat([tab.replay, delta]);
   if (tab.replay.length > MAX_TERMINAL_REPLAY_BYTES) {
-    tab.replay = tab.replay.subarray(tab.replay.length - MAX_TERMINAL_REPLAY_BYTES);
+    tab.replay = tab.replay.subarray(
+      tab.replay.length - MAX_TERMINAL_REPLAY_BYTES,
+    );
     tab.replayTruncated = true;
   }
   if (tab.status === "starting") {
@@ -475,7 +598,13 @@ function commandOutputCacheKey(threadId, commandItemId) {
   return `${threadId}\0${commandItemId}`;
 }
 
-function appendCommandOutputCache(state, threadId, commandItemId, deltaBase64, sequence) {
+function appendCommandOutputCache(
+  state,
+  threadId,
+  commandItemId,
+  deltaBase64,
+  sequence,
+) {
   const key = commandOutputCacheKey(threadId, commandItemId);
   if (!key || !deltaBase64) {
     return null;
@@ -491,10 +620,7 @@ function appendCommandOutputCache(state, threadId, commandItemId, deltaBase64, s
     };
     state.commandOutputCache.set(key, entry);
   }
-  if (
-    Number.isInteger(sequence) &&
-    !Number.isInteger(entry.firstSequence)
-  ) {
+  if (Number.isInteger(sequence) && !Number.isInteger(entry.firstSequence)) {
     entry.firstSequence = sequence;
   }
   if (!appendTerminalOutput(entry, deltaBase64, sequence)) {
@@ -504,7 +630,10 @@ function appendCommandOutputCache(state, threadId, commandItemId, deltaBase64, s
 }
 
 function applyCommandOutputCacheToDescriptor(state, descriptor) {
-  const key = commandOutputCacheKey(descriptor.threadId, descriptor.commandItemId);
+  const key = commandOutputCacheKey(
+    descriptor.threadId,
+    descriptor.commandItemId,
+  );
   if (!key) {
     return descriptor;
   }
@@ -512,7 +641,9 @@ function applyCommandOutputCacheToDescriptor(state, descriptor) {
   if (!entry || entry.replay.length === 0) {
     return descriptor;
   }
-  const descriptorSequence = normalizeSequence(descriptor.replayThroughSequence);
+  const descriptorSequence = normalizeSequence(
+    descriptor.replayThroughSequence,
+  );
   const cacheSequence = normalizeSequence(entry.lastSequence);
   if (descriptor.replayBase64 && descriptorSequence >= cacheSequence) {
     return descriptor;
@@ -579,11 +710,7 @@ function terminalSessionKey(value) {
 }
 
 function terminalCommandItemKey(value) {
-  if (
-    value.origin !== "model" ||
-    !value.threadId ||
-    !value.commandItemId
-  ) {
+  if (value.origin !== "model" || !value.threadId || !value.commandItemId) {
     return null;
   }
   return terminalCommandLookupKey(value.threadId, value.commandItemId);
@@ -636,9 +763,7 @@ function normalizeDescriptor(descriptor) {
     title: descriptor.title || "Terminal",
     cwd: descriptor.cwd || "",
     replayTruncated: Boolean(descriptor.replayTruncated),
-    replayThroughSequence: normalizeSequence(
-      descriptor.replayThroughSequence,
-    ),
+    replayThroughSequence: normalizeSequence(descriptor.replayThroughSequence),
     size: normalizeTerminalSizeDescriptor(descriptor.size),
     canResize: descriptor.canResize !== false,
     canWrite: descriptor.canWrite !== false,
@@ -669,6 +794,7 @@ function normalizeTerminalSizeDescriptor(size) {
 }
 
 module.exports = {
+  DEFAULT_TERMINAL_REFRESH_COOLDOWN_MS,
   MAX_TERMINAL_REPLAY_BYTES,
   addUserTerminal,
   commandFocusDescriptorForTerminalFocus,
@@ -680,6 +806,7 @@ module.exports = {
   focusCommandTerminal,
   appendTerminalOutput,
   closeTerminalTab,
+  createTerminalRefreshScheduler,
   createTerminalPanelState,
   markRunningTerminalsLost,
   markTerminalExited,
@@ -696,6 +823,7 @@ module.exports = {
   terminalSafeTruncatedReplay,
   terminalTabMetadata,
   terminalTabNeedsLiveSessionRefresh,
+  terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
   terminalCommandItemKey,
   terminalSessionKey,
