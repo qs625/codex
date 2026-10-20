@@ -533,22 +533,82 @@ export function isRootThread(thread: Thread) {
 }
 
 export function getTreeRootThreadId(threads: Thread[], threadId: string) {
-  const byId = new Map(threads.map((thread) => [thread.id, thread]));
-  let current = byId.get(threadId) ?? null;
-  let currentId = current?.id ?? threadId;
-  let parentId = current ? getParentThreadId(current) : null;
+  return getTreeRootThreadIdFromIndex(
+    new Map(threads.map((thread) => [thread.id, thread])),
+    threadId,
+  );
+}
 
-  while (parentId) {
-    const parent = byId.get(parentId);
-    if (!parent) {
+export function selectThreadTreeSession(
+  threads: Thread[],
+  selectedThreadId: string | null,
+) {
+  const threadById = new Map(threads.map((thread) => [thread.id, thread]));
+  const rootIdByThreadId = new Map<string, string>();
+  const seedThread =
+    threads.find((thread) => thread.id === selectedThreadId) ??
+    pickInitialThread(threads);
+  if (!seedThread) {
+    return {
+      rootId: null,
+      threads: [],
+    };
+  }
+  const rootId = getTreeRootThreadIdFromIndex(
+    threadById,
+    seedThread.id,
+    rootIdByThreadId,
+  );
+  return {
+    rootId,
+    threads: threads.filter(
+      (thread) =>
+        getTreeRootThreadIdFromIndex(
+          threadById,
+          thread.id,
+          rootIdByThreadId,
+        ) === rootId,
+    ),
+  };
+}
+
+function getTreeRootThreadIdFromIndex(
+  threadById: ReadonlyMap<string, Thread>,
+  threadId: string,
+  rootIdByThreadId?: Map<string, string>,
+) {
+  const cachedRootId = rootIdByThreadId?.get(threadId);
+  if (cachedRootId) {
+    return cachedRootId;
+  }
+  const path: string[] = [];
+  const visited = new Set<string>();
+  let currentId = threadId;
+
+  while (true) {
+    const cachedCurrentRootId = rootIdByThreadId?.get(currentId);
+    if (cachedCurrentRootId) {
+      for (const pathThreadId of path) {
+        rootIdByThreadId?.set(pathThreadId, cachedCurrentRootId);
+      }
+      return cachedCurrentRootId;
+    }
+    if (visited.has(currentId)) {
+      return threadId;
+    }
+    visited.add(currentId);
+    path.push(currentId);
+
+    const current = threadById.get(currentId) ?? null;
+    const parentId = current ? getParentThreadId(current) : null;
+    if (!parentId || !threadById.has(parentId)) {
+      for (const pathThreadId of path) {
+        rootIdByThreadId?.set(pathThreadId, currentId);
+      }
       return currentId;
     }
-    current = parent;
-    currentId = parent.id;
-    parentId = getParentThreadId(parent);
+    currentId = parentId;
   }
-
-  return current?.id ?? currentId;
 }
 
 export function getThreadDepth(threads: Thread[], threadId: string) {

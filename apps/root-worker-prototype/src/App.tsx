@@ -140,7 +140,6 @@ import {
   getThreadSubtreeIds,
   getThreadSubtreeIdsChildrenFirst,
   getThreadItemNotificationTargetThreadIds,
-  getTreeRootThreadId,
   getThreadDepth,
   getInterruptibleTurn,
   getThreadLabel,
@@ -157,11 +156,11 @@ import {
   orderSidebarProjectsStable,
   pickBootstrapInitialProjectThread,
   pickInitialProjectThread,
-  pickInitialThread,
   preserveTerminalLifecycleStatus,
   queuePendingThreadUpdate,
   retractThreadItems,
   rootAgentPathFromTaskName,
+  selectThreadTreeSession,
   threadSidebarSelectionReveal,
   threadDisplayStatusClass,
   updateThreadItemNotification,
@@ -1326,15 +1325,11 @@ function App() {
     container.scrollTop = container.scrollHeight;
   }, [conversationCells, isLoadingThread, selectedThreadId]);
 
-  const selectedTreeRootId = useMemo(() => {
-    const seedThread =
-      threads.find((thread) => thread.id === selectedThreadId) ??
-      pickInitialThread(threads);
-    if (!seedThread) {
-      return null;
-    }
-    return getTreeRootThreadId(threads, seedThread.id);
-  }, [selectedThreadId, threads]);
+  const selectedTreeSession = useMemo(
+    () => selectThreadTreeSession(threads, selectedThreadId),
+    [selectedThreadId, threads],
+  );
+  const selectedTreeRootId = selectedTreeSession.rootId;
 
   useEffect(() => {
     if (selectedTreeRootIdRef.current === selectedTreeRootId) {
@@ -1368,15 +1363,7 @@ function App() {
     selectedTreeRootId,
   ]);
 
-  const sessionThreads = useMemo(() => {
-    if (!selectedTreeRootId) {
-      return [];
-    }
-    return threads.filter(
-      (thread) =>
-        getTreeRootThreadId(threads, thread.id) === selectedTreeRootId,
-    );
-  }, [selectedTreeRootId, threads]);
+  const sessionThreads = selectedTreeSession.threads;
   const rawProjectSidebar = useMemo(
     () => buildProjectAgentSidebar(threads),
     [threads],
