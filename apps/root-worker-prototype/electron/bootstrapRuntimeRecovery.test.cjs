@@ -409,6 +409,8 @@ test("delayed proof retry consumes persisted same-release participant recovery",
       activationId: "activation-1",
       releaseId: "release-same",
       sourceGeneration: JSON.stringify(sourceGeneration),
+      classification: "active_turn",
+      provider: "native",
       turnId: participantTurnId,
     };
     const coordinator = createThreadAutoResumeCoordinator({
@@ -429,12 +431,13 @@ test("delayed proof retry consumes persisted same-release participant recovery",
       },
     });
     let proofReady = false;
+    let requesterRecoveries = 0;
     const controller = createRuntimeRestartController({
       store,
       execute: async () => {
         throw new Error("recovery must not execute another restart");
       },
-      recover: async (record) => {
+      recoverParticipants: async (record) => {
         const result = await runRuntimeRecoveryFanout({
           autoResumeCoordinator: coordinator,
           expectedRestart: {
@@ -450,6 +453,8 @@ test("delayed proof retry consumes persisted same-release participant recovery",
             activationId: record.expectedActivationId,
             releaseId: record.expectedReleaseId,
             sourceGeneration: JSON.stringify(record.sourceGeneration),
+            classification: "active_turn",
+            provider: "native",
           },
           recoveryThreadIds: [participantThreadId],
           recoveryTurnIds: {
@@ -460,6 +465,9 @@ test("delayed proof retry consumes persisted same-release participant recovery",
         if (result.failedThreadIds.length > 0) {
           throw new Error("participant recovery failed");
         }
+      },
+      recover: async () => {
+        requesterRecoveries += 1;
       },
       inspectLauncherStatus: () =>
         proofReady
@@ -497,17 +505,19 @@ test("delayed proof retry consumes persisted same-release participant recovery",
     const initial = await bootstrap.recoveryTask();
     assert.equal(initial.expectedRestart.recoveryOutcomes[0].kind, "in_progress");
     assert.equal(bootstrap.recoveryTask(), null);
-    assert.deepEqual(sent, []);
+    assert.deepEqual(sent, [recoveryPrompt]);
+    assert.equal(
+      completed.has(autoResumeFingerprint(participant, occurrenceId)),
+      true,
+    );
+    assert.equal(requesterRecoveries, 0);
     assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
 
     proofReady = true;
     await delayedRetry();
 
     assert.deepEqual(sent, [recoveryPrompt]);
-    assert.equal(
-      completed.has(autoResumeFingerprint(participant, occurrenceId)),
-      true,
-    );
+    assert.equal(requesterRecoveries, 1);
     assert.deepEqual(await store.recoverable(), []);
     const persisted = JSON.parse(await fs.readFile(intentPath, "utf8"));
     assert.equal(persisted.records[0].phase, "consumed");

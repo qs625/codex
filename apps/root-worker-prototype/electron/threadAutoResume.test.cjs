@@ -29,6 +29,8 @@ test("runtime restart history requires exact receipt and honors later recovery f
     activationId: "a1",
     releaseId: "new",
     sourceGeneration: "{\"releaseId\":\"old\"}",
+    classification: "active_turn",
+    provider: "native",
     turnId: "turn-old",
   };
   const receipt = {
@@ -37,6 +39,8 @@ test("runtime restart history requires exact receipt and honors later recovery f
     activationId: identity.activationId,
     releaseId: identity.releaseId,
     sourceGeneration: identity.sourceGeneration,
+    classification: identity.classification,
+    provider: identity.provider,
     turnId: identity.turnId,
   };
   assert.equal(
@@ -46,6 +50,28 @@ test("runtime restart history requires exact receipt and honors later recovery f
       identity.occurrenceId,
     ),
     "eligible",
+  );
+  assert.equal(
+    runtimeRestartRecoveryDisposition(
+      {
+        runtimeRestartHistory: [
+          { ...receipt, classification: "ambiguous_external_side_effect" },
+        ],
+      },
+      identity,
+      identity.occurrenceId,
+    ),
+    "blocked",
+  );
+  assert.equal(
+    runtimeRestartRecoveryDisposition(
+      {
+        runtimeRestartHistory: [{ ...receipt, provider: "external" }],
+      },
+      identity,
+      identity.occurrenceId,
+    ),
+    "blocked",
   );
   assert.equal(
     runtimeRestartRecoveryDisposition(
@@ -398,6 +424,44 @@ test("general fanout excludes requester even when requester is active running", 
   assert.deepEqual(result.resumedThreadIds, ["other-active"]);
   assert.deepEqual(sent, ["other-active"]);
 });
+
+test("a requester listed as an interrupted participant receives only requester recovery", async () => {
+  const participantSends = [];
+  const requesterSends = [];
+  const thread = projectRootThread({ id: "same-thread" });
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async () => ({ thread }),
+    subscribeThread: async () => {},
+    sendResumeInput: async (candidate) => participantSends.push(candidate.id),
+    sendRequesterInput: async (candidate) => {
+      requesterSends.push(candidate.id);
+      return { durable: true };
+    },
+    stateStore: {
+      has: async () => false,
+      mark: async () => {},
+    },
+  });
+
+  const participantResult = await runRuntimeRecoveryFanout({
+    autoResumeCoordinator: coordinator,
+    expectedRestart: runtimeRestartRecovery(["same-thread"], "restart-1"),
+    hasDurableRestartRecovery: true,
+    listedThreads: [thread],
+    recoveryThreadIds: ["same-thread"],
+    recoveryOccurrenceId: "runtime-restart:restart-1",
+  });
+  await coordinator.deliverRestartRequesterResult({
+    threadId: "same-thread",
+    recoveryOccurrenceId: "runtime-restart:restart-1",
+    text: "runtime restart requester result",
+  });
+
+  assert.deepEqual(participantResult.resumedThreadIds, []);
+  assert.deepEqual(participantSends, []);
+  assert.deepEqual(requesterSends, ["same-thread"]);
+});
+
 function projectRootThread(overrides = {}) {
   return {
     id: "thread-1",

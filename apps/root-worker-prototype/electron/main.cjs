@@ -3793,6 +3793,7 @@ function getRuntimeRestartController() {
           },
         ),
       recover: recoverRuntimeRestartRecord,
+      recoverParticipants: recoverRuntimeRestartParticipants,
       inspectLauncherStatus: () => runtimeLauncher.status(),
       broadcastStatus: broadcastRuntimeStatus,
       logger: console,
@@ -3802,6 +3803,92 @@ function getRuntimeRestartController() {
 }
 
 async function recoverRuntimeRestartRecord(record) {
+  const { recoveryOccurrenceId, requestId, requesterThreadIds } =
+    runtimeRestartRecoveryTargets(record);
+  for (const requesterThreadId of requesterThreadIds) {
+    await getAutoResumeCoordinator().deliverRestartRequesterResult({
+      threadId: requesterThreadId,
+      recoveryOccurrenceId,
+      text: formatRuntimeRestartRequesterPrompt({
+        phase: record.phase,
+        requestId,
+        reason: record.outcomeProof?.reason ?? record.error,
+        outcomeProof: record.outcomeProof,
+      }),
+    });
+  }
+}
+
+async function recoverRuntimeRestartParticipants(record) {
+  const { recoveryOccurrenceId, requestId, requesterThreadIds } =
+    runtimeRestartRecoveryTargets(record);
+  if (record?.prepareReport?.sealed !== true) {
+    return {
+      resumedThreadIds: [],
+      skippedThreadIds: [],
+      failedThreadIds: [],
+      errors: [],
+      focusThreadId: null,
+    };
+  }
+  const interruptedOutcomes = Array.isArray(record?.prepareReport?.threads)
+    ? record.prepareReport.threads.filter(
+        (outcome) =>
+          outcome?.status === "interrupted" &&
+          outcome.provider === "native" &&
+          outcome.threadId &&
+          outcome.turnId,
+      )
+    : [];
+  if (interruptedOutcomes.length === 0) {
+    return {
+      resumedThreadIds: [],
+      skippedThreadIds: [],
+      failedThreadIds: [],
+      errors: [],
+      focusThreadId: null,
+    };
+  }
+  const interruptedThreadIds = interruptedOutcomes.map(
+    (outcome) => outcome.threadId,
+  );
+  const recoveryTurnIds = Object.fromEntries(
+    interruptedOutcomes.map((outcome) => [outcome.threadId, outcome.turnId]),
+  );
+  const listResult = await listThreads(defaultWorkspace);
+  const result = await runRuntimeRecoveryFanout({
+    autoResumeCoordinator: getAutoResumeCoordinator(),
+    expectedRestart: {
+      expectedRequestIds: [requestId],
+      expectedThreadIds: requesterThreadIds,
+      recoveryOccurrenceId,
+    },
+    hasDurableRestartRecovery: true,
+    listedThreads: listResult.threads,
+    listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
+    readThread: (threadId, includeTurns) => readThread(threadId, includeTurns),
+    recoveryIdentity: {
+      occurrenceId: recoveryOccurrenceId,
+      activationId: record.expectedActivationId,
+      releaseId: record.expectedReleaseId,
+      sourceGeneration: JSON.stringify(record.sourceGeneration),
+      classification: "active_turn",
+      provider: "native",
+    },
+    recoveryThreadIds: interruptedThreadIds,
+    recoveryTurnIds,
+    recoveryOccurrenceId,
+    logger: console,
+  });
+  if (result.failedThreadIds.length > 0) {
+    throw new Error(
+      `runtime restart participant recovery failed for: ${result.failedThreadIds.join(", ")}`,
+    );
+  }
+  return result;
+}
+
+function runtimeRestartRecoveryTargets(record) {
   const requestId =
     typeof record?.coalescedInto === "string" && record.coalescedInto.trim()
       ? record.coalescedInto.trim()
@@ -3829,63 +3916,7 @@ async function recoverRuntimeRestartRecord(record) {
   if (requesterThreadIds.length === 0) {
     throw new Error("runtime restart recovery requires a requester thread id");
   }
-  for (const requesterThreadId of requesterThreadIds) {
-    await getAutoResumeCoordinator().deliverRestartRequesterResult({
-      threadId: requesterThreadId,
-      recoveryOccurrenceId,
-      text: formatRuntimeRestartRequesterPrompt({
-        phase: record.phase,
-        requestId,
-        reason: record.outcomeProof?.reason ?? record.error,
-        outcomeProof: record.outcomeProof,
-      }),
-    });
-  }
-  const interruptedThreadIds = Array.isArray(record?.prepareReport?.threads)
-    ? record.prepareReport.threads
-        .filter((outcome) => outcome?.status === "interrupted")
-        .map((outcome) => outcome.threadId)
-        .filter(Boolean)
-    : null;
-  const recoveryTurnIds = Object.fromEntries(
-    (record?.prepareReport?.threads ?? [])
-      .filter(
-        (outcome) =>
-          outcome?.status === "interrupted" &&
-          outcome.threadId &&
-          outcome.turnId,
-      )
-      .map((outcome) => [outcome.threadId, outcome.turnId]),
-  );
-  const listResult = await listThreads(defaultWorkspace);
-  const result = await runRuntimeRecoveryFanout({
-    autoResumeCoordinator: getAutoResumeCoordinator(),
-    expectedRestart: {
-      expectedRequestIds: [requestId],
-      expectedThreadIds: requesterThreadIds,
-      recoveryOccurrenceId,
-    },
-    hasDurableRestartRecovery: true,
-    listedThreads: listResult.threads,
-    listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
-    readThread: (threadId, includeTurns) => readThread(threadId, includeTurns),
-    recoveryIdentity: {
-      occurrenceId: recoveryOccurrenceId,
-      activationId: record.expectedActivationId,
-      releaseId: record.expectedReleaseId,
-      sourceGeneration: JSON.stringify(record.sourceGeneration),
-    },
-    recoveryThreadIds: interruptedThreadIds,
-    recoveryTurnIds,
-    recoveryOccurrenceId,
-    logger: console,
-  });
-  if (result.failedThreadIds.length > 0) {
-    throw new Error(
-      `runtime restart recovery fanout failed for: ${result.failedThreadIds.join(", ")}`,
-    );
-  }
-  return result;
+  return { recoveryOccurrenceId, requestId, requesterThreadIds };
 }
 
 async function sendAutoResumeInput(thread, text) {

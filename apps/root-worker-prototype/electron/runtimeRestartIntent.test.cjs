@@ -75,6 +75,18 @@ const expectedRecord = {
   expectedReleaseId: "release-new",
   sourceGeneration,
 };
+const interruptedPrepareReport = {
+  status: "prepared",
+  sealed: true,
+  threads: [
+    {
+      status: "interrupted",
+      threadId: "participant-thread",
+      provider: "native",
+      turnId: "participant-turn",
+    },
+  ],
+};
 
 function committedLauncherStatus({
   activationId = "activation-1",
@@ -121,6 +133,54 @@ function committedLauncherStatus({
         : null,
     },
     failure: null,
+  };
+}
+
+function fallbackLauncherStatus() {
+  const selected = {
+    kind: "external",
+    capsule: capsule("release-previous"),
+  };
+  const fallbackGeneration = generation(
+    "release-previous",
+    "launch-previous",
+    5200,
+  );
+  return {
+    control: {
+      revision: 43,
+      selected,
+      externalCurrent: capsule("release-previous"),
+      pendingSelection: null,
+      activeLaunch: {
+        selected,
+        launchInstanceId: "launch-previous",
+        spawnAttemptId: "spawn-previous",
+        phase: "running",
+        payloadRegistration: {
+          releaseId: "release-previous",
+          launchInstanceId: "launch-previous",
+          spawnAttemptId: "spawn-previous",
+          payload: fallbackGeneration.payload,
+          processGroup: fallbackGeneration.processGroup,
+        },
+      },
+      committedSelection: {
+        activationId: "activation-1",
+        candidate: capsule("release-new"),
+        sourceGeneration,
+        committedAt: "2026-10-11T00:00:00Z",
+        controlRevision: 42,
+      },
+    },
+    failure: {
+      activationId: "activation-1",
+      releaseId: "release-new",
+      sourceGeneration,
+      code: "payload_exited",
+      message: "candidate failed",
+      fallback: selected,
+    },
   };
 }
 
@@ -568,6 +628,170 @@ test("completed restart recovery releases its claim when generic fanout fails", 
       ],
     },
   );
+});
+
+test("participant recovery failure releases the claim before proof or requester recovery", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-1"));
+    await store.recordExpectedCandidate(
+      "restart-1",
+      expectedCandidate,
+      "host-old",
+    );
+    await store.recordPrepareReport("restart-1", interruptedPrepareReport);
+    let proofInspections = 0;
+    let requesterRecoveries = 0;
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recoverParticipants: async () => {
+        throw new Error("participant durable send failed");
+      },
+      recover: async () => {
+        requesterRecoveries += 1;
+      },
+      inspectLauncherStatus: () => {
+        proofInspections += 1;
+        return committedLauncherStatus();
+      },
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const result = await controller.recoverPending();
+    const [record] = await store.recoverable();
+
+    assert.deepEqual(result.failedThreadIds, ["thread-1"]);
+    assert.equal(
+      result.recoveryOutcomes[0].kind,
+      "participant_recovery_failed",
+    );
+    assert.equal(result.recoveryOutcomes[0].retryable, true);
+    assert.equal(proofInspections, 0);
+    assert.equal(requesterRecoveries, 0);
+    assert.equal(record.phase, "awaiting_candidate");
+  });
+});
+
+test("requester recovery failure retries only the requester after participant progress", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-1"));
+    await store.recordExpectedCandidate(
+      "restart-1",
+      expectedCandidate,
+      "host-old",
+    );
+    await store.recordPrepareReport("restart-1", interruptedPrepareReport);
+    let participantProgress = false;
+    let participantSends = 0;
+    let requesterAttempts = 0;
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recoverParticipants: async () => {
+        if (!participantProgress) {
+          participantSends += 1;
+          participantProgress = true;
+        }
+      },
+      recover: async () => {
+        requesterAttempts += 1;
+        if (requesterAttempts === 1) {
+          throw new Error("requester durable send failed");
+        }
+      },
+      inspectLauncherStatus: () => committedLauncherStatus(),
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const first = await controller.recoverPending();
+    assert.deepEqual(first.failedThreadIds, ["thread-1"]);
+    assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
+
+    const second = await controller.recoverPending();
+
+    assert.deepEqual(second.recoveredThreadIds, ["thread-1"]);
+    assert.equal(participantSends, 1);
+    assert.equal(requesterAttempts, 2);
+    assert.deepEqual(await store.recoverable(), []);
+  });
+});
+
+test("participant recovery precedes committed fallback and source-recovered audit outcomes", async () => {
+  const cases = [
+    {
+      name: "committed",
+      status: committedLauncherStatus(),
+      outcome: "committed_active",
+      requesterRecoveries: 1,
+      consumed: true,
+    },
+    {
+      name: "fallback",
+      status: fallbackLauncherStatus(),
+      outcome: "fallback",
+      requesterRecoveries: 1,
+      consumed: true,
+    },
+    {
+      name: "source-recovered",
+      status: committedLauncherStatus({
+        releaseId: "release-old",
+        launchInstanceId: "launch-old-restarted",
+      }),
+      outcome: "source_recovered_before_arm",
+      requesterRecoveries: 0,
+      consumed: false,
+    },
+  ];
+  for (const scenario of cases) {
+    await withStore(async (store) => {
+      await store.accept(notification(`restart-${scenario.name}`));
+      await store.recordExpectedCandidate(
+        `restart-${scenario.name}`,
+        expectedCandidate,
+        "host-old",
+      );
+      await store.recordPrepareReport(
+        `restart-${scenario.name}`,
+        interruptedPrepareReport,
+      );
+      const order = [];
+      const controller = createRuntimeRestartController({
+        store,
+        execute: async () => {
+          throw new Error("recovery must not execute another restart");
+        },
+        recoverParticipants: async () => {
+          order.push("participant");
+        },
+        recover: async () => {
+          order.push("requester");
+        },
+        inspectLauncherStatus: () => {
+          order.push("proof");
+          return scenario.status;
+        },
+        hostInstanceId: "host-new",
+        logger: { error: () => {}, warn: () => {} },
+      });
+
+      const result = await controller.recoverPending();
+
+      assert.equal(result.recoveryOutcomes[0].kind, scenario.outcome);
+      assert.equal(order[0], "participant");
+      assert.equal(
+        order.filter((step) => step === "requester").length,
+        scenario.requesterRecoveries,
+      );
+      assert.equal((await store.recoverable()).length, scenario.consumed ? 0 : 1);
+    });
+  }
 });
 
 test("persisted legacy full intents recover through the current complete restart path", async () => {
@@ -1512,32 +1736,48 @@ test("crash between Host resume and Launcher commit remains retryable and idempo
       expectedCandidate,
       "host-old",
     );
+    await store.recordPrepareReport("restart-1", interruptedPrepareReport);
+    let proofReady = false;
+    let participantProgress = false;
+    let participantRuns = 0;
+    let participantSends = 0;
+    let requesterRecoveries = 0;
     const controller = createRuntimeRestartController({
       store,
       execute: async () => {
         throw new Error("recovery must not execute another restart");
       },
-      recover: async () => {
-        throw new Error("in-progress recovery must not emit a terminal notice");
+      recoverParticipants: async () => {
+        participantRuns += 1;
+        if (!participantProgress) {
+          participantSends += 1;
+          participantProgress = true;
+        }
       },
-      inspectLauncherStatus: () => ({
-        control: {
-          selected: {
-            kind: "external",
-            capsule: { releaseId: "release-old" },
-          },
-          externalCurrent: { releaseId: "release-old" },
-          activeLaunch: null,
-          pendingSelection: {
-            activationId: "activation-1",
-            candidate: { releaseId: "release-new" },
-            sourceGeneration,
-            handoffReady: true,
-          },
-          committedSelection: null,
-        },
-        failure: null,
-      }),
+      recover: async () => {
+        requesterRecoveries += 1;
+      },
+      inspectLauncherStatus: () =>
+        proofReady
+          ? committedLauncherStatus()
+          : {
+              control: {
+                selected: {
+                  kind: "external",
+                  capsule: { releaseId: "release-old" },
+                },
+                externalCurrent: { releaseId: "release-old" },
+                activeLaunch: null,
+                pendingSelection: {
+                  activationId: "activation-1",
+                  candidate: { releaseId: "release-new" },
+                  sourceGeneration,
+                  handoffReady: true,
+                },
+                committedSelection: null,
+              },
+              failure: null,
+            },
       hostInstanceId: "host-new",
       logger: { error: () => {}, warn: () => {} },
     });
@@ -1547,7 +1787,19 @@ test("crash between Host resume and Launcher commit remains retryable and idempo
 
     assert.equal(first.recoveryOutcomes[0].kind, "in_progress");
     assert.equal(second.recoveryOutcomes[0].kind, "in_progress");
+    assert.equal(participantRuns, 2);
+    assert.equal(participantSends, 1);
+    assert.equal(requesterRecoveries, 0);
     assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
+
+    proofReady = true;
+    const completed = await controller.recoverPending();
+
+    assert.deepEqual(completed.recoveredThreadIds, ["thread-1"]);
+    assert.equal(participantRuns, 3);
+    assert.equal(participantSends, 1);
+    assert.equal(requesterRecoveries, 1);
+    assert.deepEqual(await store.recoverable(), []);
   });
 });
 
