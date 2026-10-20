@@ -124,6 +124,23 @@ export function planConversationCellMeasurement({
   };
 }
 
+export function retainLiveSelectedToolEntryIds(
+  current: Map<string, string>,
+  cellsById: ReadonlyMap<string, ConversationCell>,
+) {
+  let next: Map<string, string> | null = null;
+
+  for (const [cellId, entryId] of current) {
+    const cell = cellsById.get(cellId);
+    if (!cell || !cell.entries.some((entry) => entry.id === entryId)) {
+      next ??= new Map(current);
+      next.delete(cellId);
+    }
+  }
+
+  return next ?? current;
+}
+
 export const ConversationVirtualList = memo(function ConversationVirtualList({
   cells,
   conversationKey = null,
@@ -181,23 +198,17 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   }, [conversationKey]);
 
   useEffect(() => {
-    const liveCellIds = new Set(cells.map((cell) => cell.id));
-    const entryIdsByCellId = new Map(
-      cells.map((cell) => [
-        cell.id,
-        new Set(cell.entries.map((entry) => entry.id)),
-      ]),
-    );
+    const cellsById = new Map(cells.map((cell) => [cell.id, cell]));
     let removedMeasuredHeights = false;
 
     for (const cellId of measuredHeightsRef.current.keys()) {
-      if (!liveCellIds.has(cellId)) {
+      if (!cellsById.has(cellId)) {
         measuredHeightsRef.current.delete(cellId);
         removedMeasuredHeights = true;
       }
     }
     for (const cellId of measuredCellIdsRef.current.keys()) {
-      if (!liveCellIds.has(cellId)) {
+      if (!cellsById.has(cellId)) {
         measuredCellIdsRef.current.delete(cellId);
         removedMeasuredHeights = true;
       }
@@ -209,21 +220,14 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
 
     setOpenToolCellIds((current) => {
       const next = new Set(
-        Array.from(current).filter((cellId) => liveCellIds.has(cellId)),
+        Array.from(current).filter((cellId) => cellsById.has(cellId)),
       );
       return next.size === current.size ? current : next;
     });
 
-    setSelectedToolEntryIds((current) => {
-      const next = new Map(
-        Array.from(current.entries()).filter(
-          ([cellId, entryId]) =>
-            liveCellIds.has(cellId) &&
-            (entryIdsByCellId.get(cellId)?.has(entryId) ?? false),
-        ),
-      );
-      return next.size === current.size ? current : next;
-    });
+    setSelectedToolEntryIds((current) =>
+      retainLiveSelectedToolEntryIds(current, cellsById),
+    );
   }, [cells]);
 
   const layout = useMemo(
