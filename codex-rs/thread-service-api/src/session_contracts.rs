@@ -986,6 +986,12 @@ pub struct AgentDirectoryListResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadDirectoryMetadata {
+    pub thread_id: ThreadId,
+    pub last_task_message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentReferenceResolutionRequest {
     pub current_thread_id: ThreadId,
     pub current_session_source: SessionSource,
@@ -1041,6 +1047,13 @@ pub trait ThreadAgentDirectoryRuntime: Send + Sync + 'static {
         &'a self,
         thread_id: ThreadId,
     ) -> ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>>;
+
+    /// Returns copied directory metadata for exact thread IDs without performing
+    /// a global agent-path directory scan.
+    fn thread_directory_metadata<'a>(
+        &'a self,
+        thread_ids: Vec<ThreadId>,
+    ) -> ThreadServiceFuture<'a, CodexResult<Vec<ThreadDirectoryMetadata>>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

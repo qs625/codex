@@ -9,8 +9,6 @@ use codex_git_info::collect_git_info;
 use codex_git_info::get_git_repo_root;
 use futures::StreamExt;
 use std::future::Future;
-use thread_service_api::AgentDirectoryEntry;
-use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::ThreadRuntimeStatus;
 
 const THREAD_LIST_READ_CONCURRENCY: usize = 8;
@@ -392,8 +390,8 @@ impl ThreadRequestProcessor {
 
         let mut projected_threads = Vec::with_capacity(threads.len());
         let agent_directory_entries = self
-            .agent_directory_entries_by_thread_id(
-                threads.first().map(|(thread_id, _, _)| *thread_id),
+            .thread_directory_metadata_by_thread_id(
+                threads.iter().map(|(thread_id, _, _)| *thread_id).collect(),
             )
             .await;
         let projections = collect_bounded_ordered(
@@ -589,23 +587,15 @@ impl ThreadRequestProcessor {
         Ok(thread)
     }
 
-    async fn agent_directory_entries_by_thread_id(
+    async fn thread_directory_metadata_by_thread_id(
         &self,
-        current_thread_id: Option<ThreadId>,
-    ) -> HashMap<ThreadId, AgentDirectoryEntry> {
-        let Some(current_thread_id) = current_thread_id else {
-            return HashMap::new();
-        };
+        thread_ids: Vec<ThreadId>,
+    ) -> HashMap<ThreadId, thread_service_api::ThreadDirectoryMetadata> {
         self.thread_agent_directory_runtime
-            .list_agent_directory(AgentDirectoryListRequest {
-                current_thread_id,
-                current_session_source: protocol::protocol::SessionSource::Unknown,
-                path_prefix: Some("/".to_string()),
-            })
+            .thread_directory_metadata(thread_ids)
             .await
-            .map(|directory| {
-                directory
-                    .entries
+            .map(|metadata| {
+                metadata
                     .into_iter()
                     .map(|entry| (entry.thread_id, entry))
                     .collect()
@@ -616,7 +606,7 @@ impl ThreadRequestProcessor {
     fn apply_live_thread_metadata_overlay(
         thread: &mut Thread,
         has_live_metadata_evidence: bool,
-        agent_directory_entry: Option<&AgentDirectoryEntry>,
+        agent_directory_entry: Option<&thread_service_api::ThreadDirectoryMetadata>,
         live_git_info: Option<ApiGitInfo>,
     ) {
         if !has_live_metadata_evidence {

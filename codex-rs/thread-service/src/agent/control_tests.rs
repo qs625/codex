@@ -11809,6 +11809,104 @@ async fn list_agent_directory_includes_source_parent_and_depth_facts() {
 }
 
 #[tokio::test]
+async fn exact_thread_directory_metadata_avoids_global_scan_and_preserves_input_order() {
+    let harness = AgentControlHarness::new().await;
+    let first_thread_id = ThreadId::new();
+    let second_thread_id = ThreadId::new();
+    let unavailable_thread_id = ThreadId::new();
+    for (thread_id, path, message) in [
+        (first_thread_id, "/first", "first task"),
+        (second_thread_id, "/second", "second task"),
+        (unavailable_thread_id, "/unavailable", "hidden task"),
+    ] {
+        harness
+            .control
+            .state
+            .register_agent_metadata(AgentMetadata {
+                agent_id: Some(thread_id),
+                agent_path: Some(AgentPath::from_string(path.to_string()).expect("agent path")),
+                last_task_message: Some(message.to_string()),
+                ..Default::default()
+            })
+            .expect("agent metadata should register");
+    }
+    assert_eq!(
+        harness
+            .control
+            .state
+            .begin_agent_subtree_deletion(&[unavailable_thread_id]),
+        AgentSubtreeDeletionAdmission::Started
+    );
+
+    let missing_thread_ids = (0..20).map(|_| ThreadId::new()).collect::<Vec<_>>();
+    let mut requested_thread_ids = vec![second_thread_id];
+    requested_thread_ids.extend(missing_thread_ids.iter().copied());
+    requested_thread_ids.extend([unavailable_thread_id, first_thread_id]);
+
+    let metadata = harness
+        .control
+        .thread_directory_metadata(requested_thread_ids)
+        .await
+        .expect("exact directory metadata should load");
+
+    assert_eq!(
+        metadata,
+        vec![
+            ThreadDirectoryMetadata {
+                thread_id: second_thread_id,
+                last_task_message: Some("second task".to_string()),
+            },
+            ThreadDirectoryMetadata {
+                thread_id: first_thread_id,
+                last_task_message: Some("first task".to_string()),
+            },
+        ]
+    );
+    assert_eq!(harness.control.global_directory_scan_attempts(), 0);
+    assert_eq!(
+        harness.control.exact_directory_metadata_reads(),
+        missing_thread_ids.len()
+    );
+}
+
+#[tokio::test]
+async fn exact_thread_directory_metadata_prefers_fresh_external_metadata() {
+    let harness = AgentControlHarness::new().await;
+    let thread_id = ThreadId::new();
+    harness
+        .control
+        .state
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(AgentPath::root()),
+            last_task_message: Some("stale native task".to_string()),
+            ..Default::default()
+        })
+        .expect("native agent metadata should register");
+
+    let mut external_run =
+        external_root_run(&harness.config, thread_id, SpawnAgentProvider::ClaudeCli);
+    external_run.last_task_message = Some("fresh external task".to_string());
+    harness.control.external_agents.insert_running(external_run);
+
+    let metadata = harness
+        .control
+        .thread_directory_metadata(vec![thread_id])
+        .await
+        .expect("exact directory metadata should load");
+
+    assert_eq!(
+        metadata,
+        vec![ThreadDirectoryMetadata {
+            thread_id,
+            last_task_message: Some("fresh external task".to_string()),
+        }]
+    );
+    assert_eq!(harness.control.global_directory_scan_attempts(), 0);
+    assert_eq!(harness.control.exact_directory_metadata_reads(), 0);
+}
+
+#[tokio::test]
 async fn delete_agent_subtree_removes_live_and_persisted_directory_facts() {
     let mut harness = AgentControlHarness::new().await;
     harness.config.agent_max_threads = Some(4);
