@@ -46,6 +46,7 @@ import {
   pruneThreadToLatestCommittedCompaction,
   queuePendingThreadUpdate,
   retractThreadItems,
+  selectThreadTreeSession,
   threadSidebarSelectionReveal,
   threadItemsEqual,
   rootAgentPathFromTaskName,
@@ -955,6 +956,150 @@ test("getThreadAncestorIds returns ancestors for selected Chat subagents", () =>
   assert.deepEqual(
     getThreadAncestorIds([chat, helper, reviewer], "chat-reviewer"),
     ["chat-helper", "chat"],
+  );
+});
+
+test("selectThreadTreeSession preserves ancestry membership and input order", () => {
+  const root = makeSidebarThread({
+    id: "root",
+    cwd: "/work/project",
+  });
+  const child = makeSubagentThread("child", root.id, "/root/child");
+  const grandchild = makeSubagentThread(
+    "grandchild",
+    child.id,
+    "/root/child/grandchild",
+  );
+  const otherRoot = makeSidebarThread({
+    id: "other-root",
+    cwd: "/work/other",
+  });
+
+  const session = selectThreadTreeSession(
+    [grandchild, otherRoot, root, child],
+    child.id,
+  );
+
+  assert.equal(session.rootId, root.id);
+  assert.deepEqual(
+    session.threads.map((thread) => thread.id),
+    [grandchild.id, root.id, child.id],
+  );
+});
+
+test("selectThreadTreeSession preserves missing-parent and duplicate-id semantics", () => {
+  const root = makeSidebarThread({
+    id: "root",
+    cwd: "/work/project",
+  });
+  const firstDuplicate = makeSidebarThread({
+    id: "duplicate",
+    cwd: "/work/duplicate",
+  });
+  const orphan = makeSubagentThread(
+    "orphan",
+    "missing-parent",
+    "/root/orphan",
+  );
+  const lastDuplicate = makeSubagentThread(
+    firstDuplicate.id,
+    root.id,
+    "/root/duplicate",
+  );
+
+  const duplicateSession = selectThreadTreeSession(
+    [firstDuplicate, orphan, root, lastDuplicate],
+    firstDuplicate.id,
+  );
+  assert.equal(duplicateSession.rootId, root.id);
+  assert.deepEqual(
+    duplicateSession.threads.map((thread) => thread.id),
+    [firstDuplicate.id, root.id, lastDuplicate.id],
+  );
+
+  const orphanSession = selectThreadTreeSession(
+    [firstDuplicate, orphan, root, lastDuplicate],
+    orphan.id,
+  );
+  assert.equal(orphanSession.rootId, orphan.id);
+  assert.deepEqual(orphanSession.threads, [orphan]);
+});
+
+test("selectThreadTreeSession isolates cyclic metadata", () => {
+  const root = makeSidebarThread({
+    id: "root",
+    cwd: "/work/project",
+  });
+  const cycleA = makeSubagentThread("cycle-a", "cycle-b", "/root/cycle-a");
+  const cycleB = makeSubagentThread("cycle-b", "cycle-a", "/root/cycle-b");
+
+  const ordinarySession = selectThreadTreeSession(
+    [cycleA, root, cycleB],
+    root.id,
+  );
+  assert.equal(ordinarySession.rootId, root.id);
+  assert.deepEqual(ordinarySession.threads, [root]);
+
+  const cyclicSession = selectThreadTreeSession(
+    [cycleA, root, cycleB],
+    cycleA.id,
+  );
+  assert.equal(cyclicSession.rootId, cycleA.id);
+  assert.deepEqual(cyclicSession.threads, [cycleA]);
+});
+
+test("selectThreadTreeSession falls back for missing selection and empty input", () => {
+  const older = makeSidebarThread({
+    id: "older",
+    updatedAt: 1,
+  });
+  const newer = makeSidebarThread({
+    id: "newer",
+    updatedAt: 2,
+  });
+
+  const fallback = selectThreadTreeSession([older, newer], "missing");
+  assert.equal(fallback.rootId, newer.id);
+  assert.deepEqual(fallback.threads, [newer]);
+  assert.deepEqual(selectThreadTreeSession([], "missing"), {
+    rootId: null,
+    threads: [],
+  });
+});
+
+test("selectThreadTreeSession resolves a deep ancestry chain once", () => {
+  let sourceReads = 0;
+  const threads = Array.from({ length: 200 }, (_, index) => {
+    const thread =
+      index === 0
+        ? makeSidebarThread({
+            id: "thread-0",
+            cwd: "/work/project",
+          })
+        : makeSubagentThread(
+            `thread-${index}`,
+            `thread-${index - 1}`,
+            `/root/thread-${index}`,
+          );
+    const source = thread.source;
+    Object.defineProperty(thread, "source", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        sourceReads += 1;
+        return source;
+      },
+    });
+    return thread;
+  });
+
+  const session = selectThreadTreeSession(threads, "thread-199");
+
+  assert.equal(session.rootId, "thread-0");
+  assert.deepEqual(session.threads, threads);
+  assert.ok(
+    sourceReads < threads.length * 5,
+    `expected one linear ancestry walk, received ${sourceReads} source reads`,
   );
 });
 
