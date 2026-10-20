@@ -968,6 +968,7 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
         let shutdown_id = first_mcp
             .send_client_lifecycle_shutdown_request(ClientLifecycleShutdownParams {
                 reason: Some("runtime restart test".to_string()),
+                runtime_restart: None,
             })
             .await?;
         let shutdown: ClientLifecycleShutdownResponse = to_response(
