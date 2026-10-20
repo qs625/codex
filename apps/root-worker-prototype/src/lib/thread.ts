@@ -105,13 +105,19 @@ export function buildAgentTree(
 export function buildProjectAgentSidebar(
   threads: Thread[],
 ): ProjectAgentSidebar {
-  const inventory = buildProjectAgentSidebarInventory(threads);
+  const { inventory, treeIndex } = buildProjectAgentSidebarContext(threads);
 
   return {
-    projects: buildSidebarProjectNodes(threads, inventory.projectGroups),
-    chat: buildSidebarChatSection(threads, inventory.chatThreads),
+    projects: buildSidebarProjectNodes(treeIndex, inventory.projectGroups),
+    chat: buildSidebarChatSection(treeIndex, inventory.chatThreads),
   };
 }
+
+type SidebarTreeIndex = {
+  threadById: Map<string, Thread>;
+  childIdsByParent: Map<string, string[]>;
+  parentlessThreadOrder: Map<string, number>;
+};
 
 type ProjectAgentSidebarInventory = {
   projectGroups: SidebarProjectRootGroup[];
@@ -124,14 +130,30 @@ type SidebarProjectRootGroup = {
   candidates: Thread[];
 };
 
-function buildProjectAgentSidebarInventory(
+function buildProjectAgentSidebarContext(
   threads: Thread[],
-): ProjectAgentSidebarInventory {
-  const parentlessThreads = threads.filter(isRootThread);
+): {
+  inventory: ProjectAgentSidebarInventory;
+  treeIndex: SidebarTreeIndex;
+} {
   const projectGroupsById = new Map<string, SidebarProjectRootGroup>();
   const chatThreads: Thread[] = [];
+  const threadById = new Map<string, Thread>();
+  const childIdsByParent = new Map<string, string[]>();
+  const parentlessThreadOrder = new Map<string, number>();
 
-  for (const thread of parentlessThreads) {
+  for (const [index, thread] of threads.entries()) {
+    threadById.set(thread.id, thread);
+    const parentId = getParentThreadId(thread);
+    if (parentId) {
+      const childIds = childIdsByParent.get(parentId) ?? [];
+      childIds.push(thread.id);
+      childIdsByParent.set(parentId, childIds);
+      continue;
+    }
+    if (!parentlessThreadOrder.has(thread.id)) {
+      parentlessThreadOrder.set(thread.id, index);
+    }
     const projectCwd = normalizeProjectCwd(thread.cwd);
     if (!projectCwd || isChatCompatCwd(projectCwd)) {
       chatThreads.push(thread);
@@ -149,22 +171,29 @@ function buildProjectAgentSidebarInventory(
   }
 
   return {
-    projectGroups: [...projectGroupsById.values()],
-    chatThreads,
+    inventory: {
+      projectGroups: [...projectGroupsById.values()],
+      chatThreads,
+    },
+    treeIndex: {
+      threadById,
+      childIdsByParent,
+      parentlessThreadOrder,
+    },
   };
 }
 
 function buildSidebarProjectNodes(
-  threads: Thread[],
+  treeIndex: SidebarTreeIndex,
   groups: readonly SidebarProjectRootGroup[],
 ): SidebarProjectNode[] {
   return groups
-    .map((group) => buildSidebarProjectNode(threads, group))
+    .map((group) => buildSidebarProjectNode(treeIndex, group))
     .sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
 function buildSidebarProjectNode(
-  threads: Thread[],
+  treeIndex: SidebarTreeIndex,
   group: SidebarProjectRootGroup,
 ): SidebarProjectNode {
   const sortedCandidates = [...group.candidates].sort(
@@ -174,10 +203,10 @@ function buildSidebarProjectNode(
   const projectLabel = getProjectThreadLabel(rootThread);
   const duplicateRootThreads = sortedCandidates.slice(1);
   const duplicateRootTrees = duplicateRootThreads.map((thread) =>
-    buildSidebarRootTree(threads, thread, withProjectDuplicateRootLabel),
+    buildSidebarRootTree(treeIndex, thread, withProjectDuplicateRootLabel),
   );
   const projectTree = buildSidebarRootTree(
-    threads,
+    treeIndex,
     rootThread,
     withProjectRootLabel,
   );
@@ -228,13 +257,13 @@ function buildSidebarProjectNodeFromTree({
 }
 
 function buildSidebarChatSection(
-  threads: Thread[],
+  treeIndex: SidebarTreeIndex,
   chatThreads: readonly Thread[],
 ): ProjectAgentSidebar["chat"] {
   const chatConversations = [...chatThreads]
     .sort((left, right) => right.updatedAt - left.updatedAt)
     .map((thread) =>
-      buildSidebarRootTree(threads, thread, withChatConversationLabel),
+      buildSidebarRootTree(treeIndex, thread, withChatConversationLabel),
     );
   const chatThreadsForStatus = chatConversations.flatMap(collectTreeThreads);
 
@@ -3473,16 +3502,96 @@ function withChatConversationLabel(node: TreeNode): TreeNode {
 }
 
 function buildSidebarRootTree(
-  threads: Thread[],
+  treeIndex: SidebarTreeIndex,
   rootThread: Thread,
   mapRoot: (node: TreeNode) => TreeNode,
 ): TreeNode {
-  const subtreeIds = getThreadSubtreeIds(threads, rootThread.id);
-  const subtreeThreads = threads.filter((thread) => subtreeIds.has(thread.id));
-  const rootTree =
-    buildAgentTree(subtreeThreads, rootThread.id)[0] ??
-    buildSidebarThreadNode(rootThread);
-  return mapRoot(rootTree);
+  const subtreeIds = collectIndexedSubtreeIds(treeIndex, rootThread.id);
+  const rootIds = [
+    ...new Set([
+      ...[...subtreeIds].filter((threadId) =>
+        treeIndex.parentlessThreadOrder.has(threadId),
+      ),
+      rootThread.id,
+    ]),
+  ].sort((left, right) => compareSidebarRootIds(treeIndex, left, right));
+  return mapRoot(
+    buildSidebarTreeNode(treeIndex, rootIds[0] ?? rootThread.id),
+  );
+}
+
+function collectIndexedSubtreeIds(
+  treeIndex: SidebarTreeIndex,
+  rootThreadId: string,
+) {
+  const subtreeIds = new Set<string>();
+  const pending = [rootThreadId];
+  while (pending.length > 0) {
+    const threadId = pending.pop();
+    if (!threadId || subtreeIds.has(threadId)) {
+      continue;
+    }
+    subtreeIds.add(threadId);
+    pending.push(...(treeIndex.childIdsByParent.get(threadId) ?? []));
+  }
+  return subtreeIds;
+}
+
+function compareSidebarRootIds(
+  treeIndex: SidebarTreeIndex,
+  left: string,
+  right: string,
+) {
+  const order = compareTreeThreadIds(treeIndex.threadById, left, right);
+  if (order !== 0) {
+    return order;
+  }
+  return (
+    (treeIndex.parentlessThreadOrder.get(left) ?? Number.MAX_SAFE_INTEGER) -
+    (treeIndex.parentlessThreadOrder.get(right) ?? Number.MAX_SAFE_INTEGER)
+  );
+}
+
+function buildSidebarTreeNode(
+  treeIndex: SidebarTreeIndex,
+  threadId: string,
+): TreeNode {
+  const thread = treeIndex.threadById.get(threadId) ?? null;
+  const childIds = [...(treeIndex.childIdsByParent.get(threadId) ?? [])].sort(
+    (left, right) =>
+      compareTreeThreadIds(treeIndex.threadById, left, right),
+  );
+
+  return {
+    key: threadId,
+    label: thread ? getTreeNodeLabel(thread) : trimThreadId(threadId),
+    path: thread ? getTreeNodeSubtitle(thread) : "Starting worker…",
+    thread,
+    threadId,
+    isPlaceholder: thread === null,
+    children: childIds.map((childId) =>
+      buildSidebarTreeNode(treeIndex, childId),
+    ),
+  };
+}
+
+function compareTreeThreadIds(
+  threadById: ReadonlyMap<string, Thread>,
+  left: string,
+  right: string,
+) {
+  const leftThread = threadById.get(left);
+  const rightThread = threadById.get(right);
+  if (leftThread && rightThread) {
+    return leftThread.createdAt - rightThread.createdAt;
+  }
+  if (leftThread) {
+    return -1;
+  }
+  if (rightThread) {
+    return 1;
+  }
+  return left.localeCompare(right);
 }
 
 function buildSidebarThreadNode(thread: Thread): TreeNode {

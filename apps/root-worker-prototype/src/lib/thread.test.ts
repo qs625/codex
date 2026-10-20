@@ -1062,6 +1062,136 @@ test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the s
   assert.equal(sidebar.projects[0]?.descendantCount, 1);
 });
 
+test("buildProjectAgentSidebar indexes parent relationships once for many roots", () => {
+  let sourceReads = 0;
+  const roots = Array.from({ length: 200 }, (_, index) => {
+    const thread = makeSidebarThread({
+      id: `root-${index}`,
+      cwd: `/work/project-${index}`,
+      createdAt: index,
+      updatedAt: index,
+    });
+    const source = thread.source;
+    Object.defineProperty(thread, "source", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        sourceReads += 1;
+        return source;
+      },
+    });
+    return thread;
+  });
+
+  const sidebar = buildProjectAgentSidebar(roots);
+
+  assert.equal(sidebar.projects.length, roots.length);
+  assert.ok(
+    sourceReads < roots.length * 20,
+    `expected linear parent metadata reads, received ${sourceReads}`,
+  );
+});
+
+test("buildProjectAgentSidebar preserves child ordering across duplicate roots", () => {
+  const primaryRoot = makeSidebarThread({
+    id: "primary-root",
+    cwd: "/work/project",
+    createdAt: 1,
+    updatedAt: 5,
+  });
+  const duplicateRoot = makeSidebarThread({
+    id: "duplicate-root",
+    cwd: "/work/project",
+    createdAt: 2,
+    updatedAt: 4,
+  });
+  const laterChild = makeSubagentThread(
+    "later-child",
+    primaryRoot.id,
+    "/root/later",
+    { createdAt: 20 },
+  );
+  const earlierChild = makeSubagentThread(
+    "earlier-child",
+    primaryRoot.id,
+    "/root/earlier",
+    { createdAt: 10 },
+  );
+  const duplicateChild = makeSubagentThread(
+    "duplicate-child",
+    duplicateRoot.id,
+    "/root/duplicate",
+  );
+
+  const sidebar = buildProjectAgentSidebar([
+    laterChild,
+    duplicateChild,
+    duplicateRoot,
+    earlierChild,
+    primaryRoot,
+  ]);
+
+  assert.deepEqual(
+    sidebar.projects[0]?.tree.children.map((child) => child.threadId),
+    ["earlier-child", "later-child", "duplicate-root"],
+  );
+  assert.deepEqual(
+    sidebar.projects[0]?.tree.children[2]?.children.map(
+      (child) => child.threadId,
+    ),
+    ["duplicate-child"],
+  );
+});
+
+test("buildProjectAgentSidebar preserves root selection for conflicting duplicate ids", () => {
+  const root = makeSidebarThread({
+    id: "root",
+    cwd: "/work/project",
+    createdAt: 10,
+    updatedAt: 10,
+  });
+  const childRecord = makeSubagentThread("duplicate", root.id, "/root/child", {
+    createdAt: 20,
+  });
+  const parentlessRecord = makeSidebarThread({
+    id: childRecord.id,
+    cwd: "",
+    createdAt: 1,
+    updatedAt: 1,
+  });
+
+  const sidebar = buildProjectAgentSidebar([
+    root,
+    childRecord,
+    parentlessRecord,
+  ]);
+
+  assert.equal(sidebar.projects[0]?.tree.threadId, parentlessRecord.id);
+  assert.equal(sidebar.projects[0]?.tree.thread, parentlessRecord);
+  assert.equal(sidebar.chat.conversations[0]?.threadId, parentlessRecord.id);
+});
+
+test("buildProjectAgentSidebar keeps orphaned and cyclic metadata hidden", () => {
+  const root = makeSidebarThread({
+    id: "root",
+    cwd: "/work/project",
+  });
+  const orphan = makeSubagentThread(
+    "orphan",
+    "missing-parent",
+    "/root/orphan",
+  );
+  const cycleA = makeSubagentThread("cycle-a", "cycle-b", "/root/cycle-a");
+  const cycleB = makeSubagentThread("cycle-b", "cycle-a", "/root/cycle-b");
+
+  const sidebar = buildProjectAgentSidebar([root, orphan, cycleA, cycleB]);
+
+  assert.equal(sidebar.projects.length, 1);
+  assert.equal(sidebar.projects[0]?.tree.threadId, root.id);
+  assert.deepEqual(sidebar.projects[0]?.tree.children, []);
+  assert.deepEqual(sidebar.chat.conversations, []);
+});
+
 test("buildProjectAgentSidebar separates same-cwd roots by project path", () => {
   const alphaRoot = makeSidebarThread({
     id: "alpha-root",
