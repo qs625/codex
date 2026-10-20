@@ -16,6 +16,7 @@ const {
   createThreadAutoResumeCoordinator,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
+  incompleteRuntimeRestartParticipantIds,
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
@@ -23,6 +24,28 @@ const {
   runtimeRestartRecoveryDisposition,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
+
+test("expected participants must be resumed or exactly reconciled", () => {
+  assert.deepEqual(
+    incompleteRuntimeRestartParticipantIds({
+      expectedThreadIds: [
+        "resumed",
+        "reconciled",
+        "skipped",
+        "blocked",
+        "requester",
+      ],
+      requesterThreadIds: ["requester"],
+      result: {
+        resumedThreadIds: ["resumed"],
+        reconciledThreadIds: ["reconciled"],
+        skippedThreadIds: ["skipped"],
+        failedThreadIds: ["blocked"],
+      },
+    }),
+    ["skipped", "blocked"],
+  );
+});
 
 test("production thread/read response preserves typed runtime restart facts", () => {
   const thread = { id: "thread-1", turns: [] };
@@ -47,6 +70,267 @@ test("production thread/read response preserves typed runtime restart facts", ()
     }),
     { thread, runtimeRestartHistory },
   );
+});
+
+test("exact restart receipt reactivates a real final interrupted participant", async () => {
+  const occurrenceId = "runtime-restart:r1";
+  const thread = projectRootThread({
+    id: "participant-1",
+    lifecycleStatus: {
+      type: "final",
+      result: { type: "errored", message: "RuntimeRestartInterrupted" },
+    },
+  });
+  const receipt = {
+    type: "interruption",
+    occurrenceId,
+    activationId: "activation-1",
+    releaseId: "release-1",
+    sourceGeneration: "{\"releaseId\":\"source-1\"}",
+    classification: "active_turn",
+    provider: "native",
+    turnId: "turn-1",
+  };
+  const calls = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async () => ({
+      thread,
+      runtimeRestartHistory: [receipt],
+    }),
+    subscribeThread: async (threadId) =>
+      calls.push(["subscribe", threadId]),
+    sendResumeInput: async (candidate, text) =>
+      calls.push(["send", candidate.id, text]),
+    stateStore: { has: async () => false, mark: async () => {} },
+  });
+
+  const result = await runRuntimeRecoveryFanout({
+    autoResumeCoordinator: coordinator,
+    expectedRestart: runtimeRestartRecovery([], "r1"),
+    hasDurableRestartRecovery: true,
+    listedThreads: [thread],
+    readThread: async () => ({
+      thread,
+      runtimeRestartHistory: [receipt],
+    }),
+    recoveryIdentity: {
+      occurrenceId,
+      activationId: "activation-1",
+      releaseId: "release-1",
+      sourceGeneration: "{\"releaseId\":\"source-1\"}",
+      classification: "active_turn",
+      provider: "native",
+    },
+    recoveryThreadIds: ["participant-1"],
+    recoveryTurnIds: { "participant-1": "turn-1" },
+    recoveryOccurrenceId: occurrenceId,
+  });
+
+  assert.deepEqual(result.resumedThreadIds, ["participant-1"]);
+  assert.deepEqual(result.reconciledThreadIds, []);
+  assert.deepEqual(result.failedThreadIds, []);
+  assert.deepEqual(calls, [
+    ["subscribe", "participant-1"],
+    ["send", "participant-1", autoResumePromptForOccurrence(occurrenceId)],
+  ]);
+});
+
+test("missing ambiguous and superseded exact receipts never reactivate participants", async () => {
+  const occurrenceId = "runtime-restart:r1";
+  const thread = projectRootThread({
+    id: "participant-1",
+    lifecycleStatus: {
+      type: "final",
+      result: { type: "errored", message: "RuntimeRestartInterrupted" },
+    },
+  });
+  const receipt = {
+    type: "interruption",
+    occurrenceId,
+    activationId: "activation-1",
+    releaseId: "release-1",
+    sourceGeneration: "{\"releaseId\":\"source-1\"}",
+    classification: "active_turn",
+    provider: "native",
+    turnId: "turn-1",
+  };
+  for (const [name, runtimeRestartHistory, expectedReason] of [
+    [
+      "missing",
+      [],
+      "exact_runtime_restart_receipt_missing_or_ambiguous",
+    ],
+    [
+      "ambiguous",
+      [receipt, { ...receipt }],
+      "exact_runtime_restart_receipt_missing_or_ambiguous",
+    ],
+    [
+      "superseded",
+      [receipt, { type: "turnStarted", turnId: "turn-new" }],
+      "exact_runtime_restart_receipt_superseded",
+    ],
+  ]) {
+    const calls = [];
+    const readResult = { thread, runtimeRestartHistory };
+    const coordinator = createThreadAutoResumeCoordinator({
+      readThread: async () => readResult,
+      subscribeThread: async () => calls.push("subscribe"),
+      sendResumeInput: async () => calls.push("send"),
+      stateStore: { has: async () => false, mark: async () => {} },
+    });
+
+    const result = await runRuntimeRecoveryFanout({
+      autoResumeCoordinator: coordinator,
+      expectedRestart: runtimeRestartRecovery([], "r1"),
+      hasDurableRestartRecovery: true,
+      listedThreads: [thread],
+      readThread: async () => readResult,
+      recoveryIdentity: {
+        occurrenceId,
+        activationId: "activation-1",
+        releaseId: "release-1",
+        sourceGeneration: "{\"releaseId\":\"source-1\"}",
+        classification: "active_turn",
+        provider: "native",
+      },
+      recoveryThreadIds: ["participant-1"],
+      recoveryTurnIds: { "participant-1": "turn-1" },
+      recoveryOccurrenceId: occurrenceId,
+    });
+
+    assert.deepEqual(result.resumedThreadIds, [], name);
+    assert.deepEqual(result.reconciledThreadIds, [], name);
+    assert.deepEqual(result.failedThreadIds, ["participant-1"], name);
+    assert.equal(result.errors[0].reason, expectedReason, name);
+    assert.deepEqual(calls, [], name);
+  }
+});
+
+test("send-time exact read blocks history superseded after fanout eligibility", async () => {
+  const occurrenceId = "runtime-restart:r1";
+  const thread = projectRootThread({
+    id: "participant-1",
+    lifecycleStatus: {
+      type: "final",
+      result: { type: "errored", message: "RuntimeRestartInterrupted" },
+    },
+  });
+  const receipt = {
+    type: "interruption",
+    occurrenceId,
+    activationId: "activation-1",
+    releaseId: "release-1",
+    sourceGeneration: "{\"releaseId\":\"source-1\"}",
+    classification: "active_turn",
+    provider: "native",
+    turnId: "turn-1",
+  };
+  for (const later of [
+    { type: "turnStarted", turnId: "turn-new" },
+    { type: "userMessage", message: "manual continuation" },
+  ]) {
+    const calls = [];
+    const coordinator = createThreadAutoResumeCoordinator({
+      readThread: async () => ({
+        thread,
+        runtimeRestartHistory: [receipt, later],
+      }),
+      subscribeThread: async () => calls.push("subscribe"),
+      sendResumeInput: async () => calls.push("send"),
+      stateStore: { has: async () => false, mark: async () => {} },
+    });
+    const result = await runRuntimeRecoveryFanout({
+      autoResumeCoordinator: coordinator,
+      expectedRestart: runtimeRestartRecovery([], "r1"),
+      hasDurableRestartRecovery: true,
+      listedThreads: [thread],
+      readThread: async () => ({
+        thread,
+        runtimeRestartHistory: [receipt],
+      }),
+      recoveryIdentity: {
+        occurrenceId,
+        activationId: "activation-1",
+        releaseId: "release-1",
+        sourceGeneration: "{\"releaseId\":\"source-1\"}",
+        classification: "active_turn",
+        provider: "native",
+      },
+      recoveryThreadIds: ["participant-1"],
+      recoveryTurnIds: { "participant-1": "turn-1" },
+      recoveryOccurrenceId: occurrenceId,
+    });
+
+    assert.deepEqual(result.resumedThreadIds, []);
+    assert.deepEqual(result.reconciledThreadIds, []);
+    assert.deepEqual(result.failedThreadIds, ["participant-1"]);
+    assert.equal(
+      result.errors[0].reason,
+      "exact_runtime_restart_receipt_superseded",
+    );
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("exact receipt does not reactivate a different final provider error", async () => {
+  const occurrenceId = "runtime-restart:r1";
+  const thread = projectRootThread({
+    id: "participant-1",
+    lifecycleStatus: {
+      type: "final",
+      result: { type: "errored", message: "provider failed" },
+    },
+  });
+  const receipt = {
+    type: "interruption",
+    occurrenceId,
+    activationId: "activation-1",
+    releaseId: "release-1",
+    sourceGeneration: "{\"releaseId\":\"source-1\"}",
+    classification: "active_turn",
+    provider: "native",
+    turnId: "turn-1",
+  };
+  const calls = [];
+  const readResult = { thread, runtimeRestartHistory: [receipt] };
+  const coordinator = createThreadAutoResumeCoordinator({
+    readThread: async () => readResult,
+    subscribeThread: async () => calls.push("subscribe"),
+    sendResumeInput: async () => calls.push("send"),
+    stateStore: { has: async () => false, mark: async () => {} },
+  });
+  const result = await runRuntimeRecoveryFanout({
+    autoResumeCoordinator: coordinator,
+    expectedRestart: runtimeRestartRecovery([], "r1"),
+    hasDurableRestartRecovery: true,
+    listedThreads: [thread],
+    readThread: async () => readResult,
+    recoveryIdentity: {
+      occurrenceId,
+      activationId: "activation-1",
+      releaseId: "release-1",
+      sourceGeneration: "{\"releaseId\":\"source-1\"}",
+      classification: "active_turn",
+      provider: "native",
+    },
+    recoveryThreadIds: ["participant-1"],
+    recoveryTurnIds: { "participant-1": "turn-1" },
+    recoveryOccurrenceId: occurrenceId,
+  });
+
+  assert.deepEqual(result.resumedThreadIds, []);
+  assert.deepEqual(result.reconciledThreadIds, []);
+  assert.deepEqual(result.skippedThreadIds, ["participant-1"]);
+  assert.deepEqual(result.failedThreadIds, []);
+  assert.deepEqual(
+    incompleteRuntimeRestartParticipantIds({
+      expectedThreadIds: ["participant-1"],
+      result,
+    }),
+    ["participant-1"],
+  );
+  assert.deepEqual(calls, []);
 });
 
 test("runtime restart history requires exact receipt and honors later recovery facts", () => {

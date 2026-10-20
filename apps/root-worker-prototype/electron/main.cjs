@@ -150,6 +150,7 @@ const {
   createDurableRequesterInputSender,
   createThreadAutoResumeCoordinator,
   hasDurableRuntimeRestartRecovery,
+  incompleteRuntimeRestartParticipantIds,
   mergeAutoResumeResults,
   runRuntimeRecoveryFanout,
   runtimeRestartThreadReadResult,
@@ -3826,6 +3827,7 @@ async function recoverRuntimeRestartParticipants(record) {
   if (record?.prepareReport?.sealed !== true) {
     return {
       resumedThreadIds: [],
+      reconciledThreadIds: [],
       skippedThreadIds: [],
       failedThreadIds: [],
       errors: [],
@@ -3844,15 +3846,16 @@ async function recoverRuntimeRestartParticipants(record) {
   if (interruptedOutcomes.length === 0) {
     return {
       resumedThreadIds: [],
+      reconciledThreadIds: [],
       skippedThreadIds: [],
       failedThreadIds: [],
       errors: [],
       focusThreadId: null,
     };
   }
-  const interruptedThreadIds = interruptedOutcomes.map(
-    (outcome) => outcome.threadId,
-  );
+  const interruptedThreadIds = [
+    ...new Set(interruptedOutcomes.map((outcome) => outcome.threadId)),
+  ];
   const recoveryTurnIds = Object.fromEntries(
     interruptedOutcomes.map((outcome) => [outcome.threadId, outcome.turnId]),
   );
@@ -3881,28 +3884,45 @@ async function recoverRuntimeRestartParticipants(record) {
     recoveryOccurrenceId,
     logger: console,
   });
-  if (result.failedThreadIds.length > 0) {
+  const incompleteThreadIds = incompleteRuntimeRestartParticipantIds({
+    expectedThreadIds: interruptedThreadIds,
+    requesterThreadIds,
+    result,
+  });
+  if (incompleteThreadIds.length > 0) {
     const exactReceiptFailureIds = new Set(
       result.errors
         .filter(
           (error) =>
-            error?.message ===
-            "exact runtime restart receipt is missing or ambiguous",
+            error?.reason ===
+            "exact_runtime_restart_receipt_missing_or_ambiguous",
         )
         .map((error) => error.threadId),
     );
-    const reason = result.failedThreadIds.every((threadId) =>
+    const supersededThreadIds = new Set(
+      result.errors
+        .filter(
+          (error) =>
+            error?.reason === "exact_runtime_restart_receipt_superseded",
+        )
+        .map((error) => error.threadId),
+    );
+    const reason = incompleteThreadIds.every((threadId) =>
       exactReceiptFailureIds.has(threadId),
     )
       ? "exact_runtime_restart_receipt_missing_or_ambiguous"
-      : "runtime_restart_participant_recovery_failed";
+      : incompleteThreadIds.every((threadId) =>
+            supersededThreadIds.has(threadId),
+          )
+        ? "exact_runtime_restart_receipt_superseded"
+        : "runtime_restart_participant_recovery_failed";
     throw Object.assign(
       new Error(
-        `runtime restart participant recovery failed for: ${result.failedThreadIds.join(", ")}`,
+        `runtime restart participant recovery failed for: ${incompleteThreadIds.join(", ")}`,
       ),
       {
         reason,
-        failedThreadIds: [...result.failedThreadIds],
+        failedThreadIds: incompleteThreadIds,
       },
     );
   }
