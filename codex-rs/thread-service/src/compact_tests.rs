@@ -5,6 +5,7 @@ use protocol::error::InvalidModelInputError;
 use protocol::error::ModelInputItemReference;
 use protocol::models::ContentItem;
 use protocol::protocol::Event;
+use protocol::protocol::RolloutItem;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
@@ -270,8 +271,31 @@ async fn run_test_compact_with_cancellation(
         InitialContextInjection::BeforeLastUserMessage,
         trigger,
         retained_suffix,
-        &[],
+        Some(&[]),
         cancellation_token,
+        /*emit_context_window_error*/ true,
+        Some(Arc::new(tokio::sync::Mutex::new(
+            std::collections::HashSet::new(),
+        ))),
+    )
+    .await
+}
+
+async fn run_test_compact_without_tool_capture(
+    session: Arc<Session>,
+    turn_context: Arc<TurnContext>,
+    mut client: CompactFallbackTurnClient,
+) -> CodexResult<String> {
+    run_compact_task_with_identity(
+        session,
+        turn_context,
+        &mut client,
+        Vec::new(),
+        InitialContextInjection::BeforeLastUserMessage,
+        CompactionTrigger::Manual,
+        Vec::new(),
+        None,
+        tokio_util::sync::CancellationToken::new(),
         /*emit_context_window_error*/ true,
         Some(Arc::new(tokio::sync::Mutex::new(
             std::collections::HashSet::new(),
@@ -383,6 +407,38 @@ async fn ordinary_compact_retries_websocket_once_then_uses_http() {
     assert!(failures.warnings[0].contains("Long threads and multiple compactions"));
     assert!(failures.stream_errors.is_empty());
     assert!(failures.retracted_item_ids.is_empty());
+}
+
+#[tokio::test]
+async fn ordinary_compact_succeeds_when_tool_capture_is_unavailable() {
+    let (session, turn_context, _rx) = compact_test_session_with_rx().await;
+    let (client, _request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+
+    let result =
+        run_test_compact_without_tool_capture(Arc::clone(&session), turn_context, client).await;
+
+    assert!(result.is_ok());
+    assert!(
+        session
+            .live_display_snapshot()
+            .await
+            .items
+            .iter()
+            .all(|item| {
+                !matches!(
+                    item,
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                        if matches!(
+                            &event.item,
+                            TurnItem::InjectedContext(protocol::items::InjectedContextItem {
+                                kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+                                ..
+                            })
+                        )
+                )
+            })
+    );
 }
 
 #[tokio::test]

@@ -68,7 +68,7 @@ pub(crate) async fn run_inline_auto_compact_task(
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
-    effective_tool_specs: &[tool_service_api::ToolSpec],
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
 ) -> CodexResult<()> {
     run_inline_auto_compact_task_inner(
@@ -92,7 +92,7 @@ pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_ev
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
-    effective_tool_specs: &[tool_service_api::ToolSpec],
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
 ) -> CodexResult<()> {
     run_inline_auto_compact_task_inner(
@@ -116,7 +116,7 @@ async fn run_inline_auto_compact_task_inner(
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
-    effective_tool_specs: &[tool_service_api::ToolSpec],
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     emit_context_window_error: bool,
 ) -> CodexResult<()> {
@@ -143,7 +143,7 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
     reason: CompactionReason,
     phase: CompactionPhase,
     retained_suffix: Vec<ResponseItem>,
-    effective_tool_specs: &[tool_service_api::ToolSpec],
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     emit_context_window_error: bool,
 ) -> CodexResult<()> {
@@ -171,7 +171,7 @@ pub(crate) async fn run_compact_task(
     turn_context: Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
     input: Vec<UserInput>,
-    effective_tool_specs: &[tool_service_api::ToolSpec],
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
 ) -> CodexResult<()> {
@@ -211,7 +211,7 @@ async fn run_compact_task_inner(
     reason: CompactionReason,
     phase: CompactionPhase,
     retained_suffix: Vec<ResponseItem>,
-    effective_tool_specs: &[tool_service_api::ToolSpec],
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     emit_context_window_error: bool,
     model_context_quarantines: Option<ModelContextQuarantineState>,
@@ -265,7 +265,7 @@ async fn run_compact_task_with_identity(
     initial_context_injection: InitialContextInjection,
     trigger: CompactionTrigger,
     retained_suffix: Vec<ResponseItem>,
-    effective_tool_specs: &[tool_service_api::ToolSpec],
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     emit_context_window_error: bool,
     model_context_quarantines: Option<ModelContextQuarantineState>,
@@ -358,7 +358,7 @@ async fn run_compact_task_inner_impl(
     initial_context_injection: InitialContextInjection,
     trigger: CompactionTrigger,
     retained_suffix: Vec<ResponseItem>,
-    effective_tool_specs: &[tool_service_api::ToolSpec],
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     emit_context_window_error: bool,
     model_context_quarantines: Option<ModelContextQuarantineState>,
@@ -603,8 +603,10 @@ async fn run_compact_task_inner_impl(
     )
     .await?;
     *compaction_committed = true;
-    sess.emit_compaction_tools_if_missing(&turn_context, effective_tool_specs)
-        .await;
+    if let Some(effective_tool_specs) = effective_tool_specs {
+        sess.emit_compaction_tools_if_missing(&turn_context, effective_tool_specs)
+            .await;
+    }
     sess.recompute_token_usage(&turn_context).await;
 
     sess.emit_turn_item_completed(&turn_context, TurnItem::ContextCompaction(compaction_item))

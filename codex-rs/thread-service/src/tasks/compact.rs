@@ -120,7 +120,7 @@ impl SessionTask for CompactTask {
             })
             .into_iter()
             .collect::<Vec<_>>();
-        let tool_inputs = match built_tools(
+        let effective_tool_specs = match built_tools(
             Arc::clone(&sess),
             Arc::clone(&ctx),
             Arc::downgrade(&session_capability),
@@ -131,19 +131,20 @@ impl SessionTask for CompactTask {
         )
         .await
         {
-            Ok(tool_inputs) => tool_inputs,
+            Ok(tool_inputs) => Some(model_visible_tool_specs(&sess, &ctx, &tool_inputs)),
             Err(err) => {
-                tracing::error!("failed to build manual Compact tool capture: {err}");
-                return None;
+                tracing::warn!(
+                    "manual Compact will continue without a tool capture after assembly failed: {err}"
+                );
+                None
             }
         };
-        let effective_tool_specs = model_visible_tool_specs(&sess, &ctx, &tool_inputs);
         if crate::compact::run_compact_task(
             Arc::clone(&sess),
             Arc::clone(&ctx),
             &mut *client_session,
             input,
-            &effective_tool_specs,
+            effective_tool_specs.as_deref(),
             cancellation_token.child_token(),
             Arc::clone(&model_context_quarantines),
         )
