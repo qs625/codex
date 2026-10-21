@@ -25,7 +25,9 @@ use crate::protocol::response_item_projection::thread_item_from_inter_agent_comm
 use protocol::items::AgentMessageContent as CoreAgentMessageContent;
 use protocol::items::TurnItem as CoreTurnItem;
 use protocol::models::ResponseItem;
+use protocol::protocol::AgentMessageEvent;
 use protocol::protocol::EventMsg;
+use protocol::protocol::UserMessageEvent;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProjectedEventItem {
@@ -39,6 +41,57 @@ pub enum ProjectedEventItem {
         item: ThreadItem,
         completed_at_ms: i64,
     },
+}
+
+pub fn thread_item_from_legacy_user_message(
+    event: &UserMessageEvent,
+    id: impl FnOnce() -> String,
+) -> Option<ThreadItem> {
+    let mut content = Vec::new();
+    for skill in &event.skills {
+        content.push(UserInput::Skill {
+            name: skill.name.clone(),
+            path: skill.path.clone(),
+        });
+    }
+    if !event.message.trim().is_empty() {
+        content.push(UserInput::Text {
+            text: event.message.clone(),
+            text_elements: event
+                .text_elements
+                .iter()
+                .cloned()
+                .map(Into::into)
+                .collect(),
+        });
+    }
+    if let Some(images) = &event.images {
+        for image in images {
+            content.push(UserInput::Image { url: image.clone() });
+        }
+    }
+    for path in &event.local_images {
+        content.push(UserInput::LocalImage { path: path.clone() });
+    }
+    if is_legacy_structured_user_inputs(&content) {
+        return None;
+    }
+    Some(ThreadItem::UserMessage { id: id(), content })
+}
+
+pub fn thread_item_from_legacy_agent_message(
+    event: &AgentMessageEvent,
+    id: impl FnOnce() -> String,
+) -> Option<ThreadItem> {
+    if is_legacy_structured_assistant_message_text(&event.message) {
+        return None;
+    }
+    Some(assistant_message_thread_item(
+        id(),
+        event.message.clone(),
+        event.phase.clone(),
+        event.memory_citation.clone().map(Into::into),
+    ))
 }
 
 /// Project display-capable runtime events to app-server thread items.
@@ -471,7 +524,133 @@ mod tests {
     use protocol::protocol::CommandWriteStdinDisplayEvent;
     use protocol::protocol::ImageGenerationBeginEvent;
     use protocol::protocol::ImageGenerationEndEvent;
+    use protocol::protocol::UserMessageSkill;
     use protocol::protocol::WorkflowRunProgressDisplayEvent;
+    use std::cell::Cell;
+    use std::path::PathBuf;
+
+    #[test]
+    fn legacy_user_message_projection_preserves_payload() {
+        let event = UserMessageEvent {
+            message: "hello".to_string(),
+            images: Some(vec!["https://example.com/image.png".to_string()]),
+            local_images: vec![PathBuf::from("/tmp/local.png")],
+            skills: vec![UserMessageSkill {
+                name: "review".to_string(),
+                path: PathBuf::from("/skills/review"),
+            }],
+            text_elements: Vec::new(),
+        };
+
+        assert_eq!(
+            thread_item_from_legacy_user_message(&event, || "user-1".to_string()),
+            Some(ThreadItem::UserMessage {
+                id: "user-1".to_string(),
+                content: vec![
+                    UserInput::Skill {
+                        name: "review".to_string(),
+                        path: PathBuf::from("/skills/review"),
+                    },
+                    UserInput::Text {
+                        text: "hello".to_string(),
+                        text_elements: Vec::new(),
+                    },
+                    UserInput::Image {
+                        url: "https://example.com/image.png".to_string(),
+                    },
+                    UserInput::LocalImage {
+                        path: PathBuf::from("/tmp/local.png"),
+                    },
+                ],
+            }),
+        );
+    }
+
+    #[test]
+    fn legacy_user_message_projection_suppresses_structured_envelope() {
+        let event = UserMessageEvent {
+            message: concat!(
+                "Inter-agent communication received.\n",
+                "Author: /self/owner_dev_3\n",
+                "Recipient: /self\n",
+                "Operation: child_completion\n",
+                "Status: Completed(Some(\"done\"))\n",
+                "Content:\n",
+                "The child completed successfully."
+            )
+            .to_string(),
+            images: None,
+            local_images: Vec::new(),
+            skills: Vec::new(),
+            text_elements: Vec::new(),
+        };
+
+        assert_eq!(
+            thread_item_from_legacy_user_message(&event, || "user-1".to_string()),
+            None,
+        );
+    }
+
+    #[test]
+    fn legacy_agent_message_projection_suppresses_structured_and_preserves_ordinary_json() {
+        let structured = AgentMessageEvent {
+            message: serde_json::json!({
+                "author": "/root/worker",
+                "recipient": "/root",
+                "other_recipients": [],
+                "content": "legacy message",
+                "content_parts": [],
+                "operation": "childCompletion",
+                "trigger_turn": false,
+            })
+            .to_string(),
+            phase: None,
+            memory_citation: None,
+        };
+        let generated_id = Cell::new(false);
+        assert_eq!(
+            thread_item_from_legacy_agent_message(&structured, || {
+                generated_id.set(true);
+                "agent-1".to_string()
+            }),
+            None,
+        );
+        assert!(!generated_id.get());
+
+        let ordinary = AgentMessageEvent {
+            message: serde_json::json!({
+                "content": "ordinary assistant JSON",
+                "status": { "completed": "done" },
+            })
+            .to_string(),
+            phase: None,
+            memory_citation: None,
+        };
+        assert!(matches!(
+            thread_item_from_legacy_agent_message(&ordinary, || "agent-1".to_string()),
+            Some(ThreadItem::AgentMessage { id, text, .. })
+                if id == "agent-1" && text == ordinary.message
+        ));
+    }
+
+    #[test]
+    fn legacy_agent_message_projection_preserves_live_empty_message_behavior() {
+        let event = AgentMessageEvent {
+            message: String::new(),
+            phase: None,
+            memory_citation: None,
+        };
+
+        assert_eq!(
+            thread_item_from_legacy_agent_message(&event, || "agent-1".to_string()),
+            Some(ThreadItem::AgentMessage {
+                id: "agent-1".to_string(),
+                text: String::new(),
+                phase: None,
+                memory_citation: None,
+            }),
+        );
+    }
 
     #[test]
     fn command_wait_completed_projects_without_response_item() {
