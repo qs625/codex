@@ -2094,6 +2094,7 @@ impl ThreadRequestProcessor {
 
         // Persistent forks materialize their own rollout immediately. Ephemeral forks stay
         // pathless, so they rebuild their visible history from the copied source history instead.
+        let mut ephemeral_config_snapshot = None;
         let mut thread = if session_configured.rollout_path.is_some() {
             let stored_thread = self
                 .read_stored_thread_for_new_fork(thread_id, include_turns)
@@ -2125,15 +2126,23 @@ impl ThreadRequestProcessor {
                     /*active_turn*/ None,
                 );
             }
+            apply_fork_config_metadata(&mut thread, &config_snapshot);
+            ephemeral_config_snapshot = Some(config_snapshot);
             thread
         };
         thread.session_id = session_configured.session_id.to_string();
-        let config_snapshot = self
-            .live_thread_inspection
-            .live_thread_config_snapshot(thread_id)
-            .await
-            .map_err(|err| internal_error(format!("error forking thread: {err}")))?;
-        thread.thread_source = config_snapshot.thread_source.map(Into::into);
+        let config_snapshot = match ephemeral_config_snapshot {
+            Some(config_snapshot) => config_snapshot,
+            None => {
+                let config_snapshot = self
+                    .live_thread_inspection
+                    .live_thread_config_snapshot(thread_id)
+                    .await
+                    .map_err(|err| internal_error(format!("error forking thread: {err}")))?;
+                apply_fork_config_metadata(&mut thread, &config_snapshot);
+                config_snapshot
+            }
+        };
         let usage_source = super::context_usage_replay::RuntimeThreadUsageSource::new(
             self.live_thread_usage.as_ref(),
             thread_id,
@@ -2170,18 +2179,18 @@ impl ThreadRequestProcessor {
 
         let response = ThreadForkResponse {
             thread: thread.clone(),
-            model: session_configured.model,
-            model_provider: session_configured.model_provider_id,
-            service_tier: session_configured.service_tier,
-            cwd: session_configured.cwd,
+            model: config_snapshot.model,
+            model_provider: config_snapshot.model_provider_id,
+            service_tier: config_snapshot.service_tier,
+            cwd: config_snapshot.cwd,
             runtime_workspace_roots: config_snapshot.workspace_roots,
             instruction_sources,
-            approval_policy: session_configured.approval_policy.into(),
-            approvals_reviewer: session_configured.approvals_reviewer.into(),
+            approval_policy: config_snapshot.approval_policy.into(),
+            approvals_reviewer: config_snapshot.approvals_reviewer.into(),
             sandbox,
             permission_profile: Some(config_snapshot.permission_profile.into()),
             active_permission_profile,
-            reasoning_effort: session_configured.reasoning_effort,
+            reasoning_effort: config_snapshot.reasoning_effort,
         };
 
         let notif = thread_started_notification(thread);
@@ -2225,6 +2234,14 @@ impl ThreadRequestProcessor {
             .await;
         Ok(())
     }
+}
+
+fn apply_fork_config_metadata(
+    thread: &mut Thread,
+    config_snapshot: &thread_service_api::ThreadConfigSnapshot,
+) {
+    thread.thread_source = config_snapshot.thread_source.map(Into::into);
+    overlay_live_root_agent_metadata(thread, config_snapshot);
 }
 
 fn stored_thread_history_has_active_subscriptions(stored_thread: &StoredThread) -> bool {
