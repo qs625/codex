@@ -1,4 +1,3 @@
-use super::context_usage_replay::ThreadUsageSource;
 use super::listing::project_thread_from_runtime_snapshots;
 use super::*;
 use crate::request_processors::thread_processor::ops::ThreadStartAgent;
@@ -981,7 +980,7 @@ impl ThreadRequestProcessor {
                     "thread",
                 );
 
-                let mut thread = match self
+                let (mut thread, usage_snapshot) = match self
                     .load_thread_from_resume_source_or_send_internal(
                         thread_id,
                         &response_history,
@@ -991,7 +990,7 @@ impl ThreadRequestProcessor {
                     )
                     .await
                 {
-                    Ok(thread) => thread,
+                    Ok(result) => result,
                     Err(message) => {
                         self.outgoing
                             .send_error(request_id, internal_error(message))
@@ -1054,12 +1053,9 @@ impl ThreadRequestProcessor {
                 // `excludeTurns` is explicitly the cheap resume path, so avoid
                 // rebuilding history only to attribute a replayed usage update.
                 if let Some(token_usage_thread) = token_usage_thread {
-                    let usage_source = super::context_usage_replay::RuntimeThreadUsageSource::new(
-                        self.live_thread_usage.as_ref(),
-                        thread_id,
-                    );
+                    let rollout_items = response_history.get_rollout_items();
                     let token_usage_turn_id = latest_token_usage_turn_id_from_rollout_items(
-                        &response_history.get_rollout_items(),
+                        &rollout_items,
                         token_usage_thread.turns.as_slice(),
                     );
                     // The client needs restored usage before it starts another turn.
@@ -1070,7 +1066,7 @@ impl ThreadRequestProcessor {
                         connection_id,
                         thread_id,
                         &token_usage_thread,
-                        &usage_source,
+                        &usage_snapshot,
                         token_usage_turn_id,
                     )
                     .await;
@@ -1079,8 +1075,8 @@ impl ThreadRequestProcessor {
                         connection_id,
                         thread_id,
                         &token_usage_thread,
-                        &usage_source,
-                        response_history.get_rollout_items().as_slice(),
+                        &usage_snapshot,
+                        rollout_items.as_slice(),
                     )
                     .await;
                 }
@@ -1802,7 +1798,13 @@ impl ThreadRequestProcessor {
         rollout_path: &Path,
         resume_source_thread: Option<StoredThread>,
         include_turns: bool,
-    ) -> std::result::Result<Thread, String> {
+    ) -> std::result::Result<
+        (
+            Thread,
+            super::context_usage_replay::ReplayThreadUsageSnapshot,
+        ),
+        String,
+    > {
         let config_snapshot = self
             .live_thread_inspection
             .live_thread_config_snapshot(thread_id)
@@ -1874,18 +1876,17 @@ impl ThreadRequestProcessor {
             self.live_thread_usage.as_ref(),
             thread_id,
         );
-        if let Some(token_usage) = usage_source.token_usage_info().await.map(Into::into) {
+        let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
+            &usage_source,
+            history_items.as_slice(),
+            thread_service_api::LiveThreadContextUsageMode::Include,
+        )
+        .await;
+        if let Some(token_usage) = usage_snapshot.token_usage.clone().map(Into::into) {
             thread.token_usage = Some(token_usage);
         }
         if thread.context_usage.is_none() {
-            thread.context_usage = Some(
-                super::context_usage_replay::thread_context_usage_from_rollout_or_conversation(
-                    &usage_source,
-                    history_items.as_slice(),
-                )
-                .await
-                .into(),
-            );
+            thread.context_usage = Some(usage_snapshot.context_usage.clone().into());
         }
         if include_turns {
             populate_thread_turns_from_history(
@@ -1895,7 +1896,7 @@ impl ThreadRequestProcessor {
             );
         }
         self.attach_thread_name(thread_id, &mut thread).await;
-        Ok(thread)
+        Ok((thread, usage_snapshot))
     }
 
     pub(super) async fn attach_thread_name(&self, thread_id: ThreadId, thread: &mut Thread) {
@@ -2141,18 +2142,17 @@ impl ThreadRequestProcessor {
             self.live_thread_usage.as_ref(),
             thread_id,
         );
-        if let Some(token_usage) = usage_source.token_usage_info().await.map(Into::into) {
+        let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
+            &usage_source,
+            history_items.as_slice(),
+            thread_service_api::LiveThreadContextUsageMode::Include,
+        )
+        .await;
+        if let Some(token_usage) = usage_snapshot.token_usage.clone().map(Into::into) {
             thread.token_usage = Some(token_usage);
         }
         if thread.context_usage.is_none() {
-            thread.context_usage = Some(
-                super::context_usage_replay::thread_context_usage_from_rollout_or_conversation(
-                    &usage_source,
-                    history_items.as_slice(),
-                )
-                .await
-                .into(),
-            );
+            thread.context_usage = Some(usage_snapshot.context_usage.clone().into());
         }
 
         self.thread_watch_manager
@@ -2206,7 +2206,7 @@ impl ThreadRequestProcessor {
                 connection_id,
                 thread_id,
                 &token_usage_thread,
-                &usage_source,
+                &usage_snapshot,
                 token_usage_turn_id,
             )
             .await;
@@ -2215,7 +2215,7 @@ impl ThreadRequestProcessor {
                 connection_id,
                 thread_id,
                 &token_usage_thread,
-                &usage_source,
+                &usage_snapshot,
                 history_items.as_slice(),
             )
             .await;

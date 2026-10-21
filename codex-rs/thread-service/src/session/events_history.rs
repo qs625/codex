@@ -2440,12 +2440,13 @@ impl Session {
                 _ => None,
             })
             .unwrap_or_default();
-        let token_usage = self.token_usage_info().await;
-        let context_usage = self.thread_context_usage().await;
+        let usage = self
+            .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+            .await;
         thread_service_api::LiveThreadDisplaySnapshot {
             items,
-            token_usage,
-            context_usage: Some(context_usage),
+            token_usage: usage.token_usage,
+            context_usage: usage.context_usage,
             active_subscriptions: active_subscription_snapshot.0,
             active_subscription_events_start: active_subscription_snapshot.1,
             presentation,

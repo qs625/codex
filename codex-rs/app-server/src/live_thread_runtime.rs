@@ -9,6 +9,7 @@ use protocol::protocol::TokenUsageInfo;
 use protocol::user_input::UserInput;
 use thread_service::NativeThreadSteerRuntime;
 use thread_service::SteerInputError;
+use thread_service_api::LiveThreadContextUsageMode;
 use thread_service_api::LiveThreadHandle;
 
 /// Object-safe live thread surface needed by memory consolidation.
@@ -45,7 +46,11 @@ where
     }
 
     fn token_usage_info(&self) -> BoxFuture<'_, Option<TokenUsageInfo>> {
-        Box::pin(LiveThreadHandle::token_usage_info(self))
+        Box::pin(async move {
+            LiveThreadHandle::usage_snapshot(self, LiveThreadContextUsageMode::Exclude)
+                .await
+                .token_usage
+        })
     }
 
     fn shutdown_and_wait(&self) -> BoxFuture<'_, CodexResult<()>> {
@@ -109,10 +114,7 @@ mod tests {
 
         assert_eq!(
             trait_names,
-            BTreeSet::from([
-                "LiveThreadSteerRuntime",
-                "MemoryConsolidationThreadHandle",
-            ])
+            BTreeSet::from(["LiveThreadSteerRuntime", "MemoryConsolidationThreadHandle",])
         );
     }
 }
