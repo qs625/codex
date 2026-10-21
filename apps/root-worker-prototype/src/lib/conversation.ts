@@ -166,7 +166,7 @@ export function buildConversationState(
       latestCompactBoundary &&
       turnIndex === latestCompactBoundary.turnIndex
     ) {
-      turnItems = latestCompactBoundary.committed
+      const retainedItems = latestCompactBoundary.committed
         ? retainCommittedCompactionHeadAndContinuation(
             turn.items,
             firstItemIndex,
@@ -175,8 +175,14 @@ export function buildConversationState(
             turn.items,
             firstItemIndex,
           );
-      provisionalContinuationStarted ||= turnItems.some(
+      provisionalContinuationStarted ||= retainedItems.some(
         (item) => item.type === "injectedContext",
+      );
+      turnItems = retainCanonicalToolsBeforeCompactMarker(
+        turn.items,
+        retainedItems,
+        firstItemIndex,
+        canonicalToolsItemId,
       );
     } else if (!provisionalContinuationStarted) {
       const continuationIndex = turn.items.findIndex(
@@ -300,6 +306,30 @@ export function buildConversationState(
       canReusePrevious ? previous?.cells : null,
     ),
   };
+}
+
+function retainCanonicalToolsBeforeCompactMarker(
+  sourceItems: ThreadItem[],
+  retainedItems: ThreadItem[],
+  markerIndex: number,
+  canonicalToolsItemId: string | undefined,
+): ThreadItem[] {
+  if (
+    !canonicalToolsItemId ||
+    retainedItems.some((item) => item.id === canonicalToolsItemId)
+  ) {
+    return retainedItems;
+  }
+  const canonicalTools = sourceItems
+    .slice(0, markerIndex)
+    .find(
+      (item) =>
+        item.id === canonicalToolsItemId &&
+        item.type === "injectedContext" &&
+        (item.kind === "initializationTools" ||
+          item.kind === "compactionTools"),
+    );
+  return canonicalTools ? [canonicalTools, ...retainedItems] : retainedItems;
 }
 
 function retainProvisionalCompactionHeadAndContinuation(
