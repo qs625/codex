@@ -4491,6 +4491,51 @@ async fn poll_event_returns_immediately_for_existing_pending_command_output() {
 }
 
 #[tokio::test]
+async fn pending_poll_event_counts_do_not_project_large_command_outputs_into_init_context() {
+    let (sess, tc, _rx_event) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        Vec::new(),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: true,
+        },
+    )
+    .await;
+
+    let large_output = format!("{}LARGE_OUTPUT_MARKER", "x".repeat(64 * 1024));
+    for index in 0..100 {
+        sess.enqueue_async_input(PendingInputItem::from(
+            ResponseItem::CommandExecutionNotification {
+                id: Some(format!("cmd-output-{index}")),
+                command_item_id: format!("cmd-{index}"),
+                kind: protocol::models::CommandExecutionNotificationKind::Output,
+                message: "Command output notification received.".to_string(),
+                output: Some(large_output.clone()),
+                exit_code: None,
+                created_at_ms: index,
+            },
+        ))
+        .await;
+    }
+
+    let counts = sess.pending_poll_event_counts().await;
+    assert_eq!(counts.get("command_output"), Some(&100));
+    assert_eq!(counts.len(), 1);
+
+    let initial_context = sess.build_initial_context(tc.as_ref()).await;
+    let initial_context_text = response_input_text(&initial_context);
+    assert!(initial_context_text.contains("command_output"));
+    assert!(initial_context_text.contains("<item_count>100</item_count>"));
+    assert!(
+        !initial_context_text.contains("LARGE_OUTPUT_MARKER"),
+        "Init Context should contain pending source counts, not command payloads"
+    );
+
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+#[tokio::test]
 async fn poll_event_existing_pending_events_keep_first_source_event_and_all_events() {
     let (sess, tc, _rx_event) = make_session_and_context_with_rx().await;
     sess.spawn_task(

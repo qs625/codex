@@ -455,19 +455,17 @@ impl Session {
         }
     }
 
-    pub(crate) async fn pending_thread_poll_event_snapshots(
+    pub(crate) async fn pending_poll_event_counts(
         &self,
-    ) -> Vec<PendingThreadPollEventSnapshot> {
-        let mut snapshots = Vec::new();
+    ) -> std::collections::BTreeMap<String, usize> {
+        let mut counts = std::collections::BTreeMap::new();
         let accepts_async_input_for_current_turn = {
             let active = self.active_turn.lock().await;
             if let Some(at) = active.as_ref() {
                 let ts = at.turn_state.lock().await;
-                snapshots.extend(
-                    ts.pending_input()
-                        .iter()
-                        .filter_map(pending_thread_poll_event_snapshot),
-                );
+                for item in ts.pending_input() {
+                    increment_pending_poll_event_count(&mut counts, item);
+                }
                 ts.accepts_async_input_for_current_turn()
             } else {
                 true
@@ -475,24 +473,55 @@ impl Session {
         };
         {
             let idle_pending_input = self.idle_pending_input.lock().await;
-            snapshots.extend(
-                idle_pending_input
-                    .iter()
-                    .filter_map(pending_thread_poll_event_snapshot),
-            );
+            for item in idle_pending_input.iter() {
+                increment_pending_poll_event_count(&mut counts, item);
+            }
         }
         if !accepts_async_input_for_current_turn {
-            return snapshots;
+            return counts;
         }
         let _scheduler = self.scheduler.lock().await;
         self.sync_mailbox_pending_buffer().await;
         let mut mailbox_rx = self.mailbox_rx.lock().await;
-        snapshots.extend(
-            mailbox_rx
-                .pending()
-                .filter_map(pending_thread_poll_event_snapshot),
-        );
-        snapshots
+        for item in mailbox_rx.pending() {
+            increment_pending_poll_event_count(&mut counts, item);
+        }
+        counts
+    }
+
+    async fn pending_thread_poll_events(
+        &self,
+        wake_source: Option<ThreadWaitSource>,
+    ) -> PendingThreadPollEvents {
+        let mut events = PendingThreadPollEvents::new(wake_source);
+        let accepts_async_input_for_current_turn = {
+            let active = self.active_turn.lock().await;
+            if let Some(at) = active.as_ref() {
+                let ts = at.turn_state.lock().await;
+                for item in ts.pending_input() {
+                    events.push(item);
+                }
+                ts.accepts_async_input_for_current_turn()
+            } else {
+                true
+            }
+        };
+        {
+            let idle_pending_input = self.idle_pending_input.lock().await;
+            for item in idle_pending_input.iter() {
+                events.push(item);
+            }
+        }
+        if !accepts_async_input_for_current_turn {
+            return events;
+        }
+        let _scheduler = self.scheduler.lock().await;
+        self.sync_mailbox_pending_buffer().await;
+        let mut mailbox_rx = self.mailbox_rx.lock().await;
+        for item in mailbox_rx.pending() {
+            events.push(item);
+        }
+        events
     }
 
     pub(crate) async fn poll_event(
@@ -503,20 +532,14 @@ impl Session {
         let metadata = self.poll_event_timeout_metadata(request).await?;
         let thread_wait = self.thread_wait.clone();
         let watcher = thread_wait.begin_wait();
-        let pending_events =
-            PendingThreadPollEventsSnapshot::new(self.pending_thread_poll_event_snapshots().await);
-        if let Some(source) = pending_events.first_source() {
-            let source_hint = source.source_hint.as_str();
-            let source_events = pending_events.events_for_source(source_hint);
-            let events = pending_events.events();
+        let pending_events = self.pending_thread_poll_events(None).await;
+        if let Some(source) = pending_events.wake_source() {
             thread_wait.reset_after_event().await;
+            let (event, events) = pending_events.into_payload();
             return Ok(poll_event_result(
-                Some(source_hint.to_string()),
-                Some(source.source_category.clone()),
-                source_events
-                    .first()
-                    .cloned()
-                    .or_else(|| events.first().cloned()),
+                Some(thread_wait_source_hint(source)),
+                Some(thread_wait_source_category(source)),
+                event,
                 events,
                 0,
                 metadata,
@@ -528,23 +551,14 @@ impl Session {
                 snapshot,
                 waited_ms,
             } => {
-                let source_hint = snapshot.source.map(thread_wait_source_hint);
-                let source_category = snapshot.source.map(thread_wait_source_category);
-                let pending_events = PendingThreadPollEventsSnapshot::new(
-                    self.pending_thread_poll_event_snapshots().await,
-                );
-                let source_events = source_hint
-                    .as_deref()
-                    .map(|source_hint| pending_events.events_for_source(source_hint))
-                    .unwrap_or_default();
-                let events = pending_events.events();
+                let source = snapshot.source;
+                let source_hint = source.map(thread_wait_source_hint);
+                let source_category = source.map(thread_wait_source_category);
+                let (event, events) = self.pending_thread_poll_events(source).await.into_payload();
                 Ok(poll_event_result(
                     source_hint,
                     source_category,
-                    source_events
-                        .first()
-                        .cloned()
-                        .or_else(|| events.first().cloned()),
+                    event,
                     events,
                     waited_ms,
                     metadata,
@@ -655,75 +669,65 @@ fn thread_wait_source_for_pending_input_item(item: &PendingInputItem) -> ThreadW
     }
 }
 
-fn thread_wait_source_hint_for_pending_input(item: &PendingInputItem) -> Option<String> {
-    Some(thread_wait_source_hint(
-        thread_wait_source_for_pending_input_item(item),
-    ))
-}
-
-fn thread_wait_source_category_for_pending_input(item: &PendingInputItem) -> Option<String> {
-    Some(thread_wait_source_category(
-        thread_wait_source_for_pending_input_item(item),
-    ))
-}
-
-#[derive(Debug)]
-pub(crate) struct PendingThreadPollEventSnapshot {
-    pub(crate) source_hint: String,
-    pub(crate) source_category: String,
-    event: Option<thread_service_api::ThreadPollEvent>,
-}
-
-struct PendingThreadPollEventsSnapshot {
-    snapshots: Vec<PendingThreadPollEventSnapshot>,
-}
-
-impl PendingThreadPollEventsSnapshot {
-    fn new(snapshots: Vec<PendingThreadPollEventSnapshot>) -> Self {
-        Self { snapshots }
-    }
-
-    fn first_source(&self) -> Option<&PendingThreadPollEventSnapshot> {
-        self.snapshots.first()
-    }
-
-    fn events(&self) -> Vec<thread_service_api::ThreadPollEvent> {
-        poll_events_from_snapshots(&self.snapshots)
-    }
-
-    fn events_for_source(&self, source_hint: &str) -> Vec<thread_service_api::ThreadPollEvent> {
-        poll_events_for_source_from_snapshots(&self.snapshots, source_hint)
-    }
-}
-
-fn pending_thread_poll_event_snapshot(
+fn increment_pending_poll_event_count(
+    counts: &mut std::collections::BTreeMap<String, usize>,
     item: &PendingInputItem,
-) -> Option<PendingThreadPollEventSnapshot> {
-    Some(PendingThreadPollEventSnapshot {
-        source_hint: thread_wait_source_hint_for_pending_input(item)?,
-        source_category: thread_wait_source_category_for_pending_input(item)?,
-        event: thread_poll_event_for_pending_input(item),
-    })
+) {
+    *counts
+        .entry(thread_wait_source_hint(
+            thread_wait_source_for_pending_input_item(item),
+        ))
+        .or_default() += 1;
 }
 
-fn poll_events_from_snapshots(
-    snapshots: &[PendingThreadPollEventSnapshot],
-) -> Vec<thread_service_api::ThreadPollEvent> {
-    snapshots
-        .iter()
-        .filter_map(|snapshot| snapshot.event.clone())
-        .collect()
+struct PendingThreadPollEvents {
+    wake_source: Option<ThreadWaitSource>,
+    first_wake_source_event_index: Option<usize>,
+    first_event_index: Option<usize>,
+    events: Vec<thread_service_api::ThreadPollEvent>,
 }
 
-fn poll_events_for_source_from_snapshots(
-    snapshots: &[PendingThreadPollEventSnapshot],
-    source_hint: &str,
-) -> Vec<thread_service_api::ThreadPollEvent> {
-    snapshots
-        .iter()
-        .filter(|snapshot| snapshot.source_hint == source_hint)
-        .filter_map(|snapshot| snapshot.event.clone())
-        .collect()
+impl PendingThreadPollEvents {
+    fn new(wake_source: Option<ThreadWaitSource>) -> Self {
+        Self {
+            wake_source,
+            first_wake_source_event_index: None,
+            first_event_index: None,
+            events: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, item: &PendingInputItem) {
+        let source = thread_wait_source_for_pending_input_item(item);
+        let wake_source = *self.wake_source.get_or_insert(source);
+        let Some(event) = thread_poll_event_for_pending_input(item) else {
+            return;
+        };
+        let event_index = self.events.len();
+        self.first_event_index.get_or_insert(event_index);
+        if source == wake_source {
+            self.first_wake_source_event_index
+                .get_or_insert(event_index);
+        }
+        self.events.push(event);
+    }
+
+    fn wake_source(&self) -> Option<ThreadWaitSource> {
+        self.wake_source
+    }
+
+    fn into_payload(
+        self,
+    ) -> (
+        Option<thread_service_api::ThreadPollEvent>,
+        Vec<thread_service_api::ThreadPollEvent>,
+    ) {
+        let event_index = self
+            .first_wake_source_event_index
+            .or(self.first_event_index);
+        let event = event_index.and_then(|index| self.events.get(index).cloned());
+        (event, self.events)
+    }
 }
 
 fn thread_poll_event_for_pending_input(
