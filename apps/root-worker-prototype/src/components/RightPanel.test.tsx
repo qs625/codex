@@ -38,6 +38,7 @@ const {
   browserTabLabel,
   buildGitGraphVisualModel,
   buildGitGraphMainlineAnchors,
+  buildCwdTreeExpandedDirectoryLookup,
   cancelFilePreviewEdit,
   completeFilePreviewSave,
   currentBrowserPanelApi,
@@ -214,6 +215,7 @@ function renderRightPanel(
     filePanelView?: FilePanelView;
     fileTreeEntriesByPath?: Record<string, FileTreeEntry[]>;
     fileTreeErrorsByPath?: Record<string, string>;
+    fileTreeLoadingPath?: string | null;
     expandedTreeDirectories?: string[];
     isCollapsed?: boolean;
     modelContextWindowOverride?: number | null;
@@ -236,7 +238,7 @@ function renderRightPanel(
         filePanelView="preview"
         fileTreeEntriesByPath={options?.fileTreeEntriesByPath ?? {}}
         fileTreeErrorsByPath={options?.fileTreeErrorsByPath ?? {}}
-        fileTreeLoadingPath={null}
+        fileTreeLoadingPath={options?.fileTreeLoadingPath ?? null}
         gitDiffPreview={null}
         gitDiffPreviewError={null}
         gitDiffPreviewLoading={false}
@@ -265,7 +267,7 @@ function renderRightPanel(
       filePanelView={options?.filePanelView ?? "preview"}
       fileTreeEntriesByPath={options?.fileTreeEntriesByPath ?? {}}
       fileTreeErrorsByPath={options?.fileTreeErrorsByPath ?? {}}
-      fileTreeLoadingPath={null}
+      fileTreeLoadingPath={options?.fileTreeLoadingPath ?? null}
       onNavigateToSymbol={() => {}}
       onOpenPreviewExternally={() => {}}
       onOpenPreviewInBrowser={() => {}}
@@ -3453,6 +3455,107 @@ test("renders cwd tree inside the preview panel", () => {
     /title="\/tmp\/src"/,
     /title="\/tmp\/src\/App\.tsx"/,
   ]);
+});
+
+test("builds cwd tree expanded membership with one indexed read per entry", () => {
+  for (const size of [120, 1_000, 5_000]) {
+    const expandedDirectories = Array.from(
+      { length: size },
+      (_, index) => `/tmp/directory-${index}`,
+    );
+    let indexedReads = 0;
+    const measuredDirectories = new Proxy(expandedDirectories, {
+      get(target, property, receiver) {
+        if (typeof property === "string" && /^\d+$/.test(property)) {
+          indexedReads += 1;
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+
+    const lookup = buildCwdTreeExpandedDirectoryLookup(measuredDirectories);
+
+    assert.equal(indexedReads, size);
+    assert.equal(lookup.size, size);
+    assert.equal(lookup.has(`/tmp/directory-${size - 1}`), true);
+  }
+
+  assert.deepEqual(
+    [...buildCwdTreeExpandedDirectoryLookup(["/tmp/b", "/tmp/a", "/tmp/b"])],
+    ["/tmp/b", "/tmp/a"],
+  );
+});
+
+test("cwd tree expansion preserves deep broad mixed and collapsed rendering", () => {
+  const thread = makeThread([]);
+  const markup = renderRightPanel(thread, "preview", null, {
+    filePanelView: "tree",
+    expandedTreeDirectories: [
+      "/tmp/src/nested",
+      "/tmp/src",
+      "/tmp/collapsed",
+      "/tmp/src",
+    ],
+    fileTreeEntriesByPath: {
+      "/tmp": [
+        { path: "/tmp/src", name: "src", kind: "directory" },
+        { path: "/tmp/docs", name: "docs", kind: "directory" },
+        { path: "/tmp/collapsed", name: "collapsed", kind: "directory" },
+        { path: "/tmp/README.md", name: "README.md", kind: "file" },
+      ],
+      "/tmp/src": [
+        { path: "/tmp/src/nested", name: "nested", kind: "directory" },
+        { path: "/tmp/src/App.tsx", name: "App.tsx", kind: "file" },
+      ],
+      "/tmp/src/nested": [
+        { path: "/tmp/src/nested/deep.ts", name: "deep.ts", kind: "file" },
+      ],
+      "/tmp/docs": [
+        { path: "/tmp/docs/hidden.md", name: "hidden.md", kind: "file" },
+      ],
+      "/tmp/collapsed": [],
+    },
+  });
+
+  assertMatches(markup, [
+    /aria-expanded="true"[^>]*>[\s\S]*title="\/tmp\/src"/,
+    /title="\/tmp\/src\/nested"/,
+    /title="\/tmp\/src\/nested\/deep\.ts"/,
+    /title="\/tmp\/src\/App\.tsx"/,
+    /title="\/tmp\/README\.md"/,
+    /Empty directory/,
+  ]);
+  assert.doesNotMatch(markup, /hidden\.md/);
+  assert.ok(markup.indexOf('title="/tmp/src"') < markup.indexOf('title="/tmp/docs"'));
+  assert.ok(
+    markup.indexOf('title="/tmp/docs"') <
+      markup.indexOf('title="/tmp/collapsed"'),
+  );
+  assert.match(markup, /padding-left:44px/);
+});
+
+test("cwd tree keeps root and expanded directory loading and empty states", () => {
+  const thread = makeThread([]);
+  const rootLoadingMarkup = renderRightPanel(thread, "preview", null, {
+    filePanelView: "tree",
+    fileTreeLoadingPath: "/tmp",
+  });
+  const rootEmptyMarkup = renderRightPanel(thread, "preview", null, {
+    filePanelView: "tree",
+  });
+  const childLoadingMarkup = renderRightPanel(thread, "preview", null, {
+    filePanelView: "tree",
+    expandedTreeDirectories: ["/tmp/src"],
+    fileTreeEntriesByPath: {
+      "/tmp": [{ path: "/tmp/src", name: "src", kind: "directory" }],
+    },
+    fileTreeLoadingPath: "/tmp/src",
+  });
+
+  assert.match(rootLoadingMarkup, /Loading file tree…/);
+  assert.match(rootEmptyMarkup, /No files found in this cwd\./);
+  assert.match(childLoadingMarkup, /Loading…/);
+  assert.doesNotMatch(childLoadingMarkup, /Empty directory/);
 });
 
 test("renders markdown file previews as markdown content", () => {
