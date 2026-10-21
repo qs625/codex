@@ -101,6 +101,10 @@ impl SessionState {
         self.history.clone()
     }
 
+    pub(crate) fn history_len(&self) -> usize {
+        self.history.raw_items().len()
+    }
+
     pub(crate) fn clone_in_memory_history_snapshot(&self) -> InMemoryHistorySnapshot {
         InMemoryHistorySnapshot {
             items: self.history.raw_items().to_vec(),
