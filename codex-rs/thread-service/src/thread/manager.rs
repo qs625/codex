@@ -3440,6 +3440,21 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
     }
 }
 
+impl thread_service_api::LiveThreadPresentationRuntime for ThreadServiceState {
+    fn live_thread_name<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<String>>> {
+        Box::pin(async move {
+            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
+                return Ok(record.presentation.name.clone());
+            }
+            let thread = self.get_thread(thread_id).await?;
+            Ok(thread.presentation_name().await)
+        })
+    }
+}
+
 impl thread_service_api::LiveThreadListenerRuntime for ThreadServiceState {
     fn live_thread_listener_handle<'a>(
         &'a self,
@@ -3922,6 +3937,13 @@ delegate_thread_service_state_runtime! {
             include_archived: bool,
             include_history: bool,
         ) -> thread_service_api::ThreadServiceFuture<'_, ThreadStoreResult<StoredThread>>;
+    }
+}
+
+delegate_thread_service_state_runtime! {
+    thread_service_api::LiveThreadPresentationRuntime {
+        fn live_thread_name(thread_id: ThreadId)
+            -> thread_service_api::ThreadServiceFuture<'_, CodexResult<Option<String>>>;
     }
 }
 

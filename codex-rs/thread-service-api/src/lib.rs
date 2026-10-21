@@ -396,6 +396,15 @@ pub trait LiveThreadHistoryRuntime: Send + Sync {
     ) -> ThreadServiceFuture<'a, ThreadStoreResult<StoredThread>>;
 }
 
+/// Copied presentation facts owned by loaded live threads.
+pub trait LiveThreadPresentationRuntime: Send + Sync {
+    /// Return the current user-facing name without loading persisted thread history.
+    fn live_thread_name<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> ThreadServiceFuture<'a, CodexResult<Option<String>>>;
+}
+
 /// Live thread surface needed by listener/event-stream orchestration.
 pub trait LiveThreadListenerHandle: Send + Sync {
     fn next_event<'a>(&'a self) -> ThreadServiceFuture<'a, CodexResult<Event>>;

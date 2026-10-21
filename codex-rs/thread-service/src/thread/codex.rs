@@ -404,6 +404,10 @@ impl CodexThread {
         self.codex.session.usage_snapshot(context_usage_mode).await
     }
 
+    pub async fn presentation_name(&self) -> Option<String> {
+        self.codex.session.presentation_name().await
+    }
+
     /// Records a user-role session-prefix message without creating a new user turn boundary.
     #[cfg(any(test, feature = "test-support"))]
     #[allow(dead_code)]

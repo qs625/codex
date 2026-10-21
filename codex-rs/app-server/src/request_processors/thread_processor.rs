@@ -636,6 +636,8 @@ pub(crate) struct ThreadRequestProcessor {
     pub(super) live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     pub(super) live_thread_skill_watch: Arc<dyn LiveThreadSkillWatchRuntime>,
     pub(super) live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
+    pub(super) live_thread_presentation:
+        Arc<dyn thread_service_api::LiveThreadPresentationRuntime>,
     pub(super) live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
     pub(super) live_thread_goal: Arc<dyn LiveThreadGoalRuntime>,
     pub(super) live_thread_elicitation: Arc<dyn LiveThreadElicitationRuntime>,
@@ -690,6 +692,7 @@ impl ThreadRequestProcessor {
             live_thread_command: thread_service.clone(),
             live_thread_skill_watch: thread_service.clone(),
             live_thread_history: thread_service.clone(),
+            live_thread_presentation: thread_service.clone(),
             live_thread_usage: thread_service.clone(),
             live_thread_goal: thread_service.clone(),
             live_thread_elicitation: thread_service.clone(),

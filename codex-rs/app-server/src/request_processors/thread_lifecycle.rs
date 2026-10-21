@@ -26,6 +26,8 @@ pub(super) struct ListenerTaskContext {
     pub(super) live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
     pub(super) live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     pub(super) live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
+    pub(super) live_thread_presentation:
+        Arc<dyn thread_service_api::LiveThreadPresentationRuntime>,
     pub(super) thread_lifecycle_runtime: Arc<dyn ThreadLifecycleRuntime>,
     pub(super) live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     pub(super) live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
@@ -331,15 +333,11 @@ pub(super) async fn ensure_listener_task_running(
         .info
         .session_id;
     let projected_thread_name = match listener_task_context
-        .live_thread_history
-        .read_live_thread(
-            conversation_id,
-            /*include_archived*/ false,
-            /*include_history*/ false,
-        )
+        .live_thread_presentation
+        .live_thread_name(conversation_id)
         .await
     {
-        Ok(thread) => Some(thread.name),
+        Ok(name) => Some(name),
         Err(err) => {
             tracing::warn!(
                 thread_id = %conversation_id,
@@ -362,6 +360,7 @@ pub(super) async fn ensure_listener_task_running(
         outgoing,
         live_thread_inspection,
         live_thread_history,
+        live_thread_presentation,
         thread_lifecycle_runtime,
         live_thread_command,
         live_thread_usage,
@@ -432,6 +431,7 @@ pub(super) async fn ensure_listener_task_running(
                         conversation_id,
                         live_thread_inspection.clone(),
                         live_thread_history.clone(),
+                        live_thread_presentation.clone(),
                         thread_lifecycle_runtime.clone(),
                         live_thread_command.clone(),
                         live_thread_usage.clone(),
@@ -575,15 +575,11 @@ pub(super) async fn ensure_external_root_unload_watcher(
 
     let (cancel_tx, cancel_rx) = oneshot::channel();
     let projected_thread_name = match listener_task_context
-        .live_thread_history
-        .read_live_thread(
-            conversation_id,
-            /*include_archived*/ false,
-            /*include_history*/ false,
-        )
+        .live_thread_presentation
+        .live_thread_name(conversation_id)
         .await
     {
-        Ok(thread) => Some(thread.name),
+        Ok(name) => Some(name),
         Err(err) => {
             tracing::warn!(
                 thread_id = %conversation_id,
