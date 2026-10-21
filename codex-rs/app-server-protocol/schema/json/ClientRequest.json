@@ -12,6 +12,17 @@
       ],
       "type": "string"
     },
+    "AgentDeleteParams": {
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
     "AgentPath": {
       "type": "string"
     },
@@ -261,6 +272,17 @@
             "string",
             "null"
           ]
+        },
+        "runtimeRestart": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RuntimeRestartPrepareParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only for a Runtime Capsule handoff. Ordinary shutdown leaves this unset."
         }
       },
       "type": "object"
@@ -3824,6 +3846,30 @@
         }
       ]
     },
+    "RuntimeRestartPrepareParams": {
+      "properties": {
+        "activationId": {
+          "type": "string"
+        },
+        "occurrenceId": {
+          "type": "string"
+        },
+        "releaseId": {
+          "type": "string"
+        },
+        "sourceGeneration": {
+          "description": "Canonical JSON for the exact Launcher source generation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "activationId",
+        "occurrenceId",
+        "releaseId",
+        "sourceGeneration"
+      ],
+      "type": "object"
+    },
     "SandboxMode": {
       "enum": [
         "read-only",
@@ -5146,6 +5192,53 @@
       ],
       "type": "object"
     },
+    "ThreadRunConfig": {
+      "description": "Durable current run configuration for a thread.\n\nThe containing fact being absent means the thread has no persisted run configuration override. Once present, a `None` service tier is an explicit request to use the provider default.",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "modelProvider": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "serviceTier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "model",
+        "modelProvider"
+      ],
+      "type": "object"
+    },
+    "ThreadRunConfigSetParams": {
+      "properties": {
+        "runConfig": {
+          "$ref": "#/definitions/ThreadRunConfig"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runConfig",
+        "threadId"
+      ],
+      "type": "object"
+    },
     "ThreadSetNameParams": {
       "properties": {
         "name": {
@@ -6060,6 +6153,30 @@
         },
         "method": {
           "enum": [
+            "agent/delete"
+          ],
+          "title": "Agent/deleteRequestMethod",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/AgentDeleteParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "title": "Agent/deleteRequest",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
             "thread/unsubscribe"
           ],
           "title": "Thread/unsubscribeRequestMethod",
@@ -6315,6 +6432,30 @@
         "params"
       ],
       "title": "Thread/readRequest",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "thread/runConfig/set"
+          ],
+          "title": "Thread/runConfig/setRequestMethod",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRunConfigSetParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "title": "Thread/runConfig/setRequest",
       "type": "object"
     },
     {

@@ -125,6 +125,7 @@ mod tests {
                 revised_prompt: Some("revised".to_string()),
                 result: "base64-result".to_string(),
                 saved_path: Some(test_path_buf("/tmp/ig-1.png").abs()),
+                image_url: Some("data:image/png;base64,Zm9v".to_string()),
             },
         ]);
 

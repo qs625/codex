@@ -237,6 +237,44 @@
       },
       "type": "object"
     },
+    "AgentDeleteOutcome": {
+      "enum": [
+        "deleted",
+        "alreadyDeleted"
+      ],
+      "type": "string"
+    },
+    "AgentDeleteParams": {
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "AgentDeleteResponse": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "deletedThreadIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outcome": {
+          "$ref": "#/definitions/AgentDeleteOutcome"
+        }
+      },
+      "required": [
+        "deletedThreadIds",
+        "outcome"
+      ],
+      "title": "AgentDeleteResponse",
+      "type": "object"
+    },
     "AgentMessageDeltaNotification": {
       "properties": {
         "delta": {
@@ -1150,6 +1188,17 @@
             "string",
             "null"
           ]
+        },
+        "runtimeRestart": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RuntimeRestartPrepareParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only for a Runtime Capsule handoff. Ordinary shutdown leaves this unset."
         }
       },
       "type": "object"
@@ -1161,6 +1210,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "runtimeRestart": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RuntimeRestartPrepareReport"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "shutdown": {
@@ -1397,6 +1456,30 @@
             "params"
           ],
           "title": "Thread/archiveRequest",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "$ref": "#/definitions/RequestId"
+            },
+            "method": {
+              "enum": [
+                "agent/delete"
+              ],
+              "title": "Agent/deleteRequestMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/AgentDeleteParams"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ],
+          "title": "Agent/deleteRequest",
           "type": "object"
         },
         {
@@ -1661,6 +1744,30 @@
             "params"
           ],
           "title": "Thread/readRequest",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "$ref": "#/definitions/RequestId"
+            },
+            "method": {
+              "enum": [
+                "thread/runConfig/set"
+              ],
+              "title": "Thread/runConfig/setRequestMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/ThreadRunConfigSetParams"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ],
+          "title": "Thread/runConfig/setRequest",
           "type": "object"
         },
         {
@@ -4469,17 +4576,17 @@
             "null"
           ]
         },
-        "model_auto_compact_token_limit": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
         "model_auto_compact_ratio": {
           "format": "double",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "model_auto_compact_token_limit": {
+          "format": "int64",
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -8077,6 +8184,28 @@
       ],
       "type": "object"
     },
+    "ItemRetractedNotification": {
+      "properties": {
+        "itemIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemIds",
+        "threadId",
+        "turnId"
+      ],
+      "type": "object"
+    },
     "ItemStartedNotification": {
       "properties": {
         "item": {
@@ -10142,6 +10271,13 @@
         "name"
       ],
       "type": "object"
+    },
+    "ModelStreamRecoveryReason": {
+      "enum": [
+        "streamDisconnected",
+        "responseCompletedBeforeItemDone"
+      ],
+      "type": "string"
     },
     "ModelUpgradeInfo": {
       "properties": {
@@ -13555,6 +13691,226 @@
         }
       ]
     },
+    "RuntimeRestartHistoryEvent": {
+      "properties": {
+        "activationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "classification": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurrenceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "releaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sourceGeneration": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "$ref": "#/definitions/RuntimeRestartHistoryEventType"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "RuntimeRestartHistoryEventType": {
+      "enum": [
+        "interruption",
+        "turnStarted",
+        "userMessage"
+      ],
+      "type": "string"
+    },
+    "RuntimeRestartPrepareParams": {
+      "properties": {
+        "activationId": {
+          "type": "string"
+        },
+        "occurrenceId": {
+          "type": "string"
+        },
+        "releaseId": {
+          "type": "string"
+        },
+        "sourceGeneration": {
+          "description": "Canonical JSON for the exact Launcher source generation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "activationId",
+        "occurrenceId",
+        "releaseId",
+        "sourceGeneration"
+      ],
+      "type": "object"
+    },
+    "RuntimeRestartPrepareReport": {
+      "properties": {
+        "sealed": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/definitions/RuntimeRestartPrepareStatus"
+        },
+        "threads": {
+          "items": {
+            "$ref": "#/definitions/RuntimeRestartThreadOutcome"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sealed",
+        "status",
+        "threads"
+      ],
+      "type": "object"
+    },
+    "RuntimeRestartPrepareStatus": {
+      "enum": [
+        "prepared",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "RuntimeRestartThreadOutcome": {
+      "oneOf": [
+        {
+          "properties": {
+            "provider": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "interrupted"
+              ],
+              "type": "string"
+            },
+            "thread_id": {
+              "type": "string"
+            },
+            "turn_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "status",
+            "thread_id",
+            "turn_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "provider": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "no_active_turn"
+              ],
+              "type": "string"
+            },
+            "thread_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "status",
+            "thread_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "provider": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "unsupported_external"
+              ],
+              "type": "string"
+            },
+            "thread_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "status",
+            "thread_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "failed"
+              ],
+              "type": "string"
+            },
+            "thread_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "message",
+            "provider",
+            "status",
+            "thread_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "SandboxMode": {
       "enum": [
         "read-only",
@@ -14213,6 +14569,26 @@
             "params"
           ],
           "title": "Item/completedNotification",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "enum": [
+                "item/retracted"
+              ],
+              "title": "Item/retractedNotificationMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/ItemRetractedNotification"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "title": "Item/retractedNotification",
           "type": "object"
         },
         {
@@ -18064,6 +18440,41 @@
         },
         {
           "properties": {
+            "committedItemCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "id": {
+              "type": "string"
+            },
+            "occurredAtMs": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "reason": {
+              "$ref": "#/definitions/ModelStreamRecoveryReason"
+            },
+            "type": {
+              "enum": [
+                "modelStreamRecovery"
+              ],
+              "title": "ModelStreamRecoveryThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "committedItemCount",
+            "id",
+            "occurredAtMs",
+            "reason",
+            "type"
+          ],
+          "title": "ModelStreamRecoveryThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
             "content": {
               "type": "string"
             },
@@ -18378,6 +18789,12 @@
           "properties": {
             "id": {
               "type": "string"
+            },
+            "imageUrl": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "result": {
               "type": "string"
@@ -19210,6 +19627,24 @@
     "ThreadReadResponse": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "runConfig": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadRunConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Atomic persisted run configuration, when this thread has an explicit current-state fact."
+        },
+        "runtimeRestartHistory": {
+          "description": "Ordered durable restart recovery facts reconstructed from this thread's rollout.",
+          "items": {
+            "$ref": "#/definitions/RuntimeRestartHistoryEvent"
+          },
+          "type": "array"
+        },
         "thread": {
           "$ref": "#/definitions/Thread"
         }
@@ -19646,6 +20081,66 @@
         "thread"
       ],
       "title": "ThreadRollbackResponse",
+      "type": "object"
+    },
+    "ThreadRunConfig": {
+      "description": "Durable current run configuration for a thread.\n\nThe containing fact being absent means the thread has no persisted run configuration override. Once present, a `None` service tier is an explicit request to use the provider default.",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "modelProvider": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "serviceTier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "model",
+        "modelProvider"
+      ],
+      "type": "object"
+    },
+    "ThreadRunConfigSetParams": {
+      "properties": {
+        "runConfig": {
+          "$ref": "#/definitions/ThreadRunConfig"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runConfig",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadRunConfigSetResponse": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "runConfig": {
+          "$ref": "#/definitions/ThreadRunConfig"
+        }
+      },
+      "required": [
+        "runConfig"
+      ],
+      "title": "ThreadRunConfigSetResponse",
       "type": "object"
     },
     "ThreadSetNameParams": {

@@ -4843,6 +4843,118 @@ test("keeps repeated standalone notifications as distinct cell entries", () => {
   );
 });
 
+test("renders completed image generation inline before the following assistant message", () => {
+  const imageUrl = "data:image/png;base64,cG5n";
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "imageGeneration",
+        id: "image-1",
+        status: "completed",
+        revisedPrompt: "A small lighthouse",
+        result: "Generated image attachment_id=image-1",
+        savedPath: null,
+        imageUrl,
+      },
+      {
+        type: "agentMessage",
+        id: "assistant-1",
+        text: "Here is the result.",
+        phase: null,
+        memoryCitation: null,
+      },
+    ]),
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.id),
+    ["image-1", "assistant-1"],
+  );
+  assert.deepEqual(entries[0]?.attachments, [
+    {
+      kind: "image",
+      label: "Generated image",
+      url: imageUrl,
+    },
+  ]);
+  assert.equal(entries[0]?.text, "A small lighthouse");
+});
+
+test("uses the inline image when artifact saving failed", () => {
+  const imageUrl = "data:image/webp;base64,d2VicA==";
+  const [entry] = buildConversationEntries(
+    makeThread([
+      {
+        type: "imageGeneration",
+        id: "image-1",
+        status: "completed",
+        revisedPrompt: null,
+        result: "Generated image attachment_id=image-1",
+        savedPath: null,
+        imageUrl,
+      },
+    ]),
+  );
+
+  assert.equal(entry?.attachments[0]?.url, imageUrl);
+  assert.equal(entry?.attachments[0]?.path, undefined);
+  assert.equal(entry?.text, "Generated image.");
+});
+
+test("does not render failed or malformed generated images inline", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "imageGeneration",
+        id: "failed-image",
+        status: "failed",
+        revisedPrompt: null,
+        result: "provider failed",
+        savedPath: null,
+        imageUrl: "data:image/png;base64,cG5n",
+      },
+      {
+        type: "imageGeneration",
+        id: "malformed-image",
+        status: "completed",
+        revisedPrompt: null,
+        result: "Generated image attachment_id=image-2",
+        savedPath: null,
+        imageUrl: "data:image/svg+xml;base64,not-safe",
+      },
+    ]),
+  );
+
+  assert.deepEqual(entries[0]?.attachments, []);
+  assert.equal(entries[0]?.text, "Image generation failed.");
+  assert.deepEqual(entries[1]?.attachments, []);
+  assert.equal(entries[1]?.text, "Generated image unavailable.");
+});
+
+test("falls back to a saved generated image when the inline payload is missing", () => {
+  const [entry] = buildConversationEntries(
+    makeThread([
+      {
+        type: "imageGeneration",
+        id: "image-1",
+        status: "completed",
+        revisedPrompt: null,
+        result: "Generated image attachment_id=image-1",
+        savedPath: "/tmp/generated.png",
+        imageUrl: null,
+      },
+    ]),
+  );
+
+  assert.deepEqual(entry?.attachments, [
+    {
+      kind: "image",
+      label: "generated.png",
+      path: "/tmp/generated.png",
+    },
+  ]);
+});
+
 test("reuses unchanged conversation cells when only the tail item updates", () => {
   const leadingMessage = {
     type: "userMessage" as const,

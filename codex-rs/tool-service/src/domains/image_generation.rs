@@ -186,6 +186,7 @@ pub(crate) async fn dispatch(
                     revised_prompt: None,
                     result: error.to_string(),
                     saved_path: None,
+                    image_url: None,
                 },
             ))
             .await;
@@ -207,6 +208,7 @@ pub(crate) async fn dispatch(
                     .unwrap_or_default()
             ),
             saved_path: output.saved_path.clone(),
+            image_url: Some(output.image_url()),
         },
     ))
     .await;
@@ -477,6 +479,15 @@ struct GeneratedImageOutput {
     saved_path: Option<AbsolutePathBuf>,
 }
 
+impl GeneratedImageOutput {
+    fn image_url(&self) -> String {
+        format!(
+            "data:image/{};base64,{}",
+            self.output_format, self.base64
+        )
+    }
+}
+
 impl ToolOutput for GeneratedImageOutput {
     fn log_preview(&self) -> String {
         "[generated image]".to_string()
@@ -487,10 +498,7 @@ impl ToolOutput for GeneratedImageOutput {
     }
 
     fn to_response_item(&self, call_id: &str, _payload: &ToolPayload) -> ResponseInputItem {
-        let image_url = format!(
-            "data:image/{};base64,{}",
-            self.output_format, self.base64
-        );
+        let image_url = self.image_url();
         ResponseInputItem::FunctionCallOutput {
             call_id: call_id.to_string(),
             output: FunctionCallOutputPayload {
@@ -523,7 +531,7 @@ impl ToolOutput for GeneratedImageOutput {
 
     fn code_mode_result(&self, _payload: &ToolPayload) -> serde_json::Value {
         json!({
-            "image_url": format!("data:image/{};base64,{}", self.output_format, self.base64),
+            "image_url": self.image_url(),
             "attachment_id": self.attachment_id,
             "saved_path": self.saved_path.as_ref().map(|path| path.display().to_string()),
         })
@@ -536,6 +544,18 @@ mod tests {
     use model_service_api::ModelVisibleImageIndex;
 
     use super::*;
+
+    #[test]
+    fn generated_image_output_exposes_a_typed_inline_data_url() {
+        let output = GeneratedImageOutput {
+            base64: "cG5n".to_string(),
+            output_format: "png".to_string(),
+            attachment_id: "image-1".to_string(),
+            saved_path: None,
+        };
+
+        assert_eq!(output.image_url(), "data:image/png;base64,cG5n");
+    }
 
     #[test]
     fn schema_args_reject_unknown_fields_and_accept_official_selectors() {

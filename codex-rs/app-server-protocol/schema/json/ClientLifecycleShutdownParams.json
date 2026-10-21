@@ -1,5 +1,31 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RuntimeRestartPrepareParams": {
+      "properties": {
+        "activationId": {
+          "type": "string"
+        },
+        "occurrenceId": {
+          "type": "string"
+        },
+        "releaseId": {
+          "type": "string"
+        },
+        "sourceGeneration": {
+          "description": "Canonical JSON for the exact Launcher source generation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "activationId",
+        "occurrenceId",
+        "releaseId",
+        "sourceGeneration"
+      ],
+      "type": "object"
+    }
+  },
   "properties": {
     "reason": {
       "description": "Optional human-readable reason supplied by the trusted Electron Host.",
@@ -7,6 +33,17 @@
         "string",
         "null"
       ]
+    },
+    "runtimeRestart": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/RuntimeRestartPrepareParams"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Present only for a Runtime Capsule handoff. Ordinary shutdown leaves this unset."
     }
   },
   "title": "ClientLifecycleShutdownParams",

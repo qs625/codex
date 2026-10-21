@@ -727,6 +727,13 @@
         }
       ]
     },
+    "ModelStreamRecoveryReason": {
+      "enum": [
+        "streamDisconnected",
+        "responseCompletedBeforeItemDone"
+      ],
+      "type": "string"
+    },
     "NonSteerableTurnKind": {
       "enum": [
         "review",
@@ -812,6 +819,73 @@
         "xhigh",
         "max",
         "ultra"
+      ],
+      "type": "string"
+    },
+    "RuntimeRestartHistoryEvent": {
+      "properties": {
+        "activationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "classification": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurrenceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "releaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sourceGeneration": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "$ref": "#/definitions/RuntimeRestartHistoryEventType"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "RuntimeRestartHistoryEventType": {
+      "enum": [
+        "interruption",
+        "turnStarted",
+        "userMessage"
       ],
       "type": "string"
     },
@@ -2369,6 +2443,41 @@
         },
         {
           "properties": {
+            "committedItemCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "id": {
+              "type": "string"
+            },
+            "occurredAtMs": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "reason": {
+              "$ref": "#/definitions/ModelStreamRecoveryReason"
+            },
+            "type": {
+              "enum": [
+                "modelStreamRecovery"
+              ],
+              "title": "ModelStreamRecoveryThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "committedItemCount",
+            "id",
+            "occurredAtMs",
+            "reason",
+            "type"
+          ],
+          "title": "ModelStreamRecoveryThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
             "content": {
               "type": "string"
             },
@@ -2683,6 +2792,12 @@
           "properties": {
             "id": {
               "type": "string"
+            },
+            "imageUrl": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "result": {
               "type": "string"
@@ -3055,6 +3170,38 @@
           "type": "object"
         }
       ]
+    },
+    "ThreadRunConfig": {
+      "description": "Durable current run configuration for a thread.\n\nThe containing fact being absent means the thread has no persisted run configuration override. Once present, a `None` service tier is an explicit request to use the provider default.",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "modelProvider": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "serviceTier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "model",
+        "modelProvider"
+      ],
+      "type": "object"
     },
     "ThreadSkill": {
       "properties": {
@@ -3555,6 +3702,24 @@
     }
   },
   "properties": {
+    "runConfig": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ThreadRunConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Atomic persisted run configuration, when this thread has an explicit current-state fact."
+    },
+    "runtimeRestartHistory": {
+      "description": "Ordered durable restart recovery facts reconstructed from this thread's rollout.",
+      "items": {
+        "$ref": "#/definitions/RuntimeRestartHistoryEvent"
+      },
+      "type": "array"
+    },
     "thread": {
       "$ref": "#/definitions/Thread"
     }

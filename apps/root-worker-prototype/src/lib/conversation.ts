@@ -893,11 +893,19 @@ function buildConversationItemEntries(
   if (item.type === "imageGeneration") {
     const label = item.savedPath ? basename(item.savedPath) : "Generated image";
     const promptText = item.revisedPrompt?.trim();
-    const captionText =
-      promptText && promptText.length > 0
-        ? promptText
-        : item.savedPath
-          ? `Generated ${label}.`
+    const completed = item.status === "completed";
+    const imageUrl = completed ? supportedGeneratedImageUrl(item.imageUrl) : null;
+    const hasCompletedImage = completed && Boolean(imageUrl || item.savedPath);
+    const captionText = item.status === "failed"
+      ? "Image generation failed."
+      : hasCompletedImage
+        ? promptText && promptText.length > 0
+          ? promptText
+          : item.savedPath
+            ? `Generated ${label}.`
+            : "Generated image."
+        : completed
+          ? "Generated image unavailable."
           : "Generating image…";
     return [
       {
@@ -907,7 +915,15 @@ function buildConversationItemEntries(
         role: "agent" as const,
         text: captionText,
         timestamp,
-        attachments: item.savedPath
+        attachments: imageUrl
+          ? [
+              {
+                kind: "image" as const,
+                label,
+                url: imageUrl,
+              },
+            ]
+          : completed && item.savedPath
           ? [
               {
                 kind: "image" as const,
@@ -2400,6 +2416,20 @@ function basename(filePath: string) {
   return lastSlash === -1
     ? normalized
     : normalized.slice(lastSlash + 1) || normalized;
+}
+
+function supportedGeneratedImageUrl(value: string | null | undefined) {
+  if (!value) {
+    return null;
+  }
+  const match =
+    /^data:image\/(?:png|jpe?g|webp);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(
+      value,
+    );
+  if (!match || match[1].length % 4 !== 0) {
+    return null;
+  }
+  return value;
 }
 
 function resolveAgentPath(...paths: Array<unknown>) {

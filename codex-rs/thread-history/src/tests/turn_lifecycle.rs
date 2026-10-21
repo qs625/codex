@@ -83,6 +83,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                 revised_prompt: Some("final prompt".into()),
                 result: "Zm9v".into(),
                 saved_path: Some(test_path_buf("/tmp/ig_123.png").abs()),
+                image_url: Some("data:image/png;base64,Zm9v".into()),
             })),
             RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
                 turn_id: "turn-image".into(),
@@ -119,6 +120,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                         revised_prompt: Some("final prompt".into()),
                         result: "Zm9v".into(),
                         saved_path: Some(test_path_buf("/tmp/ig_123.png").abs()),
+                        image_url: Some("data:image/png;base64,Zm9v".into()),
                     },
                 ],
             }

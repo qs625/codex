@@ -1048,6 +1048,7 @@ fn replays_client_recovery_from_limited_rollout() {
                     revised_prompt: None,
                     result: "keep image".into(),
                     saved_path: None,
+                    image_url: None,
                 },
             )),
         ];

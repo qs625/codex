@@ -2318,6 +2318,28 @@
       ],
       "type": "object"
     },
+    "ItemRetractedNotification": {
+      "properties": {
+        "itemIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemIds",
+        "threadId",
+        "turnId"
+      ],
+      "type": "object"
+    },
     "ItemStartedNotification": {
       "properties": {
         "item": {
@@ -2548,6 +2570,13 @@
         "turnId"
       ],
       "type": "object"
+    },
+    "ModelStreamRecoveryReason": {
+      "enum": [
+        "streamDisconnected",
+        "responseCompletedBeforeItemDone"
+      ],
+      "type": "string"
     },
     "ModelVerification": {
       "enum": [
@@ -4775,6 +4804,41 @@
         },
         {
           "properties": {
+            "committedItemCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "id": {
+              "type": "string"
+            },
+            "occurredAtMs": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "reason": {
+              "$ref": "#/definitions/ModelStreamRecoveryReason"
+            },
+            "type": {
+              "enum": [
+                "modelStreamRecovery"
+              ],
+              "title": "ModelStreamRecoveryThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "committedItemCount",
+            "id",
+            "occurredAtMs",
+            "reason",
+            "type"
+          ],
+          "title": "ModelStreamRecoveryThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
             "content": {
               "type": "string"
             },
@@ -5089,6 +5153,12 @@
           "properties": {
             "id": {
               "type": "string"
+            },
+            "imageUrl": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "result": {
               "type": "string"
@@ -7066,6 +7136,26 @@
         "params"
       ],
       "title": "Item/completedNotification",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "method": {
+          "enum": [
+            "item/retracted"
+          ],
+          "title": "Item/retractedNotificationMethod",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ItemRetractedNotification"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "title": "Item/retractedNotification",
       "type": "object"
     },
     {

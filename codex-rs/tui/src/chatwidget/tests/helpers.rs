@@ -706,6 +706,7 @@ pub(super) fn handle_image_generation_end(
                 revised_prompt,
                 result: String::new(),
                 saved_path,
+                image_url: None,
             },
         }),
         /*replay_kind*/ None,

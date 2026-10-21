@@ -564,6 +564,13 @@
         }
       ]
     },
+    "ModelStreamRecoveryReason": {
+      "enum": [
+        "streamDisconnected",
+        "responseCompletedBeforeItemDone"
+      ],
+      "type": "string"
+    },
     "PatchApplyStatus": {
       "enum": [
         "inProgress",
@@ -1676,6 +1683,41 @@
         },
         {
           "properties": {
+            "committedItemCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "id": {
+              "type": "string"
+            },
+            "occurredAtMs": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "reason": {
+              "$ref": "#/definitions/ModelStreamRecoveryReason"
+            },
+            "type": {
+              "enum": [
+                "modelStreamRecovery"
+              ],
+              "title": "ModelStreamRecoveryThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "committedItemCount",
+            "id",
+            "occurredAtMs",
+            "reason",
+            "type"
+          ],
+          "title": "ModelStreamRecoveryThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
             "content": {
               "type": "string"
             },
@@ -1990,6 +2032,12 @@
           "properties": {
             "id": {
               "type": "string"
+            },
+            "imageUrl": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "result": {
               "type": "string"

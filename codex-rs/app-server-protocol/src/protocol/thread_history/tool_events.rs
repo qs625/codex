@@ -275,6 +275,7 @@ impl ThreadHistoryBuilder {
             revised_prompt: None,
             result: String::new(),
             saved_path: None,
+            image_url: None,
         };
         self.upsert_item_in_current_turn(item);
     }
@@ -286,6 +287,7 @@ impl ThreadHistoryBuilder {
             revised_prompt: payload.revised_prompt.clone(),
             result: payload.result.clone(),
             saved_path: payload.saved_path.clone(),
+            image_url: payload.image_url.clone(),
         };
         self.upsert_item_in_current_turn(item);
     }
