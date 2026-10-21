@@ -183,10 +183,10 @@ pub(super) async fn ensure_conversation_listener(
     }
     let session_id = match listener_task_context
         .live_thread_inspection
-        .live_thread_snapshot(conversation_id)
+        .live_thread_info(conversation_id)
         .await
     {
-        Ok(snapshot) => snapshot.info.session_id,
+        Ok(info) => info.session_id,
         Err(_) => {
             return Err(invalid_request(format!(
                 "thread not found: {conversation_id}"
@@ -323,14 +323,13 @@ pub(super) async fn ensure_listener_task_running(
         .register_thread_skill_watch_paths(skill_watch_paths);
     let session_id = listener_task_context
         .live_thread_inspection
-        .live_thread_snapshot(conversation_id)
+        .live_thread_info(conversation_id)
         .await
         .map_err(|err| {
             internal_error(format!(
-                "failed to read live thread snapshot for listener {conversation_id}: {err}"
+                "failed to read live thread info for listener {conversation_id}: {err}"
             ))
         })?
-        .info
         .session_id;
     let projected_thread_name = match listener_task_context
         .live_thread_presentation
@@ -1195,6 +1194,52 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn listener_attach_uses_two_narrow_identity_fences() {
+        let source = include_str!("thread_lifecycle.rs");
+        let attach_start = source
+            .find("pub(super) async fn ensure_conversation_listener(")
+            .expect("listener attach function should exist");
+        let attach_end = source[attach_start..]
+            .find("\npub(super) fn log_listener_attach_result(")
+            .map(|offset| attach_start + offset)
+            .expect("listener attach function should have a stable boundary");
+        let attach_source = &source[attach_start..attach_end];
+        assert_eq!(attach_source.matches(".live_thread_info(").count(), 1);
+        assert_eq!(attach_source.matches(".live_thread_snapshot(").count(), 0);
+
+        let runner_start = source
+            .find("pub(super) async fn ensure_listener_task_running(")
+            .expect("listener task runner should exist");
+        let runner_end = source[runner_start..]
+            .find("\n#[expect(")
+            .map(|offset| runner_start + offset)
+            .expect("listener task runner should have a stable boundary");
+        let runner_source = &source[runner_start..runner_end];
+        assert_eq!(runner_source.matches(".live_thread_info(").count(), 1);
+        assert_eq!(runner_source.matches(".live_thread_snapshot(").count(), 0);
+
+        let handle_read = attach_source
+            .find(".live_thread_listener_handle(")
+            .expect("listener handle should be prepared before the second fence");
+        let subscription = attach_source
+            .find(".try_ensure_connection_subscribed_with_outcome(")
+            .expect("subscription should be prepared before the second fence");
+        let runner_call = attach_source
+            .find("ensure_listener_task_running(")
+            .expect("listener runner should be called after subscription");
+        assert!(handle_read < subscription);
+        assert!(subscription < runner_call);
+
+        let skill_watch = runner_source
+            .find(".thread_skill_watch_paths(")
+            .expect("skill watch paths should be prepared before the second fence");
+        let second_identity_fence = runner_source
+            .find(".live_thread_info(")
+            .expect("second listener identity fence should remain");
+        assert!(skill_watch < second_identity_fence);
+    }
 
     struct FakeThreadLifecycleRuntime {
         status: std::sync::Mutex<AgentStatus>,
