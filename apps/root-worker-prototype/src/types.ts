@@ -310,6 +310,7 @@ export type ThreadItem = ThreadItemTimestamps &
         revisedPrompt: string | null;
         result: string | null;
         savedPath: string | null;
+        imageUrl?: string | null;
       }
     | {
         type: "threadGoalUpdate";

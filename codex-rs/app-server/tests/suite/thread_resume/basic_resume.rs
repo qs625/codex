@@ -393,9 +393,11 @@ async fn thread_resume_redacts_payloads_for_chatgpt_remote_clients() -> Result<(
             ThreadItem::ImageGeneration {
                 result,
                 revised_prompt,
+                image_url,
                 ..
             } if result == "base64-image-result"
                 && revised_prompt.as_deref() == Some("secret revised prompt")
+                && image_url.as_deref() == Some("data:image/png;base64,c2VjcmV0")
         )),
         "normal resume should keep image generation items"
     );
@@ -491,6 +493,7 @@ fn append_resume_redaction_history(
             revised_prompt: Some("secret revised prompt".to_string()),
             result: "base64-image-result".to_string(),
             saved_path: Some(test_absolute_path("/tmp/ig-1.png")),
+            image_url: Some("data:image/png;base64,c2VjcmV0".to_string()),
         }),
     ]
     .into_iter()

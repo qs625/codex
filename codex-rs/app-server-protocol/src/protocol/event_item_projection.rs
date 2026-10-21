@@ -327,6 +327,7 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
             revised_prompt: image.revised_prompt,
             result: image.result,
             saved_path: image.saved_path,
+            image_url: None,
         }),
         CoreTurnItem::FileChange(file_change) => Some(ThreadItem::FileChange {
             id: file_change.id,

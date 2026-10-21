@@ -209,6 +209,7 @@ impl ImageGenerationItem {
             revised_prompt: self.revised_prompt.clone(),
             result: self.result.clone(),
             saved_path: self.saved_path.clone(),
+            image_url: None,
         })
     }
 }
