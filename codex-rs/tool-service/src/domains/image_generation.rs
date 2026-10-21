@@ -36,6 +36,7 @@ use crate::context::TypedToolSpecRequest;
 const NAMESPACE: &str = "image_gen";
 const TOOL_NAME: &str = "imagegen";
 const MAX_EDIT_IMAGES: usize = 5;
+const MAX_REFERENCED_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_GENERATED_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_GENERATED_IMAGE_BASE64_BYTES: usize = MAX_GENERATED_IMAGE_BYTES.div_ceil(3) * 4;
 const MAX_DISPLAY_ERROR_CHARS: usize = 2_000;
@@ -401,6 +402,7 @@ async fn load_referenced_images(
                     path.display()
                 ))
             })?;
+        validate_referenced_image_size(path, bytes.len())?;
         let image =
             load_for_prompt_bytes(path.as_path(), bytes, PromptImageMode::Original).map_err(
                 |error| {
@@ -413,6 +415,20 @@ async fn load_referenced_images(
         images.push(image.into_data_url());
     }
     Ok(images)
+}
+
+fn validate_referenced_image_size(
+    path: &AbsolutePathBuf,
+    size: usize,
+) -> Result<(), FunctionCallError> {
+    if size > MAX_REFERENCED_IMAGE_BYTES {
+        return Err(FunctionCallError::RespondToModel(format!(
+            "referenced image at `{}` exceeds the {} MiB limit",
+            path.display(),
+            MAX_REFERENCED_IMAGE_BYTES / (1024 * 1024)
+        )));
+    }
+    Ok(())
 }
 
 fn image_generation_artifact_path(
@@ -772,5 +788,18 @@ mod tests {
                 .join("___thread")
                 .join("___call.png")
         );
+    }
+
+    #[test]
+    fn referenced_image_size_limit_is_inclusive() {
+        let path = AbsolutePathBuf::current_dir()
+            .expect("cwd is absolute")
+            .join("reference.png");
+
+        validate_referenced_image_size(&path, MAX_REFERENCED_IMAGE_BYTES)
+            .expect("the exact limit should be accepted");
+        let error = validate_referenced_image_size(&path, MAX_REFERENCED_IMAGE_BYTES + 1)
+            .expect_err("bytes above the limit should be rejected");
+        assert!(error.to_string().contains("32 MiB"));
     }
 }
