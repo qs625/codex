@@ -288,7 +288,10 @@ async fn thread_resume_returns_rollout_history() -> Result<()> {
     assert_eq!(thread.cli_version, "0.0.0");
     assert_eq!(thread.source, SessionSource::Cli);
     assert_eq!(thread.git_info, None);
-    assert_eq!(thread.lifecycle_status, ThreadLifecycleStatus::completed(None));
+    assert_eq!(
+        thread.lifecycle_status,
+        ThreadLifecycleStatus::completed(None)
+    );
 
     assert_eq!(
         thread.turns.len(),
@@ -490,6 +493,7 @@ fn append_resume_redaction_history(
         EventMsg::ImageGenerationEnd(ImageGenerationEndEvent {
             call_id: "ig-1".to_string(),
             status: "completed".to_string(),
+            arguments: json!({"prompt": "secret prompt"}),
             revised_prompt: Some("secret revised prompt".to_string()),
             result: "base64-image-result".to_string(),
             saved_path: Some(test_absolute_path("/tmp/ig-1.png")),

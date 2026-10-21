@@ -144,12 +144,16 @@ pub struct ImageGenerationBeginEvent {
     pub call_id: String,
     #[serde(default)]
     pub turn_id: String,
+    #[serde(default)]
+    pub arguments: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
 pub struct ImageGenerationEndEvent {
     pub call_id: String,
     pub status: String,
+    #[serde(default)]
+    pub arguments: serde_json::Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub revised_prompt: Option<String>,

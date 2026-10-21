@@ -45,6 +45,7 @@ impl HasLegacyEvent for ItemStartedEvent {
                 vec![EventMsg::ImageGenerationBegin(ImageGenerationBeginEvent {
                     call_id: item.id.clone(),
                     turn_id: self.turn_id.clone(),
+                    arguments: serde_json::Value::Null,
                 })]
             }
             TurnItem::FileChange(item) => vec![item.as_legacy_begin_event(self.turn_id.clone())],

@@ -325,6 +325,7 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
         CoreTurnItem::ImageGeneration(image) => Some(ThreadItem::ImageGeneration {
             id: image.id,
             status: image.status,
+            arguments: serde_json::Value::Null,
             revised_prompt: image.revised_prompt,
             result: image.result,
             saved_path: image.saved_path,

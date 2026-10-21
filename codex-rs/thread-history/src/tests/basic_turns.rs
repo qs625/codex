@@ -1039,12 +1039,14 @@ fn replays_client_recovery_from_limited_rollout() {
                 protocol::protocol::ImageGenerationBeginEvent {
                     call_id: "image-attempt-first".into(),
                     turn_id: "turn-1".into(),
+                    arguments: serde_json::json!({"prompt": "keep image"}),
                 },
             )),
             RolloutItem::EventMsg(EventMsg::ImageGenerationEnd(
                 protocol::protocol::ImageGenerationEndEvent {
                     call_id: "image-attempt-first".into(),
                     status: "completed".into(),
+                    arguments: serde_json::json!({"prompt": "keep image"}),
                     revised_prompt: None,
                     result: "keep image".into(),
                     saved_path: None,

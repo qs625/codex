@@ -53,6 +53,37 @@ function initializationToolsEntry(
   };
 }
 
+test("image generation tool row renders its generated image inside the expanded item", () => {
+  const entry: ConversationEntry = {
+    id: "image-call-1",
+    kind: "tool",
+    author: "system",
+    role: "system",
+    text: "Generated image.",
+    timestamp: "09:41",
+    attachments: [
+      {
+        kind: "image",
+        label: "Generated image",
+        url: "data:image/png;base64,cG5n",
+      },
+    ],
+    toolName: "Image generation",
+    toolStatus: "completed",
+    toolDetails: "Arguments\nprompt: a lighthouse",
+    toolCategory: "external",
+  };
+
+  const markup = renderToStaticMarkup(
+    <ToolRow entries={[entry]} isOpen />,
+  );
+
+  assert.match(markup, /data-conversation-row="tool"/);
+  assert.match(markup, /Image generation/);
+  assert.match(markup, /prompt: a lighthouse/);
+  assert.match(markup, /src="data:image\/png;base64,cG5n"/);
+});
+
 test("initialization tools render 57 ordered, collapsed function and custom blocks", () => {
   const tools = Array.from({ length: 57 }, (_, index) =>
     index === 1

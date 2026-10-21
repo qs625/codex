@@ -825,6 +825,7 @@ test("ignores malformed non-string tool text in context usage estimation", () =>
       type: "imageGeneration",
       id: "image-1",
       status: "completed",
+      arguments: { prompt: "draw" },
       revisedPrompt: { prompt: "draw" } as never,
       result: "saved",
       savedPath: null,

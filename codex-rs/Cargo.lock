@@ -3524,6 +3524,7 @@ dependencies = [
  "codex-file-system",
  "codex-network-proxy-api",
  "codex-sandboxing-api",
+ "codex-secrets",
  "codex-shell-utils",
  "codex-tool-service-api",
  "codex-utils-absolute-path",

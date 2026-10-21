@@ -794,40 +794,7 @@ function renderMessageEntryContent(
         text={entry.text}
         {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
       />
-      {entry.attachments.length > 0 ? (
-        <div className="message-attachments">
-          {entry.attachments.map((attachment) => {
-            const key = `${entry.id}:${attachment.kind}:${attachment.label}`;
-            if (attachment.kind === "image" && attachment.url) {
-              return (
-                <figure key={key} className="attachment-image-card">
-                  <ZoomableImage
-                    src={attachment.url}
-                    alt={attachment.label}
-                    className="attachment-image"
-                  />
-                  <figcaption>{attachment.label}</figcaption>
-                </figure>
-              );
-            }
-            if (attachment.kind === "image" && attachment.path) {
-              return (
-                <LocalImage
-                  key={key}
-                  path={attachment.path}
-                  label={attachment.label}
-                />
-              );
-            }
-            return (
-              <span key={key} className="attachment-chip">
-                <DocumentIcon />
-                <span>{attachment.label}</span>
-              </span>
-            );
-          })}
-        </div>
-      ) : null}
+      <ConversationAttachments entry={entry} />
     </>
   );
 }
@@ -1762,7 +1729,8 @@ function hasToolBody(entry: ConversationEntry) {
     entry.toolDetails ||
       entry.toolDetailsFactory ||
       entry.toolOutput ||
-      entry.pollEventProgress,
+      entry.pollEventProgress ||
+      entry.attachments.length > 0,
   );
 }
 
@@ -1785,6 +1753,7 @@ function ToolEntryBody({ entry }: { entry: ConversationEntry }) {
         <PollEventProgress progress={entry.pollEventProgress} />
       ) : null}
       {details ? <pre>{details}</pre> : null}
+      <ConversationAttachments entry={entry} />
       {entry.toolOutput ? (
         <details
           className={toolOutputClassName(entry.toolOutput)}
@@ -1799,6 +1768,46 @@ function ToolEntryBody({ entry }: { entry: ConversationEntry }) {
         </details>
       ) : null}
     </>
+  );
+}
+
+function ConversationAttachments({ entry }: { entry: ConversationEntry }) {
+  if (entry.attachments.length === 0) {
+    return null;
+  }
+  return (
+    <div className="message-attachments">
+      {entry.attachments.map((attachment) => {
+        const key = `${entry.id}:${attachment.kind}:${attachment.label}`;
+        if (attachment.kind === "image" && attachment.url) {
+          return (
+            <figure key={key} className="attachment-image-card">
+              <ZoomableImage
+                src={attachment.url}
+                alt={attachment.label}
+                className="attachment-image"
+              />
+              <figcaption>{attachment.label}</figcaption>
+            </figure>
+          );
+        }
+        if (attachment.kind === "image" && attachment.path) {
+          return (
+            <LocalImage
+              key={key}
+              path={attachment.path}
+              label={attachment.label}
+            />
+          );
+        }
+        return (
+          <span key={key} className="attachment-chip">
+            <DocumentIcon />
+            <span>{attachment.label}</span>
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
