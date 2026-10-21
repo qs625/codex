@@ -4,8 +4,6 @@ use super::upsert_turn_item;
 use crate::protocol::ThreadItem;
 use crate::protocol::Turn;
 use crate::protocol::TurnStatus;
-use crate::protocol::UserInput;
-use protocol::protocol::UserMessageEvent;
 use tracing::warn;
 use uuid::Uuid;
 
@@ -163,35 +161,5 @@ impl ThreadHistoryBuilder {
         let id = format!("item-{}", self.next_item_index);
         self.next_item_index += 1;
         id
-    }
-
-    pub(super) fn build_user_inputs(&self, payload: &UserMessageEvent) -> Vec<UserInput> {
-        let mut content = Vec::new();
-        for skill in &payload.skills {
-            content.push(UserInput::Skill {
-                name: skill.name.clone(),
-                path: skill.path.clone(),
-            });
-        }
-        if !payload.message.trim().is_empty() {
-            content.push(UserInput::Text {
-                text: payload.message.clone(),
-                text_elements: payload
-                    .text_elements
-                    .iter()
-                    .cloned()
-                    .map(Into::into)
-                    .collect(),
-            });
-        }
-        if let Some(images) = &payload.images {
-            for image in images {
-                content.push(UserInput::Image { url: image.clone() });
-            }
-        }
-        for path in &payload.local_images {
-            content.push(UserInput::LocalImage { path: path.clone() });
-        }
-        content
     }
 }

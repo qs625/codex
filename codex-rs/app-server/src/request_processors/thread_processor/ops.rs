@@ -11,11 +11,10 @@ use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnItemsView;
 use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::TurnStatus;
-use app_server_protocol::UserInput;
-use app_server_protocol::is_legacy_structured_assistant_message_text;
-use app_server_protocol::is_legacy_structured_user_inputs;
 use app_server_protocol::item_event_to_server_notification;
 use app_server_protocol::item_event_to_server_notification_at;
+use app_server_protocol::thread_item_from_legacy_agent_message;
+use app_server_protocol::thread_item_from_legacy_user_message;
 use codex_agent_runtime::AgentMetadata;
 use protocol::AgentPath;
 use protocol::protocol::AgentStatus;
@@ -742,53 +741,28 @@ impl ThreadRequestProcessor {
                 })
             }
             EventMsg::UserMessage(payload) => {
-                let mut content = Vec::new();
-                for skill in payload.skills {
-                    content.push(UserInput::Skill {
-                        name: skill.name,
-                        path: skill.path,
-                    });
-                }
-                if !payload.message.trim().is_empty() {
-                    content.push(UserInput::Text {
-                        text: payload.message,
-                        text_elements: payload.text_elements.into_iter().map(Into::into).collect(),
-                    });
-                }
-                if let Some(images) = payload.images {
-                    for image in images {
-                        content.push(UserInput::Image { url: image });
-                    }
-                }
-                for path in payload.local_images {
-                    content.push(UserInput::LocalImage { path });
-                }
-                if !should_display_user_message_event(&content) {
+                let Some(item) = thread_item_from_legacy_user_message(&payload, || {
+                    uuid::Uuid::new_v4().to_string()
+                }) else {
                     return;
-                }
+                };
                 ServerNotification::ItemCompleted(ItemCompletedNotification {
                     thread_id: thread_id_string,
                     turn_id,
-                    item: ThreadItem::UserMessage {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        content,
-                    },
+                    item,
                     completed_at_ms: chrono::Utc::now().timestamp_millis(),
                 })
             }
             EventMsg::AgentMessage(payload) => {
-                if !should_display_agent_message_event(&payload.message) {
+                let Some(item) = thread_item_from_legacy_agent_message(&payload, || {
+                    uuid::Uuid::new_v4().to_string()
+                }) else {
                     return;
-                }
+                };
                 ServerNotification::ItemCompleted(ItemCompletedNotification {
                     thread_id: thread_id_string,
                     turn_id,
-                    item: ThreadItem::AgentMessage {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        text: payload.message,
-                        phase: payload.phase,
-                        memory_citation: payload.memory_citation.map(Into::into),
-                    },
+                    item,
                     completed_at_ms: chrono::Utc::now().timestamp_millis(),
                 })
             }
@@ -2187,14 +2161,6 @@ impl ThreadRequestProcessor {
     }
 }
 
-fn should_display_agent_message_event(message: &str) -> bool {
-    !is_legacy_structured_assistant_message_text(message)
-}
-
-fn should_display_user_message_event(content: &[UserInput]) -> bool {
-    !is_legacy_structured_user_inputs(content)
-}
-
 fn thread_start_create_error(err: CodexErr) -> JSONRPCErrorError {
     thread_materialization_error("creating", err)
 }
@@ -2305,64 +2271,6 @@ mod tests {
                 result: ThreadLifecycleFinalStatus::Shutdown
             }
         );
-    }
-
-    #[test]
-    fn direct_live_agent_message_suppresses_raw_subagent_notification() {
-        let message = serde_json::json!({
-            "author": "/root/worker",
-            "recipient": "/root",
-            "other_recipients": [],
-            "content": concat!(
-                "<subagent_notification>\n",
-                r#"{"agent_path":"/root/worker","status":{"completed":"done"}}"#,
-                "\n</subagent_notification>"
-            ),
-            "operation": "childCompletion",
-        })
-        .to_string();
-
-        assert!(!should_display_agent_message_event(&message));
-    }
-
-    #[test]
-    fn direct_live_agent_message_preserves_ordinary_json() {
-        let message = serde_json::json!({
-            "content": "ordinary assistant JSON",
-            "status": { "completed": "done" },
-        })
-        .to_string();
-
-        assert!(should_display_agent_message_event(&message));
-    }
-
-    #[test]
-    fn direct_live_user_message_suppresses_plain_inter_agent_completion_envelope() {
-        let content = vec![UserInput::Text {
-            text: concat!(
-                "Inter-agent communication received.\n",
-                "Author: /self/owner_dev_3\n",
-                "Recipient: /self\n",
-                "Operation: child_completion\n",
-                "Status: Completed(Some(\"状态：完成\"))\n",
-                "Content:\n",
-                "The child completed successfully."
-            )
-            .to_string(),
-            text_elements: Vec::new(),
-        }];
-
-        assert!(!should_display_user_message_event(&content));
-    }
-
-    #[test]
-    fn direct_live_user_message_preserves_ordinary_text() {
-        let content = vec![UserInput::Text {
-            text: "Inter-agent communication bug report without envelope metadata".to_string(),
-            text_elements: Vec::new(),
-        }];
-
-        assert!(should_display_user_message_event(&content));
     }
 
     #[test]

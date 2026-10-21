@@ -1,13 +1,12 @@
 use super::PendingAgentMessageResponse;
 use super::ThreadHistoryBuilder;
 use crate::protocol::ThreadItem;
-use crate::protocol::assistant_message_thread_item;
 use crate::protocol::event_item_projection::ProjectedEventItem;
 use crate::protocol::event_item_projection::project_event_msg_item;
-use crate::protocol::response_item_projection::{
-    is_legacy_structured_assistant_message_text, is_legacy_structured_user_inputs,
-};
+use crate::protocol::event_item_projection::thread_item_from_legacy_agent_message;
+use crate::protocol::event_item_projection::thread_item_from_legacy_user_message;
 use protocol::models::MessagePhase;
+use protocol::protocol::AgentMessageEvent;
 use protocol::protocol::AgentReasoningEvent;
 use protocol::protocol::AgentReasoningRawContentEvent;
 use protocol::protocol::EventMsg;
@@ -17,10 +16,11 @@ use protocol::protocol::UserMessageEvent;
 
 impl ThreadHistoryBuilder {
     pub(super) fn handle_user_message(&mut self, payload: &UserMessageEvent) {
-        let content = self.build_user_inputs(payload);
-        if is_legacy_structured_user_inputs(&content) {
+        let Some(item) = thread_item_from_legacy_user_message(payload, || {
+            format!("item-{}", self.next_item_index)
+        }) else {
             return;
-        }
+        };
 
         if let Some(turn) = self.current_turn.as_ref()
             && !turn.opened_explicitly
@@ -34,39 +34,36 @@ impl ThreadHistoryBuilder {
             .current_turn
             .take()
             .unwrap_or_else(|| self.new_turn(/*id*/ None));
-        let id = self.next_item_id();
-        turn.items.push(ThreadItem::UserMessage { id, content });
+        let next_item_id = self.next_item_id();
+        debug_assert_eq!(item.id(), next_item_id);
+        turn.items.push(item);
         self.current_turn = Some(turn);
     }
 
-    pub(super) fn handle_agent_message(
-        &mut self,
-        text: String,
-        phase: Option<MessagePhase>,
-        memory_citation: Option<crate::protocol::MemoryCitation>,
-    ) {
-        if text.is_empty() {
+    pub(super) fn handle_agent_message(&mut self, payload: &AgentMessageEvent) {
+        if payload.message.is_empty() {
             return;
         }
-        if is_legacy_structured_assistant_message_text(&text) {
+        let Some(item) = thread_item_from_legacy_agent_message(payload, || {
+            format!("item-{}", self.next_item_index)
+        }) else {
             return;
-        }
+        };
+        let text = &payload.message;
+        let phase = payload.phase.clone();
+        let memory_citation = payload.memory_citation.clone().map(Into::into);
 
         if self.consume_duplicate_agent_message_response(
-            &text,
+            text,
             phase.clone(),
             memory_citation.clone(),
         ) {
             return;
         }
 
-        let id = self.next_item_id();
-        self.ensure_turn().items.push(assistant_message_thread_item(
-            id,
-            text,
-            phase,
-            memory_citation,
-        ));
+        let next_item_id = self.next_item_id();
+        debug_assert_eq!(item.id(), next_item_id);
+        self.ensure_turn().items.push(item);
     }
 
     pub(super) fn consume_duplicate_agent_message_response(
@@ -231,5 +228,23 @@ impl ThreadHistoryBuilder {
                 self.handle_context_compaction_completed(payload);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replay_suppresses_empty_legacy_agent_message_without_consuming_item_id() {
+        let mut builder = ThreadHistoryBuilder::new();
+        builder.handle_agent_message(&AgentMessageEvent {
+            message: String::new(),
+            phase: None,
+            memory_citation: None,
+        });
+
+        assert_eq!(builder.next_item_id(), "item-1");
+        assert!(builder.finish().is_empty());
     }
 }
