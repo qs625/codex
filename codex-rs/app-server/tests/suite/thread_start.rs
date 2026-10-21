@@ -261,6 +261,74 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
     Ok(())
 }
 
+#[tokio::test]
+async fn legacy_state_run_config_survives_full_app_server_restart() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("legacy-model".to_string()),
+            model_provider: Some("mock_provider".to_string()),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            ..Default::default()
+        })
+        .await?;
+    let start_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_response)?;
+    drop(mcp);
+
+    // Simulate a thread last used by a release that projected its live run
+    // configuration to SQLite but did not append ThreadRunConfigUpdated.
+    let legacy_run_config = ThreadRunConfig {
+        model: "legacy-model".to_string(),
+        model_provider: "mock_provider".to_string(),
+        reasoning_effort: Some(ReasoningEffort::Low),
+        service_tier: Some("priority".to_string()),
+    };
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let thread_id = ThreadId::from_string(&thread.id)?;
+    let mut metadata = state_db
+        .get_thread(thread_id)
+        .await?
+        .expect("thread metadata should exist");
+    metadata.run_config = Some(legacy_run_config.clone());
+    metadata.model = Some(legacy_run_config.model.clone());
+    metadata.model_provider = legacy_run_config.model_provider.clone();
+    metadata.reasoning_effort = legacy_run_config.reasoning_effort;
+    state_db.upsert_thread(&metadata).await?;
+
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let cold_read_id = restarted
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let cold_read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(cold_read_id)),
+    )
+    .await??;
+    let cold_read = to_response::<ThreadReadResponse>(cold_read_response)?;
+    assert_eq!(
+        cold_read.run_config.as_ref(),
+        Some(&legacy_run_config),
+        "thread/read must hydrate a legacy atomic state projection when history has no newer fact"
+    );
+
+    Ok(())
+}
+
 fn write_workflow(root: &Path, id: &str, description: &str) -> Result<()> {
     let workflow_dir = root.join(id);
     std::fs::create_dir_all(&workflow_dir)?;
