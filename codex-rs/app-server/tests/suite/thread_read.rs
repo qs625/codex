@@ -3505,6 +3505,7 @@ instruction_files = [
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
+    let thread_id = thread.id.clone();
 
     for message in ["first", "second", "third"] {
         send_turn_and_wait_for_thread_read(&mut mcp, &thread.id, message).await?;
@@ -3531,7 +3532,7 @@ instruction_files = [
 
     let read_id = mcp
         .send_thread_read_request(ThreadReadParams {
-            thread_id: thread.id,
+            thread_id: thread_id.clone(),
             include_turns: true,
         })
         .await?;
@@ -3628,6 +3629,57 @@ instruction_files = [
         )
         .count();
     assert_eq!(final_reply_count, 1);
+
+    let live_tools = thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::InjectedContext {
+                id,
+                kind:
+                    Some(
+                        protocol::items::InjectedContextKind::InitializationTools
+                        | protocol::items::InjectedContextKind::CompactionTools,
+                    ),
+                sections,
+                ..
+            } => Some((id.clone(), sections.clone())),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        live_tools.len(),
+        1,
+        "loaded thread/read should expose exactly one canonical typed Tools fact"
+    );
+
+    drop(mcp);
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let cold_thread = read_thread(&mut restarted, &thread_id, /*include_turns*/ true).await?;
+    let cold_tools = cold_thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::InjectedContext {
+                id,
+                kind:
+                    Some(
+                        protocol::items::InjectedContextKind::InitializationTools
+                        | protocol::items::InjectedContextKind::CompactionTools,
+                    ),
+                sections,
+                ..
+            } => Some((id.clone(), sections.clone())),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        cold_tools, live_tools,
+        "cold restart-equivalent thread/read must preserve the canonical Tools id and payload"
+    );
 
     Ok(())
 }

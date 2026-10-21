@@ -867,6 +867,243 @@ async fn compaction_tool_capture_is_presence_based_and_write_once() {
     assert_eq!(captures[0].sections[0].text, "[]");
 }
 
+fn typed_tools_items(
+    items: &[RolloutItem],
+) -> Vec<&protocol::items::InjectedContextItem> {
+    items
+        .iter()
+        .filter_map(|item| {
+            let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item else {
+                return None;
+            };
+            let TurnItem::InjectedContext(item) = &event.item else {
+                return None;
+            };
+            matches!(
+                item.kind,
+                Some(
+                    protocol::items::InjectedContextKind::InitializationTools
+                        | protocol::items::InjectedContextKind::CompactionTools
+                )
+            )
+            .then_some(item)
+        })
+        .collect()
+}
+
+async fn install_test_compact(
+    session: &Session,
+    turn_context: &TurnContext,
+    summary: &str,
+) {
+    let compacted_history = vec![ResponseItem::Message {
+        id: None,
+        role: "assistant".to_string(),
+        content: vec![ContentItem::OutputText {
+            text: summary.to_string(),
+        }],
+        phase: None,
+    }];
+    session
+        .replace_compacted_history(
+            compacted_history.clone(),
+            Vec::new(),
+            Some(turn_context.to_turn_context_item()),
+            CompactedItem {
+                message: summary.to_string(),
+                replacement_history: Some(compacted_history),
+                visible_replacement_history_len: None,
+            },
+            None,
+        )
+        .await
+        .expect("install compact checkpoint");
+}
+
+async fn current_segment_items(session: &Session) -> Vec<RolloutItem> {
+    let rollout_path = session
+        .current_rollout_path()
+        .await
+        .expect("load rollout path")
+        .expect("thread should have rollout path");
+    let InitialHistory::Resumed(resumed) = RolloutRecorder::get_rollout_history(&rollout_path)
+        .await
+        .expect("load current compact segment")
+    else {
+        panic!("expected resumed rollout history");
+    };
+    resumed.history
+}
+
+#[tokio::test]
+async fn compact_checkpoints_carry_one_canonical_tools_fact_across_segments() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let turn_context = Arc::new(turn_context);
+    let payload = r#"[{"type":"function","name":"original_tool"}]"#;
+    let mut tools =
+        crate::session::events_history::compaction_tools_display_item(&[]).expect("tools item");
+    let TurnItem::InjectedContext(item) = &mut tools else {
+        unreachable!("tools helper returned a different item");
+    };
+    item.id = "canonical-tools-id".to_string();
+    item.sections[0].text = payload.to_string();
+    session
+        .emit_turn_item_completed(turn_context.as_ref(), tools)
+        .await;
+
+    for summary in ["first compact", "second compact", "third compact"] {
+        install_test_compact(session.as_ref(), turn_context.as_ref(), summary).await;
+
+        let persisted_items = current_segment_items(session.as_ref()).await;
+        let persisted_tools = typed_tools_items(&persisted_items);
+        assert_eq!(persisted_tools.len(), 1);
+        assert_eq!(persisted_tools[0].id, "canonical-tools-id");
+        assert_eq!(persisted_tools[0].sections[0].text, payload);
+        let turn_context_index = persisted_items
+            .iter()
+            .position(|item| matches!(item, RolloutItem::TurnContext(_)))
+            .expect("compact checkpoint turn context");
+        let tools_index = persisted_items
+            .iter()
+            .position(|item| {
+                typed_tools_items(std::slice::from_ref(item))
+                    .first()
+                    .is_some()
+            })
+            .expect("compact checkpoint Tools fact");
+        assert!(
+            tools_index > turn_context_index,
+            "Tools display fact must follow the compact Init Context checkpoint"
+        );
+
+        let live_snapshot = session.live_display_snapshot().await;
+        let live_tools = typed_tools_items(&live_snapshot.items);
+        assert_eq!(live_tools.len(), 1);
+        assert_eq!(live_tools[0].id, "canonical-tools-id");
+        assert_eq!(live_tools[0].sections[0].text, payload);
+        let model_history = session.clone_history().await;
+        assert_eq!(model_history.raw_items().len(), 1);
+        assert_eq!(
+            model_history.raw_items(),
+            &[ResponseItem::Message {
+                id: None,
+                role: "assistant".to_string(),
+                content: vec![ContentItem::OutputText {
+                    text: summary.to_string(),
+                }],
+                phase: None,
+            }]
+        );
+    }
+}
+
+#[tokio::test]
+async fn compact_recovers_original_tools_fact_from_an_ancestor_segment() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let turn_context = Arc::new(turn_context);
+    let payload = r#"[{"type":"function","name":"ancestor_tool"}]"#;
+    let mut tools =
+        crate::session::events_history::compaction_tools_display_item(&[]).expect("tools item");
+    let TurnItem::InjectedContext(item) = &mut tools else {
+        unreachable!("tools helper returned a different item");
+    };
+    item.id = "ancestor-tools-id".to_string();
+    item.sections[0].text = payload.to_string();
+    session
+        .emit_turn_item_completed(turn_context.as_ref(), tools)
+        .await;
+    install_test_compact(session.as_ref(), turn_context.as_ref(), "first compact").await;
+
+    let broken_checkpoint = vec![
+        RolloutItem::Compacted(CompactedItem {
+            message: "broken compact".to_string(),
+            replacement_history: Some(Vec::new()),
+            visible_replacement_history_len: None,
+        }),
+        RolloutItem::TurnContext(turn_context.to_turn_context_item()),
+    ];
+    session
+        .live_thread()
+        .expect("live thread")
+        .append_items(&broken_checkpoint)
+        .await
+        .expect("persist broken checkpoint fixture");
+    session
+        .live_thread()
+        .expect("live thread")
+        .flush()
+        .await
+        .expect("flush broken checkpoint fixture");
+    session
+        .replace_display_rollout_items(broken_checkpoint)
+        .await;
+    assert!(typed_tools_items(&current_segment_items(session.as_ref()).await).is_empty());
+    assert!(
+        typed_tools_items(&session.live_display_snapshot().await.items).is_empty()
+    );
+
+    session
+        .emit_compaction_tools_if_missing(turn_context.as_ref(), &[])
+        .await;
+    assert!(
+        typed_tools_items(&session.live_display_snapshot().await.items).is_empty(),
+        "lineage recovery must not mutate live display before Compact succeeds"
+    );
+
+    install_test_compact(
+        session.as_ref(),
+        turn_context.as_ref(),
+        "repaired compact",
+    )
+    .await;
+    let persisted_items = current_segment_items(session.as_ref()).await;
+    let persisted_tools = typed_tools_items(&persisted_items);
+    assert_eq!(persisted_tools.len(), 1);
+    assert_eq!(persisted_tools[0].id, "ancestor-tools-id");
+    assert_eq!(persisted_tools[0].sections[0].text, payload);
+    let live_snapshot = session.live_display_snapshot().await;
+    let live_tools = typed_tools_items(&live_snapshot.items);
+    assert_eq!(live_tools.len(), 1);
+    assert_eq!(live_tools[0].id, "ancestor-tools-id");
+    assert_eq!(live_tools[0].sections[0].text, payload);
+}
+
+#[tokio::test]
+async fn compact_checkpoints_preserve_initialization_tools_as_the_canonical_fact() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let turn_context = Arc::new(turn_context);
+    let mut tools =
+        crate::session::events_history::initial_tools_display_item(&[])
+            .expect("initialization tools item");
+    let TurnItem::InjectedContext(item) = &mut tools else {
+        unreachable!("tools helper returned a different item");
+    };
+    item.id = "initialization-tools-id".to_string();
+    item.sections[0].text = "initialization payload".to_string();
+    session
+        .emit_turn_item_completed(turn_context.as_ref(), tools)
+        .await;
+    session
+        .emit_compaction_tools_if_missing(turn_context.as_ref(), &[])
+        .await;
+    install_test_compact(session.as_ref(), turn_context.as_ref(), "compact").await;
+
+    let persisted_items = current_segment_items(session.as_ref()).await;
+    let persisted_tools = typed_tools_items(&persisted_items);
+    assert_eq!(persisted_tools.len(), 1);
+    assert_eq!(persisted_tools[0].id, "initialization-tools-id");
+    assert_eq!(
+        persisted_tools[0].kind,
+        Some(protocol::items::InjectedContextKind::InitializationTools)
+    );
+}
+
 #[tokio::test]
 async fn initialization_tool_capture_suppresses_compaction_backfill() {
     let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
