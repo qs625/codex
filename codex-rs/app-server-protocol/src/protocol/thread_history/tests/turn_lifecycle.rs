@@ -80,11 +80,19 @@ use super::*;
             RolloutItem::EventMsg(EventMsg::ImageGenerationEnd(ImageGenerationEndEvent {
                 call_id: "ig_123".into(),
                 status: "completed".into(),
+                arguments: serde_json::json!({"prompt": "a lighthouse"}),
                 revised_prompt: Some("final prompt".into()),
                 result: "Zm9v".into(),
                 saved_path: Some(test_path_buf("/tmp/ig_123.png").abs()),
                 image_url: Some("data:image/png;base64,Zm9v".into()),
             })),
+            RolloutItem::EventMsg(EventMsg::ImageGenerationBegin(
+                protocol::protocol::ImageGenerationBeginEvent {
+                    call_id: "ig_123".into(),
+                    turn_id: "turn-image".into(),
+                    arguments: serde_json::json!({"prompt": "a lighthouse"}),
+                },
+            )),
             RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
                 turn_id: "turn-image".into(),
                 last_agent_message: None,
@@ -117,6 +125,7 @@ use super::*;
                     ThreadItem::ImageGeneration {
                         id: "ig_123".into(),
                         status: "completed".into(),
+                        arguments: serde_json::json!({"prompt": "a lighthouse"}),
                         revised_prompt: Some("final prompt".into()),
                         result: "Zm9v".into(),
                         saved_path: Some(test_path_buf("/tmp/ig_123.png").abs()),

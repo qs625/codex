@@ -9,10 +9,26 @@ pub(super) fn upsert_turn_item(items: &mut Vec<ThreadItem>, item: ThreadItem) {
         .iter_mut()
         .find(|existing_item| existing_item.id() == item.id())
     {
+        if matches!(
+            (&*existing_item, &item),
+            (
+                ThreadItem::ImageGeneration { status, .. },
+                ThreadItem::ImageGeneration {
+                    status: next_status,
+                    ..
+                },
+            ) if is_terminal_image_generation_status(status) && next_status == "inProgress"
+        ) {
+            return;
+        }
         *existing_item = item;
         return;
     }
     items.push(item);
+}
+
+fn is_terminal_image_generation_status(status: &str) -> bool {
+    matches!(status, "completed" | "failed")
 }
 
 pub(super) struct PendingTurn {
@@ -87,6 +103,37 @@ impl From<PendingTurn> for Turn {
             started_at: value.started_at,
             completed_at: value.completed_at,
             duration_ms: value.duration_ms,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image_generation(status: &str) -> ThreadItem {
+        ThreadItem::ImageGeneration {
+            id: "image-1".to_string(),
+            status: status.to_string(),
+            arguments: serde_json::Value::Null,
+            revised_prompt: None,
+            result: String::new(),
+            saved_path: None,
+            image_url: None,
+        }
+    }
+
+    #[test]
+    fn non_terminal_image_generation_status_can_advance_to_in_progress() {
+        for existing_status in ["", "queued"] {
+            let mut items = vec![image_generation(existing_status)];
+
+            upsert_turn_item(&mut items, image_generation("inProgress"));
+
+            assert!(matches!(
+                items.as_slice(),
+                [ThreadItem::ImageGeneration { status, .. }] if status == "inProgress"
+            ));
         }
     }
 }

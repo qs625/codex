@@ -122,6 +122,7 @@ mod tests {
             ThreadItem::ImageGeneration {
                 id: "ig-1".to_string(),
                 status: "completed".to_string(),
+                arguments: serde_json::json!({"prompt": "revised"}),
                 revised_prompt: Some("revised".to_string()),
                 result: "base64-result".to_string(),
                 saved_path: Some(test_path_buf("/tmp/ig-1.png").abs()),

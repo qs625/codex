@@ -5019,6 +5019,10 @@ test("renders completed image generation inline before the following assistant m
         type: "imageGeneration",
         id: "image-1",
         status: "completed",
+        arguments: {
+          prompt: "A small lighthouse",
+          referenced_image_paths: ["/tmp/reference.png"],
+        },
         revisedPrompt: "A small lighthouse",
         result: "Generated image attachment_id=image-1",
         savedPath: null,
@@ -5045,7 +5049,12 @@ test("renders completed image generation inline before the following assistant m
       url: imageUrl,
     },
   ]);
-  assert.equal(entries[0]?.text, "A small lighthouse");
+  assert.equal(entries[0]?.kind, "tool");
+  assert.equal(entries[0]?.toolName, "Image generation");
+  assert.equal(entries[0]?.toolStatus, "completed");
+  assert.equal(entries[0]?.text, "Generated image.");
+  assert.match(entries[0]?.toolDetails ?? "", /A small lighthouse/);
+  assert.match(entries[0]?.toolDetails ?? "", /\/tmp\/reference\.png/);
 });
 
 test("uses the inline image when artifact saving failed", () => {
@@ -5056,6 +5065,7 @@ test("uses the inline image when artifact saving failed", () => {
         type: "imageGeneration",
         id: "image-1",
         status: "completed",
+        arguments: { prompt: "A watercolor forest" },
         revisedPrompt: null,
         result: "Generated image attachment_id=image-1",
         savedPath: null,
@@ -5066,7 +5076,8 @@ test("uses the inline image when artifact saving failed", () => {
 
   assert.equal(entry?.attachments[0]?.url, imageUrl);
   assert.equal(entry?.attachments[0]?.path, undefined);
-  assert.equal(entry?.text, "Generated image.");
+  assert.equal(entry?.kind, "tool");
+  assert.match(entry?.toolDetails ?? "", /A watercolor forest/);
 });
 
 test("does not render failed or malformed generated images inline", () => {
@@ -5076,6 +5087,7 @@ test("does not render failed or malformed generated images inline", () => {
         type: "imageGeneration",
         id: "failed-image",
         status: "failed",
+        arguments: { prompt: "A broken request" },
         revisedPrompt: null,
         result: "provider failed",
         savedPath: null,
@@ -5085,6 +5097,7 @@ test("does not render failed or malformed generated images inline", () => {
         type: "imageGeneration",
         id: "malformed-image",
         status: "completed",
+        arguments: { prompt: "Unsafe payload" },
         revisedPrompt: null,
         result: "Generated image attachment_id=image-2",
         savedPath: null,
@@ -5095,6 +5108,8 @@ test("does not render failed or malformed generated images inline", () => {
 
   assert.deepEqual(entries[0]?.attachments, []);
   assert.equal(entries[0]?.text, "Image generation failed.");
+  assert.equal(entries[0]?.toolStatus, "failed");
+  assert.match(entries[0]?.toolDetails ?? "", /provider failed/);
   assert.deepEqual(entries[1]?.attachments, []);
   assert.equal(entries[1]?.text, "Generated image unavailable.");
 });
@@ -5106,6 +5121,7 @@ test("falls back to a saved generated image when the inline payload is missing",
         type: "imageGeneration",
         id: "image-1",
         status: "completed",
+        arguments: { prompt: "Saved artifact" },
         revisedPrompt: null,
         result: "Generated image attachment_id=image-1",
         savedPath: "/tmp/generated.png",
@@ -5120,6 +5136,87 @@ test("falls back to a saved generated image when the inline payload is missing",
       label: "generated.png",
       path: "/tmp/generated.png",
     },
+  ]);
+});
+
+test("keeps running image generation as one tool item with bounded expandable arguments", () => {
+  const prompt = "paint a detailed observatory ".repeat(2_000);
+  const [entry] = buildConversationEntries(
+    makeThread([
+      {
+        type: "imageGeneration",
+        id: "image-running",
+        status: "inProgress",
+        arguments: {
+          prompt,
+          num_last_images_to_include: 2,
+        },
+        revisedPrompt: null,
+        result: "",
+        savedPath: null,
+        imageUrl: null,
+      },
+    ]),
+  );
+
+  assert.equal(entry?.id, "image-running");
+  assert.equal(entry?.kind, "tool");
+  assert.equal(entry?.toolStatus, "inProgress");
+  assert.equal(entry?.text, "Generating image…");
+  assert.equal(entry?.toolDetailsDeferred, true);
+  assert.doesNotMatch(entry?.toolDetails ?? "", /paint a detailed observatory/);
+  assert.match(entry?.toolDetailsFactory?.() ?? "", /paint a detailed observatory/);
+  assert.match(entry?.toolDetailsFactory?.() ?? "", /num_last_images_to_include/);
+  assert.deepEqual(entry?.attachments, []);
+});
+
+test("keeps consecutive image generation calls as distinct causal tool items", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "imageGeneration",
+        id: "image-1",
+        status: "completed",
+        arguments: { prompt: "first" },
+        revisedPrompt: null,
+        result: "generated first",
+        savedPath: "/tmp/first.png",
+        imageUrl: null,
+      },
+      {
+        type: "agentMessage",
+        id: "between",
+        text: "Generating another variation.",
+        phase: null,
+        memoryCitation: null,
+      },
+      {
+        type: "imageGeneration",
+        id: "image-2",
+        status: "failed",
+        arguments: { prompt: "second" },
+        revisedPrompt: null,
+        result: "provider unavailable",
+        savedPath: null,
+        imageUrl: null,
+      },
+    ]),
+  );
+
+  assert.deepEqual(entries.map((entry) => entry.id), [
+    "image-1",
+    "between",
+    "image-2",
+  ]);
+  assert.deepEqual(entries.map((entry) => entry.kind), [
+    "tool",
+    "message",
+    "tool",
+  ]);
+  assert.deepEqual(entries.map((entry) => entry.toolStatus ?? null), [
+    "completed",
+    null,
+    "failed",
   ]);
 });
 

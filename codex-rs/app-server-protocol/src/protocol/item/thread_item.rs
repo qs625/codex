@@ -535,6 +535,8 @@ pub enum ThreadItem {
     ImageGeneration {
         id: String,
         status: String,
+        #[cfg_attr(feature = "schema-export", ts(type = "unknown"))]
+        arguments: JsonValue,
         revised_prompt: Option<String>,
         result: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

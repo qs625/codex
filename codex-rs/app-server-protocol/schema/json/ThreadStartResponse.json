@@ -3249,6 +3249,7 @@
         },
         {
           "properties": {
+            "arguments": true,
             "id": {
               "type": "string"
             },
@@ -3289,6 +3290,7 @@
             }
           },
           "required": [
+            "arguments",
             "id",
             "result",
             "status",

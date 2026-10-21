@@ -308,6 +308,7 @@ export type ThreadItem = ThreadItemTimestamps &
         type: "imageGeneration";
         id: string;
         status: string | null;
+        arguments: unknown;
         revisedPrompt: string | null;
         result: string | null;
         savedPath: string | null;

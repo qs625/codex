@@ -271,7 +271,8 @@ impl ThreadHistoryBuilder {
     pub(super) fn handle_image_generation_begin(&mut self, payload: &ImageGenerationBeginEvent) {
         let item = ThreadItem::ImageGeneration {
             id: payload.call_id.clone(),
-            status: String::new(),
+            status: "inProgress".to_string(),
+            arguments: payload.arguments.clone(),
             revised_prompt: None,
             result: String::new(),
             saved_path: None,
@@ -284,6 +285,7 @@ impl ThreadHistoryBuilder {
         let item = ThreadItem::ImageGeneration {
             id: payload.call_id.clone(),
             status: payload.status.clone(),
+            arguments: payload.arguments.clone(),
             revised_prompt: payload.revised_prompt.clone(),
             result: payload.result.clone(),
             saved_path: payload.saved_path.clone(),

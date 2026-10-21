@@ -923,29 +923,38 @@ function buildConversationItemEntries(
 
   if (item.type === "imageGeneration") {
     const label = item.savedPath ? basename(item.savedPath) : "Generated image";
-    const promptText = item.revisedPrompt?.trim();
     const completed = item.status === "completed";
     const imageUrl = completed ? supportedGeneratedImageUrl(item.imageUrl) : null;
     const hasCompletedImage = completed && Boolean(imageUrl || item.savedPath);
-    const captionText = item.status === "failed"
-      ? "Image generation failed."
-      : hasCompletedImage
-        ? promptText && promptText.length > 0
-          ? promptText
-          : item.savedPath
-            ? `Generated ${label}.`
-            : "Generated image."
-        : completed
-          ? "Generated image unavailable."
-          : "Generating image…";
+    const failed = item.status === "failed";
+    const output = failed
+      ? { error: item.result }
+      : {
+          revisedPrompt: item.revisedPrompt,
+          savedPath: item.savedPath,
+          imageAvailable: hasCompletedImage,
+        };
     return [
       {
         id: item.id,
-        kind: "message" as const,
+        kind: "tool" as const,
         author,
-        role: "agent" as const,
-        text: captionText,
+        role: "system" as const,
+        text: failed
+          ? "Image generation failed."
+          : completed
+            ? hasCompletedImage
+              ? "Generated image."
+              : "Generated image unavailable."
+            : "Generating image…",
         timestamp,
+        toolName: "Image generation",
+        toolStatus: item.status ?? "inProgress",
+        ...toolDetails(
+          () => formatStructuredToolDetails(item.arguments, output),
+          [item.arguments, output],
+        ),
+        toolCategory: "external",
         attachments: imageUrl
           ? [
               {

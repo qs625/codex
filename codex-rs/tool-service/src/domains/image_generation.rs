@@ -5,6 +5,7 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_image::PromptImageMode;
 use codex_utils_image::decode_base64_image_bytes;
 use codex_utils_image::load_for_prompt_bytes;
+use codex_utils_string::truncate_middle_chars;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::models::FunctionCallOutputBody;
 use protocol::models::FunctionCallOutputContentItem;
@@ -37,6 +38,7 @@ const TOOL_NAME: &str = "imagegen";
 const MAX_EDIT_IMAGES: usize = 5;
 const MAX_GENERATED_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_GENERATED_IMAGE_BASE64_BYTES: usize = MAX_GENERATED_IMAGE_BYTES.div_ceil(3) * 4;
+const MAX_DISPLAY_ERROR_CHARS: usize = 2_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -119,22 +121,40 @@ pub(crate) async fn dispatch(
     cancellation_token: CancellationToken,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let args: ImagegenArgs = serde_json::from_str(call.function_arguments()?)
-        .map_err(|error| FunctionCallError::RespondToModel(error.to_string()))?;
-    if args.prompt.trim().is_empty() {
-        return Err(FunctionCallError::RespondToModel(
-            "`prompt` must not be empty".to_string(),
-        ));
-    }
-    let image_urls =
-        select_images(&args, attempt_context.visible_images(), turn.as_ref()).await?;
+    let raw_arguments = call.function_arguments()?;
+    let arguments = image_generation_display_arguments(raw_arguments);
     turn.emit_event(EventMsg::ImageGenerationBegin(
         ImageGenerationBeginEvent {
             call_id: call.call_id.clone(),
             turn_id: turn.runtime_turn_id(),
+            arguments: arguments.clone(),
         },
     ))
     .await;
+    let args: ImagegenArgs = match serde_json::from_str(raw_arguments) {
+        Ok(args) => args,
+        Err(error) => {
+            let error = FunctionCallError::RespondToModel(error.to_string());
+            emit_image_generation_failure(turn.as_ref(), &call.call_id, &arguments, &error).await;
+            return Err(error);
+        }
+    };
+    if args.prompt.trim().is_empty() {
+        let error = FunctionCallError::RespondToModel(
+            "`prompt` must not be empty".to_string(),
+        );
+        emit_image_generation_failure(turn.as_ref(), &call.call_id, &arguments, &error).await;
+        return Err(error);
+    }
+    let image_urls =
+        match select_images(&args, attempt_context.visible_images(), turn.as_ref()).await {
+            Ok(image_urls) => image_urls,
+            Err(error) => {
+                emit_image_generation_failure(turn.as_ref(), &call.call_id, &arguments, &error)
+                    .await;
+                return Err(error);
+            }
+        };
     let request = if image_urls.is_empty() {
         model_service_api::ImageGenerationRequest::Generate {
             prompt: args.prompt,
@@ -176,20 +196,7 @@ pub(crate) async fn dispatch(
     let output = match generated {
         Ok(output) => output,
         Err(error) => {
-            if cancellation_token.is_cancelled() {
-                return Err(error);
-            }
-            turn.emit_event(EventMsg::ImageGenerationEnd(
-                ImageGenerationEndEvent {
-                    call_id: call.call_id.clone(),
-                    status: "failed".to_string(),
-                    revised_prompt: None,
-                    result: error.to_string(),
-                    saved_path: None,
-                    image_url: None,
-                },
-            ))
-            .await;
+            emit_image_generation_failure(turn.as_ref(), &call.call_id, &arguments, &error).await;
             return Err(error);
         }
     };
@@ -197,6 +204,7 @@ pub(crate) async fn dispatch(
         ImageGenerationEndEvent {
             call_id: call.call_id.clone(),
             status: "completed".to_string(),
+            arguments,
             revised_prompt: None,
             result: format!(
                 "Generated image attachment_id={}{}",
@@ -218,6 +226,93 @@ pub(crate) async fn dispatch(
         result: Box::new(output),
         post_tool_use_payload: None,
     })
+}
+
+fn image_generation_display_arguments(raw_arguments: &str) -> serde_json::Value {
+    let Ok(serde_json::Value::Object(arguments)) = serde_json::from_str(raw_arguments) else {
+        return json!({"malformed": true});
+    };
+    let mut display_arguments = serde_json::Map::new();
+    if let Some(prompt) = arguments.get("prompt") {
+        display_arguments.insert(
+            "prompt".to_string(),
+            match prompt {
+                serde_json::Value::String(prompt) => {
+                    serde_json::Value::String(redact_inline_payload(prompt))
+                }
+                _ => serde_json::Value::String("<invalid: expected string>".to_string()),
+            },
+        );
+    }
+    if let Some(paths) = arguments.get("referenced_image_paths") {
+        display_arguments.insert(
+            "referenced_image_paths".to_string(),
+            match paths {
+                serde_json::Value::Array(paths) => serde_json::Value::Array(
+                    paths
+                        .iter()
+                        .map(|path| match path {
+                            serde_json::Value::String(path) => {
+                                serde_json::Value::String(redact_inline_payload(path))
+                            }
+                            _ => serde_json::Value::String(
+                                "<invalid: expected path string>".to_string(),
+                            ),
+                        })
+                        .collect(),
+                ),
+                _ => serde_json::Value::String("<invalid: expected array>".to_string()),
+            },
+        );
+    }
+    if let Some(count) = arguments.get("num_last_images_to_include") {
+        display_arguments.insert(
+            "num_last_images_to_include".to_string(),
+            if count.is_u64() {
+                count.clone()
+            } else {
+                serde_json::Value::String("<invalid: expected integer>".to_string())
+            },
+        );
+    }
+    serde_json::Value::Object(display_arguments)
+}
+
+fn redact_inline_payload(value: &str) -> String {
+    let lowercase = value.to_ascii_lowercase();
+    if lowercase.contains("data:image/")
+        || lowercase.contains(";base64,")
+        || lowercase.starts_with("blob:")
+    {
+        "[redacted inline image payload]".to_string()
+    } else {
+        codex_secrets::redact_secrets(value.to_string())
+    }
+}
+
+fn bounded_image_generation_error(error: &FunctionCallError) -> String {
+    let redacted = redact_inline_payload(&error.to_string());
+    truncate_middle_chars(&redacted, MAX_DISPLAY_ERROR_CHARS)
+}
+
+async fn emit_image_generation_failure(
+    turn: &dyn thread_service_api::ThreadRuntimeCapability,
+    call_id: &str,
+    arguments: &serde_json::Value,
+    error: &FunctionCallError,
+) {
+    turn.emit_event(EventMsg::ImageGenerationEnd(
+        ImageGenerationEndEvent {
+            call_id: call_id.to_string(),
+            status: "failed".to_string(),
+            arguments: arguments.clone(),
+            revised_prompt: None,
+            result: bounded_image_generation_error(error),
+            saved_path: None,
+            image_url: None,
+        },
+    ))
+    .await;
 }
 
 async fn select_images(
@@ -571,6 +666,74 @@ mod tests {
             "image_attachment_ids": ["legacy"],
         }))
         .expect_err("non-official attachment selector must be rejected");
+    }
+
+    #[test]
+    fn display_arguments_allowlist_invocation_fields_and_drop_inline_data() {
+        let arguments = image_generation_display_arguments(
+            r#"{
+                "prompt":"edit the reference",
+                "referenced_image_paths":["/tmp/one.png"],
+                "num_last_images_to_include":2,
+                "image_url":"data:image/png;base64,c2VjcmV0",
+                "private_extension":"secret"
+            }"#,
+        );
+
+        assert_eq!(
+            arguments,
+            json!({
+                "prompt": "edit the reference",
+                "referenced_image_paths": ["/tmp/one.png"],
+                "num_last_images_to_include": 2,
+            })
+        );
+        assert!(!arguments.to_string().contains("base64"));
+        assert!(!arguments.to_string().contains("secret"));
+        assert_eq!(
+            image_generation_display_arguments("{"),
+            json!({"malformed": true})
+        );
+        assert_eq!(
+            image_generation_display_arguments(
+                r#"{
+                    "prompt":{"nested":"data:image/png;base64,c2VjcmV0"},
+                    "referenced_image_paths":[
+                        "data:image/png;base64,c2VjcmV0",
+                        {"private":"secret"}
+                    ],
+                    "num_last_images_to_include":"two"
+                }"#,
+            ),
+            json!({
+                "prompt": "<invalid: expected string>",
+                "referenced_image_paths": [
+                    "[redacted inline image payload]",
+                    "<invalid: expected path string>",
+                ],
+                "num_last_images_to_include": "<invalid: expected integer>",
+            })
+        );
+    }
+
+    #[test]
+    fn display_error_is_bounded_and_redacts_secrets_and_inline_payloads() {
+        let long_error = FunctionCallError::RespondToModel(format!(
+            "token=super-secret {}",
+            "provider failure ".repeat(500)
+        ));
+        let bounded = bounded_image_generation_error(&long_error);
+        assert!(bounded.len() < long_error.to_string().len());
+        assert!(bounded.len() <= MAX_DISPLAY_ERROR_CHARS + 128);
+        assert!(!bounded.contains("super-secret"));
+
+        let inline_error = FunctionCallError::RespondToModel(
+            "provider returned data:image/png;base64,c2VjcmV0".to_string(),
+        );
+        assert_eq!(
+            bounded_image_generation_error(&inline_error),
+            "[redacted inline image payload]"
+        );
     }
 
     #[test]

@@ -206,6 +206,7 @@ impl ImageGenerationItem {
         EventMsg::ImageGenerationEnd(ImageGenerationEndEvent {
             call_id: self.id.clone(),
             status: self.status.clone(),
+            arguments: serde_json::Value::Null,
             revised_prompt: self.revised_prompt.clone(),
             result: self.result.clone(),
             saved_path: self.saved_path.clone(),
