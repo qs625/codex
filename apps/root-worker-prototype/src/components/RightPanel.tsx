@@ -3873,6 +3873,9 @@ function CwdFileTreePanel({
   rootPath: string | null;
   hasThread: boolean;
 }) {
+  const expandedDirectoryLookup =
+    buildCwdTreeExpandedDirectoryLookup(expandedDirectories);
+
   if (!rootPath) {
     return (
       <div className="preview-empty">
@@ -3921,7 +3924,7 @@ function CwdFileTreePanel({
               entriesByPath={entriesByPath}
               entry={entry}
               errorsByPath={errorsByPath}
-              expandedDirectories={expandedDirectories}
+              expandedDirectoryLookup={expandedDirectoryLookup}
               loadingPath={loadingPath}
               onOpenFile={onOpenFile}
               onToggleDirectory={onToggleDirectory}
@@ -3947,7 +3950,7 @@ function CwdTreeEntryRow({
   entriesByPath,
   entry,
   errorsByPath,
-  expandedDirectories,
+  expandedDirectoryLookup,
   loadingPath,
   onOpenFile,
   onToggleDirectory,
@@ -3956,13 +3959,13 @@ function CwdTreeEntryRow({
   entriesByPath: Record<string, FileTreeEntry[]>;
   entry: FileTreeEntry;
   errorsByPath: Record<string, string>;
-  expandedDirectories: string[];
+  expandedDirectoryLookup: ReadonlySet<string>;
   loadingPath: string | null;
   onOpenFile: (path: string) => void;
   onToggleDirectory: (path: string) => void;
 }) {
   const isDirectory = entry.kind === "directory";
-  const isExpanded = isDirectory && expandedDirectories.includes(entry.path);
+  const isExpanded = isDirectory && expandedDirectoryLookup.has(entry.path);
   const childEntries = entriesByPath[entry.path] ?? [];
   const childError = errorsByPath[entry.path] ?? null;
   const isLoading = loadingPath === entry.path;
@@ -4017,7 +4020,7 @@ function CwdTreeEntryRow({
               entriesByPath={entriesByPath}
               entry={child}
               errorsByPath={errorsByPath}
-              expandedDirectories={expandedDirectories}
+              expandedDirectoryLookup={expandedDirectoryLookup}
               loadingPath={loadingPath}
               onOpenFile={onOpenFile}
               onToggleDirectory={onToggleDirectory}
@@ -4041,6 +4044,12 @@ function CwdTreeEntryRow({
       ) : null}
     </>
   );
+}
+
+export function buildCwdTreeExpandedDirectoryLookup(
+  expandedDirectories: readonly string[],
+) {
+  return new Set(expandedDirectories);
 }
 
 function formatSkillKind(kind: ThreadSkill["kind"]) {
