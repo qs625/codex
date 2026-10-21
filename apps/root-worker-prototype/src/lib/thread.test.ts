@@ -2936,6 +2936,79 @@ test("command item notifications create a visible running command and complete t
   });
 });
 
+test("image generation live notifications upsert one item and keep terminal state", () => {
+  const runningItem: ThreadItem = {
+    type: "imageGeneration",
+    id: "image-call-1",
+    status: "inProgress",
+    arguments: { prompt: "A safe prompt" },
+    revisedPrompt: null,
+    result: "",
+    savedPath: null,
+    imageUrl: null,
+  };
+  const started = updateThreadItemNotification(
+    makeThread(),
+    "item/started",
+    "turn-1",
+    runningItem,
+    { startedAtMs: 1_000 },
+  );
+  const completed = updateThreadItemNotification(
+    started,
+    "item/completed",
+    "turn-1",
+    {
+      ...runningItem,
+      status: "completed",
+      revisedPrompt: "A refined safe prompt",
+      result: "Generated image attachment_id=image-1",
+      imageUrl: "data:image/png;base64,cG5n",
+    },
+    { completedAtMs: 2_000 },
+  );
+  const afterLateBegin = updateThreadItemNotification(
+    completed,
+    "item/started",
+    "turn-1",
+    runningItem,
+    { startedAtMs: 1_500 },
+  );
+  const afterCompatibleCoreItem = updateThreadItemNotification(
+    afterLateBegin,
+    "item/completed",
+    "turn-1",
+    {
+      ...runningItem,
+      status: "completed",
+      arguments: null,
+      result: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
+    },
+    { completedAtMs: 2_100 },
+  );
+
+  assert.equal(afterCompatibleCoreItem.turns[0]?.items.length, 1);
+  assert.deepEqual(afterCompatibleCoreItem.turns[0]?.items[0], {
+    ...runningItem,
+    status: "completed",
+    revisedPrompt: "A refined safe prompt",
+    result: "Generated image attachment_id=image-1",
+    imageUrl: "data:image/png;base64,cG5n",
+    startedAtMs: 1_000,
+    completedAtMs: 2_100,
+  });
+  const entries = buildConversationEntries(afterCompatibleCoreItem);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.toolStatus, "completed");
+  assert.deepEqual(entries[0]?.attachments, [
+    {
+      kind: "image",
+      label: "Generated image",
+      url: "data:image/png;base64,cG5n",
+    },
+  ]);
+});
+
 test("command start notifications create new active command identity for live projections", () => {
   const thread = makeThread();
   const commandStart = makeCommandExecution({

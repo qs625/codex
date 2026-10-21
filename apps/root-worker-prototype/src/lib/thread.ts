@@ -2831,6 +2831,35 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
   }
 
   if (
+    existing.type === "imageGeneration" &&
+    next.type === "imageGeneration"
+  ) {
+    if (
+      isTerminalImageGenerationStatus(existing.status) &&
+      !isTerminalImageGenerationStatus(next.status)
+    ) {
+      return {
+        ...existing,
+        ...timestamps,
+      };
+    }
+    return {
+      ...existing,
+      ...next,
+      ...timestamps,
+      arguments:
+        next.arguments === null ? existing.arguments : next.arguments,
+      revisedPrompt: next.revisedPrompt ?? existing.revisedPrompt,
+      result:
+        next.arguments === null && existing.result
+          ? existing.result
+          : next.result || existing.result,
+      savedPath: next.savedPath ?? existing.savedPath,
+      imageUrl: next.imageUrl ?? existing.imageUrl,
+    };
+  }
+
+  if (
     existing.type === "collabAgentToolCall" &&
     next.type === "collabAgentToolCall"
   ) {
@@ -2864,6 +2893,10 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
     ...next,
     ...timestamps,
   };
+}
+
+function isTerminalImageGenerationStatus(status: string) {
+  return status === "completed" || status === "failed";
 }
 
 function normalizeThreadItemSnapshot(item: ThreadItem): ThreadItem {

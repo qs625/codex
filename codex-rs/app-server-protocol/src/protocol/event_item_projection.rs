@@ -48,6 +48,20 @@ pub enum ProjectedEventItem {
 /// `ResponseItem` directly, while live notifications and persisted thread
 /// replay share this display projection.
 pub fn project_event_msg_item(event: &EventMsg) -> Option<ProjectedEventItem> {
+    project_event_msg_item_with_fallback_time(event, None)
+}
+
+pub fn project_event_msg_item_at(
+    event: &EventMsg,
+    fallback_lifecycle_at_ms: i64,
+) -> Option<ProjectedEventItem> {
+    project_event_msg_item_with_fallback_time(event, Some(fallback_lifecycle_at_ms))
+}
+
+fn project_event_msg_item_with_fallback_time(
+    event: &EventMsg,
+    fallback_lifecycle_at_ms: Option<i64>,
+) -> Option<ProjectedEventItem> {
     match event {
         EventMsg::ItemStarted(event) => {
             let item = thread_item_from_turn_item(event.item.clone())?;
@@ -216,6 +230,32 @@ pub fn project_event_msg_item(event: &EventMsg) -> Option<ProjectedEventItem> {
                 occurred_at_ms: event.occurred_at_ms,
             },
             completed_at_ms: event.occurred_at_ms,
+        }),
+        EventMsg::ImageGenerationBegin(event) => Some(ProjectedEventItem::Started {
+            turn_id: event.turn_id.clone(),
+            item: ThreadItem::ImageGeneration {
+                id: event.call_id.clone(),
+                status: "inProgress".to_string(),
+                arguments: event.arguments.clone(),
+                revised_prompt: None,
+                result: String::new(),
+                saved_path: None,
+                image_url: None,
+            },
+            started_at_ms: fallback_lifecycle_at_ms?,
+        }),
+        EventMsg::ImageGenerationEnd(event) => Some(ProjectedEventItem::Completed {
+            turn_id: String::new(),
+            item: ThreadItem::ImageGeneration {
+                id: event.call_id.clone(),
+                status: event.status.clone(),
+                arguments: event.arguments.clone(),
+                revised_prompt: event.revised_prompt.clone(),
+                result: event.result.clone(),
+                saved_path: event.saved_path.clone(),
+                image_url: event.image_url.clone(),
+            },
+            completed_at_ms: fallback_lifecycle_at_ms?,
         }),
         _ => None,
     }
@@ -429,6 +469,8 @@ mod tests {
     use protocol::protocol::CommandExecutionNotificationDisplayEvent;
     use protocol::protocol::CommandWaitDisplayEvent;
     use protocol::protocol::CommandWriteStdinDisplayEvent;
+    use protocol::protocol::ImageGenerationBeginEvent;
+    use protocol::protocol::ImageGenerationEndEvent;
     use protocol::protocol::WorkflowRunProgressDisplayEvent;
 
     #[test]
@@ -560,5 +602,71 @@ mod tests {
                 completed_at_ms: 5678,
             }),
         );
+    }
+
+    #[test]
+    fn image_generation_begin_and_end_project_with_safe_arguments_and_result() {
+        let arguments = serde_json::json!({
+            "prompt": "A lighthouse at dusk",
+            "num_last_images_to_include": 1
+        });
+        let begin = EventMsg::ImageGenerationBegin(ImageGenerationBeginEvent {
+            call_id: "image-call-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            arguments: arguments.clone(),
+        });
+        assert_eq!(
+            project_event_msg_item_at(&begin, 1_234),
+            Some(ProjectedEventItem::Started {
+                turn_id: "turn-1".to_string(),
+                item: ThreadItem::ImageGeneration {
+                    id: "image-call-1".to_string(),
+                    status: "inProgress".to_string(),
+                    arguments: arguments.clone(),
+                    revised_prompt: None,
+                    result: String::new(),
+                    saved_path: None,
+                    image_url: None,
+                },
+                started_at_ms: 1_234,
+            }),
+        );
+
+        let end = EventMsg::ImageGenerationEnd(ImageGenerationEndEvent {
+            call_id: "image-call-1".to_string(),
+            status: "completed".to_string(),
+            arguments: arguments.clone(),
+            revised_prompt: Some("A lighthouse at blue hour".to_string()),
+            result: "Generated image attachment_id=image-1".to_string(),
+            saved_path: None,
+            image_url: Some("data:image/png;base64,cG5n".to_string()),
+        });
+        assert_eq!(
+            project_event_msg_item_at(&end, 5_678),
+            Some(ProjectedEventItem::Completed {
+                turn_id: String::new(),
+                item: ThreadItem::ImageGeneration {
+                    id: "image-call-1".to_string(),
+                    status: "completed".to_string(),
+                    arguments,
+                    revised_prompt: Some("A lighthouse at blue hour".to_string()),
+                    result: "Generated image attachment_id=image-1".to_string(),
+                    saved_path: None,
+                    image_url: Some("data:image/png;base64,cG5n".to_string()),
+                },
+                completed_at_ms: 5_678,
+            }),
+        );
+    }
+
+    #[test]
+    fn image_generation_projection_requires_a_live_fallback_timestamp() {
+        let event = EventMsg::ImageGenerationBegin(ImageGenerationBeginEvent {
+            call_id: "image-call-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            arguments: serde_json::json!({"prompt": "safe"}),
+        });
+
+        assert_eq!(project_event_msg_item(&event), None);
     }
 }

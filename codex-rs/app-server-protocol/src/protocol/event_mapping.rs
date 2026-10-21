@@ -18,6 +18,7 @@ use crate::protocol::ThreadItem;
 use crate::protocol::common::ServerNotification;
 use crate::protocol::event_item_projection::ProjectedEventItem;
 use crate::protocol::event_item_projection::project_event_msg_item;
+use crate::protocol::event_item_projection::project_event_msg_item_at;
 use crate::protocol::item_builders::build_command_execution_begin_item;
 use crate::protocol::item_builders::build_command_execution_end_item;
 use crate::protocol::item_builders::convert_patch_changes;
@@ -624,6 +625,37 @@ pub fn item_event_to_server_notification(
     })
 }
 
+pub fn item_event_to_server_notification_at(
+    msg: EventMsg,
+    thread_id: &str,
+    turn_id: &str,
+    fallback_lifecycle_at_ms: i64,
+) -> Option<ServerNotification> {
+    let projected = project_event_msg_item_at(&msg, fallback_lifecycle_at_ms)?;
+    Some(match projected {
+        ProjectedEventItem::Started {
+            item,
+            started_at_ms,
+            ..
+        } => ServerNotification::ItemStarted(ItemStartedNotification {
+            thread_id: thread_id.to_string(),
+            turn_id: turn_id.to_string(),
+            item,
+            started_at_ms,
+        }),
+        ProjectedEventItem::Completed {
+            item,
+            completed_at_ms,
+            ..
+        } => ServerNotification::ItemCompleted(ItemCompletedNotification {
+            thread_id: thread_id.to_string(),
+            turn_id: turn_id.to_string(),
+            item,
+            completed_at_ms,
+        }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -652,6 +684,7 @@ mod tests {
     use protocol::protocol::ExecOutputStream;
     use protocol::protocol::InterAgentCommunication;
     use protocol::protocol::InterAgentOperation;
+    use protocol::protocol::ImageGenerationEndEvent;
     use protocol::protocol::ItemCompletedEvent;
     use protocol::protocol::ItemStartedEvent;
     use protocol::protocol::ResponseItemCompletedEvent;
@@ -690,6 +723,43 @@ mod tests {
             }
             other => panic!("expected command execution output delta, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn image_generation_end_maps_to_item_completed_with_outer_turn_id() {
+        let arguments = json!({"prompt": "safe prompt"});
+        let notification = item_event_to_server_notification_at(
+            EventMsg::ImageGenerationEnd(ImageGenerationEndEvent {
+                call_id: "image-call-1".to_string(),
+                status: "failed".to_string(),
+                arguments: arguments.clone(),
+                revised_prompt: None,
+                result: "provider unavailable".to_string(),
+                saved_path: None,
+                image_url: None,
+            }),
+            "thread-1",
+            "turn-1",
+            5_678,
+        );
+
+        assert_item_completed_server_notification(
+            notification,
+            ItemCompletedNotification {
+                thread_id: "thread-1".to_string(),
+                turn_id: "turn-1".to_string(),
+                item: ThreadItem::ImageGeneration {
+                    id: "image-call-1".to_string(),
+                    status: "failed".to_string(),
+                    arguments,
+                    revised_prompt: None,
+                    result: "provider unavailable".to_string(),
+                    saved_path: None,
+                    image_url: None,
+                },
+                completed_at_ms: 5_678,
+            },
+        );
     }
 
     fn test_cwd() -> codex_utils_absolute_path::AbsolutePathBuf {

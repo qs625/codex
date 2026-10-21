@@ -85,6 +85,7 @@ use app_server_protocol::TurnStatus;
 use app_server_protocol::WarningNotification;
 use app_server_protocol::guardian_auto_approval_review_notification;
 use app_server_protocol::item_event_to_server_notification;
+use app_server_protocol::item_event_to_server_notification_at;
 use codex_sandboxing_api::policy_transforms::intersect_permission_profiles;
 use codex_shell_utils::shlex_join;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -646,13 +647,28 @@ pub(crate) async fn apply_bespoke_event_handling(
             | EventMsg::ThreadGoalUpdateCompleted(_)
             | EventMsg::ClientRecovery(_)
             | EventMsg::ModelStreamRecovery(_)
+            | EventMsg::ImageGenerationBegin(_)
+            | EventMsg::ImageGenerationEnd(_)
             | EventMsg::PatchApplyUpdated(_)
             | EventMsg::TerminalInteraction(_)) => {
-                if let Some(notification) = item_event_to_server_notification(
+                let notification = if matches!(
                     msg,
-                    &conversation_id.to_string(),
-                    &event_turn_id,
+                    EventMsg::ImageGenerationBegin(_) | EventMsg::ImageGenerationEnd(_)
                 ) {
+                    item_event_to_server_notification_at(
+                        msg,
+                        &conversation_id.to_string(),
+                        &event_turn_id,
+                        now_unix_timestamp_ms(),
+                    )
+                } else {
+                    item_event_to_server_notification(
+                        msg,
+                        &conversation_id.to_string(),
+                        &event_turn_id,
+                    )
+                };
+                if let Some(notification) = notification {
                     outgoing.send_server_notification(notification).await;
                 }
             }
