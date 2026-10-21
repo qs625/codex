@@ -8,6 +8,7 @@ use http::HeaderValue;
 use http::Method;
 use http::header::CONTENT_TYPE;
 use model_service_api::ApiError;
+use model_service_api::CHATGPT_CODEX_BASE_URL;
 use model_service_api::ImageGenerationRequest;
 use model_service_api::ImageGenerationResult;
 use model_service_api::Provider;
@@ -74,24 +75,37 @@ impl<T: HttpTransport> ImageGenerationClient<T> {
                     .await?
             }
             ImageGenerationRequest::Edit { prompt, image_urls } => {
-                let boundary = format!("morpheus-image-{}", uuid::Uuid::new_v4().simple());
-                let body = edit_multipart_body(&prompt, &image_urls, &boundary)?;
-                self.session
-                    .execute_with(
-                        Method::POST,
-                        "images/edits",
-                        headers,
-                        None,
-                        |request| {
-                            let content_type =
-                                format!("multipart/form-data; boundary={boundary}");
-                            if let Ok(value) = HeaderValue::from_str(&content_type) {
-                                request.headers.insert(CONTENT_TYPE, value);
-                            }
-                            request.body = Some(RequestBody::Raw(Bytes::from(body.clone())));
-                        },
-                    )
-                    .await?
+                if self.session.provider().base_url.trim_end_matches('/')
+                    == CHATGPT_CODEX_BASE_URL
+                {
+                    self.session
+                        .execute(
+                            Method::POST,
+                            "images/edits",
+                            headers,
+                            Some(edit_json_body(&prompt, &image_urls)?),
+                        )
+                        .await?
+                } else {
+                    let boundary = format!("morpheus-image-{}", uuid::Uuid::new_v4().simple());
+                    let body = edit_multipart_body(&prompt, &image_urls, &boundary)?;
+                    self.session
+                        .execute_with(
+                            Method::POST,
+                            "images/edits",
+                            headers,
+                            None,
+                            |request| {
+                                let content_type =
+                                    format!("multipart/form-data; boundary={boundary}");
+                                if let Ok(value) = HeaderValue::from_str(&content_type) {
+                                    request.headers.insert(CONTENT_TYPE, value);
+                                }
+                                request.body = Some(RequestBody::Raw(Bytes::from(body.clone())));
+                            },
+                        )
+                        .await?
+                }
             }
         };
         let response: ImagesResponse = serde_json::from_slice(&response.body).map_err(|error| {
@@ -107,16 +121,84 @@ impl<T: HttpTransport> ImageGenerationClient<T> {
     }
 }
 
-fn edit_multipart_body(
-    prompt: &str,
-    image_urls: &[String],
-    boundary: &str,
-) -> Result<Vec<u8>, ApiError> {
+struct ValidatedEditImage {
+    data_url: String,
+    content_type: String,
+    extension: &'static str,
+    bytes: Vec<u8>,
+}
+
+fn validate_edit_images(image_urls: &[String]) -> Result<Vec<ValidatedEditImage>, ApiError> {
     if image_urls.is_empty() {
         return Err(ApiError::InvalidRequest {
             message: "image edit requires at least one input image".to_string(),
         });
     }
+    image_urls
+        .iter()
+        .map(|image_url| {
+            let (content_type, encoded) = image_url
+                .strip_prefix("data:")
+                .and_then(|value| value.split_once(";base64,"))
+                .ok_or_else(|| ApiError::InvalidRequest {
+                    message: "image edit inputs must be base64 data URLs".to_string(),
+                })?;
+            let bytes = STANDARD.decode(encoded).map_err(|error| ApiError::InvalidRequest {
+                message: format!("invalid base64 image edit input: {error}"),
+            })?;
+            let image = load_for_prompt_bytes(Path::new("image"), bytes, PromptImageMode::Original)
+                .map_err(|error| ApiError::InvalidRequest {
+                    message: format!("invalid image edit input: {error}"),
+                })?;
+            if image.mime != content_type {
+                return Err(ApiError::InvalidRequest {
+                    message: format!(
+                        "image edit media type `{content_type}` does not match decoded `{}` image",
+                        image.mime
+                    ),
+                });
+            }
+            let extension = match image.mime.as_str() {
+                "image/png" => "png",
+                "image/jpeg" => "jpg",
+                "image/webp" => "webp",
+                _ => {
+                    return Err(ApiError::InvalidRequest {
+                        message: format!("unsupported image edit media type `{content_type}`"),
+                    });
+                }
+            };
+            Ok(ValidatedEditImage {
+                data_url: image_url.clone(),
+                content_type: image.mime,
+                extension,
+                bytes: image.bytes,
+            })
+        })
+        .collect()
+}
+
+fn edit_json_body(prompt: &str, image_urls: &[String]) -> Result<serde_json::Value, ApiError> {
+    let images = validate_edit_images(image_urls)?
+        .into_iter()
+        .map(|image| json!({ "image_url": image.data_url }))
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "images": images,
+        "prompt": prompt,
+        "background": "auto",
+        "model": IMAGE_MODEL,
+        "quality": "auto",
+        "size": "auto"
+    }))
+}
+
+fn edit_multipart_body(
+    prompt: &str,
+    image_urls: &[String],
+    boundary: &str,
+) -> Result<Vec<u8>, ApiError> {
+    let images = validate_edit_images(image_urls)?;
     let mut body = Vec::new();
     push_text_part(&mut body, boundary, "model", IMAGE_MODEL);
     push_text_part(&mut body, boundary, "prompt", prompt);
@@ -124,55 +206,21 @@ fn edit_multipart_body(
     push_text_part(&mut body, boundary, "quality", "auto");
     push_text_part(&mut body, boundary, "size", "auto");
     push_text_part(&mut body, boundary, "output_format", "png");
-    let image_field = if image_urls.len() == 1 {
+    let image_field = if images.len() == 1 {
         "image"
     } else {
         "image[]"
     };
-    for (index, image_url) in image_urls.iter().enumerate() {
-        let (content_type, encoded) = image_url
-            .strip_prefix("data:")
-            .and_then(|value| value.split_once(";base64,"))
-            .ok_or_else(|| {
-                ApiError::InvalidRequest {
-                    message: "image edit inputs must be base64 data URLs".to_string(),
-                }
-            })?;
-        let bytes = STANDARD.decode(encoded).map_err(|error| ApiError::InvalidRequest {
-            message: format!("invalid base64 image edit input: {error}"),
-        })?;
-        let image = load_for_prompt_bytes(Path::new("image"), bytes, PromptImageMode::Original)
-            .map_err(|error| ApiError::InvalidRequest {
-                message: format!("invalid image edit input: {error}"),
-            })?;
-        if image.mime != content_type {
-            return Err(ApiError::InvalidRequest {
-                message: format!(
-                    "image edit media type `{content_type}` does not match decoded `{}` image",
-                    image.mime
-                ),
-            });
-        }
-        let extension = match image.mime.as_str() {
-            "image/png" => "png",
-            "image/jpeg" => "jpg",
-            "image/webp" => "webp",
-            _ => {
-                return Err(ApiError::InvalidRequest {
-                    message: format!(
-                        "unsupported image edit media type `{content_type}`"
-                    ),
-                });
-            }
-        };
+    for (index, image) in images.iter().enumerate() {
         body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
         body.extend_from_slice(
             format!(
-                "Content-Disposition: form-data; name=\"{image_field}\"; filename=\"image-{index}.{extension}\"\r\n"
+                "Content-Disposition: form-data; name=\"{image_field}\"; filename=\"image-{index}.{}\"\r\n",
+                image.extension
             )
             .as_bytes(),
         );
-        body.extend_from_slice(format!("Content-Type: {content_type}\r\n\r\n").as_bytes());
+        body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", image.content_type).as_bytes());
         body.extend_from_slice(&image.bytes);
         body.extend_from_slice(b"\r\n");
     }
@@ -192,6 +240,89 @@ fn push_text_part(body: &mut Vec<u8>, boundary: &str, name: &str, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
+    use http::StatusCode;
+    use model_service_api::RetryConfig;
+    use model_service_api::unauthenticated_auth_provider;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::time::Duration;
+    use transport_client::Request;
+    use transport_client::Response;
+    use transport_client::StreamResponse;
+    use transport_client::TransportError;
+
+    #[derive(Clone)]
+    struct ImageFixtureTransport {
+        requests: Arc<Mutex<Vec<Request>>>,
+        reject_multipart: bool,
+    }
+
+    impl ImageFixtureTransport {
+        fn accepting() -> Self {
+            Self {
+                requests: Arc::new(Mutex::new(Vec::new())),
+                reject_multipart: false,
+            }
+        }
+
+        fn chatgpt_backend() -> Self {
+            Self {
+                requests: Arc::new(Mutex::new(Vec::new())),
+                reject_multipart: true,
+            }
+        }
+
+        fn take_requests(&self) -> Vec<Request> {
+            std::mem::take(&mut *self.requests.lock().expect("lock requests"))
+        }
+    }
+
+    #[async_trait]
+    impl HttpTransport for ImageFixtureTransport {
+        async fn execute(&self, request: Request) -> Result<Response, TransportError> {
+            let is_multipart = matches!(request.body.as_ref(), Some(RequestBody::Raw(_)));
+            self.requests
+                .lock()
+                .expect("lock requests")
+                .push(request.clone());
+            if self.reject_multipart && is_multipart {
+                return Err(TransportError::Http {
+                    status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    url: Some(request.url),
+                    headers: Some(HeaderMap::new()),
+                    body: Some(r#"{"detail":"Unsupported content type"}"#.to_string()),
+                });
+            }
+            Ok(Response {
+                status: StatusCode::OK,
+                headers: HeaderMap::new(),
+                body: Bytes::from_static(br#"{"data":[{"b64_json":"result"}]}"#),
+                final_url: Some(request.url),
+            })
+        }
+
+        async fn stream(&self, _request: Request) -> Result<StreamResponse, TransportError> {
+            unreachable!("image generation uses non-streaming requests")
+        }
+    }
+
+    fn provider(base_url: &str) -> Provider {
+        Provider {
+            name: "test".to_string(),
+            base_url: base_url.to_string(),
+            query_params: None,
+            headers: HeaderMap::new(),
+            retry: RetryConfig {
+                max_attempts: 1,
+                base_delay: Duration::from_millis(1),
+                retry_429: false,
+                retry_5xx: false,
+                retry_transport: false,
+            },
+            stream_idle_timeout: Duration::from_secs(30),
+        }
+    }
 
     fn image_data_url(content_type: &str, format: image::ImageFormat) -> (String, Vec<u8>) {
         let image = image::DynamicImage::new_rgba8(1, 1);
@@ -220,6 +351,142 @@ mod tests {
         let payload_start = header_start + header.len();
         assert!(body[payload_start..].starts_with(expected));
         assert!(body[payload_start + expected.len()..].starts_with(b"\r\n"));
+    }
+
+    #[tokio::test]
+    async fn chatgpt_backend_edit_uses_ordered_data_url_json() {
+        let transport = ImageFixtureTransport::chatgpt_backend();
+        let requests = transport.clone();
+        let client = ImageGenerationClient::new(
+            transport,
+            provider(&format!("{CHATGPT_CODEX_BASE_URL}/")),
+            unauthenticated_auth_provider(),
+        );
+        let first = image_data_url("image/png", image::ImageFormat::Png).0;
+        let second = image_data_url("image/webp", image::ImageFormat::WebP).0;
+
+        let result = client
+            .generate(
+                ImageGenerationRequest::Edit {
+                    prompt: "edit these".to_string(),
+                    image_urls: vec![first.clone(), second.clone()],
+                },
+                "turn-json".to_string(),
+            )
+            .await
+            .expect("ChatGPT backend accepts JSON image edits");
+
+        assert_eq!(result.base64, "result");
+        let requests = requests.take_requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(
+            request.url,
+            "https://chatgpt.com/backend-api/codex/images/edits"
+        );
+        assert_eq!(
+            request.headers.get(IMAGE_TURN_ID_HEADER),
+            Some(&HeaderValue::from_static("turn-json"))
+        );
+        let Some(RequestBody::Json(body)) = request.body.as_ref() else {
+            panic!("ChatGPT backend image edits must use JSON");
+        };
+        assert_eq!(
+            body,
+            &json!({
+                "images": [
+                    {"image_url": first},
+                    {"image_url": second}
+                ],
+                "prompt": "edit these",
+                "background": "auto",
+                "model": IMAGE_MODEL,
+                "quality": "auto",
+                "size": "auto"
+            })
+        );
+        assert!(body.get("output_format").is_none());
+    }
+
+    #[tokio::test]
+    async fn custom_provider_edit_keeps_multipart_contract() {
+        let transport = ImageFixtureTransport::accepting();
+        let requests = transport.clone();
+        let client = ImageGenerationClient::new(
+            transport,
+            provider("https://example.test/v1"),
+            unauthenticated_auth_provider(),
+        );
+        let image_url = image_data_url("image/png", image::ImageFormat::Png).0;
+
+        client
+            .generate(
+                ImageGenerationRequest::Edit {
+                    prompt: "edit this".to_string(),
+                    image_urls: vec![image_url],
+                },
+                "turn-multipart".to_string(),
+            )
+            .await
+            .expect("custom provider accepts multipart image edits");
+
+        let requests = requests.take_requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(request.url, "https://example.test/v1/images/edits");
+        let content_type = request
+            .headers
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .expect("multipart content type");
+        assert!(content_type.starts_with("multipart/form-data; boundary=morpheus-image-"));
+        assert!(matches!(
+            request.body.as_ref(),
+            Some(RequestBody::Raw(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn prompt_only_generation_keeps_json_contract() {
+        let transport = ImageFixtureTransport::accepting();
+        let requests = transport.clone();
+        let client = ImageGenerationClient::new(
+            transport,
+            provider(CHATGPT_CODEX_BASE_URL),
+            unauthenticated_auth_provider(),
+        );
+
+        client
+            .generate(
+                ImageGenerationRequest::Generate {
+                    prompt: "draw this".to_string(),
+                },
+                "turn-generate".to_string(),
+            )
+            .await
+            .expect("prompt-only generation succeeds");
+
+        let requests = requests.take_requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(
+            request.url,
+            "https://chatgpt.com/backend-api/codex/images/generations"
+        );
+        let Some(RequestBody::Json(body)) = request.body.as_ref() else {
+            panic!("prompt-only generation must use JSON");
+        };
+        assert_eq!(
+            body,
+            &json!({
+                "model": IMAGE_MODEL,
+                "prompt": "draw this",
+                "background": "auto",
+                "quality": "auto",
+                "size": "auto",
+                "output_format": "png"
+            })
+        );
     }
 
     #[test]
