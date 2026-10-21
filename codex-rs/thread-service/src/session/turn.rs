@@ -541,7 +541,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             .await;
             return None;
         }
-        let current_input_start = sess.clone_history().await.raw_items().len();
+        let current_input_start = sess.history_len().await;
         sess.record_user_prompt_and_emit_turn_item(turn_context.as_ref(), &input, response_item)
             .await;
         current_input_history_start = Some(current_input_start);
@@ -559,7 +559,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         .await;
     record_additional_contexts(sess.as_ref(), turn_context.as_ref(), additional_contexts).await;
     if let Some(current_input_start) = current_input_history_start {
-        let current_input_end = sess.clone_history().await.raw_items().len();
+        let current_input_end = sess.history_len().await;
         current_input_history_range = Some((current_input_start, current_input_end));
     }
     if !input.is_empty() {
@@ -669,7 +669,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             next_tool_inputs = None;
         }
         let accepted_pending_input_start = if has_accepted_pending_input {
-            Some(sess.clone_history().await.raw_items().len())
+            Some(sess.history_len().await)
         } else {
             None
         };
@@ -686,7 +686,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         )
         .await;
         if let Some(accepted_pending_input_start) = accepted_pending_input_start {
-            let accepted_pending_input_end = sess.clone_history().await.raw_items().len();
+            let accepted_pending_input_end = sess.history_len().await;
             context_window_recovery_protected_range =
                 Some((accepted_pending_input_start, accepted_pending_input_end));
             context_window_recovery_history = None;

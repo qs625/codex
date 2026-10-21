@@ -1,8 +1,54 @@
 use super::*;
 use crate::session::tests::make_session_configuration_for_tests;
 use pretty_assertions::assert_eq;
+use protocol::models::ContentItem;
+use protocol::models::ResponseItem;
 use protocol::protocol::CreditsSnapshot;
 use protocol::protocol::RateLimitWindow;
+
+#[tokio::test]
+async fn history_len_tracks_the_authoritative_raw_history() {
+    let session_configuration = make_session_configuration_for_tests().await;
+    let mut state = SessionState::new(session_configuration);
+    assert_eq!(state.history_len(), 0);
+
+    state.replace_history(
+        vec![
+            ResponseItem::Message {
+                id: None,
+                role: "user".to_string(),
+                content: vec![ContentItem::InputText {
+                    text: "first".to_string(),
+                }],
+                phase: None,
+            },
+            ResponseItem::Message {
+                id: None,
+                role: "assistant".to_string(),
+                content: vec![ContentItem::OutputText {
+                    text: "second".to_string(),
+                }],
+                phase: None,
+            },
+        ],
+        None,
+    );
+    assert_eq!(state.history_len(), state.clone_history().raw_items().len());
+    assert_eq!(state.history_len(), 2);
+
+    state.replace_history(
+        vec![ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![ContentItem::InputText {
+                text: "compacted".to_string(),
+            }],
+            phase: None,
+        }],
+        None,
+    );
+    assert_eq!(state.history_len(), 1);
+}
 
 #[tokio::test]
 // Verifies connector merging deduplicates repeated IDs.

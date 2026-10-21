@@ -2470,6 +2470,11 @@ impl Session {
         state.clone_history()
     }
 
+    pub(crate) async fn history_len(&self) -> usize {
+        let state = self.state.lock().await;
+        state.history_len()
+    }
+
     pub(crate) async fn clone_in_memory_history_snapshot(
         &self,
     ) -> crate::state::InMemoryHistorySnapshot {
