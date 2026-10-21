@@ -15,6 +15,7 @@ use app_server_protocol::UserInput;
 use app_server_protocol::is_legacy_structured_assistant_message_text;
 use app_server_protocol::is_legacy_structured_user_inputs;
 use app_server_protocol::item_event_to_server_notification;
+use app_server_protocol::item_event_to_server_notification_at;
 use codex_agent_runtime::AgentMetadata;
 use protocol::AgentPath;
 use protocol::protocol::AgentStatus;
@@ -819,9 +820,20 @@ impl ThreadRequestProcessor {
                 return;
             }
             other => {
-                let Some(notification) =
+                let notification = if matches!(
+                    other,
+                    EventMsg::ImageGenerationBegin(_) | EventMsg::ImageGenerationEnd(_)
+                ) {
+                    item_event_to_server_notification_at(
+                        other,
+                        &thread_id_string,
+                        &turn_id,
+                        chrono::Utc::now().timestamp_millis(),
+                    )
+                } else {
                     item_event_to_server_notification(other, &thread_id_string, &turn_id)
-                else {
+                };
+                let Some(notification) = notification else {
                     return;
                 };
                 notification

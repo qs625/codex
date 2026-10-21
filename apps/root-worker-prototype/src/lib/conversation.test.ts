@@ -6,7 +6,12 @@ import {
   buildConversationState,
 } from "./conversation";
 import { buildConversationCells } from "./conversationCompact";
+import { filterConversationCellsForDisplay } from "./conversationPresentation";
 import { buildConversationSearchResults } from "./conversationSearch";
+import {
+  buildConversationVirtualLayout,
+  findConversationWindow,
+} from "./conversationVirtualization";
 import {
   formatClockTime,
   normalizeThreadSnapshot,
@@ -5271,6 +5276,122 @@ test("keeps consecutive image generation calls as distinct causal tool items", (
     null,
     "failed",
   ]);
+});
+
+test("projects a completed image generation from the current turn through display cells and virtualization", () => {
+  const imageUrl = "data:image/png;base64,cG5n";
+  const earlierTurns = Array.from({ length: 40 }, (_, index) =>
+    makeTurn(
+      [
+        {
+          type: "userMessage" as const,
+          id: `user-${index}`,
+          content: [{ type: "text" as const, text: `request ${index}` }],
+        },
+        {
+          type: "agentMessage" as const,
+          id: `agent-${index}`,
+          text: `response ${index}`,
+          phase: null,
+          memoryCitation: null,
+        },
+      ],
+      {
+        id: `turn-${index + 2}`,
+        startedAt: index + 2,
+        completedAt: index + 2,
+      },
+    ),
+  );
+  const currentTurn = makeTurn(
+    [
+      {
+        type: "userMessage",
+        id: "current-user",
+        content: [{ type: "text", text: "generate an image" }],
+      },
+      {
+        type: "imageGeneration",
+        id: "image-current",
+        status: "completed",
+        arguments: { prompt: "A safe lighthouse prompt" },
+        revisedPrompt: "A lighthouse at blue hour",
+        result: "Generated image attachment_id=image-current",
+        savedPath: null,
+        imageUrl,
+      },
+      {
+        type: "builtinToolCall",
+        id: "ordinary-tool",
+        tool: "poll_event",
+        arguments: {},
+        status: "completed",
+        output: { timedOut: false },
+      },
+    ],
+    {
+      id: "turn-current",
+      status: "inProgress",
+      startedAt: 100,
+      completedAt: null,
+      durationMs: null,
+    },
+  );
+  const thread = makeThreadWithTurns([
+    makeTurn(
+      [
+        {
+          type: "contextCompaction",
+          id: "compact-1",
+          summary: "Earlier context",
+          startedAtMs: 1_000,
+          completedAtMs: 1_100,
+        },
+        makeInitContext("continuation-1"),
+      ],
+      { id: "turn-compact" },
+    ),
+    ...earlierTurns,
+    currentTurn,
+  ]);
+
+  const state = buildConversationState(thread);
+  const displayCells = filterConversationCellsForDisplay(state.cells);
+  const matchingEntries = displayCells.flatMap((cell) =>
+    cell.entries.filter((entry) => entry.id === "image-current"),
+  );
+  assert.equal(matchingEntries.length, 1);
+  assert.equal(matchingEntries[0]?.toolStatus, "completed");
+  assert.match(
+    matchingEntries[0]?.toolDetails ?? "",
+    /A safe lighthouse prompt/,
+  );
+  assert.deepEqual(matchingEntries[0]?.attachments, [
+    {
+      kind: "image",
+      label: "Generated image",
+      url: imageUrl,
+    },
+  ]);
+  assert.equal(
+    displayCells
+      .flatMap((cell) => cell.entries)
+      .filter((entry) => entry.id === "ordinary-tool").length,
+    1,
+  );
+
+  const targetIndex = displayCells.findIndex((cell) =>
+    cell.entries.some((entry) => entry.id === "image-current"),
+  );
+  assert.ok(targetIndex >= 0);
+  const layout = buildConversationVirtualLayout(displayCells, new Map());
+  const visibleWindow = findConversationWindow(
+    layout,
+    layout.offsets[targetIndex] ?? 0,
+    800,
+  );
+  assert.ok(targetIndex >= visibleWindow.startIndex);
+  assert.ok(targetIndex < visibleWindow.endIndex);
 });
 
 test("reuses unchanged conversation cells when only the tail item updates", () => {
