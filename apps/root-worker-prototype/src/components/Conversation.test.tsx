@@ -20,6 +20,7 @@ import {
   ConversationVirtualList,
   buildConversationRowClassName,
   conversationCellInstanceKey,
+  createConversationCellMeasurementBatcher,
   hasPendingPriorityScrollRequest,
   planConversationCellMeasurement,
   planFocusedItemScrollAttempt,
@@ -2426,6 +2427,106 @@ test("conversation measurements mark rows measured even when height matches the 
       shouldBumpHeightVersion: false,
     },
   );
+});
+
+test("conversation cell measurements coalesce visible cells and deduplicate within one frame", () => {
+  const frames: Array<() => void> = [];
+  const measuredElements: HTMLElement[] = [];
+  const publications: Array<Array<{ cellId: string; height: number }>> = [];
+  const firstElement = { height: 101 } as unknown as HTMLElement;
+  const replacedElement = { height: 111 } as unknown as HTMLElement;
+  const secondElement = { height: 202 } as unknown as HTMLElement;
+  const batcher = createConversationCellMeasurementBatcher({
+    cancelFrame: () => {},
+    measure: (element) => {
+      measuredElements.push(element);
+      return (element as unknown as { height: number }).height;
+    },
+    onMeasurements: (measurements) => {
+      publications.push(
+        measurements.map(({ cellId, height }) => ({ cellId, height })),
+      );
+    },
+    requestFrame: (callback) => {
+      frames.push(callback);
+      return frames.length;
+    },
+  });
+
+  batcher.request({ cellId: "first", element: firstElement });
+  batcher.request({ cellId: "second", element: secondElement });
+  batcher.request({ cellId: "first", element: replacedElement });
+
+  assert.equal(frames.length, 1);
+  assert.equal(measuredElements.length, 0);
+  frames.shift()?.();
+  assert.deepEqual(measuredElements, [replacedElement, secondElement]);
+  assert.deepEqual(publications, [
+    [
+      { cellId: "first", height: 111 },
+      { cellId: "second", height: 202 },
+    ],
+  ]);
+});
+
+test("conversation cell measurements publish single and async resizes in separate frames", () => {
+  const frames: Array<() => void> = [];
+  const publications: number[][] = [];
+  const element = { height: 120 } as unknown as HTMLElement;
+  const batcher = createConversationCellMeasurementBatcher({
+    cancelFrame: () => {},
+    measure: (target) => (target as unknown as { height: number }).height,
+    onMeasurements: (measurements) => {
+      publications.push(measurements.map(({ height }) => height));
+    },
+    requestFrame: (callback) => {
+      frames.push(callback);
+      return frames.length;
+    },
+  });
+
+  batcher.request({ cellId: "streaming", element });
+  frames.shift()?.();
+  (element as unknown as { height: number }).height = 180;
+  batcher.request({ cellId: "streaming", element });
+  frames.shift()?.();
+
+  assert.deepEqual(publications, [[120], [180]]);
+});
+
+test("conversation cell measurement cancellation prevents unmounted publication", () => {
+  const frames = new Map<number, () => void>();
+  const cancelledFrames: number[] = [];
+  const publications: number[] = [];
+  let nextFrameId = 1;
+  const element = {} as HTMLElement;
+  const batcher = createConversationCellMeasurementBatcher({
+    cancelFrame: (frameId) => {
+      cancelledFrames.push(frameId);
+      frames.delete(frameId);
+    },
+    measure: () => 100,
+    onMeasurements: (measurements) => {
+      publications.push(measurements.length);
+    },
+    requestFrame: (callback) => {
+      const frameId = nextFrameId++;
+      frames.set(frameId, callback);
+      return frameId;
+    },
+  });
+
+  batcher.request({ cellId: "removed", element });
+  batcher.cancel({ cellId: "removed", element });
+  const firstFrame = frames.get(1);
+  frames.delete(1);
+  firstFrame?.();
+  batcher.request({ cellId: "unmounted-list", element });
+  batcher.cancelAll();
+
+  assert.deepEqual(publications, []);
+  assert.deepEqual(cancelledFrames, [2]);
+  assert.equal(frames.size, 0);
 });
 
 test("compact rows render only the structural marker", () => {
