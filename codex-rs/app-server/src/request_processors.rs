@@ -633,12 +633,15 @@ pub(crate) fn apply_thread_stats_from_rollout_items(thread: &mut Thread, items: 
 }
 
 pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
-    let initialization_tools = turns.iter().find_map(|turn| {
+    let canonical_tools = turns.iter().find_map(|turn| {
         turn.items.iter().find_map(|item| {
             matches!(
                 item,
                 ThreadItem::InjectedContext {
-                    kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                    kind: Some(
+                        protocol::items::InjectedContextKind::InitializationTools
+                            | protocol::items::InjectedContextKind::CompactionTools
+                    ),
                     ..
                 }
             )
@@ -684,7 +687,7 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
     }
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
-    if let Some((source_turn, item)) = initialization_tools {
+    if let Some((source_turn, item)) = canonical_tools {
         let item_id = item.id().to_string();
         for turn in turns.iter_mut() {
             turn.items.retain(|candidate| {
@@ -692,7 +695,10 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
                     && !matches!(
                         candidate,
                         ThreadItem::InjectedContext {
-                            kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                            kind: Some(
+                                protocol::items::InjectedContextKind::InitializationTools
+                                    | protocol::items::InjectedContextKind::CompactionTools
+                            ),
                             ..
                         }
                     )
@@ -1040,6 +1046,19 @@ mod build_api_turns_from_rollout_items_tests {
         }
     }
 
+    fn compaction_tools(id: &str, payload: &str) -> ThreadItem {
+        ThreadItem::InjectedContext {
+            id: id.into(),
+            kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+            title: "Compact-time Tools".into(),
+            preview: "tool specifications captured at Compact time".into(),
+            sections: vec![app_server_protocol::InjectedContextSection {
+                label: "Tools".into(),
+                text: payload.into(),
+            }],
+        }
+    }
+
     fn compacted_rollout_item() -> RolloutItem {
         RolloutItem::Compacted(protocol::protocol::CompactedItem {
             message: String::new(),
@@ -1171,6 +1190,39 @@ mod build_api_turns_from_rollout_items_tests {
                 .iter()
                 .flat_map(|turn| turn.items.iter())
                 .all(|item| item.id() != "old")
+        );
+    }
+
+    #[test]
+    fn pruning_preserves_first_compaction_tools_capture_across_compactions() {
+        let canonical = compaction_tools("compact-tools-1", r#"[{"name":"exec"}]"#);
+        let mut turns = vec![
+            completed_turn("first-capture", vec![canonical.clone()]),
+            completed_turn("compact", vec![context_compaction("compact-2")]),
+            completed_turn(
+                "duplicate",
+                vec![compaction_tools("compact-tools-duplicate", "wrong")],
+            ),
+        ];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        assert_eq!(turns[0].id, "first-capture");
+        assert_eq!(turns[0].items, vec![canonical]);
+        assert_eq!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .filter(|item| matches!(
+                    item,
+                    ThreadItem::InjectedContext {
+                        kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+                        ..
+                    }
+                ))
+                .count(),
+            1
         );
     }
 

@@ -276,52 +276,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             }
         },
     };
-    // TODO(ccunningham): Pre-turn compaction runs before context updates and the
-    // new user message are recorded. Estimate pending incoming items (context
-    // diffs/full reinjection + user input) and trigger compaction preemptively
-    // when they would push the thread over the compaction threshold.
-    if current_turn_input_exceeds_context_window {
-        // The current input will be handled by the ordinary context-window path.
-    } else {
-        loop {
-            match run_pre_sampling_compact(
-                &sess,
-                &turn_context,
-                &mut *client_session,
-                auto_compact_trigger,
-                &cancellation_token,
-            )
-            .await
-            {
-                Ok(()) => break,
-                Err(CodexErr::InvalidModelInput(error)) => {
-                    if quarantine_recoverable_model_context(
-                        sess.as_ref(),
-                        turn_context.as_ref(),
-                        &error,
-                        &model_context_quarantines,
-                    )
-                    .await
-                    {
-                        continue;
-                    }
-                    let error = CodexErr::InvalidModelInput(error);
-                    info!("Pre-sampling compact error: {error:#}");
-                    sess.send_event(&turn_context, EventMsg::Error(error.to_error_event(None)))
-                        .await;
-                    return None;
-                }
-                Err(err) => {
-                    error!("Failed to run pre-sampling compact: {err:#}");
-                    return None;
-                }
-            }
-        }
-    }
     let skills_outcome = Some(turn_context.turn_skills.outcome.as_ref());
-
-    sess.record_context_updates_and_set_reference_context_item(turn_context.as_ref())
-        .await;
 
     let plugin_capability_summaries = sess
         .services
@@ -487,6 +442,79 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         })
         .collect::<Vec<_>>();
 
+    let session_capability: Arc<dyn thread_service_api::ThreadContextCapability> =
+        Arc::clone(&sess) as Arc<dyn thread_service_api::ThreadContextCapability>;
+    let initial_tool_input = (!input.is_empty())
+        .then(|| {
+            let item: ResponseInputItem =
+                codex_model_input::response_input_item_from_user_input(input.clone());
+            ResponseItem::from(item)
+        })
+        .into_iter()
+        .collect::<Vec<_>>();
+    let initial_tool_inputs = match built_tools(
+        Arc::clone(&sess),
+        Arc::clone(&turn_context),
+        Arc::downgrade(&session_capability),
+        &initial_tool_input,
+        &explicitly_enabled_connectors,
+        skills_outcome,
+        &cancellation_token,
+    )
+    .await
+    {
+        Ok(tool_inputs) => Arc::new(tool_inputs),
+        Err(err) => {
+            error!("failed to build ordinary-turn tools: {err:#}");
+            return None;
+        }
+    };
+    let mut effective_tool_specs =
+        model_visible_tool_specs(&sess, &turn_context, initial_tool_inputs.as_ref());
+
+    // Pre-turn compaction captures the authoritative tool projection available before
+    // the compact boundary. Ordinary sampling rebuilds after later extensibility hooks.
+    if !current_turn_input_exceeds_context_window {
+        loop {
+            match run_pre_sampling_compact(
+                &sess,
+                &turn_context,
+                &mut *client_session,
+                auto_compact_trigger,
+                Some(&effective_tool_specs),
+                &cancellation_token,
+            )
+            .await
+            {
+                Ok(()) => break,
+                Err(CodexErr::InvalidModelInput(error)) => {
+                    if quarantine_recoverable_model_context(
+                        sess.as_ref(),
+                        turn_context.as_ref(),
+                        &error,
+                        &model_context_quarantines,
+                    )
+                    .await
+                    {
+                        continue;
+                    }
+                    let error = CodexErr::InvalidModelInput(error);
+                    info!("Pre-sampling compact error: {error:#}");
+                    sess.send_event(&turn_context, EventMsg::Error(error.to_error_event(None)))
+                        .await;
+                    return None;
+                }
+                Err(err) => {
+                    error!("Failed to run pre-sampling compact: {err:#}");
+                    return None;
+                }
+            }
+        }
+    }
+
+    sess.record_context_updates_and_set_reference_context_item(turn_context.as_ref())
+        .await;
+
     if run_pending_session_start_hooks(sess.as_ref(), turn_context.as_ref()).await {
         return None;
     }
@@ -582,6 +610,10 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     // 1. At the start of a turn, so the fresh user prompt in `input` gets sampled first.
     // 2. After auto-compact, when model/tool continuation needs to resume before any steer.
     let mut can_drain_pending_input = input.is_empty();
+    // The pre-turn tool assembly is capture-only. Rebuild at the ordinary sampling
+    // boundary so context contributors, SessionStart hooks, and connector selection
+    // retain their pre-existing influence on the first request.
+    let mut next_tool_inputs = None;
 
     loop {
         if run_pending_session_start_hooks(sess.as_ref(), turn_context.as_ref()).await {
@@ -631,6 +663,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         }
 
         let has_accepted_pending_input = !accepted_pending_input.is_empty();
+        if has_accepted_pending_input {
+            // The pending messages can explicitly enable connector tools, so a tool surface
+            // assembled before they entered history is no longer authoritative.
+            next_tool_inputs = None;
+        }
         let accepted_pending_input_start = if has_accepted_pending_input {
             Some(sess.clone_history().await.raw_items().len())
         } else {
@@ -688,9 +725,31 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             })
             .map(|user_message| user_message.message())
             .collect::<Vec<String>>();
+        let turn_tool_inputs = match next_tool_inputs.take() {
+            Some(tool_inputs) => tool_inputs,
+            None => match built_tools(
+                Arc::clone(&sess),
+                Arc::clone(&turn_context),
+                Arc::downgrade(&session_capability),
+                &sampling_request_input,
+                &explicitly_enabled_connectors,
+                skills_outcome,
+                &cancellation_token,
+            )
+            .await
+            {
+                Ok(tool_inputs) => Arc::new(tool_inputs),
+                Err(err) => {
+                    error!("failed to rebuild ordinary-turn tools: {err:#}");
+                    return None;
+                }
+            },
+        };
+        effective_tool_specs =
+            model_visible_tool_specs(&sess, &turn_context, turn_tool_inputs.as_ref());
         let turn_metadata_header = turn_context.turn_metadata_state.current_header_value();
         match run_sampling_request(SamplingRequest {
-            tool_inputs_override: None,
+            tool_inputs_override: Some(Arc::clone(&turn_tool_inputs)),
             sess: Arc::clone(&sess),
             turn_context: Arc::clone(&turn_context),
             turn_store: Arc::clone(&turn_extension_data),
@@ -749,6 +808,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                             InitialContextInjection::BeforeLastUserMessage,
                             CompactionReason::ContextLimit,
                             CompactionPhase::MidTurn,
+                            Some(&effective_tool_specs),
                             &cancellation_token,
                         )
                         .await
@@ -963,6 +1023,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                             &recovery_history,
                             context_window_recovery_protected_range,
                             trim_suffix_items,
+                            Some(&effective_tool_specs),
                             &cancellation_token,
                         )
                         .await
@@ -1256,6 +1317,7 @@ async fn run_pre_sampling_compact(
     turn_context: &Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
     auto_compact_trigger: Option<AutoCompactTrigger>,
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<()> {
     let total_usage_tokens_before_compaction = sess.get_total_token_usage().await;
@@ -1265,6 +1327,7 @@ async fn run_pre_sampling_compact(
         client_session,
         total_usage_tokens_before_compaction,
         auto_compact_trigger,
+        effective_tool_specs,
         cancellation_token,
     )
     .await?;
@@ -1277,6 +1340,7 @@ async fn run_pre_sampling_compact(
             InitialContextInjection::BeforeLastUserMessage,
             CompactionReason::ContextLimit,
             CompactionPhase::PreTurn,
+            effective_tool_specs,
             cancellation_token,
         )
         .await?;
@@ -1366,6 +1430,7 @@ async fn maybe_run_previous_model_inline_compact(
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
     total_usage_tokens: i64,
     auto_compact_trigger: Option<AutoCompactTrigger>,
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<bool> {
     let Some(previous_turn_settings) = sess.previous_turn_settings().await else {
@@ -1395,6 +1460,7 @@ async fn maybe_run_previous_model_inline_compact(
             InitialContextInjection::BeforeLastUserMessage,
             CompactionReason::ModelDownshift,
             CompactionPhase::PreTurn,
+            effective_tool_specs,
             cancellation_token,
         )
         .await?;
@@ -1410,6 +1476,7 @@ async fn run_auto_compact(
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<bool> {
     run_auto_compact_inner(
@@ -1419,6 +1486,7 @@ async fn run_auto_compact(
         initial_context_injection,
         reason,
         phase,
+        effective_tool_specs,
         cancellation_token,
         /*emit_context_window_error*/ true,
     )
@@ -1432,6 +1500,7 @@ async fn run_auto_compact_inner(
     initial_context_injection: InitialContextInjection,
     reason: CompactionReason,
     phase: CompactionPhase,
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
     emit_context_window_error: bool,
 ) -> CodexResult<bool> {
@@ -1455,6 +1524,7 @@ async fn run_auto_compact_inner(
             initial_context_injection,
             reason,
             phase,
+            effective_tool_specs,
             cancellation_token.child_token(),
         )
         .await?;
@@ -1466,6 +1536,7 @@ async fn run_auto_compact_inner(
             initial_context_injection,
             reason,
             phase,
+            effective_tool_specs,
             cancellation_token.child_token(),
         )
         .await?;
@@ -1521,6 +1592,7 @@ async fn run_auto_compact_with_retained_suffix(
     reason: CompactionReason,
     phase: CompactionPhase,
     retained_suffix: Vec<ResponseItem>,
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<bool> {
     #[cfg(test)]
@@ -1549,6 +1621,7 @@ async fn run_auto_compact_with_retained_suffix(
         reason,
         phase,
         retained_suffix,
+        effective_tool_specs,
         cancellation_token.child_token(),
         /*emit_context_window_error*/ false,
     )
@@ -1563,6 +1636,7 @@ async fn run_suffix_trimmed_context_limit_compact(
     original_history: &InMemoryHistorySnapshot,
     protected_range: Option<(usize, usize)>,
     trim_suffix_items: usize,
+    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<bool> {
     let total_items = original_history.items.len();
@@ -1596,6 +1670,7 @@ async fn run_suffix_trimmed_context_limit_compact(
         CompactionReason::ContextLimit,
         CompactionPhase::MidTurn,
         suffix,
+        effective_tool_specs,
         cancellation_token,
     )
     .await

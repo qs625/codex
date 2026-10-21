@@ -75,6 +75,25 @@ pub(crate) fn initial_tools_display_item(
     }))
 }
 
+pub(crate) fn compaction_tools_display_item(
+    tool_specs: &[tool_service_api::ToolSpec],
+) -> Result<TurnItem, serde_json::Error> {
+    let tools_json = serde_json::to_string_pretty(tool_specs)?;
+    Ok(TurnItem::InjectedContext(InjectedContextItem {
+        id: uuid::Uuid::new_v4().to_string(),
+        kind: Some(InjectedContextKind::CompactionTools),
+        title: "Compact-time Tools".to_string(),
+        preview: format!(
+            "{} tool specifications captured at Compact time",
+            tool_specs.len()
+        ),
+        sections: vec![InjectedContextSection {
+            label: "Tools".to_string(),
+            text: tools_json,
+        }],
+    }))
+}
+
 impl Session {
     fn self_arc_for_initial_context(&self) -> Option<Arc<Self>> {
         self.self_weak.get().and_then(Weak::upgrade)
@@ -1710,6 +1729,36 @@ impl Session {
         drop(state);
         self.services.model_client_api.advance_window_generation();
         Ok(())
+    }
+
+    pub(crate) async fn emit_compaction_tools_if_missing(
+        &self,
+        turn_context: &TurnContext,
+        tool_specs: &[tool_service_api::ToolSpec],
+    ) {
+        let already_captured = self.live_display_snapshot().await.items.iter().any(|item| {
+            matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(
+                        &event.item,
+                        TurnItem::InjectedContext(InjectedContextItem {
+                            kind: Some(
+                                InjectedContextKind::InitializationTools
+                                    | InjectedContextKind::CompactionTools
+                            ),
+                            ..
+                        })
+                    )
+            )
+        });
+        if already_captured {
+            return;
+        }
+        match compaction_tools_display_item(tool_specs) {
+            Ok(item) => self.emit_turn_item_completed(turn_context, item).await,
+            Err(err) => warn!("failed to serialize Compact-time tool snapshot: {err}"),
+        }
     }
 
     async fn persist_rollout_response_items(&self, items: &[ResponseItem]) {

@@ -564,7 +564,8 @@
     },
     "InjectedContextKind": {
       "enum": [
-        "initializationTools"
+        "initializationTools",
+        "compactionTools"
       ],
       "type": "string"
     },

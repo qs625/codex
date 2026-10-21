@@ -111,14 +111,15 @@ export function buildConversationState(
   const latestCompactBoundary = latestContextCompactionBoundary(thread);
   let provisionalContinuationStarted = latestCompactBoundary?.committed ?? true;
   const latestCompactItemId = latestCompactBoundary?.id ?? null;
-  const initializationToolsItemId = thread.turns
+  const canonicalToolsItemId = thread.turns
     .flatMap((turn) => turn.items)
     .find(
       (item) =>
         item.type === "injectedContext" &&
-        item.kind === "initializationTools",
+        (item.kind === "initializationTools" ||
+          item.kind === "compactionTools"),
     )?.id;
-  let initializationToolsIncluded = false;
+  let canonicalToolsIncluded = false;
   const supersededCompactSummaryIds = new Set<string>();
   if (latestCompactItemId) {
     for (const turn of thread.turns) {
@@ -156,9 +157,10 @@ export function buildConversationState(
     ) {
       turnItems = turn.items.filter(
         (item) =>
-          item.id === initializationToolsItemId &&
+          item.id === canonicalToolsItemId &&
           item.type === "injectedContext" &&
-          item.kind === "initializationTools",
+          (item.kind === "initializationTools" ||
+            item.kind === "compactionTools"),
       );
     } else if (
       latestCompactBoundary &&
@@ -190,16 +192,17 @@ export function buildConversationState(
     for (const item of turnItems) {
       if (
         item.type === "injectedContext" &&
-        item.kind === "initializationTools" &&
-        item.id !== initializationToolsItemId
+        (item.kind === "initializationTools" ||
+          item.kind === "compactionTools") &&
+        item.id !== canonicalToolsItemId
       ) {
         continue;
       }
-      if (item.id === initializationToolsItemId) {
-        if (initializationToolsIncluded) {
+      if (item.id === canonicalToolsItemId) {
+        if (canonicalToolsIncluded) {
           continue;
         }
-        initializationToolsIncluded = true;
+        canonicalToolsIncluded = true;
       }
       if (
         latestCompactItemId &&
@@ -2365,7 +2368,9 @@ function buildInjectedContextEntries(
       attachments: [],
       toolName: `${item.title} · ${label}`,
       toolStatus: "completed",
-      ...(item.kind === "initializationTools" && section.label === "Tools"
+      ...((item.kind === "initializationTools" ||
+        item.kind === "compactionTools") &&
+      section.label === "Tools"
         ? { initializationToolsJson: text }
         : {}),
       ...toolDetails(() => `${label}\n${text}`, [label, text]),

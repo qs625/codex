@@ -65,7 +65,7 @@ export type ThreadItem = ThreadItemTimestamps &
     | {
         type: "injectedContext";
         id: string;
-        kind?: "initializationTools";
+        kind?: "initializationTools" | "compactionTools";
         title: string;
         preview: string;
         sections: Array<{
