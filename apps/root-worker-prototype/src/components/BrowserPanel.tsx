@@ -184,30 +184,125 @@ export function resolveBrowserPanelTabSelection({
   isManagerVariant: boolean;
   detachedBrowserTabIds?: string[];
 }) {
+  const {
+    renderedTabs,
+    surfaceActiveTab,
+    managerHasDetachedTabs,
+    managerActiveTabDetached,
+  } = selectBrowserPanelTabs({
+    tabs,
+    activeTabId,
+    activeBrowserTabId,
+    managerSelectedBrowserTabId,
+    isManagerVariant,
+    detachedBrowserTabIds,
+  });
+  return {
+    renderedTabs,
+    activeTab: surfaceActiveTab,
+    managerHasDetachedTabs,
+    managerActiveTabDetached,
+  };
+}
+
+function selectBrowserPanelTabs({
+  tabs,
+  activeTabId,
+  activeBrowserTabId,
+  managerSelectedBrowserTabId,
+  isManagerVariant,
+  detachedBrowserTabIds,
+}: {
+  tabs: BrowserPanelTabState[];
+  activeTabId: string | null;
+  activeBrowserTabId: string | null;
+  managerSelectedBrowserTabId: string | null;
+  isManagerVariant: boolean;
+  detachedBrowserTabIds: string[];
+}) {
   const detachedBrowserTabIdSet = new Set(detachedBrowserTabIds);
-  const managerVisibleTabs =
-    isManagerVariant && detachedBrowserTabIdSet.size > 0
-      ? tabs.filter((tab) => !detachedBrowserTabIdSet.has(tab.id))
-      : tabs;
-  const renderedTabs = isManagerVariant ? managerVisibleTabs : tabs;
+  const managerHasDetachedTabs =
+    isManagerVariant && detachedBrowserTabIdSet.size > 0;
+  const renderedTabs: BrowserPanelTabState[] = managerHasDetachedTabs
+    ? []
+    : tabs;
   const selectedBrowserTabId = isManagerVariant
     ? (managerSelectedBrowserTabId ?? activeTabId)
     : activeBrowserTabId;
-  const hasExplicitWorkspaceSelection = !isManagerVariant;
-  const activeTab =
-    renderedTabs.find((tab) => tab.id === selectedBrowserTabId) ??
-    (hasExplicitWorkspaceSelection ? null : (renderedTabs[0] ?? null));
-  const managerHasDetachedTabs =
-    isManagerVariant && detachedBrowserTabIdSet.size > 0;
+  let normalizedActiveTab: BrowserPanelTabState | null = null;
+  let surfaceActiveTab: BrowserPanelTabState | null = null;
+  let firstRenderedTab: BrowserPanelTabState | null = null;
+  for (const tab of tabs) {
+    if (tab.id === activeTabId) {
+      normalizedActiveTab = tab;
+    }
+    const visible =
+      !isManagerVariant || !detachedBrowserTabIdSet.has(tab.id);
+    if (visible && managerHasDetachedTabs) {
+      renderedTabs.push(tab);
+    }
+    if (visible && firstRenderedTab === null) {
+      firstRenderedTab = tab;
+    }
+    if (visible && tab.id === selectedBrowserTabId) {
+      surfaceActiveTab = tab;
+    }
+  }
+  normalizedActiveTab ??= tabs[0] ?? null;
+  if (isManagerVariant && surfaceActiveTab === null) {
+    surfaceActiveTab = firstRenderedTab;
+  }
   const managerActiveTabDetached =
     isManagerVariant &&
     activeTabId != null &&
     detachedBrowserTabIdSet.has(activeTabId);
   return {
+    normalizedActiveTab,
     renderedTabs,
-    activeTab,
+    surfaceActiveTab,
     managerHasDetachedTabs,
     managerActiveTabDetached,
+  };
+}
+
+function projectBrowserPanelStateForSurface(
+  state: BrowserPanelState | BrowserPanelActiveState,
+  surface: {
+    activeBrowserTabId: string | null;
+    detachedBrowserTabIds: string[];
+    isManagerVariant: boolean;
+    managerSelectedBrowserTabId: string | null;
+  },
+) {
+  const candidateState = state as Partial<BrowserPanelState> &
+    BrowserPanelActiveState;
+  const tabs =
+    Array.isArray(candidateState.tabs) && candidateState.tabs.length > 0
+      ? candidateState.tabs
+      : browserTabsFromActiveState(candidateState);
+  const activeTabId =
+    typeof candidateState.activeTabId === "string"
+      ? candidateState.activeTabId
+      : null;
+  const selection = selectBrowserPanelTabs({
+    tabs,
+    activeTabId,
+    ...surface,
+  });
+  const normalizedActiveTab = selection.normalizedActiveTab;
+  return {
+    normalizedState: {
+      url: normalizedActiveTab?.url ?? candidateState.url,
+      title: normalizedActiveTab?.title ?? candidateState.title,
+      loading: normalizedActiveTab?.loading ?? candidateState.loading,
+      canGoBack: normalizedActiveTab?.canGoBack ?? candidateState.canGoBack,
+      canGoForward:
+        normalizedActiveTab?.canGoForward ?? candidateState.canGoForward,
+      error: normalizedActiveTab?.error ?? candidateState.error,
+      activeTabId: normalizedActiveTab?.id ?? null,
+      tabs,
+    } satisfies BrowserPanelState,
+    ...selection,
   };
 }
 
@@ -383,45 +478,23 @@ export function BrowserPanel({
   };
 
   const applyBrowserState = (nextState: BrowserPanelState) => {
-    const normalizedState = normalizeBrowserPanelState(nextState);
+    const projection = projectBrowserPanelStateForSurface(
+      nextState,
+      browserSurfaceRef.current,
+    );
+    const { normalizedState, normalizedActiveTab, surfaceActiveTab } =
+      projection;
     stateRef.current = normalizedState;
     setState(normalizedState);
     onBrowserTabIdsChangeRef.current?.(
       normalizedState.tabs.map((tab) => tab.id),
     );
-    const normalizedActiveTab =
-      normalizedState.tabs.find(
-        (tab) => tab.id === normalizedState.activeTabId,
-      ) ??
-      normalizedState.tabs[0] ??
-      null;
-    const surface = browserSurfaceRef.current;
-    const surfaceDetachedTabIds = new Set(surface.detachedBrowserTabIds);
-    const surfaceActiveTab =
-      !surface.isManagerVariant && surface.activeBrowserTabId
-        ? (normalizedState.tabs.find(
-            (tab) => tab.id === surface.activeBrowserTabId,
-          ) ?? null)
-        : surface.isManagerVariant
-          ? ((surface.managerSelectedBrowserTabId
-              ? (normalizedState.tabs.find(
-                  (tab) =>
-                    tab.id === surface.managerSelectedBrowserTabId &&
-                    !surfaceDetachedTabIds.has(tab.id),
-                ) ?? null)
-              : null) ??
-            (normalizedActiveTab &&
-            !surfaceDetachedTabIds.has(normalizedActiveTab.id)
-              ? normalizedActiveTab
-              : (normalizedState.tabs.find(
-                  (tab) => !surfaceDetachedTabIds.has(tab.id),
-                ) ?? null)))
-          : normalizedActiveTab;
     syncAddressFromTab(surfaceActiveTab);
     if (shouldClearBrowserLocalError(normalizedState, normalizedActiveTab)) {
       setLocalError(null);
     }
     passiveBoundsCorrectionRef.current?.();
+    return normalizedState;
   };
   const showNativeBrowserView = async (
     browserApi: BrowserPanelApi,
@@ -487,8 +560,7 @@ export function BrowserPanel({
     void browserApi
       .createBrowserTab({ activate: false })
       .then((nextState) => {
-        const normalizedState = normalizeBrowserPanelState(nextState);
-        applyBrowserState(normalizedState);
+        const normalizedState = applyBrowserState(nextState);
         const createdTab = resolveCreatedWorkspaceBrowserTab(
           normalizedState.tabs,
           existingTabIds,
@@ -1296,28 +1368,12 @@ export function BrowserPanel({
 export function normalizeBrowserPanelState(
   state: BrowserPanelState | BrowserPanelActiveState,
 ): BrowserPanelState {
-  const candidateState = state as Partial<BrowserPanelState> &
-    BrowserPanelActiveState;
-  const tabs =
-    Array.isArray(candidateState.tabs) && candidateState.tabs.length > 0
-      ? candidateState.tabs
-      : browserTabsFromActiveState(candidateState);
-  const activeTabId =
-    typeof candidateState.activeTabId === "string"
-      ? candidateState.activeTabId
-      : null;
-  const activeTab =
-    tabs.find((tab) => tab.id === activeTabId) ?? tabs[0] ?? null;
-  return {
-    url: activeTab?.url ?? candidateState.url,
-    title: activeTab?.title ?? candidateState.title,
-    loading: activeTab?.loading ?? candidateState.loading,
-    canGoBack: activeTab?.canGoBack ?? candidateState.canGoBack,
-    canGoForward: activeTab?.canGoForward ?? candidateState.canGoForward,
-    error: activeTab?.error ?? candidateState.error,
-    activeTabId: activeTab?.id ?? null,
-    tabs,
-  };
+  return projectBrowserPanelStateForSurface(state, {
+    activeBrowserTabId: null,
+    detachedBrowserTabIds: [],
+    isManagerVariant: true,
+    managerSelectedBrowserTabId: null,
+  }).normalizedState;
 }
 
 export function shouldClearBrowserLocalError(
