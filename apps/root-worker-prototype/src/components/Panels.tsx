@@ -110,6 +110,7 @@ export function SidebarPanel({
   onToggleProject,
   onToggleTreeNode,
   projectSidebar,
+  selectedProjectId,
   selectedThreadId,
   workspacePath,
 }: {
@@ -131,6 +132,7 @@ export function SidebarPanel({
   onToggleProject: (projectId: string) => void;
   onToggleTreeNode: (threadId: string) => void;
   projectSidebar: ProjectAgentSidebar;
+  selectedProjectId: string | null;
   selectedThreadId: string | null;
   workspacePath: string;
 }) {
@@ -219,6 +221,7 @@ export function SidebarPanel({
               onToggleProject={onToggleProject}
               onToggleTreeNode={onToggleTreeNode}
               project={project}
+              selectedProjectId={selectedProjectId}
               selectedThreadId={selectedThreadId}
             />
           ))
@@ -1061,6 +1064,7 @@ export function ProjectSection({
   onToggleProject,
   onToggleTreeNode,
   project,
+  selectedProjectId,
   selectedThreadId,
 }: {
   collapsedProjectSet: Set<string>;
@@ -1073,13 +1077,13 @@ export function ProjectSection({
   onToggleProject: (projectId: string) => void;
   onToggleTreeNode: (threadId: string) => void;
   project: SidebarProjectNode;
+  selectedProjectId: string | null;
   selectedThreadId: string | null;
 }) {
   const isCollapsed = collapsedProjectSet.has(project.id);
   const isSelected = project.tree.threadId === selectedThreadId;
   const containsSelected =
-    selectedThreadId != null &&
-    treeContainsThread(project.tree, selectedThreadId);
+    selectedThreadId != null && selectedProjectId === project.id;
   const buttonClassName = [
     "tree-node-button",
     "project-tree-button",
@@ -1203,13 +1207,6 @@ export function ProjectSection({
           : null
         : null}
     </section>
-  );
-}
-
-function treeContainsThread(node: TreeNode, threadId: string): boolean {
-  return (
-    node.threadId === threadId ||
-    node.children.some((child) => treeContainsThread(child, threadId))
   );
 }
 

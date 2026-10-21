@@ -134,7 +134,7 @@ import {
   applyPendingThreadUpdates,
   buildCurrentThreadTodoItems,
   buildProjectAgentSidebar,
-  collectExpandableThreadIds,
+  buildSidebarNavigationIndex,
   findProjectByRootIdentity,
   getAgentRoleLabel,
   getThreadItemNotificationSyntheticTurnStatus,
@@ -1392,10 +1392,14 @@ function App() {
     () => buildCurrentThreadTodoItems(sessionThreads, selectedThreadId, "all"),
     [selectedThreadId, sessionThreads],
   );
-  const expandableThreadIds = useMemo(
-    () => collectExpandableThreadIds(projectSidebar),
-    [projectSidebar],
+  const sidebarNavigationIndex = useMemo(
+    () => buildSidebarNavigationIndex(projectSidebar, threads),
+    [projectSidebar, threads],
   );
+  const expandableThreadIds = sidebarNavigationIndex.expandableThreadIds;
+  const selectedProjectId = selectedThreadId
+    ? (sidebarNavigationIndex.projectIdByThreadId.get(selectedThreadId) ?? null)
+    : null;
   const collapsedSet = useMemo(() => {
     return collapsedThreadIdsFromPreferences(
       expandableThreadIds,
@@ -1434,9 +1438,8 @@ function App() {
     );
     const reveal = selectedThreadId
       ? threadSidebarSelectionReveal({
-          projectSidebar,
+          navigationIndex: sidebarNavigationIndex,
           threadId: selectedThreadId,
-          threads,
         })
       : { threadIds: [], projectId: null };
     setThreadTreeSelectionReveal((current) =>
@@ -1451,10 +1454,9 @@ function App() {
     );
   }, [
     collapsedProjectIds,
-    projectSidebar,
+    sidebarNavigationIndex,
     selectedThreadId,
     threadTreeExpansionPreferences,
-    threads,
   ]);
 
   async function loadBootstrap() {
@@ -4459,6 +4461,7 @@ function App() {
           onToggleProject={toggleProject}
           onToggleTreeNode={toggleTreeNode}
           projectSidebar={projectSidebar}
+          selectedProjectId={selectedProjectId}
           selectedThreadId={selectedThreadId}
           workspacePath={workspace}
         />

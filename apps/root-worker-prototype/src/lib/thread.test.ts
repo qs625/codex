@@ -16,8 +16,8 @@ import {
   applyPendingThreadUpdates,
   buildAgentTree,
   buildProjectAgentSidebar,
+  buildSidebarNavigationIndex,
   buildCurrentThreadTodoItems,
-  collectExpandableThreadIds,
   formatUpdatedLabel,
   findProjectByRootIdentity,
   getAgentRoleLabel,
@@ -1126,11 +1126,11 @@ test("threadSidebarSelectionReveal leaves project roots under project collapse o
   const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
   const child = makeSubagentThread("child", "root", "/root/child");
   const sidebar = buildProjectAgentSidebar([root, child]);
+  const navigationIndex = buildSidebarNavigationIndex(sidebar, [root, child]);
 
   const state = threadSidebarSelectionReveal({
-    projectSidebar: sidebar,
+    navigationIndex,
     threadId: "root",
-    threads: [root, child],
   });
 
   assert.deepEqual(state.threadIds, []);
@@ -1146,11 +1146,15 @@ test("threadSidebarSelectionReveal does not expand the target or descendants", (
     "/root/child/grandchild",
   );
   const sidebar = buildProjectAgentSidebar([root, child, grandchild]);
+  const navigationIndex = buildSidebarNavigationIndex(sidebar, [
+    root,
+    child,
+    grandchild,
+  ]);
 
   const state = threadSidebarSelectionReveal({
-    projectSidebar: sidebar,
+    navigationIndex,
     threadId: "child",
-    threads: [root, child, grandchild],
   });
 
   assert.deepEqual(state.threadIds, []);
@@ -1167,18 +1171,23 @@ test("threadSidebarSelectionReveal returns only the ancestor chain needed for a 
   );
   const sibling = makeSubagentThread("sibling", "root", "/root/sibling");
   const sidebar = buildProjectAgentSidebar([root, child, grandchild, sibling]);
+  const navigationIndex = buildSidebarNavigationIndex(sidebar, [
+    root,
+    child,
+    grandchild,
+    sibling,
+  ]);
 
   const state = threadSidebarSelectionReveal({
-    projectSidebar: sidebar,
+    navigationIndex,
     threadId: "grandchild",
-    threads: [root, child, grandchild, sibling],
   });
 
   assert.deepEqual(state.threadIds, ["child"]);
   assert.equal(state.projectId, "project:/work/alpha");
 });
 
-test("collectExpandableThreadIds includes parents only and ignores input order", () => {
+test("buildSidebarNavigationIndex includes expandable parents only and ignores input order", () => {
   const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
   const child = makeSubagentThread("child", "root", "/root/child");
   const grandchild = makeSubagentThread(
@@ -1188,12 +1197,129 @@ test("collectExpandableThreadIds includes parents only and ignores input order",
   );
   const sibling = makeSubagentThread("sibling", "root", "/root/sibling");
 
+  const threads = [grandchild, sibling, root, child];
   assert.deepEqual(
-    collectExpandableThreadIds(
-      buildProjectAgentSidebar([grandchild, sibling, root, child]),
-    ),
+    buildSidebarNavigationIndex(
+      buildProjectAgentSidebar(threads),
+      threads,
+    ).expandableThreadIds,
     ["child"],
   );
+});
+
+test("buildSidebarNavigationIndex follows final duplicate-root project membership", () => {
+  const olderRoot = makeSidebarThread({
+    id: "older-root",
+    cwd: "/work/project",
+    updatedAt: 2,
+  });
+  const activeRoot = makeSidebarThread({
+    id: "active-root",
+    cwd: "/work/project",
+    updatedAt: 1,
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+  });
+  const child = makeSubagentThread(
+    "duplicate-child",
+    olderRoot.id,
+    "/root/duplicate-child",
+  );
+  const threads = [olderRoot, activeRoot, child];
+  const sidebar = buildProjectAgentSidebar(threads);
+  const navigationIndex = buildSidebarNavigationIndex(sidebar, threads);
+
+  assert.equal(
+    navigationIndex.parentThreadIdByThreadId.get(olderRoot.id),
+    activeRoot.id,
+  );
+  assert.equal(
+    navigationIndex.projectIdByThreadId.get(olderRoot.id),
+    sidebar.projects[0]?.id,
+  );
+  assert.deepEqual(
+    threadSidebarSelectionReveal({
+      navigationIndex,
+      threadId: child.id,
+    }),
+    {
+      threadIds: [olderRoot.id],
+      projectId: sidebar.projects[0]?.id,
+    },
+  );
+});
+
+test("buildSidebarNavigationIndex ignores hidden orphan, cycle, and missing selections", () => {
+  const root = makeSidebarThread({ id: "root", cwd: "/work/project" });
+  const orphan = makeSubagentThread(
+    "orphan",
+    "missing-parent",
+    "/root/orphan",
+  );
+  const cycleA = makeSubagentThread("cycle-a", "cycle-b", "/root/cycle-a");
+  const cycleB = makeSubagentThread("cycle-b", "cycle-a", "/root/cycle-b");
+  const threads = [root, orphan, cycleA, cycleB];
+  const navigationIndex = buildSidebarNavigationIndex(
+    buildProjectAgentSidebar(threads),
+    threads,
+  );
+
+  for (const threadId of [orphan.id, cycleA.id, cycleB.id, "missing"]) {
+    assert.deepEqual(
+      threadSidebarSelectionReveal({ navigationIndex, threadId }),
+      { threadIds: [], projectId: null },
+    );
+    assert.equal(
+      navigationIndex.projectIdByThreadId.has(threadId),
+      false,
+    );
+  }
+});
+
+test("SidebarNavigationIndex consumers do not traverse projected trees", () => {
+  const root = makeSidebarThread({ id: "root", cwd: "/work/project" });
+  const child = makeSubagentThread("child", root.id, "/root/child");
+  const grandchild = makeSubagentThread(
+    "grandchild",
+    child.id,
+    "/root/child/grandchild",
+  );
+  const threads = [root, child, grandchild];
+  const sidebar = buildProjectAgentSidebar(threads);
+  let childrenReads = 0;
+  const trackChildrenReads = (node: TreeNode) => {
+    const children = node.children;
+    Object.defineProperty(node, "children", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        childrenReads += 1;
+        return children;
+      },
+    });
+    children.forEach(trackChildrenReads);
+  };
+  sidebar.projects.forEach((project) => trackChildrenReads(project.tree));
+
+  const navigationIndex = buildSidebarNavigationIndex(sidebar, threads);
+  assert.ok(childrenReads > 0);
+  childrenReads = 0;
+
+  assert.deepEqual(navigationIndex.expandableThreadIds, [child.id]);
+  assert.equal(
+    navigationIndex.projectIdByThreadId.get(grandchild.id),
+    sidebar.projects[0]?.id,
+  );
+  assert.deepEqual(
+    threadSidebarSelectionReveal({
+      navigationIndex,
+      threadId: grandchild.id,
+    }),
+    {
+      threadIds: [child.id],
+      projectId: sidebar.projects[0]?.id,
+    },
+  );
+  assert.equal(childrenReads, 0);
 });
 
 test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the same project", () => {

@@ -687,51 +687,106 @@ export function getThreadAncestorIds(threads: Thread[], threadId: string) {
   return ancestorIds;
 }
 
-export function collectExpandableThreadIds(
-  projectSidebar: ProjectAgentSidebar,
-): string[] {
-  return projectSidebar.projects.flatMap((project) =>
-    project.tree.children.flatMap(collectExpandableTreeNodeIds),
-  );
-}
+export type SidebarNavigationIndex = {
+  expandableThreadIds: string[];
+  parentThreadIdByThreadId: ReadonlyMap<string, string | null>;
+  projectIdByThreadId: ReadonlyMap<string, string>;
+};
 
-export function threadSidebarSelectionReveal({
-  projectSidebar,
-  threadId,
-  threads,
-}: {
-  projectSidebar: ProjectAgentSidebar;
-  threadId: string;
-  threads: Thread[];
-}) {
-  const ancestorIds = getThreadAncestorIds(threads, threadId);
-  const project = projectSidebar.projects.find((candidate) =>
-    treeContainsThread(candidate.tree, threadId),
-  );
-  const targetIsProjectRoot = project?.tree.threadId === threadId;
+export function buildSidebarNavigationIndex(
+  projectSidebar: ProjectAgentSidebar,
+  threads: Thread[],
+): SidebarNavigationIndex {
+  const sourceThreadIds = new Set(threads.map((thread) => thread.id));
+  const expandableThreadIds: string[] = [];
+  const parentThreadIdByThreadId = new Map<string, string | null>();
+  const projectIdByThreadId = new Map<string, string>();
+
+  const indexTree = (
+    root: TreeNode,
+    projectId: string | null,
+    collectExpandableIds: boolean,
+    rootParentThreadId: string | null = null,
+  ) => {
+    const pending = [{ node: root, parentThreadId: rootParentThreadId }];
+    while (pending.length > 0) {
+      const current = pending.pop();
+      if (!current) {
+        continue;
+      }
+      const { node, parentThreadId } = current;
+      if (
+        sourceThreadIds.has(node.threadId) &&
+        !parentThreadIdByThreadId.has(node.threadId)
+      ) {
+        parentThreadIdByThreadId.set(node.threadId, parentThreadId);
+        if (projectId) {
+          projectIdByThreadId.set(node.threadId, projectId);
+        }
+        if (
+          collectExpandableIds &&
+          parentThreadId !== null &&
+          node.children.length > 0
+        ) {
+          expandableThreadIds.push(node.threadId);
+        }
+      }
+      for (let index = node.children.length - 1; index >= 0; index -= 1) {
+        pending.push({
+          node: node.children[index]!,
+          parentThreadId: node.threadId,
+        });
+      }
+    }
+  };
+
+  for (const project of projectSidebar.projects) {
+    indexTree(project.tree, project.id, true);
+  }
+  for (const conversation of projectSidebar.chat.conversations) {
+    indexTree(conversation, null, false);
+  }
 
   return {
-    threadIds: targetIsProjectRoot
-      ? []
-      : ancestorIds.filter(
-          (ancestorId) => ancestorId !== project?.tree.threadId,
-        ),
-    projectId: project && !targetIsProjectRoot ? project.id : null,
+    expandableThreadIds,
+    parentThreadIdByThreadId,
+    projectIdByThreadId,
   };
 }
 
-function treeContainsThread(node: TreeNode, threadId: string): boolean {
-  return (
-    node.threadId === threadId ||
-    node.children.some((child) => treeContainsThread(child, threadId))
-  );
-}
+export function threadSidebarSelectionReveal({
+  navigationIndex,
+  threadId,
+}: {
+  navigationIndex: SidebarNavigationIndex;
+  threadId: string;
+}) {
+  if (!navigationIndex.parentThreadIdByThreadId.has(threadId)) {
+    return { threadIds: [], projectId: null };
+  }
 
-function collectExpandableTreeNodeIds(node: TreeNode): string[] {
-  return [
-    ...(node.children.length > 0 ? [node.threadId] : []),
-    ...node.children.flatMap(collectExpandableTreeNodeIds),
-  ];
+  const projectId = navigationIndex.projectIdByThreadId.get(threadId) ?? null;
+  const ancestorIds: string[] = [];
+  const visited = new Set([threadId]);
+  let parentId =
+    navigationIndex.parentThreadIdByThreadId.get(threadId) ?? null;
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId);
+    ancestorIds.push(parentId);
+    parentId =
+      navigationIndex.parentThreadIdByThreadId.get(parentId) ?? null;
+  }
+  const projectRootId =
+    projectId === null
+      ? null
+      : (ancestorIds[ancestorIds.length - 1] ?? threadId);
+  const targetIsProjectRoot = projectId !== null && projectRootId === threadId;
+  return {
+    threadIds: targetIsProjectRoot
+      ? []
+      : ancestorIds.filter((ancestorId) => ancestorId !== projectRootId),
+    projectId: projectId && !targetIsProjectRoot ? projectId : null,
+  };
 }
 
 export function getAgentRoleLabel(thread: Thread) {

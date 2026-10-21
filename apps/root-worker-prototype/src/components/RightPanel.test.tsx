@@ -2208,7 +2208,8 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   assertMatches(appSource, [
     /hasWorkspaceObjectDragData\(event\.dataTransfer\)/,
     /const PANEL_RESIZER_WIDTH = 4/,
-    /threadSidebarSelectionReveal\(\{/,
+    /buildSidebarNavigationIndex\(projectSidebar, threads\)/,
+    /threadSidebarSelectionReveal\(\{[\s\S]*navigationIndex: sidebarNavigationIndex/,
     /reconcileThreadTreeSelectionReveal\(\{/,
     /suppressThreadTreeSelectionReveal\(current, threadId\)/,
     /setThreadTreeExpansionPreference\(/,
