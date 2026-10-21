@@ -66,6 +66,7 @@ export function buildAgentTree(
       return left.localeCompare(right);
     });
 
+    const children = childIds.map(buildNode);
     return {
       key: threadId,
       label: thread ? getTreeNodeLabel(thread) : trimThreadId(threadId),
@@ -73,7 +74,8 @@ export function buildAgentTree(
       thread,
       threadId,
       isPlaceholder: thread === null,
-      children: childIds.map(buildNode),
+      descendantCount: descendantCountFromChildren(children),
+      children,
     };
   };
 
@@ -210,14 +212,22 @@ function buildSidebarProjectNode(
     rootThread,
     withProjectRootLabel,
   );
-  projectTree.children.push(...duplicateRootTrees);
+  const projectTreeChildren = [
+    ...projectTree.children,
+    ...duplicateRootTrees,
+  ];
+  const finalProjectTree = {
+    ...projectTree,
+    descendantCount: descendantCountFromChildren(projectTreeChildren),
+    children: projectTreeChildren,
+  };
 
   return buildSidebarProjectNodeFromTree({
     cwd: group.cwd,
     projectPath: group.projectPath,
     projectLabel,
     rootThread,
-    projectTree,
+    projectTree: finalProjectTree,
     duplicateRootThreadIds: duplicateRootThreads.map((thread) => thread.id),
   });
 }
@@ -248,7 +258,7 @@ function buildSidebarProjectNodeFromTree({
     statusClass: selfTreeThreadLifecycleStatusClass(rootThread),
     updatedAt: Math.max(...projectThreadList.map((thread) => thread.updatedAt)),
     tree: projectTree,
-    descendantCount: countDescendants(projectTree),
+    descendantCount: projectTree.descendantCount,
     activeCount: counts.activeCount,
     waitingCount: counts.waitingCount,
     failedCount: counts.failedCount,
@@ -3504,13 +3514,6 @@ function selfTreeThreadLifecycleStatusClass(
   return "done";
 }
 
-export function countDescendants(node: TreeNode): number {
-  return node.children.reduce(
-    (count, child) => count + 1 + countDescendants(child),
-    0,
-  );
-}
-
 export function normalizeProjectCwd(cwd: string | null | undefined) {
   const trimmed = cwd?.trim();
   if (!trimmed) {
@@ -3698,6 +3701,9 @@ function buildSidebarTreeNode(
       compareTreeThreadIds(treeIndex.threadById, left, right),
   );
 
+  const children = childIds.map((childId) =>
+    buildSidebarTreeNode(treeIndex, childId),
+  );
   return {
     key: threadId,
     label: thread ? getTreeNodeLabel(thread) : trimThreadId(threadId),
@@ -3705,9 +3711,8 @@ function buildSidebarTreeNode(
     thread,
     threadId,
     isPlaceholder: thread === null,
-    children: childIds.map((childId) =>
-      buildSidebarTreeNode(treeIndex, childId),
-    ),
+    descendantCount: descendantCountFromChildren(children),
+    children,
   };
 }
 
@@ -3738,8 +3743,16 @@ function buildSidebarThreadNode(thread: Thread): TreeNode {
     thread,
     threadId: thread.id,
     isPlaceholder: false,
+    descendantCount: 0,
     children: [],
   };
+}
+
+function descendantCountFromChildren(children: readonly TreeNode[]) {
+  return children.reduce(
+    (count, child) => count + 1 + child.descendantCount,
+    0,
+  );
 }
 
 function collectTreeThreads(node: TreeNode): Thread[] {

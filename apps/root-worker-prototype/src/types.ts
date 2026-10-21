@@ -915,6 +915,7 @@ export type TreeNode = {
   thread: Thread | null;
   threadId: string;
   isPlaceholder: boolean;
+  descendantCount: number;
   children: TreeNode[];
 };
 

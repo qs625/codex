@@ -103,6 +103,10 @@ function makeNode(thread: Thread, children: TreeNode[] = []): TreeNode {
     thread,
     threadId: thread.id,
     isPlaceholder: false,
+    descendantCount: children.reduce(
+      (count, child) => count + 1 + child.descendantCount,
+      0,
+    ),
     children,
   };
 }

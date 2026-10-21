@@ -14,6 +14,7 @@ import {
   applyInitializedThreadUpdate,
   applyOrQueueInitializedThreadUpdate,
   applyPendingThreadUpdates,
+  buildAgentTree,
   buildProjectAgentSidebar,
   buildCurrentThreadTodoItems,
   collectExpandableThreadIds,
@@ -479,6 +480,10 @@ function makeTreeNode(
     thread,
     threadId: thread?.id ?? "placeholder",
     isPlaceholder: thread === null,
+    descendantCount: children.reduce(
+      (count, child) => count + 1 + child.descendantCount,
+      0,
+    ),
     children,
   };
 }
@@ -1249,6 +1254,77 @@ test("buildProjectAgentSidebar indexes parent relationships once for many roots"
     sourceReads < roots.length * 20,
     `expected linear parent metadata reads, received ${sourceReads}`,
   );
+});
+
+test("buildProjectAgentSidebar stores descendant counts for deep and wide trees", () => {
+  const deepRoot = makeSidebarThread({
+    id: "deep-0",
+    cwd: "/work/deep",
+    createdAt: 0,
+    updatedAt: 0,
+  });
+  const deepThreads = [deepRoot];
+  for (let index = 1; index < 1_000; index += 1) {
+    deepThreads.push(
+      makeSubagentThread(
+        `deep-${index}`,
+        `deep-${index - 1}`,
+        `/deep/${index}`,
+        { createdAt: index, updatedAt: index },
+      ),
+    );
+  }
+
+  const deepTree = buildProjectAgentSidebar(deepThreads).projects[0]?.tree;
+  assert.ok(deepTree);
+  let deepNode: TreeNode | undefined = deepTree;
+  let deepMetricReads = 0;
+  while (deepNode) {
+    assert.equal(deepNode.descendantCount, 999 - deepMetricReads);
+    deepMetricReads += 1;
+    deepNode = deepNode.children[0];
+  }
+  assert.equal(deepMetricReads, 1_000);
+
+  const wideRoot = makeSidebarThread({
+    id: "wide-root",
+    cwd: "/work/wide",
+    createdAt: 0,
+    updatedAt: 0,
+  });
+  const wideChildren = Array.from({ length: 5_000 }, (_, index) =>
+    makeSubagentThread(
+      `wide-${index}`,
+      wideRoot.id,
+      `/wide/${index}`,
+      { createdAt: index + 1, updatedAt: index + 1 },
+    ),
+  );
+  const wideTree = buildProjectAgentSidebar([
+    wideRoot,
+    ...wideChildren,
+  ]).projects[0]?.tree;
+
+  assert.ok(wideTree);
+  assert.equal(wideTree.descendantCount, 5_000);
+  assert.equal(wideTree.children.length, 5_000);
+  assert.ok(wideTree.children.every((child) => child.descendantCount === 0));
+});
+
+test("buildAgentTree stores placeholder descendant counts", () => {
+  const child = makeSubagentThread(
+    "placeholder-child",
+    "missing-root",
+    "/missing/child",
+  );
+
+  const tree = buildAgentTree([child], "missing-root");
+
+  assert.equal(tree.length, 1);
+  assert.equal(tree[0]?.isPlaceholder, true);
+  assert.equal(tree[0]?.descendantCount, 1);
+  assert.equal(tree[0]?.children[0]?.threadId, child.id);
+  assert.equal(tree[0]?.children[0]?.descendantCount, 0);
 });
 
 test("buildProjectAgentSidebar preserves child ordering across duplicate roots", () => {
