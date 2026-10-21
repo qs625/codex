@@ -162,6 +162,7 @@ function renderSidebar(
     collapsedProjects?: string[];
     deletingThreadIds?: string[];
     isCreatingChatThread?: boolean;
+    selectedProjectId?: string | null;
     selectedThreadId?: string | null;
     collapsedTreeNodes?: string[];
   },
@@ -186,6 +187,7 @@ function renderSidebar(
       onToggleProject={() => {}}
       onToggleTreeNode={() => {}}
       projectSidebar={sidebar}
+      selectedProjectId={options?.selectedProjectId ?? null}
       selectedThreadId={options?.selectedThreadId ?? null}
       workspacePath="/work/alpha"
     />,
