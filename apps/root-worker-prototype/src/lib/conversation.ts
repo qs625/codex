@@ -283,7 +283,11 @@ export function buildConversationState(
     activeTail.flatItems.length === 0
       ? flatItems
       : mergeActiveTailIntoHistory(flatItems, activeTail.flatItems);
-  const orderedFlatItems = keepCompactionFlatItemPairsAdjacent(mergedFlatItems);
+  const orderedFlatItems = anchorCompactionToolsInInitContext(
+    keepCompactionFlatItemPairsAdjacent(mergedFlatItems),
+    canonicalToolsItemId,
+    latestCompactItemId,
+  );
   const entries = orderedFlatItems.flatMap((item) => item.entries);
 
   return {
@@ -380,6 +384,46 @@ function keepCompactionFlatItemPairsAdjacent(
   }
 
   return ordered;
+}
+
+function anchorCompactionToolsInInitContext(
+  items: ConversationFlatItemState[],
+  canonicalToolsItemId: string | undefined,
+  latestCompactItemId: string | null,
+): ConversationFlatItemState[] {
+  if (!canonicalToolsItemId || !latestCompactItemId) {
+    return items;
+  }
+  const toolsIndex = items.findIndex(
+    (item) =>
+      item.id === canonicalToolsItemId &&
+      item.item.type === "injectedContext" &&
+      item.item.kind === "compactionTools",
+  );
+  const compactIndex = items.findIndex((item) => item.id === latestCompactItemId);
+  if (toolsIndex < 0 || compactIndex < 0) {
+    return items;
+  }
+  const initContextIndex = items.findIndex(
+    (item, index) =>
+      index > compactIndex &&
+      item.item.type === "injectedContext" &&
+      item.item.kind !== "initializationTools" &&
+      item.item.kind !== "compactionTools",
+  );
+  if (initContextIndex < 0) {
+    return items;
+  }
+
+  const reordered = [...items];
+  const [tools] = reordered.splice(toolsIndex, 1);
+  if (!tools) {
+    return items;
+  }
+  const adjustedInitContextIndex =
+    toolsIndex < initContextIndex ? initContextIndex - 1 : initContextIndex;
+  reordered.splice(adjustedInitContextIndex + 1, 0, tools);
+  return reordered;
 }
 
 function liveCommandDisplayItem(
