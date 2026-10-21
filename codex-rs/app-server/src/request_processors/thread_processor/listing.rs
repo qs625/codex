@@ -523,7 +523,11 @@ impl ThreadRequestProcessor {
                     ));
                 }
                 let runtime_thread = match self
-                    .load_runtime_thread_for_read(thread_id, /*include_turns*/ true)
+                    .project_runtime_thread_for_read(
+                        thread_id,
+                        live_snapshot,
+                        /*include_turns*/ true,
+                    )
                     .await
                 {
                     Ok(thread) => thread,
@@ -556,7 +560,7 @@ impl ThreadRequestProcessor {
             }
         } else if let Some(live_snapshot) = live_snapshot.as_ref() {
             let thread = self
-                .load_runtime_thread_for_read(thread_id, include_turns)
+                .project_runtime_thread_for_read(thread_id, live_snapshot, include_turns)
                 .await?
                 .unwrap_or_else(|| build_thread_from_live_snapshot(thread_id, live_snapshot));
             let has_live_in_progress_turn = self
@@ -756,20 +760,12 @@ impl ThreadRequestProcessor {
         }
     }
 
-    pub(super) async fn load_runtime_thread_for_read(
+    async fn project_runtime_thread_for_read(
         &self,
         thread_id: ThreadId,
+        live_snapshot: &thread_service_api::LiveThreadSnapshot,
         include_turns: bool,
     ) -> Result<Option<Thread>, ThreadReadViewError> {
-        let live_snapshot = self
-            .live_thread_inspection
-            .live_thread_snapshot(thread_id)
-            .await
-            .map_err(|err| {
-                ThreadReadViewError::Internal(format!(
-                    "failed to read live thread metadata through runtime: {err}"
-                ))
-            })?;
         let display_snapshot = self
             .live_thread_history
             .live_thread_display_snapshot(thread_id)
@@ -781,7 +777,7 @@ impl ThreadRequestProcessor {
             })?;
         Ok(Some(project_thread_from_runtime_snapshots(
             thread_id,
-            &live_snapshot,
+            live_snapshot,
             &display_snapshot,
             include_turns,
         )))
