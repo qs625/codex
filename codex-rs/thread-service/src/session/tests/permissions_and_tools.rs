@@ -1926,12 +1926,13 @@ async fn goal_continuation_reservation_clears_if_goal_stops_before_launch() -> a
 
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let (continue_tx, continue_rx) = tokio::sync::oneshot::channel();
-    *sess.goal_continuation_before_launch_hook.lock().await = Some(Arc::new(
-        crate::session::session::GoalContinuationBeforeLaunchHook {
-            started_tx: Mutex::new(Some(started_tx)),
-            continue_rx: Mutex::new(Some(continue_rx)),
-        },
-    ));
+    let continuation_hook = Arc::new(crate::session::session::GoalContinuationBeforeLaunchHook {
+        started_tx: Mutex::new(Some(started_tx)),
+        continue_rx: Mutex::new(Some(continue_rx)),
+        goal_read_count: std::sync::atomic::AtomicUsize::new(0),
+        allow_missing_restart_permit: true,
+    });
+    *sess.goal_continuation_before_launch_hook.lock().await = Some(Arc::clone(&continuation_hook));
 
     let continuation = {
         let sess = Arc::clone(&sess);
@@ -1964,6 +1965,13 @@ async fn goal_continuation_reservation_clears_if_goal_stops_before_launch() -> a
         sess.active_turn.lock().await.is_none(),
         "stale goal continuation reservation should be cleared"
     );
+    assert_eq!(
+        continuation_hook
+            .goal_read_count
+            .load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "goal continuation should read once for the candidate and once after reservation"
+    );
 
     Ok(())
 }
@@ -1989,6 +1997,8 @@ async fn goal_continuation_reservation_keeps_new_mailbox_input_out_of_reserved_t
         crate::session::session::GoalContinuationBeforeLaunchHook {
             started_tx: Mutex::new(Some(started_tx)),
             continue_rx: Mutex::new(Some(continue_rx)),
+            goal_read_count: std::sync::atomic::AtomicUsize::new(0),
+            allow_missing_restart_permit: true,
         },
     ));
 
@@ -2075,6 +2085,8 @@ async fn goal_continuation_reservation_keeps_queued_input_for_follow_up_turn() -
         crate::session::session::GoalContinuationBeforeLaunchHook {
             started_tx: Mutex::new(Some(started_tx)),
             continue_rx: Mutex::new(Some(continue_rx)),
+            goal_read_count: std::sync::atomic::AtomicUsize::new(0),
+            allow_missing_restart_permit: true,
         },
     ));
 

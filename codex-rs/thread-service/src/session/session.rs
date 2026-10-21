@@ -60,6 +60,8 @@ use tokio::sync::Semaphore;
 pub(crate) struct GoalContinuationBeforeLaunchHook {
     pub(crate) started_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     pub(crate) continue_rx: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    pub(crate) goal_read_count: std::sync::atomic::AtomicUsize,
+    pub(crate) allow_missing_restart_permit: bool,
 }
 
 pub struct Session {
