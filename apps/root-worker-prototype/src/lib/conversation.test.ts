@@ -185,6 +185,36 @@ test("missing agent paths omit speaker names instead of reading thread metadata"
   assert.equal(entries[0]?.author, "");
 });
 
+test("conversation projection bounds source item reads to facts and projection passes", () => {
+  const itemCount = 1_000;
+  let indexedItemReads = 0;
+  const sourceItems: Thread["turns"][number]["items"] = Array.from(
+    { length: itemCount },
+    (_, index) => ({
+      type: "agentMessage" as const,
+      id: `assistant-${index}`,
+      text: `message ${index}`,
+    }),
+  );
+  const observedItems = new Proxy(sourceItems, {
+    get(target, property, receiver) {
+      if (typeof property === "string" && /^\d+$/.test(property)) {
+        indexedItemReads += 1;
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
+
+  const state = buildConversationState(makeThread(observedItems));
+
+  assert.equal(state.entries.length, itemCount);
+  assert.ok(indexedItemReads >= itemCount);
+  assert.ok(
+    indexedItemReads <= itemCount * 2 + 5,
+    `expected at most one facts pass and one projection pass, received ${indexedItemReads} indexed reads`,
+  );
+});
+
 test("primary build does not stringify hidden compact history or a collapsed large tool payload", () => {
   let stringifyCalls = 0;
   const largeOutput = {

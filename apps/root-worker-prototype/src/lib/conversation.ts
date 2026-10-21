@@ -35,7 +35,6 @@ import {
   formatUserInputContent,
 } from "./conversationUserInput";
 import {
-  buildCommandLookup,
   commandExecutionNotificationOutput,
   extractEventDrivenSummaryDetails,
   formatCommandExecutionDetails,
@@ -74,6 +73,23 @@ type CollabAgentStateView = {
   message?: string | null;
 };
 
+type ConversationCompactionBoundary = {
+  id: string;
+  orderKeyMs: number;
+  sequence: number;
+  turnIndex: number;
+  itemIndex: number;
+  committed: boolean;
+};
+
+type ConversationProjectionFacts = {
+  commandLookup: Map<string, string>;
+  historyItemIds: Set<string>;
+  canonicalToolsItemId: string | undefined;
+  latestCompactBoundary: ConversationCompactionBoundary | null;
+  supersededCompactSummaryIds: Set<string>;
+};
+
 export function buildConversationEntries(
   thread: Thread | null,
 ): ConversationEntry[] {
@@ -95,44 +111,25 @@ export function buildConversationState(
   }
 
   const author = conversationAgentPath(thread);
-  const commandLookup = buildCommandLookup(thread);
   const canReusePrevious =
     previous?.threadId === thread.id && previous.author === author;
   const flatItems: ConversationFlatItemState[] = [];
-  const historyItemIds = new Set(
-    thread.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-  );
+  const {
+    canonicalToolsItemId,
+    commandLookup,
+    historyItemIds,
+    latestCompactBoundary,
+    supersededCompactSummaryIds,
+  } = collectConversationProjectionFacts(thread);
   const activeCommandItemsById = new Map(
     selectRunningActiveCommandItems(thread).map((item) => [item.id, item]),
   );
   let flatItemIndex = 0;
   let flatItemSequence = 0;
   let latestCompactOrderKeyMs: number | null = null;
-  const latestCompactBoundary = latestContextCompactionBoundary(thread);
   let provisionalContinuationStarted = latestCompactBoundary?.committed ?? true;
   const latestCompactItemId = latestCompactBoundary?.id ?? null;
-  const canonicalToolsItemId = thread.turns
-    .flatMap((turn) => turn.items)
-    .find(
-      (item) =>
-        item.type === "injectedContext" &&
-        (item.kind === "initializationTools" ||
-          item.kind === "compactionTools"),
-    )?.id;
   let canonicalToolsIncluded = false;
-  const supersededCompactSummaryIds = new Set<string>();
-  if (latestCompactItemId) {
-    for (const turn of thread.turns) {
-      for (const item of turn.items) {
-        if (
-          item.type === "contextCompaction" &&
-          item.id !== latestCompactItemId
-        ) {
-          supersededCompactSummaryIds.add(`${item.id}:summary`);
-        }
-      }
-    }
-  }
 
   for (
     let turnIndex = 0;
@@ -219,7 +216,6 @@ export function buildConversationState(
       ) {
         continue;
       }
-      historyItemIds.add(item.id);
       const displayItem = liveCommandDisplayItem(item, activeCommandItemsById);
       const timestamp = formatItemTimestamp(displayItem) ?? turnTimestamp;
       const orderKeyMs =
@@ -486,15 +482,14 @@ function isActiveCommandBeforeCompactBoundary(
   return itemOrderKey === null || itemOrderKey < latestCompactOrderKeyMs;
 }
 
-function latestContextCompactionBoundary(thread: Thread) {
-  let latest: {
-    id: string;
-    orderKeyMs: number;
-    sequence: number;
-    turnIndex: number;
-    itemIndex: number;
-    committed: boolean;
-  } | null = null;
+function collectConversationProjectionFacts(
+  thread: Thread,
+): ConversationProjectionFacts {
+  const commandLookup = new Map<string, string>();
+  const historyItemIds = new Set<string>();
+  let canonicalToolsItemId: string | undefined;
+  let latestCompactBoundary: ConversationCompactionBoundary | null = null;
+  const compactSummaryIds = new Set<string>();
   let sequence = 0;
 
   for (let turnIndex = 0; turnIndex < thread.turns.length; turnIndex += 1) {
@@ -506,14 +501,28 @@ function latestContextCompactionBoundary(thread: Thread) {
 
     for (let itemIndex = 0; itemIndex < turn.items.length; itemIndex += 1) {
       const item = turn.items[itemIndex]!;
+      historyItemIds.add(item.id);
+      if (item.type === "commandExecution") {
+        commandLookup.set(item.id, item.command);
+      }
+      if (
+        canonicalToolsItemId === undefined &&
+        item.type === "injectedContext" &&
+        (item.kind === "initializationTools" ||
+          item.kind === "compactionTools")
+      ) {
+        canonicalToolsItemId = item.id;
+      }
       if (item.type === "contextCompaction") {
+        compactSummaryIds.add(`${item.id}:summary`);
         const orderKeyMs = itemOrderKeyMs(item) ?? turnOrderKeyMs ?? sequence;
         if (
-          latest === null ||
-          orderKeyMs > latest.orderKeyMs ||
-          (orderKeyMs === latest.orderKeyMs && sequence > latest.sequence)
+          latestCompactBoundary === null ||
+          orderKeyMs > latestCompactBoundary.orderKeyMs ||
+          (orderKeyMs === latestCompactBoundary.orderKeyMs &&
+            sequence > latestCompactBoundary.sequence)
         ) {
-          latest = {
+          latestCompactBoundary = {
             id: item.id,
             orderKeyMs,
             sequence,
@@ -527,7 +536,17 @@ function latestContextCompactionBoundary(thread: Thread) {
     }
   }
 
-  return latest;
+  if (latestCompactBoundary) {
+    compactSummaryIds.delete(`${latestCompactBoundary.id}:summary`);
+  }
+
+  return {
+    commandLookup,
+    historyItemIds,
+    canonicalToolsItemId,
+    latestCompactBoundary,
+    supersededCompactSummaryIds: compactSummaryIds,
+  };
 }
 
 function compareConversationFlatItems(

@@ -1,4 +1,4 @@
-import type { Thread, ThreadItem } from "../types";
+import type { ThreadItem } from "../types";
 import { formatScheduleArgument } from "./scheduleDisplay";
 import { trimPath } from "./thread";
 import {
@@ -80,10 +80,6 @@ export function isLegacyOrphanCommandOutputPlaceholder(
     (item.status === "running" || item.status === "inProgress") &&
     item.exitCode === null
   );
-}
-
-export function buildCommandLookup(thread: Thread) {
-  return CommandLookup.fromThread(thread).commands;
 }
 
 export function summarizeCommandWait(item: CommandWaitItem) {
@@ -236,22 +232,6 @@ class CommandExecutionNotificationPresentation {
       this.commandLookup?.get(this.item.commandItemId) ??
       this.item.commandItemId
     );
-  }
-}
-
-class CommandLookup {
-  private constructor(readonly commands: Map<string, string>) {}
-
-  static fromThread(thread: Thread) {
-    const commandLookup = new Map<string, string>();
-    for (const turn of thread.turns) {
-      for (const item of turn.items) {
-        if (item.type === "commandExecution") {
-          commandLookup.set(item.id, item.command);
-        }
-      }
-    }
-    return new CommandLookup(commandLookup);
   }
 }
 
