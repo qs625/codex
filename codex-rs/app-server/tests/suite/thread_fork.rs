@@ -95,7 +95,7 @@ fn append_persisted_injected_context(
     Ok(())
 }
 
-async fn assert_no_injected_context_item_completed_for_thread(
+async fn assert_no_copied_injected_context_item_completed_for_thread(
     mcp: &mut McpProcess,
     thread_id: &str,
 ) -> Result<()> {
@@ -116,9 +116,9 @@ async fn assert_no_injected_context_item_completed_for_thread(
         if params.get("threadId").and_then(Value::as_str) == Some(thread_id)
             && params
                 .get("item")
-                .and_then(|item| item.get("type"))
+                .and_then(|item| item.get("id"))
                 .and_then(Value::as_str)
-                == Some("injectedContext")
+                == Some("ctx-persisted")
         {
             anyhow::bail!("thread/fork should not replay copied InjectedContext as item/completed");
         }
@@ -495,7 +495,7 @@ async fn thread_fork_does_not_live_replay_copied_injected_context() -> Result<()
         started.thread.turns.is_empty(),
         "thread/fork live started notification should not include copied turns"
     );
-    assert_no_injected_context_item_completed_for_thread(&mut mcp, &thread.id).await?;
+    assert_no_copied_injected_context_item_completed_for_thread(&mut mcp, &thread.id).await?;
 
     Ok(())
 }

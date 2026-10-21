@@ -748,21 +748,24 @@ async fn project_config_reload_preserves_session_layer_instruction_files() {
 }
 
 #[tokio::test]
-async fn fresh_compact_initial_context_preserves_initial_tools_snapshot() {
+async fn fresh_compact_initial_context_excludes_display_only_tools_snapshot() {
     let (session, turn_context) = make_session_and_context().await;
-    let tools_section = "# Tools\n\nInitialization snapshot.";
-    {
-        let mut state = session.state.lock().await;
-        let mut reference = turn_context.to_turn_context_item();
-        reference.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
-            tools_section: Some(tools_section.to_string()),
-            ..Default::default()
-        });
-        state.set_reference_context_item(Some(reference));
-    }
+    let session = Arc::new(session);
+    session
+        .self_weak
+        .set(Arc::downgrade(&session))
+        .expect("set session self reference");
+    let initial_turn_context = Box::pin(session.new_default_turn()).await;
+    let expected_tools_json = serde_json::to_string_pretty(
+        &session
+            .initial_tool_specs(&initial_turn_context)
+            .await
+            .expect("initial tool assembly should succeed"),
+    )
+    .expect("serialize expected tool specs");
 
     let snapshot = session
-        .build_fresh_compact_initial_context_with_tools_section(&turn_context, None)
+        .build_fresh_compact_initial_context(&turn_context)
         .await
         .expect("fresh compact initial context");
     let initial_context_text = snapshot
@@ -784,15 +787,64 @@ async fn fresh_compact_initial_context_preserves_initial_tools_snapshot() {
         .collect::<Vec<_>>()
         .join("\n");
 
-    assert!(initial_context_text.contains(tools_section));
-    assert_eq!(
-        snapshot
-            .reference_context_item
-            .init_context_snapshot
-            .and_then(|snapshot| snapshot.tools_section)
-            .as_deref(),
-        Some(tools_section)
+    assert!(
+        !initial_context_text.contains(&expected_tools_json),
+        "compact replacement context must not contain the display-only Tools JSON"
     );
+    assert!(
+        serde_json::to_value(&snapshot.reference_context_item)
+            .expect("serialize reference context")
+            .to_string()
+            .find("tools_section")
+            .is_none()
+    );
+}
+
+#[test]
+fn empty_initial_tool_surface_is_displayed_as_complete_empty_json() {
+    let TurnItem::InjectedContext(item) =
+        crate::session::events_history::initial_tools_display_item(&[])
+            .expect("serialize empty tool surface")
+    else {
+        panic!("expected injected context item");
+    };
+    assert_eq!(item.title, "Initialization Tools");
+    assert_eq!(item.sections.len(), 1);
+    assert_eq!(item.sections[0].label, "Tools");
+    assert_eq!(item.sections[0].text, "[]");
+}
+
+#[tokio::test]
+async fn failed_initial_tool_assembly_does_not_emit_empty_tools_snapshot() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let session = match Arc::try_unwrap(session) {
+        Ok(session) => session,
+        Err(_) => panic!("test fixture should have one strong Session reference"),
+    };
+    assert!(
+        session
+            .initial_tool_specs(turn_context.as_ref())
+            .await
+            .is_none(),
+        "dropping the only Session Arc must exercise initial tool assembly failure"
+    );
+
+    session
+        .record_initial_context_and_set_reference_context_item(turn_context.as_ref())
+        .await;
+
+    while let Ok(Ok(event)) = tokio::time::timeout(StdDuration::from_millis(20), rx.recv()).await {
+        assert!(
+            !matches!(
+                event.msg,
+                EventMsg::ItemCompleted(ItemCompletedEvent {
+                    item: TurnItem::InjectedContext(ref item),
+                    ..
+                }) if item.title == "Initialization Tools"
+            ),
+            "missing session Arc must omit the Tools snapshot instead of emitting []"
+        );
+    }
 }
 
 #[tokio::test]
@@ -828,9 +880,7 @@ async fn ordinary_context_update_emits_instruction_file_diff_without_full_init_c
     let history = session.clone_history().await;
     assert_ne!(
         history.raw_items(),
-        session
-            .build_initial_context_with_tools_snapshot(turn_context.as_ref())
-            .await,
+        session.build_initial_context(turn_context.as_ref()).await,
         "ordinary instruction diff must not append full Init Context"
     );
     let text = response_input_text(history.raw_items());
@@ -892,9 +942,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
     let history = session.clone_history().await;
     assert_ne!(
         history.raw_items(),
-        session
-            .build_initial_context_with_tools_snapshot(turn_context.as_ref())
-            .await,
+        session.build_initial_context(turn_context.as_ref()).await,
         "ordinary role diff must not append full Init Context"
     );
     let text = response_input_text(history.raw_items());
@@ -1391,9 +1439,7 @@ async fn record_context_updates_and_set_reference_context_item_recovers_cleared_
     let appended_items = &history.raw_items()[1..];
     assert_ne!(
         appended_items,
-        session
-            .build_initial_context_with_tools_snapshot(&turn_context)
-            .await,
+        session.build_initial_context(&turn_context).await,
         "ordinary baseline recovery must not append full Init Context"
     );
     assert!(

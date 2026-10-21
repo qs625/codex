@@ -1,6 +1,8 @@
 use super::*;
 use std::sync::Weak;
 
+use protocol::items::InjectedContextItem;
+use protocol::items::InjectedContextSection;
 use protocol::protocol::InitContextSnapshot;
 
 pub(crate) struct FreshCompactInitialContext {
@@ -53,12 +55,30 @@ fn format_agent_role_init_context_section(role: &AgentRoleDeveloperInstructions)
     )
 }
 
+pub(crate) fn initial_tools_display_item(
+    tool_specs: &[tool_service_api::ToolSpec],
+) -> Result<TurnItem, serde_json::Error> {
+    let tools_json = serde_json::to_string_pretty(tool_specs)?;
+    Ok(TurnItem::InjectedContext(InjectedContextItem {
+        id: uuid::Uuid::new_v4().to_string(),
+        title: "Initialization Tools".to_string(),
+        preview: format!(
+            "{} tool specifications captured at initialization",
+            tool_specs.len()
+        ),
+        sections: vec![InjectedContextSection {
+            label: "Tools".to_string(),
+            text: tools_json,
+        }],
+    }))
+}
+
 impl Session {
     fn self_arc_for_initial_context(&self) -> Option<Arc<Self>> {
         self.self_weak.get().and_then(Weak::upgrade)
     }
 
-    async fn initial_tool_specs(
+    pub(crate) async fn initial_tool_specs(
         &self,
         turn_context: &TurnContext,
     ) -> Option<Vec<tool_service_api::ToolSpec>> {
@@ -94,21 +114,6 @@ impl Session {
             &turn_context,
             &tool_inputs,
         ))
-    }
-
-    async fn initial_tools_section(&self, turn_context: &TurnContext) -> Option<String> {
-        self.initial_tool_specs(turn_context)
-            .await
-            .map(|specs| crate::tool_surface_context::render_initial_tools_section(&specs))
-    }
-
-    pub(crate) async fn build_initial_context_with_tools_snapshot(
-        &self,
-        turn_context: &TurnContext,
-    ) -> Vec<ResponseItem> {
-        let tools_section = self.initial_tools_section(turn_context).await;
-        self.build_initial_context_with_tools_section(turn_context, tools_section.as_deref())
-            .await
     }
 
     fn init_context_workflow_registry(
@@ -192,15 +197,11 @@ impl Session {
         user_instructions_override: Option<&Option<String>>,
         agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> InitContextSnapshot {
-        let (session_source, session_user_instructions, tools_section) = {
+        let (session_source, session_user_instructions) = {
             let state = self.state.lock().await;
             (
                 state.session_configuration.session_source.clone(),
                 state.session_configuration.user_instructions.clone(),
-                state
-                    .reference_context_item()
-                    .and_then(|item| item.init_context_snapshot)
-                    .and_then(|snapshot| snapshot.tools_section),
             )
         };
         let mut developer_sections = Vec::new();
@@ -245,7 +246,6 @@ impl Session {
         InitContextSnapshot {
             developer_sections,
             contextual_user_sections,
-            tools_section,
         }
     }
 
@@ -1811,27 +1811,13 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) -> Vec<ResponseItem> {
-        self.build_initial_context_with_tools_section(turn_context, None)
-            .await
-    }
-
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "MCP app context rendering reads through the session-owned manager guard"
-    )]
-    async fn build_initial_context_with_tools_section(
-        &self,
-        turn_context: &TurnContext,
-        tools_section: Option<&str>,
-    ) -> Vec<ResponseItem> {
-        self.build_initial_context_with_overrides(turn_context, tools_section, None, None)
+        self.build_initial_context_with_overrides(turn_context, None, None)
             .await
     }
 
     async fn build_initial_context_with_overrides(
         &self,
         turn_context: &TurnContext,
-        tools_section: Option<&str>,
         user_instructions_override: Option<&Option<String>>,
         agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> Vec<ResponseItem> {
@@ -2126,12 +2112,6 @@ impl Session {
         {
             items.push(developer_message);
         }
-        if let Some(tools_section) = tools_section
-            && let Some(tools_message) =
-                codex_context_manager::build_developer_update_item(vec![tools_section.to_string()])
-        {
-            items.push(tools_message);
-        }
         for section in separate_developer_sections {
             if let Some(developer_message) =
                 codex_context_manager::build_developer_update_item(vec![section])
@@ -2171,15 +2151,6 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) -> CodexResult<FreshCompactInitialContext> {
-        self.build_fresh_compact_initial_context_with_tools_section(turn_context, None)
-            .await
-    }
-
-    pub(crate) async fn build_fresh_compact_initial_context_with_tools_section(
-        &self,
-        turn_context: &TurnContext,
-        tools_section_override: Option<&str>,
-    ) -> CodexResult<FreshCompactInitialContext> {
         let compact_config = Self::reload_project_config_for_cwd(&turn_context.config)
             .await
             .map_err(|err| {
@@ -2202,18 +2173,9 @@ impl Session {
         let agent_role_instructions = self
             .current_agent_role_developer_instructions(turn_context, &session_source)
             .await;
-        let persisted_tools_section = {
-            let state = self.state.lock().await;
-            state
-                .reference_context_item()
-                .and_then(|item| item.init_context_snapshot)
-                .and_then(|snapshot| snapshot.tools_section)
-        };
-        let tools_section = tools_section_override.or(persisted_tools_section.as_deref());
         let initial_context = self
             .build_initial_context_with_overrides(
                 turn_context,
-                tools_section,
                 Some(&user_instructions),
                 Some(&agent_role_instructions),
             )
@@ -2231,14 +2193,13 @@ impl Session {
                 agent_role_instructions.instructions.clone(),
             );
         }
-        let mut snapshot = self
+        let snapshot = self
             .build_init_context_snapshot(
                 turn_context,
                 Some(&user_instructions),
                 Some(&agent_role_instructions),
             )
             .await;
-        snapshot.tools_section = tools_section.map(str::to_string);
         if !snapshot.is_empty() {
             reference_context_item.init_context_snapshot = Some(snapshot);
         }
@@ -2474,22 +2435,24 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) {
-        let tools_section = self.initial_tools_section(turn_context).await;
-        let context_items = self
-            .build_initial_context_with_tools_section(turn_context, tools_section.as_deref())
-            .await;
-        let mut turn_context_item = self.reference_context_item_for_turn(turn_context).await;
-        if let Some(tools_section) = tools_section {
-            let snapshot = turn_context_item
-                .init_context_snapshot
-                .get_or_insert_with(InitContextSnapshot::default);
-            snapshot.tools_section = Some(tools_section);
-        }
+        let tool_specs = self.initial_tool_specs(turn_context).await;
+        let context_items = self.build_initial_context(turn_context).await;
+        let turn_context_item = self.reference_context_item_for_turn(turn_context).await;
         if !context_items.is_empty() {
             self.record_conversation_items(turn_context, &context_items)
                 .await;
             if let Some(item) = injected_context_item_from_response_items(&context_items) {
                 self.emit_turn_item_completed(turn_context, item).await;
+            }
+        }
+        if let Some(tool_specs) = tool_specs {
+            match initial_tools_display_item(&tool_specs) {
+                Ok(item) => {
+                    self.emit_turn_item_completed(turn_context, item).await;
+                }
+                Err(err) => {
+                    warn!("failed to serialize initial tool snapshot: {err}");
+                }
             }
         }
         self.persist_rollout_items(&[RolloutItem::TurnContext(turn_context_item.clone())])

@@ -42,15 +42,11 @@ pub struct InitContextSnapshot {
     pub developer_sections: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contextual_user_sections: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tools_section: Option<String>,
 }
 
 impl InitContextSnapshot {
     pub fn is_empty(&self) -> bool {
-        self.developer_sections.is_empty()
-            && self.contextual_user_sections.is_empty()
-            && self.tools_section.is_none()
+        self.developer_sections.is_empty() && self.contextual_user_sections.is_empty()
     }
 }
 
