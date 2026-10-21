@@ -668,13 +668,29 @@ impl Session {
         reason = "goal continuation reservation must atomically check pending work and reserve the active turn"
     )]
     async fn maybe_start_goal_continuation_turn(self: &Arc<Self>) {
-        let Ok(restart_permit) = self
+        let restart_permit = match self
             .services
             .agent_control
             .acquire_runtime_restart_permit()
             .await
-        else {
-            return;
+        {
+            Ok(restart_permit) => Some(restart_permit),
+            Err(_) => {
+                #[cfg(test)]
+                if self
+                    .goal_continuation_before_launch_hook
+                    .lock()
+                    .await
+                    .as_ref()
+                    .is_some_and(|hook| hook.allow_missing_restart_permit)
+                {
+                    None
+                } else {
+                    return;
+                }
+                #[cfg(not(test))]
+                return;
+            }
         };
         let Ok(_continuation_guard) = self.goal_runtime.continuation_lock.acquire().await else {
             tracing::warn!("goal continuation semaphore closed");

@@ -1930,6 +1930,7 @@ async fn goal_continuation_reservation_clears_if_goal_stops_before_launch() -> a
         started_tx: Mutex::new(Some(started_tx)),
         continue_rx: Mutex::new(Some(continue_rx)),
         goal_read_count: std::sync::atomic::AtomicUsize::new(0),
+        allow_missing_restart_permit: true,
     });
     *sess.goal_continuation_before_launch_hook.lock().await = Some(Arc::clone(&continuation_hook));
 
@@ -1997,6 +1998,7 @@ async fn goal_continuation_reservation_keeps_new_mailbox_input_out_of_reserved_t
             started_tx: Mutex::new(Some(started_tx)),
             continue_rx: Mutex::new(Some(continue_rx)),
             goal_read_count: std::sync::atomic::AtomicUsize::new(0),
+            allow_missing_restart_permit: true,
         },
     ));
 
@@ -2084,6 +2086,7 @@ async fn goal_continuation_reservation_keeps_queued_input_for_follow_up_turn() -
             started_tx: Mutex::new(Some(started_tx)),
             continue_rx: Mutex::new(Some(continue_rx)),
             goal_read_count: std::sync::atomic::AtomicUsize::new(0),
+            allow_missing_restart_permit: true,
         },
     ));
 
