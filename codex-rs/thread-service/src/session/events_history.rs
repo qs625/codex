@@ -18,6 +18,31 @@ struct AgentRoleDeveloperInstructions {
     instructions: String,
 }
 
+struct CanonicalToolsDisplayFact {
+    item: RolloutItem,
+    already_in_live_display: bool,
+}
+
+fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
+    items.iter().find_map(|item| {
+        matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(InjectedContextItem {
+                        kind: Some(
+                            InjectedContextKind::InitializationTools
+                                | InjectedContextKind::CompactionTools
+                        ),
+                        ..
+                    })
+                )
+        )
+        .then(|| item.clone())
+    })
+}
+
 fn developer_instructions_contains_section(
     developer_instructions: Option<&str>,
     section: &str,
@@ -1697,18 +1722,23 @@ impl Session {
         user_instructions: Option<String>,
     ) -> CodexResult<()> {
         let compact_window_start = items.len();
-        let mut rollout_items = vec![RolloutItem::Compacted(compacted_item)];
-        rollout_items.extend(
+        let canonical_tools = self.canonical_tools_display_fact().await;
+        let mut checkpoint_items = vec![RolloutItem::Compacted(compacted_item)];
+        checkpoint_items.extend(
             post_compact_response_items
                 .into_iter()
                 .map(RolloutItem::ResponseItem),
         );
         if let Some(turn_context_item) = reference_context_item.clone() {
-            rollout_items.push(RolloutItem::TurnContext(turn_context_item));
+            checkpoint_items.push(RolloutItem::TurnContext(turn_context_item));
         }
         if let Some(live_thread) = self.live_thread() {
+            let mut persisted_checkpoint_items = checkpoint_items.clone();
+            if let Some(canonical_tools) = canonical_tools.as_ref() {
+                persisted_checkpoint_items.push(canonical_tools.item.clone());
+            }
             live_thread
-                .append_items(&rollout_items)
+                .append_items(&persisted_checkpoint_items)
                 .await
                 .map_err(|err| {
                     CodexErr::Fatal(format!("failed to persist compact checkpoint: {err}"))
@@ -1717,7 +1747,12 @@ impl Session {
                 CodexErr::Fatal(format!("failed to flush compact checkpoint: {err}"))
             })?;
         }
-        self.append_display_rollout_items(&rollout_items).await;
+        if let Some(canonical_tools) = canonical_tools
+            && !canonical_tools.already_in_live_display
+        {
+            checkpoint_items.push(canonical_tools.item);
+        }
+        self.append_display_rollout_items(&checkpoint_items).await;
 
         let mut state = self.state.lock().await;
         state.session_configuration.user_instructions = user_instructions;
@@ -1736,29 +1771,60 @@ impl Session {
         turn_context: &TurnContext,
         tool_specs: &[tool_service_api::ToolSpec],
     ) {
-        let already_captured = self.live_display_snapshot().await.items.iter().any(|item| {
-            matches!(
-                item,
-                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
-                    if matches!(
-                        &event.item,
-                        TurnItem::InjectedContext(InjectedContextItem {
-                            kind: Some(
-                                InjectedContextKind::InitializationTools
-                                    | InjectedContextKind::CompactionTools
-                            ),
-                            ..
-                        })
-                    )
-            )
-        });
-        if already_captured {
+        if self.canonical_tools_display_fact().await.is_some() {
             return;
         }
         match compaction_tools_display_item(tool_specs) {
             Ok(item) => self.emit_turn_item_completed(turn_context, item).await,
             Err(err) => warn!("failed to serialize Compact-time tool snapshot: {err}"),
         }
+    }
+
+    async fn canonical_tools_display_fact(&self) -> Option<CanonicalToolsDisplayFact> {
+        if let Some(item) =
+            canonical_tools_display_fact(self.display_rollout_items.lock().await.as_slice())
+        {
+            return Some(CanonicalToolsDisplayFact {
+                item,
+                already_in_live_display: true,
+            });
+        }
+
+        let live_thread = self.live_thread()?;
+        let rollout_path = match live_thread.local_rollout_path().await {
+            Ok(Some(path)) => path,
+            Ok(None) => return None,
+            Err(err) => {
+                warn!("failed to locate rollout lineage for Compact-time Tools recovery: {err}");
+                return None;
+            }
+        };
+        let segment_paths = match rollout::segment_paths_for_rollout(&rollout_path) {
+            Ok(paths) => paths,
+            Err(err) => {
+                warn!("failed to read rollout lineage for Compact-time Tools recovery: {err}");
+                return None;
+            }
+        };
+        for segment_path in segment_paths {
+            let items = match rollout::RolloutRecorder::load_rollout_items(&segment_path).await {
+                Ok((items, _, _)) => items,
+                Err(err) => {
+                    warn!(
+                        "failed to read rollout segment {} for Compact-time Tools recovery: {err}",
+                        segment_path.display()
+                    );
+                    continue;
+                }
+            };
+            if let Some(item) = canonical_tools_display_fact(&items) {
+                return Some(CanonicalToolsDisplayFact {
+                    item,
+                    already_in_live_display: false,
+                });
+            }
+        }
+        None
     }
 
     async fn persist_rollout_response_items(&self, items: &[ResponseItem]) {
