@@ -5273,13 +5273,20 @@ async fn record_initial_history_reconstructs_resumed_transcript() {
 
 #[tokio::test]
 async fn record_initial_history_new_materializes_initial_context_immediately() {
-    let (mut session, _turn_context) = make_session_and_context().await;
+    let (mut session, turn_context) = make_session_and_context().await;
     let rollout_path = attach_thread_persistence(&mut session).await;
     let session = Arc::new(session);
     session
         .self_weak
         .set(Arc::downgrade(&session))
         .expect("set session self reference");
+    let initial_turn_context = Box::pin(session.new_default_turn()).await;
+    let expected_specs = session
+        .initial_tool_specs(&initial_turn_context)
+        .await
+        .expect("initial tool assembly should succeed");
+    let expected_tools_json =
+        serde_json::to_string_pretty(&expected_specs).expect("serialize expected tool specs");
 
     session.record_initial_history(InitialHistory::New).await;
 
@@ -5293,20 +5300,27 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
         current_context.is_some(),
         "new threads should seed a context baseline"
     );
-    let tools_section = current_context
-        .as_ref()
-        .and_then(|context| context.init_context_snapshot.as_ref())
-        .and_then(|snapshot| snapshot.tools_section.as_deref())
-        .expect("new threads should persist the initialization tool snapshot");
-    assert!(tools_section.starts_with("# Tools\n"));
-    assert!(
-        history.raw_items().iter().any(|item| match item {
-            ResponseItem::Message { content, .. } => content.iter().any(
-                |part| matches!(part, ContentItem::InputText { text } if text == tools_section),
+    let model_history_text = history
+        .raw_items()
+        .iter()
+        .filter_map(|item| match item {
+            ResponseItem::Message { content, .. } => Some(
+                content
+                    .iter()
+                    .filter_map(|part| match part {
+                        ContentItem::InputText { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             ),
-            _ => false,
-        }),
-        "initial model-visible context should contain the persisted Tools snapshot"
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !model_history_text.contains(&expected_tools_json),
+        "display-only initialization Tools must not enter model-visible history"
     );
     assert_eq!(session.previous_turn_settings().await, None);
 
@@ -5322,6 +5336,56 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
             RolloutItem::ResponseItem(ResponseItem::Message { .. })
         )),
         "materialized rollout should include the initial context messages"
+    );
+    let tools_json = resumed
+        .history
+        .iter()
+        .find_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+                TurnItem::InjectedContext(context) if context.title == "Initialization Tools" => {
+                    context
+                        .sections
+                        .first()
+                        .map(|section| section.text.as_str())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("new threads should persist a typed initialization Tools display item");
+    let persisted_json: serde_json::Value =
+        serde_json::from_str(tools_json).expect("Tools display payload should be valid JSON");
+    assert_eq!(
+        persisted_json,
+        serde_json::to_value(&expected_specs).expect("serialize expected tool specs"),
+        "display payload must preserve every provider-visible ToolSpec field exactly"
+    );
+    session
+        .record_context_updates_and_set_reference_context_item(&turn_context)
+        .await;
+    let InitialHistory::Resumed(after_ordinary_update) =
+        RolloutRecorder::get_rollout_history(&rollout_path)
+            .await
+            .expect("reload rollout after ordinary context update")
+    else {
+        panic!("expected resumed rollout history");
+    };
+    assert_eq!(
+        after_ordinary_update
+            .history
+            .iter()
+            .filter(|item| matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(
+                        &event.item,
+                        TurnItem::InjectedContext(context)
+                            if context.title == "Initialization Tools"
+                    )
+            ))
+            .count(),
+        1,
+        "ordinary updates must not emit or rewrite the init-time Tools snapshot"
     );
     let persisted_turn_context = resumed.history.iter().find_map(|item| match item {
         RolloutItem::TurnContext(ctx) => Some(ctx.clone()),
@@ -5355,9 +5419,7 @@ async fn resumed_history_recovers_reference_context_without_full_initial_context
     let history_after_seed = session.clone_history().await;
     assert_eq!(expected, &history_after_seed.raw_items()[..expected.len()]);
     let appended_items = &history_after_seed.raw_items()[expected.len()..];
-    let full_initial_context = session
-        .build_initial_context_with_tools_snapshot(&turn_context)
-        .await;
+    let full_initial_context = session.build_initial_context(&turn_context).await;
     assert_ne!(
         appended_items, full_initial_context,
         "ordinary resume baseline recovery must not append full Init Context"

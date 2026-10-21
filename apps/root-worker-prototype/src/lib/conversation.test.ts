@@ -280,6 +280,65 @@ test("large container budget checks stop before visiting all payload members", (
   );
 });
 
+test("initialization Tools context preserves the complete deferred schema payload", () => {
+  const longDescription = "complete description ".repeat(3_000);
+  const toolsJson = JSON.stringify(
+    [
+      {
+        type: "namespace",
+        name: "mcp",
+        description: "MCP namespace",
+        tools: [
+          {
+            type: "function",
+            name: "lookup",
+            description: longDescription,
+            strict: true,
+            parameters: {
+              type: "object",
+              required: ["query"],
+              properties: {
+                query: { type: "string" },
+                nested: {
+                  type: "object",
+                  required: ["value"],
+                  properties: { value: { type: "integer" } },
+                },
+              },
+            },
+          },
+        ],
+      },
+    ],
+    null,
+    2,
+  );
+
+  const [entry] = buildConversationEntries(
+    makeThread([
+      {
+        type: "injectedContext",
+        id: "initialization-tools",
+        title: "Initialization Tools",
+        preview: "1 tool specifications captured at initialization",
+        sections: [{ label: "Tools", text: toolsJson }],
+      },
+    ]),
+  );
+
+  assert.equal(entry.toolName, "Initialization Tools · Tools");
+  assert.equal(entry.toolDetailsDeferred, true);
+  assert.equal(
+    entry.toolDetails,
+    "Large audit payload. Expand to format and view the exact content.",
+  );
+  assert.ok(!entry.toolDetails.includes(longDescription));
+  assert.equal(entry.toolDetailsFactory?.(), `Tools\n${toolsJson}`);
+  assert.match(entry.toolDetailsFactory?.() ?? "", /"required": \[/);
+  assert.match(entry.toolDetailsFactory?.() ?? "", /"nested": \{/);
+  assert.ok(entry.toolDetailsFactory?.().includes(longDescription));
+});
+
 test("separates command, event subscriptions, event notifications, and multi-agent items into different tool cells", () => {
   const entries = buildConversationEntries(
     makeThread([
@@ -4014,12 +4073,7 @@ test("provisional compact marker is the primary search and virtualization bounda
 
   assert.deepEqual(
     state.flatItems.map((item) => item.id),
-    [
-      "compact-new",
-      "compact-new:summary",
-      "ctx-new",
-      "proven-post-boundary",
-    ],
+    ["compact-new", "compact-new:summary", "ctx-new", "proven-post-boundary"],
   );
   assert.deepEqual(
     state.entries.map((entry) => entry.id),

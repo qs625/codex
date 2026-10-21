@@ -83,7 +83,6 @@ pub mod test_support;
 pub mod thread;
 mod thread_service_api;
 mod thread_skills;
-mod tool_surface_context;
 pub(crate) mod web_search;
 pub use rollout_api::ForkSnapshot;
 pub use thread::CodexThread;
