@@ -714,6 +714,58 @@ test("BrowserPanel manager selection ignores workspace-owned tabs", () => {
   assert.equal(withLocalManagerSelection.activeTab?.id, "browser-c");
 });
 
+test("BrowserPanel tab selection and normalization each read indexed tabs once", () => {
+  const tabs = Array.from({ length: 100 }, (_, index) => ({
+    id: `browser-${index}`,
+    title: `Tab ${index}`,
+    url: `https://example.com/${index}`,
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
+  }));
+  const countedTabs = () => {
+    let indexedReads = 0;
+    const value = new Proxy(tabs, {
+      get(target, property, receiver) {
+        if (typeof property === "string" && /^\d+$/.test(property)) {
+          indexedReads += 1;
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    return {
+      value,
+      indexedReads: () => indexedReads,
+    };
+  };
+
+  const selectionTabs = countedTabs();
+  const selection = resolveBrowserPanelTabSelection({
+    tabs: selectionTabs.value,
+    activeTabId: "browser-99",
+    managerSelectedBrowserTabId: "browser-98",
+    isManagerVariant: true,
+    detachedBrowserTabIds: ["browser-0"],
+  });
+  assert.equal(selection.activeTab?.id, "browser-98");
+  assert.equal(selectionTabs.indexedReads(), tabs.length);
+
+  const normalizationTabs = countedTabs();
+  const normalized = normalizeBrowserPanelState({
+    url: "",
+    title: "",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
+    activeTabId: "browser-99",
+    tabs: normalizationTabs.value,
+  });
+  assert.equal(normalized.activeTabId, "browser-99");
+  assert.equal(normalizationTabs.indexedReads(), tabs.length);
+});
+
 test("BrowserPanel resolves inactive workspace-created tabs without stealing manager active tab", () => {
   const managerTab = {
     id: "browser-manager",
@@ -2322,10 +2374,10 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   );
   assertMatches(browserSelectionSource, [
     /const detachedBrowserTabIdSet = new Set\(detachedBrowserTabIds\)/,
-    /tabs\.filter\(\(tab\) => !detachedBrowserTabIdSet\.has\(tab\.id\)\)/,
     /managerSelectedBrowserTabId \?\? activeTabId/,
-    /const hasExplicitWorkspaceSelection = !isManagerVariant/,
-    /hasExplicitWorkspaceSelection \? null : \(renderedTabs\[0\] \?\? null\)/,
+    /for \(const tab of tabs\)/,
+    /normalizedActiveTab \?\?= tabs\[0\] \?\? null/,
+    /isManagerVariant && surfaceActiveTab === null/,
   ]);
   assertMatches(browserPanelSource, [
     /function resolveBrowserPanelTabSelection/,
@@ -2390,12 +2442,12 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   assert.match(createTabSource, /createBrowserTab\(\)/);
   assert.match(managerNewTabButtonSource, /disabled=\{!hasBrowserApi\}/);
   assertMatches(surfaceApplySource, [
-    /const surfaceDetachedTabIds = new Set\(surface\.detachedBrowserTabIds\)/,
-    /surface\.managerSelectedBrowserTabId/,
-    /surface\.activeBrowserTabId[\s\S]*\?\s*\(normalizedState\.tabs\.find\([\s\S]*surface\.activeBrowserTabId[\s\S]*\) \?\? null\)/,
-    /!surfaceDetachedTabIds\.has\(normalizedActiveTab\.id\)/,
+    /projectBrowserPanelStateForSurface\([\s\S]*nextState,[\s\S]*browserSurfaceRef\.current/,
+    /const \{ normalizedState, normalizedActiveTab, surfaceActiveTab \}/,
     /syncAddressFromTab\(surfaceActiveTab\)/,
+    /shouldClearBrowserLocalError\(normalizedState, normalizedActiveTab\)/,
   ]);
+  assertDoesNotMatchAny(surfaceApplySource, [/\.find\(/, /\.filter\(/]);
   assertMatches(navigateSource, [
     /await selectBrowserTabForSurfaceIfNeeded\(browserApi\)/,
     /await showNativeBrowserView\(browserApi\)/,
