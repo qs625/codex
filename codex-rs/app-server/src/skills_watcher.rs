@@ -24,6 +24,13 @@ pub(crate) struct SkillsWatcher {
 }
 
 impl SkillsWatcher {
+    #[cfg(test)]
+    pub(crate) fn noop() -> Arc<Self> {
+        let file_watcher = Arc::new(FileWatcher::noop());
+        let (subscriber, _rx) = file_watcher.add_subscriber();
+        Arc::new(Self { subscriber })
+    }
+
     pub(crate) fn new(
         skill_service: SharedSkillServiceApi,
         outgoing: Arc<OutgoingMessageSender>,

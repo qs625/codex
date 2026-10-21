@@ -183,10 +183,10 @@ pub(super) async fn ensure_conversation_listener(
     }
     let session_id = match listener_task_context
         .live_thread_inspection
-        .live_thread_snapshot(conversation_id)
+        .live_thread_info(conversation_id)
         .await
     {
-        Ok(snapshot) => snapshot.info.session_id,
+        Ok(info) => info.session_id,
         Err(_) => {
             return Err(invalid_request(format!(
                 "thread not found: {conversation_id}"
@@ -323,14 +323,13 @@ pub(super) async fn ensure_listener_task_running(
         .register_thread_skill_watch_paths(skill_watch_paths);
     let session_id = listener_task_context
         .live_thread_inspection
-        .live_thread_snapshot(conversation_id)
+        .live_thread_info(conversation_id)
         .await
         .map_err(|err| {
             internal_error(format!(
-                "failed to read live thread snapshot for listener {conversation_id}: {err}"
+                "failed to read live thread info for listener {conversation_id}: {err}"
             ))
         })?
-        .info
         .session_id;
     let projected_thread_name = match listener_task_context
         .live_thread_presentation
@@ -1193,8 +1192,575 @@ pub(super) async fn resolve_pending_server_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
+    use protocol::protocol::Event;
+    use thread_service_api::LiveThreadConfigRefreshSnapshot;
+    use thread_service_api::LiveThreadDisplaySnapshot;
+    use thread_service_api::LiveThreadInfo;
+    use thread_service_api::LiveThreadSnapshot;
+    use thread_service_api::LiveThreadUsageSnapshot;
+    use thread_service_api::ThreadConfigSnapshot;
+    use thread_store_api::StoredThread;
+    use thread_store_api::StoredThreadHistory;
+
+    #[test]
+    fn listener_attach_uses_two_narrow_identity_fences() {
+        let source = include_str!("thread_lifecycle.rs");
+        let attach_start = source
+            .find("pub(super) async fn ensure_conversation_listener(")
+            .expect("listener attach function should exist");
+        let attach_end = source[attach_start..]
+            .find("\npub(super) fn log_listener_attach_result(")
+            .map(|offset| attach_start + offset)
+            .expect("listener attach function should have a stable boundary");
+        let attach_source = &source[attach_start..attach_end];
+        assert_eq!(attach_source.matches(".live_thread_info(").count(), 1);
+        assert_eq!(attach_source.matches(".live_thread_snapshot(").count(), 0);
+
+        let runner_start = source
+            .find("pub(super) async fn ensure_listener_task_running(")
+            .expect("listener task runner should exist");
+        let runner_end = source[runner_start..]
+            .find("\n#[expect(")
+            .map(|offset| runner_start + offset)
+            .expect("listener task runner should have a stable boundary");
+        let runner_source = &source[runner_start..runner_end];
+        assert_eq!(runner_source.matches(".live_thread_info(").count(), 1);
+        assert_eq!(runner_source.matches(".live_thread_snapshot(").count(), 0);
+
+        let handle_read = attach_source
+            .find(".live_thread_listener_handle(")
+            .expect("listener handle should be prepared before the second fence");
+        let subscription = attach_source
+            .find(".try_ensure_connection_subscribed_with_outcome(")
+            .expect("subscription should be prepared before the second fence");
+        let runner_call = attach_source
+            .find("ensure_listener_task_running(")
+            .expect("listener runner should be called after subscription");
+        assert!(handle_read < subscription);
+        assert!(subscription < runner_call);
+
+        let skill_watch = runner_source
+            .find(".thread_skill_watch_paths(")
+            .expect("skill watch paths should be prepared before the second fence");
+        let second_identity_fence = runner_source
+            .find(".live_thread_info(")
+            .expect("second listener identity fence should remain");
+        assert!(skill_watch < second_identity_fence);
+    }
+
+    struct PendingListenerHandle;
+
+    impl LiveThreadListenerHandle for PendingListenerHandle {
+        fn next_event<'a>(
+            &'a self,
+        ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Event>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    struct FakeListenerRuntime {
+        info_results: std::sync::Mutex<VecDeque<CodexResult<LiveThreadInfo>>>,
+        info_calls: AtomicUsize,
+        snapshot_calls: AtomicUsize,
+        listener_handle_calls: AtomicUsize,
+        listener_handle: Option<Arc<dyn LiveThreadListenerHandle>>,
+        lifecycle: FakeThreadLifecycleRuntime,
+    }
+
+    impl FakeListenerRuntime {
+        fn new(info_results: Vec<CodexResult<LiveThreadInfo>>) -> Self {
+            Self {
+                info_results: std::sync::Mutex::new(info_results.into()),
+                info_calls: AtomicUsize::new(0),
+                snapshot_calls: AtomicUsize::new(0),
+                listener_handle_calls: AtomicUsize::new(0),
+                listener_handle: Some(Arc::new(PendingListenerHandle)),
+                lifecycle: FakeThreadLifecycleRuntime::new(AgentStatus::Running),
+            }
+        }
+
+        fn with_no_listener_handle(mut self) -> Self {
+            self.listener_handle = None;
+            self
+        }
+    }
+
+    impl LiveThreadInspectionRuntime for FakeListenerRuntime {
+        fn list_live_thread_ids(
+            &self,
+        ) -> thread_service_api::ThreadServiceFuture<'_, Vec<ThreadId>> {
+            Box::pin(async { Vec::new() })
+        }
+
+        fn is_live_thread_loaded(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, bool> {
+            Box::pin(async { true })
+        }
+
+        fn live_thread_info(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadInfo>> {
+            self.info_calls.fetch_add(1, Ordering::SeqCst);
+            let result = self
+                .info_results
+                .lock()
+                .expect("info results lock")
+                .pop_front()
+                .expect("unexpected live thread info read");
+            Box::pin(async move { result })
+        }
+
+        fn live_thread_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadSnapshot>> {
+            self.snapshot_calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { panic!("listener attach must not materialize a live snapshot") })
+        }
+
+        fn live_thread_config_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<ThreadConfigSnapshot>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn live_thread_config_refresh_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            CodexResult<LiveThreadConfigRefreshSnapshot>,
+        > {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn live_thread_feature_enabled(
+            &self,
+            _thread_id: ThreadId,
+            _feature: codex_features::Feature,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<bool>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+    }
+
+    impl LiveThreadListenerRuntime for FakeListenerRuntime {
+        fn live_thread_listener_handle(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            CodexResult<Option<Arc<dyn LiveThreadListenerHandle>>>,
+        > {
+            self.listener_handle_calls.fetch_add(1, Ordering::SeqCst);
+            let listener_handle = self.listener_handle.clone();
+            Box::pin(async move { Ok(listener_handle) })
+        }
+    }
+
+    impl LiveThreadSkillWatchRuntime for FakeListenerRuntime {
+        fn thread_skill_watch_paths(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            CodexResult<Vec<skill_service_api::SkillWatchPath>>,
+        > {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+    }
+
+    impl thread_service_api::LiveThreadPresentationRuntime for FakeListenerRuntime {
+        fn live_thread_name(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<Option<String>>> {
+            Box::pin(async { Ok(None) })
+        }
+    }
+
+    impl LiveThreadHistoryRuntime for FakeListenerRuntime {
+        fn live_thread_display_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadDisplaySnapshot>>
+        {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn live_thread_history(
+            &self,
+            _thread_id: ThreadId,
+            _include_archived: bool,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            thread_store_api::ThreadStoreResult<StoredThreadHistory>,
+        > {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn read_live_thread(
+            &self,
+            _thread_id: ThreadId,
+            _include_archived: bool,
+            _include_history: bool,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            thread_store_api::ThreadStoreResult<StoredThread>,
+        >
+        {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+    }
+
+    impl LiveThreadCommandRuntime for FakeListenerRuntime {
+        fn submit_live_thread_op(
+            &self,
+            _thread_id: ThreadId,
+            _op: Op,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn submit_live_thread_op_with_trace(
+            &self,
+            _thread_id: ThreadId,
+            _op: Op,
+            _trace: Option<protocol::protocol::W3cTraceContext>,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn set_live_thread_app_server_client_info(
+            &self,
+            _thread_id: ThreadId,
+            _info: thread_service_api::AppServerClientInfo,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+    }
+
+    impl LiveThreadUsageRuntime for FakeListenerRuntime {
+        fn thread_usage_snapshot(
+            &self,
+            _thread_id: ThreadId,
+            _context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadUsageSnapshot>>
+        {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+    }
+
+    impl LiveThreadGoalRuntime for FakeListenerRuntime {
+        fn prepare_thread_external_goal_mutation(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn apply_thread_external_goal_set(
+            &self,
+            _thread_id: ThreadId,
+            _external_set: state_api::ExternalGoalSet,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn apply_thread_external_goal_clear(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn apply_thread_goal_resume_runtime_effects(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+
+        fn continue_thread_active_goal_if_idle(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+            Box::pin(async { panic!("not used by listener attach tests") })
+        }
+    }
+
+    impl ThreadLifecycleRuntime for FakeListenerRuntime {
+        fn shutdown_all_threads_bounded(
+            &self,
+            timeout: Duration,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            thread_service_api::ThreadShutdownReport,
+        > {
+            self.lifecycle.shutdown_all_threads_bounded(timeout)
+        }
+
+        fn shutdown_all_threads_for_runtime_teardown_bounded(
+            &self,
+            timeout: Duration,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            thread_service_api::ThreadShutdownReport,
+        > {
+            self.lifecycle
+                .shutdown_all_threads_for_runtime_teardown_bounded(timeout)
+        }
+
+        fn shutdown_live_thread(
+            &self,
+            thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>> {
+            self.lifecycle.shutdown_live_thread(thread_id)
+        }
+
+        fn remove_live_thread(
+            &self,
+            thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, bool> {
+            self.lifecycle.remove_live_thread(thread_id)
+        }
+
+        fn subscribe_thread_created(
+            &self,
+        ) -> tokio::sync::broadcast::Receiver<thread_service_api::ThreadCreatedEvent> {
+            self.lifecycle.subscribe_thread_created()
+        }
+
+        fn live_thread_agent_status(
+            &self,
+            thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<AgentStatus>> {
+            self.lifecycle.live_thread_agent_status(thread_id)
+        }
+
+        fn live_thread_runtime_status(
+            &self,
+            thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            CodexResult<thread_service_api::ThreadRuntimeStatus>,
+        > {
+            self.lifecycle.live_thread_runtime_status(thread_id)
+        }
+
+        fn subscribe_live_thread_status(
+            &self,
+            thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            CodexResult<watch::Receiver<AgentStatus>>,
+        > {
+            self.lifecycle.subscribe_live_thread_status(thread_id)
+        }
+
+        fn active_event_subscriptions(
+            &self,
+        ) -> Arc<thread_service_api::ActiveEventSubscriptionTracker> {
+            self.lifecycle.active_event_subscriptions()
+        }
+    }
+
+    fn live_info(session_id: SessionId) -> CodexResult<LiveThreadInfo> {
+        Ok(LiveThreadInfo {
+            session_id,
+            rollout_path: None,
+        })
+    }
+
+    async fn listener_test_context(
+        runtime: Arc<FakeListenerRuntime>,
+        thread_id: ThreadId,
+        connection_id: ConnectionId,
+    ) -> ListenerTaskContext {
+        let thread_state_manager = ThreadStateManager::new();
+        thread_state_manager
+            .connection_initialized(connection_id, ConnectionCapabilities::default())
+            .await;
+        let thread_watch_manager = ThreadWatchManager::new();
+        let mut thread =
+            thread_with_lifecycle_status(ThreadLifecycleStatus::completed(None));
+        thread.id = thread_id.to_string();
+        thread.session_id = thread_id.to_string();
+        thread_watch_manager
+            .upsert_thread_silently(thread)
+            .await;
+        let (outgoing_tx, _outgoing_rx) = tokio::sync::mpsc::channel(8);
+        let outgoing = Arc::new(OutgoingMessageSender::new(
+            outgoing_tx,
+            codex_analytics::AnalyticsEventsClient::disabled(),
+        ));
+        ListenerTaskContext {
+            live_thread_listener: runtime.clone(),
+            live_thread_inspection: runtime.clone(),
+            live_thread_history: runtime.clone(),
+            live_thread_presentation: runtime.clone(),
+            thread_lifecycle_runtime: runtime.clone(),
+            live_thread_command: runtime.clone(),
+            live_thread_usage: runtime.clone(),
+            live_thread_goal: runtime.clone(),
+            live_thread_skill_watch: runtime,
+            thread_state_manager,
+            outgoing,
+            pending_thread_unloads: Arc::new(Mutex::new(HashSet::new())),
+            thread_watch_manager,
+            thread_list_state_permit: Arc::new(Semaphore::new(1)),
+            fallback_model_provider: String::new(),
+            codex_home: PathBuf::from("/tmp"),
+            skills_watcher: SkillsWatcher::noop(),
+        }
+    }
+
+    #[tokio::test]
+    async fn listener_attach_fast_reuses_same_session_with_one_identity_read() {
+        let thread_id = ThreadId::new();
+        let session_id = SessionId::new();
+        let connection_id = ConnectionId(11);
+        let runtime = Arc::new(FakeListenerRuntime::new(vec![live_info(session_id)]));
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+        let thread_state = context.thread_state_manager.thread_state(thread_id).await;
+        let (cancel_tx, _cancel_rx) = oneshot::channel();
+        thread_state
+            .lock()
+            .await
+            .set_listener(cancel_tx, session_id, Default::default());
+
+        let result = ensure_conversation_listener(context, thread_id, connection_id).await;
+
+        assert!(matches!(
+            result,
+            Ok(EnsureConversationListenerResult::Attached)
+        ));
+        assert_eq!(runtime.info_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(runtime.snapshot_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(runtime.listener_handle_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn listener_attach_second_fence_uses_replacement_session_generation() {
+        let thread_id = ThreadId::new();
+        let first_session_id = SessionId::new();
+        let replacement_session_id = SessionId::new();
+        let connection_id = ConnectionId(12);
+        let runtime = Arc::new(FakeListenerRuntime::new(vec![
+            live_info(first_session_id),
+            live_info(replacement_session_id),
+        ]));
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+        let thread_state = context.thread_state_manager.thread_state(thread_id).await;
+
+        let result =
+            ensure_conversation_listener(context.clone(), thread_id, connection_id).await;
+
+        assert!(matches!(
+            result,
+            Ok(EnsureConversationListenerResult::Attached)
+        ));
+        let state = thread_state.lock().await;
+        assert!(state.listener_matches(replacement_session_id));
+        assert!(!state.listener_matches(first_session_id));
+        assert_eq!(state.listener_generation, 1);
+        drop(state);
+        assert_eq!(runtime.info_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(runtime.snapshot_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(runtime.listener_handle_calls.load(Ordering::SeqCst), 1);
+        context.thread_state_manager.clear_all_listeners().await;
+    }
+
+    #[tokio::test]
+    async fn listener_attach_rejects_pending_unload_before_identity_read() {
+        let thread_id = ThreadId::new();
+        let connection_id = ConnectionId(13);
+        let runtime = Arc::new(FakeListenerRuntime::new(Vec::new()));
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+        context.pending_thread_unloads.lock().await.insert(thread_id);
+
+        let error = match ensure_conversation_listener(context, thread_id, connection_id).await {
+            Ok(_) => panic!("pending unload should reject listener attach"),
+            Err(error) => error,
+        };
+
+        assert!(error.message.contains("is closing"));
+        assert_eq!(runtime.info_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(runtime.listener_handle_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn listener_attach_second_identity_failure_rolls_back_subscription() {
+        let thread_id = ThreadId::new();
+        let session_id = SessionId::new();
+        let connection_id = ConnectionId(14);
+        let runtime = Arc::new(FakeListenerRuntime::new(vec![
+            live_info(session_id),
+            Err(CodexErr::ThreadNotFound(thread_id)),
+        ]));
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+        let thread_state_manager = context.thread_state_manager.clone();
+
+        let error = match ensure_conversation_listener(context, thread_id, connection_id).await {
+            Ok(_) => panic!("second identity failure should fail listener attach"),
+            Err(error) => error,
+        };
+
+        assert!(error.message.contains("failed to read live thread info"));
+        assert_eq!(
+            thread_state_manager.subscribed_connection_ids(thread_id).await,
+            Vec::<ConnectionId>::new()
+        );
+        assert_eq!(runtime.info_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(runtime.snapshot_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn listener_attach_accepts_external_runtime_without_listener_handle() {
+        let thread_id = ThreadId::new();
+        let session_id = SessionId::new();
+        let connection_id = ConnectionId(15);
+        let runtime =
+            Arc::new(FakeListenerRuntime::new(vec![live_info(session_id)]).with_no_listener_handle());
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+
+        let result = ensure_conversation_listener(context, thread_id, connection_id).await;
+
+        assert!(matches!(
+            result,
+            Ok(EnsureConversationListenerResult::Attached)
+        ));
+        assert_eq!(runtime.info_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(runtime.listener_handle_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn listener_attach_reports_connection_closed_before_subscription() {
+        let thread_id = ThreadId::new();
+        let session_id = SessionId::new();
+        let connection_id = ConnectionId(16);
+        let runtime = Arc::new(FakeListenerRuntime::new(vec![live_info(session_id)]));
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+        context
+            .thread_state_manager
+            .remove_connection(connection_id)
+            .await;
+
+        let result = ensure_conversation_listener(context, thread_id, connection_id).await;
+
+        assert!(matches!(
+            result,
+            Ok(EnsureConversationListenerResult::ConnectionClosed)
+        ));
+        assert_eq!(runtime.info_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(runtime.listener_handle_calls.load(Ordering::SeqCst), 1);
+    }
 
     struct FakeThreadLifecycleRuntime {
         status: std::sync::Mutex<AgentStatus>,
