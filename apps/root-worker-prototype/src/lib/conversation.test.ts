@@ -4029,6 +4029,10 @@ test("primary conversation prepends typed initialization tools exactly once acro
 
   assert.equal(toolsEntries.length, 1);
   assert.equal(toolsEntries[0]?.initializationToolsJson, payload);
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    ["tools-1:section:0", "compact-2", "ctx-2"],
+  );
   assert.equal(
     state.entries.some((entry) => entry.id.startsWith("ctx-2")),
     true,
@@ -4066,11 +4070,96 @@ test("primary conversation preserves the first typed Compact-time tool capture",
   assert.equal(toolsEntries.length, 1);
   assert.equal(toolsEntries[0]?.toolName, "Compact-time Tools · Tools");
   assert.equal(toolsEntries[0]?.initializationToolsJson, payload);
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    ["compact-2", "ctx-2", "compact-tools-1:section:0"],
+  );
   assert.equal(
     state.entries.some((entry) =>
       entry.id.startsWith("compact-tools-duplicate"),
     ),
     false,
+  );
+});
+
+test("primary conversation anchors a live Compact-time tool capture after Init Context", () => {
+  const payload = `[{"type":"function","description":"${"x".repeat(128 * 1024)}"}]`;
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn(
+        [
+          { type: "contextCompaction", id: "compact-live" },
+          {
+            type: "agentMessage",
+            id: "compact-live:summary",
+            text: "Compacted summary",
+            phase: null,
+            memoryCitation: null,
+          },
+          makeCompactionTools("compact-tools-live", payload),
+          makeInitContext("ctx-live"),
+        ],
+        { id: "turn-live", startedAt: 1, completedAt: 1 },
+      ),
+    ]),
+  );
+
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    [
+      "compact-live",
+      "compact-live:summary",
+      "ctx-live",
+      "compact-tools-live:section:0",
+    ],
+  );
+  assert.deepEqual(
+    state.cells.map((cell) => cell.id),
+    [
+      "compact-live",
+      "compact-live:summary",
+      "ctx-live",
+      "compact-tools-live:section:0",
+    ],
+  );
+  assert.equal(
+    state.entries.at(-1)?.initializationToolsJson,
+    payload,
+  );
+});
+
+test("primary conversation keeps Compact-time tools reachable without Init Context", () => {
+  const payload = '[{"type":"function","name":"exec"}]';
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn(
+        [
+          { type: "contextCompaction", id: "compact-no-context" },
+          makeCompactionTools("compact-tools-no-context", payload),
+          {
+            type: "agentMessage",
+            id: "after-compact",
+            text: "continued",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "turn-no-context", startedAt: 1, completedAt: 1 },
+      ),
+    ]),
+  );
+
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    [
+      "compact-no-context",
+      "compact-tools-no-context:section:0",
+      "after-compact",
+    ],
+  );
+  assert.equal(
+    state.entries[1]?.initializationToolsJson,
+    payload,
   );
 });
 
