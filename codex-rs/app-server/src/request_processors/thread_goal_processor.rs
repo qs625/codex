@@ -6,6 +6,52 @@ use state_api::validate_thread_goal_budget;
 use thread_service_api::LiveThreadGoalRuntime;
 use thread_service_api::LiveThreadInspectionRuntime;
 
+struct GoalMutationMaterialization {
+    state_db: StateDbHandle,
+    rollout_path: PathBuf,
+    is_live: bool,
+}
+
+async fn resolve_goal_mutation_location<
+    LiveLookup,
+    LiveFuture,
+    LiveError,
+    PathLookup,
+    PathFuture,
+    PathError,
+>(
+    thread_id: ThreadId,
+    live_lookup: LiveLookup,
+    path_lookup: PathLookup,
+) -> Result<(PathBuf, bool), JSONRPCErrorError>
+where
+    LiveLookup: FnOnce() -> LiveFuture,
+    LiveFuture: std::future::Future<Output = Result<thread_service_api::LiveThreadInfo, LiveError>>,
+    PathLookup: FnOnce() -> PathFuture,
+    PathFuture: std::future::Future<Output = Result<Option<PathBuf>, PathError>>,
+    PathError: std::fmt::Display,
+{
+    match live_lookup().await {
+        Ok(info) => Ok((
+            info.rollout_path.ok_or_else(|| {
+                invalid_request(format!(
+                    "ephemeral thread does not support goals: {thread_id}"
+                ))
+            })?,
+            true,
+        )),
+        Err(_) => Ok((
+            path_lookup()
+                .await
+                .map_err(|err| {
+                    internal_error(format!("failed to locate thread id {thread_id}: {err}"))
+                })?
+                .ok_or_else(|| invalid_request(format!("thread not found: {thread_id}")))?,
+            false,
+        )),
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct ThreadGoalRequestProcessor {
     thread_runtime: Arc<dyn LiveThreadGoalRuntime>,
@@ -27,8 +73,7 @@ impl ThreadGoalRequestProcessor {
     where
         R: LiveThreadGoalRuntime + LiveThreadInspectionRuntime + 'static,
     {
-        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> =
-            thread_runtime.clone();
+        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> = thread_runtime.clone();
         let thread_runtime: Arc<dyn LiveThreadGoalRuntime> = thread_runtime;
         Self {
             thread_runtime,
@@ -105,29 +150,13 @@ impl ThreadGoalRequestProcessor {
         }
 
         let thread_id = parse_thread_id_for_request(params.thread_id.as_str())?;
-        let state_db = self.state_db_for_materialized_thread(thread_id).await?;
-        let live_thread_info = self
-            .live_thread_inspection
-            .live_thread_info(thread_id)
-            .await
-            .ok();
-        let rollout_path = match live_thread_info.as_ref() {
-            Some(info) => info.rollout_path.clone().ok_or_else(|| {
-                invalid_request(format!(
-                    "ephemeral thread does not support goals: {thread_id}"
-                ))
-            })?,
-            None => rollout::find_thread_path_by_id_str(
-                &self.config.codex_home,
-                &thread_id.to_string(),
-                self.state_db.as_deref(),
-            )
-            .await
-            .map_err(|err| {
-                internal_error(format!("failed to locate thread id {thread_id}: {err}"))
-            })?
-            .ok_or_else(|| invalid_request(format!("thread not found: {thread_id}")))?,
-        };
+        let GoalMutationMaterialization {
+            state_db,
+            rollout_path,
+            is_live,
+        } = self
+            .resolve_goal_mutation_materialization(thread_id)
+            .await?;
         reconcile_rollout(
             Some(state_db.as_ref()),
             rollout_path.as_path(),
@@ -157,7 +186,7 @@ impl ThreadGoalRequestProcessor {
                 .map_err(|err| invalid_request(err.to_string()))?;
         }
 
-        if live_thread_info.is_some()
+        if is_live
             && let Err(err) = self
                 .thread_runtime
                 .prepare_thread_external_goal_mutation(thread_id)
@@ -247,7 +276,7 @@ impl ThreadGoalRequestProcessor {
             .await;
         self.emit_thread_goal_updated_ordered(thread_id, goal, listener_command_tx)
             .await;
-        if live_thread_info.is_some()
+        if is_live
             && let Err(err) = self
                 .thread_runtime
                 .apply_thread_external_goal_set(thread_id, external_goal_set)
@@ -286,29 +315,13 @@ impl ThreadGoalRequestProcessor {
         }
 
         let thread_id = parse_thread_id_for_request(params.thread_id.as_str())?;
-        let state_db = self.state_db_for_materialized_thread(thread_id).await?;
-        let live_thread_info = self
-            .live_thread_inspection
-            .live_thread_info(thread_id)
-            .await
-            .ok();
-        let rollout_path = match live_thread_info.as_ref() {
-            Some(info) => info.rollout_path.clone().ok_or_else(|| {
-                invalid_request(format!(
-                    "ephemeral thread does not support goals: {thread_id}"
-                ))
-            })?,
-            None => rollout::find_thread_path_by_id_str(
-                &self.config.codex_home,
-                &thread_id.to_string(),
-                self.state_db.as_deref(),
-            )
-            .await
-            .map_err(|err| {
-                internal_error(format!("failed to locate thread id {thread_id}: {err}"))
-            })?
-            .ok_or_else(|| invalid_request(format!("thread not found: {thread_id}")))?,
-        };
+        let GoalMutationMaterialization {
+            state_db,
+            rollout_path,
+            is_live,
+        } = self
+            .resolve_goal_mutation_materialization(thread_id)
+            .await?;
         reconcile_rollout(
             Some(state_db.as_ref()),
             rollout_path.as_path(),
@@ -320,7 +333,7 @@ impl ThreadGoalRequestProcessor {
         )
         .await;
 
-        if live_thread_info.is_some()
+        if is_live
             && let Err(err) = self
                 .thread_runtime
                 .prepare_thread_external_goal_mutation(thread_id)
@@ -340,7 +353,7 @@ impl ThreadGoalRequestProcessor {
             .map_err(|err| internal_error(format!("failed to clear thread goal: {err}")))?;
 
         if cleared
-            && live_thread_info.is_some()
+            && is_live
             && let Err(err) = self
                 .thread_runtime
                 .apply_thread_external_goal_clear(thread_id)
@@ -357,6 +370,34 @@ impl ThreadGoalRequestProcessor {
                 .await;
         }
         Ok(())
+    }
+
+    async fn resolve_goal_mutation_materialization(
+        &self,
+        thread_id: ThreadId,
+    ) -> Result<GoalMutationMaterialization, JSONRPCErrorError> {
+        let thread_id_string = thread_id.to_string();
+        let (rollout_path, is_live) = resolve_goal_mutation_location(
+            thread_id,
+            || self.live_thread_inspection.live_thread_info(thread_id),
+            || {
+                rollout::find_thread_path_by_id_str(
+                    &self.config.codex_home,
+                    &thread_id_string,
+                    self.state_db.as_deref(),
+                )
+            },
+        )
+        .await?;
+        let state_db = self
+            .state_db
+            .clone()
+            .ok_or_else(|| internal_error("sqlite state db unavailable for thread goals"))?;
+        Ok(GoalMutationMaterialization {
+            state_db,
+            rollout_path,
+            is_live,
+        })
     }
 
     async fn state_db_for_materialized_thread(
@@ -480,4 +521,97 @@ pub(super) fn api_thread_goal_from_state(goal: state::ThreadGoal) -> ThreadGoal 
 fn parse_thread_id_for_request(thread_id: &str) -> Result<ThreadId, JSONRPCErrorError> {
     ThreadId::from_string(thread_id)
         .map_err(|err| invalid_request(format!("invalid thread id: {err}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+
+    #[tokio::test]
+    async fn goal_mutation_location_reads_live_fact_once_without_cold_fallback() {
+        let thread_id = ThreadId::new();
+        let rollout_path = PathBuf::from("/tmp/live-rollout.jsonl");
+        let live_reads = AtomicUsize::new(0);
+        let path_reads = AtomicUsize::new(0);
+
+        let resolved = resolve_goal_mutation_location(
+            thread_id,
+            || async {
+                live_reads.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, ()>(thread_service_api::LiveThreadInfo {
+                    session_id: thread_id.into(),
+                    rollout_path: Some(rollout_path.clone()),
+                })
+            },
+            || async {
+                path_reads.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, anyhow::Error>(Some(PathBuf::from("/tmp/cold-rollout.jsonl")))
+            },
+        )
+        .await
+        .expect("live thread should resolve");
+
+        assert_eq!(resolved, (rollout_path, true));
+        assert_eq!(live_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(path_reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn goal_mutation_location_reads_live_and_cold_facts_once() {
+        let thread_id = ThreadId::new();
+        let rollout_path = PathBuf::from("/tmp/cold-rollout.jsonl");
+        let live_reads = AtomicUsize::new(0);
+        let path_reads = AtomicUsize::new(0);
+
+        let resolved = resolve_goal_mutation_location(
+            thread_id,
+            || async {
+                live_reads.fetch_add(1, Ordering::SeqCst);
+                Err::<thread_service_api::LiveThreadInfo, _>(())
+            },
+            || async {
+                path_reads.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, anyhow::Error>(Some(rollout_path.clone()))
+            },
+        )
+        .await
+        .expect("cold thread should resolve");
+
+        assert_eq!(resolved, (rollout_path, false));
+        assert_eq!(live_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(path_reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn goal_mutation_location_rejects_ephemeral_live_and_missing_cold_threads() {
+        let thread_id = ThreadId::new();
+        let ephemeral = resolve_goal_mutation_location(
+            thread_id,
+            || async {
+                Ok::<_, ()>(thread_service_api::LiveThreadInfo {
+                    session_id: thread_id.into(),
+                    rollout_path: None,
+                })
+            },
+            || async {
+                panic!("ephemeral live thread must not fall back to persisted lookup");
+                #[allow(unreachable_code)]
+                Ok::<_, anyhow::Error>(None)
+            },
+        )
+        .await
+        .expect_err("ephemeral live thread should be rejected");
+        assert!(ephemeral.message.contains("ephemeral thread"));
+
+        let missing = resolve_goal_mutation_location(
+            thread_id,
+            || async { Err::<thread_service_api::LiveThreadInfo, _>(()) },
+            || async { Ok::<_, anyhow::Error>(None) },
+        )
+        .await
+        .expect_err("missing cold thread should be rejected");
+        assert!(missing.message.contains("thread not found"));
+    }
 }
