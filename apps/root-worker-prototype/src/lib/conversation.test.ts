@@ -14,6 +14,7 @@ import {
 } from "./conversationVirtualization";
 import {
   formatClockTime,
+  mergeThreadSnapshot,
   normalizeThreadSnapshot,
   pruneThreadToLatestCommittedCompaction,
 } from "./thread";
@@ -4125,6 +4126,140 @@ test("primary conversation anchors a live Compact-time tool capture after Init C
   assert.equal(
     state.entries.at(-1)?.initializationToolsJson,
     payload,
+  );
+});
+
+test("restored checkpoint tools before the latest compact marker remain canonical and anchored", () => {
+  const payload = `[{"type":"function","description":"${"x".repeat(512 * 1024)}"}]`;
+  const tools = makeCompactionTools("checkpoint-tools", payload);
+  const checkpoint = makeThreadWithTurns([
+    makeTurn(
+      [
+        tools,
+        { type: "contextCompaction", id: "compact-restored" },
+        {
+          type: "agentMessage",
+          id: "compact-restored:summary",
+          text: "Compacted summary",
+          phase: null,
+          memoryCitation: null,
+        },
+        makeInitContext("ctx-restored"),
+      ],
+      { id: "checkpoint-turn", startedAt: 2, completedAt: 3 },
+    ),
+  ]);
+
+  const liveState = buildConversationState(checkpoint);
+  assert.deepEqual(
+    liveState.entries.map((entry) => entry.id),
+    [
+      "compact-restored",
+      "compact-restored:summary",
+      "ctx-restored",
+      "checkpoint-tools:section:0",
+    ],
+  );
+  assert.equal(
+    liveState.flatItems.find((item) => item.id === "checkpoint-tools")?.item,
+    tools,
+  );
+  assert.equal(
+    liveState.entries.at(-1)?.initializationToolsJson,
+    payload,
+  );
+
+  const normalized = normalizeThreadSnapshot(checkpoint);
+  const reloaded = mergeThreadSnapshot(normalized, checkpoint);
+  const reloadState = buildConversationState(reloaded);
+  assert.deepEqual(
+    reloadState.entries.map((entry) => entry.id),
+    liveState.entries.map((entry) => entry.id),
+  );
+  assert.equal(
+    reloadState.entries.filter(
+      (entry) => entry.toolName === "Compact-time Tools · Tools",
+    ).length,
+    1,
+  );
+  assert.equal(
+    reloadState.entries.at(-1)?.initializationToolsJson,
+    payload,
+  );
+});
+
+test("rescued checkpoint tools do not open a provisional compact continuation", () => {
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn(
+        [
+          makeCompactionTools("checkpoint-tools", "original payload"),
+          {
+            type: "contextCompaction",
+            id: "compact-provisional",
+            startedAtMs: 2_000,
+          },
+        ],
+        {
+          id: "compact-turn",
+          status: "running",
+          startedAt: 2,
+          completedAt: null,
+          durationMs: null,
+        },
+      ),
+      makeTurn(
+        [
+          {
+            type: "agentMessage",
+            id: "unproven-message",
+            text: "must remain hidden",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        {
+          id: "unproven-turn",
+          status: "running",
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      ),
+      makeTurn(
+        [
+          makeInitContext("ctx-proven"),
+          {
+            type: "agentMessage",
+            id: "proven-message",
+            text: "visible continuation",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        {
+          id: "proven-turn",
+          status: "running",
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      ),
+    ]),
+  );
+
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    [
+      "compact-provisional",
+      "ctx-proven",
+      "checkpoint-tools:section:0",
+      "proven-message",
+    ],
+  );
+  assert.equal(
+    state.entries.some((entry) => entry.id === "unproven-message"),
+    false,
   );
 });
 
