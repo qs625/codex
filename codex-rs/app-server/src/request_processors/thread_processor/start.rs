@@ -981,7 +981,7 @@ impl ThreadRequestProcessor {
                     "thread",
                 );
 
-                let (mut thread, usage_snapshot) = match self
+                let (mut thread, usage_snapshot, live_snapshot) = match self
                     .load_thread_from_resume_source_or_send_internal(
                         thread_id,
                         &response_history,
@@ -999,11 +999,7 @@ impl ThreadRequestProcessor {
                         return Ok(());
                     }
                 };
-                let config_snapshot = self
-                    .live_thread_inspection
-                    .live_thread_config_snapshot(thread_id)
-                    .await
-                    .map_err(|err| internal_error(format!("error resuming thread: {err}")))?;
+                let config_snapshot = live_snapshot.config_snapshot;
                 thread.thread_source = config_snapshot.thread_source.map(Into::into);
                 overlay_live_root_agent_metadata(&mut thread, &config_snapshot);
 
@@ -1803,19 +1799,18 @@ impl ThreadRequestProcessor {
         (
             Thread,
             super::context_usage_replay::ReplayThreadUsageSnapshot,
+            thread_service_api::LiveThreadSnapshot,
         ),
         String,
     > {
-        let config_snapshot = self
+        let live_snapshot = self
             .live_thread_inspection
-            .live_thread_config_snapshot(thread_id)
+            .live_thread_snapshot(thread_id)
             .await
-            .map_err(|err| format!("failed to read live thread config snapshot: {err}"))?;
-        let session_id = self
-            .live_thread_inspection
-            .live_thread_info(thread_id)
-            .await
-            .map_err(|err| format!("failed to read live thread info: {err}"))?
+            .map_err(|err| format!("failed to read live thread snapshot: {err}"))?;
+        let config_snapshot = &live_snapshot.config_snapshot;
+        let session_id = live_snapshot
+            .info
             .session_id
             .to_string();
         let thread = match thread_history {
@@ -1897,7 +1892,7 @@ impl ThreadRequestProcessor {
             );
         }
         self.attach_thread_name(thread_id, &mut thread).await;
-        Ok((thread, usage_snapshot))
+        Ok((thread, usage_snapshot, live_snapshot))
     }
 
     pub(super) async fn attach_thread_name(&self, thread_id: ThreadId, thread: &mut Thread) {
