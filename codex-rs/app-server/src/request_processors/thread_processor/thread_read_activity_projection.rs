@@ -26,7 +26,7 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     let projection_items = compact_display_projection_rollout_items(rollout_items);
     apply_thread_stats_from_rollout_items(thread, &projection_items);
     let mut persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
-    if let Some((turn_id, item)) = initialization_tools_from_rollout_items(&projection_items)
+    if let Some((turn_id, item)) = canonical_tools_from_rollout_items(&projection_items)
         && !persisted_turns
             .iter()
             .flat_map(|turn| turn.items.iter())
@@ -51,7 +51,7 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
 }
 
-fn initialization_tools_from_rollout_items(
+fn canonical_tools_from_rollout_items(
     rollout_items: &[RolloutItem],
 ) -> Option<(String, ThreadItem)> {
     rollout_items.iter().find_map(|rollout_item| {
@@ -66,7 +66,10 @@ fn initialization_tools_from_rollout_items(
         matches!(
             item,
             ThreadItem::InjectedContext {
-                kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                kind: Some(
+                    protocol::items::InjectedContextKind::InitializationTools
+                        | protocol::items::InjectedContextKind::CompactionTools
+                ),
                 ..
             }
         )

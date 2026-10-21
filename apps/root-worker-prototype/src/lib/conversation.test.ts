@@ -89,6 +89,20 @@ function makeInitializationTools(
   };
 }
 
+function makeCompactionTools(
+  id: string,
+  text = "[]",
+): Thread["turns"][number]["items"][number] {
+  return {
+    type: "injectedContext",
+    id,
+    kind: "compactionTools",
+    title: "Compact-time Tools",
+    preview: "tool specifications captured at Compact time",
+    sections: [{ label: "Tools", text }],
+  };
+}
+
 test("assistant speaker names use canonical agent paths and ignore thread titles", () => {
   const message = {
     type: "agentMessage" as const,
@@ -4013,6 +4027,45 @@ test("primary conversation prepends typed initialization tools exactly once acro
   assert.equal(
     state.entries.some((entry) => entry.id.startsWith("ctx-2")),
     true,
+  );
+});
+
+test("primary conversation preserves the first typed Compact-time tool capture", () => {
+  const payload = '[{"type":"function","name":"exec"}]';
+  const thread = makeThreadWithTurns([
+    makeTurn([{ type: "contextCompaction", id: "compact-1" }], {
+      id: "turn-1",
+      startedAt: 1,
+      completedAt: 1,
+    }),
+    makeTurn([makeCompactionTools("compact-tools-1", payload)], {
+      id: "capture",
+      startedAt: 2,
+      completedAt: 2,
+    }),
+    makeTurn(
+      [
+        { type: "contextCompaction", id: "compact-2" },
+        makeCompactionTools("compact-tools-duplicate", "wrong duplicate"),
+        makeInitContext("ctx-2"),
+      ],
+      { id: "turn-2", startedAt: 3, completedAt: 3 },
+    ),
+  ]);
+
+  const state = buildConversationState(thread);
+  const toolsEntries = state.entries.filter((entry) =>
+    entry.id.startsWith("compact-tools-1"),
+  );
+
+  assert.equal(toolsEntries.length, 1);
+  assert.equal(toolsEntries[0]?.toolName, "Compact-time Tools · Tools");
+  assert.equal(toolsEntries[0]?.initializationToolsJson, payload);
+  assert.equal(
+    state.entries.some((entry) =>
+      entry.id.startsWith("compact-tools-duplicate"),
+    ),
+    false,
   );
 });
 

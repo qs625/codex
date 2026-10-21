@@ -78,6 +78,7 @@ pub struct InjectedContextItem {
 #[ts(rename_all = "camelCase")]
 pub enum InjectedContextKind {
     InitializationTools,
+    CompactionTools,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq)]

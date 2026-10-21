@@ -270,6 +270,7 @@ async fn run_test_compact_with_cancellation(
         InitialContextInjection::BeforeLastUserMessage,
         trigger,
         retained_suffix,
+        &[],
         cancellation_token,
         /*emit_context_window_error*/ true,
         Some(Arc::new(tokio::sync::Mutex::new(

@@ -6,9 +6,12 @@ use super::SessionTask;
 use super::SessionTaskContext;
 use crate::session::session::Session;
 use crate::session::turn::run_turn_with_model_context_quarantine_state;
+use crate::session::turn::{built_tools, model_visible_tool_specs};
 use crate::session::turn_context::TurnContext;
 use crate::state::TaskKind;
 use codex_extension_api::ExtensionData;
+use protocol::models::ResponseInputItem;
+use protocol::models::ResponseItem;
 use protocol::user_input::UserInput;
 use tokio_util::sync::CancellationToken;
 
@@ -107,11 +110,40 @@ impl SessionTask for CompactTask {
                 return None;
             }
         };
+        let session_capability: Arc<dyn thread_service_api::ThreadContextCapability> =
+            Arc::clone(&sess) as Arc<dyn thread_service_api::ThreadContextCapability>;
+        let tool_input = (!input.is_empty())
+            .then(|| {
+                let item: ResponseInputItem =
+                    codex_model_input::response_input_item_from_user_input(input.clone());
+                ResponseItem::from(item)
+            })
+            .into_iter()
+            .collect::<Vec<_>>();
+        let tool_inputs = match built_tools(
+            Arc::clone(&sess),
+            Arc::clone(&ctx),
+            Arc::downgrade(&session_capability),
+            &tool_input,
+            &HashSet::new(),
+            Some(ctx.turn_skills.outcome.as_ref()),
+            &cancellation_token,
+        )
+        .await
+        {
+            Ok(tool_inputs) => tool_inputs,
+            Err(err) => {
+                tracing::error!("failed to build manual Compact tool capture: {err}");
+                return None;
+            }
+        };
+        let effective_tool_specs = model_visible_tool_specs(&sess, &ctx, &tool_inputs);
         if crate::compact::run_compact_task(
             Arc::clone(&sess),
             Arc::clone(&ctx),
             &mut *client_session,
             input,
+            &effective_tool_specs,
             cancellation_token.child_token(),
             Arc::clone(&model_context_quarantines),
         )

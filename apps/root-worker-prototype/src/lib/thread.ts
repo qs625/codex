@@ -2142,13 +2142,14 @@ export function pruneThreadToLatestCommittedCompaction(thread: Thread): Thread {
   if (!latestCompact) {
     return thread;
   }
-  const initializationTools = thread.turns
+  const canonicalTools = thread.turns
     .flatMap((turn) =>
       turn.items
         .filter(
           (item) =>
             item.type === "injectedContext" &&
-            item.kind === "initializationTools",
+            (item.kind === "initializationTools" ||
+              item.kind === "compactionTools"),
         )
         .map((item) => ({ turn, item })),
     )
@@ -2168,33 +2169,34 @@ export function pruneThreadToLatestCommittedCompaction(thread: Thread): Thread {
       : { ...compactTurn, items: compactItems },
     ...thread.turns.slice(latestCompact.turnIndex + 1),
   ];
-  if (initializationTools) {
+  if (canonicalTools) {
     turns = turns
       .map((turn) => ({
         ...turn,
         items: turn.items.filter(
           (item) =>
-            item.id !== initializationTools.item.id &&
+            item.id !== canonicalTools.item.id &&
             !(
               item.type === "injectedContext" &&
-              item.kind === "initializationTools"
+              (item.kind === "initializationTools" ||
+                item.kind === "compactionTools")
             ),
         ),
       }))
       .filter((turn) => turn.items.length > 0 || turn.status === "inProgress");
     const sourceTurnIndex = turns.findIndex(
-      (turn) => turn.id === initializationTools.turn.id,
+      (turn) => turn.id === canonicalTools.turn.id,
     );
     if (sourceTurnIndex >= 0) {
       const sourceTurn = turns[sourceTurnIndex]!;
       turns[sourceTurnIndex] = {
         ...sourceTurn,
-        items: [initializationTools.item, ...sourceTurn.items],
+        items: [canonicalTools.item, ...sourceTurn.items],
       };
     } else {
       turns.unshift({
-        ...initializationTools.turn,
-        items: [initializationTools.item],
+        ...canonicalTools.turn,
+        items: [canonicalTools.item],
       });
     }
   }

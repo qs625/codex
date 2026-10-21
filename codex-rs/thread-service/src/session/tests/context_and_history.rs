@@ -818,6 +818,89 @@ fn empty_initial_tool_surface_is_displayed_as_complete_empty_json() {
     assert_eq!(item.sections[0].text, "[]");
 }
 
+#[test]
+fn empty_compaction_tool_surface_is_typed_as_compact_time_capture() {
+    let TurnItem::InjectedContext(item) =
+        crate::session::events_history::compaction_tools_display_item(&[])
+            .expect("serialize empty tool surface")
+    else {
+        panic!("expected injected context item");
+    };
+    assert_eq!(
+        item.kind,
+        Some(protocol::items::InjectedContextKind::CompactionTools)
+    );
+    assert_eq!(item.title, "Compact-time Tools");
+    assert!(item.preview.contains("captured at Compact time"));
+    assert_eq!(item.sections.len(), 1);
+    assert_eq!(item.sections[0].label, "Tools");
+    assert_eq!(item.sections[0].text, "[]");
+}
+
+#[tokio::test]
+async fn compaction_tool_capture_is_presence_based_and_write_once() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+
+    session
+        .emit_compaction_tools_if_missing(turn_context.as_ref(), &[])
+        .await;
+    session
+        .emit_compaction_tools_if_missing(turn_context.as_ref(), &[])
+        .await;
+
+    let snapshot = session.live_display_snapshot().await;
+    let captures = snapshot
+        .items
+        .iter()
+        .filter_map(|item| {
+            let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item else {
+                return None;
+            };
+            let TurnItem::InjectedContext(item) = &event.item else {
+                return None;
+            };
+            (item.kind == Some(protocol::items::InjectedContextKind::CompactionTools))
+                .then_some(item)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(captures.len(), 1);
+    assert_eq!(captures[0].sections[0].text, "[]");
+}
+
+#[tokio::test]
+async fn initialization_tool_capture_suppresses_compaction_backfill() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let initialization = crate::session::events_history::initial_tools_display_item(&[])
+        .expect("serialize initialization tools");
+    session
+        .emit_turn_item_completed(turn_context.as_ref(), initialization)
+        .await;
+
+    session
+        .emit_compaction_tools_if_missing(turn_context.as_ref(), &[])
+        .await;
+
+    assert!(
+        session
+            .live_display_snapshot()
+            .await
+            .items
+            .iter()
+            .all(|item| {
+                !matches!(
+                    item,
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                        item: TurnItem::InjectedContext(protocol::items::InjectedContextItem {
+                            kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+                            ..
+                        }),
+                        ..
+                    }))
+                )
+            })
+    );
+}
+
 #[tokio::test]
 async fn failed_initial_tool_assembly_does_not_emit_empty_tools_snapshot() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
