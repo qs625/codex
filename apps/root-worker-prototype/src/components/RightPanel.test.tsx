@@ -37,6 +37,7 @@ const {
   BrowserPanel,
   browserTabLabel,
   buildGitGraphVisualModel,
+  buildGitGraphMainlineAnchors,
   cancelFilePreviewEdit,
   completeFilePreviewSave,
   currentBrowserPanelApi,
@@ -3275,6 +3276,123 @@ test("builds a commit-level git graph visual model with a spine and curved branc
       { hash: "merge-b", y: 167 },
     ],
   );
+});
+
+test("keeps git graph branch anchors and paths stable across boundary layouts", () => {
+  const scenarios = [
+    {
+      graph: [
+        makeGitCommit("| * ", "leading", ["parent"], "Leading branch"),
+        makeGitCommit("* ", "main-a", ["parent"], "Main"),
+      ],
+      paths: [
+        {
+          id: "main-spine",
+          lane: 0,
+          colorLane: 0,
+          kind: "main",
+          d: "M 18 21 L 18 63",
+        },
+        {
+          id: "branch:0:1:1",
+          lane: 1,
+          colorLane: 1,
+          kind: "branch",
+          d: "M 18 -21 C 41 -21 41 6.719999999999999 41 21 C 41 35.28 41 63 18 63",
+        },
+      ],
+    },
+    {
+      graph: [
+        makeGitCommit("* ", "main-a", ["parent"], "Main"),
+        makeGitCommit("| * ", "side-a", ["parent"], "Side A"),
+        makeGitCommit("| * ", "side-b", ["parent"], "Side B"),
+      ],
+      paths: [
+        {
+          id: "main-spine",
+          lane: 0,
+          colorLane: 0,
+          kind: "main",
+          d: "M 18 21 L 18 105",
+        },
+        {
+          id: "branch:1:3:1",
+          lane: 1,
+          colorLane: 1,
+          kind: "branch",
+          d: "M 18 21 C 41 21 41 48.72 41 63 L 41 105 C 41 119.28 41 147 18 147",
+        },
+      ],
+    },
+    {
+      graph: [
+        makeGitCommit("| * ", "side-a", ["parent"], "Side A"),
+        makeGitCommit("|| * ", "side-b", ["parent"], "Side B"),
+        makeGitCommit("| * ", "side-c", ["parent"], "Side C"),
+      ],
+      paths: [
+        {
+          id: "main-spine",
+          lane: 0,
+          colorLane: 0,
+          kind: "main",
+          d: "M 18 21 L 18 105",
+        },
+        {
+          id: "branch:0:1:1",
+          lane: 1,
+          colorLane: 1,
+          kind: "branch",
+          d: "M 18 -21 C 41 -21 41 6.719999999999999 41 21 C 41 35.28 41 63 18 63",
+        },
+        {
+          id: "branch:1:2:2",
+          lane: 2,
+          colorLane: 2,
+          kind: "branch",
+          d: "M 18 21 C 51.12 21 64 48.72 64 63 C 64 77.28 51.12 105 18 105",
+        },
+        {
+          id: "branch:2:3:1",
+          lane: 1,
+          colorLane: 1,
+          kind: "branch",
+          d: "M 18 63 C 41 63 41 90.72 41 105 C 41 119.28 41 147 18 147",
+        },
+      ],
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    assert.deepEqual(buildGitGraphVisualModel(scenario.graph).paths, scenario.paths);
+  }
+});
+
+test("precomputes git graph mainline anchors with linear indexed reads", () => {
+  for (const size of [120, 1_000]) {
+    const commits = Array.from({ length: size }, (_, index) => ({
+      index,
+      lane: index % 2 === 0 ? 1 : 2,
+    }));
+    let indexedReads = 0;
+    const measuredCommits = new Proxy(commits, {
+      get(target, property, receiver) {
+        if (typeof property === "string" && /^\d+$/.test(property)) {
+          indexedReads += 1;
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+
+    const anchors = buildGitGraphMainlineAnchors(measuredCommits);
+
+    assert.equal(indexedReads, size * 2);
+    assert.equal(anchors.previousMainlineBefore.length, size + 1);
+    assert.equal(anchors.nextMainlineAtOrAfter.length, size + 1);
+    assert.ok(anchors.previousMainlineBefore.every((anchor) => anchor === null));
+    assert.ok(anchors.nextMainlineAtOrAfter.every((anchor) => anchor === null));
+  }
 });
 
 test("git graph styles keep a light theme and full-size visible rail overlay", () => {

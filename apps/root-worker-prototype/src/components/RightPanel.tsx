@@ -2578,6 +2578,8 @@ export function buildGitGraphVisualModel(
   const maxLane = Math.max(0, ...visualCommits.map((commit) => commit.lane));
   const height = Math.max(rowHeight, nextRowTop);
   const paths: GitGraphVisualPath[] = [];
+  const { previousMainlineBefore, nextMainlineAtOrAfter } =
+    buildGitGraphMainlineAnchors(visualCommits);
 
   if (visualCommits.length > 0) {
     const firstY = visualCommits[0].y;
@@ -2605,8 +2607,8 @@ export function buildGitGraphVisualModel(
       index += 1;
     }
     const run = visualCommits.slice(runStart, index);
-    const startAnchor = findMainlineCommitBefore(visualCommits, runStart);
-    const endAnchor = findMainlineCommitAfter(visualCommits, index);
+    const startAnchor = previousMainlineBefore[runStart];
+    const endAnchor = nextMainlineAtOrAfter[index];
     paths.push({
       id: `branch:${runStart}:${index}:${lane}`,
       lane,
@@ -2658,28 +2660,32 @@ function gitGraphVisualLane(commit: GitGraphCommit) {
   return Math.min(Math.max(0, occupiedLaneCount), 3);
 }
 
-function findMainlineCommitBefore(
-  commits: GitGraphVisualCommit[],
-  beforeIndex: number,
+export function buildGitGraphMainlineAnchors<T extends { lane: number }>(
+  commits: readonly T[],
 ) {
-  for (let index = beforeIndex - 1; index >= 0; index -= 1) {
-    if (commits[index].lane === 0) {
-      return commits[index];
+  const previousMainlineBefore: Array<T | null> = new Array(commits.length + 1);
+  let previousMainline: T | null = null;
+  for (let index = 0; index < commits.length; index += 1) {
+    previousMainlineBefore[index] = previousMainline;
+    const commit = commits[index];
+    if (commit.lane === 0) {
+      previousMainline = commit;
     }
   }
-  return null;
-}
+  previousMainlineBefore[commits.length] = previousMainline;
 
-function findMainlineCommitAfter(
-  commits: GitGraphVisualCommit[],
-  afterIndex: number,
-) {
-  for (let index = afterIndex; index < commits.length; index += 1) {
-    if (commits[index].lane === 0) {
-      return commits[index];
+  const nextMainlineAtOrAfter: Array<T | null> = new Array(commits.length + 1);
+  let nextMainline: T | null = null;
+  nextMainlineAtOrAfter[commits.length] = null;
+  for (let index = commits.length - 1; index >= 0; index -= 1) {
+    const commit = commits[index];
+    if (commit.lane === 0) {
+      nextMainline = commit;
     }
+    nextMainlineAtOrAfter[index] = nextMainline;
   }
-  return null;
+
+  return { previousMainlineBefore, nextMainlineAtOrAfter };
 }
 
 function buildBranchPath(
