@@ -65,6 +65,10 @@ function makeNode(
     thread,
     threadId: id,
     isPlaceholder: false,
+    descendantCount: children.reduce(
+      (count, child) => count + 1 + child.descendantCount,
+      0,
+    ),
     children,
   };
 }
@@ -348,6 +352,7 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
     thread: null,
     threadId: "pending",
     isPlaceholder: true,
+    descendantCount: 0,
     children: [],
   };
   const placeholderMarkup = renderNode(placeholder);

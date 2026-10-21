@@ -1,7 +1,6 @@
 import type { CSSProperties, MouseEvent } from "react";
 
 import {
-  countDescendants,
   isRootThread,
   treeThreadLifecycleStatusClass,
   treeThreadLifecycleStatusLabelForNode,
@@ -36,7 +35,7 @@ export function AgentTreeNode({
   onOpenMenu: (menu: TreeMenuState | null) => void;
   selectedThreadId: string | null;
 }) {
-  const count = countDescendants(node);
+  const count = node.descendantCount;
   const isCollapsed = collapsedSet.has(node.threadId);
   const hasChildren = node.children.length > 0;
   const isThreadRoot = node.thread ? isRootThread(node.thread) : depth === 0;
