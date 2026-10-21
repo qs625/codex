@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  buildCommandLookup,
   commandExecutionNotificationOutput,
   extractEventDrivenSummaryDetails,
   formatCommandExecutionDetails,
@@ -18,51 +17,13 @@ import {
   summarizeEventCommandEvent,
   toolCategoryForName,
 } from "./conversationToolPresentation";
-import type { Thread, ThreadItem } from "../types";
+import type { ThreadItem } from "../types";
 
 type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
 type CommandExecutionNotificationItem = Extract<
   ThreadItem,
   { type: "commandExecutionNotification" }
 >;
-
-function makeThread(items: ThreadItem[]): Thread {
-  return {
-    id: "thread-1",
-    sessionId: "session-1",
-    forkedFromId: null,
-    preview: "",
-    ephemeral: false,
-    modelProvider: "openai",
-    model: "gpt-5",
-    reasoningEffort: null,
-    createdAt: 1,
-    updatedAt: 1,
-    lifecycleStatus: { type: "active", activeFlags: [] },
-    path: null,
-    cwd: "/tmp",
-    cliVersion: "test",
-    source: "cli",
-    threadSource: null,
-    agentNickname: null,
-    agentRole: null,
-    gitInfo: null,
-    name: null,
-    skills: [],
-    turns: [
-      {
-        id: "turn-1",
-        items,
-        itemsView: "full",
-        status: "completed",
-        error: null,
-        startedAt: 1,
-        completedAt: 1,
-        durationMs: 0,
-      },
-    ],
-  };
-}
 
 function commandExecution(
   overrides: Partial<CommandExecutionItem> = {},
@@ -123,7 +84,7 @@ test("projects command execution summaries and details without changing labels",
 });
 
 test("projects command notifications through lookup, status, details, and output", () => {
-  const lookup = buildCommandLookup(makeThread([commandExecution()]));
+  const lookup = new Map([["cmd-1", "npm test"]]);
   const outputNotice = commandNotification({
     kind: "output",
     output: "line 1\nline 2",
