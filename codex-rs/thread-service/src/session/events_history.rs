@@ -54,32 +54,21 @@ fn format_agent_role_init_context_section(role: &AgentRoleDeveloperInstructions)
 }
 
 impl Session {
-    const EXTERNAL_AGENT_TOOL_SPECS_CONTEXT_MAX_CHARS: usize = 48_000;
-    const EXTERNAL_AGENT_TOOL_NAMES: &'static [&'static str] = &[
-        "spawn_external_agent",
-        "followup_external_task",
-        "poll_external_event",
-        "list_external_agents",
-        "close_external_agent",
-    ];
-
     fn self_arc_for_initial_context(&self) -> Option<Arc<Self>> {
         self.self_weak.get().and_then(Weak::upgrade)
     }
 
-    async fn external_agent_tool_specs_for_initial_context(
+    async fn initial_tool_specs(
         &self,
         turn_context: &TurnContext,
-    ) -> Vec<tool_service_api::ToolSpec> {
+    ) -> Option<Vec<tool_service_api::ToolSpec>> {
         let Some(sess) = self.self_arc_for_initial_context() else {
-            warn!("skipping external agent tool specs for initial context without session Arc");
-            return Vec::new();
+            warn!("skipping initial tool snapshot without session Arc");
+            return None;
         };
         let Some(turn_context) = turn_context.self_weak.get().and_then(Weak::upgrade) else {
-            warn!(
-                "skipping external agent tool specs for initial context without turn context Arc"
-            );
-            return Vec::new();
+            warn!("skipping initial tool snapshot without turn context Arc");
+            return None;
         };
         let session_capability: Arc<dyn thread_service_api::ThreadContextCapability> =
             Arc::clone(&sess) as Arc<dyn thread_service_api::ThreadContextCapability>;
@@ -96,80 +85,30 @@ impl Session {
         {
             Ok(tool_inputs) => tool_inputs,
             Err(err) => {
-                warn!("failed to build external agent tool specs for initial context: {err}");
-                return Vec::new();
+                warn!("failed to build initial tool snapshot: {err}");
+                return None;
             }
         };
-        crate::session::turn::model_visible_tool_specs(&sess, &turn_context, &tool_inputs)
-            .into_iter()
-            .filter(Self::is_external_agent_tool_spec)
-            .collect()
-    }
-
-    fn is_external_agent_tool_spec(spec: &tool_service_api::ToolSpec) -> bool {
-        match spec {
-            tool_service_api::ToolSpec::Function(tool) => {
-                Self::EXTERNAL_AGENT_TOOL_NAMES.contains(&tool.name.as_str())
-            }
-            _ => false,
-        }
-    }
-
-    fn truncate_external_agent_tool_specs_json(json: &mut String) {
-        if json.len() <= Self::EXTERNAL_AGENT_TOOL_SPECS_CONTEXT_MAX_CHARS {
-            return;
-        }
-        let truncate_at = json
-            .char_indices()
-            .map(|(idx, _)| idx)
-            .take_while(|idx| *idx <= Self::EXTERNAL_AGENT_TOOL_SPECS_CONTEXT_MAX_CHARS)
-            .last()
-            .unwrap_or(0);
-        json.truncate(truncate_at);
-        json.push_str("\n... truncated ...");
-    }
-
-    pub(crate) fn external_agent_tool_specs_context_section(
-        specs: &[tool_service_api::ToolSpec],
-    ) -> Option<String> {
-        let specs = specs
-            .iter()
-            .filter(|spec| Self::is_external_agent_tool_spec(spec))
-            .collect::<Vec<_>>();
-        if specs.is_empty() {
-            return None;
-        }
-        let mut specs_json = Vec::with_capacity(specs.len());
-        for spec in specs {
-            let Ok(value) = serde_json::to_value(spec) else {
-                warn!("failed to serialize external agent tool spec for initial context");
-                continue;
-            };
-            specs_json.push(value);
-        }
-        if specs_json.is_empty() {
-            return None;
-        }
-        let mut json =
-            serde_json::to_string_pretty(&specs_json).unwrap_or_else(|_| "[]".to_string());
-        Self::truncate_external_agent_tool_specs_json(&mut json);
-        Some(format!(
-            "<external_agent_tools>\n这些 external agent tools 属于独立的外部 CLI agent 协作总线。内置/native tools 已经通过模型 API tool config 暴露，不会在这里重复注入。协调外部 CLI agents 时，请按下面的 tool specs、schemas 和参数说明使用这些 external tools。\n```json\n{json}\n```\n</external_agent_tools>"
+        Some(crate::session::turn::model_visible_tool_specs(
+            &sess,
+            &turn_context,
+            &tool_inputs,
         ))
     }
 
-    pub(crate) async fn build_initial_context_for_external_agent_tools(
+    async fn initial_tools_section(&self, turn_context: &TurnContext) -> Option<String> {
+        self.initial_tool_specs(turn_context)
+            .await
+            .map(|specs| crate::tool_surface_context::render_initial_tools_section(&specs))
+    }
+
+    pub(crate) async fn build_initial_context_with_tools_snapshot(
         &self,
         turn_context: &TurnContext,
     ) -> Vec<ResponseItem> {
-        let external_agent_tool_specs = self
-            .external_agent_tool_specs_for_initial_context(turn_context)
-            .await;
-        self.build_initial_context_with_external_agent_tool_specs(
-            turn_context,
-            &external_agent_tool_specs,
-        )
-        .await
+        let tools_section = self.initial_tools_section(turn_context).await;
+        self.build_initial_context_with_tools_section(turn_context, tools_section.as_deref())
+            .await
     }
 
     fn init_context_workflow_registry(
@@ -253,11 +192,15 @@ impl Session {
         user_instructions_override: Option<&Option<String>>,
         agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> InitContextSnapshot {
-        let (session_source, session_user_instructions) = {
+        let (session_source, session_user_instructions, tools_section) = {
             let state = self.state.lock().await;
             (
                 state.session_configuration.session_source.clone(),
                 state.session_configuration.user_instructions.clone(),
+                state
+                    .reference_context_item()
+                    .and_then(|item| item.init_context_snapshot)
+                    .and_then(|snapshot| snapshot.tools_section),
             )
         };
         let mut developer_sections = Vec::new();
@@ -302,6 +245,7 @@ impl Session {
         InitContextSnapshot {
             developer_sections,
             contextual_user_sections,
+            tools_section,
         }
     }
 
@@ -1572,15 +1516,16 @@ impl Session {
         });
         let rollout_items = [RolloutItem::EventMsg(msg.clone())];
         if let Some(live_thread) = self.live_thread() {
-            live_thread.append_items(&rollout_items).await.map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!(
-                    "failed to append item retraction: {err}"
-                ))
-            })?;
+            live_thread
+                .append_items(&rollout_items)
+                .await
+                .map_err(|err| {
+                    CodexErr::DurableCheckpointFailed(format!(
+                        "failed to append item retraction: {err}"
+                    ))
+                })?;
             live_thread.flush().await.map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!(
-                    "failed to flush item retraction: {err}"
-                ))
+                CodexErr::DurableCheckpointFailed(format!("failed to flush item retraction: {err}"))
             })?;
         } else if require_persistence {
             return Err(CodexErr::DurableCheckpointFailed(
@@ -1866,7 +1811,7 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) -> Vec<ResponseItem> {
-        self.build_initial_context_with_external_agent_tool_specs(turn_context, &[])
+        self.build_initial_context_with_tools_section(turn_context, None)
             .await
     }
 
@@ -1874,24 +1819,19 @@ impl Session {
         clippy::await_holding_invalid_type,
         reason = "MCP app context rendering reads through the session-owned manager guard"
     )]
-    async fn build_initial_context_with_external_agent_tool_specs(
+    async fn build_initial_context_with_tools_section(
         &self,
         turn_context: &TurnContext,
-        external_agent_tool_specs: &[tool_service_api::ToolSpec],
+        tools_section: Option<&str>,
     ) -> Vec<ResponseItem> {
-        self.build_initial_context_with_overrides(
-            turn_context,
-            external_agent_tool_specs,
-            None,
-            None,
-        )
-        .await
+        self.build_initial_context_with_overrides(turn_context, tools_section, None, None)
+            .await
     }
 
     async fn build_initial_context_with_overrides(
         &self,
         turn_context: &TurnContext,
-        external_agent_tool_specs: &[tool_service_api::ToolSpec],
+        tools_section: Option<&str>,
         user_instructions_override: Option<&Option<String>>,
         agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> Vec<ResponseItem> {
@@ -2073,11 +2013,6 @@ impl Session {
         {
             developer_sections.push(agent_instructions.render());
         }
-        if let Some(tool_specs_section) =
-            Self::external_agent_tool_specs_context_section(external_agent_tool_specs)
-        {
-            developer_sections.push(tool_specs_section);
-        }
         let plugin_capability_summaries = self
             .services
             .plugins_manager
@@ -2191,6 +2126,12 @@ impl Session {
         {
             items.push(developer_message);
         }
+        if let Some(tools_section) = tools_section
+            && let Some(tools_message) =
+                codex_context_manager::build_developer_update_item(vec![tools_section.to_string()])
+        {
+            items.push(tools_message);
+        }
         for section in separate_developer_sections {
             if let Some(developer_message) =
                 codex_context_manager::build_developer_update_item(vec![section])
@@ -2230,20 +2171,14 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) -> CodexResult<FreshCompactInitialContext> {
-        let external_agent_tool_specs = self
-            .external_agent_tool_specs_for_initial_context(turn_context)
-            .await;
-        self.build_fresh_compact_initial_context_with_external_agent_tool_specs(
-            turn_context,
-            &external_agent_tool_specs,
-        )
-        .await
+        self.build_fresh_compact_initial_context_with_tools_section(turn_context, None)
+            .await
     }
 
-    pub(crate) async fn build_fresh_compact_initial_context_with_external_agent_tool_specs(
+    pub(crate) async fn build_fresh_compact_initial_context_with_tools_section(
         &self,
         turn_context: &TurnContext,
-        external_agent_tool_specs: &[tool_service_api::ToolSpec],
+        tools_section_override: Option<&str>,
     ) -> CodexResult<FreshCompactInitialContext> {
         let compact_config = Self::reload_project_config_for_cwd(&turn_context.config)
             .await
@@ -2267,10 +2202,18 @@ impl Session {
         let agent_role_instructions = self
             .current_agent_role_developer_instructions(turn_context, &session_source)
             .await;
+        let persisted_tools_section = {
+            let state = self.state.lock().await;
+            state
+                .reference_context_item()
+                .and_then(|item| item.init_context_snapshot)
+                .and_then(|snapshot| snapshot.tools_section)
+        };
+        let tools_section = tools_section_override.or(persisted_tools_section.as_deref());
         let initial_context = self
             .build_initial_context_with_overrides(
                 turn_context,
-                external_agent_tool_specs,
+                tools_section,
                 Some(&user_instructions),
                 Some(&agent_role_instructions),
             )
@@ -2288,13 +2231,14 @@ impl Session {
                 agent_role_instructions.instructions.clone(),
             );
         }
-        let snapshot = self
+        let mut snapshot = self
             .build_init_context_snapshot(
                 turn_context,
                 Some(&user_instructions),
                 Some(&agent_role_instructions),
             )
             .await;
+        snapshot.tools_section = tools_section.map(str::to_string);
         if !snapshot.is_empty() {
             reference_context_item.init_context_snapshot = Some(snapshot);
         }
@@ -2345,7 +2289,9 @@ impl Session {
             return;
         }
         let stored_thread = match live_thread
-            .read_thread(/*include_archived*/ false, /*include_history*/ false)
+            .read_thread(
+                /*include_archived*/ false, /*include_history*/ false,
+            )
             .await
         {
             Ok(stored_thread) => stored_thread,
@@ -2528,10 +2474,17 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) {
+        let tools_section = self.initial_tools_section(turn_context).await;
         let context_items = self
-            .build_initial_context_for_external_agent_tools(turn_context)
+            .build_initial_context_with_tools_section(turn_context, tools_section.as_deref())
             .await;
-        let turn_context_item = self.reference_context_item_for_turn(turn_context).await;
+        let mut turn_context_item = self.reference_context_item_for_turn(turn_context).await;
+        if let Some(tools_section) = tools_section {
+            let snapshot = turn_context_item
+                .init_context_snapshot
+                .get_or_insert_with(InitContextSnapshot::default);
+            snapshot.tools_section = Some(tools_section);
+        }
         if !context_items.is_empty() {
             self.record_conversation_items(turn_context, &context_items)
                 .await;

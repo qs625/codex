@@ -386,6 +386,7 @@ fn injected_context_section_label(role: &str, text: &str) -> &'static str {
         ("## Workflows", "Workflows"),
         ("## Agents", "Agents"),
         ("## Plugins", "Plugins"),
+        ("# Tools", "Tools"),
         ("## Personality", "Personality"),
         ("# Personality", "Personality"),
         ("## Collaboration Mode", "Collaboration Mode"),

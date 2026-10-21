@@ -5275,6 +5275,11 @@ async fn record_initial_history_reconstructs_resumed_transcript() {
 async fn record_initial_history_new_materializes_initial_context_immediately() {
     let (mut session, _turn_context) = make_session_and_context().await;
     let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .self_weak
+        .set(Arc::downgrade(&session))
+        .expect("set session self reference");
 
     session.record_initial_history(InitialHistory::New).await;
 
@@ -5287,6 +5292,21 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
     assert!(
         current_context.is_some(),
         "new threads should seed a context baseline"
+    );
+    let tools_section = current_context
+        .as_ref()
+        .and_then(|context| context.init_context_snapshot.as_ref())
+        .and_then(|snapshot| snapshot.tools_section.as_deref())
+        .expect("new threads should persist the initialization tool snapshot");
+    assert!(tools_section.starts_with("# Tools\n"));
+    assert!(
+        history.raw_items().iter().any(|item| match item {
+            ResponseItem::Message { content, .. } => content.iter().any(
+                |part| matches!(part, ContentItem::InputText { text } if text == tools_section),
+            ),
+            _ => false,
+        }),
+        "initial model-visible context should contain the persisted Tools snapshot"
     );
     assert_eq!(session.previous_turn_settings().await, None);
 
@@ -5336,7 +5356,7 @@ async fn resumed_history_recovers_reference_context_without_full_initial_context
     assert_eq!(expected, &history_after_seed.raw_items()[..expected.len()]);
     let appended_items = &history_after_seed.raw_items()[expected.len()..];
     let full_initial_context = session
-        .build_initial_context_for_external_agent_tools(&turn_context)
+        .build_initial_context_with_tools_snapshot(&turn_context)
         .await;
     assert_ne!(
         appended_items, full_initial_context,
