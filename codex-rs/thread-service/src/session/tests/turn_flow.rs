@@ -529,7 +529,11 @@ async fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
     let projected_tokens = history
         .estimate_token_count_with_base_instructions(&session.get_base_instructions().await)
         .expect("projected token estimate");
-    let token_info = session.token_usage_info().await.expect("token usage info");
+    let token_info = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Exclude)
+        .await
+        .token_usage
+        .expect("token usage info");
     assert_eq!(token_info.total_token_usage, provider_usage);
     assert_eq!(
         token_info.last_token_usage.total_tokens, projected_tokens,
@@ -5559,12 +5563,72 @@ async fn thread_context_usage_recomputes_after_resume_without_persisted_snapshot
         }))
         .await;
 
-    let usage = session.thread_context_usage().await;
+    let usage = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
 
     assert!(usage.total_bytes > 0);
     assert!(usage.categories.user_messages > 0);
     assert!(usage.categories.llm_messages > 0);
     assert_eq!(usage.budget_used_percent, Some(37));
+}
+
+#[tokio::test]
+async fn usage_snapshot_copies_token_and_conditionally_builds_context_under_one_read() {
+    let (session, turn_context) = make_session_and_context().await;
+    let item = user_message("usage snapshot message");
+    session
+        .record_into_history(std::slice::from_ref(&item), &turn_context)
+        .await;
+    let without_token = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::IncludeIfTokenUsagePresent)
+        .await;
+    assert_eq!(without_token.token_usage, None);
+    assert_eq!(without_token.context_usage, None);
+
+    let token_info = TokenUsageInfo {
+        total_token_usage: TokenUsage {
+            input_tokens: 100,
+            cached_input_tokens: 25,
+            output_tokens: 50,
+            reasoning_output_tokens: 10,
+            total_tokens: 160,
+        },
+        last_token_usage: TokenUsage {
+            input_tokens: 20,
+            cached_input_tokens: 5,
+            output_tokens: 10,
+            reasoning_output_tokens: 2,
+            total_tokens: 32,
+        },
+        model_context_window: Some(1_000),
+    };
+    session
+        .state
+        .lock()
+        .await
+        .set_token_info(Some(token_info.clone()));
+
+    let token_only = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Exclude)
+        .await;
+    assert_eq!(token_only.token_usage, Some(token_info.clone()));
+    assert_eq!(token_only.context_usage, None);
+
+    let complete = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await;
+    assert_eq!(complete.token_usage, Some(token_info));
+    assert!(
+        complete
+            .context_usage
+            .expect("requested context usage")
+            .categories
+            .user_messages
+            > 0
+    );
 }
 
 #[tokio::test]
@@ -5579,7 +5643,11 @@ async fn thread_context_usage_counts_compaction_summary_as_compact() {
         .record_into_history(std::slice::from_ref(&item), &turn_context)
         .await;
 
-    let usage = session.thread_context_usage().await;
+    let usage = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
 
     assert!(usage.categories.compact > 0);
     assert_eq!(usage.categories.user_messages, 0);
@@ -5613,7 +5681,11 @@ async fn thread_context_usage_ignores_legacy_compaction_replacement_seed() {
 
     let compact_seed_bytes =
         codex_context_manager::estimate_response_item_model_visible_bytes(&compact_seed);
-    let usage = session.thread_context_usage().await;
+    let usage = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
 
     assert_eq!(usage.categories.compact, compact_seed_bytes);
     assert_eq!(usage.categories.llm_messages, 0);

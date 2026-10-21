@@ -97,10 +97,8 @@ use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
-use protocol::protocol::ThreadContextUsage;
 use protocol::protocol::ThreadMemoryMode;
 use protocol::protocol::ThreadSource;
-use protocol::protocol::TokenUsageInfo;
 use protocol::protocol::TurnEnvironmentSelection;
 use protocol::protocol::W3cTraceContext;
 use protocol::user_input::UserInput;
@@ -3741,23 +3739,17 @@ impl thread_service_api::LiveThreadSkillWatchRuntime for ThreadServiceState {
 }
 
 impl thread_service_api::LiveThreadUsageRuntime for ThreadServiceState {
-    fn thread_token_usage_info<'a>(
+    fn thread_usage_snapshot<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<TokenUsageInfo>>> {
+        context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
+    ) -> thread_service_api::ThreadServiceFuture<
+        'a,
+        CodexResult<thread_service_api::LiveThreadUsageSnapshot>,
+    > {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
-            Ok(thread.token_usage_info().await)
-        })
-    }
-
-    fn thread_context_usage<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<ThreadContextUsage>> {
-        Box::pin(async move {
-            let thread = self.get_thread(thread_id).await?;
-            Ok(thread.thread_context_usage().await)
+            Ok(thread.usage_snapshot(context_usage_mode).await)
         })
     }
 }
@@ -4039,13 +4031,13 @@ delegate_thread_service_state_runtime! {
 
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadUsageRuntime {
-        fn thread_token_usage_info(
+        fn thread_usage_snapshot(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<Option<TokenUsageInfo>>>;
-
-        fn thread_context_usage(
-            thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<ThreadContextUsage>>;
+            context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            CodexResult<thread_service_api::LiveThreadUsageSnapshot>,
+        >;
     }
 }
 

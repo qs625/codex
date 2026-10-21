@@ -1,5 +1,4 @@
 use super::context_usage_replay;
-use super::context_usage_replay::ThreadUsageSource;
 use super::thread_processor::build_display_turns_from_rollout_items;
 use super::thread_processor::cold_thread_lifecycle_status;
 use super::token_usage_replay;
@@ -30,14 +29,14 @@ impl RunningThreadResumeStatusFacts {
     }
 }
 
-pub(super) async fn project_running_thread_resume_content(
+pub(super) fn project_running_thread_resume_content(
     mut thread: Thread,
     history_items: &[RolloutItem],
     active_turn: Option<&Turn>,
     include_turns: bool,
-    usage_source: &(impl ThreadUsageSource + ?Sized),
+    usage_snapshot: &context_usage_replay::ReplayThreadUsageSnapshot,
 ) -> Thread {
-    apply_thread_usage_overlay(&mut thread, history_items, usage_source).await;
+    apply_thread_usage_overlay(&mut thread, history_items, usage_snapshot);
     if include_turns {
         populate_thread_turns_from_history(&mut thread, history_items, active_turn);
     }
@@ -62,28 +61,21 @@ pub(super) fn finish_running_thread_resume_projection(
     }
 }
 
-async fn apply_thread_usage_overlay(
+fn apply_thread_usage_overlay(
     thread: &mut Thread,
     history_items: &[RolloutItem],
-    usage_source: &(impl ThreadUsageSource + ?Sized),
+    usage_snapshot: &context_usage_replay::ReplayThreadUsageSnapshot,
 ) {
     thread.token_usage =
         token_usage_replay::latest_thread_token_usage_from_rollout_items(history_items);
     thread.context_usage =
         context_usage_replay::latest_nonzero_thread_context_usage_from_rollout_items(history_items)
             .map(Into::into);
-    if let Some(token_usage) = usage_source.token_usage_info().await.map(Into::into) {
+    if let Some(token_usage) = usage_snapshot.token_usage.clone().map(Into::into) {
         thread.token_usage = Some(token_usage);
     }
     if thread.context_usage.is_none() {
-        thread.context_usage = Some(
-            context_usage_replay::thread_context_usage_from_rollout_or_conversation(
-                usage_source,
-                history_items,
-            )
-            .await
-            .into(),
-        );
+        thread.context_usage = Some(usage_snapshot.context_usage.clone().into());
     }
 }
 

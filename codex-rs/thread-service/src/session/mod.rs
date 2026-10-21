@@ -149,7 +149,6 @@ use protocol::protocol::ReviewRequest;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
-use protocol::protocol::ThreadContextUsage;
 use protocol::protocol::ThreadContextUsageUpdatedEvent;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadLifecycleWaitReason;
@@ -1385,29 +1384,32 @@ impl Session {
         state.token_info().map(|info| info.total_token_usage)
     }
 
-    /// Returns the complete token usage snapshot currently cached for this session.
-    ///
-    /// Resume and fork reconstruction seed this state from the last persisted rollout
-    /// `TokenCount` event. Callers that need to replay restored usage to a client
-    /// should use this accessor instead of `total_token_usage`, because the app-server
-    /// notification includes both total and last-turn usage.
-    pub(crate) async fn token_usage_info(&self) -> Option<TokenUsageInfo> {
+    /// Copies cached token usage and, when requested, computes context usage
+    /// from the same session-state read.
+    pub(crate) async fn usage_snapshot(
+        &self,
+        context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
+    ) -> thread_service_api::LiveThreadUsageSnapshot {
         let state = self.state.lock().await;
-        state.token_info()
-    }
-
-    /// Recomputes the context usage snapshot from the current reconstructed history.
-    ///
-    /// Restored sessions may predate persisted `ThreadContextUsageUpdated` rollout
-    /// events. Recomputing from live history lets app-server restore the context usage
-    /// panel as soon as a client attaches, matching the token usage restore path.
-    pub(crate) async fn thread_context_usage(&self) -> ThreadContextUsage {
-        let state = self.state.lock().await;
-        build_thread_context_usage_from_history(
-            &state.history,
-            &state.thread_skills(),
-            state.compact_replacement_history_len(),
-        )
+        let token_usage = state.token_info();
+        let include_context_usage = match context_usage_mode {
+            thread_service_api::LiveThreadContextUsageMode::Exclude => false,
+            thread_service_api::LiveThreadContextUsageMode::Include => true,
+            thread_service_api::LiveThreadContextUsageMode::IncludeIfTokenUsagePresent => {
+                token_usage.is_some()
+            }
+        };
+        let context_usage = include_context_usage.then(|| {
+            build_thread_context_usage_from_history(
+                &state.history,
+                &state.thread_skills(),
+                state.compact_replacement_history_len(),
+            )
+        });
+        thread_service_api::LiveThreadUsageSnapshot {
+            token_usage,
+            context_usage,
+        }
     }
 
     pub(crate) async fn get_estimated_token_count(

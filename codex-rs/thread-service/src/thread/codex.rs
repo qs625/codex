@@ -26,9 +26,7 @@ use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::protocol::Submission;
-use protocol::protocol::ThreadContextUsage;
 use protocol::protocol::ThreadMemoryMode;
-use protocol::protocol::TokenUsageInfo;
 use protocol::protocol::TurnEnvironmentSelection;
 use protocol::protocol::W3cTraceContext;
 use protocol::user_input::UserInput;
@@ -399,20 +397,11 @@ impl CodexThread {
         self.codex.agent_status.clone()
     }
 
-    /// Returns the complete token usage snapshot currently cached for this thread.
-    ///
-    /// This accessor is intentionally narrower than direct session access: it lets
-    /// app-server lifecycle paths replay restored usage after resume or fork without
-    /// exposing broader session mutation authority. A caller that only reads
-    /// `total_token_usage` would drop last-turn usage and make the v2
-    /// `thread/tokenUsage/updated` payload incomplete.
-    pub async fn token_usage_info(&self) -> Option<TokenUsageInfo> {
-        self.codex.session.token_usage_info().await
-    }
-
-    /// Returns a context usage snapshot computed from the thread's live history.
-    pub async fn thread_context_usage(&self) -> ThreadContextUsage {
-        self.codex.session.thread_context_usage().await
+    pub async fn usage_snapshot(
+        &self,
+        context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
+    ) -> thread_service_api::LiveThreadUsageSnapshot {
+        self.codex.session.usage_snapshot(context_usage_mode).await
     }
 
     /// Records a user-role session-prefix message without creating a new user turn boundary.
@@ -884,16 +873,12 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         }
     }
 
-    fn token_usage_info(
+    fn usage_snapshot(
         &self,
-    ) -> impl std::future::Future<Output = Option<TokenUsageInfo>> + Send + '_ {
-        CodexThread::token_usage_info(self)
-    }
-
-    fn thread_context_usage(
-        &self,
-    ) -> impl std::future::Future<Output = ThreadContextUsage> + Send + '_ {
-        CodexThread::thread_context_usage(self)
+        context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
+    ) -> impl std::future::Future<Output = thread_service_api::LiveThreadUsageSnapshot> + Send + '_
+    {
+        CodexThread::usage_snapshot(self, context_usage_mode)
     }
 
     fn load_history(

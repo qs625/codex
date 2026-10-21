@@ -965,8 +965,9 @@ pub(crate) async fn apply_bespoke_event_handling(
                 let usage_source =
                     RuntimeThreadUsageSource::new(live_thread_usage.as_ref(), conversation_id);
                 let Some(token_usage) = usage_source
-                    .token_usage_info()
+                    .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Exclude)
                     .await
+                    .token_usage
                     .map(ThreadTokenUsage::from)
                 else {
                     return;

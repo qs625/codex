@@ -16,15 +16,18 @@ use protocol::protocol::ThreadContextUsageLoadedSkills;
 use protocol::protocol::ThreadContextUsageToolBreakdown;
 use protocol::protocol::TokenUsageInfo;
 use thread_history::ThreadHistoryBuilder;
+use thread_service_api::LiveThreadContextUsageMode;
 use thread_service_api::LiveThreadUsageRuntime;
+use thread_service_api::LiveThreadUsageSnapshot;
 
 use crate::outgoing_message::ConnectionId;
 use crate::outgoing_message::OutgoingMessageSender;
 
 pub(crate) trait ThreadUsageSource: Send + Sync {
-    fn token_usage_info(&self) -> BoxFuture<'_, Option<TokenUsageInfo>>;
-
-    fn thread_context_usage(&self) -> BoxFuture<'_, ThreadContextUsage>;
+    fn usage_snapshot(
+        &self,
+        context_usage_mode: LiveThreadContextUsageMode,
+    ) -> BoxFuture<'_, LiveThreadUsageSnapshot>;
 }
 
 pub(crate) struct RuntimeThreadUsageSource<'a> {
@@ -32,44 +35,69 @@ pub(crate) struct RuntimeThreadUsageSource<'a> {
     thread_id: ThreadId,
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct ReplayThreadUsageSnapshot {
+    pub(super) token_usage: Option<TokenUsageInfo>,
+    pub(super) context_usage: ThreadContextUsage,
+}
+
 impl<'a> RuntimeThreadUsageSource<'a> {
-    pub(crate) fn new(
-        runtime: &'a dyn LiveThreadUsageRuntime,
-        thread_id: ThreadId,
-    ) -> Self {
+    pub(crate) fn new(runtime: &'a dyn LiveThreadUsageRuntime, thread_id: ThreadId) -> Self {
         Self { runtime, thread_id }
     }
 }
 
 impl ThreadUsageSource for RuntimeThreadUsageSource<'_> {
-    fn token_usage_info(&self) -> BoxFuture<'_, Option<TokenUsageInfo>> {
+    fn usage_snapshot(
+        &self,
+        context_usage_mode: LiveThreadContextUsageMode,
+    ) -> BoxFuture<'_, LiveThreadUsageSnapshot> {
         Box::pin(async move {
-            match self.runtime.thread_token_usage_info(self.thread_id).await {
-                Ok(info) => info,
+            match self
+                .runtime
+                .thread_usage_snapshot(self.thread_id, context_usage_mode)
+                .await
+            {
+                Ok(snapshot) => snapshot,
                 Err(err) => {
                     tracing::warn!(
                         thread_id = %self.thread_id,
-                        "failed to read live token usage for replay: {err}"
+                        "failed to read live usage snapshot for replay: {err}"
                     );
-                    None
+                    LiveThreadUsageSnapshot::default()
                 }
             }
         })
     }
+}
 
-    fn thread_context_usage(&self) -> BoxFuture<'_, ThreadContextUsage> {
-        Box::pin(async move {
-            match self.runtime.thread_context_usage(self.thread_id).await {
-                Ok(usage) => usage,
-                Err(err) => {
-                    tracing::warn!(
-                        thread_id = %self.thread_id,
-                        "failed to read live context usage for replay: {err}"
-                    );
-                    empty_thread_context_usage()
-                }
-            }
+pub(super) async fn usage_snapshot_for_rollout(
+    conversation: &(impl ThreadUsageSource + ?Sized),
+    rollout_items: &[RolloutItem],
+    missing_context_usage_mode: LiveThreadContextUsageMode,
+) -> ReplayThreadUsageSnapshot {
+    let persisted_context_usage =
+        latest_nonzero_thread_context_usage_from_rollout_items(rollout_items);
+    let live_snapshot = conversation
+        .usage_snapshot(if persisted_context_usage.is_some() {
+            LiveThreadContextUsageMode::Exclude
+        } else {
+            missing_context_usage_mode
         })
+        .await;
+    let context_usage = persisted_context_usage.unwrap_or_else(|| {
+        let live_usage = live_snapshot
+            .context_usage
+            .unwrap_or_else(empty_thread_context_usage);
+        if live_usage.total_bytes > 0 {
+            live_usage
+        } else {
+            legacy_thread_context_usage_from_rollout_items(rollout_items).unwrap_or(live_usage)
+        }
+    });
+    ReplayThreadUsageSnapshot {
+        token_usage: live_snapshot.token_usage,
+        context_usage,
     }
 }
 
@@ -78,18 +106,16 @@ pub(super) async fn send_thread_context_usage_update_to_connection(
     connection_id: ConnectionId,
     thread_id: ThreadId,
     thread: &Thread,
-    conversation: &(impl ThreadUsageSource + ?Sized),
+    usage_snapshot: &ReplayThreadUsageSnapshot,
     rollout_items: &[RolloutItem],
 ) {
-    let Some(token_usage) = conversation
-        .token_usage_info()
-        .await
+    let Some(token_usage) = usage_snapshot
+        .token_usage
+        .clone()
         .map(ThreadTokenUsage::from)
     else {
         return;
     };
-    let context_usage =
-        thread_context_usage_from_rollout_or_conversation(conversation, rollout_items).await;
     let notification = ThreadContextUsageUpdatedNotification {
         thread_id: thread_id.to_string(),
         turn_id: latest_context_usage_turn_id_from_rollout_items(
@@ -98,7 +124,7 @@ pub(super) async fn send_thread_context_usage_update_to_connection(
         )
         .unwrap_or_else(|| latest_completed_or_last_turn_id(thread)),
         token_usage,
-        context_usage: context_usage.into(),
+        context_usage: usage_snapshot.context_usage.clone().into(),
     };
     outgoing
         .send_server_notification_to_connections(
@@ -106,21 +132,6 @@ pub(super) async fn send_thread_context_usage_update_to_connection(
             ServerNotification::ThreadContextUsageUpdated(notification),
         )
         .await;
-}
-
-pub(super) async fn thread_context_usage_from_rollout_or_conversation(
-    conversation: &(impl ThreadUsageSource + ?Sized),
-    rollout_items: &[RolloutItem],
-) -> ThreadContextUsage {
-    if let Some(usage) = latest_nonzero_thread_context_usage_from_rollout_items(rollout_items) {
-        return usage;
-    }
-    let usage = conversation.thread_context_usage().await;
-    if usage.total_bytes > 0 {
-        usage
-    } else {
-        legacy_thread_context_usage_from_rollout_items(rollout_items).unwrap_or(usage)
-    }
 }
 
 pub(super) fn latest_usage_turn_id_from_rollout_items(
@@ -328,9 +339,12 @@ fn context_budget_percent(token_info: Option<&TokenUsageInfo>) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+    use super::ThreadUsageSource;
     use super::latest_context_usage_turn_id_from_rollout_items;
     use super::latest_nonzero_thread_context_usage_from_rollout_items;
     use super::latest_thread_context_usage_from_rollout_items;
+    use super::usage_snapshot_for_rollout;
+    use futures::future::BoxFuture;
     use pretty_assertions::assert_eq;
     use protocol::protocol::AgentMessageEvent;
     use protocol::protocol::CompactedItem;
@@ -342,7 +356,85 @@ mod tests {
     use protocol::protocol::ThreadContextUsageToolBreakdown;
     use protocol::protocol::ThreadContextUsageUpdatedEvent;
     use protocol::protocol::UserMessageEvent;
+    use std::sync::Mutex;
     use thread_history::build_turns_from_rollout_items;
+    use thread_service_api::LiveThreadContextUsageMode;
+    use thread_service_api::LiveThreadUsageSnapshot;
+
+    #[derive(Default)]
+    struct CountingUsageSource {
+        context_usage_modes: Mutex<Vec<LiveThreadContextUsageMode>>,
+    }
+
+    impl ThreadUsageSource for CountingUsageSource {
+        fn usage_snapshot(
+            &self,
+            context_usage_mode: LiveThreadContextUsageMode,
+        ) -> BoxFuture<'_, LiveThreadUsageSnapshot> {
+            self.context_usage_modes
+                .lock()
+                .expect("request counter")
+                .push(context_usage_mode);
+            Box::pin(async move { LiveThreadUsageSnapshot::default() })
+        }
+    }
+
+    #[tokio::test]
+    async fn rollout_context_snapshot_skips_live_context_build() {
+        let source = CountingUsageSource::default();
+
+        usage_snapshot_for_rollout(
+            &source,
+            context_usage_history().as_slice(),
+            LiveThreadContextUsageMode::Include,
+        )
+        .await;
+
+        assert_eq!(
+            *source.context_usage_modes.lock().expect("request counter"),
+            vec![LiveThreadContextUsageMode::Exclude]
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_or_compacted_context_snapshot_requests_one_live_build() {
+        let source = CountingUsageSource::default();
+        let mut rollout_items = context_usage_history();
+        rollout_items.push(RolloutItem::Compacted(CompactedItem {
+            message: "compact summary".to_string(),
+            replacement_history: Some(Vec::new()),
+            visible_replacement_history_len: None,
+        }));
+
+        usage_snapshot_for_rollout(
+            &source,
+            rollout_items.as_slice(),
+            LiveThreadContextUsageMode::Include,
+        )
+        .await;
+
+        assert_eq!(
+            *source.context_usage_modes.lock().expect("request counter"),
+            vec![LiveThreadContextUsageMode::Include]
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_context_preserves_token_gated_build_mode() {
+        let source = CountingUsageSource::default();
+
+        usage_snapshot_for_rollout(
+            &source,
+            &[],
+            LiveThreadContextUsageMode::IncludeIfTokenUsagePresent,
+        )
+        .await;
+
+        assert_eq!(
+            *source.context_usage_modes.lock().expect("request counter"),
+            vec![LiveThreadContextUsageMode::IncludeIfTokenUsagePresent]
+        );
+    }
 
     #[test]
     fn replay_extracts_latest_context_usage() {

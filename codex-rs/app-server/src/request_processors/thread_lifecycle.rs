@@ -984,14 +984,19 @@ pub(super) async fn handle_pending_thread_resume_request(
         live_thread_usage.as_ref(),
         conversation_id,
     );
+    let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
+        &usage_source,
+        pending.history_items.as_slice(),
+        thread_service_api::LiveThreadContextUsageMode::Include,
+    )
+    .await;
     let thread = project_running_thread_resume_content(
         pending.thread_summary,
         pending.history_items.as_slice(),
         active_turn.as_ref(),
         pending.include_turns,
-        &usage_source,
-    )
-    .await;
+        &usage_snapshot,
+    );
     let thread_status = thread_watch_manager
         .loaded_status_for_thread(&thread.id)
         .await;
@@ -1091,7 +1096,7 @@ pub(super) async fn handle_pending_thread_resume_request(
             connection_id,
             conversation_id,
             &token_usage_thread,
-            &usage_source,
+            &usage_snapshot,
             token_usage_turn_id,
         )
         .await;
@@ -1100,7 +1105,7 @@ pub(super) async fn handle_pending_thread_resume_request(
             connection_id,
             conversation_id,
             &token_usage_thread,
-            &usage_source,
+            &usage_snapshot,
             pending.history_items.as_slice(),
         )
         .await;

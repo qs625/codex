@@ -20,7 +20,7 @@ use protocol::ThreadId;
 use protocol::protocol::EventMsg;
 use protocol::protocol::RolloutItem;
 
-use super::context_usage_replay::ThreadUsageSource;
+use super::context_usage_replay::ReplayThreadUsageSnapshot;
 use super::context_usage_replay::latest_completed_or_last_turn_id;
 use super::context_usage_replay::latest_usage_turn_id_from_rollout_items;
 use crate::outgoing_message::ConnectionId;
@@ -38,10 +38,10 @@ pub(super) async fn send_thread_token_usage_update_to_connection(
     connection_id: ConnectionId,
     thread_id: ThreadId,
     thread: &Thread,
-    conversation: &(impl ThreadUsageSource + ?Sized),
+    usage_snapshot: &ReplayThreadUsageSnapshot,
     token_usage_turn_id: Option<String>,
 ) {
-    let Some(info) = conversation.token_usage_info().await else {
+    let Some(info) = usage_snapshot.token_usage.clone() else {
         return;
     };
     let notification = ThreadTokenUsageUpdatedNotification {

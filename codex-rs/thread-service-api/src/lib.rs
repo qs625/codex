@@ -177,6 +177,19 @@ pub struct LiveThreadSnapshot {
     pub config_snapshot: ThreadConfigSnapshot,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct LiveThreadUsageSnapshot {
+    pub token_usage: Option<TokenUsageInfo>,
+    pub context_usage: Option<ThreadContextUsage>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LiveThreadContextUsageMode {
+    Exclude,
+    Include,
+    IncludeIfTokenUsagePresent,
+}
+
 /// Ordered display facts owned by a loaded live thread.
 ///
 /// This is the authoritative source for reconstructing the current conversation
@@ -511,17 +524,15 @@ pub trait LiveThreadSkillWatchRuntime: Send + Sync {
 /// Implementations return copied usage snapshots for live threads. Persisted
 /// history and live turn merge behavior should stay with their own runtimes.
 pub trait LiveThreadUsageRuntime: Send + Sync {
-    /// Return the complete token usage snapshot for a specific live thread.
-    fn thread_token_usage_info<'a>(
+    /// Return a copied usage snapshot for a specific live thread.
+    ///
+    /// Context usage requires scanning live history, so callers must request it
+    /// only when persisted usage facts cannot satisfy their policy.
+    fn thread_usage_snapshot<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<TokenUsageInfo>>>;
-
-    /// Return the context usage snapshot for a specific live thread.
-    fn thread_context_usage<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<ThreadContextUsage>>;
+        context_usage_mode: LiveThreadContextUsageMode,
+    ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadUsageSnapshot>>;
 }
 
 /// Goal runtime side-effect surface without exposing concrete thread handles.
@@ -639,11 +650,11 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
         root_agent_role: Option<String>,
     ) -> impl Future<Output = ConstraintResult<()>> + Send + '_;
 
-    /// Return the complete token usage snapshot currently cached for this live thread.
-    fn token_usage_info(&self) -> impl Future<Output = Option<TokenUsageInfo>> + Send + '_;
-
-    /// Return a context usage snapshot computed from this live thread's current history.
-    fn thread_context_usage(&self) -> impl Future<Output = ThreadContextUsage> + Send + '_;
+    /// Return a copied usage snapshot from this live thread's session state.
+    fn usage_snapshot(
+        &self,
+        context_usage_mode: LiveThreadContextUsageMode,
+    ) -> impl Future<Output = LiveThreadUsageSnapshot> + Send + '_;
 
     /// Return the live persisted history owned by this thread runtime.
     fn load_history(
