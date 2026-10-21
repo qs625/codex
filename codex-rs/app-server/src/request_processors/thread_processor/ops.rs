@@ -480,6 +480,7 @@ impl ThreadRequestProcessor {
             live_thread_listener: Arc::clone(&self.live_thread_listener),
             live_thread_inspection: Arc::clone(&self.live_thread_inspection),
             live_thread_history: Arc::clone(&self.live_thread_history),
+            live_thread_presentation: Arc::clone(&self.live_thread_presentation),
             thread_lifecycle_runtime: Arc::clone(&self.thread_lifecycle_runtime),
             live_thread_command: Arc::clone(&self.live_thread_command),
             live_thread_usage: Arc::clone(&self.live_thread_usage),
@@ -827,12 +828,9 @@ impl ThreadRequestProcessor {
         let result = reconcile_thread_name_projection_serialized(
             &thread_state,
             || async {
-                self.live_thread_history
-                    .read_live_thread(
-                        thread_id, /*include_archived*/ false, /*include_history*/ false,
-                    )
+                self.live_thread_presentation
+                    .live_thread_name(thread_id)
                     .await
-                    .map(|thread| thread.name)
             },
             |name| async move {
                 self.outgoing

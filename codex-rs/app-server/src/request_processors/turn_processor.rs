@@ -28,6 +28,7 @@ use thread_service_api::LiveThreadGoalRuntime;
 use thread_service_api::LiveThreadHistoryRuntime;
 use thread_service_api::LiveThreadInspectionRuntime;
 use thread_service_api::LiveThreadListenerRuntime;
+use thread_service_api::LiveThreadPresentationRuntime;
 use thread_service_api::LiveThreadSkillWatchRuntime;
 use thread_service_api::LiveThreadTurnRuntime;
 use thread_service_api::LiveThreadUsageRuntime;
@@ -42,6 +43,7 @@ pub(crate) struct TurnRequestProcessor {
     memory_startup_config_runtime: Arc<dyn NativeMemoryStartupConfigRuntime>,
     live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
+    live_thread_presentation: Arc<dyn LiveThreadPresentationRuntime>,
     thread_lifecycle_runtime: Arc<dyn ThreadLifecycleRuntime>,
     live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     live_thread_client_recovery: Arc<dyn LiveThreadClientRecoveryRuntime>,
@@ -120,6 +122,7 @@ impl TurnRequestProcessor {
             memory_startup_config_runtime: thread_service.clone(),
             live_thread_inspection: thread_service.clone(),
             live_thread_history: thread_service.clone(),
+            live_thread_presentation: thread_service.clone(),
             thread_lifecycle_runtime: thread_service.clone(),
             live_thread_command: thread_service.clone(),
             live_thread_client_recovery: thread_service.clone(),
@@ -1886,6 +1889,7 @@ impl TurnRequestProcessor {
             live_thread_listener: self.live_thread_listener.clone(),
             live_thread_inspection: self.live_thread_inspection.clone(),
             live_thread_history: self.live_thread_history.clone(),
+            live_thread_presentation: self.live_thread_presentation.clone(),
             thread_lifecycle_runtime: self.thread_lifecycle_runtime.clone(),
             live_thread_command: self.live_thread_command.clone(),
             live_thread_usage: self.live_thread_usage.clone(),

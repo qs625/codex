@@ -134,6 +134,7 @@ pub(crate) async fn apply_bespoke_event_handling(
     conversation_id: ThreadId,
     live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
+    live_thread_presentation: Arc<dyn thread_service_api::LiveThreadPresentationRuntime>,
     thread_lifecycle_runtime: Arc<dyn ThreadLifecycleRuntime>,
     live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
@@ -153,7 +154,7 @@ pub(crate) async fn apply_bespoke_event_handling(
     ) {
         reconcile_live_thread_name_projection(
             conversation_id,
-            live_thread_history.as_ref(),
+            live_thread_presentation.as_ref(),
             &outgoing,
             &thread_state,
         )
@@ -1008,22 +1009,13 @@ pub(crate) async fn apply_bespoke_event_handling(
 
 async fn reconcile_live_thread_name_projection(
     thread_id: ThreadId,
-    live_thread_history: &dyn LiveThreadHistoryRuntime,
+    live_thread_presentation: &dyn thread_service_api::LiveThreadPresentationRuntime,
     outgoing: &ThreadScopedOutgoingMessageSender,
     thread_state: &Arc<tokio::sync::Mutex<ThreadState>>,
 ) {
     let result = reconcile_thread_name_projection_serialized(
         thread_state,
-        || async {
-            live_thread_history
-                .read_live_thread(
-                    thread_id,
-                    /*include_archived*/ false,
-                    /*include_history*/ false,
-                )
-                .await
-                .map(|thread| thread.name)
-        },
+        || live_thread_presentation.live_thread_name(thread_id),
         |name| async move {
             outgoing
                 .send_server_notification(ServerNotification::ThreadNameUpdated(

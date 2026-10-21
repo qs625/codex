@@ -2453,6 +2453,10 @@ impl Session {
         }
     }
 
+    pub(crate) async fn presentation_name(&self) -> Option<String> {
+        self.display_presentation.lock().await.name.clone()
+    }
+
     pub(crate) async fn replace_live_thread_presentation(
         &self,
         presentation: thread_service_api::LiveThreadPresentationSnapshot,
