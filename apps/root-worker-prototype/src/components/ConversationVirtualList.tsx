@@ -124,6 +124,64 @@ export function planConversationCellMeasurement({
   };
 }
 
+type ConversationCellMeasurementTarget = {
+  cellId: string;
+  element: HTMLElement;
+};
+
+type ConversationCellMeasurement = ConversationCellMeasurementTarget & {
+  height: number;
+};
+
+export function createConversationCellMeasurementBatcher({
+  cancelFrame,
+  measure,
+  onMeasurements,
+  requestFrame,
+}: {
+  cancelFrame: (frameId: number) => void;
+  measure: (element: HTMLElement) => number;
+  onMeasurements: (measurements: ConversationCellMeasurement[]) => void;
+  requestFrame: (callback: () => void) => number;
+}) {
+  const pending = new Map<string, HTMLElement>();
+  let frameId: number | null = null;
+
+  const flush = () => {
+    frameId = null;
+    const measurements = Array.from(pending, ([cellId, element]) => ({
+      cellId,
+      element,
+      height: measure(element),
+    }));
+    pending.clear();
+    if (measurements.length > 0) {
+      onMeasurements(measurements);
+    }
+  };
+
+  return {
+    request({ cellId, element }: ConversationCellMeasurementTarget) {
+      pending.set(cellId, element);
+      if (frameId === null) {
+        frameId = requestFrame(flush);
+      }
+    },
+    cancel({ cellId, element }: ConversationCellMeasurementTarget) {
+      if (pending.get(cellId) === element) {
+        pending.delete(cellId);
+      }
+    },
+    cancelAll() {
+      pending.clear();
+      if (frameId !== null) {
+        cancelFrame(frameId);
+        frameId = null;
+      }
+    },
+  };
+}
+
 export function retainLiveSelectedToolEntryIds(
   current: Map<string, string>,
   cellsById: ReadonlyMap<string, ConversationCell>,
@@ -180,6 +238,25 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   const sawScrollEventRef = useRef(false);
   const pendingInternalScrollTopRef = useRef<number | null>(null);
   const pendingBottomStickFrameRef = useRef(0);
+  const pendingMeasurementBottomStickFrameRef = useRef(0);
+  const handleCellMeasurementsRef = useRef<
+    (measurements: ConversationCellMeasurement[]) => void
+  >(() => {});
+  const measurementBatcherRef = useRef<ReturnType<
+    typeof createConversationCellMeasurementBatcher
+  > | null>(null);
+  if (measurementBatcherRef.current === null) {
+    measurementBatcherRef.current = createConversationCellMeasurementBatcher({
+      cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
+      measure: (element) =>
+        element.isConnected
+          ? element.getBoundingClientRect().height
+          : Number.NaN,
+      onMeasurements: (measurements) =>
+        handleCellMeasurementsRef.current(measurements),
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+    });
+  }
 
   function markPendingInternalScrollTop(
     container: HTMLDivElement,
@@ -205,11 +282,30 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       window.cancelAnimationFrame(pendingBottomStickFrameRef.current);
       pendingBottomStickFrameRef.current = 0;
     }
+    if (pendingMeasurementBottomStickFrameRef.current !== 0) {
+      window.cancelAnimationFrame(
+        pendingMeasurementBottomStickFrameRef.current,
+      );
+      pendingMeasurementBottomStickFrameRef.current = 0;
+    }
     setOpenToolCellIds(new Set());
     setSelectedToolEntryIds(new Map());
     setHighlightedCellId(null);
     setHeightVersion((version) => version + 1);
   }, [conversationKey]);
+
+  useLayoutEffect(
+    () => () => {
+      measurementBatcherRef.current?.cancelAll();
+      if (pendingMeasurementBottomStickFrameRef.current !== 0) {
+        window.cancelAnimationFrame(
+          pendingMeasurementBottomStickFrameRef.current,
+        );
+        pendingMeasurementBottomStickFrameRef.current = 0;
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const cellsById = new Map(cells.map((cell) => [cell.id, cell]));
@@ -247,6 +343,13 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   const layout = useMemo(
     () => buildConversationVirtualLayout(cells, measuredHeightsRef.current),
     [cells, heightVersion],
+  );
+  const indexedCellsById = useMemo(
+    () =>
+      new Map(
+        cells.map((cell, index) => [cell.id, { cell, index }] as const),
+      ),
+    [cells],
   );
   layoutRef.current = layout;
 
@@ -521,46 +624,65 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     [layout, viewport],
   );
 
-  function handleCellHeightChange(
-    cell: ConversationCell,
-    index: number,
-    measuredHeight: number,
+  function handleCellMeasurements(
+    measurements: ConversationCellMeasurement[],
   ) {
-    const previousHeight =
-      measuredHeightsRef.current.get(cell.id) ??
-      estimateConversationCellHeight(cell);
-    const measurementPlan = planConversationCellMeasurement({
-      measuredHeight,
-      previousHeight,
-      wasMeasured: measuredCellIdsRef.current.has(cell.id),
-    });
-    measuredCellIdsRef.current.add(cell.id);
-    if (!measurementPlan.shouldBumpHeightVersion) {
-      return;
-    }
-    if (!measurementPlan.heightChanged) {
-      setHeightVersion((version) => version + 1);
-      return;
-    }
-
-    measuredHeightsRef.current.set(cell.id, measurementPlan.roundedHeight);
-
     const container = containerRef.current;
-    const currentTop = layoutRef.current?.offsets[index] ?? 0;
-    const scrollPlan = container
-      ? planConversationHeightChangeScroll({
-          cellTop: currentTop,
-          heightDelta: measurementPlan.roundedHeight - previousHeight,
-          metrics: {
-            scrollHeight: container.scrollHeight,
-            clientHeight: container.clientHeight,
-            scrollTop: container.scrollTop,
-          },
-        })
+    const metrics = container
+      ? {
+          scrollHeight: container.scrollHeight,
+          clientHeight: container.clientHeight,
+          scrollTop: container.scrollTop,
+        }
       : null;
-    if (container && scrollPlan && scrollPlan.scrollTopAdjustment !== 0) {
+    let shouldBumpHeightVersion = false;
+    let scrollTopAdjustment = 0;
+    let shouldStickToBottom = false;
+    for (const { cellId, element, height } of measurements) {
+      if (!element.isConnected || !Number.isFinite(height)) {
+        continue;
+      }
+      const indexedCell = indexedCellsById.get(cellId);
+      if (!indexedCell) {
+        continue;
+      }
+      const { cell, index } = indexedCell;
+      const previousHeight =
+        measuredHeightsRef.current.get(cell.id) ??
+        estimateConversationCellHeight(cell);
+      const measurementPlan = planConversationCellMeasurement({
+        measuredHeight: height,
+        previousHeight,
+        wasMeasured: measuredCellIdsRef.current.has(cell.id),
+      });
+      measuredCellIdsRef.current.add(cell.id);
+      if (!measurementPlan.shouldBumpHeightVersion) {
+        continue;
+      }
+      shouldBumpHeightVersion = true;
+      if (!measurementPlan.heightChanged) {
+        continue;
+      }
+
+      measuredHeightsRef.current.set(cell.id, measurementPlan.roundedHeight);
+      if (metrics) {
+        const scrollPlan = planConversationHeightChangeScroll({
+          cellTop: layoutRef.current?.offsets[index] ?? 0,
+          heightDelta: measurementPlan.roundedHeight - previousHeight,
+          metrics,
+        });
+        scrollTopAdjustment += scrollPlan.scrollTopAdjustment;
+        shouldStickToBottom ||= scrollPlan.shouldStickToBottom;
+      }
+    }
+
+    if (!shouldBumpHeightVersion) {
+      return;
+    }
+
+    if (container && scrollTopAdjustment !== 0) {
       const nextScrollTop = Math.min(
-        Math.max(0, container.scrollTop + scrollPlan.scrollTopAdjustment),
+        Math.max(0, container.scrollTop + scrollTopAdjustment),
         Math.max(0, container.scrollHeight - container.clientHeight),
       );
       markPendingInternalScrollTop(container, nextScrollTop);
@@ -569,17 +691,25 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
 
     setHeightVersion((version) => version + 1);
 
-    if (container && scrollPlan?.shouldStickToBottom) {
-      window.requestAnimationFrame(() => {
-        const bottom = Math.max(
-          0,
-          container.scrollHeight - container.clientHeight,
+    if (container && shouldStickToBottom) {
+      if (pendingMeasurementBottomStickFrameRef.current !== 0) {
+        window.cancelAnimationFrame(
+          pendingMeasurementBottomStickFrameRef.current,
         );
-        markPendingInternalScrollTop(container, bottom);
-        container.scrollTop = bottom;
-      });
+      }
+      pendingMeasurementBottomStickFrameRef.current =
+        window.requestAnimationFrame(() => {
+          pendingMeasurementBottomStickFrameRef.current = 0;
+          const bottom = Math.max(
+            0,
+            container.scrollHeight - container.clientHeight,
+          );
+          markPendingInternalScrollTop(container, bottom);
+          container.scrollTop = bottom;
+        });
     }
   }
+  handleCellMeasurementsRef.current = handleCellMeasurements;
 
   function handleToolOpenChange(cellId: string, isOpen: boolean) {
     setOpenToolCellIds((current) => {
@@ -645,13 +775,12 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
           return (
             <MeasuredConversationCell
               key={conversationCellInstanceKey(conversationKey, cell.id)}
+              cellId={cell.id}
               highlighted={cell.id === highlightedCellId}
+              measurementBatcher={measurementBatcherRef.current}
               searchCurrent={cell.id === searchCurrentCellId}
               searchMatch={searchMatchCellIds.has(cell.id)}
               top={layout.offsets[index] ?? 0}
-              onHeightChange={(height) =>
-                handleCellHeightChange(cell, index, height)
-              }
             >
               {renderConversationCell(
                 cell,
@@ -731,26 +860,25 @@ function renderConversationCell(
 }
 
 function MeasuredConversationCell({
+  cellId,
   children,
   highlighted,
-  onHeightChange,
+  measurementBatcher,
   searchCurrent,
   searchMatch,
   top,
 }: {
+  cellId: string;
   children: ReactNode;
   highlighted: boolean;
-  onHeightChange: (height: number) => void;
+  measurementBatcher: ReturnType<
+    typeof createConversationCellMeasurementBatcher
+  >;
   searchCurrent: boolean;
   searchMatch: boolean;
   top: number;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
-  const onHeightChangeRef = useRef(onHeightChange);
-
-  useEffect(() => {
-    onHeightChangeRef.current = onHeightChange;
-  }, [onHeightChange]);
 
   useLayoutEffect(() => {
     const element = elementRef.current;
@@ -758,23 +886,21 @@ function MeasuredConversationCell({
       return;
     }
 
-    const notifyHeight = () => {
-      onHeightChangeRef.current(element.getBoundingClientRect().height);
+    const requestMeasurement = () => {
+      measurementBatcher.request({ cellId, element });
     };
 
-    notifyHeight();
-    const frameId = window.requestAnimationFrame(notifyHeight);
-
+    requestMeasurement();
     const resizeObserver = new ResizeObserver(() => {
-      notifyHeight();
+      requestMeasurement();
     });
     resizeObserver.observe(element);
 
     return () => {
-      window.cancelAnimationFrame(frameId);
+      measurementBatcher.cancel({ cellId, element });
       resizeObserver.disconnect();
     };
-  }, []);
+  }, [cellId, measurementBatcher]);
 
   return (
     <div
