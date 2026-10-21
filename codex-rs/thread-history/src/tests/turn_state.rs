@@ -334,6 +334,7 @@ fn compact_head_projects_typed_summary_and_init_context() {
             turn_id: "turn-after-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "ctx-1".into(),
+                kind: None,
                 title: "Init Context".into(),
                 preview: "Permissions, Environment".into(),
                 sections: vec![
@@ -388,6 +389,7 @@ fn compact_head_turn_context_before_context_compacted_keeps_summary_in_context_t
             turn_id: "01a0d249-650b-73f3-89ab-7074cb750ed9".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "28a0f05b-3b5b-4f72-9da1-5f3dff71a395".into(),
+                kind: None,
                 title: "Init Context".into(),
                 preview: "Permissions • Apps • Skills".into(),
                 sections: vec![CoreInjectedContextSection {
@@ -409,6 +411,7 @@ fn compact_head_turn_context_before_context_compacted_keeps_summary_in_context_t
             compaction_pair("item-1", "summary"),
             vec![ThreadItem::InjectedContext {
                 id: "28a0f05b-3b5b-4f72-9da1-5f3dff71a395".into(),
+                kind: None,
                 title: "Init Context".into(),
                 preview: "Permissions • Apps • Skills".into(),
                 sections: vec![InjectedContextSection {
@@ -436,6 +439,7 @@ fn compact_head_deduplicates_repeated_flat_init_context_completion() {
             turn_id: "turn-after-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "ctx-1".into(),
+                kind: None,
                 title: "Init Context".into(),
                 preview: "Permissions".into(),
                 sections: vec![CoreInjectedContextSection {
@@ -451,6 +455,7 @@ fn compact_head_deduplicates_repeated_flat_init_context_completion() {
             turn_id: "turn-after-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "ctx-1".into(),
+                kind: None,
                 title: "Init Context".into(),
                 preview: "Permissions".into(),
                 sections: vec![CoreInjectedContextSection {
@@ -493,6 +498,7 @@ fn init_context_after_compact_turn_context_stays_top_level() {
             turn_id: "turn-after-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "ctx-1".into(),
+                kind: None,
                 title: "Init Context".into(),
                 preview: "Permissions".into(),
                 sections: vec![CoreInjectedContextSection {
@@ -923,6 +929,7 @@ fn committed_compaction_drops_prior_items_and_rejects_their_late_completions() {
             turn_id: "turn-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "post-compact-context".into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),
@@ -1000,6 +1007,7 @@ fn repeated_compaction_commit_keeps_continuation_and_prior_tombstones() {
             turn_id: "turn-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "post-compact-context".into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),
@@ -1051,6 +1059,7 @@ fn unknown_turn_compaction_commit_keeps_continuation_on_duplicate_completion() {
             turn_id: "turn-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "post-compact-context".into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),
@@ -1114,6 +1123,7 @@ fn empty_turn_id_compaction_boundary_rebinds_to_canonical_turn() {
             turn_id: "canonical-turn".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "post-compact-context".into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),
@@ -1192,6 +1202,7 @@ fn later_same_turn_compaction_replaces_prior_continuation_and_tombstones_it() {
             turn_id: "turn-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: id.into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),
@@ -1290,6 +1301,7 @@ fn retracted_later_compaction_keeps_prior_committed_continuation() {
             turn_id: "turn-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "context-a".into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),
@@ -1367,6 +1379,7 @@ fn late_canonical_compaction_identity_keeps_finished_turn_continuation() {
             turn_id: "turn-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "post-compact-context".into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),
@@ -1538,6 +1551,7 @@ fn late_old_compaction_completion_does_not_rebind_new_compaction_turn() {
             turn_id: "turn-new-compact".into(),
             item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                 id: "new-context".into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),
@@ -1575,6 +1589,7 @@ fn late_old_compaction_completion_does_not_rebind_new_compaction_turn() {
             compaction_pair("item-3", "new summary"),
             vec![ThreadItem::InjectedContext {
                 id: "new-context".into(),
+                kind: None,
                 title: "Context".into(),
                 preview: "fresh".into(),
                 sections: Vec::new(),

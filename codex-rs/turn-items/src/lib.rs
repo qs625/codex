@@ -336,6 +336,7 @@ pub fn injected_context_item_from_response_items(items: &[ResponseItem]) -> Opti
 
     Some(TurnItem::InjectedContext(InjectedContextItem {
         id: Uuid::new_v4().to_string(),
+        kind: None,
         title: "Init Context".to_string(),
         preview: preview_labels.join(" • "),
         sections,

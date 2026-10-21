@@ -273,6 +273,7 @@ use super::*;
                 turn_id: "turn-a".into(),
                 item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                     id: "ctx-1".into(),
+                    kind: None,
                     title: "Init Context".into(),
                     preview: "Developer".into(),
                     sections: vec![CoreInjectedContextSection {
@@ -291,6 +292,7 @@ use super::*;
             turns[0].items,
             vec![ThreadItem::InjectedContext {
                 id: "ctx-1".into(),
+                kind: None,
                 title: "Init Context".into(),
                 preview: "Developer".into(),
                 sections: vec![InjectedContextSection {

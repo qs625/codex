@@ -8,11 +8,13 @@ import {
   ApprovalRequestsPanel,
   ArtifactRow,
   CompactRow,
+  InitializationToolsJson,
   MessageRow,
   ThinkingIndicator,
   ToolRow,
   TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE,
   planTerminalOutputPreviewWrite,
+  scanTopLevelJsonArrayElements,
 } from "./Conversation";
 import {
   ConversationVirtualList,
@@ -31,6 +33,166 @@ import {
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
 import type { ConversationCell, ConversationEntry, Thread } from "../types";
+
+function initializationToolsEntry(
+  initializationToolsJson: string,
+): ConversationEntry {
+  return {
+    id: "initialization-tools",
+    kind: "tool",
+    author: "system",
+    role: "system",
+    text: "57 tool specifications",
+    timestamp: "09:41",
+    attachments: [],
+    toolName: "Initial Context · Tools",
+    toolStatus: "completed",
+    toolDetails: `Tools\n${initializationToolsJson}`,
+    toolCategory: "context",
+    initializationToolsJson,
+  };
+}
+
+test("initialization tools render 57 ordered, collapsed function and custom blocks", () => {
+  const tools = Array.from({ length: 57 }, (_, index) =>
+    index === 1
+      ? {
+          type: "custom",
+          name: `custom_${index}`,
+          description: "Runs a custom grammar.",
+          format: { type: "grammar", syntax: "lark" },
+        }
+      : index === 2
+        ? {
+            type: "namespace",
+            name: `namespace_${index}`,
+            description: "Groups related tools.",
+            tools: ["weather", "forecast"],
+          }
+      : {
+          type: "function",
+          name: `function_${index}`,
+          description: `Function ${index} description.`,
+          parameters: { type: "object", properties: {} },
+        },
+  );
+  const markup = renderToStaticMarkup(
+    <ToolRow entries={[initializationToolsEntry(JSON.stringify(tools))]} isOpen />,
+  );
+
+  assert.match(markup, /aria-label="57 initialization tools"/);
+  assert.equal(
+    [...markup.matchAll(/class="initialization-tool"/g)].length,
+    57,
+  );
+  assert.match(markup, /function_0/);
+  assert.match(markup, /custom_1/);
+  assert.match(markup, /namespace_2/);
+  assert.ok(
+    markup.indexOf("function_0") <
+      markup.indexOf("custom_1") &&
+      markup.indexOf("custom_1") < markup.indexOf("namespace_2"),
+  );
+  assert.equal([...markup.matchAll(/aria-expanded="false"/g)].length, 57);
+  assert.doesNotMatch(markup, /class="initialization-tool-json"/);
+});
+
+test("initialization tool expansion renders complete nested JSON with token highlighting", () => {
+  const json = JSON.stringify([
+    {
+      type: "function",
+      function: {
+        name: "weather",
+        description: "Get weather.",
+        parameters: {
+          type: "object",
+          required: ["city"],
+          properties: {
+            city: { type: "string" },
+            days: 3,
+            enabled: true,
+            fallback: null,
+          },
+        },
+      },
+    },
+  ]);
+  const markup = renderToStaticMarkup(
+    <InitializationToolsJson
+      json={json}
+      fallbackText={json}
+      defaultExpandedTools={[0]}
+      defaultCollapsedNodes={[
+        "tool-0.function.parameters.properties.city",
+      ]}
+    />,
+  );
+
+  assert.match(
+    markup,
+    /class="initialization-tool-summary" aria-expanded="true"/,
+  );
+  assert.match(markup, /class="initialization-tool-json"/);
+  assert.match(markup, /class="json-token json-key">&quot;type&quot;/);
+  assert.match(markup, /class="json-token json-string">&quot;function&quot;/);
+  assert.match(markup, /class="json-token json-number">3/);
+  assert.match(markup, /class="json-token json-boolean">true/);
+  assert.match(markup, /class="json-token json-null">null/);
+  assert.match(
+    markup,
+    /class="json-disclosure" aria-expanded="false"[^>]*>[\s\S]*1 item/,
+  );
+  assert.match(
+    markup,
+    /class="json-disclosure" aria-expanded="true"/,
+  );
+  assert.match(markup, /<details class="initialization-tool-raw">/);
+  assert.match(markup, /<summary>Exact raw JSON<\/summary>/);
+});
+
+test("initialization tool raw view preserves exact element lexemes", () => {
+  const json =
+    '[  {"type":"function","name":"precise","parameters":{"const":9007199254740993,"text":"escaped \\" bracket ] comma ,"}} ,\n {"type":"custom","name":"raw"} ]';
+  const rawElements = scanTopLevelJsonArrayElements(json);
+  assert.deepEqual(rawElements, [
+    '{"type":"function","name":"precise","parameters":{"const":9007199254740993,"text":"escaped \\" bracket ] comma ,"}}',
+    '{"type":"custom","name":"raw"}',
+  ]);
+  const markup = renderToStaticMarkup(
+    <InitializationToolsJson
+      json={json}
+      fallbackText={json}
+      defaultExpandedTools={[0]}
+    />,
+  );
+  assert.match(markup, /9007199254740993/);
+  assert.doesNotMatch(
+    markup,
+    /<details class="initialization-tool-raw" open/,
+  );
+});
+
+test("malformed and non-array initialization tool JSON use the existing text fallback", () => {
+  for (const json of ["{bad", '{"type":"function"}']) {
+    const fallbackText = `Tools\n${json}`;
+    const markup = renderToStaticMarkup(
+      <InitializationToolsJson json={json} fallbackText={fallbackText} />,
+    );
+    assert.match(markup, /<pre>Tools\n/);
+    assert.match(markup, json === "{bad" ? /\{bad/ : /&quot;type&quot;/);
+    assert.doesNotMatch(markup, /class="initialization-tools"/);
+  }
+});
+
+test("ordinary context tool details remain plain preformatted text", () => {
+  const entry = initializationToolsEntry('[{"type":"function"}]');
+  delete entry.initializationToolsJson;
+  entry.toolDetails = "User Preferences\nKeep replies concise.";
+  const markup = renderToStaticMarkup(<ToolRow entries={[entry]} isOpen />);
+
+  assert.match(markup, /<pre>User Preferences/);
+  assert.doesNotMatch(markup, /class="initialization-tools"/);
+});
 
 function assertSelectorsHaveNoAnimation(
   css: string,

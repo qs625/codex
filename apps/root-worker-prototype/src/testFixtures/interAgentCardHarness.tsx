@@ -20,6 +20,17 @@ function InterAgentCardHarness() {
   const [selectedGroupEntryId, setSelectedGroupEntryId] = useState<
     string | null
   >(null);
+  const [initializationToolsOpen, setInitializationToolsOpen] = useState(false);
+  const initializationToolsJson = JSON.stringify([
+    {
+      type: "function",
+      name: "weather",
+      parameters: {
+        type: "object",
+        properties: { city: { type: "string" } },
+      },
+    },
+  ]);
 
   return (
     <main style={{ width: 720, padding: 24 }}>
@@ -136,6 +147,28 @@ function InterAgentCardHarness() {
         }}
       />
       <output data-testid="group-toggle-count">{groupToggleCount}</output>
+      <section id="initialization-tools-test-root">
+        <ToolRow
+          entries={[
+            {
+              id: "initialization-tools-browser",
+              kind: "tool",
+              author: "system",
+              role: "system",
+              text: "Initialization tools",
+              timestamp: "09:41",
+              attachments: [],
+              toolName: "Initialization Tools · Tools",
+              toolStatus: "completed",
+              toolDetails: `Tools\n${initializationToolsJson}`,
+              toolCategory: "context",
+              initializationToolsJson,
+            },
+          ]}
+          isOpen={initializationToolsOpen}
+          onToggleOpen={setInitializationToolsOpen}
+        />
+      </section>
     </main>
   );
 }

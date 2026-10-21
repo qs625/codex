@@ -25,10 +25,53 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
 ) {
     let projection_items = compact_display_projection_rollout_items(rollout_items);
     apply_thread_stats_from_rollout_items(thread, &projection_items);
-    let persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
+    let mut persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
+    if let Some((turn_id, item)) = initialization_tools_from_rollout_items(&projection_items)
+        && !persisted_turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .any(|candidate| candidate.id() == item.id())
+    {
+        persisted_turns.insert(
+            0,
+            Turn {
+                id: turn_id,
+                items: vec![item],
+                items_view: TurnItemsView::Full,
+                status: TurnStatus::Completed,
+                error: None,
+                started_at: None,
+                completed_at: None,
+                duration_ms: None,
+            },
+        );
+    }
     restore_persisted_display_turns(thread, &persisted_turns);
     apply_runtime_activity_items_from_turns(thread, &persisted_turns);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
+}
+
+fn initialization_tools_from_rollout_items(
+    rollout_items: &[RolloutItem],
+) -> Option<(String, ThreadItem)> {
+    rollout_items.iter().find_map(|rollout_item| {
+        let RolloutItem::EventMsg(event) = rollout_item else {
+            return None;
+        };
+        let app_server_protocol::ProjectedEventItem::Completed { turn_id, item, .. } =
+            app_server_protocol::project_event_msg_item(event)?
+        else {
+            return None;
+        };
+        matches!(
+            item,
+            ThreadItem::InjectedContext {
+                kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                ..
+            }
+        )
+        .then_some((turn_id, item))
+    })
 }
 
 pub(crate) fn build_display_turns_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<Turn> {
@@ -705,10 +748,24 @@ mod restore_persisted_injected_context_turns_tests {
     fn injected_context_item_with_label(id: &str, label: &str, text: &str) -> ThreadItem {
         ThreadItem::InjectedContext {
             id: id.to_string(),
+            kind: None,
             title: "Init Context".to_string(),
             preview: "Init Context".to_string(),
             sections: vec![InjectedContextSection {
                 label: label.to_string(),
+                text: text.to_string(),
+            }],
+        }
+    }
+
+    fn initialization_tools_item(id: &str, text: &str) -> ThreadItem {
+        ThreadItem::InjectedContext {
+            id: id.to_string(),
+            kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+            title: "Initialization Tools".to_string(),
+            preview: "tool specifications captured at initialization".to_string(),
+            sections: vec![InjectedContextSection {
+                label: "Tools".to_string(),
                 text: text.to_string(),
             }],
         }
@@ -914,6 +971,67 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
+    fn cold_restore_preserves_pre_compaction_initialization_tools_once() {
+        let payload = r#"[{"type":"custom","name":"shell"}]"#;
+        let rollout_items = vec![
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "initialization".to_string(),
+                started_at: Some(1),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: ThreadId::new(),
+                turn_id: "initialization".to_string(),
+                item: protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem {
+                        id: "tools-1".to_string(),
+                        kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                        title: "Initialization Tools".to_string(),
+                        preview: "tool specifications captured at initialization".to_string(),
+                        sections: vec![protocol::items::InjectedContextSection {
+                            label: "Tools".to_string(),
+                            text: payload.to_string(),
+                        }],
+                    },
+                ),
+                completed_at_ms: 1,
+            })),
+            RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+                turn_id: "initialization".to_string(),
+                last_agent_message: None,
+                completed_at: Some(1),
+                duration_ms: Some(0),
+                time_to_first_token_ms: None,
+            })),
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
+        ];
+        let mut thread = thread_with_turns(Vec::new());
+
+        restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
+
+        assert_eq!(thread.turns[0].id, "initialization");
+        assert_eq!(
+            thread.turns[0].items,
+            vec![initialization_tools_item("tools-1", payload)]
+        );
+        assert_eq!(
+            thread
+                .turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .filter(|item| item.id() == "tools-1")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn restore_persisted_injected_context_turns_inserts_missing_turn_without_dup_agent_items() {
         let mut thread = thread_with_turns(vec![turn(
             "turn-2",
@@ -971,6 +1089,7 @@ mod restore_persisted_injected_context_turns_tests {
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
                         id: "ctx-1".to_string(),
+                        kind: None,
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
@@ -1010,6 +1129,7 @@ mod restore_persisted_injected_context_turns_tests {
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
                         id: id.to_string(),
+                        kind: None,
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
@@ -1165,6 +1285,7 @@ mod restore_persisted_injected_context_turns_tests {
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
                         id: init_context_id.to_string(),
+                        kind: None,
                         title: "Init Context".to_string(),
                         preview: "Permissions • Apps • Skills".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
@@ -1225,6 +1346,7 @@ mod restore_persisted_injected_context_turns_tests {
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
                         id: "ctx-1".to_string(),
+                        kind: None,
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
@@ -1291,6 +1413,7 @@ mod restore_persisted_injected_context_turns_tests {
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
                         id: "ctx-1".to_string(),
+                        kind: None,
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
@@ -1471,6 +1594,30 @@ mod restore_persisted_injected_context_turns_tests {
         );
         assert_eq!(thread.active_subscription_items, Some(vec![subscription]));
         assert_eq!(thread.active_command_items, Some(vec![command]));
+    }
+
+    #[test]
+    fn projected_live_display_turns_preserve_pre_compaction_initialization_tools() {
+        let tools = initialization_tools_item("tools-live", "[]");
+        let mut thread = thread_with_turns(Vec::new());
+        let turns = vec![
+            turn("initialization", vec![tools.clone()]),
+            turn("turn-compact", vec![context_compaction_item("compact-1")]),
+        ];
+
+        apply_projected_display_turns(&mut thread, turns);
+
+        assert_eq!(thread.turns[0].id, "initialization");
+        assert_eq!(thread.turns[0].items, vec![tools]);
+        assert_eq!(
+            thread
+                .turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .filter(|item| item.id() == "tools-live")
+                .count(),
+            1
+        );
     }
 
     #[test]

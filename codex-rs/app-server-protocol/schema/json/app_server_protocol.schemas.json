@@ -7821,6 +7821,12 @@
       "title": "InitializeResponse",
       "type": "object"
     },
+    "InjectedContextKind": {
+      "enum": [
+        "initializationTools"
+      ],
+      "type": "string"
+    },
     "InjectedContextSection": {
       "properties": {
         "label": {
@@ -17575,6 +17581,16 @@
           "properties": {
             "id": {
               "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/InjectedContextKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "preview": {
               "type": "string"

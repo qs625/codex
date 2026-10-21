@@ -2017,6 +2017,7 @@ impl AgentControl {
                         turn_id: turn_id.clone(),
                         item: TurnItem::InjectedContext(InjectedContextItem {
                             id: format!("{turn_id}:external-provider-init-context"),
+                            kind: None,
                             title: "Init Context".to_string(),
                             preview: "External provider initialization context".to_string(),
                             sections,
@@ -2056,6 +2057,7 @@ impl AgentControl {
                     turn_id: turn_id.clone(),
                     item: TurnItem::InjectedContext(InjectedContextItem {
                         id: format!("{turn_id}:external-provider-reactivation-context"),
+                        kind: None,
                         title: "Reactivation Context".to_string(),
                         preview: "External provider durable history reactivation".to_string(),
                         sections: vec![InjectedContextSection {

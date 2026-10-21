@@ -2142,6 +2142,17 @@ export function pruneThreadToLatestCommittedCompaction(thread: Thread): Thread {
   if (!latestCompact) {
     return thread;
   }
+  const initializationTools = thread.turns
+    .flatMap((turn) =>
+      turn.items
+        .filter(
+          (item) =>
+            item.type === "injectedContext" &&
+            item.kind === "initializationTools",
+        )
+        .map((item) => ({ turn, item })),
+    )
+    .at(0);
 
   const compactTurn = thread.turns[latestCompact.turnIndex];
   if (!compactTurn) {
@@ -2151,12 +2162,42 @@ export function pruneThreadToLatestCommittedCompaction(thread: Thread): Thread {
     compactTurn.items,
     latestCompact.itemIndex,
   );
-  const turns = [
+  let turns = [
     compactItems.length === compactTurn.items.length
       ? compactTurn
       : { ...compactTurn, items: compactItems },
     ...thread.turns.slice(latestCompact.turnIndex + 1),
   ];
+  if (initializationTools) {
+    turns = turns
+      .map((turn) => ({
+        ...turn,
+        items: turn.items.filter(
+          (item) =>
+            item.id !== initializationTools.item.id &&
+            !(
+              item.type === "injectedContext" &&
+              item.kind === "initializationTools"
+            ),
+        ),
+      }))
+      .filter((turn) => turn.items.length > 0 || turn.status === "inProgress");
+    const sourceTurnIndex = turns.findIndex(
+      (turn) => turn.id === initializationTools.turn.id,
+    );
+    if (sourceTurnIndex >= 0) {
+      const sourceTurn = turns[sourceTurnIndex]!;
+      turns[sourceTurnIndex] = {
+        ...sourceTurn,
+        items: [initializationTools.item, ...sourceTurn.items],
+      };
+    } else {
+      turns.unshift({
+        ...initializationTools.turn,
+        items: [initializationTools.item],
+      });
+    }
+  }
   if (
     turns.length === thread.turns.length &&
     turns.every((turn, index) => turn === thread.turns[index])

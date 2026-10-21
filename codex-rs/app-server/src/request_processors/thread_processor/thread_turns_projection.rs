@@ -112,6 +112,7 @@ mod tests {
     fn injected_context(id: &str, text: &str) -> ThreadItem {
         ThreadItem::InjectedContext {
             id: id.to_string(),
+            kind: None,
             title: "Init Context".to_string(),
             preview: "Init Context".to_string(),
             sections: vec![InjectedContextSection {

@@ -1771,6 +1771,14 @@ function ToolEntryBody({ entry }: { entry: ConversationEntry }) {
     () => entry.toolDetailsFactory?.() ?? entry.toolDetails,
     [entry],
   );
+  if (entry.initializationToolsJson) {
+    return (
+      <InitializationToolsJson
+        json={entry.initializationToolsJson}
+        fallbackText={details ?? entry.initializationToolsJson}
+      />
+    );
+  }
   return (
     <>
       {entry.pollEventProgress ? (
@@ -1791,6 +1799,349 @@ function ToolEntryBody({ entry }: { entry: ConversationEntry }) {
         </details>
       ) : null}
     </>
+  );
+}
+
+type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+type InitializationToolsJsonProps = {
+  json: string;
+  fallbackText: string;
+  defaultExpandedTools?: number[];
+  defaultCollapsedNodes?: string[];
+};
+
+export function InitializationToolsJson({
+  json,
+  fallbackText,
+  defaultExpandedTools = [],
+  defaultCollapsedNodes = [],
+}: InitializationToolsJsonProps) {
+  const tools = useMemo(() => parseInitializationTools(json), [json]);
+  const [expandedTools, setExpandedTools] = useState(
+    () => new Set(defaultExpandedTools),
+  );
+
+  if (!tools) {
+    return <pre>{fallbackText}</pre>;
+  }
+
+  return (
+    <div
+      className="initialization-tools"
+      aria-label={`${tools.length} initialization tools`}
+    >
+      {tools.map(({ value: tool, raw }, index) => {
+        const expanded = expandedTools.has(index);
+        const summary = summarizeInitializationTool(tool, index);
+        return (
+          <section className="initialization-tool" key={index}>
+            <button
+              type="button"
+              className="initialization-tool-summary"
+              aria-expanded={expanded}
+              onClick={() => {
+                setExpandedTools((current) => {
+                  const next = new Set(current);
+                  if (next.has(index)) {
+                    next.delete(index);
+                  } else {
+                    next.add(index);
+                  }
+                  return next;
+                });
+              }}
+            >
+              <span className="initialization-tool-chevron" aria-hidden="true">
+                ›
+              </span>
+              <span className="initialization-tool-title">
+                <strong>{summary.name}</strong>
+                <span>{summary.type}</span>
+              </span>
+              {summary.description ? (
+                <span className="initialization-tool-description">
+                  {summary.description}
+                </span>
+              ) : null}
+            </button>
+            {expanded ? (
+              <div className="initialization-tool-json">
+                <JsonTree
+                  value={tool}
+                  path={`tool-${index}`}
+                  defaultCollapsedNodes={defaultCollapsedNodes}
+                />
+                <details className="initialization-tool-raw">
+                  <summary>Exact raw JSON</summary>
+                  <pre>{raw}</pre>
+                </details>
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function parseInitializationTools(
+  json: string,
+): Array<{ value: JsonValue; raw: string }> | null {
+  try {
+    const value: unknown = JSON.parse(json);
+    if (!Array.isArray(value)) {
+      return null;
+    }
+    const rawElements = scanTopLevelJsonArrayElements(json);
+    if (!rawElements || rawElements.length !== value.length) {
+      return null;
+    }
+    return (value as JsonValue[]).map((element, index) => ({
+      value: element,
+      raw: rawElements[index]!,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+export function scanTopLevelJsonArrayElements(json: string): string[] | null {
+  let cursor = 0;
+  const skipWhitespace = () => {
+    while (cursor < json.length && /\s/.test(json[cursor]!)) {
+      cursor += 1;
+    }
+  };
+
+  skipWhitespace();
+  if (json[cursor] !== "[") {
+    return null;
+  }
+  cursor += 1;
+  skipWhitespace();
+  if (json[cursor] === "]") {
+    cursor += 1;
+    skipWhitespace();
+    return cursor === json.length ? [] : null;
+  }
+
+  const elements: string[] = [];
+  while (cursor < json.length) {
+    skipWhitespace();
+    const start = cursor;
+    let inString = false;
+    let escaped = false;
+    const stack: string[] = [];
+
+    for (; cursor < json.length; cursor += 1) {
+      const character = json[cursor]!;
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (character === "\\") {
+          escaped = true;
+        } else if (character === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (character === '"') {
+        inString = true;
+        continue;
+      }
+      if (character === "{" || character === "[") {
+        stack.push(character);
+        continue;
+      }
+      if (character === "}" || character === "]") {
+        if (stack.length > 0) {
+          const opener = stack.pop();
+          if (
+            (character === "}" && opener !== "{") ||
+            (character === "]" && opener !== "[")
+          ) {
+            return null;
+          }
+          continue;
+        }
+        if (character !== "]") {
+          return null;
+        }
+      }
+      if (stack.length === 0 && (character === "," || character === "]")) {
+        const raw = json.slice(start, cursor).trimEnd();
+        if (!raw) {
+          return null;
+        }
+        elements.push(raw);
+        if (character === ",") {
+          cursor += 1;
+          break;
+        }
+        cursor += 1;
+        skipWhitespace();
+        return cursor === json.length ? elements : null;
+      }
+    }
+    if (inString || stack.length > 0 || cursor >= json.length) {
+      return null;
+    }
+  }
+  return null;
+}
+
+function summarizeInitializationTool(tool: JsonValue, index: number) {
+  if (!tool || Array.isArray(tool) || typeof tool !== "object") {
+    return {
+      name: `Tool ${index + 1}`,
+      type: jsonValueType(tool),
+      description: null,
+    };
+  }
+  const functionSpec =
+    isJsonObject(tool.function) ? tool.function : undefined;
+  return {
+    name:
+      stringJsonValue(functionSpec?.name) ??
+      stringJsonValue(tool.name) ??
+      `Tool ${index + 1}`,
+    type: stringJsonValue(tool.type) ?? "tool",
+    description: shortenDescription(
+      stringJsonValue(functionSpec?.description) ??
+        stringJsonValue(tool.description),
+    ),
+  };
+}
+
+function isJsonObject(
+  value: JsonValue | undefined,
+): value is { [key: string]: JsonValue } {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function stringJsonValue(value: JsonValue | undefined) {
+  return typeof value === "string" ? value : null;
+}
+
+function shortenDescription(value: string | null) {
+  if (!value) {
+    return null;
+  }
+  const normalized = value.replace(/\s+/g, " ").trim();
+  return normalized.length > 120
+    ? `${normalized.slice(0, 117)}…`
+    : normalized;
+}
+
+function jsonValueType(value: JsonValue) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+function JsonTree({
+  value,
+  path,
+  defaultCollapsedNodes,
+}: {
+  value: JsonValue;
+  path: string;
+  defaultCollapsedNodes: string[];
+}) {
+  if (value === null) {
+    return <span className="json-token json-null">null</span>;
+  }
+  if (typeof value === "string") {
+    return <span className="json-token json-string">{JSON.stringify(value)}</span>;
+  }
+  if (typeof value === "number") {
+    return <span className="json-token json-number">{String(value)}</span>;
+  }
+  if (typeof value === "boolean") {
+    return <span className="json-token json-boolean">{String(value)}</span>;
+  }
+  return (
+    <JsonCollection
+      value={value}
+      path={path}
+      defaultCollapsed={defaultCollapsedNodes.includes(path)}
+      defaultCollapsedNodes={defaultCollapsedNodes}
+    />
+  );
+}
+
+function JsonCollection({
+  value,
+  path,
+  defaultCollapsed,
+  defaultCollapsedNodes,
+}: {
+  value: JsonValue[] | { [key: string]: JsonValue };
+  path: string;
+  defaultCollapsed: boolean;
+  defaultCollapsedNodes: string[];
+}) {
+  const [expanded, setExpanded] = useState(!defaultCollapsed);
+  const entries = Array.isArray(value)
+    ? value.map((child, index) => [String(index), child] as const)
+    : Object.entries(value);
+  const open = Array.isArray(value) ? "[" : "{";
+  const close = Array.isArray(value) ? "]" : "}";
+
+  return (
+    <span className="json-collection">
+      <button
+        type="button"
+        className="json-disclosure"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((current) => !current)}
+      >
+        <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+        <span>{open}</span>
+        {!expanded ? (
+          <span className="json-collapsed-count">
+            {entries.length} {entries.length === 1 ? "item" : "items"}
+          </span>
+        ) : null}
+      </button>
+      {expanded ? (
+        <>
+          <span className="json-children">
+            {entries.map(([key, child], index) => {
+              const childPath = `${path}.${key}`;
+              return (
+                <span className="json-line" key={key}>
+                  {!Array.isArray(value) ? (
+                    <>
+                      <span className="json-token json-key">
+                        {JSON.stringify(key)}
+                      </span>
+                      <span>: </span>
+                    </>
+                  ) : null}
+                  <JsonTree
+                    value={child}
+                    path={childPath}
+                    defaultCollapsedNodes={defaultCollapsedNodes}
+                  />
+                  {index < entries.length - 1 ? <span>,</span> : null}
+                </span>
+              );
+            })}
+          </span>
+          <span>{close}</span>
+        </>
+      ) : (
+        <span>{close}</span>
+      )}
+    </span>
   );
 }
 

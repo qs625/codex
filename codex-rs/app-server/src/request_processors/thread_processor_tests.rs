@@ -716,6 +716,7 @@ mod thread_processor_behavior_tests {
             item: protocol::items::TurnItem::InjectedContext(
                 protocol::items::InjectedContextItem {
                     id: id.to_string(),
+                    kind: None,
                     title: "Init Context".to_string(),
                     preview: "Init Context".to_string(),
                     sections: vec![protocol::items::InjectedContextSection {
@@ -1097,6 +1098,7 @@ mod thread_processor_behavior_tests {
                 context_compaction_item("item-1"),
                 ThreadItem::InjectedContext {
                     id: "ctx-1".to_string(),
+                    kind: None,
                     title: "Init Context".to_string(),
                     preview: "Environment".to_string(),
                     sections: Vec::new(),
@@ -1294,6 +1296,7 @@ mod thread_processor_behavior_tests {
                 },
                 ThreadItem::InjectedContext {
                     id: "ctx-1".to_string(),
+                    kind: None,
                     title: "Init Context".to_string(),
                     preview: "Environment".to_string(),
                     sections: Vec::new(),

@@ -109,6 +109,7 @@ fn external_reactivation_history_context_keeps_only_completed_model_facts() {
             turn_id: turn_id.clone(),
             item: TurnItem::InjectedContext(InjectedContextItem {
                 id: "old-init".to_string(),
+                kind: None,
                 title: "Init Context".to_string(),
                 preview: "must not replay".to_string(),
                 sections: vec![InjectedContextSection {

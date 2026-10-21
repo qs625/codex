@@ -49,7 +49,7 @@ function resolveBrowserExecutable() {
 
 test(
   "inter-agent cards collapse content height and preserve image zoom disclosure state",
-  { timeout: 30_000 },
+  { timeout: 90_000 },
   async () => {
     let server: ViteDevServer | null = null;
     let browser: Browser | null = null;
@@ -75,6 +75,55 @@ test(
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/interAgentCardHarness.html`,
       );
+      const initializationRoot = page.locator(
+        "#initialization-tools-test-root",
+      );
+      await initializationRoot.waitFor();
+      const auditDisclosure = initializationRoot.locator(".tool-card-summary");
+      const initializationCard = initializationRoot.locator(".tool-card");
+      assert.equal(await initializationCard.getAttribute("open"), null);
+      await auditDisclosure.click();
+      await initializationRoot.locator(".initialization-tools").waitFor();
+      assert.equal(await initializationCard.getAttribute("open"), "");
+
+      const toolDisclosure = initializationRoot.locator(
+        ".initialization-tool-summary",
+      );
+      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "false");
+      await toolDisclosure.click();
+      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "true");
+
+      const nestedDisclosure = initializationRoot
+        .locator(".json-disclosure")
+        .nth(2);
+      assert.equal(await nestedDisclosure.getAttribute("aria-expanded"), "true");
+      await nestedDisclosure.click();
+      assert.equal(
+        await nestedDisclosure.getAttribute("aria-expanded"),
+        "false",
+      );
+      await nestedDisclosure.click();
+      assert.equal(await nestedDisclosure.getAttribute("aria-expanded"), "true");
+      assert.equal(
+        await initializationRoot
+          .locator(".json-token.json-key")
+          .filter({ hasText: '"city"' })
+          .count(),
+        1,
+      );
+
+      await toolDisclosure.click();
+      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "false");
+      await toolDisclosure.click();
+      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "true");
+      assert.equal(
+        await initializationRoot
+          .locator(".json-token.json-key")
+          .filter({ hasText: '"city"' })
+          .count(),
+        1,
+      );
+
       const card = page
         .locator(
           '[data-conversation-entry-ids="browser-image"] .inter-agent-card',
@@ -228,13 +277,26 @@ test(
       await groupCard.locator(".inter-agent-content-text").first().click();
       assert.equal(await groupCard.getAttribute("data-open"), "true");
 
+      await summary.click();
+      await page.waitForFunction(
+        (element) => element.getAttribute("data-open") === "true",
+        cardHandle,
+      );
       await page.getByRole("button", { name: "Follow-up image" }).click();
       await page.locator(".image-lightbox").waitFor({ state: "visible" });
+      await page
+        .getByRole("button", { name: "Close image preview" })
+        .click();
+      await summary.click();
+      await page.waitForFunction(
+        (element) => element.getAttribute("data-open") === "false",
+        cardHandle,
+      );
 
       assert.equal(await card.getAttribute("data-open"), "false");
       assert.equal(
         await page.locator('[data-testid="toggle-count"]').textContent(),
-        "4",
+        "6",
       );
     } finally {
       await Promise.allSettled([

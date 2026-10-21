@@ -633,6 +633,18 @@ pub(crate) fn apply_thread_stats_from_rollout_items(thread: &mut Thread, items: 
 }
 
 pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
+    let initialization_tools = turns.iter().find_map(|turn| {
+        turn.items.iter().find_map(|item| {
+            matches!(
+                item,
+                ThreadItem::InjectedContext {
+                    kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                    ..
+                }
+            )
+            .then(|| (turn.clone(), item.clone()))
+        })
+    });
     for turn in turns.iter_mut() {
         turn.items = normalize_compaction_display_items(&turn.items);
     }
@@ -672,6 +684,34 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
     }
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
+    if let Some((source_turn, item)) = initialization_tools {
+        let item_id = item.id().to_string();
+        for turn in turns.iter_mut() {
+            turn.items.retain(|candidate| {
+                candidate.id() != item_id
+                    && !matches!(
+                        candidate,
+                        ThreadItem::InjectedContext {
+                            kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                            ..
+                        }
+                    )
+            });
+        }
+        turns
+            .retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
+        if let Some(turn) = turns.iter_mut().find(|turn| turn.id == source_turn.id) {
+            turn.items.insert(0, item);
+        } else {
+            turns.insert(
+                0,
+                Turn {
+                    items: vec![item],
+                    ..source_turn
+                },
+            );
+        }
+    }
 }
 
 fn retain_committed_compaction_head_and_continuation(
@@ -980,9 +1020,23 @@ mod build_api_turns_from_rollout_items_tests {
     fn injected_context(id: &str) -> ThreadItem {
         ThreadItem::InjectedContext {
             id: id.into(),
+            kind: None,
             title: "Init Context".into(),
             preview: "Environment".into(),
             sections: Vec::new(),
+        }
+    }
+
+    fn initialization_tools(id: &str, payload: &str) -> ThreadItem {
+        ThreadItem::InjectedContext {
+            id: id.into(),
+            kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+            title: "Initialization Tools".into(),
+            preview: "tool specifications captured at initialization".into(),
+            sections: vec![app_server_protocol::InjectedContextSection {
+                label: "Tools".into(),
+                text: payload.into(),
+            }],
         }
     }
 
@@ -1061,6 +1115,85 @@ mod build_api_turns_from_rollout_items_tests {
             vec!["compact-1", "ctx-1", "suffix-agent", "new-agent"]
         );
         assert_eq!(turns[0].items[0], context_compaction("compact-1"));
+    }
+
+    #[test]
+    fn pruning_preserves_one_canonical_initialization_tools_item_across_compactions() {
+        let payload =
+            r#"[{"type":"function","name":"exec","parameters":{"type":"object","required":[]}}]"#;
+        let canonical = initialization_tools("tools-1", payload);
+        let mut turns = vec![
+            completed_turn("initialization", vec![canonical.clone()]),
+            completed_turn(
+                "first-compact",
+                vec![context_compaction("compact-1"), agent_message("old", "old")],
+            ),
+            completed_turn(
+                "duplicate",
+                vec![initialization_tools("tools-duplicate", "must be discarded")],
+            ),
+            completed_turn(
+                "latest-compact",
+                vec![context_compaction("compact-2"), injected_context("ctx-2")],
+            ),
+        ];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        assert_eq!(turns[0].id, "initialization");
+        assert_eq!(turns[0].items, vec![canonical.clone()]);
+        assert_eq!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .filter(|item| {
+                    matches!(
+                        item,
+                        ThreadItem::InjectedContext {
+                            kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                            ..
+                        }
+                    )
+                })
+                .count(),
+            1
+        );
+        assert_eq!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .find(|item| item.id() == "tools-1"),
+            Some(&canonical)
+        );
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .all(|item| item.id() != "old")
+        );
+    }
+
+    #[test]
+    fn pruning_preserves_empty_initialization_tools_payload_but_not_ordinary_context() {
+        let empty_tools = initialization_tools("tools-empty", "[]");
+        let mut turns = vec![
+            completed_turn(
+                "initialization",
+                vec![empty_tools.clone(), injected_context("ordinary-before")],
+            ),
+            completed_turn("compact", vec![context_compaction("compact-1")]),
+        ];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        assert_eq!(turns[0].items, vec![empty_tools]);
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .all(|item| item.id() != "ordinary-before")
+        );
     }
 
     #[test]
@@ -1229,6 +1362,7 @@ mod build_api_turns_from_rollout_items_tests {
                     item: protocol::items::TurnItem::InjectedContext(
                         protocol::items::InjectedContextItem {
                             id: "ctx-1".to_string(),
+                            kind: None,
                             title: "Init Context".to_string(),
                             preview: "Permissions, Environment".to_string(),
                             sections: vec![
@@ -1293,6 +1427,7 @@ mod build_api_turns_from_rollout_items_tests {
         let context_item =
             protocol::items::TurnItem::InjectedContext(protocol::items::InjectedContextItem {
                 id: "ctx-1".to_string(),
+                kind: None,
                 title: "Init Context".to_string(),
                 preview: "Permissions".to_string(),
                 sections: vec![protocol::items::InjectedContextSection {

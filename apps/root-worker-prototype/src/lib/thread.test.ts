@@ -416,6 +416,20 @@ function makeEmptyInitContextItem(
   };
 }
 
+function makeInitializationToolsItem(
+  id: string,
+  text = "[]",
+): Extract<ThreadItem, { type: "injectedContext" }> {
+  return {
+    type: "injectedContext",
+    id,
+    kind: "initializationTools",
+    title: "Initialization Tools",
+    preview: "tool specifications captured at initialization",
+    sections: [{ label: "Tools", text }],
+  };
+}
+
 function makeSidebarThread(overrides: Partial<Thread>): Thread {
   return {
     ...makeThread(),
@@ -4119,6 +4133,47 @@ test("upsertThread accepts source-proven compact snapshots", () => {
   assert.deepEqual(
     buildConversationState(thread).cells.map((cell) => cell.id),
     ["compact-1", "ctx-1:section:0", "ctx-1:section:1", "after-compact"],
+  );
+});
+
+test("committed compact pruning preserves one canonical initialization tools item", () => {
+  const tools = makeInitializationToolsItem(
+    "tools-1",
+    '[{"type":"function","name":"exec"}]',
+  );
+  const pruned = pruneThreadToLatestCommittedCompaction({
+    ...makeThread(),
+    turns: [
+      makeTurn("initialization", [tools, makeInitContextItem("ordinary-old")]),
+      makeTurn("compact-1-turn", [makeCompactItem("compact-1")]),
+      makeTurn("duplicate", [
+        makeInitializationToolsItem("tools-duplicate", "wrong duplicate"),
+      ]),
+      makeTurn("compact-2-turn", [
+        makeCompactItem("compact-2"),
+        makeInitContextItem("ctx-2"),
+      ]),
+    ],
+  });
+  const twice = pruneThreadToLatestCommittedCompaction(pruned);
+
+  assert.equal(twice.turns[0]?.id, "initialization");
+  assert.deepEqual(twice.turns[0]?.items, [tools]);
+  assert.equal(
+    twice.turns
+      .flatMap((turn) => turn.items)
+      .filter(
+        (item) =>
+          item.type === "injectedContext" &&
+          item.kind === "initializationTools",
+      ).length,
+    1,
+  );
+  assert.equal(
+    twice.turns
+      .flatMap((turn) => turn.items)
+      .some((item) => item.id === "ordinary-old"),
+    false,
   );
 });
 

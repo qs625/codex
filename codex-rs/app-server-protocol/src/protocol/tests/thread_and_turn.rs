@@ -193,6 +193,7 @@ fn thread_turns_items_list_round_trips() {
         data: vec![
             ThreadItem::InjectedContext {
                 id: "item_1".to_string(),
+                kind: None,
                 title: "Initial context injected".to_string(),
                 preview: "Permissions • Environment".to_string(),
                 sections: vec![
@@ -1067,6 +1068,7 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
                         id: init_context_id.into(),
+                        kind: None,
                         title: "Init Context".into(),
                         preview: "Permissions • Apps • Skills".into(),
                         sections: vec![protocol::items::InjectedContextSection {
@@ -1099,6 +1101,7 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
             },
             ThreadItem::InjectedContext {
                 id: init_context_id.into(),
+                kind: None,
                 title: "Init Context".into(),
                 preview: "Permissions • Apps • Skills".into(),
                 sections: vec![InjectedContextSection {

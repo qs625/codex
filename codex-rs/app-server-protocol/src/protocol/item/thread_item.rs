@@ -247,6 +247,9 @@ pub enum ThreadItem {
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
     InjectedContext {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional))]
+        kind: Option<protocol::items::InjectedContextKind>,
         title: String,
         preview: String,
         sections: Vec<InjectedContextSection>,

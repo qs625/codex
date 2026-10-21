@@ -599,6 +599,7 @@ mod tests {
             completed_at_ms: 1_000,
             item: TurnItem::InjectedContext(InjectedContextItem {
                 id: "ctx-1".to_string(),
+                kind: None,
                 title: "Init Context".to_string(),
                 preview: "Developer".to_string(),
                 sections: vec![InjectedContextSection {

@@ -65,6 +65,7 @@ export type ThreadItem = ThreadItemTimestamps &
     | {
         type: "injectedContext";
         id: string;
+        kind?: "initializationTools";
         title: string;
         preview: string;
         sections: Array<{
@@ -998,6 +999,7 @@ export type ConversationEntry = {
   toolDetails?: string;
   toolDetailsFactory?: () => string;
   toolDetailsDeferred?: boolean;
+  initializationToolsJson?: string;
   toolOutput?: {
     label: string;
     text: string;

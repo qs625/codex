@@ -247,6 +247,7 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
         }),
         CoreTurnItem::InjectedContext(context) => Some(ThreadItem::InjectedContext {
             id: context.id,
+            kind: context.kind,
             title: context.title,
             preview: context.preview,
             sections: context

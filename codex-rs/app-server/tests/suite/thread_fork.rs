@@ -72,6 +72,7 @@ fn append_persisted_injected_context(
         turn_id: "turn-init-context".to_string(),
         item: TurnItem::InjectedContext(InjectedContextItem {
             id: "ctx-persisted".to_string(),
+            kind: None,
             title: "Init Context".to_string(),
             preview: "Init Context".to_string(),
             sections: vec![InjectedContextSection {

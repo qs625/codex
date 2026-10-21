@@ -808,6 +808,10 @@ fn empty_initial_tool_surface_is_displayed_as_complete_empty_json() {
     else {
         panic!("expected injected context item");
     };
+    assert_eq!(
+        item.kind,
+        Some(protocol::items::InjectedContextKind::InitializationTools)
+    );
     assert_eq!(item.title, "Initialization Tools");
     assert_eq!(item.sections.len(), 1);
     assert_eq!(item.sections[0].label, "Tools");

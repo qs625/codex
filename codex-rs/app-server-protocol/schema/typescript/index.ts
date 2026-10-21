@@ -197,6 +197,7 @@ export type { ImageDetail } from "./ImageDetail";
 export type { InitializeCapabilities } from "./InitializeCapabilities";
 export type { InitializeParams } from "./InitializeParams";
 export type { InitializeResponse } from "./InitializeResponse";
+export type { InjectedContextKind } from "./InjectedContextKind";
 export type { InjectedContextSection } from "./InjectedContextSection";
 export type { InputModality } from "./InputModality";
 export type { InterAgentCommunication } from "./InterAgentCommunication";

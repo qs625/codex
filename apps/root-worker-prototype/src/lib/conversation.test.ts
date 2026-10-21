@@ -75,6 +75,20 @@ function makeInitContext(id: string): Thread["turns"][number]["items"][number] {
   };
 }
 
+function makeInitializationTools(
+  id: string,
+  text = "[]",
+): Thread["turns"][number]["items"][number] {
+  return {
+    type: "injectedContext",
+    id,
+    kind: "initializationTools",
+    title: "Initialization Tools",
+    preview: "tool specifications captured at initialization",
+    sections: [{ label: "Tools", text }],
+  };
+}
+
 test("assistant speaker names use canonical agent paths and ignore thread titles", () => {
   const message = {
     type: "agentMessage" as const,
@@ -3964,6 +3978,41 @@ test("primary conversation starts at the latest compact pair", () => {
       "ordinary suffix-like evidence",
     ).results.map((result) => result.entryId),
     ["ordinary:summary"],
+  );
+});
+
+test("primary conversation prepends typed initialization tools exactly once across compactions", () => {
+  const payload = '[{"type":"function","name":"exec"}]';
+  const thread = makeThreadWithTurns([
+    makeTurn([makeInitializationTools("tools-1", payload)], {
+      id: "initialization",
+    }),
+    makeTurn(
+      [
+        { type: "contextCompaction", id: "compact-1" },
+        makeInitializationTools("tools-duplicate", "wrong duplicate"),
+      ],
+      { id: "turn-2", startedAt: 2, completedAt: 2 },
+    ),
+    makeTurn(
+      [
+        { type: "contextCompaction", id: "compact-2" },
+        makeInitContext("ctx-2"),
+      ],
+      { id: "turn-3", startedAt: 3, completedAt: 3 },
+    ),
+  ]);
+
+  const state = buildConversationState(thread);
+  const toolsEntries = state.entries.filter((entry) =>
+    entry.id.startsWith("tools-1"),
+  );
+
+  assert.equal(toolsEntries.length, 1);
+  assert.equal(toolsEntries[0]?.initializationToolsJson, payload);
+  assert.equal(
+    state.entries.some((entry) => entry.id.startsWith("ctx-2")),
+    true,
   );
 });
 

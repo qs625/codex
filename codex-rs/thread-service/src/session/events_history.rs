@@ -2,6 +2,7 @@ use super::*;
 use std::sync::Weak;
 
 use protocol::items::InjectedContextItem;
+use protocol::items::InjectedContextKind;
 use protocol::items::InjectedContextSection;
 use protocol::protocol::InitContextSnapshot;
 
@@ -61,6 +62,7 @@ pub(crate) fn initial_tools_display_item(
     let tools_json = serde_json::to_string_pretty(tool_specs)?;
     Ok(TurnItem::InjectedContext(InjectedContextItem {
         id: uuid::Uuid::new_v4().to_string(),
+        kind: Some(InjectedContextKind::InitializationTools),
         title: "Initialization Tools".to_string(),
         preview: format!(
             "{} tool specifications captured at initialization",

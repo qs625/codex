@@ -65,9 +65,19 @@ pub struct HookPromptFragment {
 #[ts(rename_all = "camelCase")]
 pub struct InjectedContextItem {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<InjectedContextKind>,
     pub title: String,
     pub preview: String,
     pub sections: Vec<InjectedContextSection>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub enum InjectedContextKind {
+    InitializationTools,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq)]
@@ -516,6 +526,44 @@ mod tests {
                 mime_type: Some("text/html".to_string()),
                 fallback_content: Some("Open preview".to_string()),
             })
+        );
+    }
+
+    #[test]
+    fn injected_context_kind_is_optional_and_uses_camel_case_wire_value() {
+        let legacy: InjectedContextItem = serde_json::from_value(json!({
+            "id": "ctx-legacy",
+            "title": "Init Context",
+            "preview": "Environment",
+            "sections": []
+        }))
+        .expect("legacy injected context should deserialize");
+        assert_eq!(legacy.kind, None);
+        assert_eq!(
+            serde_json::to_value(legacy).expect("legacy context should serialize"),
+            json!({
+                "id": "ctx-legacy",
+                "title": "Init Context",
+                "preview": "Environment",
+                "sections": []
+            })
+        );
+
+        let tools = InjectedContextItem {
+            id: "tools-1".into(),
+            kind: Some(InjectedContextKind::InitializationTools),
+            title: "Initialization Tools".into(),
+            preview: "1 tool specification captured at initialization".into(),
+            sections: vec![InjectedContextSection {
+                label: "Tools".into(),
+                text: "[]".into(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(tools)
+                .expect("initialization tools context should serialize")
+                .get("kind"),
+            Some(&json!("initializationTools"))
         );
     }
 }

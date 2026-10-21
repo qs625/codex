@@ -111,6 +111,14 @@ export function buildConversationState(
   const latestCompactBoundary = latestContextCompactionBoundary(thread);
   let provisionalContinuationStarted = latestCompactBoundary?.committed ?? true;
   const latestCompactItemId = latestCompactBoundary?.id ?? null;
+  const initializationToolsItemId = thread.turns
+    .flatMap((turn) => turn.items)
+    .find(
+      (item) =>
+        item.type === "injectedContext" &&
+        item.kind === "initializationTools",
+    )?.id;
+  let initializationToolsIncluded = false;
   const supersededCompactSummaryIds = new Set<string>();
   if (latestCompactItemId) {
     for (const turn of thread.turns) {
@@ -126,7 +134,7 @@ export function buildConversationState(
   }
 
   for (
-    let turnIndex = latestCompactBoundary ? latestCompactBoundary.turnIndex : 0;
+    let turnIndex = 0;
     turnIndex < thread.turns.length;
     turnIndex += 1
   ) {
@@ -143,6 +151,16 @@ export function buildConversationState(
         : 0;
     let turnItems: ThreadItem[];
     if (
+      latestCompactBoundary &&
+      turnIndex < latestCompactBoundary.turnIndex
+    ) {
+      turnItems = turn.items.filter(
+        (item) =>
+          item.id === initializationToolsItemId &&
+          item.type === "injectedContext" &&
+          item.kind === "initializationTools",
+      );
+    } else if (
       latestCompactBoundary &&
       turnIndex === latestCompactBoundary.turnIndex
     ) {
@@ -170,6 +188,19 @@ export function buildConversationState(
     }
 
     for (const item of turnItems) {
+      if (
+        item.type === "injectedContext" &&
+        item.kind === "initializationTools" &&
+        item.id !== initializationToolsItemId
+      ) {
+        continue;
+      }
+      if (item.id === initializationToolsItemId) {
+        if (initializationToolsIncluded) {
+          continue;
+        }
+        initializationToolsIncluded = true;
+      }
       if (
         latestCompactItemId &&
         ((item.type === "contextCompaction" &&
@@ -2325,6 +2356,9 @@ function buildInjectedContextEntries(
       attachments: [],
       toolName: `${item.title} · ${label}`,
       toolStatus: "completed",
+      ...(item.kind === "initializationTools" && section.label === "Tools"
+        ? { initializationToolsJson: text }
+        : {}),
       ...toolDetails(() => `${label}\n${text}`, [label, text]),
       toolCategory: "context",
     };
