@@ -82,6 +82,92 @@ const CLOSE_EXTERNAL_AGENT_TOOL_NAME: &str = "close_external_agent";
 const AGENT_ROLE_LOAD_TOOL_NAME: &str = "agent_role_load";
 const READ_AGENT_DISPLAY_TEXT_LIMIT: usize = 500;
 
+struct BuiltinToolDisplayLifecycle<'a> {
+    session: &'a dyn ThreadContextCapability,
+    turn: &'a dyn ThreadRuntimeCapability,
+    item_id: String,
+    tool: &'static str,
+    arguments: serde_json::Value,
+}
+
+impl<'a> BuiltinToolDisplayLifecycle<'a> {
+    fn new(
+        session: &'a dyn ThreadContextCapability,
+        turn: &'a dyn ThreadRuntimeCapability,
+        item_id: String,
+        tool: &'static str,
+        arguments: serde_json::Value,
+    ) -> Self {
+        Self {
+            session,
+            turn,
+            item_id,
+            tool,
+            arguments,
+        }
+    }
+
+    fn generated(
+        session: &'a dyn ThreadContextCapability,
+        turn: &'a dyn ThreadRuntimeCapability,
+        tool: &'static str,
+        arguments: serde_json::Value,
+    ) -> Self {
+        Self::new(
+            session,
+            turn,
+            format!("builtin-tool-{}", uuid::Uuid::new_v4()),
+            tool,
+            arguments,
+        )
+    }
+
+    async fn started(&self, output: Option<serde_json::Value>) {
+        self.emit(BuiltinToolCallStatus::InProgress, output).await;
+    }
+
+    async fn completed(&self, output: Option<serde_json::Value>) {
+        self.emit(BuiltinToolCallStatus::Completed, output).await;
+    }
+
+    async fn failed(&self, output: serde_json::Value) {
+        self.emit(BuiltinToolCallStatus::Failed, Some(output)).await;
+    }
+
+    async fn emit(
+        &self,
+        status: BuiltinToolCallStatus,
+        output: Option<serde_json::Value>,
+    ) {
+        self.session
+            .emit_event(self.turn, self.event(status, output))
+            .await;
+    }
+
+    fn event(
+        &self,
+        status: BuiltinToolCallStatus,
+        output: Option<serde_json::Value>,
+    ) -> EventMsg {
+        let event = BuiltinToolCallDisplayEvent {
+            thread_id: self.session.conversation_id(),
+            turn_id: self.turn.runtime_turn_id_str().to_string(),
+            id: self.item_id.clone(),
+            tool: self.tool.to_string(),
+            arguments: self.arguments.clone(),
+            status,
+            output,
+            lifecycle_at_ms: now_unix_timestamp_ms(),
+        };
+        match status {
+            BuiltinToolCallStatus::InProgress => EventMsg::BuiltinToolCallStarted(event),
+            BuiltinToolCallStatus::Completed | BuiltinToolCallStatus::Failed => {
+                EventMsg::BuiltinToolCallCompleted(event)
+            }
+        }
+    }
+}
+
 pub trait AgentToolRuntime: Send + Sync + 'static {
     fn spawn_agent<'a>(
         &'a self,
@@ -421,8 +507,13 @@ pub(crate) async fn dispatch(
             FunctionToolOutput::from_text(String::new(), Some(true))
         }
         POLL_EXTERNAL_EVENT_TOOL_NAME => {
-            let item_id = format!("builtin-tool-{}", uuid::Uuid::new_v4());
             let arguments = json!({});
+            let lifecycle = BuiltinToolDisplayLifecycle::generated(
+                session_capability.as_ref(),
+                turn.as_ref(),
+                POLL_EXTERNAL_EVENT_TOOL_NAME,
+                arguments.clone(),
+            );
             let timeout_metadata = agent_runtime
                 .poll_event_timeout_metadata(
                     Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
@@ -439,21 +530,7 @@ pub(crate) async fn dispatch(
                 ),
                 Err(_) => None,
             };
-            session_capability
-                .emit_event(
-                    turn.as_ref(),
-                    EventMsg::BuiltinToolCallStarted(BuiltinToolCallDisplayEvent {
-                        thread_id: session_capability.conversation_id(),
-                        turn_id: turn.runtime_turn_id_str().to_string(),
-                        id: item_id.clone(),
-                        tool: POLL_EXTERNAL_EVENT_TOOL_NAME.to_string(),
-                        arguments: arguments.clone(),
-                        status: BuiltinToolCallStatus::InProgress,
-                        output: started_output,
-                        lifecycle_at_ms: now_unix_timestamp_ms(),
-                    }),
-                )
-                .await;
+            lifecycle.started(started_output).await;
             let result = agent_runtime
                 .poll_event(
                     Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
@@ -467,40 +544,14 @@ pub(crate) async fn dispatch(
                 Ok(result) => {
                     let output = serde_json::to_value(&result)
                         .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?;
-                    session_capability
-                        .emit_event(
-                            turn.as_ref(),
-                            EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
-                                thread_id: session_capability.conversation_id(),
-                                turn_id: turn.runtime_turn_id_str().to_string(),
-                                id: item_id,
-                                tool: POLL_EXTERNAL_EVENT_TOOL_NAME.to_string(),
-                                arguments,
-                                status: BuiltinToolCallStatus::Completed,
-                                output: Some(output),
-                                lifecycle_at_ms: now_unix_timestamp_ms(),
-                            }),
-                        )
-                        .await;
+                    lifecycle.completed(Some(output)).await;
                     function_tool_json_output(&result, POLL_EXTERNAL_EVENT_TOOL_NAME)?
                 }
                 Err(err) => {
-                    session_capability
-                        .emit_event(
-                            turn.as_ref(),
-                            EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
-                                thread_id: session_capability.conversation_id(),
-                                turn_id: turn.runtime_turn_id_str().to_string(),
-                                id: item_id,
-                                tool: POLL_EXTERNAL_EVENT_TOOL_NAME.to_string(),
-                                arguments,
-                                status: BuiltinToolCallStatus::Failed,
-                                output: Some(json!({
-                                    "error": err.to_string(),
-                                })),
-                                lifecycle_at_ms: now_unix_timestamp_ms(),
-                            }),
-                        )
+                    lifecycle
+                        .failed(json!({
+                            "error": err.to_string(),
+                        }))
                         .await;
                     return Err(err);
                 }
@@ -543,8 +594,13 @@ pub(crate) async fn dispatch(
             function_tool_json_output(&result, CLOSE_EXTERNAL_AGENT_TOOL_NAME)?
         }
         POLL_EVENT_TOOL_NAME => {
-            let item_id = format!("builtin-tool-{}", uuid::Uuid::new_v4());
             let arguments = json!({});
+            let lifecycle = BuiltinToolDisplayLifecycle::generated(
+                session_capability.as_ref(),
+                turn.as_ref(),
+                POLL_EVENT_TOOL_NAME,
+                arguments.clone(),
+            );
             let timeout_metadata = agent_runtime
                 .poll_event_timeout_metadata(
                     Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
@@ -561,21 +617,7 @@ pub(crate) async fn dispatch(
                 ),
                 Err(_) => None,
             };
-            session_capability
-                .emit_event(
-                    turn.as_ref(),
-                    EventMsg::BuiltinToolCallStarted(BuiltinToolCallDisplayEvent {
-                        thread_id: session_capability.conversation_id(),
-                        turn_id: turn.runtime_turn_id_str().to_string(),
-                        id: item_id.clone(),
-                        tool: POLL_EVENT_TOOL_NAME.to_string(),
-                        arguments: arguments.clone(),
-                        status: BuiltinToolCallStatus::InProgress,
-                        output: started_output,
-                        lifecycle_at_ms: now_unix_timestamp_ms(),
-                    }),
-                )
-                .await;
+            lifecycle.started(started_output).await;
             let result = agent_runtime
                 .poll_event(
                     Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
@@ -589,40 +631,14 @@ pub(crate) async fn dispatch(
                 Ok(result) => {
                     let output = serde_json::to_value(&result)
                         .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?;
-                    session_capability
-                        .emit_event(
-                            turn.as_ref(),
-                            EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
-                                thread_id: session_capability.conversation_id(),
-                                turn_id: turn.runtime_turn_id_str().to_string(),
-                                id: item_id,
-                                tool: POLL_EVENT_TOOL_NAME.to_string(),
-                                arguments,
-                                status: BuiltinToolCallStatus::Completed,
-                                output: Some(output),
-                                lifecycle_at_ms: now_unix_timestamp_ms(),
-                            }),
-                        )
-                        .await;
+                    lifecycle.completed(Some(output)).await;
                     function_tool_json_output(&result, POLL_EVENT_TOOL_NAME)?
                 }
                 Err(err) => {
-                    session_capability
-                        .emit_event(
-                            turn.as_ref(),
-                            EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
-                                thread_id: session_capability.conversation_id(),
-                                turn_id: turn.runtime_turn_id_str().to_string(),
-                                id: item_id,
-                                tool: POLL_EVENT_TOOL_NAME.to_string(),
-                                arguments,
-                                status: BuiltinToolCallStatus::Failed,
-                                output: Some(json!({
-                                    "error": err.to_string(),
-                                })),
-                                lifecycle_at_ms: now_unix_timestamp_ms(),
-                            }),
-                        )
+                    lifecycle
+                        .failed(json!({
+                            "error": err.to_string(),
+                        }))
                         .await;
                     return Err(err);
                 }
@@ -646,23 +662,14 @@ pub(crate) async fn dispatch(
             let display_arguments = json!({
                 "target": args.target.clone(),
             });
-            let item_id = call.call_id.clone();
-            let turn_id = turn.runtime_turn_id_str().to_string();
-            session_capability
-                .emit_event(
-                    turn.as_ref(),
-                    EventMsg::BuiltinToolCallStarted(BuiltinToolCallDisplayEvent {
-                        thread_id: session_capability.conversation_id(),
-                        turn_id: turn_id.clone(),
-                        id: item_id.clone(),
-                        tool: READ_AGENT_TOOL_NAME.to_string(),
-                        arguments: display_arguments.clone(),
-                        status: BuiltinToolCallStatus::InProgress,
-                        output: None,
-                        lifecycle_at_ms: now_unix_timestamp_ms(),
-                    }),
-                )
-                .await;
+            let lifecycle = BuiltinToolDisplayLifecycle::new(
+                session_capability.as_ref(),
+                turn.as_ref(),
+                call.call_id.clone(),
+                READ_AGENT_TOOL_NAME,
+                display_arguments,
+            );
+            lifecycle.started(None).await;
             let result = agent_runtime
                 .read_agent(
                     Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
@@ -672,38 +679,14 @@ pub(crate) async fn dispatch(
                 .await;
             match result {
                 Ok(result) => {
-                    session_capability
-                        .emit_event(
-                            turn.as_ref(),
-                            EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
-                                thread_id: session_capability.conversation_id(),
-                                turn_id,
-                                id: item_id,
-                                tool: READ_AGENT_TOOL_NAME.to_string(),
-                                arguments: display_arguments,
-                                status: BuiltinToolCallStatus::Completed,
-                                output: Some(read_agent_display_output(&args.target, &result)),
-                                lifecycle_at_ms: now_unix_timestamp_ms(),
-                            }),
-                        )
+                    lifecycle
+                        .completed(Some(read_agent_display_output(&args.target, &result)))
                         .await;
                     function_tool_json_output(&result, READ_AGENT_TOOL_NAME)?
                 }
                 Err(err) => {
-                    session_capability
-                        .emit_event(
-                            turn.as_ref(),
-                            EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
-                                thread_id: session_capability.conversation_id(),
-                                turn_id,
-                                id: item_id,
-                                tool: READ_AGENT_TOOL_NAME.to_string(),
-                                arguments: display_arguments,
-                                status: BuiltinToolCallStatus::Failed,
-                                output: Some(read_agent_failed_display_output(&args.target, &err)),
-                                lifecycle_at_ms: now_unix_timestamp_ms(),
-                            }),
-                        )
+                    lifecycle
+                        .failed(read_agent_failed_display_output(&args.target, &err))
                         .await;
                     return Err(err);
                 }
@@ -727,23 +710,14 @@ pub(crate) async fn dispatch(
             let display_arguments = json!({
                 "agent_type": args.agent_type.clone(),
             });
-            let item_id = call.call_id.clone();
-            let turn_id = turn.runtime_turn_id_str().to_string();
-            session_capability
-                .emit_event(
-                    turn.as_ref(),
-                    EventMsg::BuiltinToolCallStarted(BuiltinToolCallDisplayEvent {
-                        thread_id: session_capability.conversation_id(),
-                        turn_id: turn_id.clone(),
-                        id: item_id.clone(),
-                        tool: AGENT_ROLE_LOAD_TOOL_NAME.to_string(),
-                        arguments: display_arguments.clone(),
-                        status: BuiltinToolCallStatus::InProgress,
-                        output: None,
-                        lifecycle_at_ms: now_unix_timestamp_ms(),
-                    }),
-                )
-                .await;
+            let lifecycle = BuiltinToolDisplayLifecycle::new(
+                session_capability.as_ref(),
+                turn.as_ref(),
+                call.call_id.clone(),
+                AGENT_ROLE_LOAD_TOOL_NAME,
+                display_arguments,
+            );
+            lifecycle.started(None).await;
             let result = agent_runtime
                 .load_agent_role(
                     Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
@@ -758,41 +732,15 @@ pub(crate) async fn dispatch(
                             "failed to serialize {AGENT_ROLE_LOAD_TOOL_NAME} display output: {err}"
                         ))
                     })?;
-                    session_capability
-                        .emit_event(
-                            turn.as_ref(),
-                            EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
-                                thread_id: session_capability.conversation_id(),
-                                turn_id,
-                                id: item_id,
-                                tool: AGENT_ROLE_LOAD_TOOL_NAME.to_string(),
-                                arguments: display_arguments,
-                                status: BuiltinToolCallStatus::Completed,
-                                output: Some(display_output),
-                                lifecycle_at_ms: now_unix_timestamp_ms(),
-                            }),
-                        )
-                        .await;
+                    lifecycle.completed(Some(display_output)).await;
                     function_tool_json_output(&result, AGENT_ROLE_LOAD_TOOL_NAME)?
                 }
                 Err(err) => {
-                    session_capability
-                        .emit_event(
-                            turn.as_ref(),
-                            EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
-                                thread_id: session_capability.conversation_id(),
-                                turn_id,
-                                id: item_id,
-                                tool: AGENT_ROLE_LOAD_TOOL_NAME.to_string(),
-                                arguments: display_arguments,
-                                status: BuiltinToolCallStatus::Failed,
-                                output: Some(json!({
-                                    "agentType": args.agent_type,
-                                    "error": err.to_string(),
-                                })),
-                                lifecycle_at_ms: now_unix_timestamp_ms(),
-                            }),
-                        )
+                    lifecycle
+                        .failed(json!({
+                            "agentType": args.agent_type,
+                            "error": err.to_string(),
+                        }))
                         .await;
                     return Err(err);
                 }
@@ -1296,6 +1244,147 @@ mod tests {
                 unreachable!("poll_event_timeout_metadata should not be called in this test")
             })
         }
+    }
+
+    fn display_event(event: &EventMsg) -> (&BuiltinToolCallDisplayEvent, bool) {
+        match event {
+            EventMsg::BuiltinToolCallStarted(event) => (event, true),
+            EventMsg::BuiltinToolCallCompleted(event) => (event, false),
+            other => panic!("unexpected display event: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn builtin_tool_display_lifecycle_preserves_event_shape_and_sequence() {
+        let (session, turn) = test_support::make_session_and_context().await;
+        let arguments = json!({"target": "/root/worker"});
+        let lifecycle = BuiltinToolDisplayLifecycle::new(
+            session.as_ref(),
+            turn.as_ref(),
+            "read-call".to_string(),
+            READ_AGENT_TOOL_NAME,
+            arguments.clone(),
+        );
+        let events = [
+            lifecycle.event(BuiltinToolCallStatus::InProgress, None),
+            lifecycle.event(
+                BuiltinToolCallStatus::Completed,
+                Some(json!({"agentName": "/root/worker"})),
+            ),
+            lifecycle.event(
+                BuiltinToolCallStatus::Failed,
+                Some(json!({"target": "/root/worker", "error": "missing"})),
+            ),
+        ];
+
+        for (index, event) in events.iter().enumerate() {
+            let (event, started_variant) = display_event(event);
+            assert_eq!(event.thread_id, session.conversation_id());
+            assert_eq!(event.turn_id, turn.runtime_turn_id_str());
+            assert_eq!(event.id, "read-call");
+            assert_eq!(event.tool, READ_AGENT_TOOL_NAME);
+            assert_eq!(event.arguments, arguments);
+            assert!(event.lifecycle_at_ms > 0);
+            assert_eq!(started_variant, index == 0);
+        }
+        assert_eq!(
+            display_event(&events[0]).0.status,
+            BuiltinToolCallStatus::InProgress
+        );
+        assert_eq!(
+            display_event(&events[1]).0.status,
+            BuiltinToolCallStatus::Completed
+        );
+        assert_eq!(
+            display_event(&events[1]).0.output,
+            Some(json!({"agentName": "/root/worker"}))
+        );
+        assert_eq!(
+            display_event(&events[2]).0.status,
+            BuiltinToolCallStatus::Failed
+        );
+        assert_eq!(
+            display_event(&events[2]).0.output,
+            Some(json!({"target": "/root/worker", "error": "missing"}))
+        );
+    }
+
+    #[tokio::test]
+    async fn builtin_tool_display_lifecycle_keeps_poll_surfaces_distinct() {
+        let (session, turn) = test_support::make_session_and_context().await;
+
+        for tool in [POLL_EVENT_TOOL_NAME, POLL_EXTERNAL_EVENT_TOOL_NAME] {
+            let lifecycle = BuiltinToolDisplayLifecycle::generated(
+                session.as_ref(),
+                turn.as_ref(),
+                tool,
+                json!({}),
+            );
+            let started = lifecycle.event(
+                BuiltinToolCallStatus::InProgress,
+                Some(json!({"currentTimeoutMs": 60_000})),
+            );
+            let completed = lifecycle.event(
+                BuiltinToolCallStatus::Completed,
+                Some(json!({"timedOut": true, "sourceHint": "timeout"})),
+            );
+            let failed = lifecycle.event(
+                BuiltinToolCallStatus::Failed,
+                Some(json!({"error": "poll failed"})),
+            );
+            let started = display_event(&started).0;
+            let completed = display_event(&completed).0;
+            let failed = display_event(&failed).0;
+
+            assert!(started.id.starts_with("builtin-tool-"));
+            assert_eq!(started.id, completed.id);
+            assert_eq!(started.id, failed.id);
+            assert_eq!(started.tool, tool);
+            assert_eq!(completed.tool, tool);
+            assert_eq!(failed.tool, tool);
+            assert_eq!(started.arguments, json!({}));
+            assert_eq!(
+                started.output,
+                Some(json!({"currentTimeoutMs": 60_000}))
+            );
+            assert_eq!(
+                completed.output,
+                Some(json!({"timedOut": true, "sourceHint": "timeout"}))
+            );
+            assert_eq!(failed.output, Some(json!({"error": "poll failed"})));
+        }
+    }
+
+    #[tokio::test]
+    async fn builtin_tool_display_lifecycle_preserves_role_load_arguments_and_error() {
+        let (session, turn) = test_support::make_session_and_context().await;
+        let lifecycle = BuiltinToolDisplayLifecycle::new(
+            session.as_ref(),
+            turn.as_ref(),
+            "role-call".to_string(),
+            AGENT_ROLE_LOAD_TOOL_NAME,
+            json!({"agent_type": "feature-owner"}),
+        );
+        let failed = lifecycle.event(
+            BuiltinToolCallStatus::Failed,
+            Some(json!({
+                "agentType": "feature-owner",
+                "error": "role unavailable",
+            })),
+        );
+        let failed = display_event(&failed).0;
+
+        assert_eq!(failed.id, "role-call");
+        assert_eq!(failed.tool, AGENT_ROLE_LOAD_TOOL_NAME);
+        assert_eq!(failed.arguments, json!({"agent_type": "feature-owner"}));
+        assert_eq!(failed.status, BuiltinToolCallStatus::Failed);
+        assert_eq!(
+            failed.output,
+            Some(json!({
+                "agentType": "feature-owner",
+                "error": "role unavailable",
+            }))
+        );
     }
 
     #[test]
