@@ -177,7 +177,19 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   const pendingFocusRequestRef = useRef<PendingFocusRequest | null>(null);
   const shouldFollowBottomRef = useRef(true);
   const userScrollIntentRef = useRef(false);
+  const sawScrollEventRef = useRef(false);
+  const pendingInternalScrollTopRef = useRef<number | null>(null);
   const pendingBottomStickFrameRef = useRef(0);
+
+  function markPendingInternalScrollTop(
+    container: HTMLDivElement,
+    target: number,
+  ) {
+    if (Math.abs(container.scrollTop - target) < 1) {
+      return;
+    }
+    pendingInternalScrollTopRef.current = target;
+  }
 
   useEffect(() => {
     measuredHeightsRef.current.clear();
@@ -187,6 +199,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     lastHandledFocusRequestRef.current = null;
     shouldFollowBottomRef.current = true;
     userScrollIntentRef.current = false;
+    sawScrollEventRef.current = false;
+    pendingInternalScrollTopRef.current = null;
     if (pendingBottomStickFrameRef.current !== 0) {
       window.cancelAnimationFrame(pendingBottomStickFrameRef.current);
       pendingBottomStickFrameRef.current = 0;
@@ -245,12 +259,23 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     let frameId = 0;
     const resizeObserver = new ResizeObserver(() => {
       cancelAnimationFrame(frameId);
-      frameId = window.requestAnimationFrame(syncViewport);
+      frameId = window.requestAnimationFrame(() => syncViewport());
     });
 
     const syncViewport = () => {
-      const hadUserScrollIntent = userScrollIntentRef.current;
+      const pendingInternalScrollTop = pendingInternalScrollTopRef.current;
+      const reachedPendingInternalScrollTop =
+        pendingInternalScrollTop !== null &&
+        Math.abs(container.scrollTop - pendingInternalScrollTop) < 1;
+      const sawScrollEvent = sawScrollEventRef.current;
+      const hadUserScrollIntent =
+        userScrollIntentRef.current ||
+        (sawScrollEvent && pendingInternalScrollTop === null);
       userScrollIntentRef.current = false;
+      sawScrollEventRef.current = false;
+      if (reachedPendingInternalScrollTop) {
+        pendingInternalScrollTopRef.current = null;
+      }
       const metrics = {
         scrollHeight: container.scrollHeight,
         clientHeight: container.clientHeight,
@@ -274,15 +299,18 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     };
 
     const handleScroll = () => {
+      sawScrollEventRef.current = true;
       cancelAnimationFrame(frameId);
       frameId = window.requestAnimationFrame(syncViewport);
     };
     const markUserScrollIntent = () => {
       userScrollIntentRef.current = true;
+      pendingInternalScrollTopRef.current = null;
     };
     const markViewportUserScrollIntent = (event: PointerEvent) => {
       if (event.target === container) {
         userScrollIntentRef.current = true;
+        pendingInternalScrollTopRef.current = null;
       }
     };
 
@@ -325,6 +353,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       container.clientHeight,
     );
     if (nextScrollTop !== container.scrollTop) {
+      markPendingInternalScrollTop(container, nextScrollTop);
       container.scrollTop = nextScrollTop;
     }
 
@@ -367,7 +396,12 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     }
 
     const stickToBottom = () => {
-      container.scrollTop = container.scrollHeight;
+      const bottom = Math.max(
+        0,
+        container.scrollHeight - container.clientHeight,
+      );
+      markPendingInternalScrollTop(container, bottom);
+      container.scrollTop = bottom;
       setViewport((current) => {
         const next = {
           scrollTop: container.scrollTop,
@@ -448,8 +482,13 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         attempts: pendingRequest.attempts,
         targetMeasured: measuredCellIdsRef.current.has(cell.id),
       });
+      const focusScrollTop = Math.min(
+        Math.max(0, top - 24),
+        Math.max(0, container.scrollHeight - container.clientHeight),
+      );
+      markPendingInternalScrollTop(container, focusScrollTop);
       container.scrollTo({
-        top: Math.max(0, top - 24),
+        top: focusScrollTop,
         behavior: plan.behavior,
       });
       pendingFocusRequestRef.current = plan.shouldComplete
@@ -520,14 +559,24 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         })
       : null;
     if (container && scrollPlan && scrollPlan.scrollTopAdjustment !== 0) {
-      container.scrollTop += scrollPlan.scrollTopAdjustment;
+      const nextScrollTop = Math.min(
+        Math.max(0, container.scrollTop + scrollPlan.scrollTopAdjustment),
+        Math.max(0, container.scrollHeight - container.clientHeight),
+      );
+      markPendingInternalScrollTop(container, nextScrollTop);
+      container.scrollTop = nextScrollTop;
     }
 
     setHeightVersion((version) => version + 1);
 
     if (container && scrollPlan?.shouldStickToBottom) {
       window.requestAnimationFrame(() => {
-        container.scrollTop = container.scrollHeight;
+        const bottom = Math.max(
+          0,
+          container.scrollHeight - container.clientHeight,
+        );
+        markPendingInternalScrollTop(container, bottom);
+        container.scrollTop = bottom;
       });
     }
   }

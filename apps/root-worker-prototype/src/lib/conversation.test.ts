@@ -4016,6 +4016,71 @@ test("primary conversation prepends typed initialization tools exactly once acro
   );
 });
 
+test("selected thread normalization preserves null-timestamp auto compact initialization tools", () => {
+  const tools = Array.from({ length: 57 }, (_, index) => ({
+    type: "function",
+    name: `tool_${index + 1}`,
+    parameters: {
+      type: "object",
+      properties: { city: { type: "string" } },
+    },
+  }));
+  const payload = JSON.stringify(tools);
+  const normalized = normalizeThreadSnapshot(
+    makeThreadWithTurns([
+      makeTurn([makeInitializationTools("real-tools", payload)], {
+        id: "auto-compact-0",
+        startedAt: null,
+        completedAt: null,
+        durationMs: null,
+      }),
+      makeTurn(
+        [
+          { type: "contextCompaction", id: "real-compact" },
+          {
+            type: "agentMessage",
+            id: "real-compact:summary",
+            text: "Compacted summary",
+            phase: null,
+            memoryCitation: null,
+          },
+          {
+            type: "injectedContext",
+            id: "post-compact-context",
+            title: "Init Context",
+            preview: "post compact",
+            sections: Array.from({ length: 9 }, (_, index) => ({
+              label: `Context ${index + 1}`,
+              text: `context ${index + 1}`,
+            })),
+          },
+        ],
+        { id: "committed-compact", startedAt: 2, completedAt: 2 },
+      ),
+    ]),
+  );
+  const state = buildConversationState(normalized);
+  const toolsEntry = state.entries.find(
+    (entry) => entry.id === "real-tools:section:0",
+  );
+
+  assert.equal(toolsEntry?.initializationToolsJson, payload);
+  assert.equal(
+    JSON.parse(toolsEntry?.initializationToolsJson ?? "[]").length,
+    57,
+  );
+  assert.equal(
+    state.cells.some((cell) => cell.id === "real-tools:section:0"),
+    true,
+  );
+  assert.equal(
+    state.entries.filter(
+      (entry) => entry.toolName === "Initialization Tools · Tools",
+    ).length,
+    1,
+  );
+});
+
 test("provisional compact marker is the primary search and virtualization boundary", () => {
   const state = buildConversationState(
     makeThreadWithTurns([

@@ -75,6 +75,53 @@ test(
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/interAgentCardHarness.html`,
       );
+      const realShapeRoot = page.locator("#real-shape-conversation-root");
+      const realShapeScroll = realShapeRoot.locator(".conversation-scroll");
+      const realShapeScrollHandle = await realShapeScroll.elementHandle();
+      assert.ok(realShapeScrollHandle);
+      await page.waitForFunction((element) => {
+        const maxScrollTop = element.scrollHeight - element.clientHeight;
+        return maxScrollTop > 0 && maxScrollTop - element.scrollTop < 1;
+      }, realShapeScrollHandle);
+      await realShapeScroll.evaluate((element) => {
+        element.scrollTop = 0;
+      });
+      await page.waitForTimeout(800);
+      const realShapeToolsCell = realShapeRoot.locator(
+        '[data-conversation-entry-ids="real-shape-tools:section:0"]',
+      );
+      await realShapeToolsCell.waitFor();
+      assert.ok(
+        (await realShapeScroll.evaluate((element) => element.scrollTop)) < 1,
+      );
+      assert.equal(await realShapeToolsCell.isVisible(), true);
+      await realShapeToolsCell.locator(".tool-card-summary").click();
+      await realShapeToolsCell
+        .locator(".initialization-tool-summary")
+        .first()
+        .waitFor();
+      assert.equal(
+        await realShapeToolsCell
+          .locator(".initialization-tool-summary")
+          .count(),
+        57,
+      );
+      const realShapeFirstTool = realShapeToolsCell
+        .locator(".initialization-tool-summary")
+        .first();
+      assert.equal(
+        await realShapeFirstTool.getAttribute("aria-expanded"),
+        "false",
+      );
+      await realShapeFirstTool.click();
+      assert.equal(
+        await realShapeFirstTool.getAttribute("aria-expanded"),
+        "true",
+      );
+      assert.ok(
+        (await realShapeToolsCell.locator(".json-token.json-key").count()) > 0,
+      );
+
       const initializationRoot = page.locator(
         "#initialization-tools-test-root",
       );
@@ -96,14 +143,20 @@ test(
       const nestedDisclosure = initializationRoot
         .locator(".json-disclosure")
         .nth(2);
-      assert.equal(await nestedDisclosure.getAttribute("aria-expanded"), "true");
+      assert.equal(
+        await nestedDisclosure.getAttribute("aria-expanded"),
+        "true",
+      );
       await nestedDisclosure.click();
       assert.equal(
         await nestedDisclosure.getAttribute("aria-expanded"),
         "false",
       );
       await nestedDisclosure.click();
-      assert.equal(await nestedDisclosure.getAttribute("aria-expanded"), "true");
+      assert.equal(
+        await nestedDisclosure.getAttribute("aria-expanded"),
+        "true",
+      );
       assert.equal(
         await initializationRoot
           .locator(".json-token.json-key")
@@ -204,9 +257,7 @@ test(
         await page.locator('[data-testid="toggle-count"]').textContent(),
         "3",
       );
-      await page
-        .getByRole("button", { name: "Close image preview" })
-        .click();
+      await page.getByRole("button", { name: "Close image preview" }).click();
       await page.locator(".image-lightbox").waitFor({ state: "hidden" });
       await summary.focus();
       await summary.press("Enter");
@@ -251,10 +302,7 @@ test(
         (element) => element.getAttribute("data-open") === "true",
         groupCardHandle,
       );
-      assert.equal(
-        await groupCard.locator(".inter-agent-audit").count(),
-        0,
-      );
+      assert.equal(await groupCard.locator(".inter-agent-audit").count(), 0);
       assert.ok(
         (await groupList.evaluate(
           (element) => element.getBoundingClientRect().height,
@@ -266,7 +314,7 @@ test(
           .locator(".inter-agent-list-item")
           .evaluateAll((elements) =>
             elements.map((element) => element.getAttribute("tabindex")),
-        ),
+          ),
         ["0", "0"],
       );
       await groupCard.locator(".inter-agent-list-item").first().click();
@@ -284,9 +332,7 @@ test(
       );
       await page.getByRole("button", { name: "Follow-up image" }).click();
       await page.locator(".image-lightbox").waitFor({ state: "visible" });
-      await page
-        .getByRole("button", { name: "Close image preview" })
-        .click();
+      await page.getByRole("button", { name: "Close image preview" }).click();
       await summary.click();
       await page.waitForFunction(
         (element) => element.getAttribute("data-open") === "false",
