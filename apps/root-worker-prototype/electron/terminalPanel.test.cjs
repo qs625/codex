@@ -64,6 +64,15 @@ function descriptor(overrides = {}) {
   };
 }
 
+function replayBufferForTab(tab) {
+  const snapshot = terminalPanelSnapshot({
+    activeTabId: tab.id,
+    tabs: [tab],
+    detachedSessionKeys: new Set(),
+  });
+  return Buffer.from(snapshot.tabs[0].replayBase64, "base64");
+}
+
 test("terminal notification routing accepts every command state and cache event", () => {
   for (const notification of [
     { method: "command/exec/started" },
@@ -354,7 +363,7 @@ test("truncated terminal replay drops a wrapped leading line before later newlin
   );
 
   assert.equal(
-    tab.replay.toString(),
+    replayBufferForTab(tab).toString(),
     "#20 DONE 0.2s\n#21 [stage-1 5/6] RUN printf '%s\\n'\n",
   );
   assert.equal(tab.replayTruncated, true);
@@ -401,7 +410,7 @@ test("truncated command output cache hydrate starts replay at a terminal boundar
   assert.equal(descriptorWithCache.replayTruncated, true);
   const tab = focusCommandTerminal(state, descriptorWithCache);
 
-  assert.equal(tab.replay.toString(), "#22 DONE 0.4s\n");
+  assert.equal(replayBufferForTab(tab).toString(), "#22 DONE 0.4s\n");
   assert.equal(tab.lastSequence, 7);
 });
 
@@ -449,7 +458,7 @@ test("bounded replay retains the newest bytes and close only detaches", () => {
     Buffer.alloc(MAX_TERMINAL_REPLAY_BYTES + 5, "x").toString("base64"),
     null,
   );
-  assert.equal(tab.replay.length, MAX_TERMINAL_REPLAY_BYTES);
+  assert.equal(replayBufferForTab(tab).length, MAX_TERMINAL_REPLAY_BYTES);
   assert.equal(tab.replayTruncated, true);
   assert.equal(closeTerminalTab(state, tab.id), true);
   assert.equal(state.tabs.length, 0);
@@ -464,6 +473,107 @@ test("bounded replay retains the newest bytes and close only detaches", () => {
     }),
   ]);
   assert.equal(state.tabs.length, 0);
+});
+
+test("bounded replay appends 10 MiB without cumulative materialization", () => {
+  const state = createTerminalPanelState();
+  const tab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:bounded",
+      generation: "bounded",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "bounded",
+    }),
+  );
+  const deltaBase64 = Buffer.alloc(1024, 0xab).toString("base64");
+  const originalConcat = Buffer.concat;
+  let concatCalls = 0;
+  let materializedBytes = 0;
+  Buffer.concat = (chunks, totalLength) => {
+    concatCalls += 1;
+    materializedBytes +=
+      totalLength ?? chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    return originalConcat(chunks, totalLength);
+  };
+  try {
+    for (let sequence = 1; sequence <= 10 * 1024; sequence += 1) {
+      assert.equal(
+        appendTerminalOutput(tab, deltaBase64, sequence),
+        true,
+      );
+    }
+    assert.equal(concatCalls, 0);
+    assert.equal(materializedBytes, 0);
+
+    const replay = replayBufferForTab(tab);
+    assert.equal(replay.length, MAX_TERMINAL_REPLAY_BYTES);
+    assert.equal(concatCalls, 1);
+    assert.equal(materializedBytes, MAX_TERMINAL_REPLAY_BYTES);
+  } finally {
+    Buffer.concat = originalConcat;
+  }
+});
+
+test("bounded replay preserves binary split bytes and a large-chunk tail", () => {
+  const state = createTerminalPanelState();
+  const tab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:binary",
+      generation: "binary",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "binary",
+    }),
+  );
+  const prefix = Buffer.from([0xf0, 0x9f]);
+  const suffix = Buffer.from([0x92, 0xa9, 0x00, 0xff]);
+  appendTerminalOutput(tab, prefix.toString("base64"), 1);
+  appendTerminalOutput(tab, suffix.toString("base64"), 2);
+  assert.deepEqual(replayBufferForTab(tab), Buffer.concat([prefix, suffix]));
+
+  const oversized = Buffer.alloc(MAX_TERMINAL_REPLAY_BYTES + 17, 0x42);
+  oversized.fill(0x24, 0, 17);
+  appendTerminalOutput(tab, oversized.toString("base64"), 3);
+  assert.deepEqual(
+    replayBufferForTab(tab),
+    oversized.subarray(oversized.length - MAX_TERMINAL_REPLAY_BYTES),
+  );
+  assert.equal(tab.replayTruncated, true);
+});
+
+test("bounded replay keeps exact cap untruncated and trims a partial head", () => {
+  const state = createTerminalPanelState();
+  const tab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:partial-head",
+      generation: "partial-head",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "partial-head",
+    }),
+  );
+  const exactCap = Buffer.alloc(MAX_TERMINAL_REPLAY_BYTES, 0x61);
+  appendTerminalOutput(tab, exactCap.toString("base64"), 1);
+  assert.equal(replayBufferForTab(tab).length, MAX_TERMINAL_REPLAY_BYTES);
+  assert.equal(tab.replayTruncated, false);
+
+  const suffix = Buffer.from([1, 2, 3, 4, 5]);
+  appendTerminalOutput(tab, suffix.toString("base64"), 2);
+  const replay = replayBufferForTab(tab);
+  assert.equal(replay.length, MAX_TERMINAL_REPLAY_BYTES);
+  assert.deepEqual(
+    replay.subarray(0, MAX_TERMINAL_REPLAY_BYTES - suffix.length),
+    exactCap.subarray(suffix.length),
+  );
+  assert.deepEqual(replay.subarray(-suffix.length), suffix);
+  assert.equal(tab.replayTruncated, true);
 });
 
 test("snapshot watermark replaces older deltas and rejects duplicates", () => {
@@ -487,7 +597,7 @@ test("snapshot watermark replaces older deltas and rejects duplicates", () => {
 
   assert.equal(tab.lastSequence, 3);
   assert.equal(tab.hasSequenceGap, false);
-  assert.equal(tab.replay.toString(), "snapshot");
+  assert.equal(replayBufferForTab(tab).toString(), "snapshot");
   assert.equal(
     appendTerminalOutput(tab, Buffer.from("duplicate").toString("base64"), 3),
     false,
@@ -496,7 +606,7 @@ test("snapshot watermark replaces older deltas and rejects duplicates", () => {
     appendTerminalOutput(tab, Buffer.from("+delta").toString("base64"), 4),
     true,
   );
-  assert.equal(tab.replay.toString(), "snapshot+delta");
+  assert.equal(replayBufferForTab(tab).toString(), "snapshot+delta");
 });
 
 test("server generation replaces the optimistic user terminal identity", () => {
@@ -563,7 +673,7 @@ test("focusing a non-PTY command creates a read-only output tab", () => {
   assert.equal(terminalTabSupports(tab, "write"), false);
   assert.equal(terminalTabSupports(tab, "resize"), false);
   assert.equal(terminalTabSupports(tab, "terminate"), false);
-  assert.equal(tab.replay.toString(), "output");
+  assert.equal(replayBufferForTab(tab).toString(), "output");
   assert.equal(state.activeTabId, tab.id);
 
   mergeTerminalSessions(state, [], "thread");
@@ -624,7 +734,7 @@ test("command output cache hydrates focused running command replay", () => {
   );
   const tab = focusCommandTerminal(state, descriptorWithCache);
 
-  assert.equal(tab.replay.toString(), "first\nsecond\n");
+  assert.equal(replayBufferForTab(tab).toString(), "first\nsecond\n");
   assert.equal(tab.lastSequence, 2);
   assert.equal(tab.canResize, false);
 });
@@ -654,7 +764,7 @@ test("command output cache can be shared before terminal panel opens", () => {
   );
   const tab = focusCommandTerminal(state, descriptorWithCache);
 
-  assert.equal(tab.replay.toString(), "cached before open\n");
+  assert.equal(replayBufferForTab(tab).toString(), "cached before open\n");
 });
 
 test("command output cache marks tail-only hydrate truncated", () => {
@@ -740,6 +850,46 @@ test("focused command replay appends contiguous cache after descriptor", () => {
     "head\ntail\n",
   );
   assert.equal(descriptorWithCache.replayThroughSequence, 3);
+});
+
+test("focused command replay bounds a contiguous descriptor and cache merge", () => {
+  const state = createTerminalPanelState();
+  const descriptorReplay = Buffer.alloc(
+    Math.floor(MAX_TERMINAL_REPLAY_BYTES * 0.75),
+    0x61,
+  );
+  const cacheReplay = Buffer.alloc(
+    Math.floor(MAX_TERMINAL_REPLAY_BYTES * 0.75),
+    0x62,
+  );
+  appendCommandOutputCache(
+    state,
+    "thread",
+    "call",
+    cacheReplay.toString("base64"),
+    3,
+  );
+
+  const merged = applyCommandOutputCacheToDescriptor(
+    state,
+    descriptor({
+      replayBase64: descriptorReplay.toString("base64"),
+      replayThroughSequence: 2,
+    }),
+  );
+  const replay = Buffer.from(merged.replayBase64, "base64");
+
+  assert.equal(replay.length, MAX_TERMINAL_REPLAY_BYTES);
+  assert.equal(merged.replayTruncated, true);
+  assert.deepEqual(
+    replay.subarray(0, MAX_TERMINAL_REPLAY_BYTES - cacheReplay.length),
+    descriptorReplay.subarray(
+      descriptorReplay.length -
+        (MAX_TERMINAL_REPLAY_BYTES - cacheReplay.length),
+    ),
+  );
+  assert.deepEqual(replay.subarray(-cacheReplay.length), cacheReplay);
+  assert.equal(merged.replayThroughSequence, 3);
 });
 
 test("focused command replay rejects non-contiguous newer cache over descriptor", () => {
@@ -1195,8 +1345,8 @@ test("live session merge preserves tab-order priority over exact session matches
   );
 
   assert.equal(state.tabs.length, 2);
-  assert.equal(fallback.replay.toString(), "fresh\n");
-  assert.equal(exactSessionTab.replay.toString(), "");
+  assert.equal(replayBufferForTab(fallback).toString(), "fresh\n");
+  assert.equal(replayBufferForTab(exactSessionTab).toString(), "");
 });
 
 test("live session merge does not reuse upgraded fallback for a second process", () => {
@@ -1493,7 +1643,7 @@ test("focusing a running command creates fallback when descriptor id mismatches"
   assert.equal(tab.readOnlyOutput, true);
   assert.equal(tab.id, "command:thread:call");
   assert.equal(state.activeTabId, tab.id);
-  assert.equal(tab.replay.toString(), "fallback");
+  assert.equal(replayBufferForTab(tab).toString(), "fallback");
 });
 
 test("focusing a running command reuses PTY descriptor missing command item id", () => {
@@ -1561,7 +1711,7 @@ test("focusing a running command skips lost missing-id PTY tab", () => {
   assert.equal(tab.readOnlyOutput, true);
   assert.equal(tab.id, "command:thread:call");
   assert.equal(state.activeTabId, tab.id);
-  assert.equal(tab.replay.toString(), "fallback");
+  assert.equal(replayBufferForTab(tab).toString(), "fallback");
 });
 
 test("focusing a running command skips exited missing-id PTY tab", () => {
@@ -1596,5 +1746,5 @@ test("focusing a running command skips exited missing-id PTY tab", () => {
   assert.equal(tab.readOnlyOutput, true);
   assert.equal(tab.id, "command:thread:call");
   assert.equal(state.activeTabId, tab.id);
-  assert.equal(tab.replay.toString(), "fallback");
+  assert.equal(replayBufferForTab(tab).toString(), "fallback");
 });
