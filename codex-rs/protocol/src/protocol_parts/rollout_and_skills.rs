@@ -36,17 +36,21 @@ pub struct TurnContextNetworkItem {
     pub denied_domains: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[derive(Default, Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
 pub struct InitContextSnapshot {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub developer_sections: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contextual_user_sections: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools_section: Option<String>,
 }
 
 impl InitContextSnapshot {
     pub fn is_empty(&self) -> bool {
-        self.developer_sections.is_empty() && self.contextual_user_sections.is_empty()
+        self.developer_sections.is_empty()
+            && self.contextual_user_sections.is_empty()
+            && self.tools_section.is_none()
     }
 }
 

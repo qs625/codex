@@ -748,26 +748,21 @@ async fn project_config_reload_preserves_session_layer_instruction_files() {
 }
 
 #[tokio::test]
-async fn fresh_compact_initial_context_preserves_external_agent_tool_specs() {
+async fn fresh_compact_initial_context_preserves_initial_tools_snapshot() {
     let (session, turn_context) = make_session_and_context().await;
-    let external_spec = tool_service_api::ToolSpec::Function(tool_service_api::ResponsesApiTool {
-        name: "spawn_external_agent".to_string(),
-        description: "Spawn an external code agent.".to_string(),
-        strict: false,
-        defer_loading: None,
-        parameters: tool_service_api::JsonSchema::object(
-            std::collections::BTreeMap::new(),
-            /*required*/ None,
-            /*additional_properties*/ None,
-        ),
-        output_schema: None,
-    });
+    let tools_section = "# Tools\n\nInitialization snapshot.";
+    {
+        let mut state = session.state.lock().await;
+        let mut reference = turn_context.to_turn_context_item();
+        reference.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+            tools_section: Some(tools_section.to_string()),
+            ..Default::default()
+        });
+        state.set_reference_context_item(Some(reference));
+    }
 
     let snapshot = session
-        .build_fresh_compact_initial_context_with_external_agent_tool_specs(
-            &turn_context,
-            &[external_spec],
-        )
+        .build_fresh_compact_initial_context_with_tools_section(&turn_context, None)
         .await
         .expect("fresh compact initial context");
     let initial_context_text = snapshot
@@ -789,8 +784,15 @@ async fn fresh_compact_initial_context_preserves_external_agent_tool_specs() {
         .collect::<Vec<_>>()
         .join("\n");
 
-    assert!(initial_context_text.contains("<external_agent_tools>"));
-    assert!(initial_context_text.contains("\"name\": \"spawn_external_agent\""));
+    assert!(initial_context_text.contains(tools_section));
+    assert_eq!(
+        snapshot
+            .reference_context_item
+            .init_context_snapshot
+            .and_then(|snapshot| snapshot.tools_section)
+            .as_deref(),
+        Some(tools_section)
+    );
 }
 
 #[tokio::test]
@@ -827,7 +829,7 @@ async fn ordinary_context_update_emits_instruction_file_diff_without_full_init_c
     assert_ne!(
         history.raw_items(),
         session
-            .build_initial_context_for_external_agent_tools(turn_context.as_ref())
+            .build_initial_context_with_tools_snapshot(turn_context.as_ref())
             .await,
         "ordinary instruction diff must not append full Init Context"
     );
@@ -891,7 +893,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
     assert_ne!(
         history.raw_items(),
         session
-            .build_initial_context_for_external_agent_tools(turn_context.as_ref())
+            .build_initial_context_with_tools_snapshot(turn_context.as_ref())
             .await,
         "ordinary role diff must not append full Init Context"
     );
@@ -965,8 +967,7 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
 #[tokio::test]
 async fn persisted_resume_metadata_path_conflict_does_not_drift_session_metadata() {
     let (session, turn_context) = make_session_and_context().await;
-    let claimed_path = protocol::AgentPath::try_from("/claimed")
-        .expect("claimed path");
+    let claimed_path = protocol::AgentPath::try_from("/claimed").expect("claimed path");
     let owner_thread_id = protocol::ThreadId::new();
     session
         .services
@@ -988,10 +989,7 @@ async fn persisted_resume_metadata_path_conflict_does_not_drift_session_metadata
         (
             state.session_configuration.root_agent_metadata.clone(),
             state.session_configuration.cwd.clone(),
-            state
-                .session_configuration
-                .developer_instructions
-                .clone(),
+            state.session_configuration.developer_instructions.clone(),
             state.session_configuration.workspace_roots.clone(),
             state
                 .session_configuration
@@ -1002,8 +1000,7 @@ async fn persisted_resume_metadata_path_conflict_does_not_drift_session_metadata
     let mut conflicting_resume_config = (*turn_context.config).clone();
     conflicting_resume_config.developer_instructions =
         Some("must not apply after rejected metadata".to_string());
-    conflicting_resume_config.workspace_roots =
-        vec![previous_cwd.join("rejected-workspace-root")];
+    conflicting_resume_config.workspace_roots = vec![previous_cwd.join("rejected-workspace-root")];
     let rejected_cwd = previous_cwd.join("rejected-cwd");
 
     let error = session
@@ -1054,8 +1051,7 @@ async fn persisted_resume_metadata_path_conflict_does_not_drift_session_metadata
 #[tokio::test]
 async fn persisted_resume_metadata_cannot_take_an_active_path_reservation() {
     let (session, turn_context) = make_session_and_context().await;
-    let claimed_path = protocol::AgentPath::try_from("/reserved")
-        .expect("reserved path");
+    let claimed_path = protocol::AgentPath::try_from("/reserved").expect("reserved path");
     let reserved_thread_id = protocol::ThreadId::new();
     let reservation = session
         .services
@@ -1073,10 +1069,7 @@ async fn persisted_resume_metadata_cannot_take_an_active_path_reservation() {
         (
             state.session_configuration.root_agent_metadata.clone(),
             state.session_configuration.cwd.clone(),
-            state
-                .session_configuration
-                .developer_instructions
-                .clone(),
+            state.session_configuration.developer_instructions.clone(),
             state.session_configuration.workspace_roots.clone(),
             state
                 .session_configuration
@@ -1399,7 +1392,7 @@ async fn record_context_updates_and_set_reference_context_item_recovers_cleared_
     assert_ne!(
         appended_items,
         session
-            .build_initial_context_for_external_agent_tools(&turn_context)
+            .build_initial_context_with_tools_snapshot(&turn_context)
             .await,
         "ordinary baseline recovery must not append full Init Context"
     );
