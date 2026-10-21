@@ -1,24 +1,42 @@
 ---
 name: ui-design
-description: "my-codex 的 UI 设计流程。适用于设计或实现新 UI、root-worker 页面/面板/dashboard/视觉组件/前端交互；尤其适用于需要先用 image_gen 生成统一设计锚点，再让后续组件延展同一设计语言的任务。"
+description: "my-codex 的 baseline-first UI 设计流程。适用于设计或实现新 UI、现有组件的新状态、root-worker 页面/面板/dashboard/前端交互，以及整体 App UI 重构；必须先检查并捕获当前真实 UI 作为 baseline，再在真实产品上下文中生成或实现新状态，必要时用 image_gen 建立统一设计锚点。"
 ---
 
 # UI 设计流程
 
-做 UI 任务时使用本 skill。目标是避免模型从需求直接跳到写代码，也避免把 image_gen 当成“凭空想 UI”的入口。稳定流程是：先把产品语义和交互 contract 说清楚，再把它压成非常具体的 image_gen brief，最后从图里提炼可执行 design brief，让后续组件持续延展同一套视觉系统。
+做 UI 任务时使用本 skill。目标是避免模型从需求直接跳到写代码，也避免把 image_gen 当成“凭空想 UI”的入口。稳定流程是：先观察当前真实 UI 并建立 baseline，再明确产品语义和交互 contract，把新状态放回当前产品上下文生成设计锚点，最后从 baseline 与新稿的差异中提炼可执行 design brief。
+
+在 Morpheus source workspace 中开始设计前，读取项目级
+[`../../design/ui-preferences.md`](../../design/ui-preferences.md)。它记录稳定设计偏好；
+当前运行 UI 和本次用户要求仍具有更高优先级。只有用户建立了可复用的新偏好时才更新该文档，
+不要把单次 mockup 的偶然细节升级为全局规则。
 
 ## 核心规则
 
 有意义的 UI 改动，不要从产品请求直接进入代码实现，也不要在产品语义还薄的时候直接调用 image_gen。
 
-任何非平凡 UI 任务，都要先产出一份语义 contract，再产出或复用一个设计锚点：
+任何非平凡 UI 任务，都必须先获得当前 UI baseline，再产出语义 contract 和设计锚点：
 
-1. 先整理产品语义：用户任务、入口、运行中状态、确认/取消/接管、错误恢复、审计证据、完成证明、与现有界面的关系、禁止误导用户的表达。
-2. 如果已有 design brief / pattern library，优先复用。
-3. 如果已有截图或已实现界面清楚定义了视觉语言，优先复用。
-4. 如果设计语言、布局密度、信息层级或视觉处理还不清楚，基于第 1 步语义 contract 用一次 `image_gen` 生成单张完整 composite mockup。
+1. 用当前运行中的产品、用户提供的截图或仓库里的最新可运行页面，捕获目标 surface 的真实截图和状态；不得用记忆、旧 mockup 或孤立组件代替可获得的当前 UI。
+2. 记录 baseline 的布局、信息层级、尺寸/密度、滚动边界、已有组件模式、状态表达和主要问题。
+3. 整理产品语义：用户任务、入口、运行中状态、确认/取消/接管、错误恢复、审计证据、完成证明、与现有界面的关系、禁止误导用户的表达。
+4. 当其他已安装 App 存在相关成熟功能时，可用 Computer Use 实际观察其 UI 和交互，提炼可迁移模式；外部 App 只作为 comparative reference，不替代当前产品 baseline。
+5. 如果已有 design brief / pattern library，连同 baseline 一起复用；旧设计稿不能覆盖当前产品事实。
+6. 基于 baseline、comparative references 和语义 contract，用一次 `image_gen` 生成组件新状态的 contextual extension mockup，或整体 App 重构的完整 composite mockup。
 
 不要为多个组件分别独立生成图片。这样会导致风格漂移。
+
+## Baseline-first 规则
+
+- 当前 UI 是 redesign 的起点，不等于必须保留所有视觉细节。先说明保留、调整、替换和删除什么，再生成新状态。
+- 设计单个组件时，截图和生成稿必须包含它所在的真实页面、面板或 conversation 上下文；禁止只生成悬空 card、button 或 modal。
+- 设计组件的新状态时，保留周围布局和既有产品语言，仅改变该组件及其必要的相邻反馈。
+- 做整体 App UI 重构时，先覆盖当前主要 surface 和工作流，再改变全局布局、导航、密度和视觉 token；不能把现有产品替换成无关的通用 dashboard。
+- baseline 中若存在功能缺失或错误状态，设计稿可以修正表达，但不能用前端 mockup 伪造不存在的 runtime/backend 事实。
+- 如果无法取得当前 UI，明确说明缺失的 baseline、使用的替代来源及不确定性；不要假装已参考当前界面。
+- image_gen 无法直接接收截图时，必须先实际查看截图，并把观察到的结构、尺寸比例、状态和视觉规则写进 prompt；不得退化成脱离 baseline 的泛化设计。
+- Computer Use 观察到的其他 App 只能提供任务流、层级、状态反馈、密度和控件模式参考。不要复制品牌资产、专有文案或整套视觉；不要因竞品形态而改变当前产品的真实能力边界。
 
 ## 什么时候使用 image_gen
 
@@ -35,9 +53,50 @@ description: "my-codex 的 UI 设计流程。适用于设计或实现新 UI、ro
 - 项目现有 UI 已经清楚定义了同类模式。
 - 只是文案、间距 polish，或简单状态修复。
 
-## 首次设计流程
+## 设计流程
 
-### 1. 定义产品语义 contract
+### 1. 捕获并分析当前 UI baseline
+
+优先级：
+
+1. 对正在运行的 Morpheus/Root Worker 使用 `self-debug + frontend-debug + playwright-cli` 连接真实 Electron，定位目标 surface，截取 viewport 或目标区域，并检查 DOM 和状态。
+2. 对普通 Web UI 使用 `frontend-debug + playwright-cli` 检查当前页面。
+3. 用户已提供当前截图时，直接把它作为 baseline；必要时补充代码和运行态检查。
+4. 无法运行时，使用仓库中最新截图、Storybook、测试 fixture 或已实现组件作为替代，并标注可信度。
+
+baseline brief 至少记录：
+
+- 当前 surface、viewport 和截图路径。
+- 主要区域及比例、滚动边界、层级和组件关系。
+- 当前任务涉及的 normal、active、loading、empty、error、disabled、stale/restored 状态。
+- 应保留的产品结构和已建立模式。
+- 当前 UI 的具体问题，而不是笼统写“需要更美观”。
+
+### 2. 可选：用 Computer Use 观察相关 App
+
+当任务涉及成熟的通用产品模式，且本机已有相关 App 时，可在生成设计稿前做一次有目的的 comparative UI study。例如：
+
+- IDE、代码 agent 或终端产品的 project/thread navigation、tool activity、diff、terminal 和 inspector。
+- 浏览器、文件管理器或知识工具的多标签、搜索、历史、侧栏和详情面板。
+- 任务、自动化或监控产品的 running、blocked、retry、approval 和 completion 状态。
+
+执行规则：
+
+1. 先完成 Morpheus 当前 UI baseline，再选择最多 1–3 个与当前功能直接相关的 App；不要无目标浏览。
+2. 使用 Computer Use 的 inventory/observe/bind 能力查看真实窗口；只做完成设计研究所需的最小交互。
+3. 记录每个参考 App 的具体功能、适用模式、不可迁移部分和原因。重点观察信息架构、交互序列、状态反馈、键盘/鼠标入口和错误恢复，不按“看起来漂亮”笼统评价。
+4. 输出一份简短 reference matrix：
+   - `reference`
+   - `observed pattern`
+   - `why it helps this task`
+   - `adapt for Morpheus`
+   - `reject / do not copy`
+5. 将选中的模式翻译为 Morpheus 的产品语义和现有 design tokens；不得直接克隆其他 App。
+6. 无相关 App、窗口不可访问或 Computer Use 权限不足时，记录限制并继续 baseline-first 流程，不得因此阻塞设计。
+
+Computer Use 参考是可选研究步骤，不是每个小型 UI 修改的强制成本。整体 App 重构、主要导航、复杂 inspector、timeline 或多状态工作流应优先考虑使用。
+
+### 3. 定义产品语义 contract
 
 只记录实现真正需要的信息：
 
@@ -54,9 +113,14 @@ description: "my-codex 的 UI 设计流程。适用于设计或实现新 UI、ro
 
 这一节要先写成人能判断的 brief，再进入 image_gen。image_gen 的 prompt 应该是语义 contract 的压缩和视觉化，不应替代这个判断。
 
-### 2. 生成单张整体 mockup
+### 4. 选择输出尺度并生成一张上下文 mockup
 
-如果需要视觉方向，只调用一次 `image_gen`，生成完整页面或真实上下文中的完整区域。mockup 应同时包含主要布局和代表性状态。调用前必须已经有第 1 步语义 contract，并把关键语义明确写进 prompt。
+先选择一种尺度：
+
+- `component-state extension`：某个现有组件或局部工作流的新状态。必须把组件放回 baseline 的真实页面或面板上下文，周边 UI 保持可识别。
+- `full-app redesign`：整体 App UI 重构。必须覆盖 baseline 中的主要导航、工作区、辅助 surface 和核心状态，形成完整窗口 composite mockup。
+
+如果需要视觉方向，只调用一次 `image_gen`。调用前必须已有 baseline brief 和语义 contract；若做过 comparative study，还必须写入经过选择和适配的参考模式。prompt 必须明确引用 baseline 中要保留的结构、允许改变的范围和目标新状态。
 
 适合生成：
 
@@ -75,7 +139,15 @@ description: "my-codex 的 UI 设计流程。适用于设计或实现新 UI、ro
 推荐 prompt：
 
 ```text
-Create a complete UI mockup for <screen/panel/workflow>.
+Create a contextual UI redesign for <component state / complete app>.
+Baseline:
+- Current surface and screenshot: <source>
+- Preserve: <layout, workflow, component language>
+- Change: <specific hierarchy, state, interaction, visual problems>
+- Do not carry forward: <known baseline problems>
+Comparative references:
+- Adapt: <selected interaction/information pattern and source app>
+- Reject: <brand-specific or semantically incompatible pattern>
 Audience: <target user>.
 Primary task: <task>.
 Product semantics:
@@ -95,9 +167,9 @@ Forbidden visuals or implications:
 Output one cohesive design language for layout, spacing, typography, color, controls, status indicators, and interaction affordances.
 ```
 
-### 3. 审图并提炼 design brief
+### 5. 审图并提炼差异化 design brief
 
-生成 mockup 后，不要直接照图写代码。先审图：确认它是否尊重语义 contract，是否误导用户，是否把某个 surface 的职责画错，是否过度装饰或过度庞大。只有通过审图的部分才能进入实现 brief；不符合语义的细节要明确剔除或改写。
+生成 mockup 后，不要直接照图写代码。先与 baseline 并排审图：确认它是否尊重语义 contract，是否保持应保留的工作流，是否误导用户，是否把某个 surface 的职责画错，是否过度装饰或过度庞大。只有通过审图的部分才能进入实现 brief；不符合语义的细节要明确剔除或改写。
 
 必须包括：
 
@@ -109,18 +181,21 @@ Output one cohesive design language for layout, spacing, typography, color, cont
 - button、toolbar、tab、input、badge、table/list、card/panel 的样式规则。
 - 交互状态和响应式行为。
 - 明确禁止项。
+- baseline 中保留的结构与模式。
+- 相对 baseline 的新增、修改、删除清单。
+- 从 comparative references 中采用和拒绝的模式及原因。
 - 从 mockup 中保留的规则。
 - 从 mockup 中拒绝的规则，以及拒绝原因。
 
 这份 brief 才是实现依据。
 
-### 4. 按 brief 实现
+### 6. 按 brief 实现
 
 owner 实现时必须遵守 design brief 和项目现有模式。优先复用本地组件、CSS 习惯、图标体系和状态/数据流。
 
 实现必须覆盖目标用户自然会遇到的状态，不能只做静态 mock。
 
-### 5. 做视觉和行为验证
+### 7. 做视觉和行为验证
 
 前端 UI 验证至少考虑：
 
@@ -128,6 +203,7 @@ owner 实现时必须遵守 design brief 和项目现有模式。优先复用本
 - 复杂 UI、响应式布局、canvas/视觉重组件要做截图或 Playwright 验证。
 - 长文本、空态、加载、错误、窄屏。
 - 如果 UI 依赖 persisted thread state，要检查 reload/restored path。
+- 使用与 baseline 相同或可比较的 viewport 截取 after screenshot，并按 design brief 做 before/after 对照。
 
 review 时先验设计，再看测试。测试通过不代表 UI 符合设计。
 
@@ -135,10 +211,10 @@ review 时先验设计，再看测试。测试通过不代表 UI 符合设计。
 
 不要为新增组件重新生成一套孤立风格。
 
-先检查 design brief 或已有 pattern library 是否已经覆盖该组件：
+先检查当前 UI baseline、design brief 或已有 pattern library 是否已经覆盖该组件：
 
 - 已覆盖：直接按已有模式实现。
-- 未覆盖：只允许用 `image_gen` 生成“同一设计系统下的扩展稿”。
+- 未覆盖：只允许用 `image_gen` 生成“当前 baseline 和同一设计系统下的扩展稿”。
 
 扩展稿必须把新组件放在真实上下文中：右侧面板、timeline row、settings 页面、table、inspector 等。
 
@@ -146,6 +222,9 @@ review 时先验设计，再看测试。测试通过不代表 UI 符合设计。
 
 ```text
 Extend this existing design system without changing its visual language.
+
+Current UI baseline:
+<screenshot and observed layout/state>
 
 Existing design brief:
 <brief>
@@ -174,7 +253,11 @@ Do not redesign the product. Produce a contextual extension mockup, not an isola
 
 UI 任务的 PM brief 应包含：
 
-- 是否已有设计锚点。
+- 项目级 `ui-preferences.md` 中与本任务相关的稳定偏好。
+- 当前 UI baseline 的来源、截图和观察结论。
+- 任务是 component-state extension 还是 full-app redesign。
+- baseline 中必须保留、允许调整和明确删除的内容。
+- 是否需要 Computer Use comparative study；需要时明确目标 App、待观察功能和研究边界。
 - 如果需要 `image_gen`，明确要生成 composite mockup 还是 extension mockup。
 - design brief，或要求 owner 在编码前先产出 design brief。
 - 必须覆盖的状态和响应式检查。
@@ -183,16 +266,22 @@ UI 任务的 PM brief 应包含：
 
 owner 交付应包含：
 
-- 使用的设计锚点：现有 UI、截图，或 `image_gen` mockup。
+- 使用的 baseline：当前 UI 截图、运行态和 viewport。
+- 使用的 comparative references、reference matrix，以及采用/拒绝结论。
+- 使用的设计锚点：baseline、现有 design brief 和 `image_gen` mockup。
 - 提炼或更新后的 design brief。
 - 修改文件。
 - 已做的视觉/状态验证。
+- before/after 截图与差异说明。
 - 为未来组件沉淀的新 pattern。
 
 ## Review 清单
 
 接受 UI 工作前确认：
 
+- 有可信的当前 UI baseline；新稿不是凭空生成。
+- 若使用其他 App 作为参考，已说明采用/适配/拒绝，不存在直接克隆或语义偷换。
+- 组件稿位于真实上下文；整体重构覆盖现有核心工作流。
 - 实现遵守 design brief，而不是只满足文字需求。
 - 新组件融入现有产品语言。
 - 长内容和窄屏下布局稳定。
