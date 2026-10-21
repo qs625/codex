@@ -1416,7 +1416,7 @@ impl ThreadRequestProcessor {
         if stored_thread.archived_at.is_some() {
             return Err(invalid_request(format!("thread {thread_id} is archived")));
         }
-        let run_config = stored_thread
+        let history_run_config = stored_thread
             .history
             .as_ref()
             .and_then(|history| latest_thread_run_config(history.items.as_slice()));
@@ -1424,6 +1424,11 @@ impl ThreadRequestProcessor {
             Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
             None => None,
         };
+        let run_config = history_run_config.or_else(|| {
+            persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.run_config.clone())
+        });
         let repair_cwd = persisted_metadata
             .as_ref()
             .map(|metadata| metadata.cwd.as_path())
