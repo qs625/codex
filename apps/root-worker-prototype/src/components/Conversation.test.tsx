@@ -427,6 +427,70 @@ test("message rows expose role classes for chat alignment", () => {
   assert.match(agentMarkup, /data-conversation-role="agent"/);
 });
 
+test("message rows render URL-backed generated image attachments as images", () => {
+  const imageUrl = "data:image/png;base64,cG5n";
+  const markup = renderToStaticMarkup(
+    <MessageRow
+      entries={[
+        {
+          id: "generated-image",
+          kind: "message",
+          author: "/self",
+          role: "agent",
+          text: "Generated image.",
+          timestamp: "09:41",
+          attachments: [
+            {
+              kind: "image",
+              label: "generated.png",
+              url: imageUrl,
+            },
+          ],
+        },
+      ]}
+    />,
+  );
+
+  assert.match(markup, /class="message-attachments"/);
+  assert.match(markup, /class="attachment-image-card"/);
+  assert.match(markup, /<img /);
+  assert.match(markup, /class="attachment-image image-zoom-trigger"/);
+  assert.match(markup, /alt="generated\.png"/);
+  assert.match(markup, /src="data:image\/png;base64,cG5n"/);
+  assert.match(markup, /<figcaption>generated\.png<\/figcaption>/);
+});
+
+test("message rows keep path-backed image attachments on the local image path", () => {
+  const markup = renderToStaticMarkup(
+    <MessageRow
+      entries={[
+        {
+          id: "saved-image",
+          kind: "message",
+          author: "/self",
+          role: "agent",
+          text: "Generated saved.png.",
+          timestamp: "09:41",
+          attachments: [
+            {
+              kind: "image",
+              label: "saved.png",
+              path: "/tmp/saved.png",
+            },
+          ],
+        },
+      ]}
+    />,
+  );
+
+  assert.match(markup, /class="attachment-image-card"/);
+  assert.match(markup, /class="attachment-image attachment-image-loading"/);
+  assert.match(markup, /role="img"/);
+  assert.match(markup, /aria-label="Loading saved\.png"/);
+  assert.match(markup, /<figcaption>saved\.png<\/figcaption>/);
+  assert.doesNotMatch(markup, /class="attachment-chip"/);
+});
+
 test("tool rows expose semantic attributes for display diagnostics", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
