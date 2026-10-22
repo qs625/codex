@@ -2371,21 +2371,51 @@ function App() {
       await runCurrentThreadGoalCommand(goalCommand);
       return;
     }
-    const submissionGate = threadMessageSubmissionGateRef.current;
-    const attempt = beginThreadMessageSubmission(submissionGate, draftToSend);
-    if (!attempt) {
+    const submission = submitComposerDraftToThread({
+      draft: draftToSend,
+      thread: selectedThread,
+      threadId,
+      consumeDraft: consumeSubmittedComposerDraftForThread,
+    });
+    if (!submission.accepted) {
       return;
     }
     setIsSending(true);
     setError(null);
+    try {
+      await submission.completion;
+    } catch (sendError) {
+      setError(toErrorMessage(sendError));
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  function submitComposerDraftToThread({
+    draft,
+    thread,
+    threadId,
+    consumeDraft,
+  }: {
+    draft: ComposerDraft;
+    thread: Thread | null;
+    threadId: string;
+    consumeDraft: (threadId: string, draft: ComposerDraft) => void;
+  }) {
+    const submissionGate = threadMessageSubmissionGateRef.current;
+    const attempt = beginThreadMessageSubmission(submissionGate, draft);
+    if (!attempt) {
+      return { accepted: false } as const;
+    }
     const runConfigOverride =
       runConfigOverrideByThreadIdRef.current.get(threadId);
     const threadForSend = applyRunConfigOverride(
-      selectedThread,
+      thread,
       runConfigOverride ?? null,
     );
-    try {
-      await submitThreadMessage({
+    return {
+      accepted: true,
+      completion: submitThreadMessage({
         attempt,
         thread: threadForSend,
         threadId,
@@ -2395,17 +2425,13 @@ function App() {
             turn?: Turn | null;
           },
         applyTurn: (targetThreadId, turn) => {
-          updateInitializedThreadLocally(targetThreadId, (thread) =>
-            updateThreadTurnSnapshot(thread, turn),
+          updateInitializedThreadLocally(targetThreadId, (currentThread) =>
+            updateThreadTurnSnapshot(currentThread, turn),
           );
         },
-        consumeDraft: consumeSubmittedComposerDraftForThread,
-      });
-    } catch (sendError) {
-      setError(toErrorMessage(sendError));
-    } finally {
-      setIsSending(false);
-    }
+        consumeDraft,
+      }),
+    } as const;
   }
 
   function addBrowserAnnotationToPrompt(annotation: BrowserAnnotationDraft) {
@@ -2469,33 +2495,16 @@ function App() {
       images: [],
       browserAnnotations: [annotation],
     };
-    const submissionGate = threadMessageSubmissionGateRef.current;
-    const attempt = beginThreadMessageSubmission(submissionGate, draft);
-    if (!attempt) {
-      throw new Error("Another message is already being sent.");
-    }
-    const runConfigOverride =
-      runConfigOverrideByThreadIdRef.current.get(threadId);
-    const threadForSend = applyRunConfigOverride(
-      targetThread,
-      runConfigOverride ?? null,
-    );
-    await submitThreadMessage({
-      attempt,
-      thread: threadForSend,
+    const submission = submitComposerDraftToThread({
+      draft,
+      thread: targetThread,
       threadId,
-      submissionGate,
-      sendMessage: async (payload) =>
-        (await window.codexDesktop.sendMessage(payload)) as {
-          turn?: Turn | null;
-        },
-      applyTurn: (targetThreadId, turn) => {
-        updateInitializedThreadLocally(targetThreadId, (thread) =>
-          updateThreadTurnSnapshot(thread, turn),
-        );
-      },
       consumeDraft: () => {},
     });
+    if (!submission.accepted) {
+      throw new Error("Another message is already being sent.");
+    }
+    await submission.completion;
   }
 
   function runComposerSlashCommand(commandId: ComposerSlashCommandId) {
@@ -4749,12 +4758,7 @@ function App() {
                 approvalRequests={selectedApprovalRequests}
                 conversationCells={conversationCells}
                 conversationScrollRef={conversationScrollRef}
-                draft={draft}
-                draftBrowserAnnotations={
-                  selectedComposerDraft.browserAnnotations ?? []
-                }
-                draftImages={draftImages}
-                draftSkills={draftSkills}
+                composerDraft={selectedComposerDraft}
                 focusedConversationItem={null}
                 imageInputRef={imageInputRef}
                 isHydrationStale={isSelectedThreadHydrationStale}
