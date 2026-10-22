@@ -18,6 +18,25 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: computer-use-cursor-latency
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `perf/computer-use-cursor-latency`
+  task_type: complex_runtime_ui_performance_bugfix
+  depends_on: canonical `41d26c0b606bd808eef46904409b0221ccb3f6fc`
+  files: Computer Use target-bound/global input dispatch, persistent virtual cursor publication/overlay, action timing and related focused tests; Browser Annotation excluded
+  base_commit: `41d26c0b606bd808eef46904409b0221ccb3f6fc`
+  status: assigned
+  design_intent: When Computer Use deliberately falls back to system/global mouse or keyboard input for an exact bound target, its visible virtual cursor and action feedback must remain truthful and synchronized with the real dispatched pointer/action. Reduce avoidable per-action latency without weakening exact-window targeting, permission gates, policy evidence, audit output or post-action verification.
+  problem_model: During official Codex interaction, global `CGEvent` clicks and `System Events` keystrokes moved/used the system pointer but did not move the Computer Use virtual cursor; Computer Use observe/action round trips also felt slow. Likely hotspots include a split between target-bound overlay publication and foreground/global fallback dispatch, plus serial preflight/observe/screenshot/AX work. Owner must measure before changing behavior and locate the actual critical path.
+  invariants: exact-window binding and generation checks; no target activation/raise by overlay publication; persistent overlay remains click-through and WindowServer-occluded; system pointer is never moved merely to animate the virtual cursor; a claimed click/keypress requires real dispatch evidence; safety/permission checks and typed audit facts remain intact; action result must not claim virtual-cursor movement when unavailable.
+  prohibited_paths: no fake success or animation-only cursor; no blanket use of global input in place of target-bound Accessibility; no disabling screenshots/AX/policy checks without evidence they are redundant for that action; no app-name/tool-name special cases; no global topmost overlay; no speculative new persisted state machine.
+  regression_matrix: target-bound AX click/text; foreground global mouse fallback; foreground keyboard fallback; unsupported key; background/occluded target; stale binding/window generation; click with screenshot requested or omitted; repeated actions; permission denied; virtual cursor position/action label before and after dispatch; latency benchmark with warm and cold calls.
+  next_action: Owner establishes an instrumented baseline, identifies the synchronization and latency bottlenecks, implements the smallest sufficient fix, reuses `/self/owner_dev_3/reviewer`, and returns focused tests plus before/after timing evidence.
+  validation: pending
+  commit: pending
+
 - id: conversation-ui-interaction-redesign
   owner: /self
   reviewer: /self/owner_dev_2/reviewer
