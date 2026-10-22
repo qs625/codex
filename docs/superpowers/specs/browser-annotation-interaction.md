@@ -24,17 +24,31 @@
 
 观察：`Annotate` 按钮显示 active，但页面组件不可 hover/选择，Browser Context 显示 `No handler registered for 'codex:browser:annotation'`。只读根因是 preload 对 `annotation:set` 的 channel 解析发生截断。此截图是当前真实运行态，不是预期效果。
 
-### Codex UI 运行态参考
+### 官方 Codex 真实交互证据
 
-![Codex Browser workspace 参考](assets/browser-annotation/codex-workspace-reference.png)
+以下图片来自 2026-10-22 对官方 Codex 客户端的真实操作，不是静态分析或推测：
 
-观察：Codex 把 Browser 内容作为顶层 workspace tab 展示，右侧 Browser 保持为控制/上下文表面。这个布局给网页真实 hover、选区和浮层编辑保留了足够空间。截图只证明运行时布局，不证明未实际执行过的批注细节。
+| 状态 | 真实截图 | 已验证行为 |
+| --- | --- | --- |
+| Selecting / hover | ![Codex hover](assets/browser-annotation/codex-annotation-hover.png) | `批注` 为 active；hover 元素显示蓝色 outline、锚点和元素信息 |
+| Locked selection | ![Codex selected](assets/browser-annotation/codex-annotation-selected.png) | 点击后锁定元素，并在锚点旁打开行内评论入口 |
+| Comment editing | ![Codex comment entry](assets/browser-annotation/codex-annotation-comment-entry.png) | 评论在页面上下文中编辑，提交前不离开 Browser |
+| Confirmed | ![Codex comment added](assets/browser-annotation/codex-annotation-comment-added.png) | 确认后关闭编辑器并清除临时 outline |
+| Esc cleanup | ![Codex Esc cleanup](assets/browser-annotation/codex-annotation-escape-cleanup.png) | `Esc` 将 `批注` 恢复为 off，并清除 outline、锚点和编辑器 |
 
-### 预期交互总览 mockup
+Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里仅采用已经真实验证的 toggle、hover、locked selection、anchored editor 和 cleanup 语义。
 
-![Browser Annotation 预期总览](assets/browser-annotation/expected-overview.png)
+### 当前 Morpheus 安装态与预期状态图
 
-该图是设计 mockup，不是已实现截图。后续各步骤均复用这张设计锚点，不另造视觉体系。
+![当前 Morpheus 安装态 baseline](assets/browser-annotation/morpheus-installed-baseline-2026-10-22.png)
+
+上图通过 CDP 附着当前安装态 renderer 获取，是本轮设计的唯一布局 baseline。
+
+![Morpheus Selecting 状态图](assets/browser-annotation/morpheus-expected-selecting.png)
+
+![Morpheus Editing 状态图](assets/browser-annotation/morpheus-expected-editing.png)
+
+两张图是基于当前安装态 baseline 的预期状态 mockup，不是已实现截图。它们保留现有三栏、Conversation、右侧 Browser/Browser Context、toolbar 和紧凑密度，只增加批注状态反馈。
 
 ## 逐步交互
 
@@ -52,7 +66,7 @@
 
 结果截图：
 
-![Codex workspace tab 参考](assets/browser-annotation/codex-workspace-reference.png)
+![当前 Morpheus 安装态](assets/browser-annotation/morpheus-installed-baseline-2026-10-22.png)
 
 预期结果：
 
@@ -72,7 +86,7 @@
 
 结果截图：
 
-![Annotate 模式预期总览](assets/browser-annotation/expected-overview.png)
+![Annotate Selecting 状态](assets/browser-annotation/morpheus-expected-selecting.png)
 
 预期结果：
 
@@ -94,7 +108,7 @@
 
 结果截图：
 
-![组件高亮与浮层编辑器 mockup](assets/browser-annotation/expected-overview.png)
+![组件 hover 状态 mockup](assets/browser-annotation/morpheus-expected-selecting.png)
 
 预期结果：
 
@@ -133,7 +147,7 @@
 
 当前截图：
 
-![组件选择后的 mockup](assets/browser-annotation/expected-overview.png)
+![组件选择后的 mockup](assets/browser-annotation/morpheus-expected-editing.png)
 
 动作：
 
@@ -141,7 +155,7 @@
 
 结果截图：
 
-![填写备注后的 mockup](assets/browser-annotation/expected-overview.png)
+![填写备注的编辑器 mockup](assets/browser-annotation/morpheus-expected-editing.png)
 
 预期结果：
 
@@ -154,7 +168,7 @@
 
 当前截图：
 
-![批注编辑器 mockup](assets/browser-annotation/expected-overview.png)
+![批注编辑器 mockup](assets/browser-annotation/morpheus-expected-editing.png)
 
 动作：
 
@@ -162,7 +176,7 @@
 
 结果截图：
 
-![Composer attachment tray mockup](assets/browser-annotation/expected-overview.png)
+![批注编辑器中的 Add to prompt](assets/browser-annotation/morpheus-expected-editing.png)
 
 预期结果：
 
@@ -176,7 +190,7 @@
 
 当前截图：
 
-![批注编辑器 mockup](assets/browser-annotation/expected-overview.png)
+![批注编辑器 mockup](assets/browser-annotation/morpheus-expected-editing.png)
 
 动作：
 
@@ -184,7 +198,7 @@
 
 结果截图：
 
-![Conversation typed audit card mockup](assets/browser-annotation/expected-overview.png)
+![发送前的 Browser Annotation 编辑状态](assets/browser-annotation/morpheus-expected-editing.png)
 
 预期结果：
 
@@ -198,7 +212,7 @@
 
 当前截图：
 
-![批注编辑器 mockup](assets/browser-annotation/expected-overview.png)
+![批注编辑器 mockup](assets/browser-annotation/morpheus-expected-editing.png)
 
 动作：
 
@@ -206,7 +220,7 @@
 
 结果截图：
 
-![Browser Context 错误区域 mockup](assets/browser-annotation/expected-overview.png)
+![Browser Context 与编辑器所在位置](assets/browser-annotation/morpheus-expected-editing.png)
 
 预期结果：
 
@@ -227,7 +241,7 @@
 
 结果截图：
 
-![Browser Annotation 总览 mockup](assets/browser-annotation/expected-overview.png)
+![Browser Annotation Selecting 状态](assets/browser-annotation/morpheus-expected-selecting.png)
 
 预期结果：
 
