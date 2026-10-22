@@ -1154,7 +1154,27 @@ export function updateThreadItemNotification(
     item.type === "contextCompaction" &&
     findContextCompactionItem(thread, item.id)
   ) {
-    return thread;
+    const summaryId = `${item.id}:summary`;
+    const existingSummaryTurn = thread.turns.find((turn) =>
+      turn.items.some(
+        (candidate) =>
+          candidate.type === "agentMessage" && candidate.id === summaryId,
+      ),
+    );
+    return existingSummaryTurn
+      ? thread
+      : updateThreadItem(
+          thread,
+          turnId,
+          {
+            type: "agentMessage",
+            id: summaryId,
+            text: item.summary ?? "",
+            phase: null,
+            memoryCitation: null,
+          },
+          timestamps,
+        );
   }
   if (method === "item/completed" && item.type === "contextCompaction") {
     const completedAtMs = timestamps?.completedAtMs ?? item.completedAtMs;
@@ -1184,6 +1204,20 @@ export function updateThreadItemNotification(
     item,
     timestamps,
   );
+  if (method === "item/started" && item.type === "contextCompaction") {
+    return updateThreadItem(
+      updated,
+      turnId,
+      {
+        type: "agentMessage",
+        id: `${item.id}:summary`,
+        text: item.summary ?? "",
+        phase: null,
+        memoryCitation: null,
+      },
+      timestamps,
+    );
+  }
   if (method !== "item/completed" || item.type !== "contextCompaction") {
     return updated;
   }
@@ -1365,6 +1399,11 @@ export function retractThreadItems(
     return thread;
   }
   const retracted = new Set(itemIds);
+  for (const itemId of itemIds) {
+    if (findContextCompactionItem(thread, itemId)) {
+      retracted.add(`${itemId}:summary`);
+    }
+  }
   return {
     ...thread,
     turns: thread.turns.map((turn) => ({

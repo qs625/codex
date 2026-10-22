@@ -4982,6 +4982,7 @@ test("updateThreadItem projects compact markers without inferring committed stat
 test("compact lifecycle preserves authoritative history and projects one stable boundary", () => {
   const original = {
     ...makeThread(),
+    lifecycleStatus: { type: "active", activeFlags: ["running"] },
     turns: [
       makeTurn("turn-old", [
         makeUserMessage("old-user", "old request"),
@@ -5112,15 +5113,15 @@ test("typed compact notifications preserve durable history until item completion
   assert.equal(started.stats?.compactionCount ?? 0, 0);
   assert.deepEqual(
     started.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["old-user", "old-agent", "compact-1"],
+    ["old-user", "old-agent", "compact-1", "compact-1:summary"],
   );
   assert.deepEqual(
     buildConversationState(started).cells.map((cell) => cell.id),
-    ["compact-1"],
+    ["compact-1", "compact-1:summary"],
   );
   assert.deepEqual(
     buildConversationState(started).entries.map((entry) => entry.id),
-    ["compact-1"],
+    ["compact-1", "compact-1:summary"],
   );
 
   const retracted = retractThreadItems(started, "turn-compact", ["compact-1"]);
@@ -5161,8 +5162,39 @@ test("typed provisional compact summary streams before the first marker commits"
     makeCompactItem("compact-1"),
     { startedAtMs: 1_000 },
   );
-  const markerWithUntimedLateOld = updateThreadItem(
+  assert.deepEqual(
+    buildConversationState(markerStarted).cells.map((cell) => cell.id),
+    ["compact-1", "compact-1:summary"],
+  );
+  const markerWithContinuation = updateThreadItem(
     markerStarted,
+    "turn-tool",
+    {
+      type: "injectedContext",
+      id: "compact-context",
+      title: "Compact Context",
+      preview: "Compaction tools",
+      sections: [{ label: "Tools", text: "[]" }],
+    },
+  );
+  const markerWithTool = updateThreadItemNotification(
+    markerWithContinuation,
+    "item/started",
+    "turn-tool",
+    makeCommandExecution({ id: "compact-tool" }),
+    { startedAtMs: 1_000.5 },
+  );
+  assert.deepEqual(
+    buildConversationState(markerWithTool).cells.map((cell) => cell.id),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
+  );
+  const markerWithUntimedLateOld = updateThreadItem(
+    markerWithTool,
     "turn-compact",
     makeAgentMessage("untimed-late-old", "untimed late old output"),
   );
@@ -5175,11 +5207,21 @@ test("typed provisional compact summary streams before the first marker commits"
   );
   assert.deepEqual(
     buildConversationState(summaryStarted).cells.map((cell) => cell.id),
-    ["compact-1"],
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
   );
   assert.deepEqual(
     buildConversationState(summaryStarted).entries.map((entry) => entry.id),
-    ["compact-1"],
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
   );
   const firstDelta = appendAgentDelta(
     summaryStarted,
@@ -5189,7 +5231,12 @@ test("typed provisional compact summary streams before the first marker commits"
   );
   assert.deepEqual(
     buildConversationState(firstDelta).cells.map((cell) => cell.id),
-    ["compact-1", "compact-1:summary"],
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
   );
   assert.equal(
     buildConversationState(firstDelta).entries[1]?.text,
@@ -5210,7 +5257,12 @@ test("typed provisional compact summary streams before the first marker commits"
   );
   assert.deepEqual(
     buildConversationState(withLateOldItem).entries.map((entry) => entry.id),
-    ["compact-1", "compact-1:summary"],
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
   );
   const secondDelta = appendAgentDelta(
     withLateOldItem,
@@ -5221,14 +5273,24 @@ test("typed provisional compact summary streams before the first marker commits"
 
   assert.deepEqual(
     buildConversationState(secondDelta).cells.map((cell) => cell.id),
-    ["compact-1", "compact-1:summary"],
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
   );
   assert.deepEqual(
     buildConversationState(secondDelta).entries.map((entry) => entry.id),
-    ["compact-1", "compact-1:summary"],
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
   );
   assert.equal(
-    buildConversationState(secondDelta).cells.at(-1)?.entries[0]?.text,
+    buildConversationState(secondDelta).cells[1]?.entries[0]?.text,
     "streamed summary",
   );
 
@@ -5249,7 +5311,12 @@ test("typed provisional compact summary streams before the first marker commits"
 
   assert.deepEqual(
     buildConversationState(markerCompleted).cells.map((cell) => cell.id),
-    ["compact-1", "compact-1:summary"],
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
   );
   assert.equal(
     buildConversationState(markerCompleted).cells[1]?.entries[0]?.text,
@@ -5276,6 +5343,8 @@ test("typed provisional compact summary streams before the first marker commits"
       "post-compact-context:section:0",
       "post-compact-context:section:1",
       "post-compact-agent",
+      "compact-context:section:0",
+      "compact-tool",
     ],
   );
   assert.deepEqual(
@@ -5288,6 +5357,68 @@ test("typed provisional compact summary streams before the first marker commits"
       "post-compact-context:section:0",
       "post-compact-context:section:1",
       "post-compact-agent",
+      "compact-context:section:0",
+      "compact-tool",
+    ],
+  );
+});
+
+test("typed compact start repairs a snapshot marker without duplicating its placeholder", () => {
+  const snapshot = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active", activeFlags: ["running"] },
+    turns: [
+      makeTurn("turn-compact", [
+        { ...makeCompactItem("compact-1"), startedAtMs: 1_000 },
+      ]),
+    ],
+  } satisfies Thread;
+  const repaired = updateThreadItemNotification(
+    snapshot,
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { startedAtMs: 1_000 },
+  );
+  assert.deepEqual(
+    repaired.turns[0]?.items.map((item) => item.id),
+    ["compact-1", "compact-1:summary"],
+  );
+
+  const duplicate = updateThreadItemNotification(
+    repaired,
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { startedAtMs: 1_000 },
+  );
+  assert.equal(duplicate, repaired);
+
+  const withContinuation = updateThreadItem(
+    duplicate,
+    "turn-tool",
+    {
+      type: "injectedContext",
+      id: "compact-context",
+      title: "Compact Context",
+      preview: "Compaction tools",
+      sections: [{ label: "Tools", text: "[]" }],
+    },
+  );
+  const withTool = updateThreadItemNotification(
+    withContinuation,
+    "item/started",
+    "turn-tool",
+    makeCommandExecution({ id: "compact-tool" }),
+    { startedAtMs: 1_001 },
+  );
+  assert.deepEqual(
+    buildConversationState(withTool).cells.map((cell) => cell.id),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "compact-context:section:0",
+      "compact-tool",
     ],
   );
 });
@@ -5313,11 +5444,11 @@ test("later provisional compact immediately replaces committed primary and retra
   );
   assert.deepEqual(
     buildConversationState(started).cells.map((cell) => cell.id),
-    ["compact-b"],
+    ["compact-b", "compact-b:summary"],
   );
   assert.deepEqual(
     buildConversationState(started).entries.map((entry) => entry.id),
-    ["compact-b"],
+    ["compact-b", "compact-b:summary"],
   );
   const summaryStarted = updateThreadItemNotification(
     started,
@@ -5682,7 +5813,7 @@ test("compact completion without a typed completion timestamp is non-destructive
   assert.equal(missingTimestamp.stats?.compactionCount, undefined);
   assert.deepEqual(
     missingTimestamp.turns.flatMap((turn) => turn.items.map((item) => item.id)),
-    ["old-agent", "compact-legacy"],
+    ["old-agent", "compact-legacy", "compact-legacy:summary"],
   );
 });
 
