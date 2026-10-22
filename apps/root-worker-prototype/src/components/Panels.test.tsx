@@ -187,6 +187,9 @@ function renderSidebar(
       onToggleProject={() => {}}
       onToggleTreeNode={() => {}}
       projectSidebar={sidebar}
+      runModels={[]}
+      runModelsError={null}
+      runModelsLoading={false}
       selectedProjectId={options?.selectedProjectId ?? null}
       selectedThreadId={options?.selectedThreadId ?? null}
       workspacePath="/work/alpha"
@@ -200,6 +203,9 @@ function renderNewThreadPopover() {
       existingProjectPaths={["/work/alpha", "/work/beta"]}
       onCancel={() => {}}
       onSubmit={() => {}}
+      runModels={[]}
+      runModelsError={null}
+      runModelsLoading={false}
       workspacePath="/work/alpha"
     />,
   );
@@ -211,6 +217,9 @@ function renderNewThreadDialog() {
       existingProjectPaths={["/work/alpha", "/work/beta"]}
       onCancel={() => {}}
       onSubmit={() => {}}
+      runModels={[]}
+      runModelsError={null}
+      runModelsLoading={false}
       workspacePath="/work/alpha"
     />,
   );
@@ -246,6 +255,9 @@ function renderConversationPanel(
       isApplyingRunConfig={false}
       isSending={false}
       isStoppingTurn={false}
+      runModels={[]}
+      runModelsError={null}
+      runModelsLoading={false}
       onAddDraftSkill={() => {}}
       onCancelGoal={() => {}}
       onConversationScroll={() => {}}

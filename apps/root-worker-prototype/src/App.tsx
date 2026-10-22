@@ -104,6 +104,7 @@ import {
   type RuntimeRestartProgress,
 } from "./lib/runtimeRestartProgress";
 import {
+  normalizeModelListResponse,
   resolveModelContextWindow,
   type RunConfigSelection,
 } from "./lib/runConfig";
@@ -456,6 +457,8 @@ function App() {
     WorkflowSummary[]
   >([]);
   const [runModels, setRunModels] = useState<RunModel[]>([]);
+  const [runModelsLoading, setRunModelsLoading] = useState(true);
+  const [runModelsError, setRunModelsError] = useState<string | null>(null);
   const [goalsByThreadId, setGoalsByThreadId] = useState<
     Record<string, ThreadGoal | null>
   >({});
@@ -959,12 +962,18 @@ function App() {
       .listModels()
       .then((response: RunModelListResponse) => {
         if (!cancelled) {
-          setRunModels(response.data ?? []);
+          setRunModels(normalizeModelListResponse(response));
         }
       })
-      .catch(() => {
+      .catch((modelListError: unknown) => {
         if (!cancelled) {
           setRunModels([]);
+          setRunModelsError(toErrorMessage(modelListError));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setRunModelsLoading(false);
         }
       });
     return () => {
@@ -4585,6 +4594,9 @@ function App() {
           onToggleProject={toggleProject}
           onToggleTreeNode={toggleTreeNode}
           projectSidebar={projectSidebar}
+          runModels={runModels}
+          runModelsError={runModelsError}
+          runModelsLoading={runModelsLoading}
           selectedProjectId={selectedProjectId}
           selectedThreadId={selectedThreadId}
           workspacePath={workspace}
@@ -4769,6 +4781,9 @@ function App() {
                 }
                 isSending={isSending}
                 isStoppingTurn={isStoppingTurn}
+                runModels={runModels}
+                runModelsError={runModelsError}
+                runModelsLoading={runModelsLoading}
                 goal={selectedThreadGoal}
                 goalAction={selectedThreadGoalAction}
                 goalActionError={selectedThreadGoalError}
