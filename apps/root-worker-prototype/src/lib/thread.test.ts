@@ -5712,6 +5712,82 @@ test("backend-shaped reload rejects replayed compact completion without a provis
   );
 });
 
+test("newer completed-only compact notification creates the live display pair", () => {
+  const compactTools = {
+    ...makeInitializationToolsItem("compact-tools", '[{"name":"exec"}]'),
+    kind: "compactionTools" as const,
+    title: "Compact-time Tools",
+  };
+  const beforeCompletion = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active", activeFlags: ["running"] },
+    stats: { compactionCount: 251 },
+    turns: [
+      makeTurn("turn-previous-compact", [
+        compactTools,
+        { ...makeCompactItem("compact-previous"), completedAtMs: 10_000 },
+        makeAgentMessage("compact-previous:summary", "previous summary"),
+      ]),
+    ],
+  } satisfies Thread;
+
+  const completed = updateThreadItemNotification(
+    beforeCompletion,
+    "item/completed",
+    "turn-current-compact",
+    makeCompactItem("compact-current", "current summary"),
+    { completedAtMs: 13_000 },
+  );
+  const duplicateCompleted = updateThreadItemNotification(
+    completed,
+    "item/completed",
+    "turn-current-compact",
+    makeCompactItem("compact-current", "current summary"),
+    { completedAtMs: 13_000 },
+  );
+  const withFreshInitContext = updateThreadItem(
+    duplicateCompleted,
+    "turn-current-compact",
+    makeInitContextItem("fresh-context"),
+    { completedAtMs: 13_001 },
+  );
+
+  assert.equal(completed.stats?.compactionCount, 252);
+  assert.equal(duplicateCompleted, completed);
+  assert.equal(duplicateCompleted.stats?.compactionCount, 252);
+  assert.deepEqual(
+    completed.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-tools", "compact-current", "compact-current:summary"],
+  );
+  assert.deepEqual(
+    buildConversationState(withFreshInitContext).cells.map((cell) => cell.id),
+    [
+      "compact-current",
+      "compact-current:summary",
+      "fresh-context:section:0",
+      "fresh-context:section:1",
+      "compact-tools:section:0",
+    ],
+  );
+  assert.equal(
+    buildConversationState(withFreshInitContext).cells[1]?.entries[0]?.text,
+    "current summary",
+  );
+
+  const reloaded = mergeThreadSnapshot(
+    null,
+    normalizeThreadSnapshot(withFreshInitContext),
+  );
+  assert.deepEqual(
+    buildConversationState(reloaded).cells.map((cell) => cell.id),
+    buildConversationState(withFreshInitContext).cells.map((cell) => cell.id),
+  );
+  assert.equal(
+    buildConversationState(reloaded).cells[1]?.entries[0]?.text,
+    "current summary",
+  );
+});
+
 test("authoritative hydration discards queued stale compact event pairs", () => {
   const pendingUpdates = new Map<string, ThreadUpdate[]>();
   queuePendingThreadUpdate(pendingUpdates, "thread-1", (thread) =>

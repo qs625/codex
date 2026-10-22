@@ -1179,9 +1179,21 @@ export function updateThreadItemNotification(
   if (method === "item/completed" && item.type === "contextCompaction") {
     const completedAtMs = timestamps?.completedAtMs ?? item.completedAtMs;
     const provisionalMarker = findContextCompactionItem(thread, item.id);
-    if (
-      completedAtMs == null ||
-      !provisionalMarker ||
+    if (completedAtMs == null) {
+      return thread;
+    }
+    if (!provisionalMarker) {
+      const latestCommitted = findLatestCompactItemPosition(thread.turns);
+      if (
+        !item.summary?.trim() ||
+        (latestCommitted &&
+          (latestCommitted.id === item.id ||
+            latestCommitted.timestampMs == null ||
+            completedAtMs <= latestCommitted.timestampMs))
+      ) {
+        return thread;
+      }
+    } else if (
       provisionalMarker.startedAtMs == null ||
       provisionalMarker.completedAtMs != null
     ) {
