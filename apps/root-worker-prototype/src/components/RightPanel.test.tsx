@@ -130,6 +130,37 @@ function assertDoesNotMatchAny(source: string, patterns: RegExp[]): void {
   }
 }
 
+test("right panel caches only time-independent prop projections", () => {
+  const source = readSource("rightPanel");
+  const viewModelSource = sourceSlice(
+    source,
+    "  const todoStats = useMemo",
+    "  const { contextUsage } = threadAnalysis;",
+  );
+  const todoBuilderSource = sourceSlice(
+    source,
+    "function buildTodoStats(",
+    "function previewLspState(",
+  );
+
+  assertMatches(viewModelSource, [
+    /const todoStats = useMemo\(\(\) => buildTodoStats\(todoItems\), \[todoItems\]\);/,
+    /const threadAnalysis = buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*\);/,
+    /const workflowPanel = useMemo\([\s\S]*buildWorkflowPanelViewModel\(thread, availableWorkflows\),[\s\S]*\[availableWorkflows, thread\],[\s\S]*\);/,
+  ]);
+  assert.doesNotMatch(
+    viewModelSource,
+    /const threadAnalysis = useMemo/,
+  );
+  assert.equal(todoBuilderSource.match(/for \(/g)?.length, 1);
+  assertDoesNotMatchAny(todoBuilderSource, [
+    /\.filter\(/,
+    /\.forEach\(/,
+    /\.map\(/,
+    /\.reduce\(/,
+  ]);
+});
+
 function cssBlock(
   stylesSource: string,
   selector: string,
