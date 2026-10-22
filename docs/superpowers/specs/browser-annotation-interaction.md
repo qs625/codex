@@ -16,23 +16,23 @@
 
 ### 当前 Morpheus baseline
 
-![当前 Browser baseline](../../../generated_images/browser-annotation-baseline.png)
+![当前 Browser baseline](assets/browser-annotation/browser-baseline.png)
 
 ### 当前安装态失败现场
 
-![Annotate 激活但 IPC handler 缺失](../../../generated_images/browser-annotation-installed-handler-error.png)
+![Annotate 激活但 IPC handler 缺失](assets/browser-annotation/installed-handler-error.png)
 
 观察：`Annotate` 按钮显示 active，但页面组件不可 hover/选择，Browser Context 显示 `No handler registered for 'codex:browser:annotation'`。只读根因是 preload 对 `annotation:set` 的 channel 解析发生截断。此截图是当前真实运行态，不是预期效果。
 
 ### Codex UI 运行态参考
 
-![Codex Browser workspace 参考](../../../generated_images/codex-browser-workspace-reference.png)
+![Codex Browser workspace 参考](assets/browser-annotation/codex-workspace-reference.png)
 
 观察：Codex 把 Browser 内容作为顶层 workspace tab 展示，右侧 Browser 保持为控制/上下文表面。这个布局给网页真实 hover、选区和浮层编辑保留了足够空间。截图只证明运行时布局，不证明未实际执行过的批注细节。
 
 ### 预期交互总览 mockup
 
-![Browser Annotation 预期总览](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![Browser Annotation 预期总览](assets/browser-annotation/expected-overview.png)
 
 该图是设计 mockup，不是已实现截图。后续各步骤均复用这张设计锚点，不另造视觉体系。
 
@@ -42,7 +42,7 @@
 
 当前截图：
 
-![当前 Browser baseline](../../../generated_images/browser-annotation-baseline.png)
+![当前 Browser baseline](assets/browser-annotation/browser-baseline.png)
 
 动作：
 
@@ -52,7 +52,7 @@
 
 结果截图：
 
-![Codex workspace tab 参考](../../../generated_images/codex-browser-workspace-reference.png)
+![Codex workspace tab 参考](assets/browser-annotation/codex-workspace-reference.png)
 
 预期结果：
 
@@ -64,7 +64,7 @@
 
 当前截图：
 
-![当前安装态失败现场](../../../generated_images/browser-annotation-installed-handler-error.png)
+![当前安装态失败现场](assets/browser-annotation/installed-handler-error.png)
 
 动作：
 
@@ -72,7 +72,7 @@
 
 结果截图：
 
-![Annotate 模式预期总览](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![Annotate 模式预期总览](assets/browser-annotation/expected-overview.png)
 
 预期结果：
 
@@ -85,7 +85,7 @@
 
 当前截图：
 
-![当前安装态不可选现场](../../../generated_images/browser-annotation-installed-handler-error.png)
+![当前安装态不可选现场](assets/browser-annotation/installed-handler-error.png)
 
 动作：
 
@@ -94,7 +94,7 @@
 
 结果截图：
 
-![组件高亮与浮层编辑器 mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![组件高亮与浮层编辑器 mockup](assets/browser-annotation/expected-overview.png)
 
 预期结果：
 
@@ -109,7 +109,7 @@
 
 当前截图：
 
-![Annotate active 当前状态](../../../generated_images/browser-annotation-installed-handler-error.png)
+![Annotate active 当前状态](assets/browser-annotation/installed-handler-error.png)
 
 动作：
 
@@ -119,7 +119,7 @@
 
 结果截图：
 
-![关闭后的 Browser baseline](../../../generated_images/browser-annotation-baseline.png)
+![关闭后的 Browser baseline](assets/browser-annotation/browser-baseline.png)
 
 预期结果：
 
@@ -133,7 +133,7 @@
 
 当前截图：
 
-![组件选择后的 mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![组件选择后的 mockup](assets/browser-annotation/expected-overview.png)
 
 动作：
 
@@ -141,7 +141,7 @@
 
 结果截图：
 
-![填写备注后的 mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![填写备注后的 mockup](assets/browser-annotation/expected-overview.png)
 
 预期结果：
 
@@ -154,7 +154,7 @@
 
 当前截图：
 
-![批注编辑器 mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![批注编辑器 mockup](assets/browser-annotation/expected-overview.png)
 
 动作：
 
@@ -162,7 +162,7 @@
 
 结果截图：
 
-![Composer attachment tray mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![Composer attachment tray mockup](assets/browser-annotation/expected-overview.png)
 
 预期结果：
 
@@ -176,7 +176,7 @@
 
 当前截图：
 
-![批注编辑器 mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![批注编辑器 mockup](assets/browser-annotation/expected-overview.png)
 
 动作：
 
@@ -184,7 +184,7 @@
 
 结果截图：
 
-![Conversation typed audit card mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![Conversation typed audit card mockup](assets/browser-annotation/expected-overview.png)
 
 预期结果：
 
@@ -198,7 +198,7 @@
 
 当前截图：
 
-![批注编辑器 mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![批注编辑器 mockup](assets/browser-annotation/expected-overview.png)
 
 动作：
 
@@ -206,7 +206,7 @@
 
 结果截图：
 
-![Browser Context 错误区域 mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![Browser Context 错误区域 mockup](assets/browser-annotation/expected-overview.png)
 
 预期结果：
 
@@ -219,7 +219,7 @@
 
 当前截图：
 
-![Browser tab baseline](../../../generated_images/browser-annotation-baseline.png)
+![Browser tab baseline](assets/browser-annotation/browser-baseline.png)
 
 动作：
 
@@ -227,7 +227,7 @@
 
 结果截图：
 
-![Browser Annotation 总览 mockup](../../../generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png)
+![Browser Annotation 总览 mockup](assets/browser-annotation/expected-overview.png)
 
 预期结果：
 
