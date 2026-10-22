@@ -11,6 +11,8 @@ const {
   buildAppServerEnvironment,
   buildMobileConnectionLaunch,
   ensureMorpheusHomeDefaults,
+  findDefaultCompactPromptSeedPath,
+  findDefaultConfigSeedPath,
   findPackagedComputerUseHelper,
   prepareAppServerWorkspace,
   refreshMobileConnectionInfo,
@@ -20,6 +22,22 @@ const {
   resolveLanEndpoint,
   writeTokenFile,
 } = require("./appServerClient.cjs");
+const homeDefaults = require("./homeDefaults.cjs");
+
+test("app-server client preserves home defaults exports from their owner", () => {
+  assert.equal(
+    ensureMorpheusHomeDefaults,
+    homeDefaults.ensureMorpheusHomeDefaults,
+  );
+  assert.equal(
+    findDefaultCompactPromptSeedPath,
+    homeDefaults.findDefaultCompactPromptSeedPath,
+  );
+  assert.equal(
+    findDefaultConfigSeedPath,
+    homeDefaults.findDefaultConfigSeedPath,
+  );
+});
 
 function computerUseHelperInfoPlist(bundleId = "com.openai.root-worker-prototype.computer-use.dev") {
   return `<?xml version="1.0" encoding="UTF-8"?>
