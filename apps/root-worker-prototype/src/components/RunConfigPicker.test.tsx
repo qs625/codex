@@ -74,7 +74,6 @@ function renderPopover(
       models={[makeModel()]}
       onApply={() => {}}
       onCancel={() => {}}
-      onRetry={() => {}}
       onSelectModel={() => {}}
       onSelectReasoningEffort={() => {}}
       onSelectServiceTier={() => {}}
@@ -134,7 +133,7 @@ test("run config trigger resolves inherited provider default with catalog", () =
   const markup = renderToStaticMarkup(
     <RunConfigPicker
       disabled={false}
-      initialModelsForTest={[
+      models={[
         makeModel({
           model: "gpt-5.6",
           displayName: "GPT-5.6",
@@ -147,6 +146,8 @@ test("run config trigger resolves inherited provider default with catalog", () =
           isDefault: true,
         }),
       ]}
+      modelsError={null}
+      modelsLoading={false}
       onApply={() => {}}
       selectedThread={makeThread()}
     />,
@@ -164,6 +165,9 @@ test("run config trigger reports inherited provider default without catalog", ()
   const markup = renderToStaticMarkup(
     <RunConfigPicker
       disabled={false}
+      models={[]}
+      modelsError={null}
+      modelsLoading={false}
       onApply={() => {}}
       selectedThread={makeThread()}
     />,
@@ -176,7 +180,7 @@ test("run config trigger appends the active server speed label", () => {
   const markup = renderToStaticMarkup(
     <RunConfigPicker
       disabled={false}
-      initialModelsForTest={[
+      models={[
         makeModel({
           modelProvider: "openai",
           serviceTiers: [
@@ -188,6 +192,8 @@ test("run config trigger appends the active server speed label", () => {
           ],
         }),
       ]}
+      modelsError={null}
+      modelsLoading={false}
       onApply={() => {}}
       selectedThread={makeThread({
         model: "gpt-5",
@@ -205,6 +211,9 @@ test("run config trigger is disabled and reports progress while applying", () =>
     <RunConfigPicker
       disabled={false}
       isApplying
+      models={[]}
+      modelsError={null}
+      modelsLoading={false}
       onApply={() => {}}
       selectedThread={makeThread()}
     />,
@@ -292,7 +301,7 @@ test("run config popover keeps current-only models from being applied", () => {
   assert.match(markup, /disabled="">应用/);
 });
 
-test("run config popover renders recoverable model list errors", () => {
+test("run config popover renders shared model catalog errors", () => {
   const markup = renderPopover({
     canApply: false,
     hasChanged: false,
@@ -301,7 +310,7 @@ test("run config popover renders recoverable model list errors", () => {
   });
 
   assert.match(markup, /模型列表加载失败，当前配置未受影响。network down/);
-  assert.match(markup, />重试</);
+  assert.doesNotMatch(markup, />重试</);
   assert.match(markup, /disabled="">应用/);
 });
 
@@ -343,7 +352,10 @@ test("run config popover allows applying while a turn is running", () => {
     }),
     true,
   );
-  assert.match(panelsSource, /<RunConfigPicker[\s\S]*disabled=\{isSending\}/);
+  assert.match(
+    panelsSource,
+    /<RunConfigPicker[\s\S]*disabled=\{isSending \|\| isApplyingRunConfig\}/,
+  );
   assert.doesNotMatch(
     panelsSource,
     /<RunConfigPicker[\s\S]*disabled=\{isSending \|\| activeTurnId != null\}/,
@@ -367,6 +379,32 @@ test("run config popover still disables apply while sending a message", () => {
       selectedThread: makeThread(),
     }),
     false,
+  );
+});
+
+test("App owns the only renderer model catalog request", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const pickerSource = readFileSync(
+    new URL("./RunConfigPicker.tsx", import.meta.url),
+    "utf8",
+  );
+  const panelsSource = readFileSync(
+    new URL("./Panels.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.equal(appSource.match(/\.listModels\(\)/g)?.length, 1);
+  assert.doesNotMatch(pickerSource, /\.listModels\(\)/);
+  assert.doesNotMatch(panelsSource, /\.listModels\(\)/);
+  assert.match(appSource, /setRunModels\(normalizeModelListResponse\(response\)\)/);
+  assert.match(pickerSource, /ensureCurrentModelVisible\(\s*sharedModels,/);
+  assert.match(
+    pickerSource,
+    /const finishedLoading = modelsLoadingRef\.current && !modelsLoading;/,
+  );
+  assert.match(
+    pickerSource,
+    /if \(!isOpen \|\| !finishedLoading \|\| !activeSelection\) \{\s*return;/,
   );
 });
 

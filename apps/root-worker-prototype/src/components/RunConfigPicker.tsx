@@ -8,35 +8,46 @@ import {
   getRunModelKey,
   getSupportedReasoningEfforts,
   isSameRunModel,
-  normalizeModelListResponse,
   resolveRunConfigDisplaySummary,
   resolveServiceTierForModel,
   resolveSelectionForModel,
 } from "../lib/runConfig";
-import { toErrorMessage } from "../lib/shared";
 import type { RunConfigSelection } from "../lib/runConfig";
-import type { RunModel, RunModelListResponse, Thread } from "../types";
+import type { RunModel, Thread } from "../types";
 
 export function RunConfigPicker({
   disabled,
-  initialModelsForTest = [],
   isApplying = false,
+  models: sharedModels,
+  modelsError,
+  modelsLoading,
   onApply,
   selectedThread,
 }: {
   disabled: boolean;
-  initialModelsForTest?: RunModel[];
   isApplying?: boolean;
+  models: RunModel[];
+  modelsError: string | null;
+  modelsLoading: boolean;
   onApply: (selection: RunConfigSelection) => void;
   selectedThread: Thread | null;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [models, setModels] = useState<RunModel[]>(() => initialModelsForTest);
-  const [hasRequestedModels, setHasRequestedModels] = useState(
-    () => initialModelsForTest.length > 0,
+  const models = useMemo(
+    () =>
+      ensureCurrentModelVisible(
+        sharedModels,
+        selectedThread?.model ?? null,
+        selectedThread?.modelProvider ?? null,
+        selectedThread?.reasoningEffort ?? null,
+      ),
+    [
+      selectedThread?.model,
+      selectedThread?.modelProvider,
+      selectedThread?.reasoningEffort,
+      sharedModels,
+    ],
   );
-  const [isLoading, setIsLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [draftModel, setDraftModel] = useState<string | null>(null);
   const [draftModelProvider, setDraftModelProvider] = useState<string | null>(
     null,
@@ -49,6 +60,7 @@ export function RunConfigPicker({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const openThreadIdRef = useRef<string | null>(null);
+  const modelsLoadingRef = useRef(modelsLoading);
 
   const activeSummary = useMemo(
     () => resolveRunConfigDisplaySummary(selectedThread, models),
@@ -111,6 +123,25 @@ export function RunConfigPicker({
   }, [isOpen]);
 
   useEffect(() => {
+    const finishedLoading = modelsLoadingRef.current && !modelsLoading;
+    modelsLoadingRef.current = modelsLoading;
+    if (!isOpen || !finishedLoading || !activeSelection) {
+      return;
+    }
+    syncDraftForSelection(
+      activeSelection,
+      selectedThread?.reasoningEffort ?? null,
+      selectedThread?.serviceTier ?? null,
+    );
+  }, [
+    activeSelection,
+    isOpen,
+    modelsLoading,
+    selectedThread?.reasoningEffort,
+    selectedThread?.serviceTier,
+  ]);
+
+  useEffect(() => {
     if (!isOpen || !activeSelection) {
       return;
     }
@@ -146,13 +177,6 @@ export function RunConfigPicker({
     }
     closePopover();
   }, [isOpen, selectedThread?.id]);
-
-  useEffect(() => {
-    if (!selectedThread || hasRequestedModels || isLoading) {
-      return;
-    }
-    void loadModels();
-  }, [hasRequestedModels, isLoading, selectedThread?.id]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -216,38 +240,6 @@ export function RunConfigPicker({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen]);
-
-  async function loadModels() {
-    setHasRequestedModels(true);
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const response =
-        (await window.codexDesktop.listModels()) as RunModelListResponse;
-      const normalizedModels = ensureCurrentModelVisible(
-        normalizeModelListResponse(response),
-        selectedThread?.model ?? null,
-        selectedThread?.modelProvider ?? null,
-        selectedThread?.reasoningEffort ?? null,
-      );
-      setModels(normalizedModels);
-      const resolvedSummary = resolveRunConfigDisplaySummary(
-        selectedThread ?? null,
-        normalizedModels,
-      );
-      if (resolvedSummary.selection) {
-        syncDraftForSelection(
-          resolvedSummary.selection,
-          selectedThread?.reasoningEffort ?? null,
-          selectedThread?.serviceTier ?? null,
-        );
-      }
-    } catch (error) {
-      setLoadError(toErrorMessage(error));
-    } finally {
-      setIsLoading(false);
-    }
-  }
 
   function closePopover() {
     setIsOpen(false);
@@ -365,12 +357,11 @@ export function RunConfigPicker({
             fallbackMessage={fallbackMessage}
             hasChanged={hasChanged}
             isApplying={isApplying}
-            isLoading={isLoading}
-            loadError={loadError}
+            isLoading={modelsLoading}
+            loadError={modelsError}
             models={models}
             onApply={applySelection}
             onCancel={closePopover}
-            onRetry={() => void loadModels()}
             onSelectModel={selectModel}
             onSelectReasoningEffort={setDraftReasoningEffort}
             onSelectServiceTier={setDraftServiceTier}
@@ -422,7 +413,6 @@ export function RunConfigPopoverContent({
   models,
   onApply,
   onCancel,
-  onRetry,
   onSelectModel,
   onSelectReasoningEffort,
   onSelectServiceTier,
@@ -443,7 +433,6 @@ export function RunConfigPopoverContent({
   models: RunModel[];
   onApply: () => void;
   onCancel: () => void;
-  onRetry: () => void;
   onSelectModel: (model: RunModel) => void;
   onSelectReasoningEffort: (effort: string) => void;
   onSelectServiceTier: (tier: string | null) => void;
@@ -464,9 +453,6 @@ export function RunConfigPopoverContent({
       {loadError ? (
         <div className="run-config-error">
           <span>模型列表加载失败，当前配置未受影响。{loadError}</span>
-          <button type="button" onClick={onRetry}>
-            重试
-          </button>
         </div>
       ) : null}
 

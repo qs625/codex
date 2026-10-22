@@ -21,7 +21,6 @@ import { ConversationVirtualList } from "./ConversationVirtualList";
 import { RunConfigPicker } from "./RunConfigPicker";
 import {
   getRunModelLabel,
-  normalizeModelListResponse,
   resolveReasoningEffortForModel,
   type RunConfigSelection,
 } from "../lib/runConfig";
@@ -78,7 +77,6 @@ import type {
   NewThreadDraft,
   ProjectAgentSidebar,
   RunModel,
-  RunModelListResponse,
   SidebarProjectNode,
   Thread,
   ThreadProviderDescriptor,
@@ -113,6 +111,9 @@ export function SidebarPanel({
   onToggleProject,
   onToggleTreeNode,
   projectSidebar,
+  runModels,
+  runModelsError,
+  runModelsLoading,
   selectedProjectId,
   selectedThreadId,
   workspacePath,
@@ -135,6 +136,9 @@ export function SidebarPanel({
   onToggleProject: (projectId: string) => void;
   onToggleTreeNode: (threadId: string) => void;
   projectSidebar: ProjectAgentSidebar;
+  runModels: RunModel[];
+  runModelsError: string | null;
+  runModelsLoading: boolean;
   selectedProjectId: string | null;
   selectedThreadId: string | null;
   workspacePath: string;
@@ -203,6 +207,9 @@ export function SidebarPanel({
               existingProjectPaths={projectPaths}
               onCancel={closeCreateMenu}
               onSubmit={submitNewThreadDraft}
+              runModels={runModels}
+              runModelsError={runModelsError}
+              runModelsLoading={runModelsLoading}
               workspacePath={workspacePath}
             />
           ) : null}
@@ -274,11 +281,17 @@ export function NewThreadDialog({
   existingProjectPaths,
   onCancel,
   onSubmit,
+  runModels,
+  runModelsError,
+  runModelsLoading,
   workspacePath,
 }: {
   existingProjectPaths: string[];
   onCancel: () => void;
   onSubmit: (draft: NewThreadDraft) => void;
+  runModels: RunModel[];
+  runModelsError: string | null;
+  runModelsLoading: boolean;
   workspacePath: string;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -316,6 +329,9 @@ export function NewThreadDialog({
           existingProjectPaths={existingProjectPaths}
           onCancel={onCancel}
           onSubmit={onSubmit}
+          runModels={runModels}
+          runModelsError={runModelsError}
+          runModelsLoading={runModelsLoading}
           workspacePath={workspacePath}
         />
       </div>
@@ -334,11 +350,17 @@ export function NewThreadPopover({
   existingProjectPaths,
   onCancel,
   onSubmit,
+  runModels,
+  runModelsError,
+  runModelsLoading,
   workspacePath,
 }: {
   existingProjectPaths: string[];
   onCancel: () => void;
   onSubmit: (draft: NewThreadDraft) => void;
+  runModels: RunModel[];
+  runModelsError: string | null;
+  runModelsLoading: boolean;
   workspacePath: string;
 }) {
   const [mode, setMode] = useState<NewThreadDraft["mode"]>("project");
@@ -363,9 +385,6 @@ export function NewThreadPopover({
   const [agentTypesProjectPath, setAgentTypesProjectPath] = useState("");
   const [agentTypesError, setAgentTypesError] = useState<string | null>(null);
   const [isLoadingAgentTypes, setIsLoadingAgentTypes] = useState(false);
-  const [models, setModels] = useState<RunModel[]>([]);
-  const [modelsError, setModelsError] = useState<string | null>(null);
-  const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [isChoosingProjectPath, setIsChoosingProjectPath] = useState(false);
   const [reasoningEffort, setReasoningEffort] = useState("");
   const [serviceTier, setServiceTier] = useState("");
@@ -416,12 +435,12 @@ export function NewThreadPopover({
     () =>
       [
         ...new Set(
-          models
+          runModels
             .map((modelOption) => modelOption.modelProvider)
             .filter((provider): provider is string => Boolean(provider)),
         ),
       ].sort(),
-    [models],
+    [runModels],
   );
   const selectableModelProviders = useMemo(
     () =>
@@ -435,19 +454,21 @@ export function NewThreadPopover({
   const selectableModels = useMemo(
     () =>
       modelProvider
-        ? models.filter(
+        ? runModels.filter(
             (modelOption) => modelOption.modelProvider === modelProvider,
           )
-        : models.filter(
+        : runModels.filter(
             (modelOption) =>
               selectableModelProviders.length === 0 ||
               !modelOption.modelProvider ||
               selectableModelProviders.includes(modelOption.modelProvider),
           ),
-    [modelProvider, models, selectableModelProviders],
+    [modelProvider, runModels, selectableModelProviders],
   );
   const selectedRunModel =
-    models.find((modelOption) => getNewThreadModelKey(modelOption) === model) ??
+    runModels.find(
+      (modelOption) => getNewThreadModelKey(modelOption) === model,
+    ) ??
     null;
   const taskNameError =
     trimmedTaskName && !isValidAgentPathSegment(trimmedTaskName)
@@ -575,34 +596,6 @@ export function NewThreadPopover({
     }
   }, [effectiveThreadProvider, modelProvider, selectableModelProviders]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setIsLoadingModels(true);
-    setModelsError(null);
-    window.codexDesktop
-      .listModels()
-      .then((response: RunModelListResponse) => {
-        if (!cancelled) {
-          setModels(normalizeModelListResponse(response));
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setModels([]);
-          setModelsError(toErrorMessage(error));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsLoadingModels(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const chooseProjectPath = async () => {
     if (isChoosingProjectPath) {
       return;
@@ -622,7 +615,7 @@ export function NewThreadPopover({
 
   const selectModel = (nextModelKey: string) => {
     const nextModel =
-      models.find(
+      runModels.find(
         (modelOption) => getNewThreadModelKey(modelOption) === nextModelKey,
       ) ?? null;
     if (!nextModel) {
@@ -808,7 +801,7 @@ export function NewThreadPopover({
             <option value="">
               {!canSelectModel
                 ? "Provider default"
-                : isLoadingModels
+                : runModelsLoading
                   ? "Loading providers..."
                   : "Use default"}
             </option>
@@ -829,7 +822,7 @@ export function NewThreadPopover({
             <option value="">
               {!canSelectModel
                 ? "Provider default"
-                : isLoadingModels
+                : runModelsLoading
                   ? "Loading models..."
                   : "Use default"}
             </option>
@@ -842,8 +835,8 @@ export function NewThreadPopover({
               </option>
             ))}
           </select>
-          {modelsError ? (
-            <em className="sidebar-create-error">{modelsError}</em>
+          {runModelsError ? (
+            <em className="sidebar-create-error">{runModelsError}</em>
           ) : null}
         </label>
       </div>
@@ -1315,6 +1308,9 @@ export function ConversationPanel({
   isApplyingRunConfig,
   isSending,
   isStoppingTurn,
+  runModels,
+  runModelsError,
+  runModelsLoading,
   goal,
   goalAction,
   goalActionError,
@@ -1356,6 +1352,9 @@ export function ConversationPanel({
   isApplyingRunConfig: boolean;
   isSending: boolean;
   isStoppingTurn: boolean;
+  runModels: RunModel[];
+  runModelsError: string | null;
+  runModelsLoading: boolean;
   goal: ThreadGoal | null;
   goalAction: GoalActionKind | null;
   goalActionError: string | null;
@@ -1764,6 +1763,9 @@ export function ConversationPanel({
               <RunConfigPicker
                 disabled={isSending || isApplyingRunConfig}
                 isApplying={isApplyingRunConfig}
+                models={runModels}
+                modelsError={runModelsError}
+                modelsLoading={runModelsLoading}
                 onApply={onUpdateRunConfig}
                 selectedThread={selectedThread}
               />
