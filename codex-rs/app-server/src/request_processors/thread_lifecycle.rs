@@ -972,12 +972,9 @@ pub(super) async fn handle_pending_thread_resume_request(
 
     let request_id = pending.request_id;
     let connection_id = request_id.connection_id;
-    let usage_source = super::context_usage_replay::RuntimeThreadUsageSource::new(
+    let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
         live_thread_usage.as_ref(),
         conversation_id,
-    );
-    let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
-        &usage_source,
         pending.history_items.as_slice(),
         thread_service_api::LiveThreadContextUsageMode::Include,
     )

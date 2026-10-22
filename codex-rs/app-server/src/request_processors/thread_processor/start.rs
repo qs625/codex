@@ -1867,12 +1867,9 @@ impl ThreadRequestProcessor {
         thread.path = Some(rollout_path.to_path_buf());
         let history_items = thread_history.get_rollout_items();
         apply_thread_usage_from_rollout_items(&mut thread, history_items.as_slice());
-        let usage_source = super::context_usage_replay::RuntimeThreadUsageSource::new(
+        let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
             self.live_thread_usage.as_ref(),
             thread_id,
-        );
-        let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
-            &usage_source,
             history_items.as_slice(),
             thread_service_api::LiveThreadContextUsageMode::Include,
         )
@@ -2142,12 +2139,9 @@ impl ThreadRequestProcessor {
                 config_snapshot
             }
         };
-        let usage_source = super::context_usage_replay::RuntimeThreadUsageSource::new(
+        let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
             self.live_thread_usage.as_ref(),
             thread_id,
-        );
-        let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
-            &usage_source,
             history_items.as_slice(),
             thread_service_api::LiveThreadContextUsageMode::Include,
         )

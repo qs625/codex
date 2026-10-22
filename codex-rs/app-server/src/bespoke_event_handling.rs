@@ -2,8 +2,7 @@ use crate::error_code::internal_error;
 use crate::error_code::invalid_request;
 use crate::outgoing_message::ClientRequestResult;
 use crate::outgoing_message::ThreadScopedOutgoingMessageSender;
-use crate::request_processors::context_usage_replay::RuntimeThreadUsageSource;
-use crate::request_processors::context_usage_replay::ThreadUsageSource;
+use crate::request_processors::context_usage_replay::best_effort_live_usage_snapshot;
 use crate::server_request_error::is_turn_transition_server_request_error;
 use crate::thread_state::ThreadState;
 use crate::thread_state::TurnSummary;
@@ -956,13 +955,14 @@ pub(crate) async fn apply_bespoke_event_handling(
                     .await;
             }
             EventMsg::ThreadContextUsageUpdated(thread_context_usage_event) => {
-                let usage_source =
-                    RuntimeThreadUsageSource::new(live_thread_usage.as_ref(), conversation_id);
-                let Some(token_usage) = usage_source
-                    .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Exclude)
-                    .await
-                    .token_usage
-                    .map(ThreadTokenUsage::from)
+                let Some(token_usage) = best_effort_live_usage_snapshot(
+                    live_thread_usage.as_ref(),
+                    conversation_id,
+                    thread_service_api::LiveThreadContextUsageMode::Exclude,
+                )
+                .await
+                .token_usage
+                .map(ThreadTokenUsage::from)
                 else {
                     return;
                 };
