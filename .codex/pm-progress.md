@@ -10,6 +10,8 @@
 
 ## Current Goal
 
+Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. The first tranche is the frontend composer submission ownership cleanup on `owner_dev_2`.
+
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
 
 Completed and integrated 20 medium-sized performance optimization or code-cleanup tranches. Every counted tranche has a bounded before/after ownership change, independent review, focused validation, and canonical merge. The complete canonical result is installed effective in Runtime Capsule `sha256:110d999b9249452cb86c5eb71e433aa81af9e05f2995a521d9539014c1c475e6` from `2f3f1ecba8c7697dc8311badb19467104a115faa`.
@@ -17,6 +19,24 @@ Completed and integrated 20 medium-sized performance optimization or code-cleanu
 Compact-time Tools checkpoint preservation and restored conversation projection are installed effective in Runtime Capsule `sha256:7ab4f459b368d452e4b7b3cc15d2bad58c907bf78b6f8642903288ed07910b7b` from canonical `55ae5d5cca7c5099cef4b07bab24e7c108022051`. Fast/service-tier legacy cold restore and final ImageGen live projection remain included.
 
 ## Active Work
+
+- id: code-health-21-composer-submission-ownership
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `cleanup/frontend-composer-boundary`
+  task_type: frontend_code_health
+  depends_on: canonical `beb0e54a2`
+  files: Conversation composer draft-to-payload-to-consume boundary, focused frontend tests; BrowserPanel/page preload/annotation protocol and runtime schema excluded
+  base_commit: `beb0e54a2`
+  status: in_progress
+  design_intent: Give composer draft construction, immutable submission snapshot and successful prefix consumption a narrower single ownership boundary while preserving all current user-visible and runtime semantics.
+  invariants: text/skills/images/browserAnnotations ordering and atomic submission; failure retains the draft; content appended during submission is not consumed; thread, run-config and submission-gate semantics; live/reload display.
+  prohibited_paths: no Browser annotation protocol or runtime schema change; no new global state; no cosmetic-only churn; no broad component split without a deleted or narrowed ownership path.
+  regression_matrix: empty and mixed drafts; successful consume; failed submission retention; content appended in flight; thread switch.
+  next_action: Owner identifies an evidence-backed candidate, implements the simplest sufficient boundary cleanup, obtains fixed-reviewer Pass, runs focused tests and production renderer build, and commits only in the dev checkout.
+  validation: pending
+  commit: pending
 
 - id: computer-use-cursor-latency
   owner: /self/owner_dev_3
