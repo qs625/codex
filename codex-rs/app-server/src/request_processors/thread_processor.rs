@@ -23,6 +23,7 @@ mod support;
 mod thread_read_activity_projection;
 mod thread_turns_projection;
 
+pub(crate) use self::listing::project_thread_from_runtime_snapshots;
 pub(super) use self::ops::external_thread_startup_config;
 pub(super) use self::ops::unsupported_external_root_active_op;
 pub(crate) use self::runtime::ThreadProcessorMetadataRuntime;

@@ -1099,7 +1099,7 @@ fn runtime_restart_history(
         .collect()
 }
 
-pub(super) fn project_thread_from_runtime_snapshots(
+pub(crate) fn project_thread_from_runtime_snapshots(
     thread_id: ThreadId,
     live_snapshot: &thread_service_api::LiveThreadSnapshot,
     display_snapshot: &thread_service_api::LiveThreadDisplaySnapshot,

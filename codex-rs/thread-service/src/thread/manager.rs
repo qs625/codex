@@ -3408,36 +3408,6 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
             thread.load_history(include_archived).await
         })
     }
-
-    fn read_live_thread<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        include_archived: bool,
-        include_history: bool,
-    ) -> thread_service_api::ThreadServiceFuture<'a, ThreadStoreResult<StoredThread>> {
-        Box::pin(async move {
-            if let Some(live_thread) = self
-                .external_live_threads
-                .read()
-                .await
-                .get(&thread_id)
-                .and_then(|record| record.live_thread.as_ref().map(Arc::clone))
-            {
-                return live_thread
-                    .read_thread(include_archived, include_history)
-                    .await;
-            }
-            let thread = self.get_thread(thread_id).await.map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
-                    ThreadStoreError::ThreadNotFound { thread_id }
-                }
-                err => ThreadStoreError::Internal {
-                    message: err.to_string(),
-                },
-            })?;
-            thread.read_thread(include_archived, include_history).await
-        })
-    }
 }
 
 impl thread_service_api::LiveThreadPresentationRuntime for ThreadServiceState {
@@ -3932,11 +3902,6 @@ delegate_thread_service_state_runtime! {
         fn live_thread_history(thread_id: ThreadId, include_archived: bool)
             -> thread_service_api::ThreadServiceFuture<'_, ThreadStoreResult<StoredThreadHistory>>;
 
-        fn read_live_thread(
-            thread_id: ThreadId,
-            include_archived: bool,
-            include_history: bool,
-        ) -> thread_service_api::ThreadServiceFuture<'_, ThreadStoreResult<StoredThread>>;
     }
 }
 

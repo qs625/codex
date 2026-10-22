@@ -4,8 +4,6 @@ use crate::outgoing_message::ClientRequestResult;
 use crate::outgoing_message::ThreadScopedOutgoingMessageSender;
 use crate::request_processors::context_usage_replay::RuntimeThreadUsageSource;
 use crate::request_processors::context_usage_replay::ThreadUsageSource;
-use crate::request_processors::populate_thread_turns_from_history;
-use crate::request_processors::thread_from_stored_thread;
 use crate::server_request_error::is_turn_transition_server_request_error;
 use crate::thread_state::ThreadState;
 use crate::thread_state::TurnSummary;
@@ -142,7 +140,6 @@ pub(crate) async fn apply_bespoke_event_handling(
     thread_state: Arc<tokio::sync::Mutex<ThreadState>>,
     thread_watch_manager: ThreadWatchManager,
     thread_list_state_permit: Arc<tokio::sync::Semaphore>,
-    fallback_model_provider: String,
 ) {
     let Event {
         id: event_turn_id,
@@ -862,6 +859,16 @@ pub(crate) async fn apply_bespoke_event_handling(
                 };
 
                 if let Some(request_id) = pending {
+                    thread_watch_manager
+                        .note_turn_completed(
+                            &conversation_id.to_string(),
+                            /*last_agent_message*/ None,
+                            /*error_message*/ None,
+                            /*wait_child*/ false,
+                            /*wait_command*/ false,
+                            /*wait_event_subscription*/ false,
+                        )
+                        .await;
                     let _thread_list_state_permit = match thread_list_state_permit.acquire().await {
                         Ok(permit) => permit,
                         Err(err) => {
@@ -893,46 +900,32 @@ pub(crate) async fn apply_bespoke_event_handling(
                             return;
                         }
                     };
-                    let fallback_cwd = live_thread_snapshot.config_snapshot.cwd;
-                    let stored_thread = match live_thread_history
-                        .read_live_thread(
-                            conversation_id,
-                            /*include_archived*/ true,
-                            /*include_history*/ true,
-                        )
+                    let display_snapshot = match live_thread_history
+                        .live_thread_display_snapshot(conversation_id)
                         .await
                     {
-                        Ok(stored_thread) => stored_thread,
+                        Ok(snapshot) => snapshot,
                         Err(err) => {
                             outgoing
-                            .send_error(
-                                request_id.clone(),
-                                internal_error(format!(
-                                    "failed to read thread {conversation_id} after rollback: {err}"
-                                )),
-                            )
-                            .await;
+                                .send_error(
+                                    request_id.clone(),
+                                    internal_error(format!(
+                                        "failed to read live thread display snapshot after rollback {conversation_id}: {err}"
+                                    )),
+                                )
+                                .await;
                             return;
                         }
                     };
                     let loaded_status = thread_watch_manager
                         .loaded_status_for_thread(&conversation_id.to_string())
                         .await;
-                    let response = match thread_rollback_response_from_stored_thread(
-                        stored_thread,
-                        live_thread_snapshot.info.session_id.to_string(),
-                        fallback_model_provider.as_str(),
-                        &fallback_cwd,
+                    let response = thread_rollback_response_from_live_snapshots(
+                        conversation_id,
+                        &live_thread_snapshot,
+                        &display_snapshot,
                         loaded_status,
-                    ) {
-                        Ok(response) => response,
-                        Err(err) => {
-                            outgoing
-                                .send_error(request_id.clone(), internal_error(err))
-                                .await;
-                            return;
-                        }
-                    };
+                    );
 
                     outgoing.send_response(request_id, response).await;
                 }

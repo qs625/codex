@@ -13,7 +13,6 @@
     use app_server_protocol::TurnPlanStepStatus;
     use chrono::Utc;
     use codex_login::CodexAuth;
-    use codex_utils_absolute_path::AbsolutePathBuf;
     use codex_utils_absolute_path::test_support::PathBufExt;
     use codex_utils_absolute_path::test_support::test_path_buf;
     use core_test_support::load_default_config_for_test;
@@ -36,7 +35,6 @@
     use protocol::protocol::RateLimitSnapshot;
     use protocol::protocol::RateLimitWindow;
     use protocol::protocol::RolloutItem;
-    use protocol::protocol::SandboxPolicy;
     use protocol::protocol::SessionSource;
     use protocol::protocol::ThreadSkill;
     use protocol::protocol::ThreadSkillKind;
@@ -47,8 +45,11 @@
     use serde_json::json;
     use tempfile::TempDir;
     use thread_service::ThreadService;
-    use thread_store::StoredThread;
-    use thread_store::StoredThreadHistory;
+    use thread_service_api::LiveThreadDisplaySnapshot;
+    use thread_service_api::LiveThreadInfo;
+    use thread_service_api::LiveThreadPresentationSnapshot;
+    use thread_service_api::LiveThreadSnapshot;
+    use thread_service_api::ThreadConfigSnapshot;
     use tokio::sync::Mutex;
     use tokio::sync::mpsc;
 
@@ -81,10 +82,10 @@
     }
 
     #[test]
-    fn rollback_response_rebuilds_pathless_thread_from_stored_history() -> Result<()> {
+    fn rollback_response_uses_authoritative_live_snapshots() -> Result<()> {
         let thread_id = ThreadId::from_string("00000000-0000-0000-0000-000000000789")?;
         let created_at = Utc::now();
-        let history_items = vec![
+        let display_items = vec![
             RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
                 message: "before rollback".to_string(),
                 images: None,
@@ -98,54 +99,63 @@
                 memory_citation: None,
             })),
         ];
-        let stored_thread = StoredThread {
-            thread_id,
-            rollout_path: None,
-            forked_from_id: None,
-            preview: "fallback preview".to_string(),
-            name: Some("Rollback thread".to_string()),
-            model_provider: "openai".to_string(),
-            model: None,
-            reasoning_effort: None,
-            created_at,
-            updated_at: created_at,
-            archived_at: None,
-            cwd: test_path_buf("/tmp").abs().into(),
-            cli_version: "0.0.0".to_string(),
-            source: SessionSource::Cli,
-            thread_source: None,
-            root_thread_mode: None,
-            agent_nickname: None,
-            agent_role: None,
-            agent_path: None,
-            git_info: None,
-            approval_mode: AskForApproval::OnRequest,
-            sandbox_policy: SandboxPolicy::new_read_only_policy(),
-            token_usage: None,
-            first_user_message: Some("before rollback".to_string()),
-            thread_status: None,
-            skills: Vec::new(),
-            history: Some(StoredThreadHistory {
-                thread_id,
-                items: history_items,
-            }),
+        let live_snapshot = LiveThreadSnapshot {
+            info: LiveThreadInfo {
+                session_id: thread_id.into(),
+                rollout_path: None,
+            },
+            config_snapshot: ThreadConfigSnapshot {
+                model: "gpt-5".to_string(),
+                model_provider_id: "openai".to_string(),
+                service_tier: None,
+                approval_policy: AskForApproval::OnRequest,
+                approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+                permission_profile: protocol::models::PermissionProfile::Disabled,
+                active_permission_profile: None,
+                cwd: test_path_buf("/tmp").abs(),
+                workspace_roots: Vec::new(),
+                profile_workspace_roots: Vec::new(),
+                ephemeral: false,
+                reasoning_effort: None,
+                personality: None,
+                session_source: SessionSource::Cli,
+                root_agent_path: None,
+                root_agent_role: None,
+                thread_source: None,
+            },
         };
-        let fallback_cwd = test_path_buf("/tmp").abs();
+        let display_snapshot = LiveThreadDisplaySnapshot {
+            items: display_items,
+            presentation: LiveThreadPresentationSnapshot {
+                preview: "live preview".to_string(),
+                name: Some("Rollback thread".to_string()),
+                created_at: created_at.timestamp(),
+                updated_at: created_at.timestamp(),
+                cli_version: "0.0.0".to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
 
-        let response = thread_rollback_response_from_stored_thread(
-            stored_thread,
-            thread_id.to_string(),
-            "fallback-provider",
-            &fallback_cwd,
-            ThreadLifecycleStatus::NotLoaded,
-        )
-        .expect("rollback response should rebuild from stored history");
+        let response = thread_rollback_response_from_live_snapshots(
+            thread_id,
+            &live_snapshot,
+            &display_snapshot,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
+            },
+        );
 
         assert_eq!(response.thread.id, thread_id.to_string());
         assert_eq!(response.thread.path, None);
-        assert_eq!(response.thread.preview, "fallback preview");
+        assert_eq!(response.thread.preview, "live preview");
         assert_eq!(response.thread.name.as_deref(), Some("Rollback thread"));
-        assert_eq!(response.thread.lifecycle_status, ThreadLifecycleStatus::NotLoaded);
+        assert_eq!(
+            response.thread.lifecycle_status,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
+            }
+        );
         assert_eq!(response.thread.turns.len(), 1);
         assert_eq!(response.thread.turns[0].items.len(), 2);
         Ok(())
@@ -255,7 +265,6 @@
                 self.thread_state.clone(),
                 self.thread_watch_manager.clone(),
                 Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
-                "test-provider".to_string(),
             )
             .await;
         }
@@ -353,7 +362,6 @@
                 thread_state.clone(),
                 thread_watch_manager.clone(),
                 Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
-                "test-provider".to_string(),
             )
             .await;
 

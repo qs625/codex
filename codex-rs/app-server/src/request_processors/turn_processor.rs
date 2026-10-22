@@ -1278,17 +1278,20 @@ impl TurnRequestProcessor {
                 "thread/clientRecovery/record requires the registered host lifecycle connection",
             ));
         }
-        let stored_thread = self
-            .live_thread_history
-            .read_live_thread(
-                thread_id, /*include_archived*/ false, /*include_history*/ false,
-            )
+        let live_snapshot = self
+            .live_thread_inspection
+            .live_thread_snapshot(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
-        if stored_thread.name.as_deref() != Some("/self")
-            || stored_thread.forked_from_id.is_some()
+        let display_snapshot = self
+            .live_thread_history
+            .live_thread_display_snapshot(thread_id)
+            .await
+            .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
+        if display_snapshot.presentation.name.as_deref() != Some("/self")
+            || display_snapshot.presentation.forked_from_id.is_some()
             || !matches!(
-                stored_thread.source,
+                live_snapshot.config_snapshot.session_source,
                 protocol::protocol::SessionSource::VSCode
             )
         {
@@ -1945,7 +1948,6 @@ impl TurnRequestProcessor {
             pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
             thread_watch_manager: self.thread_watch_manager.clone(),
             thread_list_state_permit: self.thread_list_state_permit.clone(),
-            fallback_model_provider: self.config.model_provider_id.clone(),
             codex_home: self.config.codex_home.to_path_buf(),
             skills_watcher: Arc::clone(&self.skills_watcher),
         }

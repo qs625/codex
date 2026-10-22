@@ -38,7 +38,6 @@ pub(super) struct ListenerTaskContext {
     pub(super) pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
     pub(super) thread_watch_manager: ThreadWatchManager,
     pub(super) thread_list_state_permit: Arc<Semaphore>,
-    pub(super) fallback_model_provider: String,
     pub(super) codex_home: PathBuf,
     pub(super) skills_watcher: Arc<SkillsWatcher>,
 }
@@ -368,7 +367,6 @@ pub(super) async fn ensure_listener_task_running(
         pending_thread_unloads,
         thread_watch_manager,
         thread_list_state_permit,
-        fallback_model_provider,
         codex_home,
         ..
     } = listener_task_context;
@@ -438,7 +436,6 @@ pub(super) async fn ensure_listener_task_running(
                         thread_state.clone(),
                         thread_watch_manager.clone(),
                         thread_list_state_permit.clone(),
-                        fallback_model_provider.clone(),
                     )
                     .await;
                 }
@@ -1202,7 +1199,6 @@ mod tests {
     use thread_service_api::LiveThreadSnapshot;
     use thread_service_api::LiveThreadUsageSnapshot;
     use thread_service_api::ThreadConfigSnapshot;
-    use thread_store_api::StoredThread;
     use thread_store_api::StoredThreadHistory;
 
     #[test]
@@ -1404,19 +1400,6 @@ mod tests {
         > {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
-
-        fn read_live_thread(
-            &self,
-            _thread_id: ThreadId,
-            _include_archived: bool,
-            _include_history: bool,
-        ) -> thread_service_api::ThreadServiceFuture<
-            '_,
-            thread_store_api::ThreadStoreResult<StoredThread>,
-        >
-        {
-            Box::pin(async { panic!("not used by listener attach tests") })
-        }
     }
 
     impl LiveThreadCommandRuntime for FakeListenerRuntime {
@@ -1615,7 +1598,6 @@ mod tests {
             pending_thread_unloads: Arc::new(Mutex::new(HashSet::new())),
             thread_watch_manager,
             thread_list_state_permit: Arc::new(Semaphore::new(1)),
-            fallback_model_provider: String::new(),
             codex_home: PathBuf::from("/tmp"),
             skills_watcher: SkillsWatcher::noop(),
         }

@@ -294,25 +294,25 @@ pub(super) async fn handle_thread_rollback_failed(
     }
 }
 
-pub(super) fn thread_rollback_response_from_stored_thread(
-    stored_thread: thread_store::StoredThread,
-    session_id: String,
-    fallback_model_provider: &str,
-    fallback_cwd: &AbsolutePathBuf,
+pub(super) fn thread_rollback_response_from_live_snapshots(
+    thread_id: ThreadId,
+    live_snapshot: &thread_service_api::LiveThreadSnapshot,
+    display_snapshot: &thread_service_api::LiveThreadDisplaySnapshot,
     loaded_status: ThreadLifecycleStatus,
-) -> std::result::Result<ThreadRollbackResponse, String> {
-    let thread_id = stored_thread.thread_id;
-    let (mut thread, history) =
-        thread_from_stored_thread(stored_thread, fallback_model_provider, fallback_cwd);
-    thread.session_id = session_id;
-    let Some(history) = history else {
-        return Err(format!(
-            "thread {thread_id} did not include persisted history after rollback"
-        ));
+) -> ThreadRollbackResponse {
+    let mut thread = crate::request_processors::project_thread_from_runtime_snapshots(
+        thread_id,
+        live_snapshot,
+        display_snapshot,
+        /*include_turns*/ true,
+    );
+    thread.lifecycle_status = match loaded_status {
+        ThreadLifecycleStatus::Final {
+            result: app_server_protocol::ThreadLifecycleFinalStatus::Completed { .. },
+        } => ThreadLifecycleStatus::completed(None),
+        status => status,
     };
-    populate_thread_turns_from_history(&mut thread, &history.items, /*active_turn*/ None);
-    thread.lifecycle_status = loaded_status;
-    Ok(ThreadRollbackResponse { thread })
+    ThreadRollbackResponse { thread }
 }
 
 pub(super) async fn respond_to_pending_interrupts(

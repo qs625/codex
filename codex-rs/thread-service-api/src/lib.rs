@@ -386,14 +386,6 @@ pub trait LiveThreadHistoryRuntime: Send + Sync {
         thread_id: ThreadId,
         include_archived: bool,
     ) -> ThreadServiceFuture<'a, ThreadStoreResult<StoredThreadHistory>>;
-
-    /// Return a full stored thread for an explicit durability operation.
-    fn read_live_thread<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        include_archived: bool,
-        include_history: bool,
-    ) -> ThreadServiceFuture<'a, ThreadStoreResult<StoredThread>>;
 }
 
 /// Copied presentation facts owned by loaded live threads.

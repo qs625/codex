@@ -588,6 +588,7 @@ use self::thread_resume_projection::*;
 use self::thread_resume_redaction::*;
 use self::thread_summary::*;
 
+pub(crate) use self::thread_processor::project_thread_from_runtime_snapshots;
 pub(crate) use self::thread_processor::thread_from_stored_thread;
 pub(crate) use self::thread_resume_projection::populate_thread_turns_from_history;
 #[cfg(test)]
