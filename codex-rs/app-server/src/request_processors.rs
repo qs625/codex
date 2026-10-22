@@ -356,7 +356,6 @@ use protocol::config_types::TrustLevel;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::dynamic_tools::DynamicToolSpec as CoreDynamicToolSpec;
 use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
 use protocol::models::ResponseItem;
 use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
@@ -2331,3 +2330,5 @@ mod build_api_turns_from_rollout_items_tests {
         );
     }
 }
+#[cfg(test)]
+use protocol::error::Result as CodexResult;

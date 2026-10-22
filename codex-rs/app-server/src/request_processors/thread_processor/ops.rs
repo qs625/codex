@@ -1819,8 +1819,8 @@ impl ThreadRequestProcessor {
         thread_id: ThreadId,
         name: String,
     ) -> Result<ThreadSetNameResponse, JSONRPCErrorError> {
-        self.thread_metadata_runtime
-            .update_thread_metadata(
+        self.persisted_thread_metadata_runtime
+            .update_persisted_thread_metadata(
                 thread_id,
                 StoreThreadMetadataPatch {
                     name: Some(Some(name.clone())),
@@ -1842,8 +1842,8 @@ impl ThreadRequestProcessor {
         let thread_id = ThreadId::from_string(&thread_id)
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
 
-        self.thread_metadata_runtime
-            .update_thread_metadata(
+        self.persisted_thread_metadata_runtime
+            .update_persisted_thread_metadata(
                 thread_id,
                 StoreThreadMetadataPatch {
                     memory_mode: Some(mode.to_core()),
@@ -1922,8 +1922,12 @@ impl ThreadRequestProcessor {
 
         let updated_thread = {
             let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
-            self.thread_metadata_runtime
-                .update_thread_metadata(thread_uuid, patch, /*include_archived*/ true)
+            self.persisted_thread_metadata_runtime
+                .update_persisted_thread_metadata(
+                    thread_uuid,
+                    patch,
+                    /*include_archived*/ true,
+                )
                 .await
                 .map_err(|err| core_thread_write_error("update thread metadata", err))?
         };

@@ -83,6 +83,8 @@ use serde::Serialize;
 use session_telemetry_api::SharedSessionTelemetry;
 use state_api::ExternalGoalSet;
 use state_api::SharedStateDbRuntime;
+use thread_store_api::StoredThread;
+use thread_store_api::ThreadMetadataPatch;
 use tokio::sync::Mutex;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
@@ -1098,6 +1100,19 @@ pub trait PersistedThreadProviderFactsRuntime: Send + Sync + 'static {
         &'a self,
         selector: PersistedThreadProviderFactsSelector,
     ) -> ThreadServiceFuture<'a, CodexResult<Option<PersistedExternalThreadFacts>>>;
+}
+
+/// Persisted thread metadata write surface.
+///
+/// Implementations own routing writes to loaded or cold threads while callers
+/// retain request validation, response projection, and live display policy.
+pub trait PersistedThreadMetadataRuntime: Send + Sync + 'static {
+    fn update_persisted_thread_metadata<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        patch: ThreadMetadataPatch,
+        include_archived: bool,
+    ) -> ThreadServiceFuture<'a, CodexResult<StoredThread>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
