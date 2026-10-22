@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Six code-health results are installed effective in Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e6ef957a62bbe8b31a` built from canonical `bafe67e8a`. Six further low-risk results are canonical through `23ae58bb7` and pending the next batched Capsule delivery.
+Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Twelve code-health results from this goal are canonical and installed effective. The latest complete Runtime Capsule is `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22dd3ab0b165c3a99a74`, built from canonical `8a11d359978638c1c3b6db08ccce56b11737957b`.
 
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
 
@@ -129,8 +129,8 @@ Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e
   depends_on: canonical `65eda6c40`
   files: Electron LSP file-target DTO/cache-key/projections and manager tests
   base_commit: `65eda6c40`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `7dccdcdf3` in the next batched Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: One pure `fileTarget.cjs` uniquely owns the DTO, cache key and describe/status/definition projections; manager retains adapter/root/command/client orchestration and shrank 316 to 222 lines. Fixed reviewer passed. LSP tests passed 15/15, renderer build and diff check passed; full test reproduced only three known unrelated source-regex failures.
   commit: owner `bae311cbd8cb5ccf81b8c21e0d18bae3a17f4004`; canonical merge `5160ef038`
 
@@ -143,8 +143,8 @@ Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e
   depends_on: canonical `65eda6c40`
   files: RightPanel pure todo/workflow projections and focused tests
   base_commit: `65eda6c40`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `7dccdcdf3` in the next batched Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: Todo status aggregation changed from four array traversals to one and is memoized by todoItems; workflow projection is memoized by thread/availableWorkflows. Reviewer caught hidden Date/time inputs in thread analysis, so that memo was fully removed and old refresh semantics preserved. Fixed reviewer passed after four rounds. New gate passed, thread-analysis/workflow tests passed 42/42, renderer build and diff check passed; one RightPanel Browser CSS assertion was confirmed already stale at the base.
   commit: owner `cd9da4288c3dfa4158f2fe39f5d29fa747960be9`; canonical merge `02be65c54`
 
@@ -157,8 +157,8 @@ Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e
   depends_on: canonical `65eda6c40`
   files: thread-service-api persisted metadata write and app-server callers
   base_commit: `65eda6c40`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `7dccdcdf3` in the next batched Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: A single-method provider-neutral `PersistedThreadMetadataRuntime` now owns persisted metadata writes; the app-server-local forwarding facade and re-export were deleted. Name and memory-mode focused tests passed; metadata update passed 7/8, with the remaining ephemeral case failing during pre-request thread/start setup and never entering this path. Debug app-server build, targeted rustfmt, residual-symbol and diff checks passed. Fixed reviewer passed.
   commit: owner `939198011ffd803d19076f2fc99bc9d503fea8d8`; canonical merge `7dccdcdf3`
 
@@ -171,8 +171,8 @@ Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e
   depends_on: canonical `594647d8b`
   files: App workspace-tab state/ref/persisted-order commit and focused gates
   base_commit: `594647d8b`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `23ae58bb7` in the next batched Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: One App-local helper now uniquely commits workspaceTabsRef, React state and persisted order; eight callers retain their own next-tab, remap/filter, active-id and fallback policy. Production code net deleted 35 lines and ownership entry points fell from eight to one. Fixed reviewer passed. Workspace tests passed 11/11, focused RightPanel ownership tests passed 13/13, renderer build and diff check passed.
   commit: owner `664cd8147`; canonical merge `88169b005`
 
@@ -185,8 +185,8 @@ Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e
   depends_on: canonical `594647d8b`
   files: Electron AppServerClient MORPHEUS_HOME defaults/seed I/O and tests
   base_commit: `594647d8b`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `23ae58bb7` in the next batched Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: One `homeDefaults.cjs` uniquely owns default materialization, config/Compact seed selection and controlled fs I/O; appServerClient retains lifecycle/orchestration and shrank 1285 to 1159 lines. Start order and CommonJS exports remain stable. Fixed reviewer passed. AppServerClient tests passed 61/61, renderer build and diff check passed; full test reproduced only three known unrelated source-regex failures.
   commit: owner `2489beb9389fcbc8b5775df0159d59a3499f3073`; canonical merge `13226717c`
 
@@ -199,10 +199,14 @@ Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e
   depends_on: canonical `594647d8b`
   files: app-server usage replay helper and four production callers
   base_commit: `594647d8b`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `23ae58bb7` in the next batched Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: Deleted the app-server-local `ThreadUsageSource` trait, bound wrapper struct/impl and four constructions. Replay and event callers now directly use existing `LiveThreadUsageRuntime`; one stateless helper retains warn/default behavior. Fixed reviewer passed. Replay modes, ThreadId forwarding, resume/compaction usage tests and debug app-server build passed; two broad integration failures occurred before or outside this helper path and were not used as success evidence.
   commit: owner `4e35adba1e69b41f39b2aaf75fd2a596d1801ccc`; canonical merge `23ae58bb7`
+
+### Second code-health batch installed acceptance
+
+Complete Runtime Capsule `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22dd3ab0b165c3a99a74` was built from canonical `8a11d359978638c1c3b6db08ccce56b11737957b`. Schema v2 and 293 entries were recomputed; Electron main/preload/renderer, release app-server, default config and signed helper were verified as darwin arm64; runtime and helper passed deep/strict code-sign checks. Restart `call_a20038355d9443f7b016099652013c9d` completed `committed_active`. Control revision 308999 reports externalCurrent, selected, activeLaunch and payloadRegistration on the new release, externalPrevious retains `sha256:b8081602...`, pendingSelection is null and phase is running. Electron and app-server process paths resolve to the new artifact. Installed CDP smoke attached to port 9223, confirmed Electron 37.10.3 and the new artifact URL, rendered the restored project/conversation/right-panel shell and reported zero console errors or warnings.
 
 - id: computer-use-cursor-latency
   owner: /self/owner_dev_3
