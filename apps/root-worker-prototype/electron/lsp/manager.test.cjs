@@ -1,7 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { LspManager } = require("./manager.cjs");
+const { LspFileTarget: FileTargetOwner } = require("./fileTarget.cjs");
+const { LspFileTarget, LspManager } = require("./manager.cjs");
 
 const TEST_ADAPTER = {
   id: "test",
@@ -11,6 +12,10 @@ const TEST_ADAPTER = {
     return "testlang";
   },
 };
+
+test("manager preserves the file target export from its dedicated owner", () => {
+  assert.equal(LspFileTarget, FileTargetOwner);
+});
 
 function createManager({
   adapter = TEST_ADAPTER,
