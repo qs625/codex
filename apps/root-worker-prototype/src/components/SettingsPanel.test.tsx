@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -7,6 +8,52 @@ import {
   AndroidConnectionSection,
   applyAndroidConnectionInfoDraft,
 } from "./SettingsPanel";
+
+test("config load and save share one settings state applier", () => {
+  const source = readFileSync(
+    new URL("./SettingsPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const applyStart = source.indexOf("  function applyConfigState(");
+  const loadStart = source.indexOf("    async function loadConfig()");
+  const saveStart = source.indexOf("  async function saveSettings()");
+  const updateDraftStart = source.indexOf("  function updateDraft(");
+
+  assert.notEqual(applyStart, -1);
+  assert.notEqual(loadStart, -1);
+  assert.notEqual(saveStart, -1);
+  assert.notEqual(updateDraftStart, -1);
+
+  const applySource = source.slice(applyStart, loadStart);
+  const loadSource = source.slice(loadStart, saveStart);
+  const saveSource = source.slice(saveStart, updateDraftStart);
+
+  for (const setter of [
+    "setFields",
+    "setProviderRegistry",
+    "setModelOptions",
+    "setConfigInventory",
+    "setResourceOverview",
+    "setUserConfigPath",
+    "setUserVersion",
+  ]) {
+    assert.equal(
+      source.match(new RegExp(`${setter}\\(state\\.`, "g"))?.length,
+      1,
+    );
+    assert.match(applySource, new RegExp(`${setter}\\(state\\.`));
+  }
+  assert.match(
+    loadSource,
+    /applyConfigState\(buildSettingsConfigState\(response\)\)/,
+  );
+  assert.match(
+    saveSource,
+    /applyConfigState\(buildSettingsConfigState\(nextRead\), \{[\s\S]*userConfigPath: response\.filePath,[\s\S]*userVersion: response\.version/,
+  );
+  assert.doesNotMatch(loadSource, /setUserConfigPath|setUserVersion/);
+  assert.doesNotMatch(saveSource, /setUserConfigPath|setUserVersion/);
+});
 
 test("Android connection section renders typed QR payload inputs", () => {
   const markup = renderToStaticMarkup(
