@@ -5,12 +5,14 @@
 
 ## 目标
 
-用户在 Morpheus 内部 Browser 浏览网页时，可以明确开启或关闭批注模式，选择一个真实页面组件，填写备注，并选择：
+用户在 Morpheus 内部 Browser 浏览网页时，可以明确开启或关闭批注模式，选择一个真实页面组件并填写备注。确认备注后，批注加入 Browser 自己的关联聊天草稿；用户可以继续输入总体要求，再从该聊天框统一发送到它明确绑定的 thread。
 
-- `Add to prompt`：只加入当前 thread 的 Conversation composer，不发送。
-- `Send now`：立即作为一次真实、typed、可 reload 的 thread 输入发送。
+Browser 关联聊天框是同一 thread 的第二个输入表面，不是第二套对话：
 
-主 Conversation 始终是完整对话与审计事实源；Browser 只负责页面选择、编辑以及窄的 Browser Context 摘要。
+- 它显示当前绑定 thread，并允许用户在发送前明确切换或确认目标。
+- 已确认的页面批注以可移除的 comment chip 加入该聊天草稿，确认批注本身不发送。
+- 用户点击关联聊天框的 Send 后，文本和全部 browser comments 通过同一次 submission gate 恰好发送一次。
+- 主 Conversation 始终是完整对话与持久审计事实源；Browser 不复制完整 transcript。
 
 ## 参考与证据边界
 
@@ -35,8 +37,11 @@
 | Comment editing | ![Codex comment entry](assets/browser-annotation/codex-annotation-comment-entry.png) | 评论在页面上下文中编辑，提交前不离开 Browser |
 | Confirmed | ![Codex comment added](assets/browser-annotation/codex-annotation-comment-added.png) | 确认后关闭编辑器并清除临时 outline |
 | Esc cleanup | ![Codex Esc cleanup](assets/browser-annotation/codex-annotation-escape-cleanup.png) | `Esc` 将 `批注` 恢复为 off，并清除 outline、锚点和编辑器 |
+| Browser 关联聊天框 | ![Codex Browser linked chat](assets/browser-annotation/codex-browser-linked-chat.png) | 页面右下角提供与当前 conversation 绑定的浮动聊天框；批注与总体要求从这里统一发送 |
 
-Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里仅采用已经真实验证的 toggle、hover、locked selection、anchored editor 和 cleanup 语义。
+运行态观察确认聊天框 header 显示当前 conversation 名称并提供切换入口，输入区带附件、语音和发送控制。shipped artifact 的静态证据进一步显示提交结构包含 `browser_annotations`，并在模型上下文中形成 `# Browser comments:`；这支持“批注是关联聊天提交的结构化上下文”，不支持另起一套 Browser transcript。
+
+Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里采用已经真实验证的 toggle、hover、locked selection、anchored editor、linked chat 和 cleanup 语义。
 
 ### 当前 Morpheus 安装态与预期状态图
 
@@ -48,7 +53,9 @@ Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里仅采用�
 
 ![Morpheus Editing 状态图](assets/browser-annotation/morpheus-expected-editing.png)
 
-两张图是基于当前安装态 baseline 的预期状态 mockup，不是已实现截图。它们保留现有三栏、Conversation、右侧 Browser/Browser Context、toolbar 和紧凑密度，只增加批注状态反馈。
+![Morpheus Browser 关联聊天状态图](assets/browser-annotation/morpheus-browser-linked-chat.png)
+
+三张图是基于当前安装态 baseline 的预期状态 mockup，不是已实现截图。它们保留现有三栏、Conversation、右侧 Browser/Browser Context、toolbar 和紧凑密度，只增加批注状态反馈与 Browser 关联聊天框。
 
 ## 逐步交互
 
@@ -161,10 +168,10 @@ Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里仅采用�
 
 - 编辑器同时展示所选组件摘要和用户备注。
 - 空备注不能提交。
-- 长文本有界展示，完整值仍进入确认后的 typed input。
+- 长文本有界展示，完整值仍进入确认后的 browser comment。
 - 输入期间不自动发送，不生成第二套 Browser 对话。
 
-### Step 6A：Add to prompt
+### Step 6：确认批注并加入 Browser 关联聊天
 
 当前截图：
 
@@ -172,64 +179,68 @@ Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里仅采用�
 
 动作：
 
-1. 用户点击 `Add to prompt`。
+1. 用户点击浮层编辑器的确认按钮。
 
 结果截图：
 
-![批注编辑器中的 Add to prompt](assets/browser-annotation/morpheus-expected-editing.png)
+![Morpheus Browser 关联聊天](assets/browser-annotation/morpheus-browser-linked-chat.png)
 
 预期结果：
 
-- Conversation composer 上方新增一个可移除的 Browser Annotation attachment。
-- 不触发发送，thread 中不新增用户消息。
-- attachment 只属于当前 thread；切换 thread 不串线，返回后仍可恢复。
-- 用户可移除 attachment；移除后 Browser Context 的 saved count 同步更新。
-- 正常点击 composer Send 时，annotation 与用户文本走同一次 submission gate，恰好发送一次。
+- 关闭行内编辑器，将批注作为可移除 comment chip 加入当前 Browser tab 的关联聊天草稿。
+- 关联聊天框 header 明确显示绑定 thread；不得只依赖隐含的“当前 thread”。
+- comment chip 显示编号、页面/组件摘要和备注预览；点击可回看，`×` 可移除。
+- 确认批注不触发发送，thread 中不新增用户消息，也不启动 turn。
+- 页面 selection marker 保留，便于继续添加多个批注；再次点击 `Annotate` 或 `Esc` 退出选择模式，但已确认的 comment chips 保留在聊天草稿。
+- draft 按 Browser tab + thread 绑定；切 tab 或 thread 不得串线。
 
-### Step 6B：Send now
+### Step 7：在关联聊天框补充要求并发送
 
 当前截图：
 
-![批注编辑器 mockup](assets/browser-annotation/morpheus-expected-editing.png)
+![Morpheus Browser 关联聊天草稿](assets/browser-annotation/morpheus-browser-linked-chat.png)
 
 动作：
 
-1. 用户点击 `Send now`。
+1. 用户可在关联聊天框输入总体要求。
+2. 用户确认 header 中的目标 thread。
+3. 用户点击关联聊天框的 Send。
 
 结果截图：
 
-![发送前的 Browser Annotation 编辑状态](assets/browser-annotation/morpheus-expected-editing.png)
+![发送前的 Browser 关联聊天状态](assets/browser-annotation/morpheus-browser-linked-chat.png)
 
 预期结果：
 
-- 通过现有 thread submission gate 发送一次真实 `BrowserAnnotation` input。
+- 用户文本、页面 URL、页面证据和全部 browser comments 组成同一次 typed submission。
+- 通过现有 thread submission gate 发送到 header 显示的绑定 thread，恰好一次。
 - Conversation 立即出现 typed audit entry，包含页面、组件摘要、备注和来源 URL。
 - Browser Context 只显示 latest delivery 和有限活动摘要，不复制完整对话。
-- provider 实际看到的文本与 Conversation 展示的 typed input 同源。
-- 成功后关闭 editor/selection；Annotate 模式回到 off。
+- provider 实际收到的用户要求与结构化 browser comments，必须和 Conversation 展示的 typed input 同源。
+- 成功后清空该 Browser 关联聊天草稿及已发送 markers；Annotate 模式回到 off。
 
-### Step 7：发送失败与重试
+### Step 8：发送失败与重试
 
 当前截图：
 
-![批注编辑器 mockup](assets/browser-annotation/morpheus-expected-editing.png)
+![Browser 关联聊天草稿](assets/browser-annotation/morpheus-browser-linked-chat.png)
 
 动作：
 
-1. 用户点击 `Send now`，但 thread unavailable、权限失败或 transport 暂时失败。
+1. 用户从关联聊天框发送，但 thread unavailable、权限失败或 transport 暂时失败。
 
 结果截图：
 
-![Browser Context 与编辑器所在位置](assets/browser-annotation/morpheus-expected-editing.png)
+![Browser 关联聊天错误所在位置](assets/browser-annotation/morpheus-browser-linked-chat.png)
 
 预期结果：
 
-- 错误在 editor 与 Browser Context 中可见。
-- 保留选择与备注，允许 retry 或 cancel。
+- 错误在关联聊天框与 Browser Context 中可见。
+- 保留用户文本、comment chips 与 markers，允许 retry、移除单条 comment 或取消整个草稿。
 - retry 复用同一用户意图，不生成重复 delivery。
 - thread 已切换时必须明确显示目标变化，并要求重新确认，不能静默发到错误 thread。
 
-### Step 8：reload、tab switch 与 stale
+### Step 9：reload、tab switch 与 stale
 
 当前截图：
 
@@ -264,14 +275,20 @@ Selecting
 
 Editing
   ├─ reselect component → Editing(new locked selection)
-  ├─ Add to prompt → SavedToComposer → Off
-  ├─ Send now → Sending
+  ├─ confirm comment → LinkedChatDraft(comment chip)
   ├─ Cancel / click Annotate / Esc → Off
   └─ reload / stale → Stale
 
+LinkedChatDraft
+  ├─ add another comment → Selecting
+  ├─ remove comment → LinkedChatDraft
+  ├─ type overall request → LinkedChatDraft
+  ├─ Send → Sending
+  └─ switch bound thread → ReconfirmDestination
+
 Sending
   ├─ success → Delivered → Off
-  └─ failure → Editing(error, retryable)
+  └─ failure → LinkedChatDraft(error, retryable)
 ```
 
 ## 必须满足的验收
@@ -280,7 +297,9 @@ Sending
 - `Esc`、Cancel、tab switch、reload、tab close 都执行完整 cleanup。
 - 开启后真实页面组件可 hover 高亮并点击选择。
 - active button 与页面真实 selection mode 必须一致，不能假激活。
-- `Add to prompt` 不发送；`Send now` 恰好发送一次。
+- 确认单条批注只加入 Browser 关联聊天草稿，不发送。
+- 关联聊天框明确显示绑定 thread；切换目标后必须重新确认。
+- 关联聊天框 Send 将总体要求与全部 browser comments 作为同一 submission 恰好发送一次。
 - live Conversation 与 reload 后 typed audit 一致。
 - tab/thread/generation 绑定明确；stale 不允许提交。
 - main/preload sender、top-frame、tab 与 generation 安全校验保持。
