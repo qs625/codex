@@ -32,6 +32,7 @@ import {
   type ProviderRegistryEntry,
   type ResourceOverviewSection,
   type ResourceOverviewRow,
+  type SettingsConfigState,
   type SettingsFieldSection,
 } from "../lib/configSettings";
 import { toErrorMessage } from "../lib/shared";
@@ -112,6 +113,22 @@ export function SettingsPanel({
     [accountResponse],
   );
 
+  function applyConfigState(
+    state: SettingsConfigState,
+    fallback: {
+      userConfigPath?: string | null;
+      userVersion?: string | null;
+    } = {},
+  ) {
+    setFields(state.fields);
+    setProviderRegistry(state.providerRegistry);
+    setModelOptions(state.modelOptions);
+    setConfigInventory(state.configInventory);
+    setResourceOverview(state.resourceOverview);
+    setUserConfigPath(state.userConfigPath ?? fallback.userConfigPath ?? null);
+    setUserVersion(state.userVersion ?? fallback.userVersion ?? null);
+  }
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -159,14 +176,7 @@ export function SettingsPanel({
         if (cancelled) {
           return;
         }
-        const state = buildSettingsConfigState(response);
-        setFields(state.fields);
-        setProviderRegistry(state.providerRegistry);
-        setModelOptions(state.modelOptions);
-        setConfigInventory(state.configInventory);
-        setResourceOverview(state.resourceOverview);
-        setUserConfigPath(state.userConfigPath);
-        setUserVersion(state.userVersion);
+        applyConfigState(buildSettingsConfigState(response));
         setStatus("ready");
       } catch (loadError) {
         if (cancelled) {
@@ -262,14 +272,10 @@ export function SettingsPanel({
         includeLayers: true,
         cwd: workspacePath || null,
       })) as ConfigReadResponse;
-      const state = buildSettingsConfigState(nextRead);
-      setFields(state.fields);
-      setProviderRegistry(state.providerRegistry);
-      setModelOptions(state.modelOptions);
-      setConfigInventory(state.configInventory);
-      setResourceOverview(state.resourceOverview);
-      setUserConfigPath(state.userConfigPath ?? response.filePath ?? null);
-      setUserVersion(state.userVersion ?? response.version ?? null);
+      applyConfigState(buildSettingsConfigState(nextRead), {
+        userConfigPath: response.filePath,
+        userVersion: response.version,
+      });
       setNotice(
         buildSaveNotice(response.status, Boolean(params.reloadUserConfig)),
       );
