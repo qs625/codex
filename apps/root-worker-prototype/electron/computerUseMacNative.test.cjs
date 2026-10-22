@@ -224,7 +224,7 @@ test("Swift target-bound MCP actions publish the persistent cursor without visib
   );
   assert.match(
     helperSource,
-    /func mcpMoveSemanticCursorBeforeDispatch\([\s\S]*mcpPublishOverlay\([\s\S]*usleep\(useconds_t\(180 \* 1_000\)\)/,
+    /func mcpMoveSemanticCursorBeforeDispatch\([\s\S]*mcpPublishOverlay\(/,
   );
   const moveStart = helperSource.indexOf(
     "func mcpMoveSemanticCursorBeforeDispatch(",
@@ -235,6 +235,7 @@ test("Swift target-bound MCP actions publish the persistent cursor without visib
   );
   const moveSource = helperSource.slice(moveStart, moveEnd);
   assert.doesNotMatch(moveSource, /targetVisibility|return false/);
+  assert.doesNotMatch(moveSource, /usleep/);
   assert.doesNotMatch(executeSource, /overlayPublicationFailed/);
   assert.doesNotMatch(helperSource, /CGWarpMouseCursorPosition/);
 });
@@ -319,6 +320,42 @@ test("Swift P2 routing never activates targets and gates raw input on exact fore
   assert.match(
     helperSource,
     /evidenceObject\?\["dispatchMode"\] as\? String == "unsupported"[\s\S]*evidenceObject\?\["dispatched"\] as\? Bool != true[\s\S]*status = "blocked"/,
+  );
+});
+
+test("Swift verified keyboard fallback publishes one cursor action fact without delaying native dispatch for animation", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const executeStart = helperSource.indexOf("func executeMcpAction(");
+  const executeEnd = helperSource.indexOf(
+    "func mcpMoveSemanticCursorBeforeDispatch(",
+    executeStart,
+  );
+  const executeSource = helperSource.slice(executeStart, executeEnd);
+  const publishStart = helperSource.indexOf(
+    "func mcpMoveSemanticCursorBeforeDispatch(",
+  );
+  const publishEnd = helperSource.indexOf(
+    "func runNativeHelperCommand(",
+    publishStart,
+  );
+  const publishSource = helperSource.slice(publishStart, publishEnd);
+
+  assert.match(
+    executeSource,
+    /case "type", "typeText", "key", "pressKey", "hotkey", "paste":[\s\S]*let actionFact = mcpPublishDispatchedAction\([\s\S]*actionState: "press"[\s\S]*method: "keyboard-pid-fallback"[\s\S]*runNativeHelperCommand\(type, nativeAction\)[\s\S]*result\["actionFact"\] = actionFact/,
+  );
+  assert.match(
+    publishSource,
+    /let point = mcpVisualPoint\(action: action, evidence: \[:\]\) \?\? session\.agentCursor/,
+  );
+  assert.match(
+    publishSource,
+    /recordMovement: false[\s\S]*"dispatchState": "pending"[\s\S]*"systemCursorMoved": false/,
+  );
+  assert.doesNotMatch(publishSource, /usleep|CGWarpMouseCursorPosition/);
+  assert.match(
+    helperSource,
+    /func mcpVisualPoint\([\s\S]*evidence\["actionFact"\] as\? \[String: Any\][\s\S]*mcpPoint\(actionFact\["point"\]\)/,
   );
 });
 
@@ -1413,6 +1450,42 @@ struct Probe {
         "reason": "target window disappeared",
       ]
     )
+    let keyboardAction: [String: Any] = ["type": "key", "key": "tab"]
+    let keyboardActionEvidence: [String: Any] = [
+      "ok": true,
+      "method": "keyboard-pid-fallback",
+      "dispatched": true,
+      "actionFact": [
+        "action": "key",
+        "point": ["x": 30.0, "y": 40.0],
+        "state": "press",
+        "method": "keyboard-pid-fallback",
+        "systemCursorMoved": false,
+      ],
+    ]
+    let keyboardSuccessProof = mcpEvidenceWithVisualProof(
+      keyboardActionEvidence,
+      action: keyboardAction,
+      overlay: ["visible": true, "publication": "window-bound"],
+      proofStatus: "completed",
+      nativeDispatch: "completed"
+    )
+    let keyboardFailureProof = mcpEvidenceWithVisualProof(
+      keyboardActionEvidence,
+      action: keyboardAction,
+      overlay: ["visible": true, "publication": "window-bound"],
+      proofStatus: "failed",
+      nativeDispatch: "failed",
+      error: "dispatch failed"
+    )
+    let keyboardPostObservationFailureProof = mcpEvidenceWithVisualProof(
+      keyboardActionEvidence,
+      action: keyboardAction,
+      overlay: ["visible": false, "publication": "observation-failed"],
+      proofStatus: "completed",
+      nativeDispatch: "completed",
+      error: "post-action observation failed"
+    )
     let pointlessOverlaySession = McpComputerUseSession(
       id: "pointless-overlay",
       args: ["app": "target.app"]
@@ -1744,6 +1817,9 @@ struct Probe {
       "directLegacySessionCount": directLegacySessions.count,
       "targetVisibilityEvidence": targetVisibilityEvidence,
       "visualProofFailure": visualProofFailure,
+      "keyboardSuccessProof": keyboardSuccessProof,
+      "keyboardFailureProof": keyboardFailureProof,
+      "keyboardPostObservationFailureProof": keyboardPostObservationFailureProof,
       "pointlessOverlay": pointlessOverlay,
       "pointlessOverlayAgentCursor": pointlessOverlaySession.agentCursor as Any,
       "pointlessOverlayPathCount": pointlessOverlaySession.pointerPath.count,
@@ -2316,6 +2392,18 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.match(
     output.visualProofFailure.visualProof.error,
     /target window disappeared/,
+  );
+  assert.equal(
+    output.keyboardSuccessProof.visualProof.logicalMovement,
+    "completed",
+  );
+  assert.equal(
+    output.keyboardFailureProof.visualProof.logicalMovement,
+    "completed",
+  );
+  assert.equal(
+    output.keyboardPostObservationFailureProof.visualProof.logicalMovement,
+    "completed",
   );
   assert.equal(output.pointlessOverlay.visible, false);
   assert.deepEqual(output.pointlessOverlayAgentCursor, { x: 10, y: 20 });

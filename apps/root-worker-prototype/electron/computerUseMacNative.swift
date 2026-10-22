@@ -4803,6 +4803,10 @@ func mcpVisualPoint(action: [String: Any], evidence: Any) -> [String: Double]? {
     if let point = mcpPoint(evidence["point"]) {
       return point
     }
+    if let actionFact = evidence["actionFact"] as? [String: Any],
+      let point = mcpPoint(actionFact["point"]) {
+      return point
+    }
     if let matched = evidence["matchedElement"] as? [String: Any] {
       if let point = mcpPoint(matched["point"] ?? matched["center"]) {
         return point
@@ -4938,7 +4942,15 @@ func executeMcpAction(
       let targetPid = number(targetAppFact["processIdentifier"]).map(Int.init) {
       nativeAction["targetPid"] = targetPid
     }
-    return runNativeHelperCommand(type, nativeAction)
+    let actionFact = mcpPublishDispatchedAction(
+      session,
+      action: action,
+      actionState: "press",
+      method: "keyboard-pid-fallback"
+    )
+    var result = runNativeHelperCommand(type, nativeAction)
+    result["actionFact"] = actionFact
+    return result
   case "wait":
     let waitMs = boundedMcpInt(action["ms"], fallback: 1_000, min: 0, max: 10_000)
     usleep(useconds_t(waitMs * 1_000))
@@ -5101,16 +5113,39 @@ func mcpMoveSemanticCursorBeforeDispatch(
   actionState: String,
   method: String
 ) {
-  let overlay = mcpPublishOverlay(
+  _ = mcpPublishOverlay(
     session,
     point: point,
     actionType: actionType,
     actionState: actionState,
     method: method
   )
-  if overlay["visible"] as? Bool == true {
-    usleep(useconds_t(180 * 1_000))
-  }
+}
+
+func mcpPublishDispatchedAction(
+  _ session: McpComputerUseSession,
+  action: [String: Any],
+  actionState: String,
+  method: String
+) -> [String: Any] {
+  let point = mcpVisualPoint(action: action, evidence: [:]) ?? session.agentCursor
+  let overlay = mcpPublishOverlay(
+    session,
+    point: point,
+    actionType: action["type"] as? String,
+    actionState: actionState,
+    method: method,
+    recordMovement: false
+  )
+  return [
+    "action": action["type"] as Any,
+    "point": point as Any,
+    "state": actionState,
+    "dispatchState": "pending",
+    "method": method,
+    "overlayPublication": overlay["publication"] as Any,
+    "systemCursorMoved": false,
+  ]
 }
 
 func runNativeHelperCommand(_ command: String, _ payload: [String: Any]) -> [String: Any] {
