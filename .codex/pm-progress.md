@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. The current batch has three canonical results: frontend composer submission ownership, provider-neutral live history reads, and Electron Git panel parsing ownership. All three are pending one complete Runtime Capsule delivery from canonical `cc0ff7b4c`.
+Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Six code-health results are now canonical through `86a0b33a7`: composer submission ownership, provider-neutral live history reads, Git panel parsing, Terminal replay/cache, renderer model catalog, and feedback rollout-path reads. All six are pending one complete Runtime Capsule delivery.
 
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
 
@@ -73,6 +73,48 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   next_action: Include canonical `cc0ff7b4c` in the next complete Runtime Capsule delivery.
   validation: `gitPanel.cjs` shrank 839 to 545 lines and delegates/re-exports one 316-line pure `gitPanelParsing.cjs`; no double implementation remains. Fixed reviewer passed. Git panel tests passed 24/24 and renderer production build/diff check passed. Full `pnpm test` has three reproducible pre-existing source-regex failures in Browser navigation/package-mac files not touched by this tranche.
   commit: owner `6a5aaf08d54cf1360ea26013ef9c7cce2bba3f5c`; canonical merge `cc0ff7b4c`
+
+- id: code-health-24-terminal-replay-boundary
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `cleanup/terminal-replay-boundary`
+  task_type: electron_code_health
+  depends_on: canonical `af14c255b`
+  files: Electron Terminal bounded replay, sequence and command-output cache plus focused tests
+  base_commit: `af14c255b`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `86a0b33a7` in the next complete Runtime Capsule delivery.
+  validation: One new pure `terminalReplay.cjs` uniquely owns the 1 MiB byte budget, safe truncation, sequence duplicate/gap handling and command-output cache lifecycle. `terminalPanel.cjs` retains orchestration and shrank 909 to 694 lines. Reviewer found one residual cap decision; owner moved it behind `createTerminalReplayState`, added an ownership assertion, and follow-up review passed. Terminal tests passed 56/56, renderer build and diff check passed. Full `pnpm test` reproduced only the three known unrelated Browser/package source-regex failures.
+  commit: owner `5fc5b5aba6b478e8af0063ea2b9362277a6d7cb1`; canonical merge `c3c646061`
+
+- id: code-health-25-renderer-model-catalog-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `cleanup/renderer-model-catalog-owner`
+  task_type: frontend_code_health
+  depends_on: canonical `af14c255b`
+  files: App model catalog ownership, NewThread and RunConfigPicker consumers, focused tests
+  base_commit: `af14c255b`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `86a0b33a7` in the next complete Runtime Capsule delivery.
+  validation: App is the sole renderer owner of model catalog I/O, normalization, loading and error state; NewThread and RunConfigPicker consume ordinary props and retain only local selection/fallback derivation. Production `src` has one `listModels()` call instead of three. Fixed reviewer completed three rounds and passed after stale retry expectations and loading-edge protection were corrected. Focused tests passed 79/79, renderer build and diff check passed.
+  commit: owner `a5b74443a17ec61a2357b205262b9fb9116cafa7`; canonical merge `9cd3ed9dc`
+
+- id: code-health-26-feedback-rollout-path-boundary
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `cleanup/feedback-rollout-path-boundary`
+  task_type: backend_code_health
+  depends_on: canonical `af14c255b`
+  files: feedback processor and feedback-specific live rollout-path copied read
+  base_commit: `af14c255b`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `86a0b33a7` in the next complete Runtime Capsule delivery.
+  validation: FeedbackRequestProcessor no longer depends on broad `LiveThreadInspectionRuntime`; `LiveThreadFeedbackRuntime` exposes one live-only copied rollout path for native/external threads while app-server retains live-first/cold-StateDb fallback policy. Fixed reviewer passed. Thread-service and app-server focused tests, targeted rustfmt, debug app-server build and diff check passed.
+  commit: owner `3aa315f2c663e261c15737783bcf9d4a1a15ed6f`; canonical merge `86a0b33a7`
 
 - id: computer-use-cursor-latency
   owner: /self/owner_dev_3
