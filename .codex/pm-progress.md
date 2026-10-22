@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Twelve code-health results from this goal are installed effective in Runtime Capsule `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22dd3ab0b165c3a99a74`, built from canonical `8a11d359978638c1c3b6db08ccce56b11737957b`. Three final low-risk cleanups are canonical through `4a389cbd2` and pending a complete Capsule delivery.
+Goal completed after the 2026-10-23 07:00 Asia/Shanghai deadline: fifteen Morpheus code-health and performance tranches have explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. All fifteen are installed effective in Runtime Capsule `sha256:2786f027b47ef671f15aaf6a2592d7adb834cfd4e900848a99ac4ef586c5a2e8`, built from canonical `ec8ce1d673cf708238e8aa4ff45586f3dff4269f`.
 
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
 
@@ -217,8 +217,8 @@ Complete Runtime Capsule `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22d
   depends_on: canonical `bad1d994a`
   files: SettingsPanel config snapshot state application and focused tests
   base_commit: `bad1d994a`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `4a389cbd2` in a complete Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: A component-local applier uniquely owns seven config snapshot setters; load/save retain I/O, cancellation, status/error/notice and path/version fallback policy. Fourteen duplicated setter sites became seven. Fixed reviewer passed. Settings/config tests passed 28/28, renderer build and diff check passed.
   commit: owner `dd52eead8`; canonical merge `e4fc24e18`
 
@@ -231,8 +231,8 @@ Complete Runtime Capsule `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22d
   depends_on: canonical `bad1d994a`
   files: unreachable private self-project/workspace helpers only
   base_commit: `bad1d994a`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `4a389cbd2` in a complete Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: Deleted six non-exported, repo-unreferenced helpers and 42 lines without changing any export or live workspace/self/AppServer path. Fixed reviewer passed. Focused tests passed 83/83, renderer build, residual-symbol and diff checks passed; full test reproduced only three known unrelated source-regex failures.
   commit: owner `17f2674d311f4de0fc5cadb406ebe6604af244cd`; canonical merge `c57184709`
 
@@ -245,10 +245,14 @@ Complete Runtime Capsule `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22d
   depends_on: canonical `bad1d994a`
   files: app-server steer adapter and TurnRequestProcessor wiring
   base_commit: `bad1d994a`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `4a389cbd2` in a complete Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: Deleted the 44-line `AppServerLiveThreadSteerRuntime` trait/blanket adapter; TurnRequestProcessor now directly depends on existing native-only `NativeThreadSteerRuntime`. External-root gate ordering and all steer/analytics mappings remain. Fixed reviewer passed. Focused steer, client metadata, status and external-root tests, debug app-server build, targeted rustfmt, residual-symbol and diff checks passed.
   commit: owner `8a1bc7f961821628d1418ea5792cb8a915468f24`; canonical merge `4a389cbd2`
+
+### Final code-health batch installed acceptance
+
+Complete Runtime Capsule `sha256:2786f027b47ef671f15aaf6a2592d7adb834cfd4e900848a99ac4ef586c5a2e8` was built from canonical `ec8ce1d673cf708238e8aa4ff45586f3dff4269f`. Its manifest has schema v2 and 293 entries (166 directories, 113 files and 14 symlinks), source commit `ec8ce1d673cf708238e8aa4ff45586f3dff4269f`, SHA-256 `1c23c1373cb8dc30da8e3a90a350f5b55a02f30ed74711c714e86530b7457158`, and the app passed deep/strict code-sign verification. Restart `call_26ce32ce176741f9887a5f2e1079c880` completed `committed_active`. Control revision 309328 reports externalCurrent, selected, activeLaunch and payloadRegistration on the final release, externalPrevious retains `sha256:98b14c9c...`, phase is running and no pending selection exists. Electron, renderer and app-server process paths resolve to the final artifact. Installed self-debug attached to CDP port 9223, confirmed the exact artifact URL and Electron 37.10.3, rendered the `/self` project/goal shell, and reported zero console errors or warnings.
 
 - id: computer-use-cursor-latency
   owner: /self/owner_dev_3
