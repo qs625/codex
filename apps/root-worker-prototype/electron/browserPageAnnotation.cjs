@@ -5,12 +5,12 @@ const BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL =
   "codex:browser-page:annotation-command";
 const BROWSER_PAGE_ANNOTATION_EVENT_CHANNEL =
   "codex:browser-page:annotation-event";
-const BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL =
-  "codex:browser:annotation";
+const BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL = "codex:browser:annotation";
 
 const MAX_URL_LENGTH = 2_048;
 const MAX_NAME_LENGTH = 256;
 const MAX_TEXT_LENGTH = 512;
+const MAX_COMMENT_LENGTH = 1_200;
 const MAX_ATTRIBUTE_LENGTH = 512;
 const MAX_ERROR_CODE_LENGTH = 64;
 const MAX_SELECTION_ID_LENGTH = 128;
@@ -89,6 +89,15 @@ function normalizeBrowserPageAnnotationEvent(payload) {
     };
   }
 
+  if (payload.type === "cancelled") {
+    return {
+      version: BROWSER_PAGE_ANNOTATION_VERSION,
+      type: "cancelled",
+      generation: payload.generation,
+      url,
+    };
+  }
+
   if (payload.type === "error") {
     const code = boundedString(payload.code, MAX_ERROR_CODE_LENGTH);
     if (code === null || !code) {
@@ -121,6 +130,7 @@ function normalizeBrowserPageAnnotationEvent(payload) {
     url,
     selectionId,
     element,
+    comment: optionalBoundedString(payload.comment, MAX_COMMENT_LENGTH) ?? "",
   };
 }
 
@@ -130,9 +140,7 @@ function normalizeSelectionIds(value) {
   }
   return value
     .slice(0, 8)
-    .map((selectionId) =>
-      boundedString(selectionId, MAX_SELECTION_ID_LENGTH),
-    )
+    .map((selectionId) => boundedString(selectionId, MAX_SELECTION_ID_LENGTH))
     .filter(Boolean);
 }
 
@@ -200,7 +208,11 @@ function normalizeElementDescriptor(element) {
 }
 
 function normalizeAttributes(attributes) {
-  if (!attributes || typeof attributes !== "object" || Array.isArray(attributes)) {
+  if (
+    !attributes ||
+    typeof attributes !== "object" ||
+    Array.isArray(attributes)
+  ) {
     return {};
   }
   const normalized = {};

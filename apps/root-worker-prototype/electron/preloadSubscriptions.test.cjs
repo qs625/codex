@@ -3,6 +3,7 @@ const test = require("node:test");
 const { EventEmitter } = require("node:events");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
+const vm = require("node:vm");
 
 const { subscribeIpcState } = require("./preloadSubscriptions.cjs");
 
@@ -43,8 +44,14 @@ test("subscribeIpcState delivers valid state and unsubscribes cleanly", () => {
 test("preload entry keeps subscription helper self-contained for sandbox", () => {
   const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
 
-  assert.doesNotMatch(preloadSource, /require\("\.\/preloadSubscriptions\.cjs"\)/);
-  assert.match(preloadSource, /function subscribeIpcState\(channel, listener\)/);
+  assert.doesNotMatch(
+    preloadSource,
+    /require\("\.\/preloadSubscriptions\.cjs"\)/,
+  );
+  assert.match(
+    preloadSource,
+    /function subscribeIpcState\(channel, listener\)/,
+  );
   assert.match(preloadSource, /typeof listener !== "function"/);
   assert.match(
     preloadSource,
@@ -58,12 +65,60 @@ test("preload entry keeps subscription helper self-contained for sandbox", () =>
     preloadSource,
     /subscribeBrowserAnnotation\(listener\) \{[\s\S]*subscribeIpcState\("codex:browser:annotation", listener\)/,
   );
-  assert.match(
-    preloadSource,
-    /setBrowserAnnotationMode:annotation:set/,
-  );
+  assert.match(preloadSource, /setBrowserAnnotationMode:annotation:set/);
   assert.match(
     preloadSource,
     /setBrowserAnnotationSelections:annotation:selections/,
   );
+});
+
+test("packaged preload invokes the exact registered browser annotation channels", async () => {
+  const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
+  const invocations = [];
+  let exposedApi = null;
+  const ipcRenderer = new EventEmitter();
+  ipcRenderer.invoke = async (channel, ...args) => {
+    invocations.push({ channel, args });
+    return { ok: true };
+  };
+
+  vm.runInNewContext(preloadSource, {
+    require(specifier) {
+      assert.equal(specifier, "electron");
+      return {
+        contextBridge: {
+          exposeInMainWorld(name, api) {
+            assert.equal(name, "codexDesktop");
+            exposedApi = api;
+          },
+        },
+        ipcRenderer,
+      };
+    },
+  });
+
+  const mode = {
+    enabled: true,
+    surfaceId: "right-panel",
+    tabId: "browser-tab-1",
+  };
+  const selections = {
+    surfaceId: "right-panel",
+    tabId: "browser-tab-1",
+    retainedSelectionIds: ["2:1"],
+    previewSelectionId: null,
+  };
+  await exposedApi.setBrowserAnnotationMode(mode);
+  await exposedApi.setBrowserAnnotationSelections(selections);
+
+  assert.deepEqual(invocations, [
+    {
+      channel: "codex:browser:annotation:set",
+      args: [mode],
+    },
+    {
+      channel: "codex:browser:annotation:selections",
+      args: [selections],
+    },
+  ]);
 });

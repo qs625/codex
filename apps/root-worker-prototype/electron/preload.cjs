@@ -30,12 +30,17 @@ function invokeChannelGroup(prefix, entries) {
     typeof entries === "string" ? entries.trim().split(/\s+/) : entries;
   return Object.fromEntries(
     normalizedEntries.map((entry) => {
-      const [methodName, channelName = methodName] =
-        typeof entry === "string" && entry.includes(":")
-          ? entry.split(":", 2)
-          : Array.isArray(entry)
-            ? entry
-            : [entry];
+      let methodName;
+      let channelName;
+      if (Array.isArray(entry)) {
+        [methodName, channelName = methodName] = entry;
+      } else {
+        const separatorIndex = entry.indexOf(":");
+        methodName =
+          separatorIndex < 0 ? entry : entry.slice(0, separatorIndex);
+        channelName =
+          separatorIndex < 0 ? entry : entry.slice(separatorIndex + 1);
+      }
       return [methodName, `${prefix}${channelName}`];
     }),
   );

@@ -8,6 +8,7 @@ const EVENT_CHANNEL = "codex:browser-page:annotation-event";
 const MAX_URL_LENGTH = 2_048;
 const MAX_NAME_LENGTH = 256;
 const MAX_TEXT_LENGTH = 512;
+const MAX_COMMENT_LENGTH = 1_200;
 const MAX_ATTRIBUTE_LENGTH = 512;
 const ALLOWED_ATTRIBUTES = [
   "alt",
@@ -25,6 +26,11 @@ if (window.top === window) {
   let generation = 0;
   let overlayHost = null;
   let overlayShadow = null;
+  let hoverOutline = null;
+  let hoveredElement = null;
+  let editor = null;
+  let editorInput = null;
+  let editorSelectionId = null;
   const selectedElements = new Map();
   const overlayOutlines = new Map();
   let previewSelectionId = null;
@@ -57,17 +63,18 @@ if (window.top === window) {
       scheduleOverlayUpdate();
       return;
     }
-    if (
-      command.type !== "set-mode" ||
-      typeof command.enabled !== "boolean"
-    ) {
+    if (command.type !== "set-mode" || typeof command.enabled !== "boolean") {
       return;
     }
-    enabled = command.enabled;
+    disableAnnotation();
     generation = command.generation;
-    if (enabled) {
+    enabled = command.enabled;
+    if (command.enabled) {
       ensureOverlay();
+      document.addEventListener("mouseover", handleMouseOver, true);
+      document.addEventListener("mouseout", handleMouseOut, true);
       document.addEventListener("click", handleClick, true);
+      document.addEventListener("keydown", handleKeyDown, true);
       window.addEventListener("scroll", scheduleOverlayUpdate, true);
       window.addEventListener("resize", scheduleOverlayUpdate, true);
       mutationObserver = new MutationObserver(scheduleOverlayUpdate);
@@ -75,13 +82,37 @@ if (window.top === window) {
         childList: true,
         subtree: true,
       });
-    } else {
-      disableAnnotation();
+      sendEvent({ type: "ready" });
     }
-    sendEvent({ type: "ready" });
   });
 
   window.addEventListener("pagehide", disableAnnotation, { once: true });
+
+  function handleMouseOver(event) {
+    if (
+      !enabled ||
+      !(event.target instanceof Element) ||
+      overlayHost?.contains(event.target)
+    ) {
+      return;
+    }
+    hoveredElement = event.target;
+    updateHoverOverlay();
+  }
+
+  function handleMouseOut(event) {
+    if (event.target !== hoveredElement) {
+      return;
+    }
+    if (
+      event.relatedTarget instanceof Element &&
+      hoveredElement.contains(event.relatedTarget)
+    ) {
+      return;
+    }
+    hoveredElement = null;
+    updateHoverOverlay();
+  }
 
   function handleClick(event) {
     if (!enabled || !(event.target instanceof Element)) {
@@ -93,25 +124,31 @@ if (window.top === window) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const selectionId = `${generation}:${++selectionCounter}`;
+    clearSelection();
     selectedElements.set(selectionId, event.target);
     previewSelectionId = selectionId;
+    hoveredElement = null;
     updateOverlay();
-    try {
-      sendEvent({
-        type: "selected",
-        selectionId,
-        element: describeElement(event.target),
-      });
-    } catch {
-      sendEvent({ type: "error", code: "descriptor-failed" });
+    openEditor(selectionId, event.target);
+  }
+
+  function handleKeyDown(event) {
+    if (!enabled || event.key !== "Escape") {
+      return;
     }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cancelAnnotation();
   }
 
   function describeElement(element) {
     const attributes = {};
     for (const name of ALLOWED_ATTRIBUTES) {
       if (element.hasAttribute(name)) {
-        attributes[name] = bounded(element.getAttribute(name) ?? "", MAX_ATTRIBUTE_LENGTH);
+        attributes[name] = bounded(
+          element.getAttribute(name) ?? "",
+          MAX_ATTRIBUTE_LENGTH,
+        );
       }
     }
     const rect = element.getBoundingClientRect();
@@ -153,6 +190,148 @@ if (window.top === window) {
     });
     overlayShadow = overlayHost.attachShadow({ mode: "closed" });
     (document.documentElement || document).appendChild(overlayHost);
+    hoverOutline = createOutline({
+      border: "2px dashed #0f766e",
+      background: "rgba(13, 148, 136, 0.08)",
+    });
+  }
+
+  function openEditor(selectionId, element) {
+    editor?.remove();
+    editorSelectionId = selectionId;
+    editor = document.createElement("form");
+    editor.setAttribute("aria-label", "Browser annotation comment");
+    Object.assign(editor.style, {
+      boxSizing: "border-box",
+      display: "flex",
+      flexDirection: "column",
+      gap: "8px",
+      position: "fixed",
+      width: "min(320px, calc(100vw - 24px))",
+      padding: "10px",
+      pointerEvents: "auto",
+      border: "1px solid rgba(15, 118, 110, 0.55)",
+      borderRadius: "8px",
+      background: "#ffffff",
+      color: "#17211f",
+      boxShadow: "0 10px 28px rgba(15, 23, 42, 0.22)",
+      font: "13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif",
+    });
+
+    const summary = document.createElement("div");
+    summary.textContent = elementSummary(element);
+    Object.assign(summary.style, {
+      overflow: "hidden",
+      color: "#475569",
+      fontSize: "12px",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    });
+
+    editorInput = document.createElement("textarea");
+    editorInput.setAttribute("aria-label", "Annotation comment");
+    editorInput.setAttribute("maxlength", String(MAX_COMMENT_LENGTH));
+    editorInput.setAttribute("placeholder", "Add a comment…");
+    Object.assign(editorInput.style, {
+      boxSizing: "border-box",
+      width: "100%",
+      minHeight: "72px",
+      resize: "vertical",
+      padding: "7px 8px",
+      border: "1px solid #cbd5e1",
+      borderRadius: "6px",
+      color: "#17211f",
+      background: "#ffffff",
+      font: "13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif",
+    });
+
+    const actions = document.createElement("div");
+    Object.assign(actions.style, {
+      display: "flex",
+      justifyContent: "flex-end",
+      gap: "6px",
+    });
+    const cancelButton = editorButton("Cancel", false);
+    cancelButton.setAttribute("type", "button");
+    cancelButton.addEventListener("click", cancelAnnotation);
+    const confirmButton = editorButton("Add comment", true);
+    confirmButton.setAttribute("type", "submit");
+    actions.appendChild(cancelButton);
+    actions.appendChild(confirmButton);
+    editor.appendChild(summary);
+    editor.appendChild(editorInput);
+    editor.appendChild(actions);
+    editor.addEventListener("submit", handleEditorSubmit);
+    overlayShadow?.appendChild(editor);
+    updateEditorPosition();
+    editorInput.focus();
+  }
+
+  function editorButton(label, primary) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    Object.assign(button.style, {
+      padding: "5px 8px",
+      border: primary ? "1px solid #0f766e" : "1px solid #cbd5e1",
+      borderRadius: "6px",
+      color: primary ? "#ffffff" : "#334155",
+      background: primary ? "#0f766e" : "#ffffff",
+      font: "600 12px/1.3 -apple-system, BlinkMacSystemFont, sans-serif",
+      cursor: "pointer",
+    });
+    return button;
+  }
+
+  function handleEditorSubmit(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const selectionId = editorSelectionId;
+    const element = selectionId ? selectedElements.get(selectionId) : null;
+    const comment = bounded(
+      editorInput?.value?.trim() ?? "",
+      MAX_COMMENT_LENGTH,
+    );
+    if (!selectionId || !element || !comment) {
+      editorInput?.focus();
+      return;
+    }
+    try {
+      sendEvent({
+        type: "selected",
+        selectionId,
+        element: describeElement(element),
+        comment,
+      });
+      editor?.remove();
+      editor = null;
+      editorInput = null;
+      editorSelectionId = null;
+    } catch {
+      failAnnotation("descriptor-failed");
+    }
+  }
+
+  function elementSummary(element) {
+    const descriptor = describeElement(element);
+    return bounded(
+      descriptor.name || descriptor.text || `<${descriptor.tag}>`,
+      160,
+    );
+  }
+
+  function createOutline({ border, background }) {
+    const outline = document.createElement("div");
+    Object.assign(outline.style, {
+      boxSizing: "border-box",
+      display: "none",
+      position: "fixed",
+      pointerEvents: "none",
+      border,
+      borderRadius: "3px",
+      background,
+    });
+    overlayShadow?.appendChild(outline);
+    return outline;
   }
 
   function outlineForSelection(selectionId) {
@@ -160,17 +339,10 @@ if (window.top === window) {
     if (existing) {
       return existing;
     }
-    const outline = document.createElement("div");
-    Object.assign(outline.style, {
-      boxSizing: "border-box",
-      display: "none",
-      position: "fixed",
-      pointerEvents: "none",
+    const outline = createOutline({
       border: "2px solid #2563eb",
-      borderRadius: "3px",
       background: "rgba(37, 99, 235, 0.08)",
     });
-    overlayShadow?.appendChild(outline);
     overlayOutlines.set(selectionId, outline);
     return outline;
   }
@@ -186,11 +358,12 @@ if (window.top === window) {
   }
 
   function updateOverlay() {
+    updateHoverOverlay();
     for (const [selectionId, element] of selectedElements) {
       const outline = outlineForSelection(selectionId);
       if (!element.isConnected) {
-        outline.style.display = "none";
-        continue;
+        failAnnotation("selection-stale");
+        return;
       }
       const rect = element.getBoundingClientRect();
       Object.assign(outline.style, {
@@ -205,14 +378,91 @@ if (window.top === window) {
             : "0.45",
       });
     }
+    updateEditorPosition();
+  }
+
+  function updateHoverOverlay() {
+    if (!hoverOutline) {
+      return;
+    }
+    if (!enabled || !hoveredElement?.isConnected) {
+      hoverOutline.style.display = "none";
+      return;
+    }
+    const rect = hoveredElement.getBoundingClientRect();
+    Object.assign(hoverOutline.style, {
+      display: rect.width > 0 && rect.height > 0 ? "block" : "none",
+      left: `${rect.x}px`,
+      top: `${rect.y}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
+  }
+
+  function updateEditorPosition() {
+    if (!editor || !editorSelectionId) {
+      return;
+    }
+    const element = selectedElements.get(editorSelectionId);
+    if (!element?.isConnected) {
+      failAnnotation("selection-stale");
+      return;
+    }
+    const rect = element.getBoundingClientRect();
+    const editorRect = editor.getBoundingClientRect();
+    const viewportWidth =
+      Number(window.innerWidth) || document.documentElement?.clientWidth || 0;
+    const viewportHeight =
+      Number(window.innerHeight) || document.documentElement?.clientHeight || 0;
+    const width =
+      editorRect.width || Math.min(320, Math.max(0, viewportWidth - 24));
+    const height = editorRect.height || 150;
+    const left = Math.max(
+      12,
+      Math.min(rect.x, Math.max(12, viewportWidth - width - 12)),
+    );
+    const below = rect.y + rect.height + 8;
+    const top =
+      below + height <= viewportHeight - 12
+        ? below
+        : Math.max(12, rect.y - height - 8);
+    Object.assign(editor.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+    });
+  }
+
+  function clearSelection() {
+    selectedElements.clear();
+    for (const outline of overlayOutlines.values()) {
+      outline.remove();
+    }
+    overlayOutlines.clear();
+    previewSelectionId = null;
+    editor?.remove();
+    editor = null;
+    editorInput = null;
+    editorSelectionId = null;
+  }
+
+  function cancelAnnotation() {
+    disableAnnotation();
+    sendEvent({ type: "cancelled" });
+  }
+
+  function failAnnotation(code) {
+    disableAnnotation();
+    sendEvent({ type: "error", code });
   }
 
   function disableAnnotation() {
     enabled = false;
-    selectedElements.clear();
-    overlayOutlines.clear();
-    previewSelectionId = null;
+    hoveredElement = null;
+    clearSelection();
+    document.removeEventListener("mouseover", handleMouseOver, true);
+    document.removeEventListener("mouseout", handleMouseOut, true);
     document.removeEventListener("click", handleClick, true);
+    document.removeEventListener("keydown", handleKeyDown, true);
     window.removeEventListener("scroll", scheduleOverlayUpdate, true);
     window.removeEventListener("resize", scheduleOverlayUpdate, true);
     mutationObserver?.disconnect();
@@ -224,6 +474,7 @@ if (window.top === window) {
     overlayHost?.remove();
     overlayHost = null;
     overlayShadow = null;
+    hoverOutline = null;
   }
 
   function sendEvent(payload) {

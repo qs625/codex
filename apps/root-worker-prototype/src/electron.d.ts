@@ -28,12 +28,14 @@ type BrowserAnnotationEvent = {
   tabId: string;
   event:
     | { version: 1; type: "ready"; generation: number; url: string }
+    | { version: 1; type: "cancelled"; generation: number; url: string }
     | {
         version: 1;
         type: "selected";
         generation: number;
         url: string;
         selectionId: string;
+        comment: string;
         element: BrowserAnnotationElementDescriptor;
       }
     | {

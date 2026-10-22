@@ -2,6 +2,8 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
+const { EventEmitter } = require("node:events");
+const vm = require("node:vm");
 
 const {
   BROWSER_PAGE_ANNOTATION_VERSION,
@@ -61,10 +63,10 @@ test("selected descriptors are bounded and only preserve allowlisted attributes"
       name: "Submit",
       text: "x".repeat(1_000),
       attributes: {
-        id: "submit",
-        title: "x".repeat(1_000),
-        value: "secret",
-        onclick: "steal()",
+        "id": "submit",
+        "title": "x".repeat(1_000),
+        "value": "secret",
+        "onclick": "steal()",
         "data-private": "secret",
       },
       rect: {
@@ -111,6 +113,35 @@ test("annotation event normalization rejects malformed payloads", () => {
       element: { tag: "div", rect: { x: 0, y: 0, width: NaN, height: 1 } },
     }),
     null,
+  );
+  assert.deepEqual(
+    normalizeBrowserPageAnnotationEvent({
+      version: 1,
+      type: "cancelled",
+      generation: 2,
+      url: "https://example.com/",
+    }),
+    {
+      version: 1,
+      type: "cancelled",
+      generation: 2,
+      url: "https://example.com/",
+    },
+  );
+  assert.equal(
+    normalizeBrowserPageAnnotationEvent({
+      version: 1,
+      type: "selected",
+      generation: 2,
+      url: "https://example.com/",
+      selectionId: "2:1",
+      comment: "x".repeat(2_000),
+      element: {
+        tag: "button",
+        rect: { x: 1, y: 2, width: 3, height: 4 },
+      },
+    }).comment.length,
+    1_200,
   );
 });
 
@@ -179,7 +210,10 @@ test("sender resolution requires the exact top-frame tab and current enabled gen
 });
 
 test("browser page preload is isolated, top-frame-only, bounded, and has no raw bridge", () => {
-  const source = readFileSync(join(__dirname, "browserPagePreload.cjs"), "utf8");
+  const source = readFileSync(
+    join(__dirname, "browserPagePreload.cjs"),
+    "utf8",
+  );
 
   assert.match(source, /if \(window\.top === window\)/);
   assert.match(source, /ipcRenderer\.on\(COMMAND_CHANNEL/);
@@ -187,14 +221,267 @@ test("browser page preload is isolated, top-frame-only, bounded, and has no raw 
   assert.match(source, /MAX_TEXT_LENGTH = 512/);
   assert.match(source, /attachShadow\(\{ mode: "closed" \}\)/);
   assert.match(source, /new MutationObserver\(scheduleOverlayUpdate\)/);
-  assert.doesNotMatch(source, /contextBridge|exposeInMainWorld|executeJavaScript/);
+  assert.doesNotMatch(
+    source,
+    /contextBridge|exposeInMainWorld|executeJavaScript/,
+  );
   assert.doesNotMatch(source, /innerHTML|outerHTML/);
   assert.doesNotMatch(source, /require\("\.\/browserPageAnnotation\.cjs"\)/);
+});
+
+test("guest preload highlights hover, selects clicks, and clears on toggle off or Escape", () => {
+  class FakeEventTarget {
+    constructor() {
+      this.listeners = new Map();
+    }
+
+    addEventListener(type, listener) {
+      const listeners = this.listeners.get(type) ?? new Set();
+      listeners.add(listener);
+      this.listeners.set(type, listeners);
+    }
+
+    removeEventListener(type, listener) {
+      this.listeners.get(type)?.delete(listener);
+    }
+
+    dispatch(type, event = {}) {
+      for (const listener of [...(this.listeners.get(type) ?? [])]) {
+        listener(event);
+      }
+    }
+  }
+
+  class FakeElement extends FakeEventTarget {
+    constructor(tagName) {
+      super();
+      this.localName = tagName.toLowerCase();
+      this.tagName = tagName.toUpperCase();
+      this.attributes = new Map();
+      this.children = [];
+      this.parent = null;
+      this.style = {};
+      this.isConnected = true;
+      this.innerText = "";
+      this.textContent = "";
+      this.value = "";
+      this.rect = { x: 10, y: 20, width: 120, height: 32 };
+      this.shadow = null;
+    }
+
+    appendChild(child) {
+      child.parent = this;
+      child.isConnected = true;
+      this.children.push(child);
+      return child;
+    }
+
+    attachShadow() {
+      this.shadow = new FakeElement("shadow-root");
+      return this.shadow;
+    }
+
+    contains(candidate) {
+      for (let current = candidate; current; current = current.parent) {
+        if (current === this) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    getBoundingClientRect() {
+      return this.rect;
+    }
+
+    focus() {}
+
+    setAttribute(name, value) {
+      this.attributes.set(name, String(value));
+    }
+
+    hasAttribute(name) {
+      return this.attributes.has(name);
+    }
+
+    getAttribute(name) {
+      return this.attributes.get(name) ?? null;
+    }
+
+    remove() {
+      this.isConnected = false;
+      if (this.parent) {
+        this.parent.children = this.parent.children.filter(
+          (child) => child !== this,
+        );
+      }
+      this.parent = null;
+    }
+  }
+
+  const document = new FakeEventTarget();
+  document.documentElement = new FakeElement("html");
+  document.createElement = (tagName) => new FakeElement(tagName);
+  const window = new FakeEventTarget();
+  window.top = window;
+  window.location = { href: "https://example.com/components" };
+  window.innerWidth = 800;
+  window.innerHeight = 600;
+  const ipcRenderer = new EventEmitter();
+  const sent = [];
+  ipcRenderer.send = (channel, payload) => sent.push({ channel, payload });
+  const frames = [];
+  const preloadSource = readFileSync(
+    join(__dirname, "browserPagePreload.cjs"),
+    "utf8",
+  );
+
+  vm.runInNewContext(preloadSource, {
+    Element: FakeElement,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    cancelAnimationFrame() {},
+    document,
+    requestAnimationFrame(callback) {
+      frames.push(callback);
+      return frames.length;
+    },
+    require(specifier) {
+      assert.equal(specifier, "electron");
+      return { ipcRenderer };
+    },
+    window,
+  });
+  const flushFrames = () => {
+    while (frames.length > 0) {
+      frames.shift()();
+    }
+  };
+  const commandChannel = "codex:browser-page:annotation-command";
+  const eventChannel = "codex:browser-page:annotation-event";
+  const setMode = (enabled, generation) =>
+    ipcRenderer.emit(
+      commandChannel,
+      {},
+      {
+        version: 1,
+        type: "set-mode",
+        enabled,
+        generation,
+      },
+    );
+
+  setMode(true, 1);
+  const overlayHost = document.documentElement.children.find((element) =>
+    element.hasAttribute("data-morpheus-browser-annotation"),
+  );
+  const hoverOutline = overlayHost.shadow.children[0];
+  const button = new FakeElement("button");
+  button.innerText = "Save changes";
+  button.textContent = "Save changes";
+  button.setAttribute("role", "button");
+  document.documentElement.appendChild(button);
+
+  document.dispatch("mouseover", { target: button });
+  assert.equal(hoverOutline.style.display, "block");
+  assert.equal(hoverOutline.style.left, "10px");
+
+  let prevented = 0;
+  let stopped = 0;
+  document.dispatch("click", {
+    target: button,
+    preventDefault: () => prevented++,
+    stopImmediatePropagation: () => stopped++,
+  });
+  assert.equal(prevented, 1);
+  assert.equal(stopped, 1);
+  assert.equal(
+    sent.filter(
+      ({ channel, payload }) =>
+        channel === eventChannel && payload.type === "selected",
+    ).length,
+    0,
+  );
+  const editor = overlayHost.shadow.children[2];
+  const editorInput = editor.children[1];
+  editorInput.value = "Make this action clearer.";
+  editor.dispatch("submit", {
+    preventDefault: () => prevented++,
+    stopImmediatePropagation: () => stopped++,
+  });
+  assert.equal(
+    sent.filter(
+      ({ channel, payload }) =>
+        channel === eventChannel && payload.type === "selected",
+    ).length,
+    1,
+  );
+  assert.equal(
+    sent.find(({ payload }) => payload.type === "selected").payload.comment,
+    "Make this action clearer.",
+  );
+  assert.equal(overlayHost.shadow.children[1].style.display, "block");
+
+  setMode(false, 2);
+  assert.equal(overlayHost.isConnected, false);
+  document.dispatch("click", {
+    target: button,
+    preventDefault: () => prevented++,
+    stopImmediatePropagation: () => stopped++,
+  });
+  assert.equal(
+    sent.filter(({ payload }) => payload.type === "selected").length,
+    1,
+  );
+
+  setMode(true, 3);
+  document.dispatch("click", {
+    target: button,
+    preventDefault() {},
+    stopImmediatePropagation() {},
+  });
+  const cancelEditor = document.documentElement.children.find((element) =>
+    element.hasAttribute("data-morpheus-browser-annotation"),
+  ).shadow.children[2];
+  cancelEditor.children[2].children[0].dispatch("click");
+  assert.equal(
+    sent.filter(({ payload }) => payload.type === "cancelled").length,
+    1,
+  );
+
+  setMode(true, 4);
+  const escapeEvent = {
+    key: "Escape",
+    preventDefault: () => prevented++,
+    stopImmediatePropagation: () => stopped++,
+  };
+  document.dispatch("keydown", escapeEvent);
+  flushFrames();
+  assert.equal(
+    sent.filter(({ payload }) => payload.type === "cancelled").length,
+    2,
+  );
+  assert.equal(
+    document.documentElement.children.some((element) =>
+      element.hasAttribute("data-morpheus-browser-annotation"),
+    ),
+    false,
+  );
 });
 
 test("main wires sender authority, navigation generations, and dom-ready replay", () => {
   const source = readFileSync(join(__dirname, "main.cjs"), "utf8");
 
+  assert.equal(
+    source.match(/ipcMain\.handle\("codex:browser:annotation:set"/g)?.length,
+    1,
+  );
+  assert.equal(
+    source.match(/"codex:browser:annotation:selections"/g)?.length,
+    1,
+  );
   assert.match(
     source,
     /ipcMain\.on\(BROWSER_PAGE_ANNOTATION_EVENT_CHANNEL,[\s\S]*resolveBrowserPageAnnotationEvent\(\{[\s\S]*findTabByWebContents: browserPanelTabOwnerForWebContents/,
@@ -206,6 +493,10 @@ test("main wires sender authority, navigation generations, and dom-ready replay"
   assert.match(
     source,
     /webContents\.on\("dom-ready", \(\) => \{[\s\S]*sendBrowserPageAnnotationCommand\(tab\)/,
+  );
+  assert.match(
+    source,
+    /ipcMain\.handle\("codex:browser:annotation:set"[\s\S]*advanceBrowserPageAnnotationGeneration\(tab\)[\s\S]*sendBrowserPageAnnotationCommand\(tab\)/,
   );
   assert.match(
     source,

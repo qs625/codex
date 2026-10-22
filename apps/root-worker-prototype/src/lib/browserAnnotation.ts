@@ -35,12 +35,55 @@ export type BrowserAnnotationKey = Pick<
   "annotationSessionId" | "browserTabId" | "threadId"
 >;
 
+export function nextBrowserAnnotationMode({
+  enabled,
+  pending,
+}: {
+  enabled: boolean;
+  pending: boolean;
+}) {
+  return !(enabled || pending);
+}
+
+export function browserAnnotationTeardownTabIds(
+  enabledTabIds: Iterable<string>,
+  pendingTabIds: Iterable<string>,
+) {
+  return [...new Set([...enabledTabIds, ...pendingTabIds])];
+}
+
+export function browserAnnotationEventMatchesGeneration({
+  enabledGeneration,
+  eventGeneration,
+  eventType,
+  requestGeneration,
+}: {
+  enabledGeneration: number | null;
+  eventGeneration: number;
+  eventType: "ready" | "selected" | "cancelled" | "error";
+  requestGeneration: number | null;
+}) {
+  const terminal = eventType === "cancelled" || eventType === "error";
+  if (requestGeneration !== null) {
+    return terminal
+      ? eventGeneration >= requestGeneration
+      : eventGeneration === requestGeneration;
+  }
+  if (eventType === "ready" || enabledGeneration === null) {
+    return false;
+  }
+  return terminal
+    ? eventGeneration >= enabledGeneration
+    : eventGeneration === enabledGeneration;
+}
+
 export type BrowserAnnotationSelectedEvent = {
   version: 1;
   type: "selected";
   generation: number;
   url: string;
   selectionId: string;
+  comment?: string;
   element: BrowserAnnotationElement;
 };
 
@@ -101,9 +144,7 @@ export function browserAnnotationElementSummary(
   ).slice(0, 160);
 }
 
-function browserAnnotationSelectorHint(
-  element: BrowserAnnotationElement,
-) {
+function browserAnnotationSelectorHint(element: BrowserAnnotationElement) {
   return [
     element.tag,
     element.attributes.id ? `#${element.attributes.id}` : "",
