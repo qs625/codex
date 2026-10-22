@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import {
   browserAnnotationBatchId,
@@ -29,7 +31,7 @@ test("annotation toggle treats pending activation as on so a second click cancel
 
 test("annotation lifecycle events match monotonic request generations", () => {
   const matches = (
-    eventType: "ready" | "selected" | "cancelled" | "error",
+    eventType: "ready" | "editing" | "selected" | "cancelled" | "error",
     eventGeneration: number,
     requestGeneration: number | null,
     enabledGeneration: number | null = null,
@@ -42,6 +44,7 @@ test("annotation lifecycle events match monotonic request generations", () => {
     });
 
   assert.equal(matches("ready", 3, 3), true);
+  assert.equal(matches("editing", 3, 3), true);
   assert.equal(matches("ready", 2, 3), false);
   assert.equal(matches("cancelled", 4, 3), true);
   assert.equal(matches("error", 3, 3), true);
@@ -68,6 +71,7 @@ test("projects a bounded browser selection without raw DOM", () => {
   const selection = browserAnnotationSelectionFromEvent({
     version: 1,
     type: "selected",
+    action: "prompt",
     generation: 3,
     url: "https://example.com/dashboard",
     selectionId: "tab-1:3:1",
@@ -93,6 +97,34 @@ test("projects a bounded browser selection without raw DOM", () => {
     bounds: { x: 10.4, y: 20.6, width: 100.2, height: 32.8 },
   });
   assert.equal("element" in selection, false);
+});
+
+test("Browser exposes one popup editor and a read-only thread binding", () => {
+  const source = readFileSync(
+    fileURLToPath(new URL("BrowserPanel.tsx", import.meta.url)),
+    "utf8",
+  );
+
+  assert.doesNotMatch(source, /Browser Context/);
+  assert.doesNotMatch(source, /aria-label="Browser context"/);
+  assert.doesNotMatch(source, /aria-label="Browser comment editor"/);
+  assert.doesNotMatch(source, /className="browser-annotation-composer"/);
+  assert.doesNotMatch(source, /<select[\s\S]*Choose a thread/);
+  assert.match(source, /className="browser-thread-binding"/);
+  assert.match(source, /data-thread-id=\{activeRelatedThreadId \?\? ""\}/);
+  assert.match(
+    source,
+    /Thread: \{relatedThreadContext\?\.title \?\? "No thread"\}/,
+  );
+  assert.match(source, /\{annotationEnabled \|\| annotationError \? \(/);
+  assert.match(
+    source,
+    /payload\.event\.action === "prompt"[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)/,
+  );
+  assert.match(
+    source,
+    /onSendBrowserAnnotation\(draft\)[\s\S]*setAnnotationMode\(payload\.tabId, false\)/,
+  );
 });
 
 test("annotation state keys are explicitly scoped to thread, tab, and session", () => {

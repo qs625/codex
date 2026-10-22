@@ -27,10 +27,15 @@ if (window.top === window) {
   let overlayHost = null;
   let overlayShadow = null;
   let hoverOutline = null;
+  let hoverBadge = null;
+  let hoverLabel = null;
+  let selectionBadge = null;
   let hoveredElement = null;
   let editor = null;
+  let editorError = null;
   let editorInput = null;
   let editorSelectionId = null;
+  let deliveryPending = false;
   const selectedElements = new Map();
   const overlayOutlines = new Map();
   let previewSelectionId = null;
@@ -52,6 +57,10 @@ if (window.top === window) {
         return;
       }
       const retained = new Set(command.retainedSelectionIds ?? []);
+      if (editorSelectionId && !retained.has(editorSelectionId)) {
+        clearSelection();
+        return;
+      }
       for (const selectionId of selectedElements.keys()) {
         if (!retained.has(selectionId)) {
           selectedElements.delete(selectionId);
@@ -59,6 +68,9 @@ if (window.top === window) {
           overlayOutlines.delete(selectionId);
         }
       }
+      setEditorError(command.error ?? "");
+      deliveryPending = false;
+      setEditorActionsDisabled(false);
       previewSelectionId = command.previewSelectionId ?? null;
       scheduleOverlayUpdate();
       return;
@@ -130,6 +142,11 @@ if (window.top === window) {
     hoveredElement = null;
     updateOverlay();
     openEditor(selectionId, event.target);
+    sendEvent({
+      type: "editing",
+      selectionId,
+      element: describeElement(event.target),
+    });
   }
 
   function handleKeyDown(event) {
@@ -191,9 +208,27 @@ if (window.top === window) {
     overlayShadow = overlayHost.attachShadow({ mode: "closed" });
     (document.documentElement || document).appendChild(overlayHost);
     hoverOutline = createOutline({
-      border: "2px dashed #0f766e",
-      background: "rgba(13, 148, 136, 0.08)",
+      border: "2px solid #2563eb",
+      background: "rgba(37, 99, 235, 0.04)",
     });
+    hoverBadge = createBadge();
+    hoverLabel = document.createElement("div");
+    Object.assign(hoverLabel.style, {
+      display: "none",
+      position: "fixed",
+      maxWidth: "240px",
+      overflow: "hidden",
+      padding: "3px 6px",
+      borderRadius: "4px",
+      background: "#202124",
+      color: "#ffffff",
+      font: "500 11px/1.3 -apple-system, BlinkMacSystemFont, sans-serif",
+      pointerEvents: "none",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    });
+    overlayShadow?.appendChild(hoverLabel);
+    selectionBadge = createBadge();
   }
 
   function openEditor(selectionId, element) {
@@ -207,22 +242,33 @@ if (window.top === window) {
       flexDirection: "column",
       gap: "8px",
       position: "fixed",
-      width: "min(320px, calc(100vw - 24px))",
-      padding: "10px",
+      width: "min(340px, calc(100vw - 24px))",
+      padding: "12px",
       pointerEvents: "auto",
-      border: "1px solid rgba(15, 118, 110, 0.55)",
-      borderRadius: "8px",
-      background: "#ffffff",
-      color: "#17211f",
-      boxShadow: "0 10px 28px rgba(15, 23, 42, 0.22)",
+      border: "1px solid rgba(255, 255, 255, 0.14)",
+      borderRadius: "9px",
+      background: "#202124",
+      color: "#f8fafc",
+      boxShadow: "0 12px 30px rgba(15, 23, 42, 0.32)",
       font: "13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif",
     });
 
+    const arrow = document.createElement("div");
+    Object.assign(arrow.style, {
+      position: "absolute",
+      top: "-8px",
+      left: "14px",
+      width: "16px",
+      height: "16px",
+      background: "#202124",
+      transform: "rotate(45deg)",
+    });
+
     const summary = document.createElement("div");
-    summary.textContent = elementSummary(element);
+    summary.textContent = `${element.localName || element.tagName.toLowerCase()} · ${elementSummary(element)}`;
     Object.assign(summary.style, {
       overflow: "hidden",
-      color: "#475569",
+      color: "#e2e8f0",
       fontSize: "12px",
       textOverflow: "ellipsis",
       whiteSpace: "nowrap",
@@ -231,18 +277,26 @@ if (window.top === window) {
     editorInput = document.createElement("textarea");
     editorInput.setAttribute("aria-label", "Annotation comment");
     editorInput.setAttribute("maxlength", String(MAX_COMMENT_LENGTH));
-    editorInput.setAttribute("placeholder", "Add a comment…");
+    editorInput.setAttribute("placeholder", "Describe what should change…");
     Object.assign(editorInput.style, {
       boxSizing: "border-box",
       width: "100%",
       minHeight: "72px",
       resize: "vertical",
       padding: "7px 8px",
-      border: "1px solid #cbd5e1",
+      border: "1px solid rgba(255, 255, 255, 0.22)",
       borderRadius: "6px",
-      color: "#17211f",
-      background: "#ffffff",
+      color: "#f8fafc",
+      background: "#292a2d",
       font: "13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif",
+    });
+
+    editorError = document.createElement("div");
+    editorError.setAttribute("role", "alert");
+    Object.assign(editorError.style, {
+      display: "none",
+      color: "#fca5a5",
+      fontSize: "11px",
     });
 
     const actions = document.createElement("div");
@@ -254,12 +308,18 @@ if (window.top === window) {
     const cancelButton = editorButton("Cancel", false);
     cancelButton.setAttribute("type", "button");
     cancelButton.addEventListener("click", cancelAnnotation);
-    const confirmButton = editorButton("Add comment", true);
-    confirmButton.setAttribute("type", "submit");
-    actions.appendChild(cancelButton);
-    actions.appendChild(confirmButton);
+    const promptButton = editorButton("Add to prompt", false);
+    promptButton.setAttribute("type", "button");
+    promptButton.addEventListener("click", () => submitEditor("prompt"));
+    const sendButton = editorButton("Send now", true);
+    sendButton.setAttribute("type", "submit");
+    editor.appendChild(arrow);
     editor.appendChild(summary);
     editor.appendChild(editorInput);
+    editor.appendChild(editorError);
+    actions.appendChild(cancelButton);
+    actions.appendChild(promptButton);
+    actions.appendChild(sendButton);
     editor.appendChild(actions);
     editor.addEventListener("submit", handleEditorSubmit);
     overlayShadow?.appendChild(editor);
@@ -272,10 +332,12 @@ if (window.top === window) {
     button.textContent = label;
     Object.assign(button.style, {
       padding: "5px 8px",
-      border: primary ? "1px solid #0f766e" : "1px solid #cbd5e1",
+      border: primary
+        ? "1px solid #2563eb"
+        : "1px solid rgba(255, 255, 255, 0.28)",
       borderRadius: "6px",
-      color: primary ? "#ffffff" : "#334155",
-      background: primary ? "#0f766e" : "#ffffff",
+      color: "#ffffff",
+      background: primary ? "#2563eb" : "transparent",
       font: "600 12px/1.3 -apple-system, BlinkMacSystemFont, sans-serif",
       cursor: "pointer",
     });
@@ -285,6 +347,13 @@ if (window.top === window) {
   function handleEditorSubmit(event) {
     event.preventDefault();
     event.stopImmediatePropagation();
+    submitEditor("send");
+  }
+
+  function submitEditor(action) {
+    if (deliveryPending) {
+      return;
+    }
     const selectionId = editorSelectionId;
     const element = selectionId ? selectedElements.get(selectionId) : null;
     const comment = bounded(
@@ -295,20 +364,37 @@ if (window.top === window) {
       editorInput?.focus();
       return;
     }
+    deliveryPending = true;
+    setEditorError("");
+    setEditorActionsDisabled(true);
     try {
       sendEvent({
         type: "selected",
+        action,
         selectionId,
         element: describeElement(element),
         comment,
       });
-      editor?.remove();
-      editor = null;
-      editorInput = null;
-      editorSelectionId = null;
     } catch {
       failAnnotation("descriptor-failed");
     }
+  }
+
+  function setEditorActionsDisabled(disabled) {
+    const actions = editor?.children?.[4];
+    for (const button of actions?.children ?? []) {
+      button.disabled = disabled;
+      button.style.opacity = disabled ? "0.55" : "1";
+      button.style.cursor = disabled ? "default" : "pointer";
+    }
+  }
+
+  function setEditorError(message) {
+    if (!editorError) {
+      return;
+    }
+    editorError.textContent = bounded(message, MAX_TEXT_LENGTH);
+    editorError.style.display = message ? "block" : "none";
   }
 
   function elementSummary(element) {
@@ -332,6 +418,25 @@ if (window.top === window) {
     });
     overlayShadow?.appendChild(outline);
     return outline;
+  }
+
+  function createBadge() {
+    const badge = document.createElement("div");
+    badge.textContent = "1";
+    Object.assign(badge.style, {
+      display: "none",
+      position: "fixed",
+      width: "20px",
+      height: "20px",
+      borderRadius: "999px",
+      background: "#2563eb",
+      color: "#ffffff",
+      font: "600 11px/20px -apple-system, BlinkMacSystemFont, sans-serif",
+      pointerEvents: "none",
+      textAlign: "center",
+    });
+    overlayShadow?.appendChild(badge);
+    return badge;
   }
 
   function outlineForSelection(selectionId) {
@@ -377,16 +482,25 @@ if (window.top === window) {
             ? "1"
             : "0.45",
       });
+      if (selectionBadge) {
+        Object.assign(selectionBadge.style, {
+          display: rect.width > 0 && rect.height > 0 ? "block" : "none",
+          left: `${rect.x - 10}px`,
+          top: `${rect.y - 10}px`,
+        });
+      }
     }
     updateEditorPosition();
   }
 
   function updateHoverOverlay() {
-    if (!hoverOutline) {
+    if (!hoverOutline || !hoverBadge || !hoverLabel) {
       return;
     }
     if (!enabled || !hoveredElement?.isConnected) {
       hoverOutline.style.display = "none";
+      hoverBadge.style.display = "none";
+      hoverLabel.style.display = "none";
       return;
     }
     const rect = hoveredElement.getBoundingClientRect();
@@ -396,6 +510,17 @@ if (window.top === window) {
       top: `${rect.y}px`,
       width: `${rect.width}px`,
       height: `${rect.height}px`,
+    });
+    Object.assign(hoverBadge.style, {
+      display: rect.width > 0 && rect.height > 0 ? "block" : "none",
+      left: `${rect.x - 10}px`,
+      top: `${rect.y - 10}px`,
+    });
+    hoverLabel.textContent = `${hoveredElement.localName || hoveredElement.tagName.toLowerCase()}.${bounded(hoveredElement.getAttribute("class") ?? "", 80)}`;
+    Object.assign(hoverLabel.style, {
+      display: rect.width > 0 && rect.height > 0 ? "block" : "none",
+      left: `${Math.max(4, rect.x)}px`,
+      top: `${Math.max(4, rect.y - 25)}px`,
     });
   }
 
@@ -441,8 +566,13 @@ if (window.top === window) {
     previewSelectionId = null;
     editor?.remove();
     editor = null;
+    editorError = null;
     editorInput = null;
     editorSelectionId = null;
+    deliveryPending = false;
+    if (selectionBadge) {
+      selectionBadge.style.display = "none";
+    }
   }
 
   function cancelAnnotation() {
@@ -475,6 +605,9 @@ if (window.top === window) {
     overlayHost = null;
     overlayShadow = null;
     hoverOutline = null;
+    hoverBadge = null;
+    hoverLabel = null;
+    selectionBadge = null;
   }
 
   function sendEvent(payload) {

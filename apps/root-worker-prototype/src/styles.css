@@ -6509,6 +6509,9 @@ body.macos-window-chrome
 }
 
 .browser-annotation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 28px;
   padding: 0 9px;
   border: 1px solid rgba(37, 99, 235, 0.24);
@@ -6520,9 +6523,43 @@ body.macos-window-chrome
   cursor: pointer;
 }
 
+.browser-annotation-toggle::before {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: currentColor;
+  content: "";
+}
+
 .browser-annotation-toggle.active {
   border-color: #2563eb;
   background: rgba(37, 99, 235, 0.1);
+}
+
+.browser-annotation-status {
+  margin: 0 8px 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #1e293b;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.browser-annotation-status.error {
+  background: rgba(185, 28, 28, 0.08);
+  color: #991b1b;
+}
+
+.browser-thread-binding {
+  min-width: 0;
+  margin: 0 8px 6px;
+  overflow: hidden;
+  color: #78716c;
+  font-size: 10px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .browser-content-stage {
@@ -6537,205 +6574,6 @@ body.macos-window-chrome
 .browser-content-stage .browser-native-viewport {
   min-width: 0;
   flex: 1;
-}
-
-.browser-related-thread {
-  display: flex;
-  flex: 0 0 min(248px, 40%);
-  flex-direction: column;
-  gap: 8px;
-  min-width: 190px;
-  overflow: auto;
-  padding: 10px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 10px;
-  background: #fff;
-  color: #292524;
-}
-
-.browser-related-thread header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.browser-related-thread header > div,
-.browser-related-thread label {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.browser-related-thread header strong {
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.browser-related-thread header span,
-.browser-related-thread label span,
-.browser-context-summary span,
-.browser-context-summary small,
-.browser-context-activity {
-  color: #78716c;
-  font-size: 10px;
-}
-
-.browser-related-thread button,
-.browser-related-thread select,
-.browser-related-thread input,
-.browser-related-thread textarea {
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 8px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-}
-
-.browser-related-thread button {
-  min-height: 26px;
-  padding: 0 8px;
-  cursor: pointer;
-}
-
-.browser-related-thread select,
-.browser-related-thread input,
-.browser-related-thread textarea {
-  padding: 6px 8px;
-}
-
-.browser-context-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 8px;
-  background: #f5f5f4;
-}
-
-.browser-context-summary > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.browser-context-summary strong {
-  overflow: hidden;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.browser-context-summary button {
-  align-self: flex-start;
-  min-height: 20px;
-  margin-top: 2px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #1d4ed8;
-  font-size: 10px;
-}
-
-.browser-context-activity {
-  margin: 0;
-}
-
-.browser-annotation-composer {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(15, 23, 42, 0.1);
-}
-
-.browser-annotation-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.browser-annotation-heading > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.browser-annotation-heading strong {
-  overflow: hidden;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.browser-annotation-heading span {
-  overflow: hidden;
-  color: #78716c;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.browser-annotation-selections {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.browser-annotation-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  max-width: 100%;
-  padding: 3px 4px 3px 7px;
-  border: 1px solid rgba(37, 99, 235, 0.2);
-  border-radius: 999px;
-  background: rgba(37, 99, 235, 0.07);
-  color: #1d4ed8;
-  font-size: 10px;
-}
-
-.browser-annotation-chip > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.browser-annotation-chip button {
-  min-height: 18px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
-
-.browser-annotation-composer textarea {
-  min-height: 66px;
-  resize: vertical;
-}
-
-.browser-annotation-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 5px;
-}
-
-.browser-annotation-actions .primary {
-  border-color: #2563eb;
-  background: #2563eb;
-  color: #fff;
-}
-
-.browser-related-error {
-  margin: 0;
-  font-size: 10px;
-  color: #b91c1c;
 }
 
 .browser-annotation-audit {
@@ -6814,28 +6652,6 @@ body.macos-window-chrome
 
 .browser-annotation-audit footer .success {
   color: #047857;
-}
-
-.browser-related-thread-pill {
-  align-self: flex-start;
-  max-width: 34px;
-  padding: 8px 5px;
-  overflow: hidden;
-  border: 1px solid rgba(37, 99, 235, 0.24);
-  border-radius: 8px;
-  background: rgba(37, 99, 235, 0.08);
-  color: #1d4ed8;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  writing-mode: vertical-rl;
-  cursor: pointer;
-}
-
-@media (max-width: 1100px) {
-  .browser-related-thread {
-    flex-basis: min(220px, 42%);
-    min-width: 170px;
-  }
 }
 
 .browser-go-button {

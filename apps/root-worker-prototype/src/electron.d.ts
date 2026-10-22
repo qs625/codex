@@ -31,10 +31,19 @@ type BrowserAnnotationEvent = {
     | { version: 1; type: "cancelled"; generation: number; url: string }
     | {
         version: 1;
+        type: "editing";
+        generation: number;
+        url: string;
+        selectionId: string;
+        element: BrowserAnnotationElementDescriptor;
+      }
+    | {
+        version: 1;
         type: "selected";
         generation: number;
         url: string;
         selectionId: string;
+        action: "prompt" | "send";
         comment: string;
         element: BrowserAnnotationElementDescriptor;
       }
@@ -611,6 +620,7 @@ declare global {
         tabId: string;
         retainedSelectionIds: string[];
         previewSelectionId: string | null;
+        error?: string | null;
       }) => Promise<{ ok: true }>;
       getTerminalState: (
         threadId?: string | null,

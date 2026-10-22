@@ -44,6 +44,7 @@ function createBrowserPageAnnotationCommand({ enabled, generation }) {
 }
 
 function createBrowserPageAnnotationSelectionCommand({
+  error,
   generation,
   retainedSelectionIds,
   previewSelectionId,
@@ -62,6 +63,7 @@ function createBrowserPageAnnotationSelectionCommand({
       previewSelectionId == null
         ? null
         : boundedString(previewSelectionId, MAX_SELECTION_ID_LENGTH),
+    error: optionalBoundedString(error, MAX_TEXT_LENGTH),
   };
 }
 
@@ -112,7 +114,7 @@ function normalizeBrowserPageAnnotationEvent(payload) {
     };
   }
 
-  if (payload.type !== "selected") {
+  if (payload.type !== "editing" && payload.type !== "selected") {
     return null;
   }
   const element = normalizeElementDescriptor(payload.element);
@@ -123,14 +125,27 @@ function normalizeBrowserPageAnnotationEvent(payload) {
   if (!element || !selectionId) {
     return null;
   }
+  if (
+    payload.type === "selected" &&
+    payload.action !== "prompt" &&
+    payload.action !== "send"
+  ) {
+    return null;
+  }
   return {
     version: BROWSER_PAGE_ANNOTATION_VERSION,
-    type: "selected",
+    type: payload.type,
     generation: payload.generation,
     url,
     selectionId,
     element,
-    comment: optionalBoundedString(payload.comment, MAX_COMMENT_LENGTH) ?? "",
+    ...(payload.type === "selected"
+      ? {
+          action: payload.action,
+          comment:
+            optionalBoundedString(payload.comment, MAX_COMMENT_LENGTH) ?? "",
+        }
+      : {}),
   };
 }
 
