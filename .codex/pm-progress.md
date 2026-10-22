@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Twelve code-health results from this goal are canonical and installed effective. The latest complete Runtime Capsule is `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22dd3ab0b165c3a99a74`, built from canonical `8a11d359978638c1c3b6db08ccce56b11737957b`.
+Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Twelve code-health results from this goal are installed effective in Runtime Capsule `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22dd3ab0b165c3a99a74`, built from canonical `8a11d359978638c1c3b6db08ccce56b11737957b`. Three final low-risk cleanups are canonical through `4a389cbd2` and pending a complete Capsule delivery.
 
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
 
@@ -207,6 +207,48 @@ Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e
 ### Second code-health batch installed acceptance
 
 Complete Runtime Capsule `sha256:98b14c9ccb9ec03ba3bea4af07b8bc6ce118fdfc882b22dd3ab0b165c3a99a74` was built from canonical `8a11d359978638c1c3b6db08ccce56b11737957b`. Schema v2 and 293 entries were recomputed; Electron main/preload/renderer, release app-server, default config and signed helper were verified as darwin arm64; runtime and helper passed deep/strict code-sign checks. Restart `call_a20038355d9443f7b016099652013c9d` completed `committed_active`. Control revision 308999 reports externalCurrent, selected, activeLaunch and payloadRegistration on the new release, externalPrevious retains `sha256:b8081602...`, pendingSelection is null and phase is running. Electron and app-server process paths resolve to the new artifact. Installed CDP smoke attached to port 9223, confirmed Electron 37.10.3 and the new artifact URL, rendered the restored project/conversation/right-panel shell and reported zero console errors or warnings.
+
+- id: code-health-33-settings-config-state-applier
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `cleanup/settings-config-state-applier`
+  task_type: frontend_code_health
+  depends_on: canonical `bad1d994a`
+  files: SettingsPanel config snapshot state application and focused tests
+  base_commit: `bad1d994a`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `4a389cbd2` in a complete Capsule delivery.
+  validation: A component-local applier uniquely owns seven config snapshot setters; load/save retain I/O, cancellation, status/error/notice and path/version fallback policy. Fourteen duplicated setter sites became seven. Fixed reviewer passed. Settings/config tests passed 28/28, renderer build and diff check passed.
+  commit: owner `dd52eead8`; canonical merge `e4fc24e18`
+
+- id: code-health-34-electron-dead-helpers
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `cleanup/electron-dead-helpers`
+  task_type: electron_code_health
+  depends_on: canonical `bad1d994a`
+  files: unreachable private self-project/workspace helpers only
+  base_commit: `bad1d994a`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `4a389cbd2` in a complete Capsule delivery.
+  validation: Deleted six non-exported, repo-unreferenced helpers and 42 lines without changing any export or live workspace/self/AppServer path. Fixed reviewer passed. Focused tests passed 83/83, renderer build, residual-symbol and diff checks passed; full test reproduced only three known unrelated source-regex failures.
+  commit: owner `17f2674d311f4de0fc5cadb406ebe6604af244cd`; canonical merge `c57184709`
+
+- id: code-health-35-native-thread-steer-runtime
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `cleanup/native-thread-steer-runtime`
+  task_type: backend_code_health
+  depends_on: canonical `bad1d994a`
+  files: app-server steer adapter and TurnRequestProcessor wiring
+  base_commit: `bad1d994a`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `4a389cbd2` in a complete Capsule delivery.
+  validation: Deleted the 44-line `AppServerLiveThreadSteerRuntime` trait/blanket adapter; TurnRequestProcessor now directly depends on existing native-only `NativeThreadSteerRuntime`. External-root gate ordering and all steer/analytics mappings remain. Fixed reviewer passed. Focused steer, client metadata, status and external-root tests, debug app-server build, targeted rustfmt, residual-symbol and diff checks passed.
+  commit: owner `8a1bc7f961821628d1418ea5792cb8a915468f24`; canonical merge `4a389cbd2`
 
 - id: computer-use-cursor-latency
   owner: /self/owner_dev_3
