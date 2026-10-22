@@ -1,30 +1,5 @@
 use super::*;
 
-pub(crate) trait ThreadProcessorMetadataRuntime: Send + Sync {
-    fn update_thread_metadata<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        patch: StoreThreadMetadataPatch,
-        include_archived: bool,
-    ) -> futures::future::BoxFuture<'a, CodexResult<StoredThread>>;
-}
-
-impl ThreadProcessorMetadataRuntime for ThreadService {
-    fn update_thread_metadata<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        patch: StoreThreadMetadataPatch,
-        include_archived: bool,
-    ) -> futures::future::BoxFuture<'a, CodexResult<StoredThread>> {
-        Box::pin(ThreadService::update_thread_metadata(
-            self,
-            thread_id,
-            patch,
-            include_archived,
-        ))
-    }
-}
-
 pub(crate) trait ThreadProcessorCreatedThread: Send + Sync {
     fn record_startup_phase(
         &self,

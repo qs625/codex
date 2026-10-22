@@ -14,6 +14,7 @@ use thread_service_api::LiveThreadListenerRuntime;
 use thread_service_api::LiveThreadSkillWatchRuntime;
 use thread_service_api::LiveThreadTurnRuntime;
 use thread_service_api::LiveThreadUsageRuntime;
+use thread_service_api::PersistedThreadMetadataRuntime;
 
 mod listing;
 mod ops;
@@ -26,7 +27,6 @@ mod thread_turns_projection;
 pub(crate) use self::listing::project_thread_from_runtime_snapshots;
 pub(super) use self::ops::external_thread_startup_config;
 pub(super) use self::ops::unsupported_external_root_active_op;
-pub(crate) use self::runtime::ThreadProcessorMetadataRuntime;
 pub(crate) use self::runtime::thread_processor_new_thread;
 use self::runtime::*;
 pub(crate) use self::support::apply_stored_agent_metadata_to_loaded_thread;
@@ -637,13 +637,12 @@ pub(crate) struct ThreadRequestProcessor {
     pub(super) live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     pub(super) live_thread_skill_watch: Arc<dyn LiveThreadSkillWatchRuntime>,
     pub(super) live_thread_history: Arc<dyn LiveThreadHistoryRuntime>,
-    pub(super) live_thread_presentation:
-        Arc<dyn thread_service_api::LiveThreadPresentationRuntime>,
+    pub(super) live_thread_presentation: Arc<dyn thread_service_api::LiveThreadPresentationRuntime>,
     pub(super) live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
     pub(super) live_thread_goal: Arc<dyn LiveThreadGoalRuntime>,
     pub(super) live_thread_elicitation: Arc<dyn LiveThreadElicitationRuntime>,
     pub(super) live_thread_turn: Arc<dyn LiveThreadTurnRuntime>,
-    pub(super) thread_metadata_runtime: Arc<dyn ThreadProcessorMetadataRuntime>,
+    pub(super) persisted_thread_metadata_runtime: Arc<dyn PersistedThreadMetadataRuntime>,
     pub(super) thread_agent_directory_runtime:
         Arc<dyn thread_service_api::ThreadAgentDirectoryRuntime>,
     pub(super) thread_agent_deletion_runtime:
@@ -698,7 +697,7 @@ impl ThreadRequestProcessor {
             live_thread_goal: thread_service.clone(),
             live_thread_elicitation: thread_service.clone(),
             live_thread_turn: thread_service.clone(),
-            thread_metadata_runtime: thread_service.clone(),
+            persisted_thread_metadata_runtime: thread_service.clone(),
             thread_agent_directory_runtime: thread_service.clone(),
             thread_agent_deletion_runtime: thread_service.clone(),
             persisted_thread_provider_facts_runtime: thread_service.clone(),

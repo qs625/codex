@@ -26,6 +26,7 @@ use thread_service_api::LiveExternalThreadFacts;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
 use thread_service_api::PersistedExternalThreadFacts;
+use thread_service_api::PersistedThreadMetadataRuntime;
 use thread_service_api::PersistedThreadProviderFactsRuntime;
 use thread_service_api::PersistedThreadProviderFactsSelector;
 use thread_service_api::RootThreadProviderResolutionError;
@@ -682,6 +683,22 @@ impl PersistedThreadProviderFactsRuntime for ThreadService {
         Box::pin(
             async move { ThreadService::persisted_external_thread_facts(self, selector).await },
         )
+    }
+}
+
+impl PersistedThreadMetadataRuntime for ThreadService {
+    fn update_persisted_thread_metadata<'a>(
+        &'a self,
+        thread_id: protocol::ThreadId,
+        patch: thread_store_api::ThreadMetadataPatch,
+        include_archived: bool,
+    ) -> ThreadServiceFuture<'a, CodexResult<thread_store_api::StoredThread>> {
+        Box::pin(ThreadService::update_thread_metadata(
+            self,
+            thread_id,
+            patch,
+            include_archived,
+        ))
     }
 }
 
