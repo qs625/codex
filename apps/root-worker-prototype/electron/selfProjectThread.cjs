@@ -148,43 +148,6 @@ async function sendSelfCommandToThread({
   };
 }
 
-function normalizePath(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return null;
-  }
-  const normalized = trimmed.replaceAll("\\", "/").replace(/\/+$/, "");
-  return normalized || "/";
-}
-
-function normalizeProjectPath(value) {
-  return normalizePath(value);
-}
-
-function normalizeThreadId(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function isManagedSystemSelfProject(project) {
-  return (
-    project?.id === SELF_PROJECT_THREAD_NAME &&
-    project?.path === SELF_PROJECT_THREAD_NAME &&
-    project?.system === true &&
-    project?.managedBy === "morpheus"
-  );
-}
-
-function isSubAgentSource(source) {
-  return (
-    source &&
-    typeof source === "object" &&
-    Object.prototype.hasOwnProperty.call(source, "subAgent")
-  );
-}
-
 module.exports = {
   SELF_PROJECT_THREAD_NAME,
   ensureSelfProjectThread,

@@ -177,11 +177,6 @@ function isPackagedApp(options = {}) {
   );
 }
 
-function pathExistsSync(targetPath, options = {}) {
-  const existsSync = options.existsSync ?? fsSync.existsSync;
-  return existsSync(targetPath);
-}
-
 function currentResourcesPath() {
   return typeof process.resourcesPath === "string"
     ? process.resourcesPath
