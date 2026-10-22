@@ -3,6 +3,8 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const test = require("node:test");
 
+const terminalPanel = require("./terminalPanel.cjs");
+const terminalReplay = require("./terminalReplay.cjs");
 const {
   MAX_TERMINAL_REPLAY_BYTES,
   addUserTerminal,
@@ -32,7 +34,27 @@ const {
   terminalTabNeedsLiveSessionRefresh,
   terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
-} = require("./terminalPanel.cjs");
+} = terminalPanel;
+
+test("terminal panel preserves replay exports from the dedicated owner", () => {
+  for (const name of [
+    "MAX_TERMINAL_REPLAY_BYTES",
+    "appendCommandOutputCache",
+    "appendTerminalOutput",
+    "applyCommandOutputCacheToDescriptor",
+    "deleteCommandOutputCache",
+    "replayBufferFromDescriptor",
+    "terminalSafeTruncatedReplay",
+  ]) {
+    assert.equal(terminalPanel[name], terminalReplay[name]);
+  }
+
+  const source = readFileSync(
+    join(__dirname, "terminalPanel.cjs"),
+    "utf8",
+  );
+  assert.doesNotMatch(source, /> MAX_TERMINAL_REPLAY_BYTES/);
+});
 
 function deferred() {
   let resolve;
