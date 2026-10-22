@@ -19,6 +19,17 @@ import {
 } from "./icons";
 import { normalizeBrowserUrl } from "../lib/browserUrl";
 import {
+  browserAnnotationBatchId,
+  browserAnnotationSelectionFromEvent,
+  type BrowserAnnotationDraft,
+  type BrowserAnnotationSelection,
+} from "../lib/browserAnnotation";
+import {
+  deriveRelatedThreadContext,
+  type RelatedThreadContext,
+} from "../lib/relatedThreadContext";
+import type { Thread } from "../types";
+import {
   writeWorkspaceObjectDragData,
   type WorkspaceObjectDragPayload,
 } from "../lib/workspaceObjectDrag";
@@ -65,10 +76,13 @@ type BrowserPanelApi = Pick<
   | "openLink"
   | "reloadBrowserView"
   | "selectBrowserTab"
+  | "setBrowserAnnotationMode"
+  | "setBrowserAnnotationSelections"
   | "setBrowserViewBounds"
   | "showBrowserView"
   | "stopBrowserView"
   | "subscribeBrowserState"
+  | "subscribeBrowserAnnotation"
 > &
   Partial<Pick<Window["codexDesktop"], "openBrowserDevTools">>;
 
@@ -320,6 +334,14 @@ export function BrowserPanel({
   activeBrowserTabId,
   focusBrowserTabRequest,
   detachedBrowserTabIds = [],
+  threads = [],
+  relatedThreadId = null,
+  onRelatedThreadChange,
+  onOpenRelatedThread,
+  onAddBrowserAnnotationToPrompt,
+  onSendBrowserAnnotation,
+  reopenAnnotationRequest,
+  draftBrowserAnnotations = [],
 }: {
   active?: boolean;
   variant?: "manager" | "workspace";
@@ -334,6 +356,17 @@ export function BrowserPanel({
   activeBrowserTabId?: string | null;
   focusBrowserTabRequest?: { tabId: string; token: number } | null;
   detachedBrowserTabIds?: string[];
+  threads?: Thread[];
+  relatedThreadId?: string | null;
+  onRelatedThreadChange?: (threadId: string | null) => void;
+  onOpenRelatedThread?: (threadId: string) => void;
+  onAddBrowserAnnotationToPrompt?: (draft: BrowserAnnotationDraft) => void;
+  onSendBrowserAnnotation?: (draft: BrowserAnnotationDraft) => Promise<void>;
+  reopenAnnotationRequest?: {
+    annotation: BrowserAnnotationDraft;
+    token: number;
+  } | null;
+  draftBrowserAnnotations?: BrowserAnnotationDraft[];
 }) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const boundsSequenceRef = useRef(0);
@@ -377,6 +410,26 @@ export function BrowserPanel({
   );
   const [nativeFrozenPreviewUnavailable, setNativeFrozenPreviewUnavailable] =
     useState(false);
+  const [annotationEnabledTabIds, setAnnotationEnabledTabIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const [annotationSession, setAnnotationSession] = useState<{
+    key: string;
+    threadId: string;
+    browserTabId: string;
+    annotationSessionId: string;
+    draftId: string;
+    selections: BrowserAnnotationSelection[];
+    lastDelivery: "prompt" | "sent" | null;
+  } | null>(null);
+  const [annotationComment, setAnnotationComment] = useState("");
+  const [annotationSending, setAnnotationSending] = useState(false);
+  const annotationSendingRef = useRef(false);
+  const [annotationError, setAnnotationError] = useState<string | null>(null);
+  const [overlayCollapsed, setOverlayCollapsed] = useState(false);
+  const [relatedThreadIdByTab, setRelatedThreadIdByTab] = useState<
+    Record<string, string | null>
+  >({});
   const hasBrowserApi = currentBrowserPanelApi() !== null;
   const hasBrowserDevToolsApi =
     currentBrowserPanelApi()?.openBrowserDevTools != null;
@@ -450,6 +503,26 @@ export function BrowserPanel({
     () => resolveBrowserPanelChromeLabels(activeTab),
     [activeTab],
   );
+  const activeRelatedThreadId = activeTab
+    ? (relatedThreadIdByTab[activeTab.id] ?? relatedThreadId)
+    : relatedThreadId;
+  const activeRelatedThread =
+    threads.find((thread) => thread.id === activeRelatedThreadId) ?? null;
+  const relatedThreadContext = useMemo<RelatedThreadContext | null>(
+    () =>
+      activeRelatedThread
+        ? deriveRelatedThreadContext(activeRelatedThread)
+        : null,
+    [activeRelatedThread],
+  );
+  const activeAnnotationSession =
+    annotationSession?.threadId === activeRelatedThreadId &&
+    annotationSession.browserTabId === activeTab?.id
+      ? annotationSession
+      : null;
+  const annotationEnabled = activeTab
+    ? annotationEnabledTabIds.has(activeTab.id)
+    : false;
   const syncAddressFromTab = (
     tab: BrowserPanelTabState | null,
     { force = false }: { force?: boolean } = {},
@@ -539,6 +612,231 @@ export function BrowserPanel({
       unsubscribe?.();
     };
   }, []);
+
+  useEffect(() => {
+    const browserApi = currentBrowserPanelApi();
+    const unsubscribe = browserApi?.subscribeBrowserAnnotation?.((payload) => {
+      if (!activeTab || payload.tabId !== activeTab.id) {
+        return;
+      }
+      if (payload.event.type === "selected") {
+        const threadId = activeRelatedThreadId;
+        if (!threadId) {
+          setAnnotationError("Choose a thread before selecting page elements.");
+          return;
+        }
+        const annotationSessionId = `${payload.tabId}:${payload.event.generation}`;
+        const key = `${threadId}\u001f${payload.tabId}\u001f${annotationSessionId}`;
+        setAnnotationSession((current) => {
+          const selections =
+            current?.key === key ? current.selections : [];
+          if (selections.length >= 8) {
+            syncPageSelections(selections);
+            setAnnotationError("A browser annotation supports up to 8 selections.");
+            return current;
+          }
+          const selection = browserAnnotationSelectionFromEvent(
+            payload.event,
+          );
+          return {
+            key,
+            threadId,
+            browserTabId: payload.tabId,
+            annotationSessionId,
+            draftId:
+              current?.key === key
+                ? current.draftId
+                : browserAnnotationBatchId(
+                    {
+                      threadId,
+                      browserTabId: payload.tabId,
+                      annotationSessionId,
+                    },
+                    selection.id,
+                  ),
+            selections: [...selections, selection].slice(0, 8),
+            lastDelivery: null,
+          };
+        });
+        setAnnotationError(null);
+      } else if (payload.event.type === "ready") {
+        setAnnotationSession(null);
+        setAnnotationComment("");
+      } else if (payload.event.type === "error") {
+        setAnnotationError(`Annotation unavailable: ${payload.event.code}`);
+      }
+    });
+    return () => unsubscribe?.();
+  }, [activeRelatedThreadId, activeTab?.id]);
+
+  useEffect(() => {
+    setAnnotationSession(null);
+    setAnnotationComment("");
+    setAnnotationError(null);
+    if (activeTab) {
+      void currentBrowserPanelApi()
+        ?.setBrowserAnnotationSelections?.({
+          surfaceId: browserSurfaceIdRef.current,
+          tabId: activeTab.id,
+          retainedSelectionIds: [],
+          previewSelectionId: null,
+        })
+        .catch(() => {});
+    }
+  }, [activeRelatedThreadId, activeTab?.id, activeTab?.url]);
+
+  useEffect(() => {
+    const annotation = reopenAnnotationRequest?.annotation;
+    if (
+      !annotation ||
+      !activeTab ||
+      annotation.browserTabId !== activeTab.id ||
+      annotation.threadId !== activeRelatedThreadId
+    ) {
+      return;
+    }
+    setAnnotationSession({
+      key: `${annotation.threadId}\u001f${annotation.browserTabId}\u001f${annotation.annotationSessionId}`,
+      threadId: annotation.threadId,
+      browserTabId: annotation.browserTabId,
+      annotationSessionId: annotation.annotationSessionId,
+      draftId: annotation.id,
+      selections: annotation.selections,
+      lastDelivery: "prompt",
+    });
+    setAnnotationComment(annotation.comment);
+    setOverlayCollapsed(false);
+    setAnnotationError(null);
+  }, [reopenAnnotationRequest?.token, activeRelatedThreadId, activeTab?.id]);
+
+  useEffect(() => {
+    if (activeRelatedThreadId) {
+      onRelatedThreadChange?.(activeRelatedThreadId);
+    }
+  }, [activeRelatedThreadId]);
+
+  const toggleAnnotationMode = async () => {
+    if (!activeTab) {
+      return;
+    }
+    const browserApi = currentBrowserPanelApi();
+    if (!browserApi?.setBrowserAnnotationMode) {
+      setAnnotationError("Annotation preload is unavailable.");
+      return;
+    }
+    const enabled = !annotationEnabled;
+    setAnnotationError(null);
+    try {
+      await browserApi.setBrowserAnnotationMode({
+        enabled,
+        surfaceId: browserSurfaceIdRef.current,
+        tabId: activeTab.id,
+      });
+      setAnnotationEnabledTabIds((current) => {
+        const next = new Set(current);
+        if (enabled) {
+          next.add(activeTab.id);
+        } else {
+          next.delete(activeTab.id);
+        }
+        return next;
+      });
+      if (!enabled) {
+        setAnnotationSession(null);
+        setAnnotationComment("");
+      }
+    } catch (error) {
+      setAnnotationError(toBrowserError(error));
+    }
+  };
+
+  const selectRelatedThread = (threadId: string | null) => {
+    if (activeTab) {
+      setRelatedThreadIdByTab((current) => ({
+        ...current,
+        [activeTab.id]: threadId,
+      }));
+    }
+    onRelatedThreadChange?.(threadId);
+  };
+
+  const createAnnotationDraft = (): BrowserAnnotationDraft | null => {
+    if (!activeAnnotationSession || !activeTab) {
+      return null;
+    }
+    const createdAtMs = Date.now();
+    return {
+      version: 1,
+      id: activeAnnotationSession.draftId,
+      threadId: activeAnnotationSession.threadId,
+      browserTabId: activeAnnotationSession.browserTabId,
+      annotationSessionId: activeAnnotationSession.annotationSessionId,
+      page: {
+        url: (activeTab.url ?? "").slice(0, 2_048),
+        title: (activeTab.title ?? "").slice(0, 256),
+      },
+      selections: activeAnnotationSession.selections.slice(0, 8),
+      comment: annotationComment.trim().slice(0, 1_200),
+      createdAtMs,
+    };
+  };
+
+  const syncPageSelections = (
+    selections: BrowserAnnotationSelection[],
+    previewSelectionId: string | null = null,
+  ) => {
+    if (!activeTab) {
+      return;
+    }
+    void currentBrowserPanelApi()
+      ?.setBrowserAnnotationSelections?.({
+        surfaceId: browserSurfaceIdRef.current,
+        tabId: activeTab.id,
+        retainedSelectionIds: selections.map((selection) => selection.id),
+        previewSelectionId,
+      })
+      .catch((error) => setAnnotationError(toBrowserError(error)));
+  };
+
+  const cancelAnnotation = () => {
+    syncPageSelections([]);
+    setAnnotationSession(null);
+    setAnnotationComment("");
+    setAnnotationError(null);
+  };
+
+  const addAnnotationToPrompt = () => {
+    const draft = createAnnotationDraft();
+    if (!draft || !onAddBrowserAnnotationToPrompt) {
+      return;
+    }
+    onAddBrowserAnnotationToPrompt(draft);
+    syncPageSelections([]);
+    setAnnotationSession(null);
+    setAnnotationComment("");
+    setAnnotationError(null);
+  };
+
+  const sendAnnotation = async () => {
+    const draft = createAnnotationDraft();
+    if (!draft || !onSendBrowserAnnotation || annotationSendingRef.current) {
+      return;
+    }
+    annotationSendingRef.current = true;
+    setAnnotationSending(true);
+    setAnnotationError(null);
+    try {
+      await onSendBrowserAnnotation(draft);
+      syncPageSelections([]);
+      setAnnotationSession(null);
+      setAnnotationComment("");
+    } catch (error) {
+      setAnnotationError(toBrowserError(error));
+    } finally {
+      annotationSendingRef.current = false;
+      setAnnotationSending(false);
+    }
+  };
 
   useEffect(() => {
     if (
@@ -1024,10 +1322,11 @@ export function BrowserPanel({
     (tab: BrowserPanelTabState): BrowserWorkspaceTabDescriptor => ({
       kind: "browser",
       browserTabId: tab.id,
+      threadId: activeRelatedThreadId,
       title: browserTabLabel(tab),
       url: tab.url,
     }),
-    [],
+    [activeRelatedThreadId],
   );
 
   return (
@@ -1208,6 +1507,14 @@ export function BrowserPanel({
                   disabled={devToolsButtonDisabled}
                   onClick={openActiveTabDevTools}
                 />
+                <button
+                  type="button"
+                  className={`browser-annotation-toggle ${annotationEnabled ? "active" : ""}`}
+                  aria-pressed={annotationEnabled}
+                  onClick={() => void toggleAnnotationMode()}
+                >
+                  Annotate
+                </button>
                 <input
                   aria-label="Browser URL"
                   value={address}
@@ -1300,6 +1607,14 @@ export function BrowserPanel({
             disabled={devToolsButtonDisabled}
             onClick={openActiveTabDevTools}
           />
+          <button
+            type="button"
+            className={`browser-annotation-toggle ${annotationEnabled ? "active" : ""}`}
+            aria-pressed={annotationEnabled}
+            onClick={() => void toggleAnnotationMode()}
+          >
+            Annotate
+          </button>
           <input
             aria-label="Workspace browser URL"
             value={address}
@@ -1327,42 +1642,256 @@ export function BrowserPanel({
         />
       ) : null}
 
-      <div ref={viewportRef} className="browser-native-viewport">
-        {nativeFrozenPreview ? (
-          <img
-            alt=""
-            aria-hidden="true"
-            className="browser-native-frozen-preview"
-            src={nativeFrozenPreview}
-          />
-        ) : nativeFrozenPreviewUnavailable ? (
-          <div
-            aria-hidden="true"
-            className="browser-native-frozen-preview browser-native-frozen-preview-empty"
+      <div
+        className={`browser-content-stage ${
+          overlayCollapsed ? "overlay-collapsed" : ""
+        }`}
+      >
+        <div ref={viewportRef} className="browser-native-viewport">
+          {nativeFrozenPreview ? (
+            <img
+              alt=""
+              aria-hidden="true"
+              className="browser-native-frozen-preview"
+              src={nativeFrozenPreview}
+            />
+          ) : nativeFrozenPreviewUnavailable ? (
+            <div
+              aria-hidden="true"
+              className="browser-native-frozen-preview browser-native-frozen-preview-empty"
+            >
+              <BrowserIcon />
+              <span>Browser preview paused</span>
+            </div>
+          ) : null}
+          {managerNativeViewBlocked ? (
+            <div className="browser-empty">
+              <BrowserIcon />
+              <span>Browser content is open in workspace.</span>
+            </div>
+          ) : workspaceSelectionMissing ? (
+            <div className="browser-empty">
+              <BrowserIcon />
+              <span>Browser tab closed.</span>
+            </div>
+          ) : !displayUrl && isManagerVariant ? (
+            <div className="browser-empty">
+              <BrowserIcon />
+              <span>Open a page in the right panel.</span>
+            </div>
+          ) : null}
+        </div>
+      {activeTab ? (
+        overlayCollapsed ? (
+          <button
+            type="button"
+            className="browser-related-thread-pill"
+            onClick={() => setOverlayCollapsed(false)}
           >
-            <BrowserIcon />
-            <span>Browser preview paused</span>
-          </div>
-        ) : null}
-        {managerNativeViewBlocked ? (
-          <div className="browser-empty">
-            <BrowserIcon />
-            <span>Browser content is open in workspace.</span>
-          </div>
-        ) : workspaceSelectionMissing ? (
-          <div className="browser-empty">
-            <BrowserIcon />
-            <span>Browser tab closed.</span>
-          </div>
-        ) : !displayUrl && isManagerVariant ? (
-          <div className="browser-empty">
-            <BrowserIcon />
-            <span>Open a page in the right panel.</span>
-          </div>
-        ) : null}
+            Browser Context
+            {activeAnnotationSession?.selections.length
+              ? ` · ${activeAnnotationSession.selections.length}`
+              : ""}
+          </button>
+        ) : (
+          <aside className="browser-related-thread" aria-label="Browser context">
+            <header>
+              <div>
+                <strong>Browser Context</strong>
+                <span>For this page and thread</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Collapse browser context"
+                onClick={() => setOverlayCollapsed(true)}
+              >
+                ‹
+              </button>
+            </header>
+            <div className="browser-context-summary">
+              <div>
+                <span>Page</span>
+                <strong title={activeTab.title ?? activeTab.url ?? ""}>
+                  {activeTab.title ||
+                    browserDomain(activeTab.url) ||
+                    "Untitled page"}
+                </strong>
+                <small>{browserDomain(activeTab.url) || "No address"}</small>
+              </div>
+              <div>
+                <span>Thread</span>
+                <strong>
+                  {relatedThreadContext?.title ?? "No thread selected"}
+                </strong>
+                {relatedThreadContext ? (
+                  <small>{relatedThreadContext.lifecycleLabel}</small>
+                ) : null}
+                {relatedThreadContext ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenRelatedThread?.(relatedThreadContext.threadId)
+                    }
+                  >
+                    Open
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            {!relatedThreadContext && threads.length > 0 ? (
+              <label>
+                <span>Attach thread</span>
+                <select
+                  value={activeRelatedThreadId ?? ""}
+                  onChange={(event) =>
+                    selectRelatedThread(event.currentTarget.value || null)
+                  }
+                >
+                  <option value="">Choose a thread</option>
+                  {threads.map((thread) => (
+                    <option key={thread.id} value={thread.id}>
+                      {deriveRelatedThreadContext(thread).title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <p className="browser-context-activity" aria-live="polite">
+              {activeAnnotationSession
+                ? `${activeAnnotationSession.selections.length} selection${
+                    activeAnnotationSession.selections.length === 1 ? "" : "s"
+                  } in this session${
+                    activeAnnotationSession.lastDelivery === "prompt"
+                      ? " · Added to prompt"
+                      : activeAnnotationSession.lastDelivery === "sent"
+                        ? " · Sent"
+                        : ""
+                  }`
+                : "No selections in this session"}
+            </p>
+            <p className="browser-context-activity">
+              {draftBrowserAnnotations.filter(
+                (annotation) =>
+                  annotation.threadId === activeRelatedThreadId &&
+                  annotation.browserTabId === activeTab.id,
+              ).length}{" "}
+              saved in prompt
+            </p>
+            {relatedThreadContext?.recentActivity ? (
+              <p
+                className="browser-context-activity"
+                title={relatedThreadContext.recentActivity}
+              >
+                {relatedThreadContext.recentActivity}
+              </p>
+            ) : null}
+            {activeAnnotationSession ? (
+              <section
+                className="browser-annotation-composer"
+                aria-label="Browser comment editor"
+              >
+                <div className="browser-annotation-heading">
+                  <div>
+                    <strong>{activeTab.title || "Untitled page"}</strong>
+                    <span>{browserDomain(activeTab.url) || "Current page"}</span>
+                  </div>
+                  <span>{relatedThreadContext?.title ?? "No thread"}</span>
+                </div>
+                <div className="browser-annotation-selections">
+                  {activeAnnotationSession.selections.map((selection) => (
+                    <span
+                      className="browser-annotation-chip"
+                      key={selection.id}
+                      onMouseEnter={() =>
+                        syncPageSelections(
+                          activeAnnotationSession.selections,
+                          selection.id,
+                        )
+                      }
+                      onMouseLeave={() =>
+                        syncPageSelections(
+                          activeAnnotationSession.selections,
+                          null,
+                        )
+                      }
+                    >
+                      <span title={selection.selectorHint}>
+                        {selection.summary}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${selection.summary}`}
+                        onClick={() =>
+                          setAnnotationSession((current) => {
+                            if (!current) {
+                              return current;
+                            }
+                            const selections = current.selections.filter(
+                              (candidate) => candidate.id !== selection.id,
+                            );
+                            syncPageSelections(selections);
+                            return selections.length > 0
+                              ? { ...current, selections }
+                              : null;
+                          })
+                        }
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <textarea
+                  value={annotationComment}
+                  placeholder="Add a comment about these selections…"
+                  onChange={(event) => setAnnotationComment(event.target.value)}
+                />
+                <div className="browser-annotation-actions">
+                  <button type="button" onClick={cancelAnnotation}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!onAddBrowserAnnotationToPrompt}
+                    onClick={addAnnotationToPrompt}
+                  >
+                    Add to prompt
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={
+                      !onSendBrowserAnnotation ||
+                      annotationSending ||
+                      activeAnnotationSession.lastDelivery !== null
+                    }
+                    onClick={() => void sendAnnotation()}
+                  >
+                    {annotationSending ? "Sending…" : "Send now"}
+                  </button>
+                </div>
+              </section>
+            ) : null}
+            {annotationError ? (
+              <p className="browser-related-error">{annotationError}</p>
+            ) : null}
+          </aside>
+        )
+      ) : null}
       </div>
     </div>
   );
+}
+
+function browserDomain(url: string | null) {
+  if (!url) {
+    return "";
+  }
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
 }
 
 export function normalizeBrowserPanelState(

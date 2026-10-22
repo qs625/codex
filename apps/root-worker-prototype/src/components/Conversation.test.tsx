@@ -1369,13 +1369,14 @@ test("url artifact row exposes explicit browser action", () => {
           fallbackContent: "Local preview",
         },
       })}
-      onOpenArtifactUrl={(url) => opened.push(url)}
+      onOpenUserLink={(url) => opened.push(url)}
     />,
   );
 
   assert.match(markup, /Preview server/);
   assert.match(markup, /http:\/\/localhost:5173\//);
   assert.match(markup, />Open<\/button>/);
+  assert.doesNotMatch(markup, /target="_blank"/);
   assert.doesNotMatch(markup, /<iframe /);
   assert.deepEqual(opened, []);
 });
@@ -1454,7 +1455,7 @@ test("composer rerenders preserve the default-shallow virtual list boundary", ()
   );
   assert.match(
     panelsSource,
-    /<ConversationVirtualList[\s\S]*onOpenLocalFile=\{openLocalFile\}[\s\S]*onOpenArtifactUrl=\{openArtifactUrl\}/,
+    /<ConversationVirtualList[\s\S]*onOpenLocalFile=\{openLocalFile\}[\s\S]*onOpenArtifactUrl=\{openUserLink\}/,
   );
   assert.match(
     panelsSource,
@@ -1463,6 +1464,10 @@ test("composer rerenders preserve the default-shallow virtual list boundary", ()
   assert.match(
     panelsSource,
     /const openArtifactUrl = useCallback\(\s*\(url: string\) => openArtifactUrlRef\.current\(url\),\s*\[\],\s*\);/,
+  );
+  assert.match(
+    panelsSource,
+    /const openUserLink = useCallback<OpenUserLink>\([\s\S]*\[openArtifactUrl\],\s*\);/,
   );
   assert.match(
     appSource,

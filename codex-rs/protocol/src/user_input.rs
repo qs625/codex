@@ -6,6 +6,25 @@ use ts_rs::TS;
 /// Conservative cap so one user message cannot monopolize a large context window.
 pub const MAX_USER_INPUT_TEXT_CHARS: usize = 1 << 20;
 
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
+pub struct BrowserAnnotationSelection {
+    pub id: String,
+    pub summary: String,
+    pub selector_hint: String,
+    pub role: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
+pub struct BrowserAnnotationInput {
+    pub annotation_session_id: String,
+    pub browser_tab_id: String,
+    pub page_url: String,
+    pub page_title: String,
+    pub destination_thread_id: String,
+    pub comment: String,
+    pub selections: Vec<BrowserAnnotationSelection>,
+}
+
 /// User input
 #[non_exhaustive]
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
@@ -49,6 +68,50 @@ pub enum UserInput {
     /// `path` identifies the exact mention target, for example
     /// `app://<connector-id>` or `plugin://<plugin-name>@<marketplace-name>`.
     Mention { name: String, path: String },
+    /// A browser-page annotation authored in the desktop client.
+    BrowserAnnotation {
+        annotation_session_id: String,
+        browser_tab_id: String,
+        page_url: String,
+        page_title: String,
+        destination_thread_id: String,
+        comment: String,
+        selections: Vec<BrowserAnnotationSelection>,
+    },
+}
+
+impl BrowserAnnotationInput {
+    pub fn prompt_text(&self) -> String {
+        let selections = self
+            .selections
+            .iter()
+            .enumerate()
+            .map(|(index, selection)| {
+                let role = selection
+                    .role
+                    .as_deref()
+                    .map(|role| format!("; role={role}"))
+                    .unwrap_or_default();
+                format!(
+                    "{}. {}{}; selector={}",
+                    index + 1,
+                    selection.summary,
+                    role,
+                    selection.selector_hint
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            "Browser annotation\nPage: {} ({})\nTab: {}\nDestination: {}\nSelections:\n{}\nComment: {}",
+            self.page_title,
+            self.page_url,
+            self.browser_tab_id,
+            self.destination_thread_id,
+            selections,
+            self.comment
+        )
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]

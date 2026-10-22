@@ -1481,6 +1481,26 @@ impl From<Vec<UserInput>> for ResponseInputItem {
                         }]
                     }
                     UserInput::Skill { .. } | UserInput::Mention { .. } => Vec::new(), // Tool bodies are injected later in core
+                    UserInput::BrowserAnnotation {
+                        annotation_session_id,
+                        browser_tab_id,
+                        page_url,
+                        page_title,
+                        destination_thread_id,
+                        comment,
+                        selections,
+                    } => vec![ContentItem::InputText {
+                        text: crate::user_input::BrowserAnnotationInput {
+                            annotation_session_id,
+                            browser_tab_id,
+                            page_url,
+                            page_title,
+                            destination_thread_id,
+                            comment,
+                            selections,
+                        }
+                        .prompt_text(),
+                    }],
                 })
                 .collect::<Vec<ContentItem>>(),
             phase: None,

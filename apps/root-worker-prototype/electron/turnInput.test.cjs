@@ -37,3 +37,76 @@ test("buildTurnInput uses app-server image url field", () => {
     },
   ]);
 });
+
+test("buildTurnInput emits one bounded structured browser annotation", () => {
+  const input = buildTurnInput({
+    threadId: "thread-1",
+    text: "",
+    browserAnnotations: [
+      {
+        version: 1,
+        id: "draft-1",
+        threadId: "thread-1",
+        browserTabId: "tab-1",
+        annotationSessionId: "session-1",
+        page: {
+          url: `https://example.com/${"u".repeat(3_000)}`,
+          title: "Dashboard",
+        },
+        comment: "Make this clearer.",
+        selections: [
+          {
+            id: "selection-1",
+            summary: "Conversion chart",
+            selectorHint: "section#conversion.chart",
+            role: "region",
+            bounds: { x: 1, y: 2, width: 3, height: 4 },
+          },
+        ],
+      },
+    ],
+    skills: [],
+    images: [],
+  });
+
+  assert.equal(input.length, 1);
+  assert.deepEqual(input[0], {
+    type: "browserAnnotation",
+    annotationSessionId: "session-1",
+    browserTabId: "tab-1",
+    pageUrl: `https://example.com/${"u".repeat(2_028)}`,
+    pageTitle: "Dashboard",
+    destinationThreadId: "thread-1",
+    comment: "Make this clearer.",
+    selections: [
+      {
+        id: "selection-1",
+        summary: "Conversion chart",
+        selectorHint: "section#conversion.chart",
+        role: "region",
+      },
+    ],
+  });
+});
+
+test("buildTurnInput rejects annotations for another thread", () => {
+  assert.throws(
+    () =>
+      buildTurnInput({
+        threadId: "thread-1",
+        text: "",
+        browserAnnotations: [
+          {
+            version: 1,
+            threadId: "thread-2",
+            browserTabId: "tab-1",
+            annotationSessionId: "session-1",
+            page: { url: "https://example.com", title: "Example" },
+            comment: "",
+            selections: [],
+          },
+        ],
+      }),
+    /does not match the destination thread/,
+  );
+});

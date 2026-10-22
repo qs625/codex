@@ -26,6 +26,7 @@ import {
   type RunConfigSelection,
 } from "../lib/runConfig";
 import { toErrorMessage } from "../lib/shared";
+import type { OpenUserLink } from "../lib/markdown";
 import {
   ChevronDownIcon,
   GearIcon,
@@ -58,6 +59,7 @@ import {
   type ConversationSearchResponse,
 } from "../lib/conversationSearch";
 import { isVoiceCaptureToggleDisabled } from "../lib/voiceCaptureState";
+import type { BrowserAnnotationDraft } from "../lib/browserAnnotation";
 import {
   buildComposerSlashSuggestions,
   getActiveComposerSlashQuery,
@@ -1305,6 +1307,7 @@ export function ConversationPanel({
   conversationCells,
   conversationScrollRef,
   draft,
+  draftBrowserAnnotations,
   draftImages,
   draftSkills,
   focusedConversationItem,
@@ -1326,8 +1329,10 @@ export function ConversationPanel({
   onOpenLocalFile,
   onOpenArtifactUrl,
   onPauseGoal,
+  onRemoveDraftBrowserAnnotation,
   onRemoveDraftImage,
   onRemoveDraftSkill,
+  onReopenDraftBrowserAnnotation,
   onRespondApproval,
   onResumeGoal,
   onRunSlashCommand,
@@ -1346,6 +1351,7 @@ export function ConversationPanel({
   conversationCells: ConversationCell[];
   conversationScrollRef: RefObject<HTMLDivElement | null>;
   draft: string;
+  draftBrowserAnnotations: BrowserAnnotationDraft[];
   draftImages: ComposerImage[];
   draftSkills: DraftSkill[];
   focusedConversationItem: { itemId: string; token: number } | null;
@@ -1367,8 +1373,10 @@ export function ConversationPanel({
   onOpenLocalFile: (target: string) => void;
   onOpenArtifactUrl: (url: string) => void;
   onPauseGoal: () => void;
+  onRemoveDraftBrowserAnnotation: (annotation: BrowserAnnotationDraft) => void;
   onRemoveDraftImage: (imageId: string) => void;
   onRemoveDraftSkill: (path: string) => void;
+  onReopenDraftBrowserAnnotation: (annotation: BrowserAnnotationDraft) => void;
   onRespondApproval: (
     request: ApprovalRequest,
     decision: ApprovalDecision,
@@ -1421,6 +1429,16 @@ export function ConversationPanel({
   const openArtifactUrl = useCallback(
     (url: string) => openArtifactUrlRef.current(url),
     [],
+  );
+  const openUserLink = useCallback<OpenUserLink>(
+    (url, disposition) => {
+      if (disposition === "external") {
+        void window.codexDesktop.openLink(url);
+        return;
+      }
+      openArtifactUrl(url);
+    },
+    [openArtifactUrl],
   );
   const slashQuery = getActiveComposerSlashQuery(draft);
   const slashSuggestions = useMemo(
@@ -1719,7 +1737,7 @@ export function ConversationPanel({
               containerRef={conversationScrollRef}
               focusedItem={focusedConversationListItem}
               onOpenLocalFile={openLocalFile}
-              onOpenArtifactUrl={openArtifactUrl}
+              onOpenArtifactUrl={openUserLink}
               searchCurrentCellId={activeSearchResult?.cellId ?? null}
               searchMatchCellIds={conversationSearchMatchingCellIds}
             />
@@ -1798,6 +1816,52 @@ export function ConversationPanel({
             className="composer-file-input"
             onChange={onHandleImageSelection}
           />
+          {draftBrowserAnnotations.length > 0 ? (
+            <div
+              className="composer-browser-annotation-strip"
+              aria-label="Browser annotations"
+            >
+              {draftBrowserAnnotations.map((annotation) => (
+                <div
+                  key={annotation.id}
+                  className="composer-browser-annotation-card"
+                >
+                  <button
+                    type="button"
+                    className="composer-browser-annotation-open"
+                    aria-label={`Reopen browser annotation for ${
+                      annotation.page.title || annotation.page.url
+                    }`}
+                    onClick={() => onReopenDraftBrowserAnnotation(annotation)}
+                  >
+                    <span className="composer-browser-annotation-title">
+                      {annotation.page.title || annotation.page.url}
+                    </span>
+                    <span className="composer-browser-annotation-meta">
+                      Tab {annotation.browserTabId} ·{" "}
+                      {annotation.selections.length}{" "}
+                      {annotation.selections.length === 1
+                        ? "selection"
+                        : "selections"}
+                    </span>
+                    <span className="composer-browser-annotation-comment">
+                      {annotation.comment || "No draft comment"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="composer-browser-annotation-remove"
+                    aria-label={`Remove browser annotation for ${
+                      annotation.page.title || annotation.page.url
+                    }`}
+                    onClick={() => onRemoveDraftBrowserAnnotation(annotation)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {draftImages.length > 0 ? (
             <div className="composer-image-strip">
               {draftImages.map((image) => (
@@ -1987,7 +2051,8 @@ export function ConversationPanel({
                       voiceCaptureActive ||
                       (!draft.trim() &&
                         draftImages.length === 0 &&
-                        draftSkills.length === 0)
+                        draftSkills.length === 0 &&
+                        draftBrowserAnnotations.length === 0)
                 }
                 aria-label={activeTurnId ? "Stop current turn" : "Send message"}
                 onClick={activeTurnId ? onStopTurn : onSendMessage}

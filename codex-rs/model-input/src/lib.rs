@@ -57,6 +57,26 @@ pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInp
                         Err(err) => vec![local_image_error_placeholder(&path, err)],
                     }
                 }
+                UserInput::BrowserAnnotation {
+                    annotation_session_id,
+                    browser_tab_id,
+                    page_url,
+                    page_title,
+                    destination_thread_id,
+                    comment,
+                    selections,
+                } => vec![ContentItem::InputText {
+                    text: protocol::user_input::BrowserAnnotationInput {
+                        annotation_session_id,
+                        browser_tab_id,
+                        page_url,
+                        page_title,
+                        destination_thread_id,
+                        comment,
+                        selections,
+                    }
+                    .prompt_text(),
+                }],
                 UserInput::Skill { .. } | UserInput::Mention { .. } => Vec::new(),
                 _ => Vec::new(),
             })
@@ -418,5 +438,39 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    #[test]
+    fn browser_annotation_uses_the_canonical_provider_text() {
+        let input = protocol::user_input::BrowserAnnotationInput {
+            annotation_session_id: "session-1".to_string(),
+            browser_tab_id: "tab-1".to_string(),
+            page_url: "https://example.com/dashboard".to_string(),
+            page_title: "Dashboard".to_string(),
+            destination_thread_id: "thread-1".to_string(),
+            comment: "Make the range configurable.".to_string(),
+            selections: vec![protocol::user_input::BrowserAnnotationSelection {
+                id: "selection-1".to_string(),
+                summary: "Conversion chart".to_string(),
+                selector_hint: "section#conversion.chart".to_string(),
+                role: Some("region".to_string()),
+            }],
+        };
+        let expected = input.prompt_text();
+        let item = response_input_item_from_user_input(vec![UserInput::BrowserAnnotation {
+            annotation_session_id: input.annotation_session_id,
+            browser_tab_id: input.browser_tab_id,
+            page_url: input.page_url,
+            page_title: input.page_title,
+            destination_thread_id: input.destination_thread_id,
+            comment: input.comment,
+            selections: input.selections,
+        }]);
+
+        assert!(matches!(
+            item,
+            ResponseInputItem::Message { content, .. }
+                if matches!(content.as_slice(), [ContentItem::InputText { text }] if text == &expected)
+        ));
     }
 }

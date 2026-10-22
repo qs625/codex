@@ -546,6 +546,7 @@ impl ExternalInputSink {
 pub(crate) struct ExternalAgentInput {
     pub(crate) turn_id: Option<String>,
     pub(crate) content: String,
+    pub(crate) user_inputs: Option<Vec<protocol::user_input::UserInput>>,
 }
 
 #[derive(Clone, Debug)]
@@ -568,7 +569,26 @@ impl ExternalAgentInputSink {
         content: String,
     ) -> Result<(), String> {
         self.tx
-            .send(ExternalAgentInput { turn_id, content })
+            .send(ExternalAgentInput {
+                turn_id,
+                content,
+                user_inputs: None,
+            })
+            .map_err(|_| "external provider stdin is closed".to_string())
+    }
+
+    pub(crate) fn send_structured_with_turn_id(
+        &self,
+        turn_id: Option<String>,
+        content: String,
+        user_inputs: Vec<protocol::user_input::UserInput>,
+    ) -> Result<(), String> {
+        self.tx
+            .send(ExternalAgentInput {
+                turn_id,
+                content,
+                user_inputs: Some(user_inputs),
+            })
             .map_err(|_| "external provider stdin is closed".to_string())
     }
 }

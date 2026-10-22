@@ -80,6 +80,45 @@ test("buildSendMessagePayload includes the selected thread run config", () => {
   );
 });
 
+test("buildSendMessagePayload includes browser annotation input", () => {
+  const browserAnnotation = {
+    version: 1 as const,
+    id: "draft-annotation-1",
+    threadId: "thread-1",
+    annotationSessionId: "annotation-1",
+    browserTabId: "browser-tab-1",
+    page: {
+      url: "https://example.com/settings",
+      title: "Settings",
+    },
+    comment: "Tighten this copy",
+    createdAtMs: 1_700_000_000_000,
+    selections: [
+      {
+        id: "selection-1",
+        summary: "Save changes",
+        selectorHint: "button#save",
+        role: "button",
+        bounds: { x: 10, y: 20, width: 120, height: 32 },
+      },
+    ],
+  };
+
+  assert.deepEqual(
+    buildSendMessagePayload({
+      draft: {
+        text: "",
+        skills: [],
+        images: [],
+        browserAnnotations: [browserAnnotation],
+      },
+      thread: makeThread(),
+      threadId: "thread-1",
+    }).browserAnnotations,
+    [browserAnnotation],
+  );
+});
+
 test("applyRunConfigOverride uses pending config for immediate sends", () => {
   const thread = makeThread({
     model: "gpt-5",

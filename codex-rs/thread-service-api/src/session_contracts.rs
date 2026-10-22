@@ -77,6 +77,7 @@ use protocol::protocol::TokenUsage;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::W3cTraceContext;
 use protocol::subscriptions::PersistedSubscription;
+use protocol::user_input::UserInput;
 use serde::Deserialize;
 use serde::Serialize;
 use session_telemetry_api::SharedSessionTelemetry;
@@ -1335,6 +1336,12 @@ pub struct ExternalRootAgentMetadata {
     pub agent_role: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternalThreadInput {
+    pub message: String,
+    pub user_inputs: Vec<UserInput>,
+}
+
 /// Provider-neutral external thread runtime.
 ///
 /// This boundary owns external root start plus input delivery and cold
@@ -1361,7 +1368,7 @@ pub trait ExternalThreadRuntime: Send + Sync + 'static {
     fn submit_external_input<'a>(
         &'a self,
         thread_id: ThreadId,
-        message: String,
+        input: ExternalThreadInput,
     ) -> ThreadServiceFuture<'a, CodexResult<String>>;
 
     fn close_external_thread<'a>(

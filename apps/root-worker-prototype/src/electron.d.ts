@@ -15,6 +15,36 @@ type BrowserPanelState = Omit<BrowserPanelTabState, "id"> & {
   tabs: BrowserPanelTabState[];
 };
 
+type BrowserAnnotationElementDescriptor = {
+  tag: string;
+  role: string | null;
+  name: string | null;
+  text: string | null;
+  attributes: Record<string, string>;
+  rect: { x: number; y: number; width: number; height: number };
+};
+
+type BrowserAnnotationEvent = {
+  tabId: string;
+  event:
+    | { version: 1; type: "ready"; generation: number; url: string }
+    | {
+        version: 1;
+        type: "selected";
+        generation: number;
+        url: string;
+        selectionId: string;
+        element: BrowserAnnotationElementDescriptor;
+      }
+    | {
+        version: 1;
+        type: "error";
+        generation: number;
+        url: string;
+        code: string;
+      };
+};
+
 type TerminalPanelTabState = {
   id: string;
   sessionId: string;
@@ -565,6 +595,21 @@ declare global {
         surfaceId?: string | null;
         tabId?: string | null;
       }) => Promise<BrowserPanelState>;
+      setBrowserAnnotationMode: (options: {
+        enabled: boolean;
+        surfaceId?: string | null;
+        tabId: string;
+      }) => Promise<{
+        enabled: boolean;
+        generation: number;
+        tabId: string;
+      }>;
+      setBrowserAnnotationSelections: (options: {
+        surfaceId?: string | null;
+        tabId: string;
+        retainedSelectionIds: string[];
+        previewSelectionId: string | null;
+      }) => Promise<{ ok: true }>;
       getTerminalState: (
         threadId?: string | null,
       ) => Promise<TerminalPanelState>;
@@ -599,6 +644,9 @@ declare global {
       subscribeBrowserState: (
         listener: (state: BrowserPanelState) => void,
       ) => () => void;
+      subscribeBrowserAnnotation: (
+        listener: (event: BrowserAnnotationEvent) => void,
+      ) => () => void;
       subscribeTerminalState: (
         listener: (event: TerminalPanelEvent) => void,
       ) => () => void;
@@ -618,6 +666,7 @@ declare global {
           mimeType: string;
           bytes: ArrayBuffer;
         }>;
+        browserAnnotations?: import("./lib/browserAnnotation").BrowserAnnotationDraft[];
         expectedTurnId?: string | null;
       }) => Promise<unknown>;
       interruptTurn: (payload: {

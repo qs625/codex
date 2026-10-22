@@ -62,5 +62,8 @@ export function buildSendMessagePayload({
       mimeType,
       bytes,
     })),
+    ...(draft.browserAnnotations?.length
+      ? { browserAnnotations: draft.browserAnnotations }
+      : {}),
   };
 }

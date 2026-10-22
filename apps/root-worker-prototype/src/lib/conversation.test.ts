@@ -81,6 +81,56 @@ function makeInitContext(id: string): Thread["turns"][number]["items"][number] {
   };
 }
 
+test("projects durable browser annotation input as a typed audit entry", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "userMessage",
+        id: "user-browser-annotation",
+        content: [
+          {
+            type: "browserAnnotation",
+            annotationSessionId: "session-7",
+            browserTabId: "tab-3",
+            pageUrl: "https://example.com/dashboard",
+            pageTitle: "Dashboard",
+            destinationThreadId: "thread-1",
+            comment: "Make the range configurable.",
+            selections: [
+              {
+                id: "selection-1",
+                summary: "Conversion chart",
+                selectorHint: "section#conversion.chart",
+                role: "region",
+              },
+            ],
+          },
+        ],
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.kind, "message");
+  assert.deepEqual(entries[0]?.browserAnnotation, {
+    type: "browserAnnotation",
+    annotationSessionId: "session-7",
+    browserTabId: "tab-3",
+    pageUrl: "https://example.com/dashboard",
+    pageTitle: "Dashboard",
+    destinationThreadId: "thread-1",
+    comment: "Make the range configurable.",
+    selections: [
+      {
+        id: "selection-1",
+        summary: "Conversion chart",
+        selectorHint: "section#conversion.chart",
+        role: "region",
+      },
+    ],
+  });
+});
+
 function makeInitializationTools(
   id: string,
   text = "[]",

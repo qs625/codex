@@ -1133,7 +1133,7 @@ impl AgentControl {
     pub(crate) async fn send_external_input(
         &self,
         thread_id: ThreadId,
-        message: String,
+        mut input: thread_service_api::ExternalThreadInput,
     ) -> CodexResult<String> {
         if self.external_agents.get(thread_id).is_none() {
             return Err(CodexErr::ThreadNotFound(thread_id));
@@ -1143,8 +1143,18 @@ impl AgentControl {
             .external_agents
             .begin_turn(thread_id, turn_id.clone())
             .map_err(CodexErr::UnsupportedOperation)?;
+        if input.user_inputs.is_empty() {
+            input.user_inputs.push(UserInput::Text {
+                text: bounded_external_output(&input.message),
+                text_elements: Vec::new(),
+            });
+        }
         input_sink
-            .send_with_turn_id(Some(turn_id.clone()), message.clone())
+            .send_structured_with_turn_id(
+                Some(turn_id.clone()),
+                input.message.clone(),
+                input.user_inputs,
+            )
             .map_err(|err| {
                 self.external_agents.clear_active_turn(thread_id, &turn_id);
                 CodexErr::UnsupportedOperation(err)
@@ -1152,7 +1162,7 @@ impl AgentControl {
         self.external_agents
             .note_thread_wait_event(thread_id, ThreadWaitSource::UserInput);
         self.external_agents
-            .update_last_task_message(thread_id, message);
+            .update_last_task_message(thread_id, input.message);
         Ok(turn_id)
     }
 
@@ -1553,6 +1563,12 @@ impl AgentControl {
                                 current_turn_id = Some(turn_id);
                             }
                             let user_content = input.content;
+                            let user_inputs = input.user_inputs.unwrap_or_else(|| {
+                                vec![UserInput::Text {
+                                    text: bounded_external_output(&user_content),
+                                    text_elements: Vec::new(),
+                                }]
+                            });
                             let provider_content = if let Some(context) = reactivation_context.as_ref()
                                 && !sent_context_prompt
                             {
@@ -1584,10 +1600,10 @@ impl AgentControl {
                                     None => external_agent_context_prompt(&user_content),
                                 }
                             };
-                            self.persist_external_user_message(
+                            self.persist_external_user_inputs(
                                 thread_id,
                                 current_turn_id.as_deref(),
-                                &user_content,
+                                user_inputs,
                             ).await;
                             if let Err(err) = provider_input.send(provider_content) {
                                 self.persist_external_error_with_turn_id(
@@ -1947,13 +1963,27 @@ impl AgentControl {
         turn_id: Option<&str>,
         message: &str,
     ) {
+        self.persist_external_user_inputs(
+            thread_id,
+            turn_id,
+            vec![UserInput::Text {
+                text: bounded_external_output(message),
+                text_elements: Vec::new(),
+            }],
+        )
+        .await;
+    }
+
+    async fn persist_external_user_inputs(
+        &self,
+        thread_id: ThreadId,
+        turn_id: Option<&str>,
+        user_inputs: Vec<UserInput>,
+    ) {
         let turn_id = turn_id
             .map(str::to_owned)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let item = TurnItem::UserMessage(UserMessageItem::new(&[UserInput::Text {
-            text: bounded_external_output(message),
-            text_elements: Vec::new(),
-        }]));
+        let item = TurnItem::UserMessage(UserMessageItem::new(&user_inputs));
         self.persist_external_items(
             thread_id,
             Some(&turn_id),

@@ -33,6 +33,31 @@ function makeSubmittedDraft(): ComposerDraft {
   };
 }
 
+function makeBrowserAnnotation(annotationSessionId: string) {
+  return {
+    version: 1 as const,
+    id: `draft-${annotationSessionId}`,
+    threadId: "thread-a",
+    annotationSessionId,
+    browserTabId: "browser-tab-1",
+    page: {
+      url: "https://example.com/settings",
+      title: "Settings",
+    },
+    comment: "Tighten this copy",
+    createdAtMs: 1_700_000_000_000,
+    selections: [
+      {
+        id: "selection-1",
+        summary: "Save changes",
+        selectorHint: "button#save",
+        role: "button",
+        bounds: { x: 10, y: 20, width: 120, height: 32 },
+      },
+    ],
+  };
+}
+
 test("keeps composer drafts isolated by thread", () => {
   let drafts: ComposerDraftsByThreadId = {};
 
@@ -127,6 +152,48 @@ test("consumes an unchanged submitted draft with the same reference", () => {
 
   assert.equal(consumption.draftsByThreadId["thread-a"], undefined);
   assert.deepEqual(consumption.consumedImages, submitted.images);
+});
+
+test("consumes only submitted browser annotations while preserving later ones", () => {
+  const submittedAnnotation = makeBrowserAnnotation("annotation-1");
+  const addedAnnotation = makeBrowserAnnotation("annotation-2");
+  const submitted: ComposerDraft = {
+    text: "",
+    skills: [],
+    images: [],
+    browserAnnotations: [submittedAnnotation],
+  };
+  const consumption = planSubmittedComposerDraftConsumption(
+    {
+      ...submitted,
+      browserAnnotations: [submittedAnnotation, addedAnnotation],
+    },
+    submitted,
+  );
+
+  assert.deepEqual(consumption.remainingDraft?.browserAnnotations, [
+    addedAnnotation,
+  ]);
+});
+
+test("preserves browser annotations when the submitted prefix no longer matches", () => {
+  const submittedAnnotation = makeBrowserAnnotation("annotation-1");
+  const replacementAnnotation = makeBrowserAnnotation("annotation-2");
+  const submitted: ComposerDraft = {
+    text: "",
+    skills: [],
+    images: [],
+    browserAnnotations: [submittedAnnotation],
+  };
+  const current: ComposerDraft = {
+    ...submitted,
+    browserAnnotations: [replacementAnnotation],
+  };
+
+  assert.equal(
+    planSubmittedComposerDraftConsumption(current, submitted).remainingDraft,
+    current,
+  );
 });
 
 test("consumes only the submitted prefix added before a send completes", () => {

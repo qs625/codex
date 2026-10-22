@@ -231,6 +231,7 @@ function renderConversationPanel(
       conversationCells={[]}
       conversationScrollRef={React.createRef<HTMLDivElement>()}
       draft=""
+      draftBrowserAnnotations={[]}
       draftImages={[]}
       draftSkills={[]}
       focusedConversationItem={null}
@@ -252,8 +253,10 @@ function renderConversationPanel(
       onOpenArtifactUrl={() => {}}
       onOpenLocalFile={() => {}}
       onPauseGoal={() => {}}
+      onRemoveDraftBrowserAnnotation={() => {}}
       onRemoveDraftImage={() => {}}
       onRemoveDraftSkill={() => {}}
+      onReopenDraftBrowserAnnotation={() => {}}
       onRespondApproval={() => {}}
       onResumeGoal={() => {}}
       onRunSlashCommand={() => {}}
@@ -439,6 +442,42 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(markup, /aria-label="Insert code"/);
   assert.doesNotMatch(markup, /aria-label="Open thread details"/);
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
+});
+
+test("ConversationPanel renders browser annotations above the composer", () => {
+  const markup = renderConversationPanel({
+    draftBrowserAnnotations: [
+      {
+        version: 1,
+        id: "draft-annotation-1",
+        threadId: "thread-1",
+        annotationSessionId: "annotation-1",
+        browserTabId: "browser-tab-1",
+        page: {
+          url: "https://example.com/settings",
+          title: "Settings",
+        },
+        comment: "Tighten this copy",
+        createdAtMs: 1_700_000_000_000,
+        selections: [
+          {
+            id: "selection-1",
+            summary: "Save changes",
+            selectorHint: "button#save",
+            role: "button",
+            bounds: { x: 10, y: 20, width: 120, height: 32 },
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.match(markup, /Browser annotations/);
+  assert.match(markup, /Settings/);
+  assert.match(markup, /Tab browser-tab-1 · 1 selection/);
+  assert.match(markup, /Tighten this copy/);
+  assert.match(markup, /Reopen browser annotation for Settings/);
+  assert.match(markup, /Remove browser annotation for Settings/);
 });
 
 test("ConversationPanel disables sending while a run config Apply is pending", () => {

@@ -1,7 +1,12 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { MarkdownContent } from "../lib/markdown";
+import {
+  MarkdownContent,
+  userLinkDispositionForActivation,
+  userLinkDispositionForTarget,
+  type OpenUserLink,
+} from "../lib/markdown";
 import type {
   ApprovalDecision,
   ApprovalRequest,
@@ -22,6 +27,7 @@ import {
 type MessageRowProps = {
   entries: ConversationEntry[];
   onOpenLocalFile?: (target: string) => void;
+  onOpenUserLink?: OpenUserLink;
 };
 
 type EventRowProps = {
@@ -34,11 +40,12 @@ type ToolRowProps = {
   onToggleOpen?: (open: boolean) => void;
   selectedEntryId?: string | null;
   onSelectEntry?: (entryId: string | null) => void;
+  onOpenUserLink?: OpenUserLink;
 };
 
 type ArtifactRowProps = {
   entry: ConversationEntry;
-  onOpenArtifactUrl?: (url: string) => void;
+  onOpenUserLink?: OpenUserLink;
 };
 
 type CompactRowProps = {
@@ -739,6 +746,7 @@ function approvalRequestStatusLabel(request: ApprovalRequest) {
 export const MessageRow = memo(function MessageRow({
   entries,
   onOpenLocalFile,
+  onOpenUserLink,
 }: MessageRowProps) {
   const firstEntry = entries[0];
   const shouldUseSingleBubble =
@@ -767,14 +775,29 @@ export const MessageRow = memo(function MessageRow({
             <div className="message-bubble message-bubble-combined">
               {entries.map((entry) => (
                 <section key={entry.id} className="message-segment">
-                  {renderMessageEntryContent(entry, onOpenLocalFile)}
+                  {renderMessageEntryContent(
+                    entry,
+                    onOpenLocalFile,
+                    onOpenUserLink,
+                  )}
                 </section>
               ))}
             </div>
           ) : (
             entries.map((entry) => (
-              <div key={entry.id} className="message-bubble">
-                {renderMessageEntryContent(entry, onOpenLocalFile)}
+              <div
+                key={entry.id}
+                className={
+                  entry.browserAnnotation
+                    ? "browser-annotation-entry"
+                    : "message-bubble"
+                }
+              >
+                {renderMessageEntryContent(
+                  entry,
+                  onOpenLocalFile,
+                  onOpenUserLink,
+                )}
               </div>
             ))
           )}
@@ -787,12 +810,59 @@ export const MessageRow = memo(function MessageRow({
 function renderMessageEntryContent(
   entry: ConversationEntry,
   onOpenLocalFile?: (path: string) => void,
+  onOpenUserLink?: OpenUserLink,
 ) {
+  if (entry.browserAnnotation) {
+    const annotation = entry.browserAnnotation;
+    return (
+      <section className="browser-annotation-audit">
+        <div className="browser-annotation-audit-head">
+          <div>
+            <strong>Browser Annotation</strong>
+            <span>{annotation.pageTitle || annotation.pageUrl}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenUserLink?.(annotation.pageUrl, "internal")}
+          >
+            Open in browser
+          </button>
+        </div>
+        <a
+          href={annotation.pageUrl}
+          onClick={(event) => {
+            event.preventDefault();
+            onOpenUserLink?.(
+              annotation.pageUrl,
+              userLinkDispositionForActivation(event),
+            );
+          }}
+        >
+          {annotation.pageUrl}
+        </a>
+        <div className="browser-annotation-audit-selections">
+          {annotation.selections.map((selection) => (
+            <span key={selection.id} title={selection.selectorHint}>
+              {selection.summary}
+              {selection.role ? ` · ${selection.role}` : ""}
+            </span>
+          ))}
+        </div>
+        {annotation.comment ? <p>{annotation.comment}</p> : null}
+        <footer>
+          <span>Tab {annotation.browserTabId}</span>
+          <span>Sent to {annotation.destinationThreadId}</span>
+          <span className="success">Delivered</span>
+        </footer>
+      </section>
+    );
+  }
   return (
     <>
       <MarkdownContent
         text={entry.text}
         {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
+        {...(onOpenUserLink ? { onOpenUserLink } : {})}
       />
       <ConversationAttachments entry={entry} />
     </>
@@ -819,6 +889,7 @@ export const ToolRow = memo(function ToolRow({
   onToggleOpen,
   selectedEntryId,
   onSelectEntry,
+  onOpenUserLink,
 }: ToolRowProps) {
   const firstEntry = entries[0];
   const isCommandTimeline = entries.every((entry) =>
@@ -841,6 +912,7 @@ export const ToolRow = memo(function ToolRow({
         onToggleOpen={onToggleOpen}
         selectedEntryId={selectedEntryId}
         onSelectEntry={onSelectEntry}
+        onOpenUserLink={onOpenUserLink}
         toolCategory={toolCategory}
         icon={icon}
         summaryStatusClass={summaryStatusClass}
@@ -952,6 +1024,7 @@ function InterAgentToolRow({
   onToggleOpen,
   selectedEntryId,
   onSelectEntry,
+  onOpenUserLink,
   toolCategory,
   icon,
   summaryStatusClass,
@@ -1071,6 +1144,7 @@ function InterAgentToolRow({
                     className="inter-agent-list-content"
                     isExpanded={isOpen}
                     maxCollapsedChars={collapsedContentBudget}
+                    onOpenUserLink={onOpenUserLink}
                   />
                   {isOpen && isSelected && hasToolBody(entry) ? (
                     <div className="tool-card-body tool-card-item-body inter-agent-audit">
@@ -1140,6 +1214,7 @@ function InterAgentToolRow({
             className="inter-agent-single-content"
             isExpanded={isOpen}
             maxCollapsedChars={COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS}
+            onOpenUserLink={onOpenUserLink}
           />
         </div>
         {isOpen && hasToolBody(firstEntry) ? (
@@ -1221,11 +1296,13 @@ function InterAgentOrderedContent({
   className,
   isExpanded,
   maxCollapsedChars = COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS,
+  onOpenUserLink,
 }: {
   entry: ConversationEntry;
   className?: string;
   isExpanded: boolean;
   maxCollapsedChars?: number;
+  onOpenUserLink?: OpenUserLink;
 }) {
   const parts = visibleInterAgentContentParts(
     entry.interAgent?.contentParts ?? [],
@@ -1251,6 +1328,7 @@ function InterAgentOrderedContent({
             <MarkdownContent
               text={part.text}
               linkTabIndex={isExpanded ? 0 : -1}
+              onOpenUserLink={onOpenUserLink}
             />
           </div>
         ) : (
@@ -1468,7 +1546,7 @@ function formatAgentMention(path: string) {
 
 export const ArtifactRow = memo(function ArtifactRow({
   entry,
-  onOpenArtifactUrl,
+  onOpenUserLink,
 }: ArtifactRowProps) {
   const artifact = entry.artifact;
   const source = artifact?.source;
@@ -1516,7 +1594,26 @@ export const ArtifactRow = memo(function ArtifactRow({
             <strong>{title}</strong>
             <span>{mimeType}</span>
             {artifactUrl ? (
-              <a href={artifactUrl} target="_blank" rel="noreferrer">
+              <a
+                href={artifactUrl}
+                onClick={(event) => {
+                  event.preventDefault();
+                  onOpenUserLink?.(
+                    artifactUrl,
+                    userLinkDispositionForTarget(
+                      artifactUrl,
+                      userLinkDispositionForActivation(event),
+                    ),
+                  );
+                }}
+                onAuxClick={(event) => {
+                  if (event.button !== 1) {
+                    return;
+                  }
+                  event.preventDefault();
+                  onOpenUserLink?.(artifactUrl, "external");
+                }}
+              >
                 {artifactUrl}
               </a>
             ) : null}
@@ -1551,7 +1648,12 @@ export const ArtifactRow = memo(function ArtifactRow({
               <button
                 type="button"
                 className="artifact-action"
-                onClick={() => onOpenArtifactUrl?.(artifactUrl)}
+                onClick={() =>
+                  onOpenUserLink?.(
+                    artifactUrl,
+                    userLinkDispositionForTarget(artifactUrl, "internal"),
+                  )
+                }
               >
                 Open
               </button>
@@ -1585,6 +1687,7 @@ export const ArtifactRow = memo(function ArtifactRow({
               content={displaySource}
               mimeType={mimeType}
               isMarkdown={isMarkdown}
+              onOpenUserLink={onOpenUserLink}
             />
           ) : (
             <ArtifactSource
@@ -1613,15 +1716,17 @@ function ArtifactPreview({
   content,
   mimeType,
   isMarkdown,
+  onOpenUserLink,
 }: {
   content: string;
   mimeType: string;
   isMarkdown: boolean;
+  onOpenUserLink?: OpenUserLink;
 }) {
   if (isMarkdown) {
     return (
       <div className="artifact-markdown-preview">
-        <MarkdownContent text={content} />
+        <MarkdownContent text={content} onOpenUserLink={onOpenUserLink} />
       </div>
     );
   }
@@ -2396,7 +2501,11 @@ function areMessageRowPropsEqual(
   previous: Readonly<MessageRowProps>,
   next: Readonly<MessageRowProps>,
 ) {
-  return previous.entries === next.entries;
+  return (
+    previous.entries === next.entries &&
+    previous.onOpenLocalFile === next.onOpenLocalFile &&
+    previous.onOpenUserLink === next.onOpenUserLink
+  );
 }
 
 function areEventRowPropsEqual(
@@ -2413,7 +2522,8 @@ function areToolRowPropsEqual(
   return (
     previous.entries === next.entries &&
     previous.isOpen === next.isOpen &&
-    previous.selectedEntryId === next.selectedEntryId
+    previous.selectedEntryId === next.selectedEntryId &&
+    previous.onOpenUserLink === next.onOpenUserLink
   );
 }
 
@@ -2430,7 +2540,7 @@ function areArtifactRowPropsEqual(
 ) {
   return (
     previous.entry === next.entry &&
-    previous.onOpenArtifactUrl === next.onOpenArtifactUrl
+    previous.onOpenUserLink === next.onOpenUserLink
   );
 }
 

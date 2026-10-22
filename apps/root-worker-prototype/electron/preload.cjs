@@ -69,6 +69,8 @@ const invokeChannels = {
       closeBrowserTab:closeTab browserGoBack:goBack browserGoForward:goForward
       reloadBrowserView:reload openBrowserDevTools:openDevTools
       stopBrowserView:stop captureBrowserView:capture
+      setBrowserAnnotationMode:annotation:set
+      setBrowserAnnotationSelections:annotation:selections
     `,
   ),
   ...invokeChannelGroup(
@@ -109,6 +111,9 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   },
   subscribeBrowserState(listener) {
     return subscribeIpcState("codex:browser:state", listener);
+  },
+  subscribeBrowserAnnotation(listener) {
+    return subscribeIpcState("codex:browser:annotation", listener);
   },
   subscribeTerminalState(listener) {
     return subscribeIpcState("codex:terminal:state", listener);

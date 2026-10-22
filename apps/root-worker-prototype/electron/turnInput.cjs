@@ -20,6 +20,10 @@ function buildTurnInput(payload) {
     });
   }
 
+  for (const annotation of payload.browserAnnotations ?? []) {
+    input.push(normalizeBrowserAnnotation(annotation, payload.threadId));
+  }
+
   for (const image of payload.images ?? []) {
     if (!image?.bytes || !image?.mimeType) {
       continue;
@@ -31,6 +35,53 @@ function buildTurnInput(payload) {
   }
 
   return input;
+}
+
+function normalizeBrowserAnnotation(annotation, threadId) {
+  if (
+    !annotation ||
+    annotation.version !== 1 ||
+    annotation.threadId !== threadId ||
+    typeof annotation.browserTabId !== "string" ||
+    typeof annotation.annotationSessionId !== "string" ||
+    !annotation.page ||
+    !Array.isArray(annotation.selections)
+  ) {
+    throw new TypeError("Browser annotation does not match the destination thread");
+  }
+  const selections = annotation.selections
+    .slice(0, 8)
+    .map((selection) => ({
+      id: boundedString(selection?.id, 256),
+      summary: boundedString(selection?.summary, 160),
+      selectorHint: boundedString(selection?.selectorHint, 300),
+      role:
+        typeof selection?.role === "string"
+          ? boundedString(selection.role, 100)
+          : null,
+    }))
+    .filter((selection) => selection.id && selection.summary);
+  if (
+    !selections.length ||
+    !annotation.browserTabId ||
+    !annotation.annotationSessionId
+  ) {
+    throw new TypeError("Browser annotation must include a bounded selection");
+  }
+  return {
+    type: "browserAnnotation",
+    annotationSessionId: boundedString(annotation.annotationSessionId, 256),
+    browserTabId: boundedString(annotation.browserTabId, 256),
+    pageUrl: boundedString(annotation.page.url, 2_048),
+    pageTitle: boundedString(annotation.page.title, 256),
+    destinationThreadId: boundedString(annotation.threadId, 256),
+    comment: boundedString(annotation.comment, 1_200),
+    selections,
+  };
+}
+
+function boundedString(value, maxLength) {
+  return typeof value === "string" ? value.slice(0, maxLength) : "";
 }
 
 module.exports = {

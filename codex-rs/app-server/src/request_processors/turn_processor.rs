@@ -89,7 +89,30 @@ impl TurnRequestProcessor {
         input
             .iter()
             .filter_map(|item| match item {
-                V2UserInput::Text { text, .. } => Some(text.as_str()),
+                V2UserInput::Text { text, .. } => Some(text.clone()),
+                V2UserInput::BrowserAnnotation { .. } => match item.clone().into_core() {
+                    protocol::user_input::UserInput::BrowserAnnotation {
+                        annotation_session_id,
+                        browser_tab_id,
+                        page_url,
+                        page_title,
+                        destination_thread_id,
+                        comment,
+                        selections,
+                    } => Some(
+                        protocol::user_input::BrowserAnnotationInput {
+                            annotation_session_id,
+                            browser_tab_id,
+                            page_url,
+                            page_title,
+                            destination_thread_id,
+                            comment,
+                            selections,
+                        }
+                        .prompt_text(),
+                    ),
+                    _ => None,
+                },
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -497,6 +520,18 @@ impl TurnRequestProcessor {
                         "external root turn/start only supports text input; mention input is not supported",
                     ));
                 }
+                V2UserInput::BrowserAnnotation { .. } => {
+                    let text = Self::plain_text_message(std::slice::from_ref(item));
+                    if text_part_count > 0 {
+                        actual_chars += 1;
+                    }
+                    text_part_count += 1;
+                    actual_chars += text.chars().count();
+                    if actual_chars > MAX_USER_INPUT_TEXT_CHARS {
+                        return Err(Self::input_too_large_error(actual_chars));
+                    }
+                    has_non_empty_text = true;
+                }
             }
         }
 
@@ -540,7 +575,17 @@ impl TurnRequestProcessor {
         };
         let turn_id =
             self.external_thread_runtime
-                .submit_external_input(thread_id, message)
+                .submit_external_input(
+                    thread_id,
+                    thread_service_api::ExternalThreadInput {
+                        message,
+                        user_inputs: params
+                            .input
+                            .into_iter()
+                            .map(V2UserInput::into_core)
+                            .collect(),
+                    },
+                )
                 .await
                 .map_err(|err| {
                     let error = match err {
@@ -1929,4 +1974,38 @@ fn xcode_26_4_mcp_elicitations_auto_deny(
     // TODO: Remove this compatibility hack once Xcode 26.4 ages out.
     client_name == Some("Xcode")
         && client_version.is_some_and(|version| version.starts_with("26.4"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TurnRequestProcessor;
+    use app_server_protocol::BrowserAnnotationSelection;
+    use app_server_protocol::UserInput;
+
+    #[test]
+    fn external_browser_annotation_uses_canonical_provider_text() {
+        let annotation = UserInput::BrowserAnnotation {
+            annotation_session_id: "tab-1:4".to_string(),
+            browser_tab_id: "tab-1".to_string(),
+            page_url: "https://example.com/settings".to_string(),
+            page_title: "Settings".to_string(),
+            destination_thread_id: "thread-1".to_string(),
+            comment: "Clarify this action.".to_string(),
+            selections: vec![BrowserAnnotationSelection {
+                id: "tab-1:4:1".to_string(),
+                summary: "Save changes".to_string(),
+                selector_hint: "button#save".to_string(),
+                role: Some("button".to_string()),
+            }],
+        };
+        let expected = annotation
+            .browser_annotation_prompt_text()
+            .expect("browser annotation prompt text");
+
+        assert_eq!(
+            TurnRequestProcessor::external_root_turn_start_message(&[annotation])
+                .expect("external message"),
+            expected
+        );
+    }
 }

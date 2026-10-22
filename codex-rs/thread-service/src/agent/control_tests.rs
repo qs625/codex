@@ -3457,7 +3457,13 @@ async fn external_tool_call_poll_external_event_wakes_for_root_user_input() {
 
     let turn_id = harness
         .control
-        .send_external_input(external_thread_id, "continue root".to_string())
+        .send_external_input(
+            external_thread_id,
+            thread_service_api::ExternalThreadInput {
+                message: "continue root".to_string(),
+                user_inputs: vec![],
+            },
+        )
         .await
         .expect("send external root input");
 
@@ -3607,10 +3613,9 @@ async fn external_root_runtime_close_removes_live_root_and_persists_shutdown() {
             .await
     );
 
-    let closed =
-        ExternalThreadRuntime::close_external_thread(&harness.manager, external_thread_id)
-            .await
-            .expect("external root close should succeed");
+    let closed = ExternalThreadRuntime::close_external_thread(&harness.manager, external_thread_id)
+        .await
+        .expect("external root close should succeed");
     assert_eq!(closed, "");
     assert!(!harness.manager.has_external_root_thread(external_thread_id));
     assert_eq!(
@@ -3740,7 +3745,13 @@ async fn named_live_external_root_accepts_root_input() {
     root_external_control.external_agents.insert_running(run);
 
     let turn_id = root_external_control
-        .send_external_input(external_root_thread_id, "continue work".to_string())
+        .send_external_input(
+            external_root_thread_id,
+            thread_service_api::ExternalThreadInput {
+                message: "continue work".to_string(),
+                user_inputs: vec![],
+            },
+        )
         .await
         .expect("named external root should accept root input");
 
@@ -3807,10 +3818,7 @@ async fn live_external_thread_facts_classifies_root_and_subagent_providers() {
         })
     );
     assert_eq!(
-        ExternalThreadRuntime::live_external_thread_facts(
-            &harness.manager,
-            native_thread_id
-        ),
+        ExternalThreadRuntime::live_external_thread_facts(&harness.manager, native_thread_id),
         None
     );
     assert_eq!(
@@ -4399,7 +4407,13 @@ async fn root_external_input_records_turn_id_and_rejects_parallel_turn() {
 
     let turn_id = harness
         .control
-        .send_external_input(external_thread_id, "first".to_string())
+        .send_external_input(
+            external_thread_id,
+            thread_service_api::ExternalThreadInput {
+                message: "first".to_string(),
+                user_inputs: vec![],
+            },
+        )
         .await
         .expect("send first root input");
     let queued = input_rx.recv().await.expect("root external input");
@@ -4408,7 +4422,13 @@ async fn root_external_input_records_turn_id_and_rejects_parallel_turn() {
 
     let error = harness
         .control
-        .send_external_input(external_thread_id, "second".to_string())
+        .send_external_input(
+            external_thread_id,
+            thread_service_api::ExternalThreadInput {
+                message: "second".to_string(),
+                user_inputs: vec![],
+            },
+        )
         .await
         .expect_err("parallel root turn rejected");
     assert!(matches!(
@@ -4699,7 +4719,9 @@ async fn external_stream_loop_persists_and_broadcasts_raw_initial_task() {
             .await
             .expect("live event should arrive")
             .expect("live event");
-        if let thread_service_api::ThreadCreatedEvent::LiveEvent { thread_id, event, .. } = event
+        if let thread_service_api::ThreadCreatedEvent::LiveEvent {
+            thread_id, event, ..
+        } = event
             && thread_id == external_thread_id
             && let EventMsg::ItemCompleted(ItemCompletedEvent {
                 item: TurnItem::UserMessage(user_message),
@@ -4718,10 +4740,7 @@ async fn external_stream_loop_persists_and_broadcasts_raw_initial_task() {
             }
         }
     }
-    assert_eq!(
-        broadcast_user_message.as_deref(),
-        Some(initial_task)
-    );
+    assert_eq!(broadcast_user_message.as_deref(), Some(initial_task));
 
     let stored = harness
         .manager
@@ -5240,6 +5259,7 @@ async fn external_stream_loop_delivers_followup_input_to_same_process() {
         .send(crate::agent::external::ExternalAgentInput {
             turn_id: None,
             content: "follow up while running".to_string(),
+            user_inputs: None,
         })
         .expect("send followup");
 
@@ -5273,6 +5293,7 @@ async fn external_root_first_input_sends_context_prompt_to_provider() {
         .send(crate::agent::external::ExternalAgentInput {
             turn_id: Some("turn-1".to_string()),
             content: "explain this project".to_string(),
+            user_inputs: None,
         })
         .expect("send root input");
     harness
@@ -5345,6 +5366,7 @@ async fn external_stream_loop_treats_success_exit_during_active_turn_as_error() 
         .send(crate::agent::external::ExternalAgentInput {
             turn_id: Some("turn-1".to_string()),
             content: "initial question".to_string(),
+            user_inputs: None,
         })
         .expect("send external root input");
     drop(input_tx);
@@ -5590,10 +5612,12 @@ async fn external_stream_loop_broadcasts_provider_display_items_before_final_mes
                 item: TurnItem::AgentMessage(message),
                 ..
             }) => {
-                saw_final |= message.content.iter().any(|content| matches!(
-                    content,
-                    protocol::items::AgentMessageContent::Text { text } if text == "done"
-                ));
+                saw_final |= message.content.iter().any(|content| {
+                    matches!(
+                        content,
+                        protocol::items::AgentMessageContent::Text { text } if text == "done"
+                    )
+                });
             }
             _ => {}
         }
