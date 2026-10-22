@@ -498,6 +498,15 @@ pub trait LiveThreadFeedbackRuntime: Send + Sync {
         thread_id: ThreadId,
     ) -> ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>>;
 
+    /// Return the rollout path currently owned by a loaded live thread.
+    ///
+    /// This does not consult cold storage. Callers own any persisted fallback
+    /// policy needed when the thread is not loaded or has no rollout path.
+    fn live_thread_rollout_path<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>>;
+
     /// Return the guardian trunk rollout path for a specific live thread.
     fn thread_guardian_trunk_rollout_path<'a>(
         &'a self,

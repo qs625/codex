@@ -143,6 +143,77 @@ fn live_thread_snapshot_for_config(
 }
 
 #[tokio::test]
+async fn feedback_rollout_path_reads_native_and_external_live_threads() -> anyhow::Result<()> {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    let native_thread = manager.start_thread(config.clone()).await?;
+    assert_eq!(
+        thread_service_api::LiveThreadFeedbackRuntime::live_thread_rollout_path(
+            manager.state.as_ref(),
+            native_thread.thread_id,
+        )
+        .await?,
+        native_thread.thread.rollout_path(),
+    );
+
+    let external_thread_id = ThreadId::new();
+    let external_rollout_path = config
+        .codex_home
+        .join("external-rollout.jsonl")
+        .to_path_buf();
+    let mut external_snapshot = live_thread_snapshot_for_config(&config, external_thread_id);
+    external_snapshot.info.rollout_path = Some(external_rollout_path.clone());
+    manager
+        .state
+        .register_external_live_thread_snapshot_with_features(
+            external_thread_id,
+            external_snapshot,
+            Vec::new(),
+            None,
+            codex_features::Features::with_defaults(),
+            AgentStatus::Running,
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(
+        thread_service_api::LiveThreadFeedbackRuntime::live_thread_rollout_path(
+            manager.state.as_ref(),
+            external_thread_id,
+        )
+        .await?,
+        Some(external_rollout_path),
+    );
+
+    let missing_thread_id = ThreadId::new();
+    assert!(matches!(
+        thread_service_api::LiveThreadFeedbackRuntime::live_thread_rollout_path(
+            manager.state.as_ref(),
+            missing_thread_id,
+        )
+        .await,
+        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == missing_thread_id
+    ));
+
+    native_thread.thread.shutdown_and_wait().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn external_live_thread_feature_enabled_reads_registered_features() -> anyhow::Result<()> {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
