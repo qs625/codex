@@ -6,6 +6,7 @@ export type WorkspaceObjectDragPayload =
   | {
       kind: "browser";
       browserTabId: string;
+      threadId?: string | null;
       title?: string | null;
       url?: string | null;
     }

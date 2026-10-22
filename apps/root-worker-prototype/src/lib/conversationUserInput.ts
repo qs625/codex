@@ -5,7 +5,35 @@ export type ConversationUserInputContent = Array<{
   imageUrl?: string;
   name?: string;
   path?: string;
+  annotationSessionId?: string;
+  browserTabId?: string;
+  pageUrl?: string;
+  pageTitle?: string;
+  destinationThreadId?: string;
+  comment?: string;
+  selections?: Array<{
+    id: string;
+    summary: string;
+    selectorHint: string;
+    role: string | null;
+  }>;
 }>;
+
+export type BrowserAnnotationUserInput = {
+  type: "browserAnnotation";
+  annotationSessionId: string;
+  browserTabId: string;
+  pageUrl: string;
+  pageTitle: string;
+  destinationThreadId: string;
+  comment: string;
+  selections: Array<{
+    id: string;
+    summary: string;
+    selectorHint: string;
+    role: string | null;
+  }>;
+};
 
 export function formatUserInputContent(
   content: ConversationUserInputContent,
@@ -25,6 +53,22 @@ export function formatUserInputContent(
     (imageCount > 0
       ? `Attached ${imageCount} image${imageCount === 1 ? "" : "s"}.`
       : "")
+  );
+}
+
+export function browserAnnotationsFromUserInput(
+  content: ConversationUserInputContent,
+): BrowserAnnotationUserInput[] {
+  return content.filter(
+    (item): item is BrowserAnnotationUserInput =>
+      item.type === "browserAnnotation" &&
+      typeof item.annotationSessionId === "string" &&
+      typeof item.browserTabId === "string" &&
+      typeof item.pageUrl === "string" &&
+      typeof item.pageTitle === "string" &&
+      typeof item.destinationThreadId === "string" &&
+      typeof item.comment === "string" &&
+      Array.isArray(item.selections),
   );
 }
 

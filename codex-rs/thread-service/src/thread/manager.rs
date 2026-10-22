@@ -1677,10 +1677,10 @@ impl ThreadService {
     pub async fn submit_external_input(
         &self,
         thread_id: ThreadId,
-        message: String,
+        input: thread_service_api::ExternalThreadInput,
     ) -> CodexResult<String> {
         self.agent_control()
-            .send_external_input(thread_id, message)
+            .send_external_input(thread_id, input)
             .await
     }
 

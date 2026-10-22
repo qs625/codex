@@ -1,6 +1,7 @@
 use anyhow::Result;
 use app_server::in_process;
 use app_server::in_process::InProcessStartArgs;
+use app_server_protocol::BrowserAnnotationSelection;
 use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::InitializeCapabilities;
@@ -530,6 +531,34 @@ fn has_single_user_message_turn(thread: &app_server_protocol::Thread, expected_t
             _ => false,
         })
     })
+}
+
+fn has_browser_annotation_turn(thread: &app_server_protocol::Thread, expected: &UserInput) -> bool {
+    external_root_user_turn(thread).is_some_and(|turn| {
+        turn.items.iter().any(|item| match item {
+            ThreadItem::UserMessage { content, .. } => content == &vec![expected.clone()],
+            _ => false,
+        })
+    })
+}
+
+async fn wait_for_thread_browser_annotation(
+    mcp: &mut McpProcess,
+    thread_id: &str,
+    expected: &UserInput,
+) -> Result<app_server_protocol::Thread> {
+    let deadline = Instant::now() + DEFAULT_READ_TIMEOUT;
+    loop {
+        if let Some(thread) = try_read_thread(mcp, thread_id, /*include_turns*/ true).await?
+            && has_browser_annotation_turn(&thread, expected)
+        {
+            return Ok(thread);
+        }
+        if Instant::now() >= deadline {
+            return read_thread(mcp, thread_id, /*include_turns*/ true).await;
+        }
+        sleep(std::time::Duration::from_millis(50)).await;
+    }
 }
 
 fn has_single_user_and_agent_message_turn(
@@ -1213,6 +1242,60 @@ async fn thread_read_hidden_external_root_restores_text_turn_after_restart() -> 
         }
     );
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_read_hidden_external_root_restores_browser_annotation_after_restart() -> Result<()>
+{
+    let codex_home = TempDir::new()?;
+    let fake_bin = TempDir::new()?;
+    let mut mcp = start_external_root_read_mcp(codex_home.path(), fake_bin.path()).await?;
+    let thread_id =
+        start_named_external_root_thread(&mut mcp, codex_home.path(), "annotation_root").await?;
+    let annotation = UserInput::BrowserAnnotation {
+        annotation_session_id: "tab-1:7".to_string(),
+        browser_tab_id: "tab-1".to_string(),
+        page_url: "https://example.com/settings".to_string(),
+        page_title: "Settings".to_string(),
+        destination_thread_id: thread_id.clone(),
+        comment: "Clarify this action.".to_string(),
+        selections: vec![BrowserAnnotationSelection {
+            id: "tab-1:7:1".to_string(),
+            summary: "Save changes".to_string(),
+            selector_hint: "button#save".to_string(),
+            role: Some("button".to_string()),
+        }],
+    };
+
+    let turn_req = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread_id.clone(),
+            input: vec![annotation.clone()],
+            ..Default::default()
+        })
+        .await?;
+    let turn_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+
+    let live_read = wait_for_thread_browser_annotation(&mut mcp, &thread_id, &annotation).await?;
+    assert!(
+        has_browser_annotation_turn(&live_read, &annotation),
+        "live external history should retain the typed browser annotation"
+    );
+
+    drop(mcp);
+
+    let mut restarted = start_external_root_read_mcp(codex_home.path(), fake_bin.path()).await?;
+    let reloaded = read_thread(&mut restarted, &thread_id, /*include_turns*/ true).await?;
+    assert!(
+        has_browser_annotation_turn(&reloaded, &annotation),
+        "cold external history should retain the typed browser annotation"
+    );
     Ok(())
 }
 
@@ -4013,7 +4096,8 @@ fn turn_user_texts(turns: &[app_server_protocol::Turn]) -> Vec<&str> {
                 UserInput::Image { .. }
                 | UserInput::LocalImage { .. }
                 | UserInput::Skill { .. }
-                | UserInput::Mention { .. } => None,
+                | UserInput::Mention { .. }
+                | UserInput::BrowserAnnotation { .. } => None,
             },
             _ => None,
         })

@@ -276,9 +276,56 @@ pub enum UserInput {
         name: String,
         path: String,
     },
+    BrowserAnnotation {
+        annotation_session_id: String,
+        browser_tab_id: String,
+        page_url: String,
+        page_title: String,
+        destination_thread_id: String,
+        comment: String,
+        selections: Vec<BrowserAnnotationSelection>,
+    },
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct BrowserAnnotationSelection {
+    pub id: String,
+    pub summary: String,
+    pub selector_hint: String,
+    pub role: Option<String>,
 }
 
 impl UserInput {
+    pub fn browser_annotation_prompt_text(&self) -> Option<String> {
+        let core = self.clone().into_core();
+        match core {
+            CoreUserInput::BrowserAnnotation {
+                annotation_session_id,
+                browser_tab_id,
+                page_url,
+                page_title,
+                destination_thread_id,
+                comment,
+                selections,
+            } => Some(
+                protocol::user_input::BrowserAnnotationInput {
+                    annotation_session_id,
+                    browser_tab_id,
+                    page_url,
+                    page_title,
+                    destination_thread_id,
+                    comment,
+                    selections,
+                }
+                .prompt_text(),
+            ),
+            _ => None,
+        }
+    }
+
     pub fn into_core(self) -> CoreUserInput {
         match self {
             UserInput::Text {
@@ -298,6 +345,33 @@ impl UserInput {
             },
             UserInput::Skill { name, path } => CoreUserInput::Skill { name, path },
             UserInput::Mention { name, path } => CoreUserInput::Mention { name, path },
+            UserInput::BrowserAnnotation {
+                annotation_session_id,
+                browser_tab_id,
+                page_url,
+                page_title,
+                destination_thread_id,
+                comment,
+                selections,
+            } => CoreUserInput::BrowserAnnotation {
+                annotation_session_id,
+                browser_tab_id,
+                page_url,
+                page_title,
+                destination_thread_id,
+                comment,
+                selections: selections
+                    .into_iter()
+                    .map(
+                        |selection| protocol::user_input::BrowserAnnotationSelection {
+                            id: selection.id,
+                            summary: selection.summary,
+                            selector_hint: selection.selector_hint,
+                            role: selection.role,
+                        },
+                    )
+                    .collect(),
+            },
         }
     }
 }
@@ -316,6 +390,31 @@ impl From<CoreUserInput> for UserInput {
             CoreUserInput::LocalImage { path, .. } => UserInput::LocalImage { path },
             CoreUserInput::Skill { name, path } => UserInput::Skill { name, path },
             CoreUserInput::Mention { name, path } => UserInput::Mention { name, path },
+            CoreUserInput::BrowserAnnotation {
+                annotation_session_id,
+                browser_tab_id,
+                page_url,
+                page_title,
+                destination_thread_id,
+                comment,
+                selections,
+            } => UserInput::BrowserAnnotation {
+                annotation_session_id,
+                browser_tab_id,
+                page_url,
+                page_title,
+                destination_thread_id,
+                comment,
+                selections: selections
+                    .into_iter()
+                    .map(|selection| BrowserAnnotationSelection {
+                        id: selection.id,
+                        summary: selection.summary,
+                        selector_hint: selection.selector_hint,
+                        role: selection.role,
+                    })
+                    .collect(),
+            },
             _ => unreachable!("unsupported user input variant"),
         }
     }
@@ -329,6 +428,37 @@ impl UserInput {
             | UserInput::LocalImage { .. }
             | UserInput::Skill { .. }
             | UserInput::Mention { .. } => 0,
+            UserInput::BrowserAnnotation {
+                annotation_session_id,
+                browser_tab_id,
+                page_url,
+                page_title,
+                destination_thread_id,
+                comment,
+                selections,
+            } => protocol::user_input::BrowserAnnotationInput {
+                annotation_session_id: annotation_session_id.clone(),
+                browser_tab_id: browser_tab_id.clone(),
+                page_url: page_url.clone(),
+                page_title: page_title.clone(),
+                destination_thread_id: destination_thread_id.clone(),
+                comment: comment.clone(),
+                selections: selections
+                    .iter()
+                    .cloned()
+                    .map(
+                        |selection| protocol::user_input::BrowserAnnotationSelection {
+                            id: selection.id,
+                            summary: selection.summary,
+                            selector_hint: selection.selector_hint,
+                            role: selection.role,
+                        },
+                    )
+                    .collect(),
+            }
+            .prompt_text()
+            .chars()
+            .count(),
         }
     }
 }

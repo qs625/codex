@@ -38,8 +38,9 @@ import { isChatCompatCwd } from "../lib/chatCompat";
 import { getContextUsageCategoryColor } from "../lib/contextUsage";
 import { buildGitPanelViewModel, isGitGraphCommit } from "../lib/gitPanelView";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
-import { MarkdownContent } from "../lib/markdown";
+import { MarkdownContent, type OpenUserLink } from "../lib/markdown";
 import { resolveRightPanelTabClick } from "../lib/rightPanelView";
+import type { BrowserAnnotationDraft } from "../lib/browserAnnotation";
 import {
   hasWorkspaceObjectDragData,
   readWorkspaceObjectDragData,
@@ -227,6 +228,14 @@ export function RightPanel({
   onNavigateToSymbol,
   onOpenPreviewExternally,
   onOpenPreviewInBrowser,
+  onOpenUserLink,
+  threads = [],
+  onOpenRelatedThread,
+  onRelatedThreadChange,
+  onAddBrowserAnnotationToPrompt,
+  onSendBrowserAnnotation,
+  browserAnnotationReopenRequest,
+  draftBrowserAnnotations = [],
   onOpenTreeFile,
   onOpenBrowserTabInWorkspace,
   onBrowserTabIdsChange,
@@ -282,6 +291,17 @@ export function RightPanel({
   ) => void;
   onOpenPreviewExternally: () => void;
   onOpenPreviewInBrowser: () => void;
+  onOpenUserLink?: OpenUserLink;
+  threads?: Thread[];
+  onOpenRelatedThread?: (threadId: string) => void;
+  onRelatedThreadChange?: (threadId: string | null) => void;
+  onAddBrowserAnnotationToPrompt?: (draft: BrowserAnnotationDraft) => void;
+  onSendBrowserAnnotation?: (draft: BrowserAnnotationDraft) => Promise<void>;
+  browserAnnotationReopenRequest?: {
+    annotation: BrowserAnnotationDraft;
+    token: number;
+  } | null;
+  draftBrowserAnnotations?: BrowserAnnotationDraft[];
   onOpenTreeFile: (path: string) => void;
   onOpenBrowserTabInWorkspace?: (tab: BrowserWorkspaceTabDescriptor) => void;
   onBrowserTabIdsChange?: (tabIds: string[]) => void;
@@ -663,6 +683,16 @@ export function RightPanel({
                 onBrowserTabIdsChange={onBrowserTabIdsChange}
                 focusBrowserTabRequest={browserTabFocusRequest}
                 detachedBrowserTabIds={detachedBrowserTabIds}
+                threads={threads}
+                relatedThreadId={thread?.id ?? null}
+                onOpenRelatedThread={onOpenRelatedThread}
+                onRelatedThreadChange={onRelatedThreadChange}
+                onAddBrowserAnnotationToPrompt={
+                  onAddBrowserAnnotationToPrompt
+                }
+                onSendBrowserAnnotation={onSendBrowserAnnotation}
+                reopenAnnotationRequest={browserAnnotationReopenRequest}
+                draftBrowserAnnotations={draftBrowserAnnotations}
               />
             ) : effectiveActiveView === "terminal" ? (
               <TerminalPanel
@@ -685,6 +715,7 @@ export function RightPanel({
                 onNavigateToSymbol={onNavigateToSymbol}
                 onOpenPreviewExternally={onOpenPreviewExternally}
                 onOpenPreviewInBrowser={onOpenPreviewInBrowser}
+                onOpenUserLink={onOpenUserLink}
                 gitDiffPreview={
                   workspaceTabsEnabled ? null : gitDiffPreview.diff
                 }
@@ -3091,6 +3122,7 @@ export function FilePreviewPanel({
   onNavigateToSymbol,
   onOpenPreviewExternally,
   onOpenPreviewInBrowser,
+  onOpenUserLink,
   onOpenTreeFile,
   onPreviewUpdated,
   onToggleTreeDirectory,
@@ -3115,6 +3147,7 @@ export function FilePreviewPanel({
   ) => void;
   onOpenPreviewExternally: () => void;
   onOpenPreviewInBrowser: () => void;
+  onOpenUserLink?: OpenUserLink;
   onOpenTreeFile: (path: string) => void;
   onPreviewUpdated: (preview: FilePreview, rootId: string | null) => void;
   onToggleTreeDirectory: (path: string) => void;
@@ -3564,6 +3597,7 @@ export function FilePreviewPanel({
                 <div className="preview-markdown-pad">
                   <MarkdownContent
                     text={preview.content}
+                    onOpenUserLink={onOpenUserLink}
                     onOpenLocalFile={(target) =>
                       onOpenTreeFile(
                         resolveMarkdownPreviewLocalFileTarget(

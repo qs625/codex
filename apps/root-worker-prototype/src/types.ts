@@ -53,6 +53,18 @@ export type ThreadItem = ThreadItemTimestamps &
           name?: string;
           path?: string;
           text_elements?: unknown[];
+          annotationSessionId?: string;
+          browserTabId?: string;
+          pageUrl?: string;
+          pageTitle?: string;
+          destinationThreadId?: string;
+          comment?: string;
+          selections?: Array<{
+            id: string;
+            summary: string;
+            selectorHint: string;
+            role: string | null;
+          }>;
         }>;
       }
     | {
@@ -996,6 +1008,20 @@ export type ConversationEntry = {
     url?: string;
     path?: string;
   }>;
+  browserAnnotation?: {
+    annotationSessionId: string;
+    browserTabId: string;
+    pageUrl: string;
+    pageTitle: string;
+    destinationThreadId: string;
+    comment: string;
+    selections: Array<{
+      id: string;
+      summary: string;
+      selectorHint: string;
+      role: string | null;
+    }>;
+  };
   toolName?: string;
   toolStatus?: string;
   toolDetails?: string;

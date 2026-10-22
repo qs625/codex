@@ -54,4 +54,16 @@ test("preload entry keeps subscription helper self-contained for sandbox", () =>
     preloadSource,
     /subscribeTerminalState\(listener\) \{[\s\S]*subscribeIpcState\("codex:terminal:state", listener\)/,
   );
+  assert.match(
+    preloadSource,
+    /subscribeBrowserAnnotation\(listener\) \{[\s\S]*subscribeIpcState\("codex:browser:annotation", listener\)/,
+  );
+  assert.match(
+    preloadSource,
+    /setBrowserAnnotationMode:annotation:set/,
+  );
+  assert.match(
+    preloadSource,
+    /setBrowserAnnotationSelections:annotation:selections/,
+  );
 });

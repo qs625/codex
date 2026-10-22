@@ -71,6 +71,11 @@ import {
   readImageFile,
   revokeComposerImage,
 } from "./lib/images";
+import type { OpenUserLink } from "./lib/markdown";
+import {
+  upsertBrowserAnnotationDraft,
+  type BrowserAnnotationDraft,
+} from "./lib/browserAnnotation";
 import {
   LEFT_PANEL_WIDTH_RATIO,
   RIGHT_PANEL_WIDTH_RATIO,
@@ -343,6 +348,7 @@ function workspaceTabForFile(
 
 function workspaceTabForBrowser(
   tab: BrowserWorkspaceTabDescriptor | null = null,
+  threadId: string | null = null,
 ): WorkspaceObjectTab {
   return {
     id: browserWorkspaceTabId(tab?.browserTabId ?? null),
@@ -351,6 +357,7 @@ function workspaceTabForBrowser(
     subtitle: tab?.url ?? null,
     browserTabId: tab?.browserTabId ?? null,
     url: tab?.url ?? null,
+    threadId: tab?.threadId ?? threadId,
   };
 }
 
@@ -398,6 +405,7 @@ function workspaceObjectDragPayloadForTab(
     return {
       kind: "browser",
       browserTabId: tab.browserTabId,
+      threadId: tab.threadId ?? null,
       title: tab.title,
       url: tab.url ?? tab.subtitle ?? null,
     };
@@ -515,6 +523,10 @@ function App() {
     rightPanelBrowserTabFocusRequest,
     setRightPanelBrowserTabFocusRequest,
   ] = useState<{ tabId: string; token: number } | null>(null);
+  const [browserAnnotationReopenRequest, setBrowserAnnotationReopenRequest] =
+    useState<{ annotation: BrowserAnnotationDraft; token: number } | null>(
+      null,
+    );
   const [
     rightPanelTerminalTabFocusRequest,
     setRightPanelTerminalTabFocusRequest,
@@ -2342,7 +2354,8 @@ function App() {
       !threadId ||
       (!draftToSend.text.trim() &&
         draftToSend.images.length === 0 &&
-        draftToSend.skills.length === 0)
+        draftToSend.skills.length === 0 &&
+        (draftToSend.browserAnnotations?.length ?? 0) === 0)
     ) {
       return;
     }
@@ -2393,6 +2406,96 @@ function App() {
     } finally {
       setIsSending(false);
     }
+  }
+
+  function addBrowserAnnotationToPrompt(annotation: BrowserAnnotationDraft) {
+    updateComposerDraftForThread(annotation.threadId, (draft) => {
+      const annotations = draft.browserAnnotations ?? [];
+      return {
+        ...draft,
+        browserAnnotations: upsertBrowserAnnotationDraft(
+          annotations,
+          annotation,
+        ),
+      };
+    });
+  }
+
+  function removeDraftBrowserAnnotation(annotation: BrowserAnnotationDraft) {
+    updateComposerDraftForThread(annotation.threadId, (draft) => ({
+      ...draft,
+      browserAnnotations: (draft.browserAnnotations ?? []).filter(
+        (candidate) => candidate.id !== annotation.id,
+      ),
+    }));
+  }
+
+  function reopenDraftBrowserAnnotation(annotation: BrowserAnnotationDraft) {
+    const workspaceTab = workspaceTabsRef.current.find(
+      (tab) =>
+        tab.kind === "browser" &&
+        tab.browserTabId === annotation.browserTabId,
+    );
+    if (workspaceTab) {
+      setActiveWorkspaceTabId(workspaceTab.id);
+    } else {
+      setRightPanelView("browser");
+      setIsRightPanelCollapsed(false);
+      setRightPanelBrowserTabFocusRequest((current) => ({
+        tabId: annotation.browserTabId,
+        token: (current?.token ?? 0) + 1,
+      }));
+    }
+    setBrowserAnnotationReopenRequest((current) => ({
+      annotation,
+      token: (current?.token ?? 0) + 1,
+    }));
+  }
+
+  async function sendBrowserAnnotation(annotation: BrowserAnnotationDraft) {
+    const threadId = annotation.threadId;
+    const targetThread =
+      threadsRef.current.find((thread) => thread.id === threadId) ?? null;
+    if (!targetThread) {
+      throw new Error("Related thread is unavailable.");
+    }
+    if (runConfigUpdateGateRef.current.isPending(threadId)) {
+      throw new Error("Thread configuration is still updating.");
+    }
+    await ensureThreadSubscribed(threadId);
+    const draft: ComposerDraft = {
+      text: "",
+      skills: [],
+      images: [],
+      browserAnnotations: [annotation],
+    };
+    const submissionGate = threadMessageSubmissionGateRef.current;
+    const attempt = beginThreadMessageSubmission(submissionGate, draft);
+    if (!attempt) {
+      throw new Error("Another message is already being sent.");
+    }
+    const runConfigOverride =
+      runConfigOverrideByThreadIdRef.current.get(threadId);
+    const threadForSend = applyRunConfigOverride(
+      targetThread,
+      runConfigOverride ?? null,
+    );
+    await submitThreadMessage({
+      attempt,
+      thread: threadForSend,
+      threadId,
+      submissionGate,
+      sendMessage: async (payload) =>
+        (await window.codexDesktop.sendMessage(payload)) as {
+          turn?: Turn | null;
+        },
+      applyTurn: (targetThreadId, turn) => {
+        updateInitializedThreadLocally(targetThreadId, (thread) =>
+          updateThreadTurnSnapshot(thread, turn),
+        );
+      },
+      consumeDraft: () => {},
+    });
   }
 
   function runComposerSlashCommand(commandId: ComposerSlashCommandId) {
@@ -3573,6 +3676,16 @@ function App() {
     setIsRightPanelCollapsed(false);
   }
 
+  const handleOpenUserLink: OpenUserLink = (url, disposition) => {
+    if (disposition === "external") {
+      void window.codexDesktop.openLink(url).catch((openError) => {
+        setError(toErrorMessage(openError));
+      });
+      return;
+    }
+    handleOpenArtifactUrl(url);
+  };
+
   function handleBrowserNavigationRequestHandled(token: number) {
     setBrowserNavigationRequest((current) =>
       current?.token === token ? null : current,
@@ -3866,7 +3979,9 @@ function App() {
   function openBrowserInWorkspace(
     tab: BrowserWorkspaceTabDescriptor | null = null,
   ) {
-    upsertWorkspaceObjectTab(workspaceTabForBrowser(tab));
+    upsertWorkspaceObjectTab(
+      workspaceTabForBrowser(tab, selectedThreadIdRef.current),
+    );
   }
 
   function openTerminalInWorkspace(
@@ -3887,7 +4002,7 @@ function App() {
     if (existingTab?.kind !== "browser" || existingTab.browserTabId) {
       return;
     }
-    const nextTab = workspaceTabForBrowser(tab);
+    const nextTab = workspaceTabForBrowser(tab, existingTab.threadId ?? null);
     const next = currentTabs.map((item) =>
       item.id === workspaceTabId ? nextTab : item,
     );
@@ -4635,6 +4750,9 @@ function App() {
                 conversationCells={conversationCells}
                 conversationScrollRef={conversationScrollRef}
                 draft={draft}
+                draftBrowserAnnotations={
+                  selectedComposerDraft.browserAnnotations ?? []
+                }
                 draftImages={draftImages}
                 draftSkills={draftSkills}
                 focusedConversationItem={null}
@@ -4663,8 +4781,14 @@ function App() {
                 onOpenLocalFile={(target) => void handleOpenLocalFile(target)}
                 onOpenArtifactUrl={handleOpenArtifactUrl}
                 onPauseGoal={pauseCurrentThreadGoal}
+                onRemoveDraftBrowserAnnotation={
+                  removeDraftBrowserAnnotation
+                }
                 onRemoveDraftImage={removeDraftImage}
                 onRemoveDraftSkill={removeDraftSkill}
+                onReopenDraftBrowserAnnotation={
+                  reopenDraftBrowserAnnotation
+                }
                 onRespondApproval={(request, decision) =>
                   void respondToApprovalRequest(request, decision)
                 }
@@ -4752,6 +4876,32 @@ function App() {
                   onOpenBrowserTabInWorkspace={openBrowserInWorkspace}
                   onBrowserTabIdsChange={pruneMissingWorkspaceBrowserTabs}
                   activeBrowserTabId={activeWorkspaceTab.browserTabId ?? null}
+                  threads={threads}
+                  relatedThreadId={activeWorkspaceTab.threadId ?? null}
+                  onRelatedThreadChange={(threadId) => {
+                    if (threadId) {
+                      void ensureThreadSubscribed(threadId);
+                    }
+                    setWorkspaceTabs((current) =>
+                      current.map((tab) =>
+                        tab.id === activeWorkspaceTab.id
+                          ? { ...tab, threadId }
+                          : tab,
+                      ),
+                    );
+                  }}
+                  onOpenRelatedThread={selectThread}
+                  onAddBrowserAnnotationToPrompt={
+                    addBrowserAnnotationToPrompt
+                  }
+                  onSendBrowserAnnotation={sendBrowserAnnotation}
+                  reopenAnnotationRequest={browserAnnotationReopenRequest}
+                  draftBrowserAnnotations={
+                    getComposerDraft(
+                      composerDraftsByThreadId,
+                      activeWorkspaceTab.threadId ?? null,
+                    ).browserAnnotations ?? []
+                  }
                   onWorkspaceBrowserTabBound={(tab) =>
                     bindWorkspaceBrowserTab(activeWorkspaceTab.id, tab)
                   }
@@ -4831,6 +4981,20 @@ function App() {
             }
             onOpenPreviewExternally={() => void openPreviewExternally()}
             onOpenPreviewInBrowser={openPreviewInBrowser}
+            onOpenUserLink={handleOpenUserLink}
+            threads={threads}
+            onOpenRelatedThread={selectThread}
+            onRelatedThreadChange={(threadId) => {
+              if (threadId) {
+                void ensureThreadSubscribed(threadId);
+              }
+            }}
+            onAddBrowserAnnotationToPrompt={addBrowserAnnotationToPrompt}
+            onSendBrowserAnnotation={sendBrowserAnnotation}
+            browserAnnotationReopenRequest={browserAnnotationReopenRequest}
+            draftBrowserAnnotations={
+              selectedComposerDraft.browserAnnotations ?? []
+            }
             onOpenBrowserTabInWorkspace={openBrowserInWorkspace}
             onBrowserTabIdsChange={pruneMissingWorkspaceBrowserTabs}
             onOpenTerminalTabInWorkspace={openTerminalInWorkspace}

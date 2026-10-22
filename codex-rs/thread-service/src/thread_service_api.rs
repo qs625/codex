@@ -18,6 +18,7 @@ use thread_service_api::ExternalRootThreadProvider;
 use thread_service_api::ExternalRootThreadStartRequest;
 use thread_service_api::ExternalRootThreadStartResult;
 use thread_service_api::ExternalRootThreadStartupConfig;
+use thread_service_api::ExternalThreadInput;
 use thread_service_api::ExternalThreadInputRoute;
 use thread_service_api::ExternalThreadReactivateRequest;
 use thread_service_api::ExternalThreadRuntime;
@@ -739,11 +740,9 @@ impl ExternalThreadRuntime for ThreadService {
     fn submit_external_input<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
-        message: String,
+        input: ExternalThreadInput,
     ) -> ThreadServiceFuture<'a, CodexResult<String>> {
-        Box::pin(ThreadService::submit_external_input(
-            self, thread_id, message,
-        ))
+        Box::pin(ThreadService::submit_external_input(self, thread_id, input))
     }
 
     fn close_external_thread<'a>(

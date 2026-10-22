@@ -28,6 +28,7 @@ import {
   updateConversationBottomFollow,
 } from "../lib/conversationScroll";
 import type { ConversationCell } from "../types";
+import type { OpenUserLink } from "../lib/markdown";
 
 type ConversationVirtualListProps = {
   cells: ConversationCell[];
@@ -35,7 +36,7 @@ type ConversationVirtualListProps = {
   containerRef: RefObject<HTMLDivElement | null>;
   focusedItem: { itemId: string; token: number } | null;
   onOpenLocalFile: (target: string) => void;
-  onOpenArtifactUrl: (url: string) => void;
+  onOpenArtifactUrl: OpenUserLink;
   searchCurrentCellId: string | null;
   searchMatchCellIds: Set<string>;
 };
@@ -821,7 +822,7 @@ function renderConversationCell(
   isToolOpen: boolean,
   selectedToolEntryId: string | null,
   onOpenLocalFile: (target: string) => void,
-  onOpenArtifactUrl: (url: string) => void,
+  onOpenArtifactUrl: OpenUserLink,
   onToolOpenChange: (cellId: string, isOpen: boolean) => void,
   onToolEntrySelection: (cellId: string, entryId: string | null) => void,
 ) {
@@ -841,6 +842,7 @@ function renderConversationCell(
         onToggleOpen={(open) => onToolOpenChange(cell.id, open)}
         selectedEntryId={selectedToolEntryId}
         onSelectEntry={(entryId) => onToolEntrySelection(cell.id, entryId)}
+        onOpenUserLink={onOpenArtifactUrl}
       />
     );
   }
@@ -849,13 +851,17 @@ function renderConversationCell(
     return (
       <ArtifactRow
         entry={cell.entries[0]}
-        onOpenArtifactUrl={onOpenArtifactUrl}
+        onOpenUserLink={onOpenArtifactUrl}
       />
     );
   }
 
   return (
-    <MessageRow entries={cell.entries} onOpenLocalFile={onOpenLocalFile} />
+    <MessageRow
+      entries={cell.entries}
+      onOpenLocalFile={onOpenLocalFile}
+      onOpenUserLink={onOpenArtifactUrl}
+    />
   );
 }
 

@@ -32,6 +32,7 @@ import {
 } from "./conversationFormatting";
 import {
   attachmentsFromUserInput,
+  browserAnnotationsFromUserInput,
   formatUserInputContent,
 } from "./conversationUserInput";
 import {
@@ -608,17 +609,33 @@ function buildConversationItemEntries(
 ): ConversationEntry[] {
   if (item.type === "userMessage") {
     const attachments = attachmentsFromUserInput(item.content);
-    return [
-      {
+    const text = formatUserInputContent(item.content);
+    const entries: ConversationEntry[] = text
+      ? [{
         id: item.id,
         kind: "message" as const,
         author: "You",
         role: "user" as const,
-        text: formatUserInputContent(item.content),
+        text,
         timestamp,
         attachments,
-      },
-    ];
+      }]
+      : [];
+    for (const [index, annotation] of browserAnnotationsFromUserInput(
+      item.content,
+    ).entries()) {
+      entries.push({
+        id: `${item.id}:browser-annotation:${index}`,
+        kind: "message",
+        author: "You",
+        role: "user",
+        text: "",
+        timestamp,
+        attachments: [],
+        browserAnnotation: annotation,
+      });
+    }
+    return entries;
   }
 
   if (item.type === "agentMessage") {

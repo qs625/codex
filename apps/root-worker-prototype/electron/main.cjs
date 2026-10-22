@@ -31,6 +31,14 @@ const {
   browserSessionPartition,
 } = require("./browserPanelConfig.cjs");
 const {
+  BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL,
+  BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
+  BROWSER_PAGE_ANNOTATION_EVENT_CHANNEL,
+  createBrowserPageAnnotationCommand,
+  createBrowserPageAnnotationSelectionCommand,
+  resolveBrowserPageAnnotationEvent,
+} = require("./browserPageAnnotation.cjs");
+const {
   createBrowserPanelDevToolsController,
 } = require("./browserPanelDevTools.cjs");
 const {
@@ -1271,6 +1279,76 @@ ipcMain.handle("codex:browser:stop", async (event, options) => {
   return browserPanelState(panel);
 });
 
+ipcMain.handle("codex:browser:annotation:set", async (event, options) => {
+  const panel = browserPanelForEvent(event);
+  const surfaceId = browserSurfaceIdFromPayload(options);
+  const tabId = browserTabIdFromPayload(options);
+  if (
+    !tabId ||
+    panel.attachedTabIdBySurfaceId.get(surfaceId) !== tabId
+  ) {
+    throw new Error("Browser tab is no longer active on this surface");
+  }
+  const tab = panel.tabs.find((candidate) => candidate.id === tabId);
+  if (!tab || tab.view.webContents.isDestroyed()) {
+    throw new Error("Browser tab is no longer available");
+  }
+  if (typeof options?.enabled !== "boolean") {
+    throw new TypeError("Browser annotation enabled must be a boolean");
+  }
+  tab.annotationEnabled = options.enabled;
+  advanceBrowserPageAnnotationGeneration(tab);
+  sendBrowserPageAnnotationCommand(tab);
+  return {
+    enabled: tab.annotationEnabled,
+    generation: tab.annotationGeneration,
+    tabId: tab.id,
+  };
+});
+
+ipcMain.handle(
+  "codex:browser:annotation:selections",
+  async (event, options) => {
+    const panel = browserPanelForEvent(event);
+    const surfaceId = browserSurfaceIdFromPayload(options);
+    const tabId = browserTabIdFromPayload(options);
+    if (!tabId || panel.attachedTabIdBySurfaceId.get(surfaceId) !== tabId) {
+      throw new Error("Browser tab is no longer active on this surface");
+    }
+    const tab = panel.tabs.find((candidate) => candidate.id === tabId);
+    if (!tab || !tab.annotationEnabled || tab.view.webContents.isDestroyed()) {
+      throw new Error("Browser annotation session is no longer available");
+    }
+    tab.view.webContents.send(
+      BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
+      createBrowserPageAnnotationSelectionCommand({
+        generation: tab.annotationGeneration,
+        retainedSelectionIds: options?.retainedSelectionIds,
+        previewSelectionId: options?.previewSelectionId,
+      }),
+    );
+    return { ok: true };
+  },
+);
+
+ipcMain.on(BROWSER_PAGE_ANNOTATION_EVENT_CHANNEL, (event, payload) => {
+  const resolved = resolveBrowserPageAnnotationEvent({
+    event,
+    payload,
+    findTabByWebContents: browserPanelTabOwnerForWebContents,
+  });
+  if (!resolved || resolved.panel.window.isDestroyed()) {
+    return;
+  }
+  resolved.panel.window.webContents.send(
+    BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL,
+    {
+      tabId: resolved.tab.id,
+      event: resolved.annotationEvent,
+    },
+  );
+});
+
 ipcMain.handle("codex:terminal:getState", async (event, threadId) => {
   const panel = terminalPanelForEvent(event);
   panel.threadId = threadId || null;
@@ -2426,7 +2504,9 @@ function emptyBrowserPanelTabState() {
 
 function createBrowserPanelTab(panel, { url = null, activate = true } = {}) {
   const view = new WebContentsView({
-    webPreferences: browserPanelWebPreferences(),
+    webPreferences: browserPanelWebPreferences({
+      preloadPath: path.join(__dirname, "browserPagePreload.cjs"),
+    }),
   });
   const tab = {
     id: `browser-tab-${++browserPanelTabCounter}`,
@@ -2444,6 +2524,8 @@ function createBrowserPanelTab(panel, { url = null, activate = true } = {}) {
     pendingNavigationTarget: null,
     pendingNavigationTimeout: null,
     pendingDeferredFailure: null,
+    annotationEnabled: false,
+    annotationGeneration: 1,
   };
   panel.tabs.push(tab);
   browserPanelTrace("tab:create", tab, {
@@ -2642,15 +2724,19 @@ function bindBrowserPanelTab(panel, tab) {
   tab.view.webContents.on(
     "did-start-navigation",
     (event, url, isInPlace, isMainFrame) => {
+      const mainFrame =
+        typeof event?.isMainFrame === "boolean"
+          ? event.isMainFrame
+          : isMainFrame;
       browserPanelEventTrace("did-start-navigation", tab, {
         url: browserNavigationEventTarget(event, url),
         legacyUrl: url,
         isInPlace,
-        isMainFrame:
-          typeof event?.isMainFrame === "boolean"
-            ? event.isMainFrame
-            : isMainFrame,
+        isMainFrame: mainFrame,
       });
+      if (mainFrame && !isInPlace) {
+        advanceBrowserPageAnnotationGeneration(tab);
+      }
     },
   );
   tab.view.webContents.on(
@@ -2669,6 +2755,7 @@ function bindBrowserPanelTab(panel, tab) {
   );
   tab.view.webContents.on("dom-ready", () => {
     browserPanelEventTrace("dom-ready", tab);
+    sendBrowserPageAnnotationCommand(tab);
   });
   tab.view.webContents.on("did-start-loading", () => {
     browserPanelEventTrace("did-start-loading", tab);
@@ -3532,6 +3619,20 @@ function detachBrowserPanelTabView(panel, tab) {
       windowDestroyed: panel.window.isDestroyed(),
     })
   ) {
+    if (tab.annotationEnabled) {
+      try {
+        tab.view.webContents.send(
+          BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
+          createBrowserPageAnnotationSelectionCommand({
+            generation: tab.annotationGeneration,
+            retainedSelectionIds: [],
+            previewSelectionId: null,
+          }),
+        );
+      } catch {
+        // A concurrent WebContents teardown already discards page selections.
+      }
+    }
     try {
       panel.window.contentView.removeChildView(tab.view);
     } catch {
@@ -3577,6 +3678,41 @@ function isBrowserPanelWebContents(webContents) {
     }
   }
   return false;
+}
+
+function browserPanelTabOwnerForWebContents(webContents) {
+  for (const panel of browserPanelsByWindowId.values()) {
+    const tab = panel.tabs.find(
+      (candidate) => candidate.view.webContents === webContents,
+    );
+    if (tab) {
+      return { panel, tab };
+    }
+  }
+  return null;
+}
+
+function advanceBrowserPageAnnotationGeneration(tab) {
+  tab.annotationGeneration =
+    Number.isSafeInteger(tab.annotationGeneration) &&
+    tab.annotationGeneration < Number.MAX_SAFE_INTEGER
+      ? tab.annotationGeneration + 1
+      : 1;
+  return tab.annotationGeneration;
+}
+
+function sendBrowserPageAnnotationCommand(tab) {
+  if (tab.view.webContents.isDestroyed()) {
+    return false;
+  }
+  tab.view.webContents.send(
+    BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
+    createBrowserPageAnnotationCommand({
+      enabled: tab.annotationEnabled,
+      generation: tab.annotationGeneration,
+    }),
+  );
+  return true;
 }
 
 function browserPanelForTab(tab) {

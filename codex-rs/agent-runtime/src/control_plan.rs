@@ -512,6 +512,24 @@ pub fn render_input_preview(initial_operation: &Op) -> String {
                 }
                 UserInput::Skill { name, path } => format!("[skill:${name}]({})", path.display()),
                 UserInput::Mention { name, path } => format!("[mention:${name}]({path})"),
+                UserInput::BrowserAnnotation {
+                    annotation_session_id,
+                    browser_tab_id,
+                    page_url,
+                    page_title,
+                    destination_thread_id,
+                    comment,
+                    selections,
+                } => protocol::user_input::BrowserAnnotationInput {
+                    annotation_session_id: annotation_session_id.clone(),
+                    browser_tab_id: browser_tab_id.clone(),
+                    page_url: page_url.clone(),
+                    page_title: page_title.clone(),
+                    destination_thread_id: destination_thread_id.clone(),
+                    comment: comment.clone(),
+                    selections: selections.clone(),
+                }
+                .prompt_text(),
                 _ => "[input]".to_string(),
             })
             .collect::<Vec<_>>()

@@ -517,6 +517,8 @@ mod tests {
     use crate::protocol::CommandWaitStatus;
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
+    use protocol::items::TurnItem;
+    use protocol::items::UserMessageItem;
     use protocol::models::WorkflowRunProgressEvent;
     use protocol::models::WorkflowRunProgressKind;
     use protocol::protocol::CommandExecutionNotificationDisplayEvent;
@@ -524,10 +526,56 @@ mod tests {
     use protocol::protocol::CommandWriteStdinDisplayEvent;
     use protocol::protocol::ImageGenerationBeginEvent;
     use protocol::protocol::ImageGenerationEndEvent;
+    use protocol::protocol::ItemCompletedEvent;
     use protocol::protocol::UserMessageSkill;
     use protocol::protocol::WorkflowRunProgressDisplayEvent;
     use std::cell::Cell;
     use std::path::PathBuf;
+
+    #[test]
+    fn browser_annotation_survives_live_projection_and_reload_round_trip() {
+        let annotation = protocol::user_input::UserInput::BrowserAnnotation {
+            annotation_session_id: "session-1".to_string(),
+            browser_tab_id: "tab-1".to_string(),
+            page_url: "https://example.com/dashboard".to_string(),
+            page_title: "Dashboard".to_string(),
+            destination_thread_id: "thread-1".to_string(),
+            comment: "Make the range configurable.".to_string(),
+            selections: vec![protocol::user_input::BrowserAnnotationSelection {
+                id: "selection-1".to_string(),
+                summary: "Conversion chart".to_string(),
+                selector_hint: "section#conversion.chart".to_string(),
+                role: Some("region".to_string()),
+            }],
+        };
+        let projected = project_event_msg_item(&EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::new(),
+            turn_id: "turn-1".to_string(),
+            item: TurnItem::UserMessage(UserMessageItem {
+                id: "user-1".to_string(),
+                content: vec![annotation],
+            }),
+            completed_at_ms: 10,
+        }))
+        .expect("browser annotation should project");
+        let item = match projected {
+            ProjectedEventItem::Completed { item, .. } => item,
+            other => panic!("unexpected projection: {other:?}"),
+        };
+        let encoded = serde_json::to_value(&item).expect("serialize projected item");
+        let restored: ThreadItem = serde_json::from_value(encoded).expect("restore projected item");
+
+        assert_eq!(restored, item);
+        assert!(matches!(
+            restored,
+            ThreadItem::UserMessage { content, .. }
+                if matches!(content.as_slice(), [UserInput::BrowserAnnotation {
+                    page_title,
+                    destination_thread_id,
+                    ..
+                }] if page_title == "Dashboard" && destination_thread_id == "thread-1")
+        ));
+    }
 
     #[test]
     fn legacy_user_message_projection_preserves_payload() {
