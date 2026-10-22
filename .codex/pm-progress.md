@@ -34,8 +34,8 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   invariants: text/skills/images/browserAnnotations ordering and atomic submission; failure retains the draft; content appended during submission is not consumed; thread, run-config and submission-gate semantics; live/reload display.
   prohibited_paths: no Browser annotation protocol or runtime schema change; no new global state; no cosmetic-only churn; no broad component split without a deleted or narrowed ownership path.
   regression_matrix: empty and mixed drafts; successful consume; failed submission retention; content appended in flight; thread switch.
-  next_action: Owner identifies an evidence-backed candidate, implements the simplest sufficient boundary cleanup, obtains fixed-reviewer Pass, runs focused tests and production renderer build, and commits only in the dev checkout.
-  validation: pending
+  next_action: Owner implements the accepted after-ownership, proves failure/in-flight/exactly-once invariants, obtains fixed-reviewer Pass, runs focused tests and production renderer build, and commits only in the dev checkout.
+  validation: Pre-change audit accepted. `App.tsx` currently duplicates gate -> run-config override -> `submitThreadMessage` -> transport -> turn-apply wiring in normal send and browser-annotation send, while App -> ConversationPanel splits one `ComposerDraft` into four parallel props and recombines them for emptiness/rendering. Accepted after-state keeps store/ref and image URL cleanup in App, gives one local `submitComposerDraftToThread` helper ownership of common submission mechanics, leaves entry-specific policy at each caller, and passes one complete `ComposerDraft` to ConversationPanel. No draft/payload/runtime schema or Browser annotation protocol change.
   commit: pending
 
 - id: computer-use-cursor-latency
