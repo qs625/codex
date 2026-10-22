@@ -341,13 +341,16 @@ export function RightPanel({
   modelContextWindowOverride?: number | null;
   todoItems: TodoCardItem[];
 }) {
-  const todoStats = buildTodoStats(todoItems);
+  const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
   const threadAnalysis = buildThreadAnalysis(
     thread,
     availableSkillCount,
     modelContextWindowOverride,
   );
-  const workflowPanel = buildWorkflowPanelViewModel(thread, availableWorkflows);
+  const workflowPanel = useMemo(
+    () => buildWorkflowPanelViewModel(thread, availableWorkflows),
+    [availableWorkflows, thread],
+  );
   const { contextUsage } = threadAnalysis;
   const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
     useState<TerminalCommandFocusRequest | null>(null);
@@ -4117,10 +4120,26 @@ function OverviewMetric({
 }
 
 function buildTodoStats(todoItems: TodoCardItem[]) {
-  const todo = todoItems.filter((item) => item.status === "todo").length;
-  const doing = todoItems.filter((item) => item.status === "doing").length;
-  const blocked = todoItems.filter((item) => item.status === "blocked").length;
-  const done = todoItems.filter((item) => item.status === "done").length;
+  let todo = 0;
+  let doing = 0;
+  let blocked = 0;
+  let done = 0;
+  for (const item of todoItems) {
+    switch (item.status) {
+      case "todo":
+        todo += 1;
+        break;
+      case "doing":
+        doing += 1;
+        break;
+      case "blocked":
+        blocked += 1;
+        break;
+      case "done":
+        done += 1;
+        break;
+    }
+  }
   return {
     todo,
     doing,
