@@ -60,7 +60,7 @@ export function browserAnnotationEventMatchesGeneration({
 }: {
   enabledGeneration: number | null;
   eventGeneration: number;
-  eventType: "ready" | "selected" | "cancelled" | "error";
+  eventType: "ready" | "editing" | "selected" | "cancelled" | "error";
   requestGeneration: number | null;
 }) {
   const terminal = eventType === "cancelled" || eventType === "error";
@@ -79,10 +79,11 @@ export function browserAnnotationEventMatchesGeneration({
 
 export type BrowserAnnotationSelectedEvent = {
   version: 1;
-  type: "selected";
+  type: "editing" | "selected";
   generation: number;
   url: string;
   selectionId: string;
+  action?: "prompt" | "send";
   comment?: string;
   element: BrowserAnnotationElement;
 };

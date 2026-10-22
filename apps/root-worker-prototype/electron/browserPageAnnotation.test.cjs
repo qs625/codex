@@ -46,6 +46,7 @@ test("selection-state commands are bounded and generation scoped", () => {
       generation: 4,
       retainedSelectionIds: ["one", "two"],
       previewSelectionId: "two",
+      error: null,
     },
   );
 });
@@ -54,6 +55,7 @@ test("selected descriptors are bounded and only preserve allowlisted attributes"
   const normalized = normalizeBrowserPageAnnotationEvent({
     version: 1,
     type: "selected",
+    action: "prompt",
     generation: 7,
     selectionId: "selection-7",
     url: `https://example.com/${"u".repeat(3_000)}`,
@@ -135,6 +137,7 @@ test("annotation event normalization rejects malformed payloads", () => {
       generation: 2,
       url: "https://example.com/",
       selectionId: "2:1",
+      action: "prompt",
       comment: "x".repeat(2_000),
       element: {
         tag: "button",
@@ -142,6 +145,21 @@ test("annotation event normalization rejects malformed payloads", () => {
       },
     }).comment.length,
     1_200,
+  );
+  assert.equal(
+    normalizeBrowserPageAnnotationEvent({
+      version: 1,
+      type: "selected",
+      generation: 2,
+      url: "https://example.com/",
+      selectionId: "2:1",
+      action: "invalid",
+      element: {
+        tag: "button",
+        rect: { x: 1, y: 2, width: 3, height: 4 },
+      },
+    }),
+    null,
   );
 });
 
@@ -404,13 +422,14 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     ).length,
     0,
   );
-  const editor = overlayHost.shadow.children[2];
-  const editorInput = editor.children[1];
+  const editor = overlayHost.shadow.children.find(
+    (element) =>
+      element.getAttribute("aria-label") === "Browser annotation comment",
+  );
+  const editorInput = editor.children[2];
   editorInput.value = "Make this action clearer.";
-  editor.dispatch("submit", {
-    preventDefault: () => prevented++,
-    stopImmediatePropagation: () => stopped++,
-  });
+  const actions = editor.children[4];
+  actions.children[1].dispatch("click");
   assert.equal(
     sent.filter(
       ({ channel, payload }) =>
@@ -422,10 +441,74 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     sent.find(({ payload }) => payload.type === "selected").payload.comment,
     "Make this action clearer.",
   );
-  assert.equal(overlayHost.shadow.children[1].style.display, "block");
+  assert.equal(
+    sent.find(({ payload }) => payload.type === "selected").payload.action,
+    "prompt",
+  );
+  assert.equal(
+    overlayHost.shadow.children
+      .filter((element) => element.style.border === "2px solid #2563eb")
+      .at(-1).style.display,
+    "block",
+  );
+  ipcRenderer.emit(
+    commandChannel,
+    {},
+    {
+      version: 1,
+      type: "selection-state",
+      generation: 1,
+      retainedSelectionIds: [],
+      previewSelectionId: null,
+      error: null,
+    },
+  );
+  assert.equal(editor.isConnected, false);
+
+  document.dispatch("click", {
+    target: button,
+    preventDefault() {},
+    stopImmediatePropagation() {},
+  });
+  const sendEditor = overlayHost.shadow.children.find(
+    (element) =>
+      element.getAttribute("aria-label") === "Browser annotation comment",
+  );
+  sendEditor.children[2].value = "Send this once.";
+  const submitEvent = {
+    preventDefault() {},
+    stopImmediatePropagation() {},
+  };
+  sendEditor.dispatch("submit", submitEvent);
+  sendEditor.dispatch("submit", submitEvent);
+  const sendEvents = () =>
+    sent.filter(
+      ({ payload }) => payload.type === "selected" && payload.action === "send",
+    );
+  assert.equal(sendEvents().length, 1);
+  const sendSelectionId = sendEvents()[0].payload.selectionId;
+  ipcRenderer.emit(
+    commandChannel,
+    {},
+    {
+      version: 1,
+      type: "selection-state",
+      generation: 1,
+      retainedSelectionIds: [sendSelectionId],
+      previewSelectionId: sendSelectionId,
+      error: "Temporary send failure.",
+    },
+  );
+  assert.equal(sendEditor.isConnected, true);
+  assert.equal(sendEditor.children[3].textContent, "Temporary send failure.");
+  sendEditor.dispatch("submit", submitEvent);
+  assert.equal(sendEvents().length, 2);
 
   setMode(false, 2);
   assert.equal(overlayHost.isConnected, false);
+  const deliveredEventCount = sent.filter(
+    ({ payload }) => payload.type === "selected",
+  ).length;
   document.dispatch("click", {
     target: button,
     preventDefault: () => prevented++,
@@ -433,7 +516,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   });
   assert.equal(
     sent.filter(({ payload }) => payload.type === "selected").length,
-    1,
+    deliveredEventCount,
   );
 
   setMode(true, 3);
@@ -442,10 +525,13 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     preventDefault() {},
     stopImmediatePropagation() {},
   });
-  const cancelEditor = document.documentElement.children.find((element) =>
-    element.hasAttribute("data-morpheus-browser-annotation"),
-  ).shadow.children[2];
-  cancelEditor.children[2].children[0].dispatch("click");
+  const cancelEditor = document.documentElement.children
+    .find((element) => element.hasAttribute("data-morpheus-browser-annotation"))
+    .shadow.children.find(
+      (element) =>
+        element.getAttribute("aria-label") === "Browser annotation comment",
+    );
+  cancelEditor.children[4].children[0].dispatch("click");
   assert.equal(
     sent.filter(({ payload }) => payload.type === "cancelled").length,
     1,

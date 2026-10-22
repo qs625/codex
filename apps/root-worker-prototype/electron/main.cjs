@@ -1320,6 +1320,7 @@ ipcMain.handle(
     tab.view.webContents.send(
       BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
       createBrowserPageAnnotationSelectionCommand({
+        error: options?.error,
         generation: tab.annotationGeneration,
         retainedSelectionIds: options?.retainedSelectionIds,
         previewSelectionId: options?.previewSelectionId,
