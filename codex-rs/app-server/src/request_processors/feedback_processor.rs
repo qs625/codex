@@ -2,13 +2,11 @@ use super::*;
 use codex_feedback::FeedbackAttachment;
 use std::collections::BTreeMap;
 use thread_service_api::LiveThreadFeedbackRuntime;
-use thread_service_api::LiveThreadInspectionRuntime;
 
 #[derive(Clone)]
 pub(crate) struct FeedbackRequestProcessor {
     auth_manager: Arc<AuthManager>,
     thread_runtime: Arc<dyn LiveThreadFeedbackRuntime>,
-    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     config: Arc<Config>,
     feedback: CodexFeedback,
     log_db: Option<LogDbLayer>,
@@ -25,17 +23,12 @@ impl FeedbackRequestProcessor {
         state_db: Option<StateDbHandle>,
     ) -> Self
     where
-        R: LiveThreadFeedbackRuntime
-            + LiveThreadInspectionRuntime
-            + 'static,
+        R: LiveThreadFeedbackRuntime + 'static,
     {
-        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> =
-            thread_runtime.clone();
         let thread_runtime: Arc<dyn LiveThreadFeedbackRuntime> = thread_runtime;
         Self {
             auth_manager,
             thread_runtime,
-            live_thread_inspection,
             config,
             feedback,
             log_db,
@@ -236,11 +229,10 @@ impl FeedbackRequestProcessor {
         conversation_id: ThreadId,
         state_db_ctx: Option<&StateDbHandle>,
     ) -> Option<PathBuf> {
-        if let Ok(live_info) = self
-            .live_thread_inspection
-            .live_thread_info(conversation_id)
+        if let Ok(Some(rollout_path)) = self
+            .thread_runtime
+            .live_thread_rollout_path(conversation_id)
             .await
-            && let Some(rollout_path) = live_info.rollout_path
         {
             return Some(rollout_path);
         }
@@ -335,6 +327,54 @@ impl FeedbackAttachmentPathBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feedback_rollout_resolution_keeps_live_first_cold_fallback_policy() {
+        let source = include_str!("feedback_processor.rs");
+        let production_source = source
+            .split("#[cfg(test)]")
+            .next()
+            .expect("production source");
+        let resolver = production_source
+            .split("    async fn resolve_rollout_path(")
+            .nth(1)
+            .expect("resolve_rollout_path source");
+        let live_lookup = resolver
+            .find(".live_thread_rollout_path(conversation_id)")
+            .expect("feedback-specific live rollout lookup");
+        let cold_fallback = resolver
+            .find("let state_db_ctx = state_db_ctx?;")
+            .expect("cold state DB fallback");
+        let cold_lookup = resolver
+            .find(".find_rollout_path_by_id(conversation_id")
+            .expect("cold rollout lookup");
+
+        assert!(live_lookup < cold_fallback);
+        assert!(cold_fallback < cold_lookup);
+        assert!(!production_source.contains("LiveThreadInspectionRuntime"));
+        assert!(!production_source.contains("live_thread_info("));
+    }
+
+    #[test]
+    fn feedback_attachment_paths_only_resolve_rollouts_when_logs_are_included() {
+        let source = include_str!("feedback_processor.rs");
+        let attachment_paths = source
+            .split("    async fn feedback_attachment_paths(")
+            .nth(1)
+            .expect("feedback_attachment_paths source");
+        let include_logs_guard = attachment_paths
+            .find("if include_logs {")
+            .expect("include logs guard");
+        let resolver_call = attachment_paths
+            .find(".resolve_rollout_path(")
+            .expect("rollout resolver call");
+        let extra_logs = attachment_paths
+            .find("builder.extend_extra_logs(extra_log_files);")
+            .expect("extra log preservation");
+
+        assert!(include_logs_guard < resolver_call);
+        assert!(resolver_call < extra_logs);
+    }
 
     #[test]
     fn feedback_attachment_path_builder_preserves_first_seen_path_order() {

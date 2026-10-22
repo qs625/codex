@@ -3658,6 +3658,19 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
         ))
     }
 
+    fn live_thread_rollout_path<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
+        Box::pin(async move {
+            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
+                return Ok(record.snapshot.info.rollout_path.clone());
+            }
+            let thread = self.get_thread(thread_id).await?;
+            Ok(thread.rollout_path())
+        })
+    }
+
     fn thread_guardian_trunk_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,
@@ -3991,6 +4004,16 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadService {
                 .list_agent_subtree_thread_ids(thread_id)
                 .await
         })
+    }
+
+    fn live_thread_rollout_path<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
+        thread_service_api::LiveThreadFeedbackRuntime::live_thread_rollout_path(
+            self.state.as_ref(),
+            thread_id,
+        )
     }
 
     fn thread_guardian_trunk_rollout_path<'a>(
