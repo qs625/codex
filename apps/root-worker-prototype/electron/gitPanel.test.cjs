@@ -13,6 +13,8 @@ const {
   buildGitLogArgs,
   buildGitRefsArgs,
   isValidCommitHash,
+  languageFromPath,
+  normalizeGitPath,
   parseGitCommitFiles,
   parseGitGraph,
   parseGitRefs,
@@ -277,6 +279,21 @@ test("parseGitStatus reads unstaged rename entries", () => {
       unstaged: true,
     },
   ]);
+});
+
+test("normalizeGitPath accepts repository-relative paths and rejects escapes", () => {
+  assert.equal(normalizeGitPath(" src/app.ts "), "src/app.ts");
+  assert.equal(normalizeGitPath("../outside.ts"), null);
+  assert.equal(normalizeGitPath("/absolute.ts"), null);
+  assert.equal(normalizeGitPath("C:\\absolute.ts"), null);
+  assert.equal(normalizeGitPath("src/\0app.ts"), null);
+});
+
+test("languageFromPath preserves Git diff preview language mapping", () => {
+  assert.equal(languageFromPath("src/App.TSX"), "typescript");
+  assert.equal(languageFromPath("docs/guide.mdx"), "markdown");
+  assert.equal(languageFromPath("config/settings.yaml"), "yaml");
+  assert.equal(languageFromPath("assets/blob.bin"), "plaintext");
 });
 
 test("readGitFileDiff reads unstaged modified files from index to working tree", async (t) => {
