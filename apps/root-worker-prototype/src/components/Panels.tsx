@@ -60,6 +60,7 @@ import {
 } from "../lib/conversationSearch";
 import { isVoiceCaptureToggleDisabled } from "../lib/voiceCaptureState";
 import type { BrowserAnnotationDraft } from "../lib/browserAnnotation";
+import type { ComposerDraft } from "../lib/composerDraft";
 import {
   buildComposerSlashSuggestions,
   getActiveComposerSlashQuery,
@@ -1306,10 +1307,7 @@ export function ConversationPanel({
   approvalRequests,
   conversationCells,
   conversationScrollRef,
-  draft,
-  draftBrowserAnnotations,
-  draftImages,
-  draftSkills,
+  composerDraft,
   focusedConversationItem,
   imageInputRef,
   isHydrationStale,
@@ -1350,10 +1348,7 @@ export function ConversationPanel({
   approvalRequests: ApprovalRequest[];
   conversationCells: ConversationCell[];
   conversationScrollRef: RefObject<HTMLDivElement | null>;
-  draft: string;
-  draftBrowserAnnotations: BrowserAnnotationDraft[];
-  draftImages: ComposerImage[];
-  draftSkills: DraftSkill[];
+  composerDraft: ComposerDraft;
   focusedConversationItem: { itemId: string; token: number } | null;
   imageInputRef: RefObject<HTMLInputElement | null>;
   isHydrationStale: boolean;
@@ -1392,6 +1387,12 @@ export function ConversationPanel({
   voiceCaptureMessage: string | null;
   voiceCaptureStatus: VoiceCaptureStatus;
 }) {
+  const {
+    text: draft,
+    images: draftImages,
+    skills: draftSkills,
+    browserAnnotations: draftBrowserAnnotations = [],
+  } = composerDraft;
   const activeTurnId = getInterruptibleTurn(selectedThread)?.id ?? null;
   const isThinking = isThreadThinking(selectedThread, {
     isLoadingThread,

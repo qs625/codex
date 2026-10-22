@@ -230,10 +230,12 @@ function renderConversationPanel(
       approvalRequests={[]}
       conversationCells={[]}
       conversationScrollRef={React.createRef<HTMLDivElement>()}
-      draft=""
-      draftBrowserAnnotations={[]}
-      draftImages={[]}
-      draftSkills={[]}
+      composerDraft={{
+        text: "",
+        browserAnnotations: [],
+        images: [],
+        skills: [],
+      }}
       focusedConversationItem={null}
       goal={null}
       goalAction={null}
@@ -446,30 +448,35 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
 
 test("ConversationPanel renders browser annotations above the composer", () => {
   const markup = renderConversationPanel({
-    draftBrowserAnnotations: [
-      {
-        version: 1,
-        id: "draft-annotation-1",
-        threadId: "thread-1",
-        annotationSessionId: "annotation-1",
-        browserTabId: "browser-tab-1",
-        page: {
-          url: "https://example.com/settings",
-          title: "Settings",
-        },
-        comment: "Tighten this copy",
-        createdAtMs: 1_700_000_000_000,
-        selections: [
-          {
-            id: "selection-1",
-            summary: "Save changes",
-            selectorHint: "button#save",
-            role: "button",
-            bounds: { x: 10, y: 20, width: 120, height: 32 },
+    composerDraft: {
+      text: "",
+      images: [],
+      skills: [],
+      browserAnnotations: [
+        {
+          version: 1,
+          id: "draft-annotation-1",
+          threadId: "thread-1",
+          annotationSessionId: "annotation-1",
+          browserTabId: "browser-tab-1",
+          page: {
+            url: "https://example.com/settings",
+            title: "Settings",
           },
-        ],
-      },
-    ],
+          comment: "Tighten this copy",
+          createdAtMs: 1_700_000_000_000,
+          selections: [
+            {
+              id: "selection-1",
+              summary: "Save changes",
+              selectorHint: "button#save",
+              role: "button",
+              bounds: { x: 10, y: 20, width: 120, height: 32 },
+            },
+          ],
+        },
+      ],
+    },
   });
 
   assert.match(markup, /Browser annotations/);
@@ -482,7 +489,12 @@ test("ConversationPanel renders browser annotations above the composer", () => {
 
 test("ConversationPanel disables sending while a run config Apply is pending", () => {
   const markup = renderConversationPanel({
-    draft: "send after apply",
+    composerDraft: {
+      text: "send after apply",
+      browserAnnotations: [],
+      images: [],
+      skills: [],
+    },
     isApplyingRunConfig: true,
   });
 

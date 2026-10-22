@@ -200,10 +200,14 @@ test("consumes only the submitted prefix added before a send completes", () => {
   const submitted = makeSubmittedDraft();
   const addedImage = makeImage("image-2");
   const addedSkill = { name: "test", path: "skills/test.md" };
+  const submittedAnnotation = makeBrowserAnnotation("annotation-1");
+  const addedAnnotation = makeBrowserAnnotation("annotation-2");
+  submitted.browserAnnotations = [submittedAnnotation];
   const current = {
     text: `${submitted.text} and keep this`,
     skills: [...submitted.skills, addedSkill],
     images: [...submitted.images, addedImage],
+    browserAnnotations: [submittedAnnotation, addedAnnotation],
   };
 
   const consumption = planSubmittedComposerDraftConsumption(
@@ -215,6 +219,7 @@ test("consumes only the submitted prefix added before a send completes", () => {
     text: " and keep this",
     skills: [addedSkill],
     images: [addedImage],
+    browserAnnotations: [addedAnnotation],
   });
   assert.deepEqual(consumption.consumedImages, [submitted.images[0]]);
   assert.equal(consumption.remainingDraft?.skills[0], addedSkill);

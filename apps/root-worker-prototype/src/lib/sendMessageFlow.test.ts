@@ -186,6 +186,48 @@ test("submitThreadMessage owns one pending attempt across repeated submit trigge
   assert.deepEqual(calls, ["send", "consume"]);
 });
 
+test("a rejected duplicate does not settle the accepted submission UI policy", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  const draft = makeDraft();
+  let isSending = false;
+  let error: string | null = "existing error";
+  let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
+  const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
+    resolveSend = resolve;
+  });
+  const startSubmission = () => {
+    const attempt = beginThreadMessageSubmission(gate, draft);
+    if (!attempt) {
+      return null;
+    }
+    isSending = true;
+    error = null;
+    return submitThreadMessage({
+      attempt,
+      thread: makeThread(),
+      threadId: "cp-http-api-root",
+      submissionGate: gate,
+      sendMessage: () => pendingSend,
+      applyTurn: () => {},
+      consumeDraft: () => {},
+    }).finally(() => {
+      isSending = false;
+    });
+  };
+
+  const firstSubmission = startSubmission();
+  assert.ok(firstSubmission);
+  error = "transport still pending";
+
+  assert.equal(startSubmission(), null);
+  assert.equal(isSending, true);
+  assert.equal(error, "transport still pending");
+
+  resolveSend?.({});
+  assert.equal(await firstSubmission, true);
+  assert.equal(isSending, false);
+});
+
 test("submitThreadMessage releases a rejected attempt for retry", async () => {
   const gate = createThreadMessageSubmissionGate();
   const draft = makeDraft();
