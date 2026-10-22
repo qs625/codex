@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Six code-health results are canonical through `86a0b33a7` and installed effective in Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e6ef957a62bbe8b31a` built from canonical `bafe67e8a`.
+Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Six code-health results are installed effective in Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e6ef957a62bbe8b31a` built from canonical `bafe67e8a`. Three further low-risk results are canonical through `7dccdcdf3` and pending the next batched Capsule delivery.
 
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
 
@@ -119,6 +119,48 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 ### Code-health batch installed acceptance
 
 Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e6ef957a62bbe8b31a` was built from canonical `bafe67e8a077874df369a151068fd237c0d58214`. Schema v2 and all 293 manifest entries were recomputed; target and runtime/app-server/helper binaries are darwin arm64; Electron main, preload and renderer are present in app.asar; default config is included; runtime and Computer Use helper passed deep/strict code-sign verification. Restart `call_283f7ee92b7b4a9fb87a838d57164e49` completed `committed_active`. Control revision 307369 reports externalCurrent, selected, activeLaunch and payloadRegistration on the new release, externalPrevious retains `sha256:45bbc383...`, pendingSelection is null and phase is running. Process paths for Electron, renderer and app-server resolve to the new artifact. Installed CDP smoke attached to port 9223, confirmed Electron 37.10.3 and the new artifact URL, rendered Projects/Conversation/Right Panel/Terminal surfaces, and reported zero console errors or warnings.
+
+- id: code-health-27-lsp-file-target-boundary
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `cleanup/lsp-file-target-boundary`
+  task_type: electron_code_health
+  depends_on: canonical `65eda6c40`
+  files: Electron LSP file-target DTO/cache-key/projections and manager tests
+  base_commit: `65eda6c40`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `7dccdcdf3` in the next batched Capsule delivery.
+  validation: One pure `fileTarget.cjs` uniquely owns the DTO, cache key and describe/status/definition projections; manager retains adapter/root/command/client orchestration and shrank 316 to 222 lines. Fixed reviewer passed. LSP tests passed 15/15, renderer build and diff check passed; full test reproduced only three known unrelated source-regex failures.
+  commit: owner `bae311cbd8cb5ccf81b8c21e0d18bae3a17f4004`; canonical merge `5160ef038`
+
+- id: code-health-28-right-panel-pure-projection-cache
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/right-panel-view-model-cache`
+  task_type: frontend_performance
+  depends_on: canonical `65eda6c40`
+  files: RightPanel pure todo/workflow projections and focused tests
+  base_commit: `65eda6c40`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `7dccdcdf3` in the next batched Capsule delivery.
+  validation: Todo status aggregation changed from four array traversals to one and is memoized by todoItems; workflow projection is memoized by thread/availableWorkflows. Reviewer caught hidden Date/time inputs in thread analysis, so that memo was fully removed and old refresh semantics preserved. Fixed reviewer passed after four rounds. New gate passed, thread-analysis/workflow tests passed 42/42, renderer build and diff check passed; one RightPanel Browser CSS assertion was confirmed already stale at the base.
+  commit: owner `cd9da4288c3dfa4158f2fe39f5d29fa747960be9`; canonical merge `02be65c54`
+
+- id: code-health-29-persisted-thread-metadata-runtime
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `cleanup/persisted-thread-metadata-runtime`
+  task_type: backend_code_health
+  depends_on: canonical `65eda6c40`
+  files: thread-service-api persisted metadata write and app-server callers
+  base_commit: `65eda6c40`
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical `7dccdcdf3` in the next batched Capsule delivery.
+  validation: A single-method provider-neutral `PersistedThreadMetadataRuntime` now owns persisted metadata writes; the app-server-local forwarding facade and re-export were deleted. Name and memory-mode focused tests passed; metadata update passed 7/8, with the remaining ephemeral case failing during pre-request thread/start setup and never entering this path. Debug app-server build, targeted rustfmt, residual-symbol and diff checks passed. Fixed reviewer passed.
+  commit: owner `939198011ffd803d19076f2fc99bc9d503fea8d8`; canonical merge `7dccdcdf3`
 
 - id: computer-use-cursor-latency
   owner: /self/owner_dev_3
