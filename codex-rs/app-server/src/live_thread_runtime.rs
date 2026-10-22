@@ -1,14 +1,8 @@
-use std::collections::HashMap;
-
 use futures::future::BoxFuture;
-use protocol::ThreadId;
 use protocol::error::Result as CodexResult;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::Op;
 use protocol::protocol::TokenUsageInfo;
-use protocol::user_input::UserInput;
-use thread_service::NativeThreadSteerRuntime;
-use thread_service::SteerInputError;
 use thread_service_api::LiveThreadContextUsageMode;
 use thread_service_api::LiveThreadHandle;
 
@@ -58,42 +52,6 @@ where
     }
 }
 
-/// Native-only steer adapter.
-///
-/// Steer input is deliberately not part of the provider-neutral live-thread
-/// runtime family: it carries native Responses API continuation metadata and a
-/// native-specific rejection type.
-pub(crate) trait AppServerLiveThreadSteerRuntime: Send + Sync {
-    fn steer_live_thread_input(
-        &self,
-        thread_id: ThreadId,
-        input: Vec<UserInput>,
-        expected_turn_id: Option<String>,
-        responsesapi_client_metadata: Option<HashMap<String, String>>,
-    ) -> BoxFuture<'_, CodexResult<Result<String, SteerInputError>>>;
-}
-
-impl<T> AppServerLiveThreadSteerRuntime for T
-where
-    T: NativeThreadSteerRuntime + Send + Sync,
-{
-    fn steer_live_thread_input(
-        &self,
-        thread_id: ThreadId,
-        input: Vec<UserInput>,
-        expected_turn_id: Option<String>,
-        responsesapi_client_metadata: Option<HashMap<String, String>>,
-    ) -> BoxFuture<'_, CodexResult<Result<String, SteerInputError>>> {
-        Box::pin(NativeThreadSteerRuntime::steer_live_thread_input(
-            self,
-            thread_id,
-            input,
-            expected_turn_id,
-            responsesapi_client_metadata,
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -114,7 +72,7 @@ mod tests {
 
         assert_eq!(
             trait_names,
-            BTreeSet::from(["LiveThreadSteerRuntime", "MemoryConsolidationThreadHandle",])
+            BTreeSet::from(["MemoryConsolidationThreadHandle"])
         );
     }
 }

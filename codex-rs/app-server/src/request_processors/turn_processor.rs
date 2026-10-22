@@ -1,5 +1,4 @@
 use super::*;
-use crate::live_thread_runtime::AppServerLiveThreadSteerRuntime;
 use crate::memory_service_wiring::MemoryServiceHost;
 use crate::request_processors::thread_processor::apply_stored_agent_metadata_to_loaded_thread;
 use crate::request_processors::thread_processor::build_thread_from_snapshot;
@@ -19,6 +18,7 @@ use thread_service::NativeDetachedReviewRuntime;
 use thread_service::NativeMemoryStartupConfigRuntime;
 use thread_service::NativeThreadCreationRuntime;
 use thread_service::NativeThreadEnvironmentRuntime;
+use thread_service::NativeThreadSteerRuntime;
 use thread_service_api::AppServerClientInfo;
 use thread_service_api::ExternalThreadInputRoute;
 use thread_service_api::ExternalThreadRuntime;
@@ -47,7 +47,7 @@ pub(crate) struct TurnRequestProcessor {
     thread_lifecycle_runtime: Arc<dyn ThreadLifecycleRuntime>,
     live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
     live_thread_client_recovery: Arc<dyn LiveThreadClientRecoveryRuntime>,
-    live_thread_steer: Arc<dyn AppServerLiveThreadSteerRuntime>,
+    native_thread_steer: Arc<dyn NativeThreadSteerRuntime>,
     live_thread_turn: Arc<dyn LiveThreadTurnRuntime>,
     live_thread_skill_watch: Arc<dyn LiveThreadSkillWatchRuntime>,
     live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
@@ -149,7 +149,7 @@ impl TurnRequestProcessor {
             thread_lifecycle_runtime: thread_service.clone(),
             live_thread_command: thread_service.clone(),
             live_thread_client_recovery: thread_service.clone(),
-            live_thread_steer: thread_service.clone(),
+            native_thread_steer: thread_service.clone(),
             live_thread_turn: thread_service.clone(),
             live_thread_skill_watch: thread_service.clone(),
             live_thread_listener: thread_service.clone(),
@@ -1398,7 +1398,7 @@ impl TurnRequestProcessor {
             .collect();
 
         let turn_id = self
-            .live_thread_steer
+            .native_thread_steer
             .steer_live_thread_input(
                 thread_id,
                 mapped_items,
