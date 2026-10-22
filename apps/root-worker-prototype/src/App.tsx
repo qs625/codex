@@ -72,6 +72,12 @@ import {
   revokeComposerImage,
 } from "./lib/images";
 import {
+  LEFT_PANEL_WIDTH_RATIO,
+  RIGHT_PANEL_WIDTH_RATIO,
+  clampPanelWidth,
+  widthFromRatio,
+} from "./lib/panelSizing";
+import {
   readStoredRightPanelView,
   storeRightPanelView,
 } from "./lib/rightPanelView";
@@ -252,12 +258,6 @@ import type {
   WorkflowSummary,
 } from "./types";
 
-const LEFT_PANEL_WIDTH_RATIO = 0.17;
-const RIGHT_PANEL_WIDTH_RATIO = 0.31;
-const LEFT_PANEL_MIN_RATIO = 0.13;
-const LEFT_PANEL_MAX_RATIO = 0.34;
-const RIGHT_PANEL_MIN_RATIO = 0.22;
-const RIGHT_PANEL_MAX_RATIO = 0.46;
 const RIGHT_PANEL_COLLAPSED_WIDTH = 46;
 const THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS = 10 * 60 * 1000;
 const THREAD_READ_EPOCH_RETRY_DELAY_MS = 50;
@@ -4897,30 +4897,6 @@ function App() {
 }
 
 export default App;
-
-function widthFromRatio(viewportWidth: number, ratio: number) {
-  return Math.round(viewportWidth * ratio);
-}
-
-function clampPanelWidth(
-  value: number,
-  viewportWidth: number,
-  panel: "left" | "right",
-) {
-  const min =
-    panel === "left"
-      ? widthFromRatio(viewportWidth, LEFT_PANEL_MIN_RATIO)
-      : widthFromRatio(viewportWidth, RIGHT_PANEL_MIN_RATIO);
-  const max =
-    panel === "left"
-      ? widthFromRatio(viewportWidth, LEFT_PANEL_MAX_RATIO)
-      : widthFromRatio(viewportWidth, RIGHT_PANEL_MAX_RATIO);
-  return clampWidth(value, min, max);
-}
-
-function clampWidth(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
 
 function formatFileTarget(location: FileLocation) {
   if (location.line == null) {
