@@ -27,15 +27,15 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `41d26c0b606bd808eef46904409b0221ccb3f6fc`
   files: Computer Use target-bound/global input dispatch, persistent virtual cursor publication/overlay, action timing and related focused tests; Browser Annotation excluded
   base_commit: `41d26c0b606bd808eef46904409b0221ccb3f6fc`
-  status: assigned
+  status: merged_pending_capsule_delivery
   design_intent: When Computer Use deliberately falls back to system/global mouse or keyboard input for an exact bound target, its visible virtual cursor and action feedback must remain truthful and synchronized with the real dispatched pointer/action. Reduce avoidable per-action latency without weakening exact-window targeting, permission gates, policy evidence, audit output or post-action verification.
   problem_model: During official Codex interaction, global `CGEvent` clicks and `System Events` keystrokes moved/used the system pointer but did not move the Computer Use virtual cursor; Computer Use observe/action round trips also felt slow. Likely hotspots include a split between target-bound overlay publication and foreground/global fallback dispatch, plus serial preflight/observe/screenshot/AX work. Owner must measure before changing behavior and locate the actual critical path.
   invariants: exact-window binding and generation checks; no target activation/raise by overlay publication; persistent overlay remains click-through and WindowServer-occluded; system pointer is never moved merely to animate the virtual cursor; a claimed click/keypress requires real dispatch evidence; safety/permission checks and typed audit facts remain intact; action result must not claim virtual-cursor movement when unavailable.
   prohibited_paths: no fake success or animation-only cursor; no blanket use of global input in place of target-bound Accessibility; no disabling screenshots/AX/policy checks without evidence they are redundant for that action; no app-name/tool-name special cases; no global topmost overlay; no speculative new persisted state machine.
   regression_matrix: target-bound AX click/text; foreground global mouse fallback; foreground keyboard fallback; unsupported key; background/occluded target; stale binding/window generation; click with screenshot requested or omitted; repeated actions; permission denied; virtual cursor position/action label before and after dispatch; latency benchmark with warm and cold calls.
-  next_action: Owner establishes an instrumented baseline, identifies the synchronization and latency bottlenecks, implements the smallest sufficient fix, reuses `/self/owner_dev_3/reviewer`, and returns focused tests plus before/after timing evidence.
-  validation: pending
-  commit: pending
+  next_action: PM builds a complete Runtime Capsule from canonical merge `c017f5180eb7c086f5327f4c87822c0d4f3690e2`, requests one full runtime restart, then verifies installed keyboard fallback cursor/action-label synchronization and AX action latency.
+  validation: Fixed reviewer completed three rounds and returned Pass. Dev focused tests passed: Swift helper 17/17, Computer Use manager 112/112, MCP 60/60; Swift debug helper build and permission probe passed; `git diff --check` passed. Same-machine 12-sample benchmark: action warm median 799.37ms -> 570.46ms (-228.91ms, -28.6%), p95 1342.47ms -> 613.63ms; observe remained effectively unchanged. Implementation reuses one narrow actionFact for keyboard fallback overlay and dispatch proof, keeps `systemCursorMoved:false`, removes only the fixed 180ms CSS-animation wait, and adds no global pointer fallback or weakened policy/binding check.
+  commit: owner `4e59b203415e5eb02cffb6961a95080918bb17cd`; canonical merge `c017f5180eb7c086f5327f4c87822c0d4f3690e2`
 
 - id: conversation-ui-interaction-redesign
   owner: /self
