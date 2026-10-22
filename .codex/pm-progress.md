@@ -10,9 +10,441 @@
 
 ## Current Goal
 
-The ImageGen inline-rendering and Compact-safe, display-only Initialization Tools UI slices are complete and installed. Current installed release is `sha256:b82ef0b07943e51bcb7a9eb8d9b3ce78ee9343571d820ac82cebbdf691d82ee8` from canonical `990bda046cb94e1595fe899ab6d3e43dc08bb587`.
+The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active; no product-code delivery remains in flight.
+
+Completed and integrated 20 medium-sized performance optimization or code-cleanup tranches. Every counted tranche has a bounded before/after ownership change, independent review, focused validation, and canonical merge. The complete canonical result is installed effective in Runtime Capsule `sha256:110d999b9249452cb86c5eb71e433aa81af9e05f2995a521d9539014c1c475e6` from `2f3f1ecba8c7697dc8311badb19467104a115faa`.
+
+Compact-time Tools checkpoint preservation and restored conversation projection are installed effective in Runtime Capsule `sha256:7ab4f459b368d452e4b7b3cc15d2bad58c907bf78b6f8642903288ed07910b7b` from canonical `55ae5d5cca7c5099cef4b07bab24e7c108022051`. Fast/service-tier legacy cold restore and final ImageGen live projection remain included.
 
 ## Active Work
+
+- id: conversation-ui-interaction-redesign
+  owner: /self
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: pending `ui/conversation-redesign`
+  task_type: full_conversation_product_ui_redesign
+  depends_on: canonical `a192090b9ccb91c9bb9eb967fc60479124f098ac`
+  files: Conversation timeline/projection/presentation, composer and interaction state, related focused tests and styles; Browser and browser-annotation surfaces excluded
+  base_commit: `a192090b9ccb91c9bb9eb967fc60479124f098ac`
+  status: design_anchor_created
+  design_intent: Redesign the complete Conversation surface as Morpheus's primary operational workspace: make user intent, assistant reasoning/output, tool and agent activity, streaming/waiting/blocked state, Compact boundaries, errors/recovery, attachments and composer controls easier to scan and operate without hiding typed audit facts or changing runtime semantics.
+  interaction_contract: The redesign must define entry and focus, reading and navigation, streaming feedback, tool/agent activity disclosure, message selection/copy, composer modes and attachments, send/cancel/stop/takeover/retry, errors and recovery, completion proof, reload/restored/stale behavior, keyboard and narrow-width behavior. Browser is not part of this task.
+  discovery: Capture the current installed Morpheus Conversation via self-debug/frontend-debug/playwright-cli. Compare the local DSH reference source and shipped Codex UI, clearly separating source observations, shipped static Evidence, runtime observations, inference and unknowns. Produce a ranked pattern matrix and adapt only semantics Morpheus can truthfully support.
+  invariants: typed EventMsg -> ThreadItem display; complete provider-visible inputs and outputs remain visible and reloadable; persisted audit facts are not rewritten; live/reload parity; current thread/agent/tool/Compact semantics remain intact; simple clear UI with the existing shell and adjacent panels preserved unless evidence justifies a bounded change.
+  prohibited_paths: no Browser coupling; no marketing/chatbot aesthetic; no fake runtime states; no raw marker or assistant-envelope parsing; no hiding tool failures or model input; no speculative backend/schema/state-machine expansion for visual convenience; no implementation before baseline, product contract, comparative matrix and contextual design anchor are reviewed.
+  next_action: PM reviews the generated anchor against the baseline and evidence, completes the reference matrix, ranked backlog, interaction contract and executable design brief, then obtains user acceptance before assigning implementation.
+  validation: Installed Morpheus baseline captured at 1728x1085 under `/tmp/morpheus-conversation-redesign/` with real user/assistant/tool/inter-agent/Compact/composer/running states; blocked/error/restored remain static-fixture-only. DSH source `0.2.1-rc.2-687f282` built successfully with 9/9 build gates and runs locally at 127.0.0.1:3080; Playwright opened a real long conversation with 23 turn anchors, Conversation/Trace tabs, per-turn completion state/duration, subagent activity, copy/feedback/branch/usage actions and composer controls, with zero console errors/warnings. Runtime evidence: `dsh-initial.png/yaml` and `dsh-session.png/yaml` in the same temp directory. Codex runtime reference is `/tmp/morpheus-conversation-redesign/codex-runtime-reference.png`; shipped ASAR static analysis remains partial Evidence `ev_95c32d2475c88f758e5148a881c2b44e46d19cc8e64a5dfbc0b12f2744eb0fc9`. One contextual design anchor was generated at `generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_c49b1330e4554cfa8f7e458197534ee4.png`.
+  commit: pending
+
+- id: browser-annotation-related-thread
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner branch
+  task_type: complex_cross_layer_browser_feature
+  depends_on: canonical `a192090b9ccb91c9bb9eb967fc60479124f098ac`
+  files: Electron Browser navigation/session/preload and security; BrowserPanel/RightPanel UI and tests; narrow typed thread annotation delivery path if existing message input cannot truthfully carry the annotation
+  base_commit: `a192090b9ccb91c9bb9eb967fc60479124f098ac`
+  status: merged_pending_capsule_delivery
+  design_intent: Open ordinary web links from Morpheus content in the internal Browser by default; let the user enter annotation mode, select one page component, write a note, then either add the annotation to the central Conversation composer or explicitly send it to the real current thread. Keep the central Conversation as the complete thread and durable audit authority; Browser only provides page-local selection/editor UI and a narrow collapsible context summary.
+  interaction_contract: Link activation routes eligible http/https targets to Browser with an explicit modifier/command external-open escape hatch. Annotation mode is visible and cancellable. Selection/highlight/scroll/DOM mutation stay inside the fixed trusted page preload; only a confirmed bounded semantic annotation crosses IPC. The floating editor shows selected component identity and URL. `Add to prompt` creates a removable, per-thread composer attachment without sending; `Send now` performs one real thread delivery and produces reloadable typed audit evidence. Browser Context is bound to the active browser tab and shows only active tab, annotation count, related-thread lifecycle, latest delivery and limited recent activity; it never duplicates the full transcript or reply composer. Errors, stale anchors, unavailable preload, send failure and permission denial remain visible and retryable.
+  invariants: WebContentsView remains main-owned; page JavaScript receives no Node or generic IPC access; annotation preload is fixed and trusted; no high-frequency mouse/scroll/mutation IPC; durable/provider-visible input must match what is shown; browser tab/thread binding is explicit; existing Browser navigation/tab/background retention and main Conversation behavior remain intact.
+  prohibited_paths: no switch to Electron webview; no raw DOM/HTML dump as model input; no arbitrary renderer-selected preload path; no fake overlay conversation disconnected from thread runtime; no sending drafts before explicit confirmation; no default system-browser open for eligible ordinary links; no blanket permission allow in the new annotation bridge.
+  regression_matrix: eligible/internal versus modifier/external link opening; annotation enter/cancel/select/reselect/confirm; dynamic DOM, scroll and reload anchor behavior; unavailable/stale selection; send success/failure/retry; destination thread switch; overlay expanded/collapsed/restored; live/reload thread message parity; tab switch/close/background; popup/navigation security; long content and narrow right panel.
+  design_baseline: installed Morpheus Browser at 2026-10-22, screenshot `generated_images/browser-annotation-baseline.png`; preserve the three-column shell, central Conversation, right-panel rail, existing Browser tabs/address bar and compact density.
+  design_mockup: revised `generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_14de53c6686d46cd90c2ea5b5de67b1c.png`; supersedes the initial full-chat overlay mockup `call_0eea6a8419f04208b43a998eb73cef01.png`. The revised design uses webpage selection/highlight, a compact floating comment editor, a collapsible Browser Context summary, an above-composer attachment tray and a durable conversation audit card.
+  codex_reference: shipped Codex ASAR static Evidence parent `ev_dfe285a3dff959a4c1ca0533c0125cb7a7afbbb7f65aff0ad2cc91f46ef429ba`, summary `ev_c6327f0fa04779a4b7b588bf92ab6bce612c87e83a562790b10bffbc9a2af974`. Observed structure keeps selection/highlight in the guest page, uses a renderer-managed floating comment popup, keeps related conversations in the thread renderer summary/side panel, binds state by conversation/tab/session, and distinguishes saved/Add from direct Send. Static evidence does not establish exact runtime pixels or animation timing.
+  next_action: Build a complete Runtime Capsule from canonical merge `15ecd34e86fd3a81eae4e9c785a3bb0ddbe3217d`, request one full restart and validate installed Browser selection, Add to prompt, Send now, typed audit reload, internal-link routing and stale/tab behavior.
+  validation: Scope audit accepted. It found revised Browser Context UI coexisting with stale `onSendRelatedThreadMessage`/full-recent-message wiring and an incomplete send path. The minimal Rust `UserInput::BrowserAnnotation` variant is retained because plain text would lose typed reload identity, a separate artifact would create non-atomic duplicate facts, and extending TextElement would still require schema change while weakening semantics. Final implementation spans 50 files but stays within the three necessary cross-layer boundaries: main/preload annotation security and generation state; per-thread composer/submission integration; one structured input projected to native/external provider text plus live/reload typed audit. It adds no database, parallel history, annotation service or generic IPC. Fixed reviewer completed four rounds plus incremental re-review and returned Pass. Electron tests passed 15/15; frontend focused tests 245/245; focused model-input, app-server-protocol, external provider live/restart/cold-read, thread-service tests passed; renderer production build, app-server production build, targeted formatting and diff check passed. Dev Electron visual validation was honestly blocked by a missing Electron Framework and remains mandatory after canonical Capsule activation. `apps/root-worker-prototype/artifacts/browser-annotation-before.png` is untracked and excluded.
+  commit: owner `fbe5a01aa6238eb4ac4c1b4edac70f7ba56e6848`; canonical merge `15ecd34e86fd3a81eae4e9c785a3bb0ddbe3217d`; pending_capsule_delivery
+
+- id: right-panel-max-width-increase
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `ui/right-panel-max-width`
+  task_type: low_risk_frontend_ui_adjustment
+  depends_on: canonical `2f3f1ecba8c7697dc8311badb19467104a115faa`
+  files: right-panel resize bound and focused layout tests only
+  base_commit: `2f3f1ecba8c7697dc8311badb19467104a115faa`
+  status: installed_effective
+  design_intent: Let users drag the right panel modestly wider on desktop while preserving the conversation workspace, existing default width, collapse behavior, and responsive constraints.
+  next_action: None.
+  validation: Installed baseline at a 1728px viewport was exactly 795px, matching the old 0.46 cap. Owner changed only the max contract to 0.50, preserved the 0.31 default and all left/min/collapse wiring, added odd-width rounding and resize reclamp coverage, passed 4/4 focused tests, production renderer build and diff check, and obtained fixed-reviewer Pass. Complete Capsule `sha256:3bf5174c6e4de3783baa3ee7fec64d1e12f5f65318874ec23884b509d31d4ffa` installed the change; installed self-debug at a 1520px viewport dragged the panel to exactly 760px, matching the new 0.50 cap.
+  commit: owner `a5be8c2cadd1205856fc7ef03aff1cf389439676`; canonical merge `82520d6f69f67ef157e9426c8a51b4d5fdc3c933`
+
+- id: compact-live-summary-stable-order
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `compact-stream-order-fix`
+  task_type: complex_frontend_runtime_bugfix
+  depends_on: canonical `2f3f1ecba8c7697dc8311badb19467104a115faa`
+  files: typed Compact event emission/retraction only if evidence requires it; root-worker live thread reducer/projection, Conversation keys/grouping, focused tests
+  base_commit: `2f3f1ecba8c7697dc8311badb19467104a115faa`
+  status: installed_effective
+  design_intent: From the first typed Compact lifecycle event, reserve the summary's final causal position and update the same typed item in place; successful completion must not visually jump, duplicate, or rebuild unrelated conversation content.
+  problem_model: Installed-state reproduction shows a tool item temporarily above the streaming summary, while completed state self-corrects. Persisted/final ordering is therefore probably authoritative; the likely defect is provisional live insertion/identity/anchor or hydration timing. Existing audit also found destructive marker-time client truncation and incomplete backend retraction on failure, which must be evaluated as related invariants rather than assumed root cause.
+  invariants: typed `EventMsg -> ThreadItem` display path; tool call/output transaction atomicity; stable summary identity/key across start/delta/complete; no rewrite of durable audit history; live completion and reload order agree; failed/cancelled Compact restores the previous projection if provisional boundaries were emitted.
+  prohibited_paths: no CSS order; no tool-name/UI-text/raw-marker/assistant-envelope special cases; no persisted-history rewrite; no per-delta whole-conversation rebuild; no speculative schema/state machine where existing typed ids/order facts suffice.
+  next_action: None.
+  validation: The first fix created stable `<marker-id>:summary` at marker start, repaired it idempotently for snapshot/start races, and retracted it with the marker; fixed reviewer passed, focused tests passed 437/437, and the production renderer build passed. Complete Capsule `sha256:3bf5174c6e4de3783baa3ee7fec64d1e12f5f65318874ec23884b509d31d4ffa` from canonical `14652f17c0e6aef3c5acb260fdb285c5d8c797c5` was built, activated by restart `call_3134429d5ba64d9594bbd1cb10d1bb7f`, and remained running with no Launcher error. Installed validation then failed on a real checkpoint Compact: rollout `compact-000252.jsonl` contains a completed `InjectedContext(kind=compactionTools)` followed by completed `ContextCompaction` id `0a000970-94b2-4451-8f7d-6df92b4d6aaa` with the full summary, then `context_compacted` and new Init Context; the installed conversation DOM shows Compact-time Tools and the new Init Context but no Compact summary article, with zero console errors/warnings. The follow-up accepts only a typed `item/completed ContextCompaction` with a non-empty summary and completion timestamp that is strictly newer than the latest committed Compact boundary; duplicate id, empty summary, missing timestamp, and old/equal/unknown boundaries remain rejected. It creates the existing marker/summary pair, preserves stable ids and ordering through subsequent Init Context projection and reload, and adds duplicate replay idempotence coverage. Owner tests passed 438/438, production renderer build and diff check passed; the fixed reviewer returned final Pass. Complete Capsule `sha256:c2eff69042c7585c060a3eaa9bab8cf461e729b9cfcbff366d64cb4d1d95e55e` from canonical `a192090b9ccb91c9bb9eb967fc60479124f098ac` passed schema-v2/293-entry, arm64 app-server and deep strict signature checks, then restart `call_912e67b5cb1445bcbeb8f7f48b823806` completed `committed_active`. Installed manual Compact on idle `/telebot` advanced compactions 23→24 and emitted completed item `69e8be04-27bc-4e87-bbba-a14c08dbc7e3` with a 6,099-character summary. Live `thread/read` contained exactly one marker and one `<id>:summary`, followed by the new Init Context; the installed DOM rendered summary first, then Init Context sections, then the stable Compact-time Tools audit item. Reload preserved the same order and exactly-one summary. Console and alert counts were zero. All three idle dev checkouts were fast-forwarded to canonical `a192090b9`.
+  commit: initial owner `e6a67c20c0600ae683e1f6922d069be3457184a2`; initial canonical merge `14652f17c0e6aef3c5acb260fdb285c5d8c797c5`; follow-up owner `6392b64aef34a7169fe04365761fc21903f664ba`; follow-up canonical merge `a192090b9ccb91c9bb9eb967fc60479124f098ac`
+
+- id: code-health-20-tranches
+  owner: /self
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: `main`
+  task_type: performance_and_code_health_program
+  depends_on: canonical `40cca210e080aa46a89709347bb731611fe9d731`
+  files: selected per tranche; no overlapping checkout ownership
+  base_commit: `40cca210e080aa46a89709347bb731611fe9d731`
+  status: installed_effective_audit_complete; completed_count `20/20`
+  design_intent: Deliver twenty independently reviewable medium optimizations or cleanups that measurably reduce work or narrow ownership and delete obsolete paths, without speculative abstractions or behavior drift.
+  invariants: each counted tranche has explicit before/after ownership, removed or narrowed old path, focused validation, fixed reviewer approval and canonical Git merge; performance claims require a measurement boundary; runtime recovery, typed history, provider semantics and installed-state truth remain intact.
+  prohibited_paths: no unbounded rewrite; no schema/state-machine expansion without present-tense evidence; no shared build artifacts between checkouts; no manual file copying in place of Git merge; no counting read-only audits, cosmetic churn or test-only edits as a tranche.
+  next_action: None; the 20-tranche program is complete and installed effective.
+  validation: All twenty tranche records have merged status, a fixed reviewer, focused validation evidence and owner/canonical commit evidence. All twenty canonical merge commits are ancestors of `2f3f1ecba8c7697dc8311badb19467104a115faa`; `git diff --check` passed. Complete Capsule packaging rebuilt renderer, release app-server, Electron payload, default configuration and signed helper from canonical source. Capsule schema v2, 293 manifest entries, app-server arm64 payload, deep/strict code signature and source commit were verified before activation. Restart request `call_367769580fc24ab7aa2a23b396a39b8f` completed `committed_active`. Launcher externalCurrent, selected and activeLaunch agree on release `sha256:110d999b9249452cb86c5eb71e433aa81af9e05f2995a521d9539014c1c475e6`, externalPrevious retains `sha256:3694141b20ef2714efe8cc8b5f417224bbc60fe45c1600b7e98ae9eb7ce72354`, pendingSelection is empty and phase is running. Installed self-debug attached to the exact artifact renderer URL with Electron 37.10.3; Sidebar, Conversation, Thread Analysis, Browser and Terminal views rendered without alerts, completed command/exit history remained visible, and console stayed at zero errors/warnings.
+  commit: latest canonical head `2f3f1ecba8c7697dc8311badb19467104a115faa`
+
+- id: code-health-01-sidebar-subtree-metrics
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/sidebar-shared-index`
+  task_type: frontend_performance
+  depends_on: canonical `40cca210e080aa46a89709347bb731611fe9d731`
+  files: root-worker sidebar tree projection/types, AgentTree renderer, focused tests/benchmark
+  base_commit: `40cca210e080aa46a89709347bb731611fe9d731`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery after the active first tranche batch is merged.
+  validation: Owner moved descendant counts to final post-order projection, deleted recursive render-time counting, preserved duplicate-root recomposition, and obtained fixed reviewer Pass. Focused frontend tests passed 373/373; production renderer build and diff check passed. Deep-chain visits changed from 4,950/124,750/499,500/1,999,000 at 100/500/1,000/2,000 nodes to 100/500/1,000/2,000 field reads; wide trees remain linear.
+  commit: owner `854053626c6aa1f908492ef8fff0e814459b80dc`; canonical merge `876082723e8df413c501914bbfc8788b3e576f5f`
+
+- id: code-health-02-poll-event-single-projection
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `perf/terminal-focus-avoid-thread-read`
+  task_type: backend_performance
+  depends_on: canonical `40cca210e080aa46a89709347bb731611fe9d731`
+  files: session pending-input poll-event count/payload projection and focused tests
+  base_commit: `40cca210e080aa46a89709347bb731611fe9d731`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery.
+  validation: Count-only Init Context reads now clone zero command-output bodies; single-pass poll projection reduces a 100-payload case from about 301 payload clones to 101 while preserving singular wake-source/fallback and full event ordering. New 100x64KiB regression passed; eight focused poll_event tests passed. Four existing active-turn timing tests fail before the changed projection with `NoActiveTurn` and reproduce independently. Debug app-server build, diff check and two fixed-reviewer passes succeeded.
+  commit: owner `ec4bab35efe7399b748497e10900d1242ba77013`; canonical merge `f53e965a6d7800be47e2da8c042de707a06d2e94`
+
+- id: code-health-03-agent-tool-display-lifecycle-helper
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `perf/thread-list-live-overlay-concurrency`
+  task_type: tool_service_code_health
+  depends_on: canonical `40cca210e080aa46a89709347bb731611fe9d731`
+  files: tool-service agent domain display lifecycle construction and focused tests
+  base_commit: `40cca210e080aa46a89709347bb731611fe9d731`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery; retain the pre-existing tool-service test-harness compile blocker as a candidate cleanup.
+  validation: File-private `BuiltinToolDisplayLifecycle` now uniquely shapes started/completed/failed display events while handlers retain runtime calls and output/error mapping. Twelve production constructor sites collapse to one helper; fixed reviewer passed. Debug app-server build and diff check passed. Added three golden event-shape/sequence tests, but the codex-tool-service test target remains blocked by pre-existing unrelated test-only missing dev dependencies/imports/trait methods; none of the reported errors are in this diff.
+  commit: owner `4884cb304b817f4ed9051b94f9c6c163231ae728`; canonical merge `0f26786dc1d6e5004bdcb3674ad5fca30242362e`
+
+- id: code-health-04-conversation-measurement-batching
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/code-health-04`
+  task_type: frontend_performance
+  depends_on: canonical `f53e965a6d7800be47e2da8c042de707a06d2e94`
+  files: Conversation visible-cell measurement scheduling and focused tests only
+  base_commit: `f53e965a6d7800be47e2da8c042de707a06d2e94`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery.
+  validation: Conversation-specific RAF batch dedupes latest element by cellId, groups connected layout reads and publishes one parent update. In a 100-cell mount + same-frame resize scenario, work changes from 200 reads/200 updates to 100 reads/1 update. Focused Conversation/scroll/virtualization tests passed 84/84; production renderer build and diff check passed. Fixed reviewer initial and follow-up Pass.
+  commit: owner `500b8219539d6718c6792d91273b6368dfbc35b5`; canonical merge `c97e89b5054215e855b75ebfa9593d36f051ca30`
+
+- id: code-health-05-history-length-accessor
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `code-health-05`
+  task_type: backend_performance
+  depends_on: canonical `f53e965a6d7800be47e2da8c042de707a06d2e94`
+  files: sampling/history length read boundary and focused tests only
+  base_commit: `f53e965a6d7800be47e2da8c042de707a06d2e94`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery.
+  validation: Four length-only `clone_history().raw_items().len()` calls now read copied usize through the existing state mutex; prompt-producing clones remain. Authority/focused compact-recovery tests, debug app-server build, rustfmt check and diff check passed. Fixed reviewer Pass.
+  commit: owner `496d3900b`; canonical merge `05a3ad26026d76449b790d57668673bf202a8ab3`
+
+- id: code-health-06-protocol-legacy-projection-ownership
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `code-health-06`
+  task_type: cross_layer_code_health
+  depends_on: canonical `f53e965a6d7800be47e2da8c042de707a06d2e94`
+  files: app-server-protocol event-item projection, thread-history dispatch/replay consumers, app-server live thread processor consumer, and focused tests
+  base_commit: `f53e965a6d7800be47e2da8c042de707a06d2e94`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery.
+  validation: Canonical event_item_projection now owns legacy user/agent payload conversion and structured suppression; live/replay retain orchestration and historical differences. Focused legacy tests passed 31/31, debug app-server build and diff check passed. Fixed reviewer found and closed a live empty-AgentMessage regression, then returned final Pass.
+  commit: owner `56123a4559428544aabc14b3ccb26dee20534454`; canonical merge `e101065fb244029899392dffe2c7330e8ef1c69a`
+
+- id: code-health-07-backend-ranked-cleanup
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `code-health-07`
+  task_type: backend_performance_or_code_health
+  depends_on: canonical `05a3ad26026d76449b790d57668673bf202a8ab3`
+  files: thread-service goal continuation candidate/reservation checks and focused goal tests
+  base_commit: `05a3ad26026d76449b790d57668673bf202a8ab3`
+  status: merged
+  next_action: Include in the midpoint batched Runtime Capsule delivery.
+  validation: Candidate now performs one full pending gate and one authoritative goal read; reservation performs one full pending recheck and the post-reservation goal DB barrier remains. Steady goal reads improve about 4 to 2 and pending gates 3 to 2. Three focused continuation tests, including dynamic goal-stop-after-reservation with exact two-read assertion and cleanup/no-launch proof, passed using checkout-local Cargo target; debug app-server build, format and diff checks passed. Fixed reviewer initial, final and validation-increment reviews all Pass.
+  commit: owner commits `00ef8a105649257fe250a7fedaeeb08410462cfb`, `d4424d5066c56b5ac9a218e381fb3b619ce5a74c`; canonical merge `28ac443be0da07cf44d05e0ce68cc27241a6cf56`
+
+- id: code-health-08-conversation-projection-prepass
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/code-health-08`
+  task_type: frontend_performance
+  depends_on: code-health-04 merged at `c97e89b5054215e855b75ebfa9593d36f051ca30`
+  files: conversation projection and tool-presentation lookup helper plus focused tests; measurement scheduling excluded
+  base_commit: `c97e89b5054215e855b75ebfa9593d36f051ca30`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery.
+  validation: Invocation-scoped prepass replaces independent command/history/canonical-tool/compact/superseded scans and deletes the single-caller command lookup wrapper. Proxy reads improve from 5N to 2N without compact and about 5N to N+3 with a latest compact boundary. Focused frontend suites, production renderer build and diff check passed; fixed reviewer Pass.
+  commit: owner `bbc76dfb2549f8f40dfc7a7f6e6f324b13c14781`; canonical merge `07d4db49eb9c3a7a38773c46bfc04860b1f4b044`
+
+- id: code-health-09-usage-snapshot
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `code-health-09`
+  task_type: backend_performance_and_runtime_boundary_cleanup
+  depends_on: canonical `e101065fb244029899392dffe2c7330e8ef1c69a`
+  files: narrow live usage runtime/session snapshot and direct app-server consumers; excludes protocol projection ops
+  base_commit: `e101065fb244029899392dffe2c7330e8ef1c69a`
+  status: merged
+  next_action: Include in the midpoint batched Runtime Capsule delivery.
+  validation: One copied usage snapshot now replaces token/context split reads across four production consumers and cold resume/running attach/fork replay. Counting tests prove Exclude and token-none gated modes avoid context construction; focused usage/replay/resume tests and debug app-server build passed. Four broad resume failures reproduce outside the usage diff; two fork tests are blocked before usage by existing agent-path uniqueness. Fixed reviewer closed duplicate cold-resume reads, rustfmt churn and an omitted turn-attribution argument, then final Pass.
+  commit: owner `43a89e9a0e07ccc4a536305607c6ccef636098c4`; canonical merge `4e1991f430a0828137f3377f84068167a1617caf`
+
+- id: code-health-10-conversation-keyed-reuse
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/code-health-10-sidebar-index`
+  task_type: frontend_performance
+  depends_on: code-health-08 merged at `07d4db49eb9c3a7a38773c46bfc04860b1f4b044`
+  files: sidebar navigation derived index in thread.ts, App consumers, Panels selected-project lookup, focused tests
+  base_commit: `07d4db49eb9c3a7a38773c46bfc04860b1f4b044`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery.
+  validation: One O(T+N) ephemeral index now owns expandability, parent and project membership facts; reveal is O(depth) and Panels receives only selectedProjectId. Old collect/treeContains/raw-thread map scans are deleted. Focused tests passed 444/444, production renderer build and diff check passed. Fixed reviewer found one test-helper prop omission; owner fixed it and reviewer returned final Pass.
+  commit: owner `207b16aa8ea6134df2c689a8eab8e6f2bc79bf06`; canonical merge `8b2fce305cae190d3c24243c5e69ebf4af4362b7`
+
+- id: code-health-11-browser-tab-selection-projection
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/code-health-11-browser-selection`
+  task_type: frontend_code_health_and_performance
+  depends_on: canonical `8b2fce305cae190d3c24243c5e69ebf4af4362b7`
+  files: BrowserPanel tab/surface selection projection and focused tests only
+  base_commit: `8b2fce305cae190d3c24243c5e69ebf4af4362b7`
+  status: merged
+  next_action: Include in the next batched Runtime Capsule delivery.
+  validation: Single-pass private selector now produces normalized active, surface active, rendered tabs and detached facts; normalize/apply/render share it while address consumes surface active and local-error clearing consumes backend normalized active. Proxy tests show 100 indexed reads for 100 tabs per resolver/normalizer versus prior 3N–4N target shape. Focused tests passed 80/80, production renderer build and diff check passed; fixed reviewer Pass.
+  commit: owner `f8a66ed20b4f4914519448231a9c9fbf5cec08c7`; canonical merge `80074e4fee56f51a396ebd07026fbf8a19a85938`
+
+- id: code-health-12-frontend-ranked-cleanup
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/code-health-12-terminal-replay`
+  task_type: electron_terminal_performance
+  depends_on: canonical `28ac443be0da07cf44d05e0ce68cc27241a6cf56`
+  files: electron terminal replay accumulator and focused Node tests only
+  base_commit: `28ac443be0da07cf44d05e0ce68cc27241a6cf56`
+  status: merged
+  next_action: Include in the midpoint complete Runtime Capsule and installed-state validation.
+  validation: Private bounded replay chunks replace cumulative Buffer.concat for live tabs and command cache. 10MiB/1KiB old path copied about 9.509GiB; new hot append performs zero Buffer.concat and one 1MiB snapshot materialization. Descriptor+cache over-cap merge also avoids intermediate 1.5–2MiB buffers. Terminal Node tests passed 55/55, preload 3/3, renderer terminal 21/21, syntax and diff checks passed. Fixed reviewer completed three Pass rounds.
+  commit: owner `ab45be64438bb400e63629d224ac235b2ae81f90`; canonical merge `ea093fc371d7c1ca8e50093b6964697c382b221d`
+
+- id: code-health-13-live-presentation-name-read
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: pending owner branch containing `914089fe6ba948417e4f1987a015c1c96adf583a`
+  task_type: backend_runtime_boundary_performance
+  depends_on: code-health-09 merged at `4e1991f430a0828137f3377f84068167a1617caf`
+  files: narrow live presentation/name read and listener reconciliation consumers; no history/wire changes
+  base_commit: `4e1991f430a0828137f3377f84068167a1617caf`
+  status: merged
+  next_action: Include in the midpoint batched Runtime Capsule delivery.
+  validation: Writer audit proved explicit/auto native and external name mutations, restore/attach/import and append fallback all update live presentation. Listener attach and reconciliation now read copied name via narrow LiveThreadPresentationRuntime; only rollback retains full history read. Focused name projection, native/external auto-name and explicit rename tests plus debug app-server build passed; one external notification test timed out once and passed immediately alone. Fixed reviewer removed an unnecessary LiveThreadHandle expansion and returned final Pass.
+  commit: owner `914089fe6ba948417e4f1987a015c1c96adf583a`; canonical merge `a87e12570c8d0572b74380bc33d8dd3557215e8e`
+
+- id: code-health-14-backend-ranked-cleanup
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `code-health-14`
+  task_type: backend_performance_or_code_health
+  depends_on: canonical `28ac443be0da07cf44d05e0ce68cc27241a6cf56`
+  files: app-server thread goal processor set/clear materialization resolver and focused tests
+  base_commit: `28ac443be0da07cf44d05e0ce68cc27241a6cf56`
+  status: merged
+  next_action: Include in the midpoint complete Runtime Capsule delivery.
+  validation: Goal set/clear now resolve one request-scoped DB/path/live-cold fact. Live lookups improve 2 to 1; cold failed-live and path lookups each 2 to 1. Counting tests plus live/cold set/clear integrations cover ephemeral no-fallback, missing typed error and ordered notification behavior. Checkout-local debug app-server build, formatting and diff checks passed. Fixed reviewer completed final Pass.
+  commit: owner `6f80d145f725fc08da9f95648460aa6ea717a890`; canonical merge `7bfad436808d94a455095fb98f8a3c46baba5ead`
+
+- id: code-health-15-native-resume-live-snapshot
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `code-health-15`
+  task_type: backend_runtime_performance
+  depends_on: canonical `a87e12570c8d0572b74380bc33d8dd3557215e8e`
+  files: app-server native resume source projection and focused tests; existing snapshot API only
+  base_commit: `a87e12570c8d0572b74380bc33d8dd3557215e8e`
+  status: merged
+  next_action: Include in the midpoint complete Runtime Capsule delivery.
+  validation: Cold native resume now reads one existing LiveThreadSnapshot and reuses its session/config/source/root-agent/policy facts, reducing inspection lookups 3 to 1 and config reads 2 to 1. Two focused resume tests and debug app-server build passed; project-role resume test reached the path but failed on a pre-existing agent_path fixture expectation. Diff check and fixed-reviewer Pass completed.
+  commit: owner `d414b9507201ba56a84fced4cc1eb2e079b9aae5`; canonical merge `4e02350a932c28d04b1b9b5d70df25d503d13106`
+
+- id: code-health-16-git-graph-anchor-prepass
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/code-health-16-git-anchor-prepass`
+  task_type: frontend_performance
+  depends_on: canonical `ea093fc371d7c1ca8e50093b6964697c382b221d`
+  files: RightPanel Git graph visual-model anchor projection and focused tests only
+  base_commit: `ea093fc371d7c1ca8e50093b6964697c382b221d`
+  status: merged
+  next_action: Include in the midpoint complete Runtime Capsule delivery.
+  validation: Two invocation-scoped O(N) passes replace per-run nearest-mainline scans. Indexed reads improve 14,520 to 240 at N=120 and about 1,001,000 to 2,000 at N=1,000. Boundary/path goldens and focused RightPanel tests passed 82/82, production build and diff check passed. Fixed reviewer completed final Pass after a test-golden coordinate correction.
+  commit: owner `7f4f9e9a9e8497f7bad5952fd6f6a1f9cae5ad36`; canonical merge `f1856e6de5a84adf8ad583f65a28e98bfcdf461a`
+
+- id: code-health-17-thread-read-live-snapshot-reuse
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `code-health-17`
+  task_type: backend_runtime_performance
+  depends_on: code-health-13 merged and canonical `4e02350a932c28d04b1b9b5d70df25d503d13106`
+  files: thread/read live snapshot projection in listing.rs and focused tests
+  base_commit: `4e02350a932c28d04b1b9b5d70df25d503d13106`
+  status: merged
+  next_action: Include in the complete Runtime Capsule delivery.
+  validation: read_thread_view now passes its first copied LiveThreadSnapshot into the renamed runtime projection helper, deleting the second metadata/config lookup while leaving display snapshot separate. Five focused loaded/cold/includeTurns tests and debug app-server build passed; two unrelated tests fail on existing init-only display expectation and durable retry timeout. Target formatting and diff checks passed; fixed reviewer Pass.
+  commit: owner `4149efb94d7d0474be5d9f4622c79b9507de40b3`; canonical merge `c07e006e681474eff4eba42831ca3f9cd53422a2`
+
+- id: code-health-18-backend-final-ranked-cleanup
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `code-health-18`
+  task_type: backend_performance_or_code_health
+  depends_on: canonical `7bfad436808d94a455095fb98f8a3c46baba5ead`
+  files: app-server listener lifecycle session identity reads and focused tests
+  base_commit: `7bfad436808d94a455095fb98f8a3c46baba5ead`
+  status: merged
+  next_action: Include in the complete Runtime Capsule delivery and final audit.
+  validation: Listener attach retains two independent identity fences but uses narrow live_thread_info, reducing config snapshot materialization from 2 to 0 on first attach and 1 to 0 on fast reuse. Production behavior tests cover fast reuse, replacement generation, pending unload, second-fence rollback, None handle and closed connection; adjacent unload/removal suites and debug app-server build passed. Fixed reviewer completed final Pass.
+  commit: owner commits `530a7f9740d20a9a4ce854a192b194797a0f3301`, `09d0707a4ea0f73ab34851d69ce66c7b601da363`; canonical merge `2f3f1ecba8c7697dc8311badb19467104a115faa`
+
+- id: code-health-19-frontend-final-ranked-cleanup
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/code-health-19-cwd-tree-expanded-set`
+  task_type: frontend_performance
+  depends_on: canonical `f1856e6de5a84adf8ad583f65a28e98bfcdf461a`
+  files: RightPanel CWD tree expanded-membership projection and focused tests
+  base_commit: `f1856e6de5a84adf8ad583f65a28e98bfcdf461a`
+  status: merged
+  next_action: Include in the complete Runtime Capsule delivery.
+  validation: Panel invocation builds one short-lived expanded-path Set and recursive rows use O(1) membership; string[] remains sole state authority. All-expanded chain reads improve 7,260 to 120 at N=120, 500,500 to 1,000 at N=1,000 and 12,502,500 to 5,000 at N=5,000. Focused tests passed 85/85, production build and diff check passed; fixed reviewer Pass.
+  commit: owner `a209b3f3259fb980859784d99793ba3ff2e8c28d`; canonical merge `ebf568f514972d2ec825577ae7708c501b24d138`
+
+- id: code-health-20-ephemeral-fork-config-snapshot
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `code-health-20`
+  task_type: backend_runtime_performance
+  depends_on: canonical `c07e006e681474eff4eba42831ca3f9cd53422a2`
+  files: app-server ephemeral fork response config snapshot reuse and focused tests
+  base_commit: `c07e006e681474eff4eba42831ca3f9cd53422a2`
+  status: merged
+  next_action: Include in the complete Runtime Capsule delivery.
+  validation: Ephemeral fork now reads one config snapshot and persistent fork remains at one. A shared private helper applies source/root facts, and reviewer-identified response policy fields were moved from older session_configured generation to the selected copied snapshot. Debug app-server build, diff check and two chat-fork tests passed. Six project-root fork tests are blocked before the changed path by an existing agent-path persisted ownership conflict. Fixed reviewer found the generation issue and returned final Pass after correction.
+  commit: owner `dae6e8f60fcbbbeb830c3dbcb505675955229f41`; canonical merge `a88929ecf3786485976516de501cd1e62c913f73`
+
+- id: imagegen-local-reference-content-type
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `perf/thread-list-live-overlay-concurrency`
+  task_type: cross_layer_image_upload_bugfix
+  depends_on: canonical `55ae5d5cca7c5099cef4b07bab24e7c108022051`; installed standalone `image_gen.imagegen` implementation
+  files: ImageGen local reference validation/MIME sniffing, Images request multipart construction, focused mock-wire tests as proven by diagnosis
+  base_commit: `55ae5d5cca7c5099cef4b07bab24e7c108022051`
+  status: installed_effective
+  design_intent: The formal `referenced_image_paths` contract must accept valid sandboxed local PNG/JPEG references and send their validated bytes with the exact Images API content type and field contract, while preserving current path containment, symlink, size, count, recent-N, inline-result and artifact-save semantics.
+  current_problem_model: Two standard local PNG files are accepted as paths but the ImageGen bridge immediately returns `Unsupported content type` before a valid reference-conditioned generation request. The likely boundary is local MIME sniffing, multipart part construction, or the reference-edit endpoint request contract rather than model capability.
+  invariants: validate supported image bytes rather than trust extension alone; preserve containment/symlink/32MiB/max-5/recent-N rules; preserve prompt-only generation and single/multi-reference ordering; keep typed upstream failures and successful inline image plus best-effort artifact; retain ChatGPT-auth first-party endpoint behavior.
+  prohibited_paths: no base64-in-prompt workaround; no extension-only acceptance; no arbitrary octet-stream; no frontend fake; no second upload stack; no fixture-specific branch; no schema expansion without evidence.
+  regression_matrix: PNG/JPEG; extension-byte mismatch; unsupported bytes; oversize; symlink/escape; single/multi-reference; recent-N plus explicit; prompt-only; multipart field/header/byte assertions; success inline/artifact; upstream typed 4xx.
+  next_action: None; local PNG reference edit, first-party JSON wire contract, public/custom multipart isolation and input validation are installed and accepted.
+  validation: Root cause confirmed against official Python/Node serializers: one image uses multipart field `image`, arrays repeat `image[]`; Morpheus incorrectly used `image[]` for every request. Owner changed only the shared Images multipart serializer and local-reference size guard. Serializer now decodes real bytes, requires declared and decoded MIME equality, accepts PNG/JPEG/WebP, rejects GIF/non-image/header injection/mismatch/empty inputs, preserves ordered bytes and filenames, and uses `image` for one versus `image[]` for multiple. Local references now have an inclusive 32 MiB limit. Model-service focused tests, tool-service library check, debug app-server build and diff check passed. The broader tool-service test target is blocked by pre-existing test-only missing dependency/import errors, not this diff. Fixed reviewer completed multiple rounds, closed MIME-trust/binary-fixture issues and returned final Pass including lockfile review.
+  commit: owner `08e57b89492d34ba60073b9cc032e0e32d61e239`; canonical merge `e8a4335ea6eee86e834f0a792a8c8a61a8b6eac6`
+  installed_acceptance: Complete Capsule `sha256:9c73c316c3bcfd889599e89dcba3dec0645cd60a6bb5cea5b3d401b64bbb1064` from canonical `e8a4335ea6eee86e834f0a792a8c8a61a8b6eac6` activated through restart request `call_7cede47e5f424daf857ebc9e8789b38b` as `committed_active`; control externalCurrent/selected/activeLaunch agree and phase is running. Real built-in ImageGen edit with valid local PNG `/Users/bytedance/.morpheus/generated_images/morpheus-ui-redesign-baseline-2026-10-21.png` (1728x1085 RGB, 344,536 bytes) still returned exactly `Unsupported content type`. The first fix is therefore insufficient or the live path uses a different serializer/first-party contract; task returned to owner for sanitized installed-wire evidence and a second review cycle.
+  first_party_json_delivery: Installed call `call_9db422e7a34340e39ed7c77ceb8d421b` proved the new Capsule path and failed after 1.94 seconds at the ChatGPT backend. The actual base is exact `https://chatgpt.com/backend-api/codex`; official Codex first-party tests use JSON `images: [{image_url}]`, not the public Platform multipart contract. Owner commit `26962eb419e0896a90be5f87aa91a5eee0d2ef17` makes only exact normalized `CHATGPT_CODEX_BASE_URL` edits use that JSON shape, preserves original data URLs and order, omits `output_format`, keeps public/custom multipart and prompt-only generation unchanged, and shares the hardened image validator. Transport fixtures reject first-party multipart with the observed 415-style body and assert exact JSON endpoint/body; custom multipart and generation JSON are also covered. Fixed reviewer passed. Owner and canonical model-service suites passed 7/7, debug app-server builds and diff checks passed. Canonical merge is `40cca210e080aa46a89709347bb731611fe9d731`.
+  installed_final_acceptance: Complete Capsule `sha256:3694141b20ef2714efe8cc8b5f417224bbc60fe45c1600b7e98ae9eb7ce72354` from canonical `40cca210e080aa46a89709347bb731611fe9d731` activated through restart request `call_31b2995f4a35403b8612472e8c353a6f` as `committed_active`; Launcher externalCurrent/selected/activeLaunch agree and phase is running. Repeating the same built-in edit with local PNG `/Users/bytedance/.morpheus/generated_images/morpheus-ui-redesign-baseline-2026-10-21.png` succeeded, returned inline attachment `img-33bb4852da2544d8b79ffa535d88406f`, and saved valid RGB PNG `/Users/bytedance/.morpheus/source_workspace/generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_eb8ce8020d6445578f776b73c30c5496.png` at 1582x994, 1,648,294 bytes. The fixed dev checkout was fast-forwarded to canonical.
+
+- id: conversation-items-right-panel-redesign
+  owner: /self
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: canonical integration branch
+  task_type: ui_design
+  depends_on: installed runtime baseline `sha256:b82ef0b07943e51bcb7a9eb8d9b3ce78ee9343571d820ac82cebbdf691d82ee8`; stable minimal/clear UI preferences
+  files: design-only baseline capture and generated full-app mockup; no product code
+  base_commit: `03fb574d3b3a1f82579d531f4e0e34112aa8c981`
+  status: design_complete_pending_user_review
+  design_intent: Preserve the left navigation as a truthful parent/subagent hierarchy tree and preserve elliptical workspace-tab behavior, while establishing a coherent conversation-item grammar and a clearer operational right-panel inspector.
+  invariants: agent hierarchy is not flattened into projects/files/tasks; workspace tabs retain switch/close/add semantics; conversation items preserve authorship, causal order, typed status and expandable audit evidence; ImageGen arguments/status/result remain one item; the right rail retains Thread Analysis, File Preview, Git Changes, Browser, Terminal and Workflow; composer behavior remains unchanged.
+  prohibited_paths: no generic dashboard/hero; no identical chat-bubble or card treatment for every event; no nested-card inspector wall; no invented runtime capabilities or simulated desktop actions.
+  next_action: Await user review. If implementation is requested, convert the accepted mockup differences into a product interaction contract and owner brief before changing frontend code.
+  validation: Captured the real installed Electron baseline at 1728x1085 using CDP. Observed 296px left region, 953px conversation, 471px right region, pill workspace tabs, anchored composer, current Thread Analysis/Plan/Context/Activity facts and the far-right view rail. Generated one cohesive full-window contextual redesign and reviewed it against the stated semantic invariants.
+  commit: design artifact only
+  artifacts: baseline `/Users/bytedance/.morpheus/generated_images/morpheus-ui-redesign-baseline-2026-10-21.png`; redesign `/Users/bytedance/.morpheus/source_workspace/generated_images/01a08b3c-f5de-7ae3-99e3-b72f4f0a6c7b/call_cecb9383e0684e9bbb09dfc3e0adfcb5.png`
+
+- id: composer-service-tier-thread-persistence
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `perf/terminal-focus-avoid-thread-read`
+  task_type: cross_layer_configuration_persistence_bugfix
+  depends_on: canonical `03fb574d3b3a1f82579d531f4e0e34112aa8c981`
+  files: composer run configuration, typed turn/session configuration, thread read/resume persistence and hydration, focused frontend/backend tests
+  base_commit: `03fb574d3b3a1f82579d531f4e0e34112aa8c981`
+  status: installed_effective
+  design_intent: A thread's explicit Fast/service-tier selection is a backend-recognized typed configuration fact, remains effective and visibly truthful across later turns, reload, cold resume, thread switching and Runtime restart, and changes only through an explicit user selection or existing capability normalization.
+  current_problem_model: The installed composer shows `Fast`, corresponding to `service_tier=priority`, but no tier/model-speed browser storage exists. The likely gap is between per-turn override, session configuration mutation/persistence, thread read/resume projection, or frontend hydration; diagnosis must locate the real boundary.
+  invariants: request tier and UI agree; threads remain isolated; clear/default and unsupported-model behavior retain existing semantics; model/provider/reasoning persistence does not regress; historical request facts are not rewritten.
+  prohibited_paths: no local/session storage fake; no display-label or specific-model branching; no second configuration truth; no display-only or request-only partial fix; no unrelated composer redesign.
+  regression_matrix: selected Fast on current and next turn; reload; cold resume; switch away/back; thread isolation; restart-equivalent persisted fixture; clear/default; unsupported provider/model; model switch; existing model/reasoning/provider selections; new-thread inheritance according to current contract.
+  next_action: None; installed legacy cold restore now hydrates and displays Fast from the atomic state DB fallback.
+  validation: Initial owner diagnosis found canonical already contains `5e11bef8c` through merge `7845249052`; frontend focused 118/118, backend exact full-restart E2E and renderer build passed, and fixed reviewer initially returned Pass/no-code. PM then built and activated complete Capsule `sha256:616cf65b4ec067b6bd679f35ef50ab10c3db677e81bade9a0ee998435af05041` from canonical `03fb574d3`. Control `externalCurrent`, `selected`, `activeLaunch`, renderer URL and payload app-server all proved the new release active. Real installed cold restore contradicted the tests: before restart the `/self` composer showed `GPT-5.6-Sol · openai · low · Fast`; after restart the same thread showed only `GPT-5.6-Sol · openai · low`. Owner traced the legacy gap: state DB held the complete atomic priority config but history lacked the new typed fact, while cold thread/read returned only the history projection. Commit `295a0f359` makes a complete history fact win and falls back to the complete DB object only when the fact is absent; no field merge. Fixed reviewer passed. Owner and canonical focused backend E2Es, frontend 118/118, debug app-server build, renderer build and diff check passed. PM merged as `cffd19a1e`, built and activated complete Capsule `sha256:3bec9af5221998f583b72d6ea538cee5f02d5fac4a914361e6328934e56a2d47`; installed `/self` cold restore again displays `GPT-5.6-Sol · openai · low · Fast`.
+  commit: owner `295a0f35906683eb579e8836dc98043d444b0754`; canonical merge `cffd19a1e0e18dc5ac2c43c0e8288c9b57375ce5`
 
 - id: imagegen-tool-call-item-projection
   owner: /self/owner_dev_3
@@ -23,15 +455,15 @@ The ImageGen inline-rendering and Compact-safe, display-only Initialization Tool
   depends_on: canonical `990bda046cb94e1595fe899ab6d3e43dc08bb587`; existing ImageGen inline result rendering
   files: ImageGen EventMsg/ResponseItem to ThreadItem projection and conversation normalization/rendering; focused live/reload tests
   base_commit: `990bda046cb94e1595fe899ab6d3e43dc08bb587`
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   design_intent: Every actual ImageGen invocation must appear at its causal timeline position as one typed tool-call audit item. That same item directly shows the structured invocation parameters (including prompt and any referenced-image/count selection), running/completed/failed status, and the returned generated image inline. Long parameters may be collapsed but remain fully inspectable; the image must not be reduced to a file link or separate orphan attachment. Live and reload views must agree.
   current_problem_model: Installed `/self` rollout contains `response_item.function_call(name=imagegen, namespace=image_gen, call_id=call_af545...)` and typed `event_msg.image_generation_end(status=completed)` with durable image URL/path, but the mounted conversation contains no ImageGen tool row. The final assistant message and file link are visible, proving generation succeeded; the missing layer is typed call/end projection or conversation normalization/rendering, not virtual-list reachability.
   invariants: use call_id to associate invocation/start/end/result into exactly one item; preserve causal ordering; show real invocation arguments without displaying base64 as text; failures remain visible and are not rendered as success; live and cold/reload projection match; image bytes/path do not require raw JSON or assistant-text parsing; existing command/function/custom tool items and URL/path-backed image rendering remain unchanged.
   prohibited_paths: no assistant Markdown/file-link workaround; no raw rollout JSON parsing in the client; no title/text inference; no duplicate synthetic call on reload; no generic tool regression; no unrelated conversation redesign.
   regression_matrix: running call with parameters; completed call with parameters plus inline image and saved path; failed call with parameters plus error and no success image; long prompt collapsed/expanded; referenced-image/count arguments; two sequential ImageGen calls; reload/cold history with exactly one item per call; ordering beside assistant/user/tool rows; missing/malformed end payload; existing command and generic function tool rows.
-  next_action: Deliver together with the corrected Compact-time Tools change in one complete Runtime Capsule, restart once, then perform a fresh ImageGen call and verify one ToolRow contains safe arguments, terminal status and inline image in live and reload views.
-  validation: Installed self-debug on 2026-10-21 found no ImageGen conversation item. Rollout `compact-000242.jsonl` contains the authoritative function call at line 290 and completed `image_generation_end` at line 292 for `call_af545b2c0de4404dae6a35f7cb4f5579`; DOM inspection shows only ordinary message/command rows. Owner implemented safe invocation-argument projection, bounded producer-side error sanitization, same-call typed failed ends for validation/selection/provider/cancel failures, terminal-monotonic call_id upsert, and generic ToolRow structured disclosure with URL/path inline images. Fixed reviewer completed three rounds and returned final Pass. Reported passes: tool-service production check; thread-history replay/status tests; app-server-protocol status and 2 schema fixtures; frontend focused 178/178; renderer production build; debug app-server build; diff check. The tool-service unit target is blocked by a pre-existing mock missing a runtime trait; full fmt is blocked by a pre-existing missing policy-engine test file. PM inspected the security/status/projection/frontend diff and accepted it. Owner commit was merged by Git into canonical `32325c731f24dc083a187f72aca495043aae4c37`; installed runtime validation remains outstanding.
-  commit: owner `a71b470159d6fd55f273b5913bb36bafa79f02dc`; canonical merge `32325c731f24dc083a187f72aca495043aae4c37`
+  next_action: None; final live/reload installed acceptance passed.
+  validation: Installed self-debug on 2026-10-21 first found no ImageGen conversation item. Rollout `compact-000242.jsonl` contained the authoritative function call and completed end. The initial owner implementation correctly fixed persisted/cold projection, safe arguments/result and inline image rendering, but real call `call_0050e7a064ae44568c6a10801575ee6d` remained absent from live and reload DOM even though installed `thread/read` returned the item. The final root cause was the app-server live event switch dropping `ImageGenerationBegin/End`, not frontend virtualization. Follow-up owner commit `6b830b902` projects those events through existing `ItemStarted/Completed` in both live forwarding paths and adds call-id terminal-monotonic frontend merge so a late Core item cannot overwrite safe typed fields with null/base64. No schema, cold read or ToolRow change. Fixed reviewer passed. PM verified the design invariants, merged as `9ef2ba5b8`, and canonical protocol ImageGen tests 4/4, frontend thread/conversation tests 426/426 and diff check passed. Complete Capsule `4cda3f40…` activated with restart request `call_7df8f8aa18774f459fddf242e8d6f6a5` as `committed_active`. Real installed call `call_28d5291c2dcd4200b96bd335f9365c73` appeared immediately in the current `/self` turn as exactly one completed Image generation row; expansion showed the full safe prompt, saved path, `imageAvailable: true` and a 1254×1254 inline PNG. Reload preserved exactly one identical row and image. Console had zero errors.
+  commit: initial owner `a71b470159d6fd55f273b5913bb36bafa79f02dc`; initial canonical merge `32325c731f24dc083a187f72aca495043aae4c37`; final live owner `6b830b90291d98f44ed51430aa622b761a7dd88f`; final canonical merge `9ef2ba5b8fc8e81836b372302f363a0a90ea5499`
 
 - id: legacy-compact-tools-backfill
   owner: /self/owner_dev
@@ -42,15 +474,22 @@ The ImageGen inline-rendering and Compact-safe, display-only Initialization Tool
   depends_on: canonical `990bda046cb94e1595fe899ab6d3e43dc08bb587`; installed typed Initialization Tools preservation/UI
   files: authoritative ordinary-turn tool assembly, manual/pre-turn/mid-turn Compact call chain and successful history-replacement boundary; narrow typed injected-context discriminator/projection; existing Tools UI reuse; focused runtime/app-server/frontend tests
   base_commit: `990bda046cb94e1595fe899ab6d3e43dc08bb587`
-  status: pm_rework_requested
+  status: installed_effective
   design_intent: For a legacy thread that predates typed Initialization Tools, its first successful Compact after upgrade captures that Compact's real effective ordinary-turn tool surface as a truthful, explicitly labeled Compact-time display/audit snapshot. Existing initialization snapshots win; later Compacts preserve the first capture without recomputing or updating it.
-  current_problem_model: `/telebot` was created before the feature and no rollout or prior compact contains an Initialization Tools source fact, so the existing preservation logic has nothing to retain. The durable success boundary is after `replace_compacted_history(...).await?`; the Compact provider request intentionally uses `tools=[]` and therefore cannot supply the capture. The implementation must carry the ordinary turn's authoritative effective tool specs, including connector/skill eligibility, through manual, pre-turn and mid-turn Compact paths to that success boundary.
+  current_problem_model: The first legacy capture was correct, but the next Compact exposed a checkpoint completeness violation. The pre-Compact write-once presence check sees the canonical `compactionTools` item in the old live display and correctly avoids recapturing it; `replace_compacted_history` then persists a new compact segment containing the compact marker, post-compact response items and turn context but does not carry that display-only typed fact. The authoritative current head therefore loses the item, and both loaded live snapshot and cold read omit it. The fix belongs at the successful thread-service Compact history-replacement/checkpoint boundary, with lineage recovery for already-damaged heads.
   invariants: backfill only after successful Compact; existing `InitializationTools` or prior `CompactionTools` prevents another capture; first captured id/payload remains stable across later Compact/reload; specs come from the same authoritative effective assembly used by the ordinary turn; item is display-only and excluded from ResponseItem, provider/model context, compact prompt and token accounting; failed/cancelled Compact leaves no snapshot.
   prohibited_paths: no use of Compact request `tools=[]`; no second tool discovery/eligibility implementation; no title/raw-marker inference; no renderer or `thread/read` fake; no mutation of historical rollout files; no pre-success persisted side effect; no extra state machine or persisted flag when presence of the typed canonical item is sufficient.
   regression_matrix: legacy manual/pre-turn/mid-turn or automatic Compact success; failed/cancelled Compact; existing initialization snapshot; existing compaction snapshot; repeated Compact id/payload stability; empty/full function/custom/namespace surfaces including connector/skills eligibility; live/cold/reload projection; model-context and token-accounting exclusion.
-  next_action: Owner must answer and, if needed, fix two PM acceptance findings: first `built_tools` now runs before context recording/session-start hooks and its result is reused for first sampling, so prove those steps cannot change eligibility or invalidate/rebuild afterward without changing ordinary sampling semantics; manual Compact currently returns early when capture-only `built_tools` fails, so preserve prior Compact liveness by decoupling capture failure unless there is evidence that termination is required. Reuse the fixed reviewer and rerun affected tests/build before delivering an updated commit.
-  validation: Owner completed implementation and fixed reviewer returned Pass. The first review found a high-risk stale-surface case when accepted pending connector mentions arrived; owner invalidated the prebuilt cache and rebuilds from full `sampling_request_input`, then reviewer passed follow-ups. Reported passes: thread-service compaction tool and initialization-suppression/empty-provider-tool focused tests; app-server initialization/pruning tests including repeated first-id/payload preservation; root-worker conversation/thread/component 486/486; app-server schema generation and fixture 1/1; scoped rustfmt; diff check; debug app-server build. Full workspace fmt remains blocked by pre-existing unrelated format differences. PM inspection of `518c29a57` found two unresolved semantic risks: pre-hook first-sampling tool reuse and capture assembly failure terminating manual Compact. Merge is paused pending owner evidence/fix and reviewer reapproval.
-  commit: `518c29a57bdfbd387c8e0c733d0de3405e20e9d0`
+  next_action: None; backend rollover recovery, loaded/persisted parity, frontend projection, placement and model-context exclusion are installed and accepted.
+  validation: Owner completed implementation and fixed reviewer returned Pass. The first review found a high-risk stale-surface case when accepted pending connector mentions arrived; owner invalidated the prebuilt cache and rebuilds from full `sampling_request_input`. PM inspection then found pre-hook first-sampling reuse and manual Compact liveness risks. Follow-up separates pre-turn capture assembly from ordinary first sampling: ordinary sampling rebuilds after context persistence, SessionStart hooks and connector merge; capture uses `Option<&[ToolSpec]>`; manual capture assembly failure warns and passes None so Compact succeeds without a false snapshot; Some(&[]) remains a truthful empty capture. Added `ordinary_compact_succeeds_when_tool_capture_is_unavailable`. Fixed reviewer reapproved. Reported follow-up passes: new liveness test, 2 compaction tool tests, debug app-server build, targeted rustfmt and diff check. Earlier full matrix also passed: app-server pruning/projection, frontend 486/486 and schema fixture. PM merged through Git into canonical `03fb574d3b3a1f82579d531f4e0e34112aa8c981`. Combined canonical validation passed: frontend conversation/thread/component/contextUsage 504/504, debug app-server build, and the focused Rust chain covering compaction-tool, capture-unavailable liveness, ImageGen history replay and protocol schema fixtures all exited 0. In installed Capsule `4cda3f40…`, authenticated `thread/compact/start` on idle `/telebot` succeeded and compaction count advanced 21→22. The existing first capture remained exactly one typed `compactionTools` item with stable id `b8e08907-87b4-437d-8aee-0bba3ab20370`, preview `57 tool specifications captured at Compact time`, and a non-empty 502,029-character Tools payload. The UI exposed exactly one expandable `Compact-time Tools · Tools` row with per-tool audit blocks. Reload preserved the same id/payload. Both compact segment files contained zero `ResponseItem` and zero `TurnContext` occurrences of `Compact-time Tools`, confirming display-only/model-context exclusion.
+  commit: initial `518c29a57bdfbd387c8e0c733d0de3405e20e9d0`; follow-up `5e11795ad2b350922ca010ff91469bbf253b9f35`; initial canonical merge `03fb574d3b3a1f82579d531f4e0e34112aa8c981`; checkpoint owner `85b74714917890f20a356c1f2c828da6ac688ced`; checkpoint canonical merge `c35d9ecef8e481d2b13460e09f7734495993c0d4`
+  installed_position_followup: User rejected the installed position after acceptance: the exactly-one 57-tool row appears at the entire active segment top, but semantically belongs inside the latest Compact's Init Context block. Baseline and typed payload are correct. Follow-up brief forbids backend/schema changes and requires stable id/payload, lazy audit details, later-Compact/reload parity and model-context exclusion.
+  position_followup_delivery: Owner commit `c6a1ddafb` adds a presentation-only typed anchor after compact marker/summary adjacency: it moves the original canonical compactionTools flat item after the first ordinary InjectedContext following the latest compact. It does not rebuild the item/payload or change InitializationTools; missing marker/tools/Init Context is a no-op. Fixed reviewer passed. Owner and canonical focused frontend suites passed 493/493, renderer production build passed with only the existing chunk-size warning, and diff check passed. Canonical merge is `102295a4a20b640a9cb3add00d5e0b43aeec5343`.
+  checkpoint_followup: Installed acceptance after the position merge found current head `compact-000022.jsonl` lacks canonical item `b8e08907-87b4-437d-8aee-0bba3ab20370`, while ancestor `compact-000021.jsonl` retains the original 502,029-character payload. Owner read-only diagnosis confirmed this is durable segment rollover loss, not active-turn timing. The implementation brief requires same-id/payload carry, ancestor-lineage recovery on the next successful Compact, exactly-one live/cold parity, model-context exclusion, no historical-file mutation, no read-layer merge and no new schema/state machine.
+  checkpoint_delivery: Owner commit `85b74714917890f20a356c1f2c828da6ac688ced` keeps production changes in `thread-service/src/session/events_history.rs`: a strict typed discriminator finds InitializationTools/CompactionTools in live display or, only when absent, the existing local rollout manifest lineage; the original EventMsg is persisted in the successful compact checkpoint batch and flushed before any recovered fact is appended to live display. Existing live facts are not appended again, lookup failure preserves Compact liveness, and model replacement remains ResponseItem-only. Tests cover three rollovers with stable id/payload, damaged-head ancestor recovery, InitializationTools, structured model-history exclusion, TurnContext ordering and app-server loaded/restart-equivalent cold read. Focused thread-service tests, app-server read test, frontend 493/493, debug app-server build and diff check passed. Fixed reviewer completed three rounds and returned final Pass. PM inspected the three-file diff and accepted the design with no prohibited-path violation.
+  installed_checkpoint_acceptance: Complete Capsule `sha256:3b9bea776faa2f0fe0427721e8d5fe62df2bad39102df52337ecebad951f1445` from canonical `c35d9ecef8e481d2b13460e09f7734495993c0d4` activated through restart request `call_cb1a41e4ca994a3992ce861395ac1375` as `committed_active`; control externalCurrent/selected/activeLaunch and renderer URL agree, phase is running, console has zero errors. After `/telebot` became final/completed, manual Compact advanced the authoritative head from `compact-000022.jsonl` to `compact-000023.jsonl`. The new head and installed `thread/read` each contain exactly one original item id `b8e08907-87b4-437d-8aee-0bba3ab20370`, kind `compactionTools`, preview `57 tool specifications captured at Compact time`, sections length 502,029. However renderer reload plus explicit `/telebot` reselection still produced zero DOM matches for `Compact-time Tools`, so installed acceptance remains failed at the frontend projection/normalization layer and a same-owner follow-up is active.
+  frontend_projection_delivery: Owner found the installed latest compact turn order is canonical Tools before marker/summary/ordinary Init Context. Existing conversation projection sliced that turn from the marker before the anchor ran, so the canonical item was silently discarded. Commit `0e5e64008e89ccc940847cde775edca66c6dfdb3` narrowly rescues only the original prefix object matching the canonical id and exact InitializationTools/CompactionTools kind, deduplicates if the retained slice already contains it, and lets the existing anchor place it after ordinary Init Context. Other prefix items remain pruned; provisional continuation is still determined only from marker-following retained items. Fixed reviewer found and closed the provisional-continuation issue, then returned Pass. Owner and canonical focused frontend suites passed 495/495, production builds passed with only the existing chunk-size warning, and diff check passed. Canonical merge is `55ae5d5cca7c5099cef4b07bab24e7c108022051`.
+  installed_final_acceptance: Complete Capsule `sha256:7ab4f459b368d452e4b7b3cc15d2bad58c907bf78b6f8642903288ed07910b7b` from canonical `55ae5d5cca7c5099cef4b07bab24e7c108022051` activated through restart request `call_c3a2df7391874fa9acec0f2f5fad4fea` as `committed_active`. Launcher externalCurrent, selected, activeLaunch, renderer URL and phase running agree; previous is `sha256:3b9bea776faa2f0fe0427721e8d5fe62df2bad39102df52337ecebad951f1445`. Installed `/telebot` conversation search returned `1 / 1` for `Compact-time Tools` and mounted the row immediately after the latest ordinary Init Context entries. Installed `thread/read` returned exactly one original id `b8e08907-87b4-437d-8aee-0bba3ab20370`, preview `57 tool specifications captured at Compact time`, payload length 502,029. Authoritative head `compact-000023.jsonl` contains one canonical typed event and zero ResponseItem/TurnContext title mentions. Electron console had zero errors. All three idle dev checkouts were fast-forwarded to canonical `55ae5d5cc`.
 
 - id: init-context-effective-tools-block
   owner: /self/owner_dev
@@ -350,17 +789,17 @@ The ImageGen inline-rendering and Compact-safe, display-only Initialization Tool
 
 ## Installed Runtime Slice
 
-- release: `sha256:b82ef0b07943e51bcb7a9eb8d9b3ce78ee9343571d820ac82cebbdf691d82ee8`
-  source_commit: `990bda046cb94e1595fe899ab6d3e43dc08bb587`
+- release: `sha256:c2eff69042c7585c060a3eaa9bab8cf461e729b9cfcbff366d64cb4d1d95e55e`
+  source_commit: `a192090b9ccb91c9bb9eb967fc60479124f098ac`
   status: installed_effective
-  launcher: current/selected/active agree; previous `sha256:673c9c6d02718db859b664f28f780ef51f9d9ac31ce174c9d7100bf74f1373b2`; pending selection empty
-  validation: restart request `call_e9e4b70d2b4445c2add9d8f21022465c` committed active; self-debug attached to the exact artifact renderer with Electron 37.10.3 and zero console errors; real manual Compact, cold reload, stable top reachability, 57 per-tool blocks, nested JSON folding/highlighting and model-context isolation passed
-  included_changes: ImageGen inline conversation rendering; complete display-only ToolSpec snapshot; Compact preservation; structured per-tool JSON UI; virtual-list external-scroll reachability
+  launcher: current/selected/active agree; previous `sha256:3bf5174c6e4de3783baa3ee7fec64d1e12f5f65318874ec23884b509d31d4ffa`; pending selection empty; active phase running
+  validation: complete Capsule build and verification passed; restart request `call_912e67b5cb1445bcbeb8f7f48b823806` committed active; exact artifact renderer URL, Electron 37.10.3, a real 23→24 Compact, live/reload summary ordering and zero console errors/warnings verified.
+  included_changes: completed-only Compact summary recovery and stable duplicate handling, initial Compact streaming-order fix, right-panel width adjustment, all twenty code-health tranches, and all prior installed changes.
 
 ## Operational Notes
 
 - The complete pre-cleanup progress snapshot is archived at [2026-10-20.md](pm-progress-archive/2026-10-20.md).
-- Runtime delivery and Browser installed acceptance are complete.
-- The performance tranche is complete. The active restart recovery bugfix is assigned to the fixed dev owner; no conflicting runtime owner is active.
+- Runtime delivery, Browser/Terminal installed acceptance and the 20-tranche completion audit are complete.
+- The 20-tranche performance and code-health program is complete at canonical `2f3f1ecba8c7697dc8311badb19467104a115faa`.
 - Browser DevTools used for acceptance is closed. CDP target inspection after cleanup showed only the main renderer and an empty Browser page.
 - A scheduled safe disk cleanup on 2026-10-20 released approximately 131 GiB while preserving source, history, current/previous/Seed and referenced candidates.
