@@ -3,6 +3,12 @@
 状态：待产品确认，确认前暂停开发  
 日期：2026-10-22
 
+## 当前交付切片
+
+用户于 2026-10-22 明确决定：**Browser 关联聊天框暂不实现**。
+
+本轮产品代码只交付 Annotate toggle、真实页面 hover/select/reselect、行内批注编辑器，以及再次点击、`Esc`、Cancel、tab switch、reload、tab close 和错误路径的完整 cleanup。本文后续“Browser 关联聊天”内容用于记录官方 Codex 的真实行为与后续候选方向，不属于当前验收或 owner 实现范围。现有中央 Conversation 的提交路径可保持兼容，但本轮不新增或重构聊天入口。
+
 ## 目标
 
 用户在 Morpheus 内部 Browser 浏览网页时，可以明确开启或关闭批注模式，选择一个真实页面组件并填写备注。确认备注后，批注加入 Browser 自己的关联聊天草稿；用户可以继续输入总体要求，再从该聊天框统一发送到它明确绑定的 thread。
@@ -173,6 +179,8 @@ Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里采用已�
 
 ### Step 6：确认批注并加入 Browser 关联聊天
 
+> 后续候选，当前交付不实现。
+
 当前截图：
 
 ![批注编辑器 mockup](assets/browser-annotation/morpheus-expected-editing.png)
@@ -195,6 +203,8 @@ Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里采用已�
 - draft 按 Browser tab + thread 绑定；切 tab 或 thread 不得串线。
 
 ### Step 7：在关联聊天框补充要求并发送
+
+> 后续候选，当前交付不实现。
 
 当前截图：
 
@@ -220,6 +230,8 @@ Codex 的整体 workspace 壳不是 Morpheus 的设计目标；这里采用已�
 - 成功后清空该 Browser 关联聊天草稿及已发送 markers；Annotate 模式回到 off。
 
 ### Step 8：发送失败与重试
+
+> 后续候选，当前交付不实现。
 
 当前截图：
 
@@ -297,9 +309,7 @@ Sending
 - `Esc`、Cancel、tab switch、reload、tab close 都执行完整 cleanup。
 - 开启后真实页面组件可 hover 高亮并点击选择。
 - active button 与页面真实 selection mode 必须一致，不能假激活。
-- 确认单条批注只加入 Browser 关联聊天草稿，不发送。
-- 关联聊天框明确显示绑定 thread；切换目标后必须重新确认。
-- 关联聊天框 Send 将总体要求与全部 browser comments 作为同一 submission 恰好发送一次。
+- 当前切片不实现 Browser 关联聊天框；相关 draft、thread selector、comment chips 和 Send 行为不作为本轮验收项。
 - live Conversation 与 reload 后 typed audit 一致。
 - tab/thread/generation 绑定明确；stale 不允许提交。
 - main/preload sender、top-frame、tab 与 generation 安全校验保持。
