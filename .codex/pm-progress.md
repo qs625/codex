@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. The first tranche is the frontend composer submission ownership cleanup on `owner_dev_2`.
+Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. The current batch has three canonical results: frontend composer submission ownership, provider-neutral live history reads, and Electron Git panel parsing ownership. All three are pending one complete Runtime Capsule delivery from canonical `cc0ff7b4c`.
 
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
 
@@ -29,14 +29,50 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `beb0e54a2`
   files: Conversation composer draft-to-payload-to-consume boundary, focused frontend tests; BrowserPanel/page preload/annotation protocol and runtime schema excluded
   base_commit: `beb0e54a2`
-  status: in_progress
+  status: merged_pending_capsule_delivery
   design_intent: Give composer draft construction, immutable submission snapshot and successful prefix consumption a narrower single ownership boundary while preserving all current user-visible and runtime semantics.
   invariants: text/skills/images/browserAnnotations ordering and atomic submission; failure retains the draft; content appended during submission is not consumed; thread, run-config and submission-gate semantics; live/reload display.
   prohibited_paths: no Browser annotation protocol or runtime schema change; no new global state; no cosmetic-only churn; no broad component split without a deleted or narrowed ownership path.
   regression_matrix: empty and mixed drafts; successful consume; failed submission retention; content appended in flight; thread switch.
-  next_action: Owner implements the accepted after-ownership, proves failure/in-flight/exactly-once invariants, obtains fixed-reviewer Pass, runs focused tests and production renderer build, and commits only in the dev checkout.
-  validation: Pre-change audit accepted. `App.tsx` currently duplicates gate -> run-config override -> `submitThreadMessage` -> transport -> turn-apply wiring in normal send and browser-annotation send, while App -> ConversationPanel splits one `ComposerDraft` into four parallel props and recombines them for emptiness/rendering. Accepted after-state keeps store/ref and image URL cleanup in App, gives one local `submitComposerDraftToThread` helper ownership of common submission mechanics, leaves entry-specific policy at each caller, and passes one complete `ComposerDraft` to ConversationPanel. No draft/payload/runtime schema or Browser annotation protocol change.
-  commit: pending
+  next_action: Include canonical `cc0ff7b4c` in the next complete Runtime Capsule delivery.
+  validation: `App.tsx` now has one local `submitComposerDraftToThread` owner for gate, run-config override, transport and turn application; ordinary composer and Browser annotation retain entry-specific policy. Gate rejection is synchronous and cannot clear the accepted submission's pending/error UI state. ConversationPanel receives one complete `ComposerDraft`; four draft classes preserve appended content during in-flight consumption. Fixed reviewer completed four rounds and returned Pass. Focused frontend tests passed 71/71, production renderer build and diff check passed. No Browser protocol or runtime schema changed.
+  commit: owner `5ff047b0d06d088644063b245fe685979022b7d1`; canonical merge `5cfa0c904`
+
+- id: code-health-22-live-history-runtime-boundary
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: `main`
+  task_type: backend_code_health
+  depends_on: canonical `cce76ba61`
+  files: thread-service live history API and app-server rollback/client-recovery callers
+  base_commit: `cce76ba61`
+  status: merged_pending_capsule_delivery
+  design_intent: Loaded/running rollback and recovery read one provider-neutral live/config/display snapshot boundary; cold persisted history remains authoritative only for unloaded threads.
+  invariants: rollback response and lifecycle ordering; client recovery identity/source validation; native/external provider neutrality; cold restore authority.
+  prohibited_paths: no replacement broad registry/facade; no schema or persisted-state expansion; no live/persisted merge fallback.
+  regression_matrix: authoritative live rollback; rollback integration and resume persistence; client recovery success/conflict/host failure; thread-service runtime tests.
+  next_action: Include canonical `cc0ff7b4c` in the next complete Runtime Capsule delivery.
+  validation: Deleted `LiveThreadHistoryRuntime::read_live_thread` and its native/external implementations. Rollback now combines `LiveThreadSnapshot` and `LiveThreadDisplaySnapshot` through the existing projector and clears stale completed/wait flags before snapshotting; recovery reads presentation/config facts. Fixed reviewer passed. Four focused suites and debug app-server build passed; diff check passed. Full-repo fmt check remains blocked by pre-existing broad formatting drift and was not applied.
+  commit: canonical `ffacd17839025d688b94af0766f96fd6b5304e0e`
+
+- id: code-health-23-git-panel-parsing-boundary
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `cleanup/git-panel-parsing-boundary`
+  task_type: electron_code_health
+  depends_on: canonical `beb0e54a2`
+  files: Electron Git panel command projection/parsing and focused tests
+  base_commit: `beb0e54a2`
+  status: merged_pending_capsule_delivery
+  design_intent: Keep Git process I/O and read orchestration in `gitPanel.cjs`, while one pure module uniquely owns builders, parsing, normalization and language mapping.
+  invariants: command arguments/order, error mapping, output shape/order, porcelain rename/copy, binary/large guards, paths/languages and CommonJS import contract.
+  prohibited_paths: no frontend Git UI, Browser, app-server/thread-service or multiple parsing layers; no duplicate implementations.
+  regression_matrix: graph connectors; porcelain rename/copy; refs; commit status; path/language; real diff/rename/binary handling.
+  next_action: Include canonical `cc0ff7b4c` in the next complete Runtime Capsule delivery.
+  validation: `gitPanel.cjs` shrank 839 to 545 lines and delegates/re-exports one 316-line pure `gitPanelParsing.cjs`; no double implementation remains. Fixed reviewer passed. Git panel tests passed 24/24 and renderer production build/diff check passed. Full `pnpm test` has three reproducible pre-existing source-regex failures in Browser navigation/package-mac files not touched by this tranche.
+  commit: owner `6a5aaf08d54cf1360ea26013ef9c7cce2bba3f5c`; canonical merge `cc0ff7b4c`
 
 - id: computer-use-cursor-latency
   owner: /self/owner_dev_3
