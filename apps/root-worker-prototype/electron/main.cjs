@@ -34,6 +34,7 @@ const {
   BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL,
   BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
   BROWSER_PAGE_ANNOTATION_EVENT_CHANNEL,
+  BROWSER_PAGE_ANNOTATION_VERSION,
   createBrowserPageAnnotationCommand,
   createBrowserPageAnnotationSelectionCommand,
   resolveBrowserPageAnnotationEvent,
@@ -1283,10 +1284,7 @@ ipcMain.handle("codex:browser:annotation:set", async (event, options) => {
   const panel = browserPanelForEvent(event);
   const surfaceId = browserSurfaceIdFromPayload(options);
   const tabId = browserTabIdFromPayload(options);
-  if (
-    !tabId ||
-    panel.attachedTabIdBySurfaceId.get(surfaceId) !== tabId
-  ) {
+  if (!tabId || panel.attachedTabIdBySurfaceId.get(surfaceId) !== tabId) {
     throw new Error("Browser tab is no longer active on this surface");
   }
   const tab = panel.tabs.find((candidate) => candidate.id === tabId);
@@ -1339,6 +1337,14 @@ ipcMain.on(BROWSER_PAGE_ANNOTATION_EVENT_CHANNEL, (event, payload) => {
   });
   if (!resolved || resolved.panel.window.isDestroyed()) {
     return;
+  }
+  if (
+    resolved.annotationEvent.type === "cancelled" ||
+    resolved.annotationEvent.type === "error"
+  ) {
+    disableBrowserPageAnnotation(resolved.panel, resolved.tab, {
+      notifyRenderer: false,
+    });
   }
   resolved.panel.window.webContents.send(
     BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL,
@@ -2735,7 +2741,11 @@ function bindBrowserPanelTab(panel, tab) {
         isMainFrame: mainFrame,
       });
       if (mainFrame && !isInPlace) {
-        advanceBrowserPageAnnotationGeneration(tab);
+        if (tab.annotationEnabled) {
+          disableBrowserPageAnnotation(panel, tab);
+        } else {
+          advanceBrowserPageAnnotationGeneration(tab);
+        }
       }
     },
   );
@@ -3619,20 +3629,7 @@ function detachBrowserPanelTabView(panel, tab) {
       windowDestroyed: panel.window.isDestroyed(),
     })
   ) {
-    if (tab.annotationEnabled) {
-      try {
-        tab.view.webContents.send(
-          BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
-          createBrowserPageAnnotationSelectionCommand({
-            generation: tab.annotationGeneration,
-            retainedSelectionIds: [],
-            previewSelectionId: null,
-          }),
-        );
-      } catch {
-        // A concurrent WebContents teardown already discards page selections.
-      }
-    }
+    disableBrowserPageAnnotation(panel, tab);
     try {
       panel.window.contentView.removeChildView(tab.view);
     } catch {
@@ -3712,6 +3709,33 @@ function sendBrowserPageAnnotationCommand(tab) {
       generation: tab.annotationGeneration,
     }),
   );
+  return true;
+}
+
+function disableBrowserPageAnnotation(
+  panel,
+  tab,
+  { notifyRenderer = true } = {},
+) {
+  if (!tab?.annotationEnabled) {
+    return false;
+  }
+  tab.annotationEnabled = false;
+  advanceBrowserPageAnnotationGeneration(tab);
+  sendBrowserPageAnnotationCommand(tab);
+  if (notifyRenderer && panel && !panel.window.isDestroyed()) {
+    panel.window.webContents.send(BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL, {
+      tabId: tab.id,
+      event: {
+        version: BROWSER_PAGE_ANNOTATION_VERSION,
+        type: "cancelled",
+        generation: tab.annotationGeneration,
+        url: tab.view.webContents.isDestroyed()
+          ? tab.state.url || ""
+          : tab.view.webContents.getURL() || tab.state.url || "",
+      },
+    });
+  }
   return true;
 }
 

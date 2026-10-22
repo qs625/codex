@@ -3,34 +3,87 @@ import assert from "node:assert/strict";
 
 import {
   browserAnnotationBatchId,
+  browserAnnotationEventMatchesGeneration,
   browserAnnotationKey,
   browserAnnotationSelectionFromEvent,
+  browserAnnotationTeardownTabIds,
+  nextBrowserAnnotationMode,
   upsertBrowserAnnotationDraft,
   type BrowserAnnotationDraft,
 } from "../lib/browserAnnotation";
 
-test("projects a bounded browser selection without raw DOM", () => {
-  const selection = browserAnnotationSelectionFromEvent(
-    {
-      version: 1,
-      type: "selected",
-      generation: 3,
-      url: "https://example.com/dashboard",
-      selectionId: "tab-1:3:1",
-      element: {
-        tag: "button",
-        role: "button",
-        name: "Save",
-        text: "Save changes",
-        attributes: {
-          id: "save",
-          class: "primary compact extra",
-          "aria-label": "Save",
-        },
-        rect: { x: 10.4, y: 20.6, width: 100.2, height: 32.8 },
-      },
-    },
+test("annotation toggle treats pending activation as on so a second click cancels", () => {
+  assert.equal(
+    nextBrowserAnnotationMode({ enabled: false, pending: false }),
+    true,
   );
+  assert.equal(
+    nextBrowserAnnotationMode({ enabled: false, pending: true }),
+    false,
+  );
+  assert.equal(
+    nextBrowserAnnotationMode({ enabled: true, pending: false }),
+    false,
+  );
+});
+
+test("annotation lifecycle events match monotonic request generations", () => {
+  const matches = (
+    eventType: "ready" | "selected" | "cancelled" | "error",
+    eventGeneration: number,
+    requestGeneration: number | null,
+    enabledGeneration: number | null = null,
+  ) =>
+    browserAnnotationEventMatchesGeneration({
+      enabledGeneration,
+      eventGeneration,
+      eventType,
+      requestGeneration,
+    });
+
+  assert.equal(matches("ready", 3, 3), true);
+  assert.equal(matches("ready", 2, 3), false);
+  assert.equal(matches("cancelled", 4, 3), true);
+  assert.equal(matches("error", 3, 3), true);
+  assert.equal(matches("cancelled", 2, 3), false);
+  assert.equal(matches("selected", 4, null, 4), true);
+  assert.equal(matches("error", 5, null, 4), true);
+  assert.equal(matches("ready", 4, null, 4), false);
+});
+
+test("annotation teardown includes both ready and pending tabs without duplicates", () => {
+  assert.deepEqual(
+    browserAnnotationTeardownTabIds(
+      new Set(["ready", "shared"]),
+      new Map([
+        ["pending", null],
+        ["shared", null],
+      ]).keys(),
+    ),
+    ["ready", "shared", "pending"],
+  );
+});
+
+test("projects a bounded browser selection without raw DOM", () => {
+  const selection = browserAnnotationSelectionFromEvent({
+    version: 1,
+    type: "selected",
+    generation: 3,
+    url: "https://example.com/dashboard",
+    selectionId: "tab-1:3:1",
+    element: {
+      tag: "button",
+      role: "button",
+      name: "Save",
+      text: "Save changes",
+      attributes: {
+        "id": "save",
+        "class": "primary compact extra",
+        "aria-label": "Save",
+      },
+      rect: { x: 10.4, y: 20.6, width: 100.2, height: 32.8 },
+    },
+  });
 
   assert.deepEqual(selection, {
     id: "tab-1:3:1",
@@ -58,10 +111,7 @@ test("annotation state keys are explicitly scoped to thread, tab, and session", 
     createdAtMs: 123,
   };
 
-  assert.equal(
-    browserAnnotationKey(draft),
-    "thread-1\u001ftab-1\u001ftab-1:3",
-  );
+  assert.equal(browserAnnotationKey(draft), "thread-1\u001ftab-1\u001ftab-1:3");
 });
 
 test("completed selection batches append, while reopening replaces the same draft", () => {
