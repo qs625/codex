@@ -3942,6 +3942,19 @@ function App() {
     setActiveWorkspaceTabId(tab.id);
   }
 
+  function commitWorkspaceTabs(
+    next: WorkspaceObjectTab[],
+    previousOrder = storedWorkspaceTabOrderRef.current,
+  ) {
+    workspaceTabsRef.current = next;
+    setWorkspaceTabs(next);
+    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
+      next,
+      undefined,
+      previousOrder,
+    );
+  }
+
   function upsertWorkspaceObjectTab(
     tab: WorkspaceObjectTab,
     options: { activate?: boolean } = {},
@@ -3950,13 +3963,7 @@ function App() {
       upsertWorkspaceTab(workspaceTabsRef.current, tab),
       storedWorkspaceTabOrderRef.current,
     );
-    workspaceTabsRef.current = next;
-    setWorkspaceTabs(next);
-    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
-      next,
-      undefined,
-      storedWorkspaceTabOrderRef.current,
-    );
+    commitWorkspaceTabs(next);
     if (options.activate ?? true) {
       activateWorkspaceTab(tab);
     }
@@ -4024,19 +4031,13 @@ function App() {
     const next = currentTabs.map((item) =>
       item.id === workspaceTabId ? nextTab : item,
     );
-    workspaceTabsRef.current = next;
-    setWorkspaceTabs(next);
     setActiveWorkspaceTabId((current) =>
       current === workspaceTabId ? nextTab.id : current,
     );
-    storedWorkspaceTabOrderRef.current = storedWorkspaceTabOrderRef.current.map(
+    const previousOrder = storedWorkspaceTabOrderRef.current.map(
       (id) => (id === workspaceTabId ? nextTab.id : id),
     );
-    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
-      next,
-      undefined,
-      storedWorkspaceTabOrderRef.current,
-    );
+    commitWorkspaceTabs(next, previousOrder);
   }
 
   function bindWorkspaceTerminalTab(
@@ -4056,19 +4057,13 @@ function App() {
     const next = currentTabs.map((item) =>
       item.id === workspaceTabId ? nextTab : item,
     );
-    workspaceTabsRef.current = next;
-    setWorkspaceTabs(next);
     setActiveWorkspaceTabId((current) =>
       current === workspaceTabId ? nextTab.id : current,
     );
-    storedWorkspaceTabOrderRef.current = storedWorkspaceTabOrderRef.current.map(
+    const previousOrder = storedWorkspaceTabOrderRef.current.map(
       (id) => (id === workspaceTabId ? nextTab.id : id),
     );
-    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
-      next,
-      undefined,
-      storedWorkspaceTabOrderRef.current,
-    );
+    commitWorkspaceTabs(next, previousOrder);
   }
 
   function toggleWorkspaceAddMenu() {
@@ -4213,13 +4208,7 @@ function App() {
 
   function restoreWorkspaceTabAfterFailedClose(tab: WorkspaceObjectTab) {
     const next = upsertWorkspaceTab(workspaceTabsRef.current, tab);
-    workspaceTabsRef.current = next;
-    setWorkspaceTabs(next);
-    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
-      next,
-      undefined,
-      storedWorkspaceTabOrderRef.current,
-    );
+    commitWorkspaceTabs(next);
   }
 
   function pruneMissingWorkspaceBrowserTabs(browserTabIds: string[]) {
@@ -4247,17 +4236,10 @@ function App() {
       selectedThreadWorkspaceTabId,
     );
     const next = currentTabs.filter((tab) => !staleWorkspaceTabIds.has(tab.id));
-    workspaceTabsRef.current = next;
-    setWorkspaceTabs(next);
-    storedWorkspaceTabOrderRef.current =
-      storedWorkspaceTabOrderRef.current.filter(
-        (id) => !staleWorkspaceTabIds.has(id),
-      );
-    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
-      next,
-      undefined,
-      storedWorkspaceTabOrderRef.current,
+    const previousOrder = storedWorkspaceTabOrderRef.current.filter(
+      (id) => !staleWorkspaceTabIds.has(id),
     );
+    commitWorkspaceTabs(next, previousOrder);
     if (
       currentVisibleWorkspaceTabId &&
       staleWorkspaceTabIds.has(currentVisibleWorkspaceTabId)
@@ -4287,15 +4269,10 @@ function App() {
       selectedThreadWorkspaceTabId,
     );
     const next = closeWorkspaceTabById(currentTabs, tabId);
-    workspaceTabsRef.current = next;
-    setWorkspaceTabs(next);
-    storedWorkspaceTabOrderRef.current =
-      storedWorkspaceTabOrderRef.current.filter((id) => id !== tabId);
-    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
-      next,
-      undefined,
-      storedWorkspaceTabOrderRef.current,
+    const previousOrder = storedWorkspaceTabOrderRef.current.filter(
+      (id) => id !== tabId,
     );
+    commitWorkspaceTabs(next, previousOrder);
     if (
       options.closeOwnedBrowserTab &&
       closingTab?.kind === "browser" &&
@@ -4429,13 +4406,7 @@ function App() {
       targetTabId,
       placement,
     );
-    workspaceTabsRef.current = next;
-    setWorkspaceTabs(next);
-    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
-      next,
-      undefined,
-      storedWorkspaceTabOrderRef.current,
-    );
+    commitWorkspaceTabs(next);
   }
 
   function handleWorkspaceTabDrop(
@@ -4459,13 +4430,7 @@ function App() {
       targetTabId,
       placement,
     );
-    workspaceTabsRef.current = next;
-    setWorkspaceTabs(next);
-    storedWorkspaceTabOrderRef.current = storeWorkspaceTabOrder(
-      next,
-      undefined,
-      storedWorkspaceTabOrderRef.current,
-    );
+    commitWorkspaceTabs(next);
     setDraggedWorkspaceTab(null);
   }
 

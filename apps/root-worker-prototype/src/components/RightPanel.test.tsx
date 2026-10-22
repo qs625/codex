@@ -2145,6 +2145,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /storedWorkspaceTabOrderRef/,
     /applyStoredWorkspaceTabOrder\([\s\S]*storedWorkspaceTabOrderRef\.current/,
     /storedWorkspaceTabOrderRef\.current = storeWorkspaceTabOrder/,
+    /function commitWorkspaceTabs\([\s\S]*workspaceTabsRef\.current = next;[\s\S]*setWorkspaceTabs\(next\);[\s\S]*storedWorkspaceTabOrderRef\.current = storeWorkspaceTabOrder\([\s\S]*previousOrder/,
     /syncConversationWorkspaceTabs\(/,
     /replaceWorkspaceTabIfChanged\(current, tab\)/,
     /function openConversationWorkspaceTab\(threadId: string\)/,
@@ -2178,7 +2179,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /closeWorkspaceTabById\(currentTabs, tabId\)/,
     /function activateWorkspaceFallbackTab\(tab: WorkspaceObjectTab \| null\) \{[\s\S]*setActiveWorkspaceTabId\(tab\?\.id \?\? null\)[\s\S]*tab\?\.kind === "conversation"[\s\S]*selectThread\(tab\.threadId\)[\s\S]*tab\?\.kind === "terminal"[\s\S]*setTerminalPanelFocusRequestToken[\s\S]*tab\?\.kind === "file"[\s\S]*loadFilePreview\(tab\.path, \{ preserveRightPanel: true \}\)/,
     /if \(currentVisibleWorkspaceTabId !== tabId\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const fallback =[\s\S]*next\[closingIndex\][\s\S]*activateWorkspaceFallbackTab\(fallback\)/,
-    /function pruneMissingWorkspaceBrowserTabs\(browserTabIds: string\[\]\)[\s\S]*tab\.kind === "browser"[\s\S]*tab\.browserTabId[\s\S]*!liveBrowserTabIds\.has\(tab\.browserTabId\)[\s\S]*setWorkspaceTabs\(next\)[\s\S]*activateWorkspaceFallbackTab/,
+    /function pruneMissingWorkspaceBrowserTabs\(browserTabIds: string\[\]\)[\s\S]*tab\.kind === "browser"[\s\S]*tab\.browserTabId[\s\S]*!liveBrowserTabIds\.has\(tab\.browserTabId\)[\s\S]*commitWorkspaceTabs\(next, previousOrder\)[\s\S]*activateWorkspaceFallbackTab/,
     /function bindWorkspaceBrowserTab\([\s\S]*setActiveWorkspaceTabId\(\(current\) =>[\s\S]*current === workspaceTabId \? nextTab\.id : current/,
     /function bindWorkspaceTerminalTab\([\s\S]*setActiveWorkspaceTabId\(\(current\) =>[\s\S]*current === workspaceTabId \? nextTab\.id : current/,
     /function isBrowserTabNotFoundError\(error: unknown\)[\s\S]*browser tab not found/,
@@ -2229,6 +2230,18 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /function handleSetRightPanelView\(view: RightPanelView\) \{[\s\S]*ensureFileTreeDirectoryLoaded\(selectedThread\.cwd\)[\s\S]*if \(activeWorkspaceTab\?\.kind === "browser"/,
     /document\.addEventListener\([\s\S]*"scroll"[\s\S]*closeWorkspaceAddMenuOnViewportChange/,
   ]);
+  assert.equal(
+    appSource.match(/workspaceTabsRef\.current = next;/g)?.length,
+    1,
+  );
+  assert.equal(appSource.match(/setWorkspaceTabs\(next\);/g)?.length, 1);
+  assert.equal(
+    appSource.match(
+      /storedWorkspaceTabOrderRef\.current = storeWorkspaceTabOrder\(/g,
+    )?.length,
+    1,
+  );
+  assert.equal(appSource.match(/commitWorkspaceTabs\(next/g)?.length, 8);
   const workspaceBrowserPanelSource = sourceSlice(
     appSource,
     'activeWorkspaceTab?.kind === "browser"',
