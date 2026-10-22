@@ -10,7 +10,7 @@
 
 ## Current Goal
 
-Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Six code-health results are now canonical through `86a0b33a7`: composer submission ownership, provider-neutral live history reads, Git panel parsing, Terminal replay/cache, renderer model catalog, and feedback rollout-path reads. All six are pending one complete Runtime Capsule delivery.
+Active goal through 2026-10-23 07:00 Asia/Shanghai: continue medium-sized Morpheus code-health and performance tranches with explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. Six code-health results are canonical through `86a0b33a7` and installed effective in Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e6ef957a62bbe8b31a` built from canonical `bafe67e8a`.
 
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
 
@@ -29,12 +29,12 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `beb0e54a2`
   files: Conversation composer draft-to-payload-to-consume boundary, focused frontend tests; BrowserPanel/page preload/annotation protocol and runtime schema excluded
   base_commit: `beb0e54a2`
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   design_intent: Give composer draft construction, immutable submission snapshot and successful prefix consumption a narrower single ownership boundary while preserving all current user-visible and runtime semantics.
   invariants: text/skills/images/browserAnnotations ordering and atomic submission; failure retains the draft; content appended during submission is not consumed; thread, run-config and submission-gate semantics; live/reload display.
   prohibited_paths: no Browser annotation protocol or runtime schema change; no new global state; no cosmetic-only churn; no broad component split without a deleted or narrowed ownership path.
   regression_matrix: empty and mixed drafts; successful consume; failed submission retention; content appended in flight; thread switch.
-  next_action: Include canonical `cc0ff7b4c` in the next complete Runtime Capsule delivery.
+  next_action: None.
   validation: `App.tsx` now has one local `submitComposerDraftToThread` owner for gate, run-config override, transport and turn application; ordinary composer and Browser annotation retain entry-specific policy. Gate rejection is synchronous and cannot clear the accepted submission's pending/error UI state. ConversationPanel receives one complete `ComposerDraft`; four draft classes preserve appended content during in-flight consumption. Fixed reviewer completed four rounds and returned Pass. Focused frontend tests passed 71/71, production renderer build and diff check passed. No Browser protocol or runtime schema changed.
   commit: owner `5ff047b0d06d088644063b245fe685979022b7d1`; canonical merge `5cfa0c904`
 
@@ -47,12 +47,12 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `cce76ba61`
   files: thread-service live history API and app-server rollback/client-recovery callers
   base_commit: `cce76ba61`
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   design_intent: Loaded/running rollback and recovery read one provider-neutral live/config/display snapshot boundary; cold persisted history remains authoritative only for unloaded threads.
   invariants: rollback response and lifecycle ordering; client recovery identity/source validation; native/external provider neutrality; cold restore authority.
   prohibited_paths: no replacement broad registry/facade; no schema or persisted-state expansion; no live/persisted merge fallback.
   regression_matrix: authoritative live rollback; rollback integration and resume persistence; client recovery success/conflict/host failure; thread-service runtime tests.
-  next_action: Include canonical `cc0ff7b4c` in the next complete Runtime Capsule delivery.
+  next_action: None.
   validation: Deleted `LiveThreadHistoryRuntime::read_live_thread` and its native/external implementations. Rollback now combines `LiveThreadSnapshot` and `LiveThreadDisplaySnapshot` through the existing projector and clears stale completed/wait flags before snapshotting; recovery reads presentation/config facts. Fixed reviewer passed. Four focused suites and debug app-server build passed; diff check passed. Full-repo fmt check remains blocked by pre-existing broad formatting drift and was not applied.
   commit: canonical `ffacd17839025d688b94af0766f96fd6b5304e0e`
 
@@ -65,12 +65,12 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `beb0e54a2`
   files: Electron Git panel command projection/parsing and focused tests
   base_commit: `beb0e54a2`
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   design_intent: Keep Git process I/O and read orchestration in `gitPanel.cjs`, while one pure module uniquely owns builders, parsing, normalization and language mapping.
   invariants: command arguments/order, error mapping, output shape/order, porcelain rename/copy, binary/large guards, paths/languages and CommonJS import contract.
   prohibited_paths: no frontend Git UI, Browser, app-server/thread-service or multiple parsing layers; no duplicate implementations.
   regression_matrix: graph connectors; porcelain rename/copy; refs; commit status; path/language; real diff/rename/binary handling.
-  next_action: Include canonical `cc0ff7b4c` in the next complete Runtime Capsule delivery.
+  next_action: None.
   validation: `gitPanel.cjs` shrank 839 to 545 lines and delegates/re-exports one 316-line pure `gitPanelParsing.cjs`; no double implementation remains. Fixed reviewer passed. Git panel tests passed 24/24 and renderer production build/diff check passed. Full `pnpm test` has three reproducible pre-existing source-regex failures in Browser navigation/package-mac files not touched by this tranche.
   commit: owner `6a5aaf08d54cf1360ea26013ef9c7cce2bba3f5c`; canonical merge `cc0ff7b4c`
 
@@ -83,8 +83,8 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `af14c255b`
   files: Electron Terminal bounded replay, sequence and command-output cache plus focused tests
   base_commit: `af14c255b`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `86a0b33a7` in the next complete Runtime Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: One new pure `terminalReplay.cjs` uniquely owns the 1 MiB byte budget, safe truncation, sequence duplicate/gap handling and command-output cache lifecycle. `terminalPanel.cjs` retains orchestration and shrank 909 to 694 lines. Reviewer found one residual cap decision; owner moved it behind `createTerminalReplayState`, added an ownership assertion, and follow-up review passed. Terminal tests passed 56/56, renderer build and diff check passed. Full `pnpm test` reproduced only the three known unrelated Browser/package source-regex failures.
   commit: owner `5fc5b5aba6b478e8af0063ea2b9362277a6d7cb1`; canonical merge `c3c646061`
 
@@ -97,8 +97,8 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `af14c255b`
   files: App model catalog ownership, NewThread and RunConfigPicker consumers, focused tests
   base_commit: `af14c255b`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `86a0b33a7` in the next complete Runtime Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: App is the sole renderer owner of model catalog I/O, normalization, loading and error state; NewThread and RunConfigPicker consume ordinary props and retain only local selection/fallback derivation. Production `src` has one `listModels()` call instead of three. Fixed reviewer completed three rounds and passed after stale retry expectations and loading-edge protection were corrected. Focused tests passed 79/79, renderer build and diff check passed.
   commit: owner `a5b74443a17ec61a2357b205262b9fb9116cafa7`; canonical merge `9cd3ed9dc`
 
@@ -111,10 +111,14 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `af14c255b`
   files: feedback processor and feedback-specific live rollout-path copied read
   base_commit: `af14c255b`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical `86a0b33a7` in the next complete Runtime Capsule delivery.
+  status: installed_effective
+  next_action: None.
   validation: FeedbackRequestProcessor no longer depends on broad `LiveThreadInspectionRuntime`; `LiveThreadFeedbackRuntime` exposes one live-only copied rollout path for native/external threads while app-server retains live-first/cold-StateDb fallback policy. Fixed reviewer passed. Thread-service and app-server focused tests, targeted rustfmt, debug app-server build and diff check passed.
   commit: owner `3aa315f2c663e261c15737783bcf9d4a1a15ed6f`; canonical merge `86a0b33a7`
+
+### Code-health batch installed acceptance
+
+Complete Runtime Capsule `sha256:b80816020b40ec4bfddee52dcae2b4b5a317498bb5cb72e6ef957a62bbe8b31a` was built from canonical `bafe67e8a077874df369a151068fd237c0d58214`. Schema v2 and all 293 manifest entries were recomputed; target and runtime/app-server/helper binaries are darwin arm64; Electron main, preload and renderer are present in app.asar; default config is included; runtime and Computer Use helper passed deep/strict code-sign verification. Restart `call_283f7ee92b7b4a9fb87a838d57164e49` completed `committed_active`. Control revision 307369 reports externalCurrent, selected, activeLaunch and payloadRegistration on the new release, externalPrevious retains `sha256:45bbc383...`, pendingSelection is null and phase is running. Process paths for Electron, renderer and app-server resolve to the new artifact. Installed CDP smoke attached to port 9223, confirmed Electron 37.10.3 and the new artifact URL, rendered Projects/Conversation/Right Panel/Terminal surfaces, and reported zero console errors or warnings.
 
 - id: computer-use-cursor-latency
   owner: /self/owner_dev_3
