@@ -20,6 +20,25 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: computer-use-exact-window-coordinate-click
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `feature/computer-use-coordinate-click`
+  task_type: complex_runtime_tool_feature
+  depends_on: canonical `eb9ad817f`; installed Computer Use exact-binding and post-action visual contracts
+  files: Computer Use native/helper coordinate click dispatch, model-visible action schema/result compaction and focused tests; JS orchestration, scroll, drag, keyboard/hotkey and UI design excluded
+  base_commit: `eb9ad817f`
+  status: deving
+  design_intent: Restore the user-requested real coordinate click for applications whose content Accessibility tree is unavailable, while keeping every click bound to an exact observed application/window and producing truthful typed dispatch and post-action evidence.
+  current_problem_model: `computer.act` accepts x/y, but `coordinateClick` currently requires the point to resolve to an actionable AX element. Codex exposes only `AXWindow`, so exact-bound clicks are blocked and agents resort to unsafe global CoreGraphics scripts. The replacement must use a trusted helper dispatch only after exact PID/window identity, fresh observation and geometry checks; it must not become an unbound desktop click.
+  invariants: Exact binding token, target PID/bundle/window identity, observation generation and geometry remain authoritative; coordinates must be finite and inside the bound window; stale/background/occluded/closed/recreated targets must fail closed; every side effect passes existing confirmation/policy/audit; no target activation/raise or system pointer movement; successful dispatch returns executed/recipient evidence and same-window post-action observation/visual proof.
+  prohibited_paths: No global/unbound CoreGraphics fallback; no shell/AppleScript/cliclick; no weakening binding, geometry, permission, risk or audit gates; no fake success from event-post return alone; no JS/Node orchestration, scroll/drag/key/hotkey scope expansion, broad state machine or persistence work.
+  regression_matrix: AX-rich click retains semantic AX action; AX-absent exact-bound foreground click succeeds through constrained coordinate dispatch; outside-window/non-finite/stale observation/geometry/window recreation/background/occluded/minimized/closed/permission denied/confirmation blocked all send no event; correct Retina/display geometry; recipient identity and audit; post-action screenshot identity; result-budget compaction retains action/status/policy/execution/limitation; native/JS schema parity.
+  next_action: Owner implements the minimum sufficient coordinate-click fallback, reuses the fixed reviewer, runs focused native/manager/MCP tests plus non-release relevant build, and delivers one commit with design/risk evidence.
+  validation: Pending.
+  commit: Pending.
+
 - id: markdown-image-lightbox
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
