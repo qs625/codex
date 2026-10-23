@@ -20,6 +20,34 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: compact-canonical-tools-anchor
+  owner: /self/owner_dev_2
+  reviewer: /self/owner_dev_2/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  branch: `fix/compact-tools-anchor`
+  task_type: complex_frontend_recovery_bugfix
+  depends_on: canonical `4aea37b5d`
+  files: Conversation/thread Compact projection and focused tests; Markdown/Electron local image paths excluded
+  base_commit: `4aea37b5d`
+  status: merged_pending_capsule_delivery
+  next_action: Build and activate one complete Runtime Capsule from canonical main, then verify the latest committed Compact orders marker/summary → Init Context → canonical Tools, keeps exactly one Tools item, and survives reload.
+  validation: Installed baseline `/tmp/morpheus-compact-tools-top-baseline.png` and CDP DOM prove `Initialization Tools · Tools` remained the first conversation item. The fix matches the typed canonical initializationTools/compactionTools item and moves it only when a latest committed Compact has a following ordinary Init Context; provisional/no-Compact/missing-context paths retain prior behavior. Conversation/thread/virtualization focused tests passed, including the cross-turn fixture; conversation suite passed 108/108; production renderer build and diff check passed. Fixed reviewer passed after three rounds.
+  commit: owner `38c7df1fa8c3e339f4113d9618c0f952e853e64e`; canonical merge `ea0add258`
+
+- id: markdown-local-image-rendering
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/markdown-local-images`
+  task_type: electron_frontend_user_visible_bugfix
+  depends_on: canonical `4aea37b5d`
+  files: Markdown image component/resolver, Conversation cwd plumbing, narrow trusted local raster preview boundary, CSS and focused tests; Compact projection excluded
+  base_commit: `4aea37b5d`
+  status: merged_pending_capsule_delivery
+  next_action: Build and activate one complete Runtime Capsule from canonical main, then verify real Conversation and Markdown-file preview rendering for project-relative/absolute raster images plus bounded missing/oversize/SVG failures and reload parity.
+  validation: A dedicated preload IPC returns only validated PNG/JPEG/WebP/GIF bytes; renderer uses temporary blob URLs. Conversation resolves relative paths from thread cwd and Markdown file previews from the file directory. Extension plus magic bytes, regular-file checks and 20 MiB pre/post-read limits constrain access; SVG, data/javascript URLs, arbitrary renderer file URLs and generic readFile remain unavailable. Reviewer found and owner fixed the RightPanel base directory, stat/read race, onError blob revocation and Windows drive/UNC handling, then passed re-review. Electron tests passed 85/85, focused aggregate 171/172 and full suite 1675/1678 with only three known unrelated source-regex failures; production build and diff checks passed.
+  commit: owner `fe5677f77b622f8bb9a381031547d07562311c1e`; canonical merge `8ae4a583eb81280107b9690913c0464dcbc194cf`
+
 - id: code-health-21-composer-submission-ownership
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer

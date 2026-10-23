@@ -1,11 +1,11 @@
 ---
 name: ui-design
-description: "my-codex 的 baseline-first UI 设计流程。适用于设计或实现新 UI、现有组件的新状态、root-worker 页面/面板/dashboard/前端交互，以及整体 App UI 重构；必须先检查并捕获当前真实 UI 作为 baseline，再在真实产品上下文中生成或实现新状态，必要时用 image_gen 建立统一设计锚点。"
+description: "my-codex 的 baseline-first UI 设计流程。适用于设计或实现新 UI、现有组件的新状态、root-worker 页面/面板/dashboard/前端交互，以及整体 App UI 重构；必须捕获当前真实 UI 和参考 App 的真实 UI 截图，再基于这些视觉证据生成自己的上下文 UI 图片，并用图片完整展示关键操作步骤及每一步之后的 UI 状态。"
 ---
 
 # UI 设计流程
 
-做 UI 任务时使用本 skill。目标是避免模型从需求直接跳到写代码，也避免把 image_gen 当成“凭空想 UI”的入口。稳定流程是：先观察当前真实 UI 并建立 baseline，再明确产品语义和交互 contract，把新状态放回当前产品上下文生成设计锚点，最后从 baseline 与新稿的差异中提炼可执行 design brief。
+做 UI 任务时使用本 skill。目标是避免模型从需求直接跳到写代码，也避免把 image_gen 当成“凭空想 UI”的入口。稳定流程是：先观察当前真实 UI 并建立 baseline，再取得参考 App 的真实 UI 截图，明确产品语义和交互 contract，基于这些视觉证据生成自己的上下文 UI 图片与完整状态 storyboard，最后从 baseline、参考图和新稿的差异中提炼可执行 design brief。
 
 在 Morpheus source workspace 中开始设计前，读取项目级
 [`../../design/ui-preferences.md`](../../design/ui-preferences.md)。它记录稳定设计偏好；
@@ -16,16 +16,30 @@ description: "my-codex 的 baseline-first UI 设计流程。适用于设计或�
 
 有意义的 UI 改动，不要从产品请求直接进入代码实现，也不要在产品语义还薄的时候直接调用 image_gen。
 
-任何非平凡 UI 任务，都必须先获得当前 UI baseline，再产出语义 contract 和设计锚点：
+任何非平凡 UI 任务，都必须先获得当前 UI baseline 和参考 App 截图，再产出语义 contract、设计锚点与状态 storyboard：
 
 1. 用当前运行中的产品、用户提供的截图或仓库里的最新可运行页面，捕获目标 surface 的真实截图和状态；不得用记忆、旧 mockup 或孤立组件代替可获得的当前 UI。
-2. 记录 baseline 的布局、信息层级、尺寸/密度、滚动边界、已有组件模式、状态表达和主要问题。
-3. 整理产品语义：用户任务、入口、运行中状态、确认/取消/接管、错误恢复、审计证据、完成证明、与现有界面的关系、禁止误导用户的表达。
-4. 当其他已安装 App 存在相关成熟功能时，可用 Computer Use 实际观察其 UI 和交互，提炼可迁移模式；外部 App 只作为 comparative reference，不替代当前产品 baseline。
-5. 如果已有 design brief / pattern library，连同 baseline 一起复用；旧设计稿不能覆盖当前产品事实。
-6. 基于 baseline、comparative references 和语义 contract，用一次 `image_gen` 生成组件新状态的 contextual extension mockup，或整体 App 重构的完整 composite mockup。
+2. 选择 1–3 个与任务直接相关的参考 App，取得它们对应工作流的真实 UI 截图。优先实际运行并截图；其次使用用户提供、官方发布或仓库内可验证的截图。不得只用文字描述参考 App。
+3. 把 baseline 与参考 App 截图放入同一 reference board 或可并排查看的图片集合，标注每张图的来源、采用模式与拒绝模式。
+4. 记录 baseline 的布局、信息层级、尺寸/密度、滚动边界、已有组件模式、状态表达和主要问题。
+5. 整理产品语义：用户任务、入口、运行中状态、确认/取消/接管、错误恢复、审计证据、完成证明、与现有界面的关系、禁止误导用户的表达。
+6. 如果已有 design brief / pattern library，连同 baseline 一起复用；旧设计稿不能覆盖当前产品事实。
+7. 基于 baseline、参考 App 截图和语义 contract，生成自己的 contextual UI 图片。图片必须保留真实产品上下文，不能只是文字 wireframe 或孤立组件。
+8. 把完整操作流程拆为关键步骤，并为每一步生成操作后的 UI 状态图。可使用一张按顺序排列的 storyboard，也可使用继承同一设计系统的多张状态图；不能只用文字描述状态变化。
 
-不要为多个组件分别独立生成图片。这样会导致风格漂移。
+不要为多个组件分别生成互不相关的孤立图片。组件图和状态图必须属于同一 contextual design system，并能按操作顺序连成完整工作流。
+
+## 强制图片交付
+
+每次非平凡 UI 设计至少交付以下视觉证据：
+
+1. 当前产品 baseline 截图。
+2. 参考 App 的真实 UI 截图，通常 1–3 个。
+3. 带来源、采用/拒绝标注的 reference comparison board。
+4. 基于参考图生成的自己的完整上下文 UI 图片。
+5. 覆盖关键操作步骤的 state storyboard；每一步必须同时写明触发动作并展示动作完成后的 UI。
+
+缺少任一项时，UI 设计不能标记为完成。Markdown design brief、表格、线框或交互说明只能补充图片，不能替代图片。
 
 ## Baseline-first 规则
 
@@ -72,9 +86,9 @@ baseline brief 至少记录：
 - 应保留的产品结构和已建立模式。
 - 当前 UI 的具体问题，而不是笼统写“需要更美观”。
 
-### 2. 可选：用 Computer Use 观察相关 App
+### 2. 捕获参考 App 的真实 UI
 
-当任务涉及成熟的通用产品模式，且本机已有相关 App 时，可在生成设计稿前做一次有目的的 comparative UI study。例如：
+每个非平凡 UI 任务都要选择有直接参考价值的 App，并在生成设计稿前做一次有目的的 comparative UI study。例如：
 
 - IDE、代码 agent 或终端产品的 project/thread navigation、tool activity、diff、terminal 和 inspector。
 - 浏览器、文件管理器或知识工具的多标签、搜索、历史、侧栏和详情面板。
@@ -83,18 +97,18 @@ baseline brief 至少记录：
 执行规则：
 
 1. 先完成 Morpheus 当前 UI baseline，再选择最多 1–3 个与当前功能直接相关的 App；不要无目标浏览。
-2. 使用 Computer Use 的 inventory/observe/bind 能力查看真实窗口；只做完成设计研究所需的最小交互。
-3. 记录每个参考 App 的具体功能、适用模式、不可迁移部分和原因。重点观察信息架构、交互序列、状态反馈、键盘/鼠标入口和错误恢复，不按“看起来漂亮”笼统评价。
-4. 输出一份简短 reference matrix：
+2. 使用 Computer Use、浏览器/CDP 或参考 App 自带的运行环境查看真实窗口并截图；只做完成设计研究所需的最小交互。
+3. 截图必须覆盖与本任务相同或相近的核心状态，不能只截首页、营销页或无关空态。
+4. 记录每个参考 App 的具体功能、适用模式、不可迁移部分和原因。重点观察信息架构、交互序列、状态反馈、键盘/鼠标入口和错误恢复，不按“看起来漂亮”笼统评价。
+5. 输出带真实截图的 reference board，并附简短 reference matrix：
    - `reference`
+   - `screenshot / source`
    - `observed pattern`
    - `why it helps this task`
    - `adapt for Morpheus`
    - `reject / do not copy`
-5. 将选中的模式翻译为 Morpheus 的产品语义和现有 design tokens；不得直接克隆其他 App。
-6. 无相关 App、窗口不可访问或 Computer Use 权限不足时，记录限制并继续 baseline-first 流程，不得因此阻塞设计。
-
-Computer Use 参考是可选研究步骤，不是每个小型 UI 修改的强制成本。整体 App 重构、主要导航、复杂 inspector、timeline 或多状态工作流应优先考虑使用。
+6. 将选中的模式翻译为 Morpheus 的产品语义和现有 design tokens；不得直接克隆其他 App。
+7. 本机 App 不可访问时，改用用户提供、官方发布、仓库 fixture 或可验证网页截图，并明确来源与可信度。找不到可用参考截图时，先向用户说明缺口并请求参考；不得假装已完成参考研究。
 
 ### 3. 定义产品语义 contract
 
@@ -113,14 +127,14 @@ Computer Use 参考是可选研究步骤，不是每个小型 UI 修改的强制
 
 这一节要先写成人能判断的 brief，再进入 image_gen。image_gen 的 prompt 应该是语义 contract 的压缩和视觉化，不应替代这个判断。
 
-### 4. 选择输出尺度并生成一张上下文 mockup
+### 4. 选择输出尺度并生成上下文 UI 图片
 
 先选择一种尺度：
 
 - `component-state extension`：某个现有组件或局部工作流的新状态。必须把组件放回 baseline 的真实页面或面板上下文，周边 UI 保持可识别。
 - `full-app redesign`：整体 App UI 重构。必须覆盖 baseline 中的主要导航、工作区、辅助 surface 和核心状态，形成完整窗口 composite mockup。
 
-如果需要视觉方向，只调用一次 `image_gen`。调用前必须已有 baseline brief 和语义 contract；若做过 comparative study，还必须写入经过选择和适配的参考模式。prompt 必须明确引用 baseline 中要保留的结构、允许改变的范围和目标新状态。
+生成前必须已有 baseline brief、参考 App 截图和语义 contract。把 baseline 与参考截图作为 image input，prompt 必须明确引用要保留的结构、从每个参考中采用/拒绝的模式、允许改变的范围和目标新状态。
 
 适合生成：
 
@@ -167,7 +181,30 @@ Forbidden visuals or implications:
 Output one cohesive design language for layout, spacing, typography, color, controls, status indicators, and interaction affordances.
 ```
 
-### 5. 审图并提炼差异化 design brief
+### 5. 生成完整操作状态 storyboard
+
+先把工作流写成 `动作 → 系统状态变化 → 用户下一步`，再用图片逐步表达。至少覆盖自然工作流中的关键节点：
+
+- 入口 / 初始状态。
+- 用户触发操作后的即时反馈。
+- loading / running / streaming。
+- 选中、展开、筛选或导航后的状态。
+- confirmation / approval / permission。
+- blocked / error / retry / takeover。
+- completion 与结果证明。
+- reload / restored / stale（如果产品支持持久化状态）。
+- empty / disabled / narrow-width（如果它们会自然出现）。
+
+每个步骤都必须包含：
+
+- 操作名称与触发控件。
+- 操作后的完整上下文 UI 图片。
+- 相对上一步发生变化的组件。
+- 下一步可执行操作。
+
+优先用一张编号 storyboard 同时展示全部步骤，确保视觉语言和布局连续。状态较多或单张图不可读时，可生成多张，但后续图片必须明确继承第一张的布局、token、组件和数据，不能每一步重新设计。
+
+### 6. 审图并提炼差异化 design brief
 
 生成 mockup 后，不要直接照图写代码。先与 baseline 并排审图：确认它是否尊重语义 contract，是否保持应保留的工作流，是否误导用户，是否把某个 surface 的职责画错，是否过度装饰或过度庞大。只有通过审图的部分才能进入实现 brief；不符合语义的细节要明确剔除或改写。
 
@@ -189,13 +226,13 @@ Output one cohesive design language for layout, spacing, typography, color, cont
 
 这份 brief 才是实现依据。
 
-### 6. 按 brief 实现
+### 7. 按 brief 实现
 
 owner 实现时必须遵守 design brief 和项目现有模式。优先复用本地组件、CSS 习惯、图标体系和状态/数据流。
 
 实现必须覆盖目标用户自然会遇到的状态，不能只做静态 mock。
 
-### 7. 做视觉和行为验证
+### 8. 做视觉和行为验证
 
 前端 UI 验证至少考虑：
 
@@ -204,6 +241,7 @@ owner 实现时必须遵守 design brief 和项目现有模式。优先复用本
 - 长文本、空态、加载、错误、窄屏。
 - 如果 UI 依赖 persisted thread state，要检查 reload/restored path。
 - 使用与 baseline 相同或可比较的 viewport 截取 after screenshot，并按 design brief 做 before/after 对照。
+- 按设计 storyboard 重放完整操作序列，并为每个关键步骤截取实现后的 UI；逐图比较设计态与实现态，不能只验最终页面。
 
 review 时先验设计，再看测试。测试通过不代表 UI 符合设计。
 
@@ -258,7 +296,9 @@ UI 任务的 PM brief 应包含：
 - 任务是 component-state extension 还是 full-app redesign。
 - baseline 中必须保留、允许调整和明确删除的内容。
 - 是否需要 Computer Use comparative study；需要时明确目标 App、待观察功能和研究边界。
-- 如果需要 `image_gen`，明确要生成 composite mockup 还是 extension mockup。
+- 参考 App 的真实截图来源，以及必须进入 reference board 的采用/拒绝模式。
+- 要生成的 composite/extension UI 图片和完整 state storyboard。
+- 操作步骤清单，以及每一步操作后必须展示的 UI 状态图。
 - design brief，或要求 owner 在编码前先产出 design brief。
 - 必须覆盖的状态和响应式检查。
 - 需要遵循的现有项目 UI 文件。
@@ -268,7 +308,9 @@ owner 交付应包含：
 
 - 使用的 baseline：当前 UI 截图、运行态和 viewport。
 - 使用的 comparative references、reference matrix，以及采用/拒绝结论。
+- reference board：必须包含参考 App 的真实截图。
 - 使用的设计锚点：baseline、现有 design brief 和 `image_gen` mockup。
+- 完整 state storyboard，逐步标注动作和操作后的 UI。
 - 提炼或更新后的 design brief。
 - 修改文件。
 - 已做的视觉/状态验证。
@@ -281,7 +323,9 @@ owner 交付应包含：
 
 - 有可信的当前 UI baseline；新稿不是凭空生成。
 - 若使用其他 App 作为参考，已说明采用/适配/拒绝，不存在直接克隆或语义偷换。
+- reference board 实际包含参考 App 截图，而不是只有文字名称或描述。
 - 组件稿位于真实上下文；整体重构覆盖现有核心工作流。
+- 每个关键操作步骤都有操作后的 UI 图片；文字说明没有替代状态图。
 - 实现遵守 design brief，而不是只满足文字需求。
 - 新组件融入现有产品语言。
 - 长内容和窄屏下布局稳定。
