@@ -3456,6 +3456,7 @@ dependencies = [
 name = "codex-shell-utils"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "base64 0.22.1",
  "codex-utils-absolute-path",
  "once_cell",
