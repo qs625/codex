@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-76-memory-service-local-test-backend-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-76-memory-service-local-test-backend-owner`
+  task_type: backend_test_compile_contract_fix
+  depends_on: canonical `baf1ac06e`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/memory-service/src/mcp/local_tests.rs` stale backend imports and only directly affected memory-service test module declarations
+  base_commit: `baf1ac06e`
+  status: owner_assigned
+  design_intent: Restore memory-service all-target compilation by making local MCP tests import result-limit constants from their current `mcp::backend` owner instead of a removed crate-root backend path.
+  current_problem_model: Canonical workspace all-target check fails with two E0432 errors for `crate::backend::{DEFAULT_LIST_MAX_RESULTS, DEFAULT_SEARCH_MAX_RESULTS}`. Compiler resolution shows `crate::mcp::backend`; the owner must verify module visibility/history and ensure the stale imports are not evidence of a missing public re-export.
+  invariants: Default list/search limits, local MCP search/list behavior, production module visibility and public memory-service API remain unchanged.
+  prohibited_paths: No crate-root compatibility re-export solely for tests, no production visibility expansion, no changing limit values or assertions, no broad module move, no warning suppression, and no bundling unrelated protocol/MCP warnings.
+  expected_shape: Audit the module move/history and current test owner, then update only the two stale test imports to the narrowest valid current path, or stop if a real production re-export contract is proven.
+  regression_matrix: Memory-service all-target check; full memory-service tests; exact stale-path search; workspace all-target progress at least beyond memory-service (remaining independent warnings recorded separately); target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner confirms current ownership, fixes only the stale imports, obtains fixed-reviewer Pass and commits in dev.
+  validation: Canonical workspace all-target check currently fails nonzero at exactly the two stale imports before completing the workspace; app-server-protocol unused import and mcp-service fake metadata warning are separately scoped and excluded.
+  commit: Pending.
+
 - id: code-health-75-manual-compaction-summary-selection
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
