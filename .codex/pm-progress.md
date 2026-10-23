@@ -277,7 +277,7 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `19f04d570`
   files: move the 23 app policy/config tests from `thread-service/src/connectors_tests.rs` to an mcp-service app-tools test owner, move the 3 connector-ID/tool-suggest tests to the mcp-service connectors test owner, delete the thread-service orphan, and add only minimal test-only dependencies if unavoidable; production code excluded
   base_commit: `19f04d570`
-  status: owner_assignment_pending
+  status: owner_in_progress
   design_intent: Reattach all 26 unique connector tests to the crates/modules that now own the production behavior, eliminating a 1,048-line zero-owner thread-service orphan without losing coverage or reviving the deleted thread-service connector facade.
   current_problem_model: History shows connectors production and tests moved together through core, session-runtime and thread-service until `3602a14ef4` deleted `thread-service/src/connectors.rs` and moved production behavior into mcp-service but left `connectors_tests.rs` behind. The orphan has 26 unique tests and no module declaration. Current owners are `mcp-service/src/app_tools.rs` for 23 policy/config/approval tests and `mcp-service/src/connectors.rs` for 3 connector-ID/tool-suggest tests; no exact duplicate coverage exists.
   invariants: Preserve all 26 test bodies and assertions except mechanical owner/import/fixture adaptation; production app policy, connector discovery, plugin/session/tool behavior and shared schema remain unchanged; private connector-ID helper tests stay within the owning module boundary.
