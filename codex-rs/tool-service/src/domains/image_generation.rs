@@ -677,11 +677,13 @@ mod tests {
         .expect("official path selector should parse");
         assert_eq!(args.referenced_image_paths.unwrap().len(), 1);
 
-        serde_json::from_value::<ImagegenArgs>(json!({
-            "prompt": "edit",
-            "image_attachment_ids": ["legacy"],
-        }))
-        .expect_err("non-official attachment selector must be rejected");
+        assert!(
+            serde_json::from_value::<ImagegenArgs>(json!({
+                "prompt": "edit",
+                "image_attachment_ids": ["legacy"],
+            }))
+            .is_err()
+        );
     }
 
     #[test]

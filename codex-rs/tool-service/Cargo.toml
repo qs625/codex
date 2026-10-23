@@ -56,4 +56,6 @@ codex-utils-string = { workspace = true }
 codex-secrets = { workspace = true }
 
 [dev-dependencies]
+codex-features = { workspace = true }
+pretty_assertions = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }

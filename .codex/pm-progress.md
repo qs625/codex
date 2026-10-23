@@ -48,19 +48,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: `code-health-21-tool-service-test-harness`
   task_type: backend_test_infrastructure_cleanup
-  depends_on: canonical `65d33ecf71b60ca436972f21559a19d8c3c3261a`
+  depends_on: canonical `2bc493c3366517f8e09d36af741d483f1c3b76a1`
   files: `codex-rs/tool-service` test-only dependencies/imports/mocks/helpers and directly affected focused tests; production tool schemas/dispatch/runtime behavior excluded unless required by evidence
-  base_commit: `65d33ecf71b60ca436972f21559a19d8c3c3261a`
-  status: owner_discovery_and_implementation_in_progress
+  base_commit: `2bc493c3366517f8e09d36af741d483f1c3b76a1`
+  status: owner_complete_pending_canonical_merge
   design_intent: Remove the long-standing codex-tool-service unit-test compile exception so tool schema/domain changes can be validated in their owning crate instead of relying on production lib checks and indirect downstream tests.
   current_problem_model: Multiple accepted changes since August report that `cargo test -p codex-tool-service <filter>` cannot compile because the test-only target has missing dev dependencies, stale imports and missing mock trait methods, while `cargo check -p codex-tool-service --lib` and app-server builds pass. The exact current error set must be reproduced and classified before edits.
   invariants: Production tool schemas, dispatch behavior, capability boundaries and runtime dependency ownership remain unchanged; test-only support must follow current narrow service traits rather than recreate removed broad facades; the full crate test target must compile, not merely one filtered test hidden behind another compile failure.
   prohibited_paths: No disabling tests, broad `allow` attributes, feature-gating broken modules away, restoring deleted runtime facades, adding production dependencies solely for tests, weakening assertions or opportunistic production refactors.
   expected_shape: Reproduce the authoritative current failures; rank them by shared root cause; apply the smallest coherent test-only dependency/import/mock updates; delete obsolete helpers/imports when superseded; add a regression guard only where needed to prevent recurrence.
   regression_matrix: Full codex-tool-service test target compiles and runs; previously blocked multi-agent/runtime-state/host-lifecycle/agent-role/tool-spec filtered tests execute; production lib check and debug app-server build pass; dependency additions are dev-only and minimal; no production behavior diff.
-  next_action: Fixed owner performs bounded discovery, implements the smallest sufficient harness cleanup, obtains fixed-reviewer Pass, and returns exact before/after compiler evidence plus focused/full validation.
-  validation: Historical progress entries repeatedly record missing test-only dependencies/imports/trait methods as the sole reason codex-tool-service unit tests could not serve as direct evidence; production library checks remained green.
-  commit: pending
+  next_action: PM merges the owner commit into canonical main; no Runtime Capsule delivery is required because the change is test-only.
+  validation: Authoritative before `cargo test --manifest-path codex-rs/Cargo.toml -p codex-tool-service --no-run --message-format short` failed with four harness-drift groups: missing direct test dependencies (`codex-features`, `pretty_assertions`), stale crate-root imports/removed broad planner symbols, a missing `CommandServiceSessionState::running_processes_for_thread` mock method, and obsolete hand-written broad goal capability mocks/current `GoalServiceApi` drift. The cleanup adds only dev dependencies, imports current owner crates directly, reuses `thread_service::test_support`, completes narrow mocks with panic-on-unexpected behavior, and deletes tests/helpers whose production subjects were removed. Fixed reviewer returned Pass twice, including the follow-up payload/assertion/deleted-test fixes. After: no-run passed; focused `multi_agents` 17/17, `runtime_state` 4/4, `host_lifecycle` 6/6 and `agent_role_load` 1/1 passed; full `codex-tool-service` 109/109 passed; `cargo check --manifest-path codex-rs/Cargo.toml -p codex-tool-service --lib` and `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server` passed; package-scoped rustfmt and `git diff --check` passed. Production schemas, dispatch, runtime behavior and dependency ownership are unchanged.
+  commit: `0026947bb` (`test: repair tool service test harness`)
 
 - id: computer-use-cross-app-input
   owner: /self/owner_dev_3

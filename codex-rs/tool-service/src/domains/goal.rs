@@ -217,46 +217,12 @@ fn completion_budget_report(goal: &ThreadGoal) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::any::Any;
     use std::sync::Mutex;
 
     use protocol::ThreadId;
     use protocol::models::ResponseInputItem;
     use thread_service_api::SessionCapabilityFuture;
-    use thread_service_api::ThreadCapability;
-    use thread_service_api::ThreadContextCapability;
     use tool_service_api::ToolOutput;
-
-    struct MockTurn;
-    struct MockSession;
-
-    impl ThreadCapability for MockTurn {
-        fn as_any(&self) -> &(dyn Any + Send + Sync) {
-            self
-        }
-    }
-
-    impl ThreadTurnCapability for MockTurn {}
-
-    impl ThreadContextCapability for MockSession {
-        fn as_any(&self) -> &(dyn Any + Send + Sync) {
-            self
-        }
-
-        fn into_any_arc(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
-            self
-        }
-
-        fn conversation_id(&self) -> ThreadId {
-            ThreadId::new()
-        }
-
-        fn require_persisted_state_db<'a>(
-            &'a self,
-        ) -> SessionCapabilityFuture<'a, Result<state_api::SharedStateDbRuntime, String>> {
-            Box::pin(async { unreachable!("mock goal api should handle state db access") })
-        }
-    }
 
     struct MockGoalApi {
         goal: Mutex<Option<ThreadGoal>>,
@@ -322,6 +288,92 @@ mod tests {
                 Ok(existing.clone())
             })
         }
+
+        fn begin_turn_goal_accounting<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+            _turn: &'a dyn ThreadTurnCapability,
+            _token_usage: protocol::protocol::TokenUsage,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async { unreachable!("goal tool dispatch does not begin turn accounting") })
+        }
+
+        fn account_non_goal_tool_completed<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+            _turn: &'a dyn ThreadTurnCapability,
+            _tool_name: &'a str,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async {
+                unreachable!("goal tool dispatch does not account non-goal tool completion")
+            })
+        }
+
+        fn account_goal_mutation_completed<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+            _turn: &'a dyn ThreadTurnCapability,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async {
+                unreachable!("goal tool dispatch does not account goal mutation completion")
+            })
+        }
+
+        fn finish_turn_goal_accounting<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+            _turn: &'a dyn ThreadTurnCapability,
+            _turn_completed: bool,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async { unreachable!("goal tool dispatch does not finish turn accounting") })
+        }
+
+        fn handle_goal_turn_abort<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+            _turn: Option<&'a dyn ThreadTurnCapability>,
+            _reason: protocol::protocol::TurnAbortReason,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async { unreachable!("goal tool dispatch does not handle turn aborts") })
+        }
+
+        fn maybe_continue_active_goal<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async { unreachable!("goal tool dispatch does not continue active goals") })
+        }
+
+        fn prepare_external_goal_mutation<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async {
+                unreachable!("goal tool dispatch does not prepare external goal mutations")
+            })
+        }
+
+        fn apply_external_goal_set<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+            _external_set: state_api::ExternalGoalSet,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async { unreachable!("goal tool dispatch does not set external goals") })
+        }
+
+        fn apply_external_goal_clear<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async { unreachable!("goal tool dispatch does not clear external goals") })
+        }
+
+        fn restore_goal_runtime_after_resume<'a>(
+            &'a self,
+            _session: &'a dyn ThreadContextCapability,
+        ) -> SessionCapabilityFuture<'a, Result<(), String>> {
+            Box::pin(async { unreachable!("goal tool dispatch does not restore goal runtime") })
+        }
     }
 
     fn function_call(tool_name: &str, call_id: &str, arguments: serde_json::Value) -> ToolCall {
@@ -360,12 +412,11 @@ mod tests {
             updated_at: 1,
         };
         let goal_api = Arc::new(MockGoalApi::with_goal(Some(existing.clone())));
-        let session = MockSession;
-        let turn = MockTurn;
+        let (session, turn) = thread_service::test_support::make_session_and_context().await;
         let response = dispatch(
             goal_api,
-            &session,
-            &turn,
+            session.as_ref(),
+            turn.as_ref(),
             function_call(
                 CREATE_GOAL_TOOL_NAME,
                 "create-goal-2",
@@ -389,12 +440,11 @@ mod tests {
     #[tokio::test]
     async fn update_goal_tool_rejects_pausing_goal() {
         let goal_api = Arc::new(MockGoalApi::with_goal(None));
-        let session = MockSession;
-        let turn = MockTurn;
+        let (session, turn) = thread_service::test_support::make_session_and_context().await;
         let response = dispatch(
             goal_api,
-            &session,
-            &turn,
+            session.as_ref(),
+            turn.as_ref(),
             function_call(
                 UPDATE_GOAL_TOOL_NAME,
                 "pause-goal",
@@ -426,12 +476,11 @@ mod tests {
             created_at: 1,
             updated_at: 1,
         })));
-        let session = MockSession;
-        let turn = MockTurn;
+        let (session, turn) = thread_service::test_support::make_session_and_context().await;
         let result = dispatch(
             goal_api,
-            &session,
-            &turn,
+            session.as_ref(),
+            turn.as_ref(),
             function_call(
                 UPDATE_GOAL_TOOL_NAME,
                 "complete-goal",
