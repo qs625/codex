@@ -29,14 +29,14 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `f80260bb9`; existing Markdown local-image and Conversation ImageLightbox contracts
   files: shared image lightbox/zoom component, Conversation and Markdown image renderers, focused tests and necessary styles; IPC/security/base-path contract excluded
   base_commit: `f80260bb9`
-  status: deving
+  status: owner_complete_pending_pm_acceptance
   design_intent: Reuse the existing accessible Conversation image lightbox for ready Markdown images without duplicating the implementation or changing image loading/security semantics.
   invariants: Local/remote loading and errors; object URL stability and exact revocation lifecycle; Markdown renderer identity; attachment lightbox behavior; keyboard/ARIA and body scroll lock; linked-image navigation semantics.
   prohibited_paths: No duplicate lightbox; no file URL or IPC widening; no system/window preview substitute; no cursor-only fake interaction; no blob rebuild/read on open-close; no broad Conversation refactor.
   regression_matrix: Local/remote click and keyboard open; all close paths; zoom/pan/copy; loading/error; blob stability/revoke; parent rerender; attachment parity; file preview and conversation Markdown; linked images; multiple images.
-  next_action: Owner implements through a shared component, reuses the fixed reviewer until Pass and runs focused/browser/build verification; PM then accepts, merges and delivers a complete Runtime Capsule.
-  validation: pending
-  commit: pending
+  next_action: PM reproduces the reported Conversation browser scrollTop failure on unmerged canonical main to classify it as pre-existing or task-caused; if independent, accept and merge, otherwise return to owner.
+  validation: Owner extracted the existing Conversation `ZoomableImage`/`ImageLightbox` into one dependency-neutral shared component and reused it from Markdown ready images; loading/error, IPC/basePath and blob lifecycle remain unchanged. Image-only Markdown links now yield one accessible lightbox control while ordinary links retain navigation. Fixed reviewer passed three static rounds. Reported focused tests passed 74/74, Markdown browser regression 1/1, production build and diff check passed. The broader Conversation browser regression failed twice before image steps at the existing initialization-tools virtual-list `scrollTop` assertion; canonical reproduction is pending.
+  commit: owner `1282877f2 fix: open markdown images in lightbox`
 
 - id: conversation-ui-redesign-v2-detailing
   owner: /self/ui_design
