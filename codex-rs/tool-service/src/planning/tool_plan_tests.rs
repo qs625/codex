@@ -2,7 +2,6 @@ use super::*;
 use crate::JsonSchema;
 use crate::ResponsesApiNamespace;
 use crate::ResponsesApiTool;
-use crate::ToolName;
 use codex_features::Feature;
 use codex_features::Features;
 use model_service_api::HostedWebSearchCapability;
@@ -17,6 +16,7 @@ use protocol::openai_models::WebSearchToolType;
 use protocol::protocol::SessionSource;
 use serde_json::json;
 use std::collections::BTreeMap;
+use tool_config::ToolsConfigParams;
 
 #[test]
 fn hosted_model_tool_specs_exclude_native_image_generation() {
@@ -24,7 +24,7 @@ fn hosted_model_tool_specs_exclude_native_image_generation() {
     features.enable(Feature::ImageGeneration);
     let model_info = model_info();
     let available_models = Vec::new();
-    let config = ToolsConfig::new(&crate::ToolsConfigParams {
+    let config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
         available_models: &available_models,
         features: &features,
@@ -54,7 +54,7 @@ fn unavailable_image_generation_does_not_remove_hosted_web_search() {
     features.enable(Feature::ImageGeneration);
     let model_info = model_info();
     let available_models = Vec::new();
-    let config = ToolsConfig::new(&crate::ToolsConfigParams {
+    let config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
         available_models: &available_models,
         features: &features,
@@ -166,7 +166,7 @@ fn unavailable_hosted_web_search_does_not_remove_non_hosted_search_tool() {
     let mut model_info = model_info();
     model_info.supports_search_tool = true;
     let available_models = Vec::new();
-    let config = ToolsConfig::new(&crate::ToolsConfigParams {
+    let config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
         available_models: &available_models,
         features: &features,
@@ -194,7 +194,7 @@ fn unavailable_hosted_web_search_does_not_remove_non_hosted_search_tool() {
 fn explicit_unavailable_hosted_web_search_is_recorded_for_local_rejection() {
     let model_info = model_info();
     let available_models = Vec::new();
-    let config = ToolsConfig::new(&crate::ToolsConfigParams {
+    let config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
         available_models: &available_models,
         features: &Features::with_defaults(),
@@ -215,44 +215,6 @@ fn explicit_unavailable_hosted_web_search_is_recorded_for_local_rejection() {
         config.unsupported_hosted_web_search_mode,
         Some(WebSearchMode::Live)
     );
-}
-
-#[test]
-fn filter_tool_specs_for_agent_filters_namespace_children() {
-    let config =
-        tools_config_with_agent_tool_patterns(vec!["test_server/do_something_cool".to_string()]);
-    let specs = vec![namespace_spec(
-        "test_server/",
-        "",
-        vec![
-            function_tool("do_something_cool", "Do something cool"),
-            function_tool("delete_everything", "Delete everything"),
-        ],
-    )];
-
-    assert_eq!(
-        filter_tool_specs_for_agent(&config, specs),
-        vec![namespace_spec(
-            "test_server/",
-            "",
-            vec![function_tool("do_something_cool", "Do something cool")]
-        )]
-    );
-}
-
-#[test]
-fn filter_tool_specs_for_agent_keeps_whole_namespace_on_namespace_match() {
-    let config = tools_config_with_agent_tool_patterns(vec!["test_server/*".to_string()]);
-    let specs = vec![namespace_spec(
-        "test_server/",
-        "",
-        vec![
-            function_tool("do_something_cool", "Do something cool"),
-            function_tool("delete_everything", "Delete everything"),
-        ],
-    )];
-
-    assert_eq!(filter_tool_specs_for_agent(&config, specs.clone()), specs);
 }
 
 #[test]
@@ -317,122 +279,6 @@ fn code_mode_exec_plan_sorts_namespaced_tools_after_plain_tools() {
     );
 }
 
-#[test]
-fn plan_tool_registry_entries_splits_host_entries_from_model_visible_specs() {
-    let mut config = tools_config_with_agent_tool_patterns(vec![
-        "safe*".to_string(),
-        "mcp__server__allowed".to_string(),
-    ]);
-    config.code_mode_enabled = true;
-    config.search_tool = true;
-    config.namespace_tools = true;
-
-    let deferred_search_info = ToolSearchInfo::from_spec(
-        "allowed deferred tool".to_string(),
-        ToolSpec::Function(function_tool("allowed", "Allowed deferred tool")),
-        None,
-    )
-    .expect("function spec should be searchable");
-    let entries = vec![
-        TestRegistryEntry {
-            name: ToolName::plain("safe_direct"),
-            exposure: ToolExposure::Direct,
-            spec: Some(ToolSpec::Function(function_tool(
-                "safe_direct",
-                "Direct tool",
-            ))),
-            search_info: None,
-        },
-        TestRegistryEntry {
-            name: ToolName::plain("safe_model_only"),
-            exposure: ToolExposure::DirectModelOnly,
-            spec: Some(ToolSpec::Function(function_tool(
-                "safe_model_only",
-                "Model only tool",
-            ))),
-            search_info: None,
-        },
-        TestRegistryEntry {
-            name: ToolName::namespaced("mcp__server__", "allowed"),
-            exposure: ToolExposure::Deferred,
-            spec: Some(namespace_spec(
-                "mcp__server__",
-                "Server tools",
-                vec![function_tool("allowed", "Allowed deferred tool")],
-            )),
-            search_info: Some(deferred_search_info.clone()),
-        },
-        TestRegistryEntry {
-            name: ToolName::plain("blocked"),
-            exposure: ToolExposure::Direct,
-            spec: Some(ToolSpec::Function(function_tool("blocked", "Blocked tool"))),
-            search_info: None,
-        },
-    ];
-
-    let plan = plan_tool_registry_entries(
-        &config,
-        entries,
-        vec![ToolSpec::Function(function_tool(
-            "safe_hosted",
-            "Hosted tool",
-        ))],
-    );
-
-    assert_eq!(
-        plan.entries
-            .iter()
-            .map(|entry| entry.name.to_string())
-            .collect::<Vec<_>>(),
-        vec!["safe_direct", "safe_model_only", "mcp__server__allowed"]
-    );
-    assert_eq!(plan.deferred_search_infos, vec![deferred_search_info]);
-    assert!(plan.deferred_tools_available);
-
-    let model_visible_names = plan
-        .model_visible_specs
-        .iter()
-        .map(ToolSpec::name)
-        .collect::<Vec<_>>();
-    assert_eq!(
-        model_visible_names,
-        vec!["safe_direct", "safe_model_only", "safe_hosted"]
-    );
-
-    let code_mode_nested_names = plan
-        .code_mode_nested_tool_specs
-        .iter()
-        .map(ToolSpec::name)
-        .collect::<Vec<_>>();
-    assert_eq!(code_mode_nested_names, vec!["safe_direct", "mcp__server__"]);
-}
-
-#[derive(Clone)]
-struct TestRegistryEntry {
-    name: ToolName,
-    exposure: ToolExposure,
-    spec: Option<ToolSpec>,
-    search_info: Option<ToolSearchInfo>,
-}
-
-impl ToolRegistryEntry for TestRegistryEntry {
-    fn tool_name(&self) -> ToolName {
-        self.name.clone()
-    }
-
-    fn spec(&self) -> Option<ToolSpec> {
-        self.spec.clone()
-    }
-
-    fn exposure(&self) -> ToolExposure {
-        self.exposure
-    }
-
-    fn search_info(&self) -> Option<ToolSearchInfo> {
-        self.search_info.clone()
-    }
-}
-
 fn function_tool(name: &str, description: &str) -> ResponsesApiTool {
     ResponsesApiTool {
         name: name.to_string(),
@@ -459,24 +305,6 @@ fn namespace_spec(name: &str, description: &str, tools: Vec<ResponsesApiTool>) -
     })
 }
 
-fn tools_config_with_agent_tool_patterns(patterns: Vec<String>) -> ToolsConfig {
-    let features = Features::with_defaults();
-    let model_info = model_info();
-    let available_models = Vec::new();
-    ToolsConfig::new(&crate::ToolsConfigParams {
-        model_info: &model_info,
-        available_models: &available_models,
-        features: &features,
-        provider_capabilities: ProviderCapabilities::default(),
-        web_search_mode: Some(WebSearchMode::Live),
-        web_search_mode_explicitly_configured: false,
-        session_source: SessionSource::Cli,
-        permission_profile: &PermissionProfile::Disabled,
-        windows_sandbox_level: WindowsSandboxLevel::Disabled,
-    })
-    .with_agent_tool_patterns(Some(patterns))
-}
-
 fn web_search_tools_config(
     model_preference: WebSearchToolType,
     provider_capability: WebSearchContentCapability,
@@ -486,7 +314,7 @@ fn web_search_tools_config(
     let mut model_info = model_info();
     model_info.web_search_tool_type = model_preference;
     let available_models = Vec::new();
-    ToolsConfig::new(&crate::ToolsConfigParams {
+    ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
         available_models: &available_models,
         features: &features,

@@ -552,6 +552,7 @@ mod tests {
     use command_service_api::CommandSessionError;
     use command_service_api::CommandWaitOperation;
     use command_service_api::CommandWaitRequest;
+    use command_service_api::RunningCommandSnapshot;
     use command_service_api::UserShellRunRequest;
     use command_service_api::WriteStdinOutput;
     use command_service_api::WriteStdinRequest;
@@ -662,6 +663,13 @@ mod tests {
             _thread_id: protocol::ThreadId,
         ) -> CommandServiceFuture<'a, bool> {
             Box::pin(async { panic!("unexpected has_running_process_for_thread") })
+        }
+
+        fn running_processes_for_thread<'a>(
+            &'a self,
+            _thread_id: protocol::ThreadId,
+        ) -> CommandServiceFuture<'a, Vec<RunningCommandSnapshot>> {
+            Box::pin(async { panic!("unexpected running_processes_for_thread") })
         }
 
         fn terminate_all_processes<'a>(&'a self) -> CommandServiceFuture<'a, ()> {

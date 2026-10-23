@@ -56,7 +56,7 @@ fn tool_output_json(result: &AnyToolResult) -> serde_json::Value {
     let protocol::models::ResponseInputItem::FunctionCallOutput { output, .. } = response else {
         panic!("expected function call output");
     };
-    let text = output.to_text().expect("function output text");
+    let text = output.body.to_text().expect("function output text");
     serde_json::from_str(&text).expect("json response")
 }
 

@@ -1,11 +1,11 @@
 use super::*;
 use crate::JsonSchema;
-use crate::request_user_input_available_modes;
 use codex_features::Feature;
 use codex_features::Features;
 use pretty_assertions::assert_eq;
 use protocol::config_types::ModeKind;
 use std::collections::BTreeMap;
+use tool_config::request_user_input_available_modes;
 
 fn default_mode_enabled_available_modes() -> Vec<ModeKind> {
     let mut features = Features::with_defaults();

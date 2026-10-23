@@ -1,11 +1,11 @@
 use super::*;
-use crate::ResponsesApiWebSearchFilters;
-use crate::ResponsesApiWebSearchUserLocation;
 use pretty_assertions::assert_eq;
 use protocol::config_types::WebSearchContextSize;
 use protocol::config_types::WebSearchFilters;
 use protocol::config_types::WebSearchUserLocation;
 use protocol::config_types::WebSearchUserLocationType;
+use tool_service_api::ResponsesApiWebSearchFilters;
+use tool_service_api::ResponsesApiWebSearchUserLocation;
 
 #[test]
 fn web_search_tool_preserves_configured_options() {
