@@ -155,7 +155,7 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_code_health
   depends_on: canonical installed delivery of code-health-36 through 40
   files: app-server binary main release/debug cfg imports/constants and focused startup/config tests; managed-config behavior, plugin startup semantics and public CLI excluded
-  base_commit: pending delivery-record commit
+  base_commit: `fd31eb8cc`
   status: owner_assignment_pending
   design_intent: Align app-server main imports and managed-config constants with the exact cfg branches that own them, eliminating release-only dead surface without changing startup behavior.
   current_problem_model: The complete release Capsule build succeeds but reports release-only warnings for unused `PluginStartupTasks`, `MANAGED_CONFIG_PATH_ENV_VAR`, and `DISABLE_MANAGED_CONFIG_ENV_VAR` in `app-server/src/main.rs`; the normal debug build did not expose them. They may belong only to debug/test/plugin-enabled branches or reveal a cfg mismatch. The owner must trace their release/debug/feature consumers before changing cfg.
