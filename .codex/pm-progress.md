@@ -208,25 +208,25 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: On the unmodified base, both target tests reproduced independently with `RUST_MIN_STACK=16777216`: stopped resume failed when reserving `/codex_home` after the source thread had terminated, while bounded shutdown failed when starting its second live root. The failures had separate fixture causes. The stopped-resume test shut down the concrete thread but left its live entry and cwd-derived root path registered in `ThreadService`; it now explicitly removes that stopped source before resuming the same persisted thread id and rollout. The bounded-shutdown test attempted to model two simultaneous roots with the same cwd, which correctly collided in the global `/` namespace; its second root now uses a real second project directory under the test tempdir while sharing the same manager and home. No production namespace, path derivation or cleanup code changed. Fixed reviewer returned Pass with no P0/P1/P2, coverage gap or unrelated churn. Each target test passed twice with the larger stack and once with the default stack. The single-threaded manager suite passed 39/39 in one process. Four root-scope agent-path tests, `plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it`, and `resume_and_fork_do_not_restore_thread_environments_from_rollout` passed. The separate default-stack overflow in the heavier environment test remains unrelated; both target tests pass on the default stack. PM resolved only the adjacent progress-file merge conflict, retained the independent code-health-44 audit record, and merged the owner branch by Git. Both fully qualified target tests then passed on canonical with the default stack. No app-server build was required because only manager test fixtures changed. `git diff --check` passed.
   commit: owner `cad9b33f5`; owner progress `ac5a98b07`; canonical merge `02de24c1d`
 
-- id: code-health-44-backend-warning-audit
+- id: code-health-44-model-service-stale-retry-fake
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: `audit/code-health-44-backend-dead-surface`
-  task_type: backend_code_health_audit
-  depends_on: canonical `023ccd44f`
-  files: read-only caller/history/compile-boundary audit of current backend warning surface outside thread-service manager fixtures; implementation scope pending PM approval of one coherent candidate
-  base_commit: `023ccd44f`
-  status: owner_audit_pending
-  design_intent: Select one high-leverage, independently mergeable backend ownership cleanup backed by current compile/caller evidence, preferring deletion or precise cfg/test-support narrowing over suppression or abstraction.
-  current_problem_model: code-health-36 through 41 removed known warning-backed stale surfaces. The remaining current backend warnings have not yet been classified against production/test/feature/target callers, so another edit cannot be safely chosen from warning text alone.
-  invariants: No change to runtime lifecycle, shared protocol/schema, thread-service manager fixtures or installed behavior during audit; current authoritative owner and replacement path must be named before deletion.
-  prohibited_paths: No code edits during candidate audit; no `allow(dead_code)`; no warning-only deletion; no broad refactor, speculative abstraction or overlap with code-health-43.
-  expected_shape: Reproduce current debug warnings, map exact callers/features/targets/history for the strongest candidates, rank at most three by leverage and risk, and recommend one smallest coherent tranche with before/after ownership and regression matrix.
-  regression_matrix: Audit report must name authoritative build command, exact symbols, production/test callers, replacement owner, proposed focused tests/build and conflict boundary; implementation requires a separate PM-approved brief and fixed reviewer.
-  next_action: Sync owner checkout, perform read-only audit and report ranked candidates before editing.
-  validation: Pending.
-  commit: None; audit stage.
+  branch: `cleanup/code-health-44-model-service-stale-retry-fake`
+  task_type: backend_test_dead_surface_cleanup
+  depends_on: canonical `bb08031ef`
+  files: `codex-rs/model-service/tests/responses_websocket_stale_retry.rs` unused fake turn-state fields/methods only; production turn-session/SSE/WebSocket clients and other test helpers excluded
+  base_commit: `bb08031ef`
+  status: owner_assignment_pending
+  design_intent: Remove the fake's unowned response turn-state scaffolding so the integration fixture exposes only observations that tests actually drive or assert, while production turn-state lifecycle remains solely owned by model-service client code.
+  current_problem_model: The authoritative integration-target check reports five dead `FakeWebsocketState` fields and five unused methods for HTTP/WS response turn-state queues and observed vectors. Full-repo caller and history audit found definitions only: all ten arrived together in `e22db2f5f4`, never gained a caller, and are not feature- or target-gated. The same fixture's real reset/account-identity coverage uses `connect_turn_states`; production turn-state lifecycle is owned by `client/turn_session.rs`, `responses_sse.rs`, and `responses_websocket_client.rs`.
+  invariants: Preserve every existing stale-retry request, logical request id, send context, auth header, connection turn-state and reset/account identity assertion; no production/API/schema behavior changes.
+  prohibited_paths: No production edits; no replacement abstraction or future-facing fake state; no warning suppression; no deletion of active `connect_turn_states` or assertions; no bundling the separate thread-service wrapper or timeout-alias candidates; no test weakening or bulk formatting.
+  expected_shape: Delete only the ten zero-caller fields/methods and directly orphaned initialization lines/imports if any. The resulting fake keeps the current request/connection observations as the single test-owned surface.
+  regression_matrix: Full `responses_websocket_stale_retry` integration target; target-specific check with selected warnings absent; debug app-server build; exact residual symbol search; `git diff --check`; fixed reviewer Pass.
+  next_action: Sync owner to current canonical, implement the pure-deletion tranche, obtain fixed-reviewer approval and deliver commits.
+  validation: Audit build/checks passed and proved the selected surface is test-only and zero-caller. Implementation pending.
+  commit: Pending.
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
