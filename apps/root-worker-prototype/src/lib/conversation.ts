@@ -289,7 +289,7 @@ export function buildConversationState(
   const orderedFlatItems = anchorCompactionToolsInInitContext(
     keepCompactionFlatItemPairsAdjacent(mergedFlatItems),
     canonicalToolsItemId,
-    latestCompactItemId,
+    latestCompactBoundary?.committed ? latestCompactItemId : null,
   );
   const entries = orderedFlatItems.flatMap((item) => item.entries);
 
@@ -425,9 +425,12 @@ function anchorCompactionToolsInInitContext(
     (item) =>
       item.id === canonicalToolsItemId &&
       item.item.type === "injectedContext" &&
-      item.item.kind === "compactionTools",
+      (item.item.kind === "initializationTools" ||
+        item.item.kind === "compactionTools"),
   );
-  const compactIndex = items.findIndex((item) => item.id === latestCompactItemId);
+  const compactIndex = items.findIndex(
+    (item) => item.id === latestCompactItemId,
+  );
   if (toolsIndex < 0 || compactIndex < 0) {
     return items;
   }

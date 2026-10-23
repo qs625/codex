@@ -2300,20 +2300,46 @@ export function pruneThreadToLatestCommittedCompaction(thread: Thread): Thread {
         ),
       }))
       .filter((turn) => turn.items.length > 0 || turn.status === "inProgress");
-    const sourceTurnIndex = turns.findIndex(
-      (turn) => turn.id === canonicalTools.turn.id,
+    const initContextTurnIndex = turns.findIndex((turn) =>
+      turn.items.some(
+        (item) =>
+          item.type === "injectedContext" &&
+          item.kind !== "initializationTools" &&
+          item.kind !== "compactionTools",
+      ),
     );
-    if (sourceTurnIndex >= 0) {
-      const sourceTurn = turns[sourceTurnIndex]!;
-      turns[sourceTurnIndex] = {
-        ...sourceTurn,
-        items: [canonicalTools.item, ...sourceTurn.items],
+    if (initContextTurnIndex >= 0) {
+      const initContextTurn = turns[initContextTurnIndex]!;
+      const initContextIndex = initContextTurn.items.findIndex(
+        (item) =>
+          item.type === "injectedContext" &&
+          item.kind !== "initializationTools" &&
+          item.kind !== "compactionTools",
+      );
+      turns[initContextTurnIndex] = {
+        ...initContextTurn,
+        items: [
+          ...initContextTurn.items.slice(0, initContextIndex + 1),
+          canonicalTools.item,
+          ...initContextTurn.items.slice(initContextIndex + 1),
+        ],
       };
     } else {
-      turns.unshift({
-        ...canonicalTools.turn,
-        items: [canonicalTools.item],
-      });
+      const sourceTurnIndex = turns.findIndex(
+        (turn) => turn.id === canonicalTools.turn.id,
+      );
+      if (sourceTurnIndex >= 0) {
+        const sourceTurn = turns[sourceTurnIndex]!;
+        turns[sourceTurnIndex] = {
+          ...sourceTurn,
+          items: [canonicalTools.item, ...sourceTurn.items],
+        };
+      } else {
+        turns.unshift({
+          ...canonicalTools.turn,
+          items: [canonicalTools.item],
+        });
+      }
     }
   }
   if (

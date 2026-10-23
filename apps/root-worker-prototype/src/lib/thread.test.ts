@@ -4432,8 +4432,11 @@ test("committed compact pruning preserves one canonical initialization tools ite
   });
   const twice = pruneThreadToLatestCommittedCompaction(pruned);
 
-  assert.equal(twice.turns[0]?.id, "initialization");
-  assert.deepEqual(twice.turns[0]?.items, [tools]);
+  assert.equal(twice.turns[0]?.id, "compact-2-turn");
+  assert.deepEqual(
+    twice.turns[0]?.items.map((item) => item.id),
+    ["compact-2", "ctx-2", "tools-1"],
+  );
   assert.equal(
     twice.turns
       .flatMap((turn) => turn.items)
