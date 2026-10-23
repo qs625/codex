@@ -321,10 +321,9 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
         to_response::<ThreadCompactStartResponse>(compact_resp)?;
 
     let mut started = None;
-    let mut completed = None;
     let mut expected_summary_id = None;
     let mut summary_lifecycle = Vec::new();
-    loop {
+    let completed = loop {
         let message = timeout(DEFAULT_READ_TIMEOUT, mcp.read_next_message()).await??;
         let JSONRPCMessage::Notification(notification) = message else {
             continue;
@@ -381,15 +380,14 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
                     }
                     ThreadItem::ContextCompaction { .. } => {
                         summary_lifecycle.push("marker_completed".to_string());
-                        completed = Some(item.clone());
-                        break;
+                        break item.clone();
                     }
                     _ => {}
                 }
             }
             _ => {}
         }
-    }
+    };
     assert_eq!(
         summary_lifecycle,
         [
@@ -402,7 +400,6 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
         ]
     );
     let started = started.expect("compact marker should start");
-    let completed = completed.expect("compact marker should complete");
     let expected_summary_id = expected_summary_id.expect("compact summary id should be known");
 
     assert_context_compaction_lifecycle(
