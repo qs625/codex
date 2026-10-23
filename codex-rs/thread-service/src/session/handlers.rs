@@ -548,8 +548,8 @@ pub async fn set_thread_memory_mode(sess: &Arc<Session>, sub_id: String, mode: T
 }
 
 #[allow(clippy::await_holding_invalid_type)]
-async fn shutdown_session_runtime(sess: &Arc<Session>) {
-    sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
+async fn shutdown_session_runtime(sess: &Arc<Session>, abort_reason: TurnAbortReason) {
+    sess.abort_all_tasks(abort_reason).await;
     let _ = sess.conversation.shutdown().await;
     sess.services
         .command_service_state
@@ -570,7 +570,15 @@ fn emit_thread_stop_lifecycle(sess: &Session) {
 }
 
 pub async fn shutdown(sess: &Arc<Session>, sub_id: String) -> bool {
-    shutdown_session_runtime(sess).await;
+    shutdown_with_abort_reason(sess, sub_id, TurnAbortReason::Interrupted).await
+}
+
+async fn shutdown_with_abort_reason(
+    sess: &Arc<Session>,
+    sub_id: String,
+    abort_reason: TurnAbortReason,
+) -> bool {
+    shutdown_session_runtime(sess, abort_reason).await;
     info!("Shutting down Codex instance");
     let history = sess.clone_history().await;
     let turn_count = history
@@ -832,7 +840,11 @@ pub(super) async fn submission_loop(
                         classification,
                         provider,
                     };
-                    if sess.abort_turn_if_active(&turn_id, reason).await {
+                    let interrupted = match turn_id.as_deref() {
+                        Some(turn_id) => sess.abort_turn_if_active(turn_id, reason.clone()).await,
+                        None => true,
+                    };
+                    if interrupted {
                         if let Err(err) = sess.flush_rollout().await {
                             sess.send_event_raw(Event {
                                 id: sub.id,
@@ -846,10 +858,10 @@ pub(super) async fn submission_loop(
                             .await;
                             false
                         } else {
-                            shutdown(&sess, sub.id.clone()).await
+                            shutdown_with_abort_reason(&sess, sub.id.clone(), reason).await
                         }
                     } else {
-                        shutdown(&sess, sub.id.clone()).await
+                        shutdown_with_abort_reason(&sess, sub.id.clone(), reason).await
                     }
                 }
                 Op::Review { review_request } => {
@@ -873,7 +885,7 @@ pub(super) async fn submission_loop(
     // If the submission loop exits because the channel closed without an
     // explicit shutdown op, still run session teardown.
     if !shutdown_received {
-        shutdown_session_runtime(&sess).await;
+        shutdown_session_runtime(&sess, TurnAbortReason::Interrupted).await;
         emit_thread_stop_lifecycle(sess.as_ref());
     }
     debug!("Agent loop exited");

@@ -686,9 +686,9 @@ pub enum Op {
     /// Request to shut down codex instance.
     Shutdown,
 
-    /// Atomically interrupt the named active turn for a Runtime Capsule restart.
+    /// Prepare an active or idle session for a Runtime Capsule restart.
     RuntimeRestartPrepare {
-        turn_id: String,
+        turn_id: Option<String>,
         occurrence_id: String,
         activation_id: String,
         release_id: String,

@@ -143,6 +143,204 @@ async fn thread_resume_keeps_paused_goal_paused() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn runtime_restart_preserves_and_continues_active_goal_once() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    let config_path = codex_home.path().join("config.toml");
+    let config = std::fs::read_to_string(&config_path)?;
+    std::fs::write(
+        &config_path,
+        config.replace("personality = true\n", "personality = true\ngoals = true\n"),
+    )?;
+
+    let thread_id = {
+        let mut first_mcp = McpProcess::new_without_managed_config(codex_home.path()).await?;
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            first_mcp.initialize_with_client_info(ClientInfo {
+                name: "root_worker_prototype_electron".to_string(),
+                title: None,
+                version: "test".to_string(),
+            }),
+        )
+        .await??;
+        let register_id = first_mcp
+            .send_client_lifecycle_register_request(ClientLifecycleRegisterParams {
+                host_id: "goal-restart-test-host".to_string(),
+            })
+            .await?;
+        let registered: ClientLifecycleRegisterResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                first_mcp.read_stream_until_response_message(RequestId::Integer(register_id)),
+            )
+            .await??,
+        )?;
+        assert!(registered.registered);
+
+        let start_id = first_mcp
+            .send_thread_start_request(ThreadStartParams {
+                model: Some("gpt-5.2-codex".to_string()),
+                ..Default::default()
+            })
+            .await?;
+        let start_resp: JSONRPCResponse = timeout(
+            DEFAULT_READ_TIMEOUT,
+            first_mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+        )
+        .await??;
+        let ThreadStartResponse { thread, .. } = to_response(start_resp)?;
+
+        let turn_id = first_mcp
+            .send_turn_start_request(TurnStartParams {
+                thread_id: thread.id.clone(),
+                input: vec![UserInput::Text {
+                    text: "materialize this thread".to_string(),
+                    text_elements: Vec::new(),
+                }],
+                ..Default::default()
+            })
+            .await?;
+        let _: TurnStartResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                first_mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
+            )
+            .await??,
+        )?;
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            first_mcp.read_stream_until_notification_message("turn/completed"),
+        )
+        .await??;
+
+        let state_db =
+            StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+        let parsed_thread_id = ThreadId::from_string(&thread.id)?;
+        let goal = state_db
+            .replace_thread_goal(
+                parsed_thread_id,
+                "Keep working across a Runtime Capsule restart",
+                state::ThreadGoalStatus::Active,
+                Some(100_000),
+            )
+            .await?;
+        state_db
+            .account_thread_goal_usage(
+                parsed_thread_id,
+                /*time_delta_seconds*/ 101,
+                /*token_delta*/ 32_605,
+                state::ThreadGoalAccountingMode::ActiveOnly,
+                Some(goal.goal_id.as_str()),
+            )
+            .await?;
+
+        let shutdown_id = first_mcp
+            .send_client_lifecycle_shutdown_request(ClientLifecycleShutdownParams {
+                reason: Some("runtime restart goal test".to_string()),
+                runtime_restart: Some(RuntimeRestartPrepareParams {
+                    occurrence_id: "occurrence-1".to_string(),
+                    activation_id: "activation-1".to_string(),
+                    release_id: "release-1".to_string(),
+                    source_generation: r#"{"generation":1}"#.to_string(),
+                }),
+            })
+            .await?;
+        let shutdown: ClientLifecycleShutdownResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                first_mcp.read_stream_until_response_message(RequestId::Integer(shutdown_id)),
+            )
+            .await??,
+        )?;
+        assert!(shutdown.shutdown);
+        assert_eq!(
+            Some(RuntimeRestartPrepareStatus::Prepared),
+            shutdown.runtime_restart.map(|report| report.status)
+        );
+        thread.id
+    };
+
+    let mut second_mcp = McpProcess::new_without_managed_config(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, second_mcp.initialize()).await??;
+    let resume_id = second_mcp
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread_id.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let _: ThreadResumeResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            second_mcp.read_stream_until_response_message(RequestId::Integer(resume_id)),
+        )
+        .await??,
+    )?;
+
+    let goal_notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        second_mcp.read_stream_until_notification_message("thread/goal/updated"),
+    )
+    .await??;
+    let notification: ServerNotification = goal_notification.try_into()?;
+    let ServerNotification::ThreadGoalUpdated(notification) = notification else {
+        anyhow::bail!("expected resumed active goal snapshot");
+    };
+    assert_eq!(ThreadGoalStatus::Active, notification.goal.status);
+    assert_eq!(32_605, notification.goal.tokens_used);
+    assert_eq!(101, notification.goal.time_used_seconds);
+
+    let complete_id = second_mcp
+        .send_raw_request(
+            "thread/goal/set",
+            Some(json!({
+                "threadId": thread_id.clone(),
+                "status": "complete",
+            })),
+        )
+        .await?;
+    let completed_goal: ThreadGoalSetResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            second_mcp.read_stream_until_response_message(RequestId::Integer(complete_id)),
+        )
+        .await??,
+    )?;
+    assert_eq!(ThreadGoalStatus::Complete, completed_goal.goal.status);
+
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        second_mcp.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+    wait_for_responses_request_count(&server, 2).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    wait_for_responses_request_count(&server, 2).await?;
+
+    let get_id = second_mcp
+        .send_raw_request("thread/goal/get", Some(json!({ "threadId": thread_id })))
+        .await?;
+    let get: ThreadGoalGetResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            second_mcp.read_stream_until_response_message(RequestId::Integer(get_id)),
+        )
+        .await??,
+    )?;
+    let goal = get.goal.expect("active goal should survive restart");
+    assert_eq!(
+        "Keep working across a Runtime Capsule restart",
+        goal.objective
+    );
+    assert_eq!(ThreadGoalStatus::Complete, goal.status);
+    assert!(goal.tokens_used >= 32_605);
+    assert!(goal.time_used_seconds >= 101);
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn thread_goal_set_preserves_budget_limited_same_objective() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;

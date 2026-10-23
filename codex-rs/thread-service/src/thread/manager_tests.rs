@@ -2789,3 +2789,91 @@ async fn resumed_thread_keeps_paused_goal_paused() -> anyhow::Result<()> {
     resumed.thread.shutdown_and_wait().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn runtime_restart_preserves_idle_active_goal_and_usage() -> anyhow::Result<()> {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    config
+        .features
+        .enable(Feature::Goals)
+        .expect("goals should be enableable in tests");
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db.clone(),
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    let source = manager
+        .resume_thread_with_history(
+            config,
+            InitialHistory::Forked(vec![RolloutItem::ResponseItem(user_msg("keep working"))]),
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+        .await
+        .expect("create source thread");
+    source.thread.flush_rollout().await?;
+    let state_db = source
+        .thread
+        .state_db()
+        .expect("source thread should have a state db");
+    let objective = "Keep working across a Runtime Capsule restart";
+    let goal = state_db
+        .replace_thread_goal(
+            source.thread_id,
+            objective,
+            state_api::ThreadGoalStatus::Active,
+            /*token_budget*/ Some(100_000),
+        )
+        .await?;
+    let goal = match state_db
+        .account_thread_goal_usage(
+            source.thread_id,
+            /*time_delta_seconds*/ 101,
+            /*token_delta*/ 32_605,
+            state_api::ThreadGoalAccountingMode::ActiveOnly,
+            Some(goal.goal_id.as_str()),
+        )
+        .await?
+    {
+        state_api::ThreadGoalAccountingOutcome::Updated(goal) => goal,
+        state_api::ThreadGoalAccountingOutcome::Unchanged(_) => {
+            anyhow::bail!("active goal usage should update")
+        }
+    };
+
+    let report = manager
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {
+            occurrence_id: "occurrence-1".to_string(),
+            activation_id: "activation-1".to_string(),
+            release_id: "release-1".to_string(),
+            source_generation: r#"{"generation":1}"#.to_string(),
+        })
+        .await;
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
+        report.status
+    );
+
+    let after_restart = state_db
+        .get_thread_goal(source.thread_id)
+        .await?
+        .expect("goal should survive restart preparation");
+    assert_eq!(goal.goal_id, after_restart.goal_id);
+    assert_eq!(objective, after_restart.objective);
+    assert_eq!(state_api::ThreadGoalStatus::Active, after_restart.status);
+    assert_eq!(32_605, after_restart.tokens_used);
+    assert_eq!(101, after_restart.time_used_seconds);
+
+    Ok(())
+}

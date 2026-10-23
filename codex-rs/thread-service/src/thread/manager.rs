@@ -2001,17 +2001,18 @@ impl ThreadServiceState {
         for (thread_id, thread) in threads {
             let provider = "native".to_string();
             let turn_id = thread.codex.session.active_turn_id().await;
-            let op = match turn_id.as_ref() {
-                Some(turn_id) => Op::RuntimeRestartPrepare {
-                    turn_id: turn_id.clone(),
-                    occurrence_id: request.occurrence_id.clone(),
-                    activation_id: request.activation_id.clone(),
-                    release_id: request.release_id.clone(),
-                    source_generation: request.source_generation.clone(),
-                    classification: "active_turn".to_string(),
-                    provider: provider.clone(),
+            let op = Op::RuntimeRestartPrepare {
+                turn_id: turn_id.clone(),
+                occurrence_id: request.occurrence_id.clone(),
+                activation_id: request.activation_id.clone(),
+                release_id: request.release_id.clone(),
+                source_generation: request.source_generation.clone(),
+                classification: if turn_id.is_some() {
+                    "active_turn".to_string()
+                } else {
+                    "idle_thread".to_string()
                 },
-                None => Op::Shutdown,
+                provider: provider.clone(),
             };
             match thread.submit(op).await {
                 Ok(_) => {
