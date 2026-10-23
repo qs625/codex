@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-66-exec-policy-direct-decision-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-66-exec-policy-direct-decision-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-65 exact-eleven partition and sandbox-override subgroup
+  files: the three remaining historical direct `render_decision_for_unmatched_command` tests and only the current permissions exec-policy test module/local fixtures
+  base_commit: `0f656e694`
+  status: owner_assigned
+  design_intent: Restore the direct unmatched-decision contract at its current private helper boundary without duplicating full adapter coverage.
+  current_problem_model: Three historical cases directly exercise how unmatched or known-safe commands combine OnRequest approval, restricted sandbox escalation and split permission-profile/filesystem policy; current integration coverage does not make this helper-level decision table explicit.
+  invariants: OnRequest escalation prompts remain intact for unmatched and known-safe commands; permission profile and filesystem sandbox policy remain separate inputs; exact approval outcome, reason and amendment semantics remain unchanged.
+  prohibited_paths: No production/API/visibility change, no full adapter fixture for these direct-helper cases, no broad matrix, no weak variant-only assertions, and no bundling of the managed-profile or mixed-precedence residuals.
+  expected_shape: Compare all three historical inputs and assertions against current helper signature, then add exactly the missing direct-helper tests beside the private helper using complete enum equality and existing constructors.
+  regression_matrix: Selected direct-helper tests nonzero; full permissions-service suite; affected command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner synchronizes dev-3, creates the named branch, restores only the exact three direct-decision cases, obtains fixed-reviewer Pass and commits.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-65-exec-policy-granular-profile-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
