@@ -308,6 +308,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Reproduced the six expected owning-target errors, then added only the directly imported `core_test_support` and `pretty_assertions` workspace packages as dev-dependencies; Cargo.lock records only those two existing package memberships. Replaced the obsolete private-field/OnceCell fixture with `DeferredNetworkApproval::new` and no-argument `finish`, reusing the real `Arc<NetworkApprovalService>` owner rather than adding a 59-line trait mock. The test preserves registration/token checks, denial propagation and active-call consumption while deliberately dropping the obsolete repeated-finish cache assertion. Final diff is +21/-18 across Cargo.toml, Cargo.lock and one test module, with no production API/logic change. Fixed reviewer passed both the initial and reduced designs; reduced-diff re-review found no blocking findings or coverage gaps. Approval-service all-target no-run passed and the full suite passed 7/7. The approval-service-api deferred filter compiled and ran 0 tests because that crate currently has no deferred tests. Thread-service consumer lib-test compilation passed; its network_approval filter also has 0 matching tests. Codex-tool-service passed 109/109. Approval-service lib check and debug app-server build passed. Exact stale search for `finish_outcome`, `OnceCell`, direct deferred struct construction and old `finish(&...)` returned zero matches. Target-file rustfmt check and `git diff --check` passed; workspace-wide rustfmt check remains blocked by pre-existing formatting diffs in unrelated agent-runtime/analytics files. PM resolved only the progress status conflict and merged by Git. The first canonical rerun failed during dependency compilation with `ENOSPC`, before any test executed; PM removed only 44.4 GiB of regenerable Cargo target cache from idle dev-2 and reran the same suite, which passed 7/7. Existing untracked renderer/design assets and installed Capsules remained untouched.
   commit: owner `eb92662a3`; owner progress `98e4a0f97`; canonical merge `0e77dd872`.
 
+- id: code-health-49-permissions-exec-policy-test-ownership
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `audit/code-health-49-permissions-exec-policy-tests`
+  task_type: backend_test_infrastructure_audit
+  depends_on: canonical `0f2a1348d`
+  files: read-only ownership/history/coverage audit of `permissions-service/src/exec_policy_loader.rs` missing `mod tests` target and the historical execpolicy-loader suite; Tokio macro feature errors and production loader behavior excluded during audit
+  base_commit: `0f2a1348d`
+  status: owner_audit_pending
+  design_intent: Resolve the permissions exec-policy loader's false test ownership by determining whether its missing historical suite should migrate to the current service, is already covered by another owner, or leaves a stale module declaration to delete.
+  current_problem_model: `cargo test -p permissions-service --all-targets --no-run` fails because `exec_policy_loader.rs` declares `mod tests;` but no current file exists. History shows a substantial `codex-rs/execpolicy-loader/src/tests.rs` before the service split; `84780e92c0` migrated production loader code without that test file. The separate 11 Tokio macro errors in network approval are a different root cause and are excluded from this audit.
+  invariants: Production exec-policy config/runtime behavior, permissions APIs, policy enforcement and shared schema remain unchanged during audit; equivalent coverage must not be duplicated or discarded without proof.
+  prohibited_paths: No code edits; no blind deletion of `mod tests`; no blind resurrection of a historical file; no Tokio feature change, production refactor, visibility expansion, warning suppression or cross-service bundle.
+  expected_shape: Recover the historical suite, enumerate its subjects/count/dependencies, map every production symbol to current owners, search current equivalent tests, and recommend migrate/replace/delete with explicit before/after ownership and bounded implementation scope.
+  regression_matrix: Audit report must include expected restored/deleted test count, compile/API drift risks, likely files/dev-deps, full permissions-service and downstream policy gates, fixed review and Capsule requirements.
+  next_action: Sync dev-3 and perform the read-only audit before any implementation.
+  validation: Pending.
+  commit: None; audit stage.
+
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
