@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-51-plugin-mentions-contract
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/code-health-51-plugin-mentions-contract`
+  task_type: backend_contract_test_repair
+  depends_on: canonical `a3ecc9aec`
+  files: plugin-service mentions rendering tests and, only if current authoritative contract proves necessary, the directly owning renderer/prompt text; manager/connectors/plugin runtime behavior excluded
+  base_commit: `a3ecc9aec`
+  status: owner_investigating
+  design_intent: Resolve the two known plugin mentions expectation drifts by identifying the current authoritative visible-capability and skill-naming contract, then making the smallest evidence-backed repair without blindly blessing or reverting production behavior.
+  current_problem_model: The plugin-service full suite passes 208/210. `render_explicit_plugin_instructions_returns_none_without_visible_capabilities` expects no output but production returns skill-prefix guidance; `render_plugins_section_includes_descriptions_and_skill_naming_guidance` expects `for that turn` while production renders `for the task`.
+  invariants: Actual plugin capability visibility, explicit-mention behavior, skill naming guidance and provider-visible instruction meaning remain coherent; assertions must validate semantics rather than incidental prose.
+  prohibited_paths: No automatic expectation update merely to green tests; no broad prompt rewrite, plugin manager/runtime change, snapshot weakening, ignored tests or bundling unrelated plugin failures.
+  expected_shape: Trace the two render paths and their callers/history, determine intended current contract for hidden capabilities and turn-vs-task scope, then change only the stale side of the contract. Prefer a test-only repair if production behavior is demonstrably intentional.
+  regression_matrix: Both failing tests execute and pass; full plugin-service suite; relevant explicit mention/skills filters; plugin-service lib check; debug app-server build if production code changes; fixed reviewer Pass; target rustfmt and `git diff --check`.
+  next_action: Owner investigates contract evidence, implements the narrow repair, obtains fixed-reviewer review and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-46-plugin-service-manager-test-paths
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
