@@ -75,7 +75,7 @@ Path abbreviations:
 | 31 | `exec_approval_requirement_prefers_execpolicy_match` | main / cross-platform | Equivalent: `proposed_execpolicy_amendment_is_omitted_when_policy_prompts` uses the same `rm` Prompt rule, OnRequest, DangerFullAccess and asserts the complete NeedsApproval reason plus no amendment. | current-equivalent | E61, macOS canonical |
 | 32 | `absolute_path_exec_approval_requirement_matches_host_executable_rules` | main / cross-platform | `permissions/policy` exact test; same allowed absolute `git` path mapping, Skip/bypass and no amendment. | migrated | E62, macOS canonical |
 | 33 | `absolute_path_exec_approval_requirement_ignores_disallowed_host_executable_paths` | main / cross-platform | `permissions/policy` exact test; same disallowed same-basename path, no bypass and original absolute amendment. | migrated | E62, macOS canonical |
-| 34 | `requested_prefix_rule_can_approve_absolute_path_commands` | main / cross-platform | No complete equivalent. Current `request_rule_uses_prefix_rule` proves requested-prefix projection only for bare `cargo`; host tests prove absolute executable rule mapping but do not combine absolute `cargo`, requested `cargo install`, UnlessTrusted and the exact requested amendment. | residual | Not executed as a current contract; needs follow-up |
+| 34 | `requested_prefix_rule_can_approve_absolute_path_commands` | main / cross-platform | `permissions/policy` exact test; same absolute host `cargo`, requested `cargo install`, UnlessTrusted/read-only/UseDefault inputs and complete NeedsApproval requested-prefix amendment. | migrated | code-health-70 / `66ee4a160`, macOS canonical 82/82 |
 | 35 | `exec_approval_requirement_respects_approval_policy` | main / cross-platform | Equivalent: `dangerous_command_forbidden_in_external_sandbox_when_policy_matches` exercises an explicit Prompt rule under `Never`, where the otherwise permissive disabled/external fallback is overridden, and asserts the identical complete conflict reason. | current-equivalent | E60, macOS canonical |
 | 36 | `unmatched_granular_policy_still_prompts_for_restricted_sandbox_escalation` | main / cross-platform | `permissions/policy` exact direct-helper test; same Granular inputs, managed read-only/restricted escalation and Prompt. | migrated | E66, macOS canonical |
 | 37 | `unmatched_on_request_uses_split_filesystem_policy_for_escalation_prompts` | main / cross-platform | `permissions/policy` exact direct-helper test; same Disabled profile plus separately Restricted filesystem policy and Prompt. | migrated | E66, macOS canonical |
@@ -119,7 +119,7 @@ Path abbreviations:
 | 75 | `exec_policies_require_project_trust_without_config_toml` | main / cross-platform | `config/loader` exact test; same absent config and project-trust requirement. | migrated | E52, macOS canonical |
 | 76 | `exec_policy_warnings_ignore_untrusted_project_rules_without_config_toml` | main / cross-platform | `config/loader` exact test; same warning filtering for untrusted rules without config. | migrated | E52, macOS canonical |
 
-Main subtotal: **76 unique = 71 migrated + 4 current-equivalent + 1 residual**.
+Main subtotal: **76 unique = 72 migrated + 4 current-equivalent + 0 residual**.
 
 Owner-group subtotal: **8 config + 14 loader + 54 permissions/manager = 76**. The 54 permissions/manager rows resolve to **49 exact current names + 4 complete equivalents + 1 residual**.
 
@@ -157,23 +157,18 @@ Results:
 - Windows unique names: **5**
 - overlap between main and Windows names: **0**
 - grand total: **81 unique**
-- canonical exact-name search: main **71 present / 5 absent**; Windows **0 present / 5 absent**
-- absent main names: four complete equivalents documented in rows 31, 35, 47 and 52; one residual in row 34
-- final status total: **71 migrated + 4 current-equivalent + 6 residual = 81**
+- canonical exact-name search after code-health-70: main **72 present / 4 absent**; Windows **0 present / 5 absent**
+- absent main names: four complete equivalents documented in rows 31, 35, 47 and 52
+- final status total after code-health-70: **72 migrated + 4 current-equivalent + 5 residual = 81**
 
 ## Residuals and recommended follow-ups
 
-### Cross-platform residual: requested prefix with absolute executable
+### Closed cross-platform residual: requested prefix with absolute executable
 
-Restore only `requested_prefix_rule_can_approve_absolute_path_commands` in `permissions/policy`, using the current full adapter fixture and the historical inputs:
-
-- absolute host `cargo` path
-- command `cargo install cargo-insta`
-- requested prefix `cargo install`
-- UnlessTrusted + read-only + UseDefault
-- complete NeedsApproval with requested-prefix amendment
-
-Validation: exact 1/1, full permissions-service, command-service `unified_exec`, permissions lib check, fixed reviewer, target rustfmt and `git diff --check`.
+Code-health-70 restored `requested_prefix_rule_can_approve_absolute_path_commands`
+through the current full adapter fixture. Canonical validation passed the exact
+filter 1/1 and permissions-service 82/82. The main historical 76 are now fully
+accounted for as migrated or complete current equivalents.
 
 ### Windows residual tranche
 

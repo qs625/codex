@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-71-exec-policy-windows-contract-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-71-exec-policy-windows-contract-tests`
+  task_type: backend_platform_test_ownership_recovery
+  depends_on: code-health-69 audit and completed code-health-70 cross-platform residual
+  files: the five historical Windows companion contracts and a Windows-gated permissions exec-policy test module using current helpers
+  base_commit: `66ee4a160`
+  status: owner_assigned
+  design_intent: Restore direct permissions-boundary ownership for all five PowerShell contracts without duplicating shell-utils parser or dangerous-command classifier tables.
+  current_problem_model: Parser/safelist/classifier partial evidence exists, but no current Windows permissions tests preserve the historical adapter/direct-decision DTOs and complete outcomes; macOS execution cannot prove these branches.
+  invariants: PowerShell wrapper parsing and origin, inner rule matching, Allow bypass, UnlessTrusted safelist decision, dangerous-command approval and amendment semantics remain unchanged.
+  prohibited_paths: No production/API/visibility change solely for tests, no copied parser/classifier tables, no environment-dependent `pwsh` early return, no weakening to compile-only evidence, no claim of completion without native Windows execution, and no unrelated formatting churn.
+  expected_shape: Add a Windows-gated current-owner test module or tightly grouped tests reusing existing private adapter/direct helpers, restoring exactly W1-W5 with complete DTO/enum equality and no external PowerShell process dependency.
+  regression_matrix: Selected W1-W5 5/5 on native Windows; full permissions-service Windows suite; shell-utils Windows suite including real parser tests; command-service `unified_exec`; permissions-service lib check; macOS non-Windows regression suite; target rustfmt or documented baseline-only blocker; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner synchronizes dev-3, creates the named branch, restores exactly W1-W5 and obtains fixed-reviewer Pass. PM must arrange native Windows validation before marking complete; the available remote-tests skill supports Linux only and is not sufficient.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-70-exec-policy-absolute-requested-prefix-test
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
@@ -257,16 +277,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: code-health-69 exact 76+5 audit
   files: historical `requested_prefix_rule_can_approve_absolute_path_commands` and only the current permissions exec-policy adapter test module/local fixture
   base_commit: `3ffe51caa`
-  status: owner_complete_pending_merge
+  status: canonical_merged_complete
   design_intent: Close the only cross-platform residual by protecting the composition of host executable mapping and a requested prefix through the full permissions adapter.
   current_problem_model: Bare requested-prefix tests and absolute-host tests exist separately, but none combines an absolute cargo executable, requested `cargo install`, UnlessTrusted, read-only sandbox and the exact requested amendment.
   invariants: Host executable basename mapping, requested-prefix validation, approval projection and amendment contents remain unchanged.
   prohibited_paths: No production/API/visibility change, no generalized matrix, no duplicate isolated host/request-prefix tests, no weak assertion, no Windows residual work, and no unrelated formatting churn.
   expected_shape: Reproduce the historical input through the current full adapter fixture or the smallest necessary local extension, preserving the absolute executable mapping and asserting the complete NeedsApproval result with requested-prefix amendment.
   regression_matrix: Exact filter 1/1; full permissions-service suite; command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: PM reviews and merges the test-only tranche. The five Windows-only residuals remain separately scoped and untouched.
-  validation: Restored the historical exact-name test through the existing full adapter fixture with no fixture changes: empty policy; platform-correct absolute host `cargo` path; `cargo install cargo-insta`; requested prefix `cargo install`; UnlessTrusted; legacy read-only projected to both permission and filesystem policies; UseDefault; complete `NeedsApproval` equality including `reason: None` and the requested-prefix amendment. Fixed reviewer `/self/owner_dev_3/reviewer` approved with no findings and independently confirmed host basename resolution plus requested-prefix revalidation are exercised. Exact filter passed 1/1; full permissions-service passed 82/82; command-service `unified_exec` filter passed 25/25; permissions-service lib check passed; `git diff --check` passed. Target `cargo +nightly fmt -p permissions-service -- --check` remains blocked by pre-existing import ordering in this file plus untouched `exec_policy_loader.rs` and `lib.rs`; applying it would introduce prohibited unrelated churn, and formatting the base version of this exact file reports the same import-only diff. No production/API/visibility, fixture, or Windows changes.
-  commit: Owner test `9d2b953de`; owner progress pending.
+  next_action: Restore and natively validate the five separately scoped Windows-only residuals.
+  validation: Restored the historical exact-name test through the existing full adapter fixture with no fixture changes: empty policy; platform-correct absolute host `cargo` path; `cargo install cargo-insta`; requested prefix `cargo install`; UnlessTrusted; legacy read-only projected to both permission and filesystem policies; UseDefault; complete `NeedsApproval` equality including `reason: None` and the requested-prefix amendment. Fixed reviewer `/self/owner_dev_3/reviewer` approved with no findings and independently confirmed host basename resolution plus requested-prefix revalidation are exercised. Exact filter passed 1/1; owner permissions-service passed 82/82; command-service `unified_exec` filter passed 25/25; permissions-service lib check passed; `git diff --check` passed. Target `cargo +nightly fmt -p permissions-service -- --check` remains blocked by pre-existing import ordering in this file plus untouched `exec_policy_loader.rs` and `lib.rs`; applying it would introduce prohibited unrelated churn, and formatting the base version of this exact file reports the same import-only diff. PM reviewed the exact full-adapter test, merged by Git and reran canonical permissions-service 82/82. No production/API/visibility, fixture, or Windows changes; no Runtime Capsule or restart is required.
+  commit: Owner test `9d2b953de`; owner progress `647ef8e92`; canonical merge `66ee4a160`.
 
 - id: code-health-69-exec-policy-historical-accounting-audit
   owner: /self/owner_dev_3
