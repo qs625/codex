@@ -337,7 +337,7 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `0da790179`
   files: permissions-service Cargo test-only Tokio feature declaration and directly affected network-approval test compilation only; production Tokio features and test bodies excluded
   base_commit: `0da790179`
-  status: owner_assignment_pending
+  status: owner_in_progress
   design_intent: Make the existing 11 network approval async tests compile through an explicit dev-only Tokio macros boundary, without enabling macros in the production dependency or rewriting test bodies.
   current_problem_model: permissions-service production Tokio dependency enables `rt`, `sync` and `fs`, while `network_approval.rs` has 11 `#[tokio::test]` tests. All-target test compilation therefore fails at macro resolution. This is independent of the missing exec-policy loader test file.
   invariants: Production Tokio feature set, network approval behavior, all 11 test bodies and runtime semantics remain unchanged.
