@@ -1271,21 +1271,6 @@ async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted
     assert!(duration_ms.is_some());
 }
 
-pub(crate) fn build_test_model_service(
-    config: &Config,
-    session_configuration: &SessionConfiguration,
-    provider_auth_manager: Option<model_service_api::SharedModelProviderAuthManager>,
-    model_provider_factory: model_service_api::SharedModelProviderFactory,
-) -> SharedModelServiceApi {
-    build_test_model_service_with_transport_state(
-        config,
-        session_configuration,
-        provider_auth_manager,
-        model_provider_factory,
-        Arc::new(model_service::ModelTransportStateRegistry::default()),
-    )
-}
-
 pub(crate) fn build_test_model_service_with_transport_state(
     config: &Config,
     session_configuration: &SessionConfiguration,

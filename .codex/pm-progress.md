@@ -234,19 +234,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `cleanup/code-health-45-thread-service-test-model-wrapper`
   task_type: backend_test_dead_surface_cleanup
-  depends_on: canonical `2c5bb3f75`
+  depends_on: canonical `e76039acfdc3af37fe8a50156f3441d31b1a926d`
   files: `codex-rs/thread-service/src/session/tests/turn_flow.rs::build_test_model_service` and directly orphaned test-only imports only; active transport-state/config helpers and production client/session code excluded
-  base_commit: `2c5bb3f75`
-  status: owner_in_progress
+  base_commit: `e76039acfdc3af37fe8a50156f3441d31b1a926d`
+  status: owner_delivered
   design_intent: Remove the obsolete default transport-registry wrapper so session tests use only the explicit fixture owners that expose the transport state or configuration they actually require.
   current_problem_model: The all-target thread-service check reports `build_test_model_service` as dead. Full-repo audit found zero callers. History shows `6d31f1d077` migrated all three callers to `build_test_model_service_with_transport_state` to share and observe the registry but left the old wrapper behind; guardian config tests separately use `build_test_model_service_for_config`.
   invariants: Preserve runtime-feature shared transport registry assertions, guardian config setup, model-service construction, websocket timeout behavior and production session/client behavior.
   prohibited_paths: No production edits; no change to active `build_test_model_service_with_transport_state` or `build_test_model_service_for_config`; no bundling the separate model-service timeout alias; no warning suppression, replacement abstraction, test weakening or bulk formatting.
   expected_shape: Delete only the zero-caller wrapper and any import proven orphaned by that deletion, approximately 14 lines. Existing callers and fixture ownership remain unchanged.
   regression_matrix: Thread-service lib-test/all-target compilation; runtime-features tests that own the explicit transport-state helper; guardian tests that own config-only setup; debug app-server build; exact residual symbol search; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner implements pure deletion, obtains fixed-reviewer approval and delivers commits.
-  validation: code-health-44 audit proved the wrapper is zero-caller and identified both active replacement owners. Implementation pending.
-  commit: Pending.
+  next_action: PM merge owner commits. Test-only deletion requires no Capsule or runtime restart.
+  validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. Existing untracked renderer artifacts remained untouched.
+  commit: owner `32fb1dd94`; owner progress pending.
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
