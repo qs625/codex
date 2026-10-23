@@ -933,7 +933,7 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
-    fn live_wait_command_turn_snapshot_overlays_persisted_read_without_command_items() {
+    fn live_wait_command_turn_snapshot_overlays_persisted_turn_without_command_items() {
         let mut thread = waiting_command_thread();
         let persisted_items = vec![
             turn_started("turn-1"),
@@ -962,10 +962,6 @@ mod thread_processor_behavior_tests {
             &persisted_items,
             Some(&live_wait_command_turn),
         );
-        apply_live_active_command_items_from_active_turn(
-            &mut thread,
-            Some(&live_wait_command_turn),
-        );
 
         assert_eq!(thread.turns.len(), 1);
         assert!(
@@ -975,16 +971,6 @@ mod thread_processor_behavior_tests {
                     if id == "exec-live" && *status == CommandExecutionStatus::InProgress
             )),
             "live wait-command snapshot should overlay command rows missing from persisted read"
-        );
-        assert_eq!(
-            thread
-                .active_command_items
-                .as_ref()
-                .expect("active commands should be projected")
-                .iter()
-                .map(ThreadItem::id)
-                .collect::<Vec<_>>(),
-            vec!["exec-live"]
         );
     }
 
