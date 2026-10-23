@@ -986,6 +986,101 @@ prefix_rule(
         );
     }
 
+    #[test]
+    fn empty_bash_lc_script_falls_back_to_original_command() {
+        let command = vec!["bash".to_string(), "-lc".to_string(), "".to_string()];
+
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                command.clone(),
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
+        );
+    }
+
+    #[test]
+    fn whitespace_bash_lc_script_falls_back_to_original_command() {
+        let command = vec![
+            "bash".to_string(),
+            "-lc".to_string(),
+            "  \n\t  ".to_string(),
+        ];
+
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                command.clone(),
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
+        );
+    }
+
+    #[test]
+    fn request_rule_uses_prefix_rule() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                vec![
+                    "cargo".to_string(),
+                    "install".to_string(),
+                    "cargo-insta".to_string(),
+                ],
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::RequireEscalated,
+                Some(vec!["cargo".to_string(), "install".to_string()]),
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(vec![
+                    "cargo".to_string(),
+                    "install".to_string(),
+                ])),
+            },
+        );
+    }
+
+    #[test]
+    fn request_rule_falls_back_when_prefix_rule_does_not_approve_all_commands() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                vec![
+                    "bash".to_string(),
+                    "-lc".to_string(),
+                    "cargo install cargo-insta && rm -rf /tmp/codex".to_string(),
+                ],
+                AskForApproval::OnRequest,
+                SandboxPolicy::DangerFullAccess,
+                SandboxPermissions::RequireEscalated,
+                Some(vec!["cargo".to_string(), "install".to_string()]),
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(vec![
+                    "rm".to_string(),
+                    "-rf".to_string(),
+                    "/tmp/codex".to_string(),
+                ])),
+            },
+        );
+    }
+
     fn host_absolute_path(segments: &[&str]) -> String {
         let mut path = if cfg!(windows) {
             PathBuf::from(r"C:\")
