@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-54 exact partition
   files: the two historical manager-persistence tests and only the current `exec_policy_manager` owner test module/local fixtures
-  base_commit: `e73a398c9`
-  status: owner_investigating
+  base_commit: `4570bc990`
+  status: owner_complete_awaiting_merge
   design_intent: Restore the smallest manager-owned exec-policy persistence/update contract beside the current manager implementation without reviving the historical loader harness.
   current_problem_model: code-health-54 isolated two historical manager-persistence tests with no current exact-name coverage; their current API drift, equivalent coverage and fixture requirements must be confirmed.
   invariants: Manager current-policy state, amendment persistence, file ownership and reload/update ordering remain unchanged; filesystem effects are isolated to temporary directories.
   prohibited_paths: No production/API/visibility change, broad manager harness, loader/config tests, shared persistent state, assertion weakening or bundling other exec-policy slices.
   expected_shape: Map both historical tests to current manager APIs and existing coverage, then mechanically restore missing semantics in the manager's own test module using minimal temp fixtures.
   regression_matrix: Exact two-test mapping and nonzero execution; full permissions-service suite; loader/network/adapter guardians; affected command-service consumers; permissions lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
-  next_action: Owner investigates and restores only missing manager-owned coverage, obtains fixed-reviewer Pass and commits in dev-3.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges owner commit `3ee386b70`; test-only change requires no app-server build, Capsule or runtime restart.
+  validation: Exact two-test mapping found no current manager-level equivalents. `append_execpolicy_amendment_updates_policy_and_file` still targets `append_amendment_and_update`, `current` and `default_policy_path`; lower permissions-service-api tests cover blocking file append only, while this test uniquely protects that manager return implies both disk persistence and in-memory policy update. `append_execpolicy_amendment_rejects_empty_prefix` uniquely protects manager wrapping of lower `AmendError::EmptyPrefix` as `ExecPolicyUpdateError::AppendRule`. Both were restored directly in a private-access `exec_policy_manager.rs` test module with independent tempdirs and no loader harness. The fixed reviewer found that the historical success assertion used an Allow fallback and therefore could pass without an in-memory update; the test was strengthened to use a Forbidden fallback and assert the complete unique Allow `PrefixRuleMatch`, while retaining the exact serialized file assertion. Reviewer passed the corrected assertion and final one-file diff with no remaining findings. Selected tests passed 2/2; permissions-service passed 51/51; loader guardian passed 14/14; network guardian passed 16/16; adapter guardian passed 17/17; command-service unified-exec consumers passed 25/25; permissions-service lib check passed. Package rustfmt completed, all unrelated existing cross-file/import ordering churn was restored, and final `git diff --check` passed. Only the manager owner file changed; no production, API, visibility, dependency or lockfile change was made.
+  commit: owner `3ee386b70`; owner progress pending
 
 - id: code-health-57-exec-policy-heredoc-tests
   owner: /self/owner_dev_3
