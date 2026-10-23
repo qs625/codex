@@ -257,7 +257,18 @@ test("Swift coordinate click prefers AX and narrowly gates exact-window coordina
     helperSource,
     /func coordinateActionKind\([\s\S]*textInputs[\s\S]*return "focus"[\s\S]*actions[\s\S]*return "press"/,
   );
-  assert.match(hitSource, /if action == nil, pressable \|\| writable/);
+  assert.match(
+    helperSource,
+    /func coordinateTraversalClassification\([\s\S]*depth > 0[\s\S]*matchesTargetWindowBounds[\s\S]*fullWindowContainerRoles[\s\S]*\.continueTraversal[\s\S]*\.unsupportedActionable/,
+  );
+  assert.match(
+    helperSource,
+    /func coordinateTraversalUpdate\([\s\S]*case \.unsupportedActionable:[\s\S]*conflictingRole: true,[\s\S]*acceptsSupportedAction: false/,
+  );
+  assert.match(
+    hitSource,
+    /coordinateTraversalUpdate\([\s\S]*conflictingRole = update\.conflictingRole/,
+  );
   assert.match(clickSource, /AXUIElementPerformAction\([\s\S]*kAXPressAction/);
   assert.match(
     clickSource,
@@ -801,6 +812,139 @@ struct Probe {
         pressable: true,
         writable: true
       ) as Any,
+    ]
+    func coordinateTraversalLabel(
+      _ classification: CoordinateTraversalClassification
+    ) -> String {
+      switch classification {
+      case .supportedAction:
+        return "supported-action"
+      case .unsupportedActionable:
+        return "unsupported-actionable"
+      case .continueTraversal:
+        return "continue-traversal"
+      }
+    }
+    let coordinateTraversalClassifications = [
+      "directUnsupportedActionable": coordinateTraversalLabel(
+        coordinateTraversalClassification(
+          role: "AXUnknown",
+          pressable: true,
+          writable: false,
+          depth: 0,
+          matchesTargetWindowBounds: false
+        )
+      ),
+      "directFullWindowGroup": coordinateTraversalLabel(
+        coordinateTraversalClassification(
+          role: "AXGroup",
+          pressable: true,
+          writable: false,
+          depth: 0,
+          matchesTargetWindowBounds: true
+        )
+      ),
+      "nearestRow": coordinateTraversalLabel(
+        coordinateTraversalClassification(
+          role: "AXRow",
+          pressable: true,
+          writable: false,
+          depth: 1,
+          matchesTargetWindowBounds: false
+        )
+      ),
+      "nonFullWindowGroup": coordinateTraversalLabel(
+        coordinateTraversalClassification(
+          role: "AXGroup",
+          pressable: false,
+          writable: true,
+          depth: 2,
+          matchesTargetWindowBounds: false
+        )
+      ),
+      "fullWindowContainerAncestor": coordinateTraversalLabel(
+        coordinateTraversalClassification(
+          role: "AXWebArea",
+          pressable: false,
+          writable: true,
+          depth: 8,
+          matchesTargetWindowBounds: true
+        )
+      ),
+      "supportedButton": coordinateTraversalLabel(
+        coordinateTraversalClassification(
+          role: "AXButton",
+          pressable: true,
+          writable: false,
+          depth: 3,
+          matchesTargetWindowBounds: false
+        )
+      ),
+      "supportedWritable": coordinateTraversalLabel(
+        coordinateTraversalClassification(
+          role: "AXTextField",
+          pressable: false,
+          writable: true,
+          depth: 2,
+          matchesTargetWindowBounds: false
+        )
+      ),
+      "noActionFlags": coordinateTraversalLabel(
+        coordinateTraversalClassification(
+          role: "AXUnknown",
+          pressable: false,
+          writable: false,
+          depth: 1,
+          matchesTargetWindowBounds: false
+        )
+      ),
+    ]
+    let coordinateRectClassifications = [
+      "matching": coordinateRectsMatch(
+        ["x": 10, "y": 20, "width": 800, "height": 600],
+        ["x": 11, "y": 19, "width": 801, "height": 599]
+      ),
+      "different": coordinateRectsMatch(
+        ["x": 10, "y": 20, "width": 400, "height": 300],
+        ["x": 10, "y": 20, "width": 800, "height": 600]
+      ),
+      "outsideTolerance": coordinateRectsMatch(
+        ["x": 12.01, "y": 20, "width": 800, "height": 600],
+        ["x": 10, "y": 20, "width": 800, "height": 600]
+      ),
+      "missing": coordinateRectsMatch(
+        nil,
+        ["x": 10, "y": 20, "width": 800, "height": 600]
+      ),
+    ]
+    let initialConflict = coordinateTraversalUpdate(
+      conflictingRole: false,
+      hasTarget: false,
+      classification: .unsupportedActionable
+    )
+    let supportedAfterConflict = coordinateTraversalUpdate(
+      conflictingRole: initialConflict.conflictingRole,
+      hasTarget: false,
+      classification: .supportedAction("press")
+    )
+    let firstSupported = coordinateTraversalUpdate(
+      conflictingRole: false,
+      hasTarget: false,
+      classification: .supportedAction("press")
+    )
+    let duplicateSupported = coordinateTraversalUpdate(
+      conflictingRole: false,
+      hasTarget: true,
+      classification: .supportedAction("press")
+    )
+    let coordinateTraversalUpdates = [
+      "unsupportedSetsConflict": initialConflict.conflictingRole,
+      "supportedAfterConflictPreservesConflict":
+        supportedAfterConflict.conflictingRole,
+      "supportedAfterConflictRejected":
+        !supportedAfterConflict.acceptsSupportedAction,
+      "firstSupportedAccepted": firstSupported.acceptsSupportedAction,
+      "duplicateSupportedRejected": !duplicateSupported.acceptsSupportedAction,
     ]
     let oversized = mcpScreenshotOutput(
       data: Data(count: maxMcpScreenshotBytes + 1),
@@ -2317,6 +2461,10 @@ struct Probe {
       "explicitIndex": explicit?.index as Any,
       "missing": missing == nil,
       "coordinateKinds": coordinateKinds,
+      "coordinateTraversalClassifications":
+        coordinateTraversalClassifications,
+      "coordinateRectClassifications": coordinateRectClassifications,
+      "coordinateTraversalUpdates": coordinateTraversalUpdates,
       "missingCrop": missingCrop == nil,
       "coordinateHitIdentityClassifications":
         coordinateHitIdentityClassifications,
@@ -3029,6 +3177,29 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.coordinateKinds.firefoxComboBox, "focus");
   assert.equal(output.coordinateKinds.button, "press");
   assert.equal(output.coordinateKinds.unknownBoth, null);
+  assert.deepEqual(output.coordinateTraversalClassifications, {
+    directUnsupportedActionable: "unsupported-actionable",
+    directFullWindowGroup: "unsupported-actionable",
+    nearestRow: "unsupported-actionable",
+    nonFullWindowGroup: "unsupported-actionable",
+    fullWindowContainerAncestor: "continue-traversal",
+    supportedButton: "supported-action",
+    supportedWritable: "supported-action",
+    noActionFlags: "continue-traversal",
+  });
+  assert.deepEqual(output.coordinateRectClassifications, {
+    matching: true,
+    different: false,
+    outsideTolerance: false,
+    missing: false,
+  });
+  assert.deepEqual(output.coordinateTraversalUpdates, {
+    unsupportedSetsConflict: true,
+    supportedAfterConflictPreservesConflict: true,
+    supportedAfterConflictRejected: true,
+    firstSupportedAccepted: true,
+    duplicateSupportedRejected: true,
+  });
   assert.equal(output.movePolicy.allowed, true);
   assert.deepEqual(
     output.frontmostUnsupportedPolicies,
