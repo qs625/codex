@@ -29,14 +29,14 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: completed audit `d1e1921ac`; canonical base `d1e1921ac`
   files: Computer Use native Swift action/observation screenshot contract, JS fallback/formatter/schema and focused tests
   base_commit: `d1e1921ac`
-  status: deving
+  status: owner_complete_pending_pm_acceptance
   design_intent: Reuse the existing real post-dispatch observation boundary to return one exact target-window crop when visual feedback is explicitly requested or adaptively needed for absent/unusable content AX, allowing a successful act to replace the usual immediate observe without enabling session-wide screenshots.
   invariants: Exact binding, window identity/generation, policy/risk confirmation, typed dispatch/executed facts, independent AX/screen-recording permissions, element-index revalidation, async-state honesty, native/JS contract parity and existing includeScreenshotData compatibility.
   prohibited_paths: No global includeScreenshotData default; no pre-action/pre-dispatch capture for this mode; no default full-desktop image; no fake post-action image for blocked/unsupported/confirmation paths; no screenshot substitution for binding/audit; no broad persistence/state-machine expansion.
   regression_matrix: AX-rich and AX-absent success; blocked/confirmation/unsupported; stale binding/geometry/window switch; independent permissions; element-index; async UI; target-only sensitive desktop; oversized/capture failure; background/closed/recreated target.
-  next_action: Owner implements, reuses the fixed reviewer until Pass, and runs focused/debug verification in dev-3; PM then performs design-contract acceptance, merges canonical main, builds a complete Runtime Capsule, restarts and validates installed behavior.
-  validation: pending
-  commit: pending
+  next_action: PM verifies the implementation against the design contract and regression matrix, merges canonical main if accepted, then builds a complete Runtime Capsule, restarts and validates installed behavior.
+  validation: Owner reports one non-session `postActionVisual: auto|always|never` action parameter, default auto; capture is gated on completed/dispatched post observation, auto requires absent/unusable AX content, and the new path captures one exact target-window crop only. Results preserve execution facts and add bounded phase/identity/geometry/sequence/immediate-stability/capture-or-omission evidence. Reviewer required fixes for sanitization, compact fallbacks, native/JS parity, generation/permissions/visualProof and concurrent observation/action ownership, then returned Pass. Reported tests: MCP 62/62, manager 115/115, native helper 18/18 including Swift compile/MCP stdio, debug Swift helper permissions smoke, node syntax and diff checks. PM acceptance and canonical verification remain pending.
+  commit: owner `28b79de69cafba9307137ffe006e530473a73f5d`
 
 - id: computer-use-post-action-visual-feedback-audit
   owner: /self/owner_main
