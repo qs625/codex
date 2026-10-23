@@ -4081,7 +4081,7 @@ test("primary conversation starts at the latest compact pair", () => {
   );
 });
 
-test("primary conversation prepends typed initialization tools exactly once across compactions", () => {
+test("primary conversation anchors typed initialization tools after the latest Init Context", () => {
   const payload = '[{"type":"function","name":"exec"}]';
   const thread = makeThreadWithTurns([
     makeTurn([makeInitializationTools("tools-1", payload)], {
@@ -4112,11 +4112,98 @@ test("primary conversation prepends typed initialization tools exactly once acro
   assert.equal(toolsEntries[0]?.initializationToolsJson, payload);
   assert.deepEqual(
     state.entries.map((entry) => entry.id),
-    ["tools-1:section:0", "compact-2", "ctx-2"],
+    ["compact-2", "ctx-2", "tools-1:section:0"],
+  );
+  assert.deepEqual(
+    state.cells.map((cell) => cell.id),
+    ["compact-2", "ctx-2", "tools-1:section:0"],
   );
   assert.equal(
     state.entries.some((entry) => entry.id.startsWith("ctx-2")),
     true,
+  );
+
+  const reloadedState = buildConversationState(
+    mergeThreadSnapshot(normalizeThreadSnapshot(thread), thread),
+  );
+  assert.deepEqual(
+    reloadedState.entries.map((entry) => entry.id),
+    state.entries.map((entry) => entry.id),
+  );
+  assert.equal(reloadedState.entries.at(-1)?.initializationToolsJson, payload);
+});
+
+test("primary conversation leaves initialization tools in their original position without Compact", () => {
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn(
+        [
+          makeInitializationTools("tools-original", "original payload"),
+          makeInitContext("ctx-original"),
+          {
+            type: "agentMessage",
+            id: "after-context",
+            text: "continued",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "initialization" },
+      ),
+    ]),
+  );
+
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    ["tools-original:section:0", "ctx-original", "after-context"],
+  );
+});
+
+test("primary conversation anchors restored tools into a cross-turn Compact recovery context", () => {
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn(
+        [makeInitializationTools("tools-restored", "restored payload")],
+        { id: "initialization", startedAt: 1, completedAt: 1 },
+      ),
+      makeTurn(
+        [
+          { type: "contextCompaction", id: "compact-cross-turn" },
+          {
+            type: "agentMessage",
+            id: "compact-cross-turn:summary",
+            text: "Compacted summary",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "compact-turn", startedAt: 2, completedAt: 2 },
+      ),
+      makeTurn(
+        [
+          makeInitContext("ctx-cross-turn"),
+          {
+            type: "agentMessage",
+            id: "after-cross-turn-context",
+            text: "continued",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        { id: "recovery-turn", startedAt: 3, completedAt: 3 },
+      ),
+    ]),
+  );
+
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    [
+      "compact-cross-turn",
+      "compact-cross-turn:summary",
+      "ctx-cross-turn",
+      "tools-restored:section:0",
+      "after-cross-turn-context",
+    ],
   );
 });
 
@@ -4331,9 +4418,9 @@ test("rescued checkpoint tools do not open a provisional compact continuation", 
   assert.deepEqual(
     state.entries.map((entry) => entry.id),
     [
+      "checkpoint-tools:section:0",
       "compact-provisional",
       "ctx-proven",
-      "checkpoint-tools:section:0",
       "proven-message",
     ],
   );
@@ -4440,6 +4527,18 @@ test("selected thread normalization preserves null-timestamp auto compact initia
       (entry) => entry.toolName === "Initialization Tools · Tools",
     ).length,
     1,
+  );
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    [
+      "real-compact",
+      "real-compact:summary",
+      ...Array.from(
+        { length: 9 },
+        (_, index) => `post-compact-context:section:${index}`,
+      ),
+      "real-tools:section:0",
+    ],
   );
 });
 
