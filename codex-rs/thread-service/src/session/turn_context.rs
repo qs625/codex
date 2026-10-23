@@ -1172,6 +1172,7 @@ impl Session {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn new_turn_with_sub_id(
         &self,
         sub_id: String,
