@@ -20,6 +20,20 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: computer-use-post-action-visual-feedback-audit
+  owner: /self/owner_main
+  collaborator: /self/ui_design
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: read-only audit
+  task_type: runtime_tool_performance_product_audit
+  depends_on: installed release `sha256:c3a4bc3144c3e067e9406fa5ce956afe99aeeb826defa3b3e2b456e7714fd678`
+  files: Computer Use MCP action/observation/screenshot contract and ui_design tool trajectory; no implementation files authorized
+  base_commit: `1a2466725`
+  status: auditing
+  next_action: Reconstruct the ui_design Computer Use trajectory, inspect the current action/observation return path, and compare always-on, no-AX adaptive, explicit and session-level post-action screenshot strategies.
+  validation: The audit must quantify avoidable round trips where evidence permits and preserve exact-window binding, permissions, risk confirmation, sensitive-image handling and asynchronous post-action stability. No code changes are authorized in this slice.
+  commit: pending
+
 - id: conversation-ui-redesign-v2
   owner: /self/ui_design
   reviewer: PM design-gate acceptance
