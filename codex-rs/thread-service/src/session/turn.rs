@@ -2959,7 +2959,10 @@ async fn try_run_sampling_request(
                         Err(err) => break Err(err.into()),
                     };
                     if handled {
-                        if last_agent_message.is_some() {
+                        if last_agent_message.is_some()
+                            && (assistant_message_display_id.is_none()
+                                || item_uses_assistant_message_projection)
+                        {
                             canonical_assistant_message = last_agent_message.clone();
                         }
                         provisional_item_ids.clear();
@@ -3070,7 +3073,11 @@ async fn try_run_sampling_request(
                     }
                 }
                 if let Some(agent_message) = output_result.last_agent_message {
-                    canonical_assistant_message = Some(agent_message.clone());
+                    if assistant_message_display_id.is_none()
+                        || item_uses_assistant_message_projection
+                    {
+                        canonical_assistant_message = Some(agent_message.clone());
+                    }
                     last_agent_message = Some(agent_message);
                 }
                 needs_follow_up |= output_result.needs_follow_up;
