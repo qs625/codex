@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-61-exec-policy-proposed-amendment-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-61-exec-policy-proposed-amendment-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-54 exact partition and code-health-60 adapter fixture
+  files: the six historical proposed-amendment integration tests and only the current permissions adapter test module/local fixtures
+  base_commit: `eb3c30c3b`
+  status: owner_investigating
+  design_intent: Restore the coherent integration contract governing when permissions proposes, preserves or suppresses exec-policy amendments across approval outcomes.
+  current_problem_model: code-health-54 isolated six proposed-amendment integration tests; direct helper coverage now exists, but end-to-end adapter outcomes and equivalent current tests must be mapped before migration.
+  invariants: Amendment generation requires the current safe/representable prefix and approval context; policy matches, complex parsing and forbidden outcomes suppress or preserve amendments exactly as current runtime semantics define.
+  prohibited_paths: No production/API/visibility change, duplication of direct-helper or heredoc tests, broad harness, assertion weakening or bundling granular/profile/host slices.
+  expected_shape: Map all six historical tests to current direct-helper and integration coverage, skip true duplicates, and restore only missing end-to-end adapter outcomes by reusing the existing synchronous fixture.
+  regression_matrix: Exact six-test decision table; selected tests nonzero; full permissions-service suite; shell-utils and command-service consumers as affected; permissions lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner completes equivalence mapping, restores only missing integration coverage, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-60-exec-policy-dangerous-fallback-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
