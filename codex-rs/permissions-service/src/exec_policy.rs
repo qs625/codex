@@ -1211,6 +1211,31 @@ prefix_rule(
     }
 
     #[test]
+    fn requested_prefix_rule_can_approve_absolute_path_commands() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                vec![
+                    host_program_path("cargo"),
+                    "install".to_string(),
+                    "cargo-insta".to_string(),
+                ],
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                Some(vec!["cargo".to_string(), "install".to_string()]),
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(vec![
+                    "cargo".to_string(),
+                    "install".to_string(),
+                ])),
+            },
+        );
+    }
+
+    #[test]
     fn request_rule_falls_back_when_prefix_rule_does_not_approve_all_commands() {
         assert_eq!(
             exec_approval_requirement_for_test(
