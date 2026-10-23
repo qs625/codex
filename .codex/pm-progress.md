@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-73-model-service-unused-timeout-alias
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `cleanup/code-health-73-model-service-unused-timeout-alias`
+  task_type: backend_test_dead_surface_cleanup
+  depends_on: canonical `5a97a8557`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/model-service/src/client/mod.rs` test-only `WEBSOCKET_CONNECT_TIMEOUT` alias and imports proven exclusive to it
+  base_commit: `5a97a8557`
+  status: owner_assigned
+  design_intent: Remove a zero-caller test-only timeout alias so model-service exposes no duplicate timeout owner and all-target checks remain warning-clean.
+  current_problem_model: Canonical `cargo check -p model-service --all-targets` passes but reports exactly one dead-code warning at `client/mod.rs:207`. Exact full-repo search finds no caller of this model-service alias; `Duration` and `DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS` in this module are referenced only by the alias. Provider configuration and thread-service test timeout ownership remain separate and active.
+  invariants: Provider default timeout, configured websocket timeout, thread-service tests and all production ModelClient behavior remain unchanged.
+  prohibited_paths: No replacement alias, warning suppression, production timeout change, deletion of provider/thread-service owners, broader client refactor, or formatting churn.
+  expected_shape: Confirm history and feature/target graph, then delete only the zero-caller constant and its two now-orphaned imports, approximately four lines.
+  regression_matrix: Model-service all-target check with target warning absent; relevant model-service client tests or full library tests if inexpensive; debug app-server build only if unexpected production fallout appears; exact residual search; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner confirms zero ownership, performs the minimal deletion, obtains fixed-reviewer Pass and commits in dev.
+  validation: Canonical baseline all-target check passes with exactly the target dead-code warning; exact full-repo search shows only its definition and separate active timeout owners in model-service-api/thread-service.
+  commit: Pending.
+
 - id: code-health-72-thread-service-turn-cwd-test-ownership
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
