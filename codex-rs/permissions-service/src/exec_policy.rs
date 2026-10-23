@@ -1329,6 +1329,63 @@ prefix_rule(
         );
     }
 
+    #[test]
+    fn mixed_rule_and_sandbox_prompt_prioritizes_rule_for_rejection_decision() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                Some(r#"prefix_rule(pattern=["git"], decision="prompt")"#),
+                vec![
+                    "bash".to_string(),
+                    "-lc".to_string(),
+                    "git status && madeup-cmd".to_string(),
+                ],
+                AskForApproval::Granular(GranularApprovalConfig {
+                    sandbox_approval: true,
+                    rules: true,
+                    skill_approval: true,
+                    request_permissions: true,
+                    mcp_elicitations: true,
+                }),
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::RequireEscalated,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: Some(
+                    "`bash -lc 'git status && madeup-cmd'` requires approval by policy".to_string(),
+                ),
+                proposed_execpolicy_amendment: None,
+            },
+        );
+    }
+
+    #[test]
+    fn mixed_rule_and_sandbox_prompt_rejects_when_granular_rules_are_disabled() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                Some(r#"prefix_rule(pattern=["git"], decision="prompt")"#),
+                vec![
+                    "bash".to_string(),
+                    "-lc".to_string(),
+                    "git status && madeup-cmd".to_string(),
+                ],
+                AskForApproval::Granular(GranularApprovalConfig {
+                    sandbox_approval: true,
+                    rules: false,
+                    skill_approval: true,
+                    request_permissions: true,
+                    mcp_elicitations: true,
+                }),
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::RequireEscalated,
+                None,
+            ),
+            ExecApprovalRequirement::Forbidden {
+                reason: REJECT_RULES_APPROVAL_REASON.to_string(),
+            },
+        );
+    }
+
     fn host_absolute_path(segments: &[&str]) -> String {
         let mut path = if cfg!(windows) {
             PathBuf::from(r"C:\")
