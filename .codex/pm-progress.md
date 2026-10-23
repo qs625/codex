@@ -176,17 +176,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_infrastructure_cleanup
   depends_on: canonical `7cc28e59a`
   files: thread-service resume/fork test fixture setup, hosted image-generation expectation and directly related test support; production resume/fork behavior excluded unless evidence proves a real bug
-  base_commit: `7cc28e59a`
-  status: owner_assignment_pending
+  base_commit: `f5b0303ae`
+  status: owner_complete
   design_intent: Restore deterministic direct coverage for resume/fork environment restoration by removing unrelated hosted image-generation fixture leakage from the test, without weakening the assertion or masking a production failure.
   current_problem_model: During code-health-38 validation, `resume_and_fork_do_not_restore_thread_environments_from_rollout` failed twice, including with a larger test stack, at `manager_tests.rs:1425` because an `image_generation` expectation was unmet before the target environment assertions. The two-line cfg tranche did not touch this path. The failure may be shared fixture pollution, changed default tool configuration or a real resume/fork setup regression and requires reproduction/classification.
   invariants: Preserve the test's exact resume/fork environment contract, production model/tool configuration, image-generation behavior in tests that own it, root/subagent lifecycle and rollout restoration semantics.
   prohibited_paths: No ignore/timeout increase/blanket expectation removal; no weakening assertions; no production change until root-cause evidence; no global test serialization unless shared mutable state is proven; no unrelated manager refactor.
   expected_shape: Reproduce with required stack, trace why this test registers/expects image generation, compare neighboring manager fixtures and isolate the smallest test-owned setup. Remove or localize unrelated expectation only if the target test cannot invoke it; otherwise fix the actual fixture or production regression and add coverage.
   regression_matrix: Exact failing test repeatedly; neighboring resume/fork and image-generation tests; default and larger-stack distinction; thread-service focused suite; debug app-server build if production/test-support code changes; `git diff --check`; fixed reviewer Pass.
-  next_action: Fixed owner reproduces and classifies the failure before editing, then repairs only the owning fixture boundary. No Capsule build/restart.
-  validation: Two prior runs with `RUST_MIN_STACK=16777216` failed at the same hosted `image_generation` expectation; this is direct candidate evidence, not yet a root cause.
-  commit: pending
+  next_action: PM may merge the owner commit. No Capsule build/restart.
+  validation: Owner reproduced the unmodified-base failure with `RUST_MIN_STACK=16777216`: the test reached logic and failed at the resume `!image_gen_tool` assertion. History and current assignment tracing proved the assertion came from `03938241d` when `image_gen_tool` represented hosted Responses image generation; `d121457288` later moved it to standalone Images API eligibility and updated authoritative session tests to expect true for rustponsesapi. This manager test only builds turn contexts and cannot invoke image generation, so the two stale assertions did not cover rollout restoration. The minimal fix deletes only those assertions while retaining resume/fork cwd positive and negative assertions plus hosted web-search restoration coverage. Fixed reviewer returned Pass with no P0/P1/P2 or test gap. The exact target passed twice with `RUST_MIN_STACK=16777216`; default stack still aborts with the pre-existing stack overflow. `rollout_path_resume_and_fork_read_history_through_thread_store`, the authoritative rustponsesapi hosted/native capability test, and two model-service standalone image-generation tests passed. The single-threaded manager suite passed 37/39; the two unrelated failures are pre-existing agent-path collisions at `/codex_home` in `resume_stopped_thread_from_rollout_spawns_new_thread` and `shutdown_all_threads_bounded_submits_shutdown_to_every_thread`, with the former also failing alone. No production or test-support code changed, so no app-server build was required. `git diff --check` passed.
+  commit: owner `5213b24ed`
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
