@@ -29,10 +29,10 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `ee55d74a6`
   files: new Conversation v2 design spec and dedicated baseline/reference/storyboard assets; product code and Browser redesign excluded
   base_commit: `ee55d74a6`
-  status: designing
-  next_action: The dedicated UI-design subagent independently completes baseline/reference evidence, image generation, storyboard, Chinese interaction spec, asset checks and a design-only commit; dev-2 is no longer involved.
-  validation: The user requires a concise Chinese interaction story in which every storyboard step includes the corresponding real reference-app screenshot. The brief covers long-conversation navigation, task entry, running/tool/subagent activity, detail inspection, approval/error/takeover, completion proof, Compact and reload/restored behavior while preserving typed audit facts and the existing three-column shell.
-  commit: pending
+  status: design_delivered
+  next_action: None until the user requests implementation; any implementation must replay A/B/C/D/E1/E2/F1/F2 in the installed app against this storyboard.
+  validation: Dedicated `/self/ui_design` independently delivered a Chinese spec and 15 PNG assets. PM verified the commit contains only the spec and design images, all images exist with valid dimensions, the main design preserves the three-column Morpheus shell, both storyboards share one visual system, and A/B/D/E1/E2/F1 include traceable real reference screenshots. C and F2 visibly state that no real reference UI is available and do not use Claude mechanism images, a Codex draft, or completed states as fake evidence. The spec records derived-to-original provenance, adopt/reject decisions, interaction contracts, implementation acceptance and final ImageGen prompts.
+  commit: `b5c2f872e docs: add conversation UI redesign v2`
 
 - id: markdown-image-preview-remount-flicker
   owner: /self/owner_dev_3
