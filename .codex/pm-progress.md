@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-54-permissions-exec-policy-runtime-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-54-permissions-exec-policy-runtime-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-52 ownership partition at canonical `a9bc8a7b9`
+  files: one bounded current-owner slice selected from the 54 historical permissions runtime/manager exec-policy tests, plus only its owning test module and necessary dev-only fixtures
+  base_commit: `9bd3872b2`
+  status: owner_auditing
+  design_intent: Partition the remaining historical permissions runtime/manager coverage by current production subject, then recover one high-value coherent slice without recreating a large cross-owner suite.
+  current_problem_model: The exact historical partition leaves 54 main-file tests outside loader/config ownership. Their current subjects span `permissions-service/src/exec_policy.rs`, `exec_policy_manager.rs` and potentially distinct evaluator/network/host-executable behaviors; current equivalent coverage and natural tranche boundaries are not yet proven.
+  invariants: Exec-policy evaluation, precedence, network rules, host executable resolution and manager update semantics remain unchanged; existing equivalent tests are not duplicated.
+  prohibited_paths: No migration of all 54 at once; no production/API/visibility changes; no Windows tests; no loader/config duplicates; no broad shared harness, assertion weakening or ignored tests.
+  expected_shape: Produce an exact 54-test partition by current subject/owner/equivalent coverage, rank coherent slices, and implement only the first slice if it is at most roughly 15 tests and one semantic hotspot. Otherwise stop at an actionable audit.
+  regression_matrix: Exact selected historical names and partition accounting; selected tests nonzero; full permissions-service suite; loader 14/14 and network approval guardians; affected downstream consumers; permissions lib check; debug app-server build only for dependency/production surface changes; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner audits the 54-test remainder, selects and implements at most one bounded current-owner slice, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-53-config-schema-fixture-drift
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
