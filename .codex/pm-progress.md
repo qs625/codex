@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-52-config-exec-policy-test-ownership
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-52-config-exec-policy-test-ownership`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-49 canonical `ca84124bc`
+  files: historical execpolicy-loader tests whose current production subjects are owned by config-service/config assembly, plus only the current owning test modules and directly necessary dev-only fixtures; loader/runtime/manager/Windows production excluded
+  base_commit: `64e00f503`
+  status: owner_auditing
+  design_intent: Recover the next bounded set of lost exec-policy tests at their current config owner, preserving config trust/layer/requirements semantics without recreating the deleted cross-layer loader test monolith.
+  current_problem_model: code-health-49 restored exactly 14 loader-owned tests from the historical 75+5 suite. The audit identified a separate approximately eight-test config-owner group that remains absent or needs current-equivalent mapping; its exact subjects, owners and duplicate coverage must be proven before edits.
+  invariants: Current config layer precedence, trust filtering, project/user/system ownership, requirements propagation and exec-policy enable/ignore semantics remain unchanged; equivalent existing coverage is not duplicated.
+  prohibited_paths: No blind migration by historical file location; no production refactor/API/visibility change; no config-service dependency cycle; no loader/runtime/manager/Windows tests; no weakened assertions, ignored tests or speculative shared harness.
+  expected_shape: Enumerate every candidate historical config test with current production subject and equivalent-coverage search, choose the smallest exact missing set, then mechanically adapt it into current owning modules. If no missing coverage remains, deliver a deletion/no-migration proof instead of adding tests.
+  regression_matrix: Exact historical-to-current mapping and selected count; owning config-service full suite and relevant filters; permissions loader 14/14 guardian; affected downstream exec-policy consumers; owning lib check; debug app-server build if dependencies or production compile surface changes; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner completes the ownership/equivalence audit, implements only proven missing config-owner coverage, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-51-plugin-mentions-contract
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
