@@ -213,6 +213,14 @@ class ComputerUseManager {
     applyUnsupportedCapabilityEvidence(traceItem, policy);
     appendTrace(this.session, traceItem);
     if (!policy.allowed) {
+      traceItem.postActionVisual = postActionVisualOmission({
+        mode: normalizePostActionVisualMode(options.postActionVisual),
+        traceItem,
+        session: this.session,
+        code: "action-not-executed",
+        message:
+          "No post-action image was captured because policy blocked native dispatch.",
+      });
       completeActionAudit(traceItem, this.session, "blocked");
       if (this.pendingActionGeneration == null) {
         this.session.policy = policy;
@@ -736,6 +744,14 @@ class ComputerUseManager {
         this.session.policy = policy;
         this.session.status = "active";
         this.session.updatedAtMs = this.clock();
+        traceItem.postActionVisual = postActionVisualOmission({
+          mode: normalizePostActionVisualMode(options.postActionVisual),
+          traceItem,
+          session: this.session,
+          code: "action-not-executed",
+          message:
+            "No post-action image was captured because the action is unsupported.",
+        });
         this.clearPendingAction(actionGeneration);
         return this.state();
       }
@@ -746,11 +762,17 @@ class ComputerUseManager {
         this.ownsAction(actionGeneration)
       ) {
         try {
+          const prePostObservationSequence =
+            this.session.observation?.sequence ?? 0;
           const observationApplied = await this.observeNow(
             "post-action",
             actionGeneration,
-            observationGeneration,
+            this.observationGeneration,
           );
+          traceItem.postActionObservationApplied =
+            observationApplied === true &&
+            (this.session.observation?.sequence ?? 0) >
+            prePostObservationSequence;
           if (!observationApplied) {
             traceItem.actionSuperseded = true;
           }
@@ -767,6 +789,11 @@ class ComputerUseManager {
           }
         }
       }
+      traceItem.postActionVisual = await this.capturePostActionVisual(
+        normalizePostActionVisualMode(options.postActionVisual),
+        traceItem,
+        actionGeneration,
+      );
       completeActionAudit(traceItem, this.session, "completed");
     } catch (error) {
       if (traceItem.evidence?.dispatchAttempted === true) {
@@ -820,6 +847,14 @@ class ComputerUseManager {
       } else {
         traceItem.actionSuperseded = true;
       }
+      traceItem.postActionVisual = postActionVisualOmission({
+        mode: normalizePostActionVisualMode(options.postActionVisual),
+        traceItem,
+        session: this.session,
+        code: "action-not-executed",
+        message:
+          "No post-action image was captured because native dispatch did not complete successfully.",
+      });
       completeActionAudit(traceItem, this.session, "failed");
     } finally {
       this.clearPendingAction(actionGeneration);
@@ -928,6 +963,181 @@ class ComputerUseManager {
     );
   }
 
+  async capturePostActionVisual(mode, traceItem, actionGeneration) {
+    if (mode === "never") {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        code: "post-action-visual-disabled",
+        message: "Post-action visual feedback was disabled for this action.",
+      });
+    }
+    if (traceItem.evidence?.dispatched !== true) {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        code: "action-not-executed",
+        message:
+          "No post-action image was captured because native dispatch did not complete.",
+      });
+    }
+    if (
+      traceItem.actionSuperseded === true ||
+      !this.ownsAction(actionGeneration)
+    ) {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        code: "action-superseded",
+        message:
+          "Post-action visual feedback was omitted because a newer action or observation took ownership.",
+      });
+    }
+    const observation = this.session.observation;
+    if (
+      !observation ||
+      traceItem.postActionObservationError ||
+      traceItem.postActionObservationApplied !== true
+    ) {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        code: "post-action-observation-unavailable",
+        message: "The post-action observation was unavailable.",
+      });
+    }
+    const controls = observation.perception?.accessibilityElements ?? [];
+    if (mode === "auto" && controls.length > 0) {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        code: "accessibility-content-available",
+        message:
+          "Post-action Accessibility content is available, so adaptive visual capture was not needed.",
+      });
+    }
+    const identity = exactPostActionIdentity(observation);
+    const expectedWindowId = this.session.target?.windowId;
+    if (
+      !identity ||
+      !Number.isSafeInteger(expectedWindowId) ||
+      identity.windowId !== expectedWindowId
+    ) {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        code: "exact-target-window-changed",
+        message:
+          "The observed target window no longer matches the dispatched target.",
+      });
+    }
+    if (
+      this.session.bindingIdentity &&
+      !samePostActionIdentity(identity, this.session.bindingIdentity)
+    ) {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        code: "exact-target-window-changed",
+        message:
+          "The bound application/window identity changed before post-action capture.",
+      });
+    }
+    const target = postActionVisualTarget(
+      identity,
+      observation.sequence ?? this.session.sequence,
+    );
+    if (observation.screenRecordingGranted === false) {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        target,
+        code: "screen-recording-permission-required",
+        message:
+          "Screen Recording permission is required for post-action visual feedback.",
+      });
+    }
+    const existing = observation.perception?.windowCrop?.screenshot;
+    if (existing?.dataUrl) {
+      existing.capturePhase = "post-action";
+      return postActionVisualCaptured({
+        mode,
+        traceItem,
+        session: this.session,
+        target,
+        source: "existing-post-action-observation",
+      });
+    }
+    if (typeof this.nativeClient.captureTargetWindow !== "function") {
+      return postActionVisualOmission({
+        mode,
+        traceItem,
+        session: this.session,
+        target,
+        code: "post-action-capture-unsupported",
+        message:
+          "The native backend does not support an exact target-window post-action capture.",
+      });
+    }
+    try {
+      const screenshot = await this.nativeClient.captureTargetWindow(
+        expectedWindowId,
+      );
+      if (
+        traceItem.actionSuperseded === true ||
+        !this.ownsAction(actionGeneration)
+      ) {
+        return postActionVisualOmission({
+          mode,
+          traceItem,
+          session: this.session,
+          target,
+          code: "action-superseded",
+          message:
+            "Post-action visual feedback was omitted because ownership changed during capture.",
+        });
+      }
+      screenshot.capturePhase = "post-action";
+      observation.perception = {
+        ...(observation.perception ?? {}),
+        windowCrop: {
+          ...(observation.perception?.windowCrop ?? {}),
+          source: "target-window",
+          coordinateSpace: "screen",
+          bounds: identity.geometry,
+          screenshot,
+        },
+      };
+      return postActionVisualCaptured({
+        mode,
+        traceItem,
+        session: this.session,
+        target,
+        source: "exact-target-window",
+      });
+    } catch (error) {
+      return {
+        ...postActionVisualOmission({
+          mode,
+          traceItem,
+          session: this.session,
+          target,
+          code: "post-action-capture-failed",
+          message: "The exact target-window post-action capture failed.",
+        }),
+        captureError: errorMessage(error),
+      };
+    }
+  }
+
   async validateBeforeDispatch(actionGeneration, guard, traceItem) {
     if (!guard) {
       return;
@@ -1011,6 +1221,10 @@ class ComputerUseManager {
       accessibilityTrusted:
         typeof observation.accessibilityTrusted === "boolean"
           ? observation.accessibilityTrusted
+          : null,
+      screenRecordingGranted:
+        typeof observation.screenRecordingGranted === "boolean"
+          ? observation.screenRecordingGranted
           : null,
       screenshot: observation.screenshot ?? null,
       perception,
@@ -2982,6 +3196,102 @@ function targetWindowBounds(window) {
   return { x: position.x, y: position.y, width, height };
 }
 
+function normalizePostActionVisualMode(value) {
+  return ["auto", "always", "never"].includes(value) ? value : "auto";
+}
+
+function exactPostActionIdentity(observation) {
+  const app = observation?.targetApp;
+  const window = app?.window;
+  const processIdentifier = Number(app?.processIdentifier);
+  const windowId = Number(window?.windowId ?? window?.id);
+  const geometry = targetWindowBounds(window);
+  if (
+    !Number.isSafeInteger(processIdentifier) ||
+    processIdentifier <= 0 ||
+    typeof app?.bundleIdentifier !== "string" ||
+    !app.bundleIdentifier ||
+    !Number.isSafeInteger(windowId) ||
+    windowId <= 0 ||
+    window?.minimized === true ||
+    !geometry
+  ) {
+    return null;
+  }
+  return {
+    processIdentifier,
+    bundleIdentifier: app.bundleIdentifier,
+    windowId,
+    geometry,
+  };
+}
+
+function samePostActionIdentity(left, right) {
+  return (
+    left?.processIdentifier === right?.processIdentifier &&
+    left?.bundleIdentifier === right?.bundleIdentifier &&
+    left?.windowId === right?.windowId
+  );
+}
+
+function postActionVisualTarget(identity, generation) {
+  return {
+    application: {
+      processIdentifier: identity.processIdentifier,
+      identifier: identity.bundleIdentifier,
+    },
+    window: {
+      id: identity.windowId,
+      bounds: identity.geometry,
+      geometryGeneration: generation,
+    },
+  };
+}
+
+function postActionVisualBase({ mode, traceItem, session, target }) {
+  return {
+    capturePhase: "post-action",
+    mode,
+    executed:
+      traceItem?.status === "completed" &&
+      traceItem?.evidence?.dispatched === true,
+    dispatch: traceItem?.evidence?.dispatchMode ?? "none",
+    observationSequence: session?.observation?.sequence ?? null,
+    stability: "immediate",
+    settled: false,
+    ...(target ? { target } : {}),
+  };
+}
+
+function postActionVisualOmission({
+  mode,
+  traceItem,
+  session,
+  target,
+  code,
+  message,
+}) {
+  return {
+    ...postActionVisualBase({ mode, traceItem, session, target }),
+    status: "omitted",
+    omission: { code, message },
+  };
+}
+
+function postActionVisualCaptured({
+  mode,
+  traceItem,
+  session,
+  target,
+  source,
+}) {
+  return {
+    ...postActionVisualBase({ mode, traceItem, session, target }),
+    status: "captured",
+    source,
+  };
+}
+
 function targetWindowIdentifier(window) {
   const value = Number(window?.windowId ?? window?.id);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
@@ -3741,6 +4051,7 @@ function createMacNativeComputerUseClientWithAdapters({
 } = {}) {
   let lastScreenshotPath = null;
   let lastCropScreenshotPath = null;
+  let lastPostActionScreenshotPath = null;
   const root = tmpDir ?? os.tmpdir();
   return {
     async observe(payload = {}) {
@@ -3833,6 +4144,22 @@ function createMacNativeComputerUseClientWithAdapters({
       }
       return runNative(executablePath ?? scriptPath, action.type, action);
     },
+    async captureTargetWindow(windowId) {
+      if (!Number.isSafeInteger(windowId) || windowId <= 0) {
+        throw new Error("Exact target window id is required for post-action capture");
+      }
+      const screenshot = await screenshotCapture(
+        root,
+        { windowId },
+        executablePath,
+      );
+      const previousPath = lastPostActionScreenshotPath;
+      lastPostActionScreenshotPath = screenshot?.path ?? null;
+      if (previousPath) {
+        await removeFile(previousPath);
+      }
+      return screenshot;
+    },
     async inventory(filters = {}) {
       return runNative(executablePath ?? scriptPath, "inventory", filters);
     },
@@ -3850,8 +4177,12 @@ function createMacNativeComputerUseClientWithAdapters({
       if (lastCropScreenshotPath) {
         await removeFile(lastCropScreenshotPath);
       }
+      if (lastPostActionScreenshotPath) {
+        await removeFile(lastPostActionScreenshotPath);
+      }
       lastScreenshotPath = null;
       lastCropScreenshotPath = null;
+      lastPostActionScreenshotPath = null;
     },
   };
 }

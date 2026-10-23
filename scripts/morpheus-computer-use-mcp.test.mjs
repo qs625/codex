@@ -31,6 +31,7 @@ function fakeNativeClient(options = {}) {
     : 42;
   const observeCalls = [];
   const actPayloads = [];
+  const captureTargetWindowCalls = [];
   const targetWindow =
     options.targetWindow === undefined
       ? {
@@ -42,6 +43,7 @@ function fakeNativeClient(options = {}) {
       : options.targetWindow;
   return {
     actPayloads,
+    captureTargetWindowCalls,
     observeCalls,
     async inventory(filters = {}) {
       if (options.inventoryResult) {
@@ -78,6 +80,8 @@ function fakeNativeClient(options = {}) {
       observeCount += 1;
       options.onObserve?.(observeCount, targetWindow);
       await options.observeGate?.(observeCount);
+      const observedTargetWindow =
+        options.targetWindowSequence?.[observeCount - 1] ?? targetWindow;
       const accessibilityTrusted =
         options.accessibilityTrustedSequence?.[observeCount - 1] ??
         options.accessibilityTrusted ??
@@ -90,14 +94,14 @@ function fakeNativeClient(options = {}) {
           bundleIdentifier,
           processIdentifier,
           frontmost: true,
-          window: options.frontmostWindow ?? targetWindow,
+          window: options.frontmostWindow ?? observedTargetWindow,
         },
         targetApp: {
           name: options.activeAppName ?? "Finder",
           bundleIdentifier,
           processIdentifier,
           frontmost: true,
-          window: targetWindow,
+          window: observedTargetWindow,
         },
         targetVisibility:
           options.targetVisibilitySequence?.[observeCount - 1] ??
@@ -114,16 +118,16 @@ function fakeNativeClient(options = {}) {
             name: options.activeAppName ?? "Finder",
             identifier: bundleIdentifier,
           },
-          window: targetWindow
+          window: observedTargetWindow
             ? {
-                id: targetWindow.windowId,
+                id: observedTargetWindow.windowId,
                 bounds:
-                  targetWindow.position && targetWindow.size
+                  observedTargetWindow.position && observedTargetWindow.size
                     ? {
-                        x: targetWindow.position.x,
-                        y: targetWindow.position.y,
-                        width: targetWindow.size.width,
-                        height: targetWindow.size.height,
+                        x: observedTargetWindow.position.x,
+                        y: observedTargetWindow.position.y,
+                        width: observedTargetWindow.size.width,
+                        height: observedTargetWindow.size.height,
                       }
                     : undefined,
                 category: "standard",
@@ -137,12 +141,17 @@ function fakeNativeClient(options = {}) {
           limitations: [],
         },
         accessibilityTrusted,
-        screenshot: {
-          path: `/tmp/screen-${observeCount}.png`,
-          mimeType: "image/png",
-          byteSize: 10,
-          dataUrl: "data:image/png;base64,AAAA",
-        },
+        screenRecordingGranted: options.screenRecordingGranted !== false,
+        ...(payload.includeScreenshotData === true
+          ? {
+              screenshot: {
+                path: `/tmp/screen-${observeCount}.png`,
+                mimeType: "image/png",
+                byteSize: 10,
+                dataUrl: "data:image/png;base64,AAAA",
+              },
+            }
+          : {}),
         perception: {
           accessibilityElements: options.accessibilityElements ?? [
             {
@@ -356,6 +365,18 @@ function fakeNativeClient(options = {}) {
       }
       return { ok: true, method: payload.type };
     },
+    async captureTargetWindow(windowId) {
+      captureTargetWindowCalls.push(windowId);
+      if (options.captureTargetWindowError) {
+        throw new Error(options.captureTargetWindowError);
+      }
+      return {
+        path: `/tmp/post-action-${captureTargetWindowCalls.length}.png`,
+        mimeType: "image/png",
+        byteSize: 10,
+        dataUrl: "data:image/png;base64,UE9TVA==",
+      };
+    },
     async cleanup() {
       await options.cleanup?.();
     },
@@ -468,6 +489,11 @@ test("computer use MCP lists typed tools", () => {
     act.inputSchema.properties.action.description,
     /typed unsupported result/,
   );
+  assert.deepEqual(act.inputSchema.properties.postActionVisual.enum, [
+    "auto",
+    "always",
+    "never",
+  ]);
   const bind = server
     .listTools()
     .find((tool) => tool.name === "computer.bind_app");
@@ -605,6 +631,238 @@ test("computer use MCP bound act preserves verified foreground dispatch results"
     "verified-foreground-fallback",
   );
   assert.equal(nativeClient.actPayloads.length, 1);
+  await server.close();
+});
+
+test("computer use MCP adaptively returns one immediate exact-window crop after dispatch when AX is empty", async () => {
+  const nativeClient = fakeNativeClient({ accessibilityElements: [] });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const result = await server.callTool("computer.act", {
+    bindingToken: bound.structuredContent.binding.token,
+    observationId: bound.structuredContent.observationRef.observationId,
+    action: { type: "click", x: 70, y: 55 },
+  });
+
+  assert.equal(result.structuredContent.execution.executed, true);
+  assert.deepEqual(nativeClient.captureTargetWindowCalls, [123]);
+  assert.equal(
+    result.structuredContent.result.postActionVisual.capturePhase,
+    "post-action",
+  );
+  assert.equal(result.structuredContent.result.postActionVisual.status, "captured");
+  assert.equal(result.structuredContent.result.postActionVisual.stability, "immediate");
+  assert.equal(result.structuredContent.result.postActionVisual.settled, false);
+  assert.equal(
+    result.structuredContent.result.postActionVisual.target.window.id,
+    123,
+  );
+  const images = result.content.filter((item) => item.type === "image");
+  assert.equal(images.length, 1);
+  assert.equal(images[0]._meta["computerUse/source"], "target-window");
+  assert.equal(images[0]._meta["computerUse/capturePhase"], "post-action");
+  assert.ok(
+    nativeClient.observeCalls.every(
+      (call) => call.includeScreenshotData === false,
+    ),
+  );
+  await server.close();
+});
+
+test("computer use MCP post-action visual modes preserve AX-rich default and typed omissions", async () => {
+  const nativeClient = fakeNativeClient();
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const token = bound.structuredContent.binding.token;
+  const automatic = await server.callTool("computer.act", {
+    bindingToken: token,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(
+    automatic.structuredContent.result.postActionVisual.omission.code,
+    "accessibility-content-available",
+  );
+  assert.deepEqual(nativeClient.captureTargetWindowCalls, []);
+
+  const explicit = await server.callTool("computer.act", {
+    bindingToken: token,
+    action: { type: "key", key: "Tab" },
+    postActionVisual: "always",
+  });
+  assert.equal(explicit.structuredContent.result.postActionVisual.status, "captured");
+  assert.deepEqual(nativeClient.captureTargetWindowCalls, [123]);
+
+  const disabled = await server.callTool("computer.act", {
+    bindingToken: token,
+    action: { type: "key", key: "Tab" },
+    postActionVisual: "never",
+  });
+  assert.equal(
+    disabled.structuredContent.result.postActionVisual.omission.code,
+    "post-action-visual-disabled",
+  );
+  assert.deepEqual(nativeClient.captureTargetWindowCalls, [123]);
+  await server.close();
+});
+
+test("computer use MCP never emits a post-action crop for blocked dispatch or denied screen recording", async () => {
+  const deniedClient = fakeNativeClient({
+    accessibilityElements: [],
+    screenRecordingGranted: false,
+  });
+  const deniedServer = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(deniedClient),
+  });
+  const bound = await deniedServer.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const denied = await deniedServer.callTool("computer.act", {
+    bindingToken: bound.structuredContent.binding.token,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(
+    denied.structuredContent.result.postActionVisual.omission.code,
+    "screen-recording-permission-required",
+  );
+  assert.deepEqual(deniedClient.captureTargetWindowCalls, []);
+  await deniedServer.close();
+
+  const blockedClient = fakeNativeClient({ accessibilityElements: [] });
+  const blockedServer = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(blockedClient),
+  });
+  await blockedServer.callTool("computer.start_session", {
+    app: "com.apple.finder",
+    windowId: 123,
+    planOnly: true,
+  });
+  const blocked = await blockedServer.callTool("computer.act", {
+    action: { type: "click", x: 70, y: 55 },
+  });
+  assert.equal(blocked.structuredContent.execution.executed, false);
+  assert.equal(
+    blocked.structuredContent.result.postActionVisual.omission.code,
+    "action-not-executed",
+  );
+  assert.deepEqual(blockedClient.captureTargetWindowCalls, []);
+  await blockedServer.close();
+});
+
+test("computer use MCP preserves dispatch facts when exact-window post capture is stale or fails", async () => {
+  const staleWindow = {
+    windowId: 123,
+    title: "Target",
+    position: { x: 10, y: 20 },
+    size: { width: 640, height: 480 },
+  };
+  const staleClient = fakeNativeClient({
+    accessibilityElements: [],
+    targetWindow: staleWindow,
+    targetWindowSequence: [
+      staleWindow,
+      staleWindow,
+      staleWindow,
+      { ...staleWindow, windowId: 456 },
+    ],
+  });
+  const staleServer = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(staleClient),
+  });
+  const staleBound = await staleServer.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const stale = await staleServer.callTool("computer.act", {
+    bindingToken: staleBound.structuredContent.binding.token,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(stale.structuredContent.execution.executed, true);
+  assert.equal(
+    stale.structuredContent.result.postActionVisual.omission?.code,
+    "exact-target-window-changed",
+  );
+  assert.deepEqual(staleClient.captureTargetWindowCalls, []);
+  await staleServer.close();
+
+  const failedClient = fakeNativeClient({
+    accessibilityElements: [],
+    captureTargetWindowError: "capture exceeds bounded image limit",
+  });
+  const failedServer = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(failedClient),
+  });
+  const failedBound = await failedServer.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const failed = await failedServer.callTool("computer.act", {
+    bindingToken: failedBound.structuredContent.binding.token,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(failed.structuredContent.execution.executed, true);
+  assert.equal(
+    failed.structuredContent.result.postActionVisual.omission.code,
+    "post-action-capture-failed",
+  );
+  assert.deepEqual(failedClient.captureTargetWindowCalls, [123]);
+  await failedServer.close();
+});
+
+test("computer use MCP omits post-action capture when a newer observation supersedes ownership", async () => {
+  let releasePostObservation;
+  let enteredPostObservation;
+  const postObservationEntered = new Promise((resolve) => {
+    enteredPostObservation = resolve;
+  });
+  const postObservationGate = new Promise((resolve) => {
+    releasePostObservation = resolve;
+  });
+  const nativeClient = fakeNativeClient({
+    accessibilityElements: [],
+    observeGate(count) {
+      if (count === 4) {
+        enteredPostObservation();
+        return postObservationGate;
+      }
+      return undefined;
+    },
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const actionPromise = server.callTool("computer.act", {
+    bindingToken: bound.structuredContent.binding.token,
+    action: { type: "key", key: "Tab" },
+  });
+  await postObservationEntered;
+  const newerObservation = await server.callTool("computer.observe", {
+    bindingToken: bound.structuredContent.binding.token,
+  });
+  assert.equal(newerObservation.structuredContent.status, "completed");
+  releasePostObservation();
+  const action = await actionPromise;
+
+  assert.equal(action.structuredContent.execution.executed, true);
+  assert.equal(
+    action.structuredContent.result.postActionVisual.omission.code,
+    "action-superseded",
+  );
+  assert.deepEqual(nativeClient.captureTargetWindowCalls, []);
   await server.close();
 });
 
@@ -2155,6 +2413,69 @@ test("computer use compact budget fallback preserves actionable failure facts", 
   assert.equal(compact.execution.executed, false);
   assert.ok(Buffer.byteLength(JSON.stringify(compact), "utf8") <= 1200);
   assert.doesNotMatch(JSON.stringify(compact), /:null/);
+});
+
+test("computer use compact fallback preserves post-action visual planning facts", () => {
+  const longText = "视觉🙂".repeat(2_000);
+  const compact = enforceCompactBudget({
+    protocol: "computer-use-facts-v1",
+    ok: true,
+    tool: "computer.act",
+    status: "completed",
+    action: {
+      type: "click",
+      noise: Object.fromEntries(
+        Array.from({ length: 100 }, (_, index) => [
+          `field-${index}`,
+          longText,
+        ]),
+      ),
+    },
+    result: {
+      ok: true,
+      dispatched: true,
+      postActionVisual: {
+        capturePhase: "post-action",
+        mode: "auto",
+        status: "captured",
+        executed: true,
+        dispatch: "target-bound-background",
+        observationSequence: 7,
+        stability: "immediate",
+        settled: false,
+        source: "exact-target-window",
+        target: {
+          application: {
+            processIdentifier: 42,
+            identifier: "com.example.target",
+          },
+          window: {
+            id: 123,
+            bounds: { x: 10, y: 20, width: 640, height: 480 },
+            geometryGeneration: 7,
+          },
+        },
+      },
+      noise: longText,
+    },
+    execution: {
+      executed: true,
+      dispatch: "target-bound-background",
+    },
+    error: longText,
+  });
+
+  const visual = compact.result.postActionVisual;
+  assert.equal(visual.capturePhase, "post-action");
+  assert.equal(visual.status, "captured");
+  assert.equal(visual.executed, true);
+  assert.equal(visual.observationSequence, 7);
+  assert.equal(visual.stability, "immediate");
+  assert.equal(visual.settled, false);
+  assert.equal(visual.source, "exact-target-window");
+  assert.equal(visual.target.window.id, 123);
+  assert.equal(visual.target.window.geometryGeneration, 7);
+  assert.ok(Buffer.byteLength(JSON.stringify(compact), "utf8") <= 1200);
 });
 
 test("computer use compact fallback preserves opaque binding and observation references", () => {
