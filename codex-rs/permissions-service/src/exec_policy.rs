@@ -917,6 +917,7 @@ fn build_glob_matcher(pattern: &str) -> Result<GlobMatcher, String> {
 mod tests {
     use super::*;
     use crate::PolicyParser;
+    use protocol::protocol::GranularApprovalConfig;
     use protocol::protocol::NetworkAccess;
     use protocol::protocol::SandboxPolicy;
 
@@ -1077,6 +1078,99 @@ prefix_rule(
                     "-rf".to_string(),
                     "/tmp/codex".to_string(),
                 ])),
+            },
+        );
+    }
+
+    #[test]
+    fn exec_approval_requirement_prompts_for_inline_additional_permissions_under_on_request() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                vec![
+                    "zsh".to_string(),
+                    "-lc".to_string(),
+                    "touch requested-dir/requested-but-unused.txt".to_string(),
+                ],
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::WithAdditionalPermissions,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(vec![
+                    "touch".to_string(),
+                    "requested-dir/requested-but-unused.txt".to_string(),
+                ])),
+            },
+        );
+    }
+
+    #[test]
+    fn exec_approval_requirement_prompts_for_known_safe_escalation_under_on_request() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                vec!["echo".to_string(), "hello".to_string()],
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_workspace_write_policy(),
+                SandboxPermissions::RequireEscalated,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(vec![
+                    "echo".to_string(),
+                    "hello".to_string(),
+                ])),
+            },
+        );
+    }
+
+    #[test]
+    fn exec_approval_requirement_rejects_known_safe_escalation_when_granular_sandbox_is_disabled() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                vec!["echo".to_string(), "hello".to_string()],
+                AskForApproval::Granular(GranularApprovalConfig {
+                    sandbox_approval: false,
+                    rules: true,
+                    skill_approval: true,
+                    request_permissions: true,
+                    mcp_elicitations: true,
+                }),
+                SandboxPolicy::new_workspace_write_policy(),
+                SandboxPermissions::RequireEscalated,
+                None,
+            ),
+            ExecApprovalRequirement::Forbidden {
+                reason: REJECT_SANDBOX_APPROVAL_REASON.to_string(),
+            },
+        );
+    }
+
+    #[test]
+    fn exec_approval_requirement_rejects_unmatched_sandbox_escalation_when_granular_sandbox_is_disabled()
+     {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                vec!["madeup-cmd".to_string()],
+                AskForApproval::Granular(GranularApprovalConfig {
+                    sandbox_approval: false,
+                    rules: true,
+                    skill_approval: true,
+                    request_permissions: true,
+                    mcp_elicitations: true,
+                }),
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::RequireEscalated,
+                None,
+            ),
+            ExecApprovalRequirement::Forbidden {
+                reason: REJECT_SANDBOX_APPROVAL_REASON.to_string(),
             },
         );
     }

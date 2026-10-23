@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-54 exact partition and completed slices 55-64
   files: the final eleven historical granular/profile decision tests, partitioned by current owner, and only one selected coherent owner subgroup
-  base_commit: `db5667146`
-  status: owner_investigating
+  base_commit: `c690a9fe7`
+  status: owner_complete_pending_merge
   design_intent: Resolve the final unclassified historical exec-policy group by separating permission-profile, sandbox-permission and granular decision semantics into current-owner slices.
   current_problem_model: All other 43 runtime/manager tests from the exact 54-test partition have been migrated or proven equivalent; eleven granular/profile tests remain, but may span multiple semantic owners and current equivalents.
   invariants: Permission profile, sandbox permission, approval policy, policy decision precedence, bypass and amendment semantics remain unchanged.
   prohibited_paths: No forced eleven-test bundle, production/API/visibility change, broad combinatorial harness, weak assertions or duplication of completed slices.
   expected_shape: Produce an exact eleven-test table against all current coverage, rank natural subgroups, and implement at most one coherent subgroup in this tranche; leave any distinct residual subgroup named.
   regression_matrix: Exact eleven-test accounting; selected nonzero; full permissions-service suite; affected shell/command consumers; permissions lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
-  next_action: Owner audits all eleven, restores at most one coherent current-owner subgroup, obtains fixed-reviewer Pass and commits in dev-3.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges owner commits from dev-3; schedule separate direct-decision, managed-profile and mixed rule/sandbox precedence follow-ups for the remaining seven tests.
+  validation: Exact-eleven accounting produced four owner subgroups: three direct `render_decision_for_unmatched_command` cases, two `profile_is_managed_read_only` cases, four sandbox-override adapter cases, and two mixed rule/sandbox precedence cases. This tranche selected only the four adapter cases because they share the existing synchronous fixture and the single sandbox override/granular `sandbox_approval` gate hotspot. Restored inline additional permissions and known-safe escalation as complete NeedsApproval/amendment outcomes, plus known-safe and unmatched escalation with granular sandbox approval disabled as complete Forbidden outcomes with the exact sandbox rejection reason. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Selected filters passed 2/2 plus 2/2; permissions-service passed 74/74; shell-utils passed 138/138; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed.
+  commit: owner `d1635dcc1`; owner progress pending.
 
 - id: code-health-64-exec-policy-requested-prefix-integration-tests
   owner: /self/owner_dev_3
