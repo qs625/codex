@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-58-exec-policy-manager-persistence-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-58-exec-policy-manager-persistence-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-54 exact partition
+  files: the two historical manager-persistence tests and only the current `exec_policy_manager` owner test module/local fixtures
+  base_commit: `e73a398c9`
+  status: owner_investigating
+  design_intent: Restore the smallest manager-owned exec-policy persistence/update contract beside the current manager implementation without reviving the historical loader harness.
+  current_problem_model: code-health-54 isolated two historical manager-persistence tests with no current exact-name coverage; their current API drift, equivalent coverage and fixture requirements must be confirmed.
+  invariants: Manager current-policy state, amendment persistence, file ownership and reload/update ordering remain unchanged; filesystem effects are isolated to temporary directories.
+  prohibited_paths: No production/API/visibility change, broad manager harness, loader/config tests, shared persistent state, assertion weakening or bundling other exec-policy slices.
+  expected_shape: Map both historical tests to current manager APIs and existing coverage, then mechanically restore missing semantics in the manager's own test module using minimal temp fixtures.
+  regression_matrix: Exact two-test mapping and nonzero execution; full permissions-service suite; loader/network/adapter guardians; affected command-service consumers; permissions lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner investigates and restores only missing manager-owned coverage, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-57-exec-policy-heredoc-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
