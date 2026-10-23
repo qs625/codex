@@ -20,6 +20,20 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: markdown-image-preview-remount-flicker
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/markdown-image-preview-stability`
+  task_type: frontend_user_visible_regression_bugfix
+  depends_on: canonical `fb1704b93`
+  files: MarkdownContent/MarkdownImage renderer identity and focused mounted-component tests; local image IPC/security contract and unrelated RightPanel behavior excluded
+  base_commit: `fb1704b93`
+  status: deving
+  next_action: Original Markdown image owner stabilizes renderer/component identity, adds a parent-rerender regression proving no image remount/read/blob churn/layout collapse, obtains fixed-reviewer Pass and runs focused frontend validation.
+  validation: Installed release `sha256:0c13d4f2...` reproduced the regression on the 30-image Markdown preview. A 10-second CDP MutationObserver recorded 90 image additions, 60 removals and 90 `src` changes; image count alternated `0 ↔ 30` and the first blob URL changed four times. Likely cause is the inline ReactMarkdown `components.img` function receiving a new component identity on unrelated parent renders.
+  commit: pending
+
 - id: compact-canonical-tools-anchor
   owner: /self/owner_dev_2
   reviewer: /self/owner_dev_2/reviewer
