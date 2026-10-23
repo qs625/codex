@@ -471,6 +471,10 @@ test("Swift P2 routing never activates targets and gates raw input on exact fore
   );
   assert.match(
     helperSource,
+    /func isNonOccludingSystemCursorSurface\([\s\S]*kCGWindowOwnerName[\s\S]*kCGWindowName[\s\S]*CGWindowLevelForKey\(\.cursorWindow\)[\s\S]*kCGWindowIsOnscreen[\s\S]*CGWindowSharingType\.readOnly[\s\S]*CGWindowBackingType\.backingStoreBuffered/,
+  );
+  assert.match(
+    helperSource,
     /func quartzDisplayBounds\([\s\S]*NSScreenNumber[\s\S]*CGDisplayBounds/,
   );
   assert.doesNotMatch(routingSource, /window-server-full-window-sampling/);
@@ -1098,9 +1102,15 @@ struct Probe {
       y: Double,
       width: Double,
       height: Double,
-      alpha: Double = 1
+      alpha: Double = 1,
+      ownerName: String? = nil,
+      windowName: String? = nil,
+      layer: Int? = nil,
+      isOnscreen: Bool? = nil,
+      sharingState: Int? = nil,
+      storeType: Int? = nil
     ) -> [String: Any] {
-      [
+      var fact: [String: Any] = [
         kCGWindowNumber as String: id,
         kCGWindowOwnerPID as String: pid,
         kCGWindowAlpha as String: alpha,
@@ -1111,6 +1121,15 @@ struct Probe {
           "Height": height,
         ],
       ]
+      if let ownerName { fact[kCGWindowOwnerName as String] = ownerName }
+      if let windowName { fact[kCGWindowName as String] = windowName }
+      if let layer { fact[kCGWindowLayer as String] = layer }
+      if let isOnscreen { fact[kCGWindowIsOnscreen as String] = isOnscreen }
+      if let sharingState {
+        fact[kCGWindowSharingState as String] = sharingState
+      }
+      if let storeType { fact[kCGWindowStoreType as String] = storeType }
+      return fact
     }
     let keyboardTargetBounds = [
       "x": 10.0, "y": 20.0, "width": 640.0, "height": 480.0,
@@ -1159,6 +1178,56 @@ struct Probe {
         windowFact(
           id: 502, pid: 77, x: 10, y: 20, width: 640, height: 480,
           alpha: 0.001
+        ),
+        keyboardTargetWindow,
+      ]),
+      "systemCursorSurfaceIgnored": keyboardVisibility(windows: [
+        windowFact(
+          id: 4, pid: 607, x: 437, y: 400, width: 28, height: 40,
+          ownerName: "Window Server", windowName: "Cursor",
+          layer: Int(CGWindowLevelForKey(.cursorWindow)), isOnscreen: true,
+          sharingState: Int(CGWindowSharingType.readOnly.rawValue),
+          storeType: Int(CGWindowBackingType.backingStoreBuffered.rawValue)
+        ),
+        keyboardTargetWindow,
+      ]),
+      "appCursorLookalikeBlocked": keyboardVisibility(windows: [
+        windowFact(
+          id: 503, pid: 77, x: 437, y: 400, width: 28, height: 40,
+          ownerName: "Other App", windowName: "Cursor",
+          layer: Int(CGWindowLevelForKey(.cursorWindow)), isOnscreen: true,
+          sharingState: Int(CGWindowSharingType.readOnly.rawValue),
+          storeType: Int(CGWindowBackingType.backingStoreBuffered.rawValue)
+        ),
+        keyboardTargetWindow,
+      ]),
+      "windowServerCursorWrongLayerBlocked": keyboardVisibility(windows: [
+        windowFact(
+          id: 504, pid: 607, x: 437, y: 400, width: 28, height: 40,
+          ownerName: "Window Server", windowName: "Cursor", layer: 0,
+          isOnscreen: true,
+          sharingState: Int(CGWindowSharingType.readOnly.rawValue),
+          storeType: Int(CGWindowBackingType.backingStoreBuffered.rawValue)
+        ),
+        keyboardTargetWindow,
+      ]),
+      "windowServerNonCursorSurfaceBlocked": keyboardVisibility(windows: [
+        windowFact(
+          id: 505, pid: 607, x: 437, y: 400, width: 28, height: 40,
+          ownerName: "Window Server", windowName: "Visible Surface",
+          layer: Int(CGWindowLevelForKey(.cursorWindow)), isOnscreen: true,
+          sharingState: Int(CGWindowSharingType.readOnly.rawValue),
+          storeType: Int(CGWindowBackingType.backingStoreBuffered.rawValue)
+        ),
+        keyboardTargetWindow,
+      ]),
+      "oversizedCursorSurfaceBlocked": keyboardVisibility(windows: [
+        windowFact(
+          id: 506, pid: 607, x: 10, y: 20, width: 640, height: 480,
+          ownerName: "Window Server", windowName: "Cursor",
+          layer: Int(CGWindowLevelForKey(.cursorWindow)), isOnscreen: true,
+          sharingState: Int(CGWindowSharingType.readOnly.rawValue),
+          storeType: Int(CGWindowBackingType.backingStoreBuffered.rawValue)
         ),
         keyboardTargetWindow,
       ]),
@@ -3039,6 +3108,11 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     trustedOverlayIgnored: true,
     transparentCoverIgnored: true,
     tinyPositiveAlphaBlocked: false,
+    systemCursorSurfaceIgnored: true,
+    appCursorLookalikeBlocked: false,
+    windowServerCursorWrongLayerBlocked: false,
+    windowServerNonCursorSurfaceBlocked: false,
+    oversizedCursorSurfaceBlocked: false,
     targetMissing: false,
     crossDisplayRejected: false,
     upperDisplayAccepted: true,

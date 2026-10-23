@@ -2110,6 +2110,30 @@ func modifierKeyCode(_ modifier: String) -> CGKeyCode? {
   ][modifier]
 }
 
+func isNonOccludingSystemCursorSurface(_ window: [String: Any]) -> Bool {
+  guard
+    (window[kCGWindowOwnerName as String] as? String) == "Window Server",
+    (window[kCGWindowName as String] as? String) == "Cursor",
+    number(window[kCGWindowLayer as String]).map(Int.init)
+      == Int(CGWindowLevelForKey(.cursorWindow)),
+    (window[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue == true,
+    number(window[kCGWindowSharingState as String]).map(Int.init)
+      == Int(CGWindowSharingType.readOnly.rawValue),
+    number(window[kCGWindowStoreType as String]).map(Int.init)
+      == Int(CGWindowBackingType.backingStoreBuffered.rawValue),
+    let rawBounds = window[kCGWindowBounds as String] as? [String: Any],
+    let width = number(rawBounds["Width"]),
+    let height = number(rawBounds["Height"]),
+    width > 0,
+    height > 0,
+    width <= 512,
+    height <= 512
+  else {
+    return false
+  }
+  return true
+}
+
 func exactWindowVisibilityProof(
   targetPid: pid_t,
   windowId: Int,
@@ -2146,6 +2170,7 @@ func exactWindowVisibilityProof(
     )
   }
   var blockers: [[String: Any]] = []
+  var ignoredSystemCursorSurfaceCount = 0
   var foundTarget = false
   for window in windows {
     let ownerPid = Int(number(window[kCGWindowOwnerPID as String]) ?? -1)
@@ -2158,6 +2183,10 @@ func exactWindowVisibilityProof(
       let trustedOverlayWindowId = trustedOverlayWindowId,
       ownerPid == Int(trustedOverlayPid),
       candidateWindowId == trustedOverlayWindowId {
+      continue
+    }
+    if isNonOccludingSystemCursorSurface(window) {
+      ignoredSystemCursorSurfaceCount += 1
       continue
     }
     let alpha = number(window[kCGWindowAlpha as String]) ?? 1
@@ -2193,6 +2222,7 @@ func exactWindowVisibilityProof(
       "targetFound": foundTarget,
       "blockerCount": blockers.count,
       "blockers": Array(blockers.prefix(4)),
+      "ignoredSystemCursorSurfaceCount": ignoredSystemCursorSurfaceCount,
       "verifiedBy": [
         "window-server-onscreen-order",
         "full-target-bounds-occlusion-scan",
