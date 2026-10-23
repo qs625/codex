@@ -4455,6 +4455,45 @@ test("committed compact pruning preserves one canonical initialization tools ite
   );
 });
 
+test("compact pruning accepts a following recovery context as commit proof", () => {
+  const tools = makeInitializationToolsItem(
+    "tools-live-recovery",
+    '[{"type":"function","name":"exec"}]',
+  );
+  const pruned = pruneThreadToLatestCommittedCompaction({
+    ...makeThread(),
+    turns: [
+      makeTurn("initialization", [
+        tools,
+        makeAgentMessage("old-message", "old history"),
+      ]),
+      makeTurn("compact-turn", [
+        {
+          ...makeCompactItem("compact-live-recovery"),
+          startedAtMs: 2_000,
+        },
+        makeAgentMessage(
+          "compact-live-recovery:summary",
+          "Compacted summary",
+        ),
+        makeInitContextItem("ctx-live-recovery"),
+        makeAgentMessage("after-live-recovery", "continued"),
+      ]),
+    ],
+  });
+
+  assert.deepEqual(
+    pruned.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    [
+      "compact-live-recovery",
+      "compact-live-recovery:summary",
+      "ctx-live-recovery",
+      "tools-live-recovery",
+      "after-live-recovery",
+    ],
+  );
+});
+
 test("upsertThread preserves active subscriptions from source-proven compact snapshots", () => {
   const scheduleMonitor = makeScheduleSubscribe();
   const thread = upsertThread(

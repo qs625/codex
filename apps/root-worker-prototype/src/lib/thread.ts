@@ -2569,13 +2569,24 @@ function findLatestCompactItemPosition(turns: Turn[]) {
     if (!turn) {
       continue;
     }
+    let hasRecoveryContextAfter = false;
     for (
       let itemIndex = turn.items.length - 1;
       itemIndex >= 0;
       itemIndex -= 1
     ) {
       const item = turn.items[itemIndex];
-      if (item && isCommittedContextCompactionItem(item)) {
+      if (
+        item?.type === "injectedContext" &&
+        item.kind !== "initializationTools" &&
+        item.kind !== "compactionTools"
+      ) {
+        hasRecoveryContextAfter = true;
+      }
+      if (
+        item?.type === "contextCompaction" &&
+        (isCommittedContextCompactionItem(item) || hasRecoveryContextAfter)
+      ) {
         return {
           id: item.id,
           turnIndex,
