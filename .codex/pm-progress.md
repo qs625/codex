@@ -29,9 +29,9 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `fb1704b93`
   files: MarkdownContent/MarkdownImage renderer identity and focused mounted-component tests; local image IPC/security contract and unrelated RightPanel behavior excluded
   base_commit: `fb1704b93`
-  status: merged_pending_capsule_delivery
-  next_action: Build one complete Runtime Capsule with the Compact follow-up, restart once, and repeat the installed 30-image MutationObserver check.
-  validation: Installed release `sha256:0c13d4f2...` reproduced 90 image additions, 60 removals and 90 `src` changes in 10 seconds, with image count alternating `0 ↔ 30`. The fix moves the stateful image renderer to module scope and passes the resolved base path through the existing context, so unrelated parent renders preserve DOM identity, reads and blob URLs while real target/base-path changes still reload and revoke. Fixed reviewer passed. Owner and canonical browser regression passed 1/1; canonical Markdown/Conversation tests passed 73/73; production build and diff checks passed.
+  status: installed_effective
+  next_action: None.
+  validation: Installed release `sha256:0c13d4f2...` reproduced 90 image additions, 60 removals and 90 `src` changes in 10 seconds, with image count alternating `0 ↔ 30`. The fix moves the stateful image renderer to module scope and passes the resolved base path through the existing context, so unrelated parent renders preserve DOM identity, reads and blob URLs while real target/base-path changes still reload and revoke. Fixed reviewer passed. Owner and canonical browser regression passed 1/1; canonical Markdown/Conversation tests passed 73/73; production build and diff checks passed. Complete Capsule `sha256:c3a4bc3144c3e067e9406fa5ce956afe99aeeb826defa3b3e2b456e7714fd678` became `committed_active` through restart `call_4b773d56122d489c9141c712d8515853`. Installed CDP opened the same 30-image Markdown file with 30 images, zero loading/failures, then observed 10 seconds with 0 additions, 0 removals, 0 src changes and one stable first-image blob URL; console had zero errors/warnings.
   commit: owner `20a9c90f4a9ca0a8fce1fdd0249b845fc7c01ea7`; canonical merge `62cc823e3`
 
 - id: compact-canonical-tools-anchor
@@ -43,9 +43,9 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `4aea37b5d`
   files: Conversation/thread Compact projection and focused tests; Markdown/Electron local image paths excluded
   base_commit: `4aea37b5d`
-  status: merged_pending_capsule_delivery
-  next_action: Build one complete Runtime Capsule with the Markdown stability fix, restart once, then verify the immediate post-Compact live order before reload and the identical restored order afterward.
-  validation: The reopened installed investigation found a live-only gap: a completed Compact marker could retain `startedAtMs` without `completedAtMs`, while a later ordinary Init Context in the same turn already proved recovery completion. Cold reload removed that transient timestamp, so the old acceptance only observed the correct final projection. The follow-up accepts a same-turn post-marker ordinary injected context as typed commit proof, explicitly excluding initializationTools/compactionTools and cross-turn contexts. Fixed reviewer passed. Canonical Conversation/thread/virtualization tests passed 451/451; production build and diff checks passed.
+  status: installed_pending_live_acceptance
+  next_action: On the next real Compact, inspect the immediate pre-reload live DOM and confirm Summary -> ordinary Init Context -> canonical Initialization Tools, exactly once; then reload and confirm the same order.
+  validation: The reopened installed investigation found a live-only gap: a completed Compact marker could retain `startedAtMs` without `completedAtMs`, while a later ordinary Init Context in the same turn already proved recovery completion. Cold reload removed that transient timestamp, so the old acceptance only observed the correct final projection. The follow-up accepts a same-turn post-marker ordinary injected context as typed commit proof, explicitly excluding initializationTools/compactionTools and cross-turn contexts. Fixed reviewer passed. Canonical Conversation/thread/virtualization tests passed 451/451; production build and diff checks passed. Complete Capsule `sha256:c3a4bc3144c3e067e9406fa5ce956afe99aeeb826defa3b3e2b456e7714fd678` became `committed_active` through restart `call_4b773d56122d489c9141c712d8515853`; Launcher selected/current/active/payload identities agree and console has zero errors/warnings. Installed restored DOM is ordered Compact marker, compact summary, ordinary Init Context sections, then exactly one Initialization Tools entry. Immediate live post-Compact installed evidence remains intentionally pending rather than inferred from reload.
   commit: initial owner `38c7df1fa8c3e339f4113d9618c0f952e853e64e`; initial canonical merge `ea0add258`; follow-up owner `3710cd4fca0134eeb779b54118e4a3750b0f08e0`; follow-up canonical merge `fdabadc49`
 
 - id: markdown-local-image-rendering
