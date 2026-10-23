@@ -916,6 +916,74 @@ fn build_glob_matcher(pattern: &str) -> Result<GlobMatcher, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PolicyParser;
+
+    #[test]
+    fn evaluates_bash_lc_inner_commands() {
+        let mut parser = PolicyParser::new();
+        parser
+            .parse(
+                "test.rules",
+                r#"prefix_rule(pattern=["rm"], decision="forbidden")"#,
+            )
+            .expect("parse policy");
+        let policy = parser.build();
+        let command = vec![
+            "bash".to_string(),
+            "-lc".to_string(),
+            "rm -rf /some/important/folder".to_string(),
+        ];
+
+        assert_eq!(
+            create_exec_approval_requirement_for_command(
+                &policy,
+                ExecPolicyApprovalRequest {
+                    command: &command,
+                    approval_policy: AskForApproval::OnRequest,
+                    permission_profile: PermissionProfile::Disabled,
+                    file_system_sandbox_policy: &FileSystemSandboxPolicy::unrestricted(),
+                    sandbox_cwd: Path::new("/tmp"),
+                    sandbox_permissions: SandboxPermissions::UseDefault,
+                    prefix_rule: None,
+                },
+            ),
+            ExecApprovalRequirement::Forbidden {
+                reason: "`bash -lc 'rm -rf /some/important/folder'` rejected: policy forbids commands starting with `rm`".to_string(),
+            },
+        );
+    }
+
+    #[test]
+    fn commands_for_exec_policy_falls_back_for_empty_shell_script() {
+        let command = vec!["bash".to_string(), "-lc".to_string(), "".to_string()];
+
+        assert_eq!(
+            commands_for_exec_policy(&command),
+            ExecPolicyCommands {
+                commands: vec![command],
+                used_complex_parsing: false,
+                command_origin: ExecPolicyCommandOrigin::Generic,
+            }
+        );
+    }
+
+    #[test]
+    fn commands_for_exec_policy_falls_back_for_whitespace_shell_script() {
+        let command = vec![
+            "bash".to_string(),
+            "-lc".to_string(),
+            "  \n\t  ".to_string(),
+        ];
+
+        assert_eq!(
+            commands_for_exec_policy(&command),
+            ExecPolicyCommands {
+                commands: vec![command],
+                used_complex_parsing: false,
+                command_origin: ExecPolicyCommandOrigin::Generic,
+            }
+        );
+    }
 
     fn derive_requested_execpolicy_amendment_for_test(
         prefix_rule: Option<&Vec<String>>,
