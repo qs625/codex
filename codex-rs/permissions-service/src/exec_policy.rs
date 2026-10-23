@@ -959,6 +959,90 @@ mod tests {
     }
 
     #[test]
+    fn unmatched_granular_policy_still_prompts_for_restricted_sandbox_escalation() {
+        let command = vec!["madeup-cmd".to_string()];
+        let sandbox_policy = SandboxPolicy::new_read_only_policy();
+        let permission_profile = PermissionProfile::from_legacy_sandbox_policy(&sandbox_policy);
+        let file_system_sandbox_policy =
+            FileSystemSandboxPolicy::from_legacy_sandbox_policy_for_cwd(
+                &sandbox_policy,
+                Path::new("/tmp"),
+            );
+
+        assert_eq!(
+            render_decision_for_unmatched_command(
+                &command,
+                UnmatchedCommandContext {
+                    approval_policy: AskForApproval::Granular(GranularApprovalConfig {
+                        sandbox_approval: true,
+                        rules: true,
+                        skill_approval: true,
+                        request_permissions: true,
+                        mcp_elicitations: true,
+                    }),
+                    permission_profile: &permission_profile,
+                    file_system_sandbox_policy: &file_system_sandbox_policy,
+                    sandbox_cwd: Path::new("/tmp"),
+                    sandbox_permissions: SandboxPermissions::RequireEscalated,
+                    used_complex_parsing: false,
+                    command_origin: ExecPolicyCommandOrigin::Generic,
+                },
+            ),
+            Decision::Prompt,
+        );
+    }
+
+    #[test]
+    fn unmatched_on_request_uses_split_filesystem_policy_for_escalation_prompts() {
+        let command = vec!["madeup-cmd".to_string()];
+        let restricted_file_system_policy = FileSystemSandboxPolicy::restricted(vec![]);
+
+        assert_eq!(
+            render_decision_for_unmatched_command(
+                &command,
+                UnmatchedCommandContext {
+                    approval_policy: AskForApproval::OnRequest,
+                    permission_profile: &PermissionProfile::Disabled,
+                    file_system_sandbox_policy: &restricted_file_system_policy,
+                    sandbox_cwd: Path::new("/tmp"),
+                    sandbox_permissions: SandboxPermissions::RequireEscalated,
+                    used_complex_parsing: false,
+                    command_origin: ExecPolicyCommandOrigin::Generic,
+                },
+            ),
+            Decision::Prompt,
+        );
+    }
+
+    #[test]
+    fn known_safe_on_request_still_prompts_for_restricted_sandbox_escalation() {
+        let command = vec!["echo".to_string(), "hello".to_string()];
+        let sandbox_policy = SandboxPolicy::new_workspace_write_policy();
+        let permission_profile = PermissionProfile::from_legacy_sandbox_policy(&sandbox_policy);
+        let file_system_sandbox_policy =
+            FileSystemSandboxPolicy::from_legacy_sandbox_policy_for_cwd(
+                &sandbox_policy,
+                Path::new("/tmp"),
+            );
+
+        assert_eq!(
+            render_decision_for_unmatched_command(
+                &command,
+                UnmatchedCommandContext {
+                    approval_policy: AskForApproval::OnRequest,
+                    permission_profile: &permission_profile,
+                    file_system_sandbox_policy: &file_system_sandbox_policy,
+                    sandbox_cwd: Path::new("/tmp"),
+                    sandbox_permissions: SandboxPermissions::RequireEscalated,
+                    used_complex_parsing: false,
+                    command_origin: ExecPolicyCommandOrigin::Generic,
+                },
+            ),
+            Decision::Prompt,
+        );
+    }
+
+    #[test]
     fn justification_is_included_in_forbidden_exec_approval_requirement() {
         assert_eq!(
             exec_approval_requirement_for_test(

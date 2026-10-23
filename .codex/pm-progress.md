@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-65 exact-eleven partition and sandbox-override subgroup
   files: the three remaining historical direct `render_decision_for_unmatched_command` tests and only the current permissions exec-policy test module/local fixtures
-  base_commit: `0f656e694`
-  status: owner_assigned
+  base_commit: `2d7926a49`
+  status: owner_complete_pending_merge
   design_intent: Restore the direct unmatched-decision contract at its current private helper boundary without duplicating full adapter coverage.
   current_problem_model: Three historical cases directly exercise how unmatched or known-safe commands combine OnRequest approval, restricted sandbox escalation and split permission-profile/filesystem policy; current integration coverage does not make this helper-level decision table explicit.
   invariants: OnRequest escalation prompts remain intact for unmatched and known-safe commands; permission profile and filesystem sandbox policy remain separate inputs; exact approval outcome, reason and amendment semantics remain unchanged.
   prohibited_paths: No production/API/visibility change, no full adapter fixture for these direct-helper cases, no broad matrix, no weak variant-only assertions, and no bundling of the managed-profile or mixed-precedence residuals.
   expected_shape: Compare all three historical inputs and assertions against current helper signature, then add exactly the missing direct-helper tests beside the private helper using complete enum equality and existing constructors.
   regression_matrix: Selected direct-helper tests nonzero; full permissions-service suite; affected command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner synchronizes dev-3, creates the named branch, restores only the exact three direct-decision cases, obtains fixed-reviewer Pass and commits.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges owner commits from dev-3; then continue with the separately owned managed-profile helper residual.
+  validation: Historical exact-three accounting found no current direct-helper equivalents. Restored each case directly against `render_decision_for_unmatched_command`: unmatched Granular with all approvals enabled plus managed read-only/restricted escalation returns Prompt; unmatched OnRequest with a Disabled permission profile but explicitly Restricted filesystem policy returns Prompt, preserving split input semantics; and known-safe `echo hello` under OnRequest workspace-write restricted escalation returns Prompt. No full adapter fixture was used. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Each selected exact filter passed 1/1; permissions-service passed 77/77; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed.
+  commit: owner `fbedba1da`; owner progress pending.
 
 - id: code-health-65-exec-policy-granular-profile-tests
   owner: /self/owner_dev_3
