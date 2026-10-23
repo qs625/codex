@@ -1354,6 +1354,7 @@ fn path_to_portable_string(path: &Path) -> Result<String> {
     Ok(value.to_string())
 }
 
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn read_stable_regular_file(path: &Path, executable: bool) -> Result<Vec<u8>> {
     let mut options = OpenOptions::new();
     options.read(true);
@@ -1833,6 +1834,7 @@ fn require_regular_file(path: &Path, metadata: &Metadata, executable: bool) -> R
     require_mode(path, metadata, if executable { 0o755 } else { 0o644 })
 }
 
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn require_symlink(path: &Path, metadata: &Metadata) -> Result<()> {
     if !metadata.file_type().is_symlink() {
         return Err(LauncherError::InvalidArtifact(format!(
@@ -1950,41 +1952,6 @@ fn require_unchanged(path: &Path, before: &Metadata, after: &Metadata) -> Result
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-fn reject_path_xattrs(path: &Path) -> Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let path_bytes = CString::new(path.as_os_str().as_bytes()).map_err(|_| {
-        LauncherError::InvalidArtifact(format!("path contains NUL: {}", path.display()))
-    })?;
-    // SAFETY: path_bytes is NUL-terminated and both list pointer and length request an
-    // attribute-size probe without writing memory.
-    let count = unsafe { libc::llistxattr(path_bytes.as_ptr(), std::ptr::null_mut(), 0) };
-    reject_xattr_count(path, count)
-}
-
-#[cfg(target_os = "macos")]
-fn reject_path_xattrs(path: &Path) -> Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let path_bytes = CString::new(path.as_os_str().as_bytes()).map_err(|_| {
-        LauncherError::InvalidArtifact(format!("path contains NUL: {}", path.display()))
-    })?;
-    // SAFETY: path_bytes is NUL-terminated and the first call only probes the required size.
-    let count = unsafe {
-        libc::listxattr(
-            path_bytes.as_ptr(),
-            std::ptr::null_mut(),
-            0,
-            libc::XATTR_NOFOLLOW,
-        )
-    };
-    read_and_reject_macos_xattrs(path, count, |names, size| unsafe {
-        // SAFETY: names points to size writable bytes and path_bytes remains NUL-terminated.
-        libc::listxattr(path_bytes.as_ptr(), names, size, libc::XATTR_NOFOLLOW)
-    })
-}
-
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn reject_path_xattrs(_path: &Path) -> Result<()> {
     Ok(())
@@ -2015,7 +1982,7 @@ fn reject_file_xattrs(_path: &Path, _file: &File) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn reject_xattr_count(path: &Path, count: libc::ssize_t) -> Result<()> {
     if count < 0 {
         return Err(io_error(
