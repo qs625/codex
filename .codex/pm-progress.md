@@ -208,6 +208,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Pending.
   commit: Pending.
 
+- id: code-health-44-backend-warning-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `audit/code-health-44-backend-dead-surface`
+  task_type: backend_code_health_audit
+  depends_on: canonical `023ccd44f`
+  files: read-only caller/history/compile-boundary audit of current backend warning surface outside thread-service manager fixtures; implementation scope pending PM approval of one coherent candidate
+  base_commit: `023ccd44f`
+  status: owner_audit_pending
+  design_intent: Select one high-leverage, independently mergeable backend ownership cleanup backed by current compile/caller evidence, preferring deletion or precise cfg/test-support narrowing over suppression or abstraction.
+  current_problem_model: code-health-36 through 41 removed known warning-backed stale surfaces. The remaining current backend warnings have not yet been classified against production/test/feature/target callers, so another edit cannot be safely chosen from warning text alone.
+  invariants: No change to runtime lifecycle, shared protocol/schema, thread-service manager fixtures or installed behavior during audit; current authoritative owner and replacement path must be named before deletion.
+  prohibited_paths: No code edits during candidate audit; no `allow(dead_code)`; no warning-only deletion; no broad refactor, speculative abstraction or overlap with code-health-43.
+  expected_shape: Reproduce current debug warnings, map exact callers/features/targets/history for the strongest candidates, rank at most three by leverage and risk, and recommend one smallest coherent tranche with before/after ownership and regression matrix.
+  regression_matrix: Audit report must name authoritative build command, exact symbols, production/test callers, replacement owner, proposed focused tests/build and conflict boundary; implementation requires a separate PM-approved brief and fixed reviewer.
+  next_action: Sync owner checkout, perform read-only audit and report ranked candidates before editing.
+  validation: Pending.
+  commit: None; audit stage.
+
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
