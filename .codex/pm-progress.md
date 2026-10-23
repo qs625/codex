@@ -132,19 +132,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: `code-health-40-runtime-launcher-direct-supervision-wrappers`
   task_type: backend_code_health
-  depends_on: canonical `39ef57aa6`
+  depends_on: canonical `84d4fa6c9`
   files: runtime-launcher obsolete cleanup/process convenience wrappers and focused tests; supervision state machine, reporter evidence, manifest/control schema and activation excluded
-  base_commit: `39ef57aa6`
-  status: owner_assignment_pending
+  base_commit: `84d4fa6c9`
+  status: owner_complete_pending_merge
   design_intent: Finish the separately identified direct-supervision ownership cleanup by removing only wrappers whose caller vanished in the migration, leaving evidence-producing and tree-aware supervision primitives as the sole owners.
   current_problem_model: Five warnings remain: `remove_external_capsule`, `current_process_identity`, `current_parent_identity`, `terminate_and_observe_empty`, and `terminate_identity_and_observe_empty`. Prior audit indicates their callers disappeared around `fc1aa8a686`, replaced respectively by digest GC, direct `ProcessIdentity::observe`, reporter-backed cleanup, and identity-tree cleanup. Because these functions sit beside safety-critical supervision code, each replacement and all historical/test callers must be re-proven before deletion.
   invariants: Preserve artifact GC/current/previous rotation, exact PID/start identity, tracked reporter evidence, process-tree termination, descendant observation, PID reuse and cooperative observed-empty results.
   prohibited_paths: No change to reporter/tree implementations or call ordering; no `allow(dead_code)`; no schema/control/manifest/activation/restart change; no deletion of public or cross-crate API without visibility proof; no cleanup behavior simplification; no owner Capsule/restart.
   expected_shape: Revalidate each wrapper's visibility, caller/history and replacement. Delete only zero-caller convenience wrappers; retain all underlying implementations and tests, adding no new abstraction. If any wrapper has feature/target consumer or semantic difference not covered by the replacement, leave it and narrow the tranche.
   regression_matrix: Full runtime-launcher tests; focused GC/rotation and process supervision/tree/reporter/PID reuse tests; debug app-server build with selected warnings absent and no new warnings; exact symbol search; `git diff --check`; fixed reviewer Pass.
-  next_action: Fixed owner revalidates the five-wrapper direct-supervision map and performs a deletion-only tranche if safe. No Capsule build/restart.
-  validation: Candidate map comes from code-health-39; implementation not started.
-  commit: pending
+  next_action: PM reviews and merges owner commits. This zero-caller deletion can batch into a later complete Runtime Capsule; owner did not build a Capsule or restart.
+  validation: Revalidation proved all five functions are zero-caller convenience wrappers: `capsule` and `process` are crate-private modules, none of the functions is re-exported from `lib.rs`, runtime-launcher has no feature-gated consumer surface, and full-repo exact search found definitions only across production/tests/targets. History shows `remove_external_capsule`, `current_process_identity`, `terminate_and_observe_empty`, and `terminate_identity_and_observe_empty` lost their callers in `fc1aa8a686` when hidden-guard supervision was replaced by direct payload supervision; `current_parent_identity` had no caller since its `b97cc33618` introduction. Current ownership remains unchanged: safe-boundary artifact GC protects external current/previous, selected, active and pending digests before calling the same digest remover; known-PID reads call `ProcessIdentity::observe`; direct cleanup calls `terminate_and_observe_empty_with_reporter` and durably reports tracked descendants; legacy cleanup calls `terminate_identity_tree_and_observe_empty`. No caller was rewired, so deletion does not assume drop-in semantic equivalence. Fixed reviewer returned Pass with no P0/P1/P2 or coverage gap and confirmed `CooperativeObservedEmpty`, PID reuse, reporter, tree and GC semantics are untouched. Full `cargo test --manifest-path codex-rs/Cargo.toml -p runtime-launcher` passed 79/79. Focused `gc_` passed 5/5; `observed_empty` passed 5/5; `direct_cleanup_persists_its_final_descendant_snapshot` passed 1/1; `process::tests` passed 5/5. Debug app-server build passed with all five target warnings absent and no new Rust warnings; only the pre-existing linker message remains. Exact target-symbol search returned no matches and `git diff --check` passed. Code change is deletion-only across two files, 81 lines.
+  commit: owner `64a7f60d5`; owner progress pending
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
