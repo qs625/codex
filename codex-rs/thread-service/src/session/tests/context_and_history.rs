@@ -465,28 +465,19 @@ instruction_files = [
         .await
         .expect("write trust config");
 
-    let (session, mut turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
+    let project_root = project_root.abs();
+    let runtime_instruction = runtime_instruction.abs();
+    let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
         CodexAuth::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.as_path(),
-        |_| {},
+        |config| {
+            config.cwd = project_root.clone();
+            config.workspace_roots = vec![project_root.clone()];
+            config.instruction_files = vec![runtime_instruction.clone()];
+        },
     )
     .await;
-    let project_root = project_root.abs();
-    let runtime_instruction = runtime_instruction.abs();
-    {
-        let mut state = session.state.lock().await;
-        state.session_configuration.cwd = project_root.clone();
-        state.session_configuration.workspace_roots = vec![project_root.clone()];
-    }
-    {
-        let turn_context = Arc::get_mut(&mut turn_context).expect("unique turn context");
-        turn_context.cwd = project_root.clone();
-        let mut config = turn_context.config.as_ref().clone();
-        config.cwd = project_root;
-        config.instruction_files = vec![runtime_instruction];
-        turn_context.config = Arc::new(config);
-    }
 
     let snapshot = session
         .build_fresh_compact_initial_context(turn_context.as_ref())

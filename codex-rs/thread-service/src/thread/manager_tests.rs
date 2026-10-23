@@ -1058,7 +1058,14 @@ async fn concurrent_cold_resume_of_same_thread_id_cannot_materialize_two_paths()
         .new_turn_with_sub_id("consistency".to_string(), SessionSettingsUpdate::default())
         .await
         .expect("build live turn context");
-    assert_eq!(turn.cwd, temp_dir.path().join("second").abs());
+    let selected_environment = turn
+        .environments
+        .primary()
+        .expect("live turn should have a selected environment");
+    assert_eq!(
+        selected_environment.cwd,
+        temp_dir.path().join("second").abs()
+    );
     let persisted = state_db
         .as_ref()
         .expect("sqlite state db should be available")
