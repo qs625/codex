@@ -153,19 +153,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: `code-health-41-app-server-release-main-boundary`
   task_type: backend_code_health
-  depends_on: canonical installed delivery of code-health-36 through 40
+  depends_on: canonical `90955ca70` after installed delivery of code-health-36 through 40
   files: app-server binary main release/debug cfg imports/constants and focused startup/config tests; managed-config behavior, plugin startup semantics and public CLI excluded
-  base_commit: `fd31eb8cc`
-  status: owner_assignment_pending
+  base_commit: `90955ca70`
+  status: owner_complete_pending_merge
   design_intent: Align app-server main imports and managed-config constants with the exact cfg branches that own them, eliminating release-only dead surface without changing startup behavior.
   current_problem_model: The complete release Capsule build succeeds but reports release-only warnings for unused `PluginStartupTasks`, `MANAGED_CONFIG_PATH_ENV_VAR`, and `DISABLE_MANAGED_CONFIG_ENV_VAR` in `app-server/src/main.rs`; the normal debug build did not expose them. They may belong only to debug/test/plugin-enabled branches or reveal a cfg mismatch. The owner must trace their release/debug/feature consumers before changing cfg.
   invariants: Preserve packaged app-server startup, plugin startup task execution where enabled, managed-config env behavior, disable override, CLI/listen/mobile setup and debug/test coverage.
   prohibited_paths: No behavior deletion because release warns; no broad `allow`; no managed-config or plugin semantic change; no public CLI/protocol change; no release profile feature change; no unrelated main refactor.
   expected_shape: Map each symbol to its compile-time branches and callers. Move imports/constants into the owning module/branch or apply the narrowest correct cfg. If a release path should actually consume the symbol but does not, stop with evidence rather than hiding the warning.
   regression_matrix: Debug and release app-server builds; managed-config env focused tests; plugin startup tests/compile path; packaged invocation assumptions; `git diff --check`; fixed reviewer Pass.
-  next_action: Fixed owner audits release/debug cfg ownership and applies the smallest sufficient import/constant boundary fix. No Capsule build/restart.
-  validation: Candidate evidence is the successful complete release build for `sha256:388d8036...`, which emitted exactly these three app-server main warnings.
-  commit: pending
+  next_action: PM reviews and merges owner commits. This compile-boundary-only cleanup can batch into a later complete Runtime Capsule; owner did not build a Capsule or restart.
+  validation: Release/debug cfg and history audit proved all three warnings are debug-only surface leakage rather than missing release behavior. `PluginStartupTasks` is referenced only by the `debug_assertions` hidden test flag that changes `AppServerRuntimeOptions::default()` from `Start` to `Skip`; release still passes default `Start` into the unchanged message-processor startup path. `MANAGED_CONFIG_PATH_ENV_VAR` and `DISABLE_MANAGED_CONFIG_ENV_VAR` are referenced only inside debug env blocks; release helpers deliberately return `None`/`false`, selecting `LoaderOverrides::default()` and normal host managed config. This matches `7ecd0dc9b3`, which intentionally stopped honoring the managed-config path env in production, and `ac2bffa443`, which introduced the debug plugin test hook. Owner added `cfg(debug_assertions)` only to the import and two constants. Fixed reviewer returned Pass with no P0/P1/P2 or coverage gap and confirmed release plugin startup, release managed config and debug hooks remain intact. Debug app-server build passed. Focused `strict_config_rejects_unknown_config_fields_for_standalone_app_server`, `config_read_includes_system_layer_and_overrides`, and `app_server_startup_remote_plugin_sync_runs_once` tests each passed. Full release app-server build passed; an immediate incremental release rebuild completed with none of the three target warnings and only the workspace future-incompatibility note. `git diff --check` passed; code diff is one file and three cfg annotations.
+  commit: owner `4ff8d0110`; owner progress pending
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
