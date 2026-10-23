@@ -194,19 +194,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: `fix/thread-service-manager-home-isolation`
   task_type: backend_test_infrastructure_bugfix
-  depends_on: canonical `94de3db4d`
+  depends_on: canonical `7d076cdbb`
   files: thread-service manager test fixtures and the narrow agent-path/home setup directly responsible for `/codex_home` collisions; production agent namespace and path-resolution contracts excluded unless diagnosis proves a production defect
-  base_commit: `94de3db4d`
-  status: owner_in_progress
+  base_commit: `7d076cdbb`
+  status: owner_complete
   design_intent: Make the two manager tests independent and deterministic by giving each test-owned runtime the correct isolated home/path facts at the owning fixture boundary, without globally serializing the suite or weakening global `/` agent-path semantics.
   current_problem_model: The single-threaded manager suite passed 37/39 during code-health-42 validation. `resume_stopped_thread_from_rollout_spawns_new_thread` and `shutdown_all_threads_bounded_submits_shutdown_to_every_thread` collide on `/codex_home`; the former also fails alone. This points to stale/global fixture identity or an incorrect default home/path derivation, but diagnosis must distinguish test leakage from a real ThreadService namespace defect.
   invariants: Agent paths remain a ThreadService-global virtual `/` namespace; absolute references remain cross-project/root-group capable; relative resolution, persisted cwd restore and current production root/subagent identity remain unchanged; the tests must still prove stopped-thread resume and bounded shutdown semantics.
   prohibited_paths: No global test serialization, ignore, retry, timeout increase, assertion weakening or hard-coded alternate path; no production namespace special-case for these test names; no broad home/config refactor; no permanent `RUST_MIN_STACK` workaround; no production change without isolated reproduction and call-chain evidence.
   expected_shape: Reproduce each failure alone and together, identify who creates `/codex_home`, trace fixture cleanup and persisted/global registration lifetime, then correct the narrowest fixture or production ownership boundary. Prefer unique test-owned temp home/path derivation and explicit cleanup when that matches production inputs. If the failure is a real production collision, stop after a design note unless the smallest fix preserves all namespace invariants.
   regression_matrix: Both failing tests alone and together; the manager suite single-threaded; adjacent root/resume/fork/agent-path tests; repeated execution to expose leakage; default versus larger-stack distinction recorded separately; debug app-server build only if production/test-support code changes; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner reproduces and diagnoses the collision, then delivers the smallest sufficient correction through the fixed reviewer.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM may merge the owner commits. No Capsule build/restart.
+  validation: On the unmodified base, both target tests reproduced independently with `RUST_MIN_STACK=16777216`: stopped resume failed when reserving `/codex_home` after the source thread had terminated, while bounded shutdown failed when starting its second live root. The failures had separate fixture causes. The stopped-resume test shut down the concrete thread but left its live entry and cwd-derived root path registered in `ThreadService`; it now explicitly removes that stopped source before resuming the same persisted thread id and rollout. The bounded-shutdown test attempted to model two simultaneous roots with the same cwd, which correctly collided in the global `/` namespace; its second root now uses a real second project directory under the test tempdir while sharing the same manager and home. No production namespace, path derivation or cleanup code changed. Fixed reviewer returned Pass with no P0/P1/P2, coverage gap or unrelated churn. Each target test passed twice with the larger stack and once with the default stack. The single-threaded manager suite passed 39/39 in one process. Four root-scope agent-path tests, `plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it`, and `resume_and_fork_do_not_restore_thread_environments_from_rollout` passed. The separate default-stack overflow in the heavier environment test remains unrelated; both target tests pass on the default stack. No app-server build was required because only manager test fixtures changed. `git diff --check` passed.
+  commit: owner `cad9b33f5`
 
 - id: code-health-44-backend-warning-audit
   owner: /self/owner_dev
