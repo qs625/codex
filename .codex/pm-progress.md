@@ -294,19 +294,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-48-approval-service-test-contract`
   task_type: backend_test_contract_cleanup
-  depends_on: canonical `e1649e432`
+  depends_on: canonical `20fa9ed1b9d8af5a6b018fc86802576f822e6190`
   files: approval-service test-only dependency/import repair and stale `DeferredNetworkApproval` fixture construction in `src/network.rs`/`network_policy.rs`; production approval behavior and approval-service-api contract excluded
-  base_commit: `e1649e432`
-  status: owner_in_progress
+  base_commit: `20fa9ed1b9d8af5a6b018fc86802576f822e6190`
+  status: owner_delivered
   design_intent: Restore approval-service's owning test target while removing its obsolete direct private-field deferred-approval construction path, so tests exercise the current API-owned constructor/finish contract rather than recreating an old implementation.
   current_problem_model: The service test target has six first errors: missing direct test dependencies for `core_test_support` and `pretty_assertions`, plus `network.rs` tests that construct the old `DeferredNetworkApproval { finish_outcome: OnceCell }`. The current type is owned by approval-service-api with private fields, `DeferredNetworkApproval::new(..., Arc<dyn SessionNetworkApprovalApi>)`, and no-argument `finish()`. Production libs compile and use the API-owned contract through thread-service/tool-service.
   invariants: Preserve network approval resolution, registration/token identity, allow/deny outcomes, policy precedence and production callers; test dependencies remain dev-only and minimal.
   prohibited_paths: No production API/visibility changes; no making private fields public for tests; no restoring `OnceCell` construction; no production dependency added solely for tests; no disabling/deleting behavior tests, warning suppression, broad approval refactor or unrelated service fixes.
   expected_shape: Add only missing direct dev dependencies already required by the tests, replace stale direct construction with the public API-owned constructor and the narrowest mock of `SessionNetworkApprovalApi`, update finish invocation to current contract, and delete now-orphaned imports/helpers. If equivalent behavior is already authoritatively covered in approval-service-api, prefer deleting duplicate implementation-coupled setup only with explicit coverage proof.
   regression_matrix: approval-service all-target no-run and full suite; approval-service-api focused deferred tests; thread/tool network approval focused consumers; approval-service lib check; debug app-server build; exact stale constructor/import search; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner, reproduce exact blockers, implement the minimal test-contract refresh, obtain fixed-reviewer approval and deliver commits.
-  validation: code-health-46 audit reproduced the six errors, mapped the current API owner and proved production lib compilation passes. Implementation pending.
-  commit: Pending.
+  next_action: PM merge owner commits. Pure test/dev-dependency cleanup requires no Capsule or runtime restart.
+  validation: Reproduced the six expected owning-target errors, then added only the directly imported `core_test_support` and `pretty_assertions` workspace packages as dev-dependencies; Cargo.lock records only those two existing package memberships. Replaced the obsolete private-field/OnceCell fixture with `DeferredNetworkApproval::new` and no-argument `finish`, reusing the real `Arc<NetworkApprovalService>` owner rather than adding a 59-line trait mock. The test preserves registration/token checks, denial propagation and active-call consumption while deliberately dropping the obsolete repeated-finish cache assertion. Final diff is +21/-18 across Cargo.toml, Cargo.lock and one test module, with no production API/logic change. Fixed reviewer passed both the initial and reduced designs; reduced-diff re-review found no blocking findings or coverage gaps. Approval-service all-target no-run passed and the full suite passed 7/7. The approval-service-api deferred filter compiled and ran 0 tests because that crate currently has no deferred tests. Thread-service consumer lib-test compilation passed; its network_approval filter also has 0 matching tests. Codex-tool-service passed 109/109. Approval-service lib check and debug app-server build passed. Exact stale search for `finish_outcome`, `OnceCell`, direct deferred struct construction and old `finish(&...)` returned zero matches. Target-file rustfmt check and `git diff --check` passed; workspace-wide rustfmt check remains blocked by pre-existing formatting diffs in unrelated agent-runtime/analytics files. Existing untracked renderer artifacts remained untouched.
+  commit: owner `eb92662a3`; owner progress pending.
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
