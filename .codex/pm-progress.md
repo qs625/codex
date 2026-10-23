@@ -334,19 +334,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: `fix/code-health-50-permissions-test-tokio-boundary`
   task_type: backend_test_dependency_boundary
-  depends_on: canonical `0da790179`
+  depends_on: canonical `b0db2f41b`
   files: permissions-service Cargo test-only Tokio feature declaration and directly affected network-approval test compilation only; production Tokio features and test bodies excluded
-  base_commit: `0da790179`
-  status: owner_in_progress
+  base_commit: `b0db2f41b`
+  status: owner_complete_pending_merge
   design_intent: Make the existing 11 network approval async tests compile through an explicit dev-only Tokio macros boundary, without enabling macros in the production dependency or rewriting test bodies.
   current_problem_model: permissions-service production Tokio dependency enables `rt`, `sync` and `fs`, while `network_approval.rs` has 11 `#[tokio::test]` tests. All-target test compilation therefore fails at macro resolution. This is independent of the missing exec-policy loader test file.
   invariants: Production Tokio feature set, network approval behavior, all 11 test bodies and runtime semantics remain unchanged.
   prohibited_paths: No production feature expansion; no test annotation/body rewrite unless Cargo proves a dev-only feature declaration cannot work; no loader-test migration in this tranche; no unrelated dependencies, warning suppression or service changes.
   expected_shape: Add the narrowest dev-only Tokio feature declaration following workspace conventions, with only the macros/runtime features required by the existing tests; update lock metadata only if Cargo requires it.
   regression_matrix: permissions-service all-target no-run past all 11 macro errors; existing network approval tests execute; permissions-service lib check proves production build; debug app-server build; Cargo feature inspection; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner implements and validates the dev-only boundary, then delivers commits before code-health-49 resumes.
-  validation: code-health-46 and code-health-49 audits independently reproduced all 11 macro-resolution errors and confirmed production lib compilation passes.
-  commit: Pending.
+  next_action: PM inspects and merges the owner commits, then code-health-49 may resume. Test-only change requires no Capsule build or restart.
+  validation: The fixed reviewer first found that `macros` alone was insufficient because bare `#[tokio::test]` defaults to the multi-thread runtime; the owner added the minimal dev-only `macros` plus `rt-multi-thread` feature pair, and the same reviewer returned Pass. The production dependency remains exactly `rt`, `sync` and `fs`; `cargo tree -e normal,build` showed no production `macros` or `rt-multi-thread`, while the test feature graph showed both. `cargo test -p permissions-service --all-targets --no-run` advanced past all 11 macro errors and stopped only at the known missing `exec_policy_loader/tests.rs` E0583. With a temporary untracked empty loader test module, the network-approval owner filter passed 16/16, including all 11 async tests; the temporary file was then deleted. Permissions-service lib check, debug app-server build and `git diff --check` passed. No lockfile, test body, annotation, production feature or other dependency changed.
+  commit: owner code `cdc1a718d`; owner progress in the commit carrying this entry.
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
