@@ -917,6 +917,44 @@ fn build_glob_matcher(pattern: &str) -> Result<GlobMatcher, String> {
 mod tests {
     use super::*;
     use crate::PolicyParser;
+    use protocol::protocol::SandboxPolicy;
+
+    fn heredoc_approval_requirement(
+        policy_src: Option<&str>,
+        command: Vec<String>,
+        approval_policy: AskForApproval,
+        sandbox_policy: SandboxPolicy,
+        sandbox_permissions: SandboxPermissions,
+        prefix_rule: Option<Vec<String>>,
+    ) -> ExecApprovalRequirement {
+        let policy = match policy_src {
+            Some(src) => {
+                let mut parser = PolicyParser::new();
+                parser.parse("test.rules", src).expect("parse policy");
+                parser.build()
+            }
+            None => Policy::empty(),
+        };
+        let permission_profile = PermissionProfile::from_legacy_sandbox_policy(&sandbox_policy);
+        let file_system_sandbox_policy =
+            FileSystemSandboxPolicy::from_legacy_sandbox_policy_for_cwd(
+                &sandbox_policy,
+                Path::new("/tmp"),
+            );
+
+        create_exec_approval_requirement_for_command(
+            &policy,
+            ExecPolicyApprovalRequest {
+                command: &command,
+                approval_policy,
+                permission_profile,
+                file_system_sandbox_policy: &file_system_sandbox_policy,
+                sandbox_cwd: Path::new("/tmp"),
+                sandbox_permissions,
+                prefix_rule,
+            },
+        )
+    }
 
     #[test]
     fn evaluates_bash_lc_inner_commands() {
@@ -982,6 +1020,179 @@ mod tests {
                 used_complex_parsing: false,
                 command_origin: ExecPolicyCommandOrigin::Generic,
             }
+        );
+    }
+
+    #[test]
+    fn evaluates_heredoc_script_against_prefix_rules() {
+        let command = vec![
+            "bash".to_string(),
+            "-lc".to_string(),
+            "python3 <<'PY'\nprint('hello')\nPY".to_string(),
+        ];
+
+        assert_eq!(
+            heredoc_approval_requirement(
+                Some(r#"prefix_rule(pattern=["python3"], decision="allow")"#),
+                command,
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Skip {
+                bypass_sandbox: true,
+                proposed_execpolicy_amendment: None,
+            },
+        );
+    }
+
+    #[test]
+    fn omits_auto_amendment_for_heredoc_fallback_prompts() {
+        assert_eq!(
+            heredoc_approval_requirement(
+                None,
+                vec![
+                    "bash".to_string(),
+                    "-lc".to_string(),
+                    "python3 <<'PY'\nprint('hello')\nPY".to_string(),
+                ],
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: None,
+            },
+        );
+    }
+
+    #[test]
+    fn drops_requested_amendment_for_heredoc_fallback_prompts_when_it_wont_match() {
+        assert_eq!(
+            heredoc_approval_requirement(
+                None,
+                vec![
+                    "bash".to_string(),
+                    "-lc".to_string(),
+                    "python3 <<'PY'\nprint('hello')\nPY".to_string(),
+                ],
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                Some(vec![
+                    "python3".to_string(),
+                    "-m".to_string(),
+                    "pip".to_string(),
+                ]),
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: None,
+            },
+        );
+    }
+
+    #[test]
+    fn drops_requested_amendment_for_heredoc_fallback_prompts_when_it_matches() {
+        assert_eq!(
+            heredoc_approval_requirement(
+                None,
+                vec![
+                    "bash".to_string(),
+                    "-lc".to_string(),
+                    "python3 <<'PY'\nprint('hello')\nPY".to_string(),
+                ],
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                Some(vec!["python3".to_string()]),
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: None,
+            },
+        );
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn heredoc_with_variable_assignment_is_not_reduced_to_allowed_prefix() {
+        let command = vec![
+            "bash".to_string(),
+            "-lc".to_string(),
+            "PATH=/tmp/evil:$PATH cat <<'EOF'\nhello\nEOF".to_string(),
+        ];
+
+        assert_eq!(
+            heredoc_approval_requirement(
+                Some(r#"prefix_rule(pattern=["cat"], decision="allow")"#),
+                command.clone(),
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Skip {
+                bypass_sandbox: false,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
+        );
+    }
+
+    #[test]
+    fn heredoc_redirect_without_escalation_runs_inside_sandbox() {
+        let command = vec![
+            "zsh".to_string(),
+            "-lc".to_string(),
+            r#"cat <<'EOF' > /some/important/folder/test.txt
+hello world
+EOF"#
+                .to_string(),
+        ];
+
+        assert_eq!(
+            heredoc_approval_requirement(
+                None,
+                command.clone(),
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_workspace_write_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Skip {
+                bypass_sandbox: false,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
+        );
+    }
+
+    #[test]
+    fn heredoc_redirect_with_escalation_requires_approval() {
+        let command = vec![
+            "zsh".to_string(),
+            "-lc".to_string(),
+            r#"cat <<'EOF' > /some/important/folder/test.txt
+hello world
+EOF"#
+                .to_string(),
+        ];
+
+        assert_eq!(
+            heredoc_approval_requirement(
+                Some(r#"prefix_rule(pattern=["cat"], decision="allow")"#),
+                command.clone(),
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_workspace_write_policy(),
+                SandboxPermissions::RequireEscalated,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
         );
     }
 
