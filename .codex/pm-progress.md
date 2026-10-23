@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-64-exec-policy-requested-prefix-integration-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-64-exec-policy-requested-prefix-integration-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-54 exact partition plus direct-helper and amendment slices
+  files: the six historical heuristics/requested-prefix integration tests and only the current permissions adapter test module/local fixtures
+  base_commit: `187a6ddab`
+  status: owner_investigating
+  design_intent: Close the requested-prefix integration boundary by distinguishing direct-helper validation from full adapter heuristic, policy and approval outcomes.
+  current_problem_model: Six historical tests remain in this subgroup, while direct helper and automatic-amendment coverage now exist. Exact overlap and missing adapter residuals must be proven.
+  invariants: Requested-prefix validation, heuristic fallback, explicit policy precedence, approval decision and amendment projection remain unchanged.
+  prohibited_paths: No production/API/visibility change, duplicate direct-helper tests, broad harness, weak assertions or bundling the final granular/profile group.
+  expected_shape: Produce an exact six-test equivalence table, skip helper/integration duplicates, and restore only missing full adapter outcomes using the existing fixture.
+  regression_matrix: Exact six-test accounting; selected nonzero; full permissions-service suite; affected shell/command consumers; permissions lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner maps all six tests, restores only missing adapter residuals, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-63-exec-policy-justification-rendering-test
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
