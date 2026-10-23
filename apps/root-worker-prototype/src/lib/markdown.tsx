@@ -9,6 +9,8 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { ZoomableImage } from "../components/ZoomableImage";
+
 export type UserLinkDisposition = "internal" | "external";
 
 export type OpenUserLink = (
@@ -62,11 +64,23 @@ export function MarkdownContent({
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}
           components={{
-            a: ({ href, children, ...props }) => {
+            a: ({ node, href, children, ...props }) => {
               const target = href ?? "";
               const fallbackHref = isLocalMarkdownLinkTarget(target)
                 ? "#"
                 : target;
+              const isImageOnlyLink =
+                node?.children.length === 1 &&
+                node.children[0]?.type === "element" &&
+                node.children[0].tagName === "img";
+
+              if (isImageOnlyLink) {
+                return (
+                  <span className="markdown-image-link" title={props.title}>
+                    {children}
+                  </span>
+                );
+              }
 
               return (
                 <a
@@ -255,7 +269,7 @@ function MarkdownImage({
     );
   }
   return (
-    <img
+    <ZoomableImage
       className="markdown-image"
       src={state.src}
       alt={alt}

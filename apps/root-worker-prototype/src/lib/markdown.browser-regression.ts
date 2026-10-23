@@ -80,6 +80,45 @@ test(
         window.markdownImageHarness.snapshot(),
       );
       const imageHandles = await page.locator(".markdown-image").elementHandles();
+      assert.equal(initial.linkedImageAnchorCount, 0);
+
+      const firstImage = page.locator(".markdown-image").nth(0);
+      await firstImage.click();
+      await page.locator(".image-lightbox").waitFor({ state: "visible" });
+      assert.equal(
+        await page.getByRole("dialog", { name: "First" }).count(),
+        1,
+      );
+      await page.getByRole("button", { name: "Zoom in" }).click();
+      assert.equal(
+        await page.locator(".image-lightbox-scale").textContent(),
+        "125%",
+      );
+      await page.keyboard.press("Escape");
+      await page.locator(".image-lightbox").waitFor({ state: "hidden" });
+
+      await firstImage.focus();
+      await page.keyboard.press("Enter");
+      await page.locator(".image-lightbox").waitFor({ state: "visible" });
+      await page.getByRole("button", { name: "Close image preview" }).click();
+      await page.locator(".image-lightbox").waitFor({ state: "hidden" });
+
+      const linkedImage = page.locator(".markdown-image").nth(2);
+      await linkedImage.focus();
+      await page.keyboard.press("Space");
+      await page.locator(".image-lightbox").waitFor({ state: "visible" });
+      await page.locator(".image-lightbox").evaluate((backdrop) => {
+        (backdrop as HTMLElement).click();
+      });
+      await page.locator(".image-lightbox").waitFor({ state: "hidden" });
+
+      const afterLightbox = await page.evaluate(() =>
+        window.markdownImageHarness.snapshot(),
+      );
+      assert.equal(afterLightbox.readCount, initial.readCount);
+      assert.equal(afterLightbox.createCount, initial.createCount);
+      assert.equal(afterLightbox.revokeCount, initial.revokeCount);
+      assert.deepEqual(afterLightbox.sources, initial.sources);
 
       await page.evaluate(() => window.markdownImageHarness.rerenderParent());
       await waitForLocalImages(page, 2);

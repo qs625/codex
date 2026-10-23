@@ -6,6 +6,8 @@ import { MarkdownContent } from "../lib/markdown";
 type HarnessSnapshot = {
   createCount: number;
   imageCount: number;
+  lightboxCount: number;
+  linkedImageAnchorCount: number;
   loadingCount: number;
   readCount: number;
   readPayloads: Array<{ cwd: string; target: string }>;
@@ -84,7 +86,7 @@ function Harness() {
   const markdown = [
     `![First](${target})`,
     "![Second](images/two.png)",
-    "![Remote](https://example.invalid/remote.png)",
+    "[![Remote](https://example.invalid/remote.png)](https://example.invalid/docs)",
   ].join("\n\n");
 
   window.markdownImageHarness = {
@@ -95,6 +97,10 @@ function Harness() {
     snapshot: () => ({
       createCount,
       imageCount: document.querySelectorAll(".markdown-image").length,
+      lightboxCount: document.querySelectorAll(".image-lightbox").length,
+      linkedImageAnchorCount: document.querySelectorAll(
+        "a .markdown-image",
+      ).length,
       loadingCount: document.querySelectorAll(".markdown-image-loading").length,
       readCount: readPayloads.length,
       readPayloads: [...readPayloads],
