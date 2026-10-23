@@ -4652,6 +4652,14 @@
       "description": "Whether to inject the `<permissions instructions>` developer block.",
       "type": "boolean"
     },
+    "instruction_files": {
+      "default": null,
+      "description": "Ordered list of instruction files to inject into model-visible user instructions.",
+      "items": {
+        "$ref": "#/definitions/AbsolutePathBuf"
+      },
+      "type": "array"
+    },
     "instructions": {
       "description": "System instructions.",
       "type": "string"
@@ -4711,15 +4719,15 @@
       "description": "Optional override of model selection.",
       "type": "string"
     },
+    "model_auto_compact_ratio": {
+      "description": "Fraction of the context window used when deriving a missing auto-compaction limit.",
+      "format": "double",
+      "type": "number"
+    },
     "model_auto_compact_token_limit": {
       "description": "Token usage threshold triggering auto-compaction of conversation history.",
       "format": "int64",
       "type": "integer"
-    },
-    "model_auto_compact_ratio": {
-      "description": "Fraction of the effective auto-compaction token limit that triggers auto-compaction.",
-      "format": "double",
-      "type": "number"
     },
     "model_catalog_json": {
       "allOf": [
@@ -4855,14 +4863,6 @@
     "project_doc_fallback_filenames": {
       "default": [],
       "description": "Ordered list of fallback filenames to look for when AGENTS.md is missing.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
-    "instruction_files": {
-      "default": null,
-      "description": "Ordered list of instruction files to inject into model-visible user instructions.",
       "items": {
         "type": "string"
       },
