@@ -10,6 +10,8 @@
 
 ## Current Goal
 
+Active goal through 2026-10-25 08:00 Asia/Shanghai: continue bounded Morpheus code-health and performance tranches. Each tranche requires explicit before/after ownership, deletion or narrowing of an old path, fixed-reviewer approval, focused validation, canonical merge, and either complete Runtime Capsule delivery or a recorded pending-delivery boundary.
+
 Goal completed after the 2026-10-23 07:00 Asia/Shanghai deadline: fifteen Morpheus code-health and performance tranches have explicit before/after ownership, deleted or narrowed old paths, independent review, focused validation, canonical merge and delivery evidence. All fifteen are installed effective in Runtime Capsule `sha256:2786f027b47ef671f15aaf6a2592d7adb834cfd4e900848a99ac4ef586c5a2e8`, built from canonical `ec8ce1d673cf708238e8aa4ff45586f3dff4269f`.
 
 The installed-state Compact ordering and completed-only summary recovery bug is fixed and accepted. The latest complete Runtime Capsule is active. The Computer Use cursor-latency fix is installed effective; its final real-target interaction check remains in flight. Browser Annotation's design-fidelity rework is installed effective and accepted in Runtime Capsule `sha256:45bbc383bb78eaa09232ca588d2737dc2eba7a13754cc4efd0d41e9f78635eb1`.
@@ -19,6 +21,26 @@ Completed and integrated 20 medium-sized performance optimization or code-cleanu
 Compact-time Tools checkpoint preservation and restored conversation projection are installed effective in Runtime Capsule `sha256:7ab4f459b368d452e4b7b3cc15d2bad58c907bf78b6f8642903288ed07910b7b` from canonical `55ae5d5cca7c5099cef4b07bab24e7c108022051`. Fast/service-tier legacy cold restore and final ImageGen live projection remain included.
 
 ## Active Work
+
+- id: code-health-21-tool-service-test-harness
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `code-health-21-tool-service-test-harness`
+  task_type: backend_test_infrastructure_cleanup
+  depends_on: canonical `65d33ecf71b60ca436972f21559a19d8c3c3261a`
+  files: `codex-rs/tool-service` test-only dependencies/imports/mocks/helpers and directly affected focused tests; production tool schemas/dispatch/runtime behavior excluded unless required by evidence
+  base_commit: `65d33ecf71b60ca436972f21559a19d8c3c3261a`
+  status: owner_discovery_and_implementation_in_progress
+  design_intent: Remove the long-standing codex-tool-service unit-test compile exception so tool schema/domain changes can be validated in their owning crate instead of relying on production lib checks and indirect downstream tests.
+  current_problem_model: Multiple accepted changes since August report that `cargo test -p codex-tool-service <filter>` cannot compile because the test-only target has missing dev dependencies, stale imports and missing mock trait methods, while `cargo check -p codex-tool-service --lib` and app-server builds pass. The exact current error set must be reproduced and classified before edits.
+  invariants: Production tool schemas, dispatch behavior, capability boundaries and runtime dependency ownership remain unchanged; test-only support must follow current narrow service traits rather than recreate removed broad facades; the full crate test target must compile, not merely one filtered test hidden behind another compile failure.
+  prohibited_paths: No disabling tests, broad `allow` attributes, feature-gating broken modules away, restoring deleted runtime facades, adding production dependencies solely for tests, weakening assertions or opportunistic production refactors.
+  expected_shape: Reproduce the authoritative current failures; rank them by shared root cause; apply the smallest coherent test-only dependency/import/mock updates; delete obsolete helpers/imports when superseded; add a regression guard only where needed to prevent recurrence.
+  regression_matrix: Full codex-tool-service test target compiles and runs; previously blocked multi-agent/runtime-state/host-lifecycle/agent-role/tool-spec filtered tests execute; production lib check and debug app-server build pass; dependency additions are dev-only and minimal; no production behavior diff.
+  next_action: Fixed owner performs bounded discovery, implements the smallest sufficient harness cleanup, obtains fixed-reviewer Pass, and returns exact before/after compiler evidence plus focused/full validation.
+  validation: Historical progress entries repeatedly record missing test-only dependencies/imports/trait methods as the sole reason codex-tool-service unit tests could not serve as direct evidence; production library checks remained green.
+  commit: pending
 
 - id: computer-use-cross-app-input
   owner: /self/owner_dev_3
