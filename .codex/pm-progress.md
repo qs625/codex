@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-65 exact-eleven partition and completed direct-decision/profile-helper subgroups
   files: the final two historical mixed rule/sandbox precedence tests and only the current permissions exec-policy adapter test module/local fixture
-  base_commit: `da7259ea8`
-  status: owner_assigned
+  base_commit: `c24a90870`
+  status: owner_complete_pending_merge
   design_intent: Close the final exact-eleven residual by directly protecting precedence when both an exec-policy rule and sandbox escalation influence the final adapter decision.
   current_problem_model: One historical case must preserve rule-first rejection semantics when rule and sandbox both prompt, while the other must reject when granular rule approval is disabled; existing isolated rule or sandbox tests do not prove their combined precedence.
   invariants: Explicit rule decision precedence, sandbox escalation handling, granular rules gate, rejection reason and amendment projection remain unchanged.
   prohibited_paths: No production/API/visibility change, no broad matrix, no variant-only assertion, no weakening of the first historical assertion, no duplication of completed sandbox-only/direct/profile slices, and no unrelated formatting churn.
   expected_shape: Reuse the current full adapter fixture only for these two mixed-input cases; reproduce historical inputs, strengthen the historically weak first assertion to complete enum equality using the production contract, and document why each case is not equivalent to isolated coverage.
   regression_matrix: Both exact filters nonzero; full permissions-service suite; shell-utils full suite; command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner synchronizes dev-3, creates the named branch, restores only the exact two mixed precedence cases, obtains fixed-reviewer Pass and commits.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges owner commits from dev-3; this closes the final exact-eleven residual.
+  validation: Confirmed isolated rule-only and sandbox-only tests do not cover an evaluation containing both an explicit rule Prompt and an unmatched restricted-sandbox escalation Prompt. Restored the two historical mixed inputs through the full adapter fixture. With granular rule and sandbox approvals enabled, the formerly weak assertion is strengthened to the complete NeedsApproval result: the exact original-wrapper policy reason and no proposed amendment because a policy Prompt matched. With granular `rules` disabled, rule-first prompt-source precedence returns the exact rules-approval Forbidden reason even though sandbox approval remains enabled. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Each selected exact filter passed 1/1; permissions-service passed 81/81; shell-utils passed 138/138; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed.
+  commit: owner `8ac55134a`; owner progress pending.
 
 - id: code-health-67-exec-policy-managed-profile-helper-tests
   owner: /self/owner_dev_3
