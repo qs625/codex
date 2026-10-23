@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-70-exec-policy-absolute-requested-prefix-test
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-70-exec-policy-absolute-requested-prefix-test`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-69 exact 76+5 audit
+  files: historical `requested_prefix_rule_can_approve_absolute_path_commands` and only the current permissions exec-policy adapter test module/local fixture
+  base_commit: `fd48940b4`
+  status: owner_assigned
+  design_intent: Close the only cross-platform residual by protecting the composition of host executable mapping and a requested prefix through the full permissions adapter.
+  current_problem_model: Bare requested-prefix tests and absolute-host tests exist separately, but none combines an absolute cargo executable, requested `cargo install`, UnlessTrusted, read-only sandbox and the exact requested amendment.
+  invariants: Host executable basename mapping, requested-prefix validation, approval projection and amendment contents remain unchanged.
+  prohibited_paths: No production/API/visibility change, no generalized matrix, no duplicate isolated host/request-prefix tests, no weak assertion, no Windows residual work, and no unrelated formatting churn.
+  expected_shape: Reproduce the historical input through the current full adapter fixture or the smallest necessary local extension, preserving the absolute executable mapping and asserting the complete NeedsApproval result with requested-prefix amendment.
+  regression_matrix: Exact filter 1/1; full permissions-service suite; command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner synchronizes dev-3, creates the named branch, restores exactly this one cross-platform residual, obtains fixed-reviewer Pass and commits.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-69-exec-policy-historical-accounting-audit
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
@@ -257,16 +277,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: code-health-49 through code-health-68
   files: historical `84780e92c0^:codex-rs/execpolicy-loader/src/tests.rs`, its Windows companion tests, current owner test modules and durable accounting documentation only unless a concrete uncovered residual is proven
   base_commit: `4fc0bec22`
-  status: owner_complete_pending_merge
+  status: canonical_merged_complete
   design_intent: Prove item-by-item that the historical 76 main tests have a current owner or an evidenced current equivalent, and separately classify all five Windows-only tests without treating macOS non-execution as coverage.
   current_problem_model: Incremental tranches now claim closure of the main-file residual, but completion still requires a fresh exact-name accounting against canonical current state; Windows-only cases remain a distinct platform evidence question.
   invariants: Historical inputs and assertions are the accounting authority; migrated, equivalent and residual are distinct statuses; platform-gated tests are never counted as executed on macOS.
   prohibited_paths: No count-only summary, fuzzy name matching, inference from passing suite totals, production/API changes, bulk reintroduction of the old monolith, or silently classifying Windows cases as covered.
   expected_shape: Produce a durable exact 76+5 table with historical test name, current owner/equivalent evidence, status and platform execution evidence; reconcile counts mechanically; identify any true residual as a separately bounded follow-up rather than hiding it in the audit.
   regression_matrix: Exact historical extraction and duplicate/count checks; exact current symbol searches; canonical ownership references; reviewer independent spot-check across every ownership group and all Windows cases; `git diff --check`. Run focused tests only if the audit uncovers and implements a missing test, otherwise this is documentation-only.
-  next_action: PM reviews and merges the documentation-only audit, then schedules the one cross-platform absolute requested-prefix residual and the five Windows-only permissions-contract residuals as separately bounded follow-ups; do not implement either residual tranche in this audit.
-  validation: Historical extraction mechanically confirmed 76/76 unique main tests and 5/5 unique Windows companion tests, with zero duplicates and zero cross-file overlap. Exact current-name search found 71/76 main names and 0/5 Windows names. Main ownership reconciles as config 8 + loader 14 + permissions/manager 54 = 76; final status reconciles as 71 migrated + 4 current-equivalent + 6 residual = 81. The only main residual is `requested_prefix_rule_can_approve_absolute_path_commands`; all five Windows cases remain residual because current parser/classifier evidence is partial and no native-Windows permissions adapter/direct-decision outcome was executed. Fixed reviewer `/self/owner_dev_3/reviewer` independently checked the extraction, counts, ownership groups, five absent-main classifications, all Windows cases, predecessor commit ancestry and follow-up briefs, and approved with no findings. Documentation-only: no Rust test, build, rustfmt or lint was run. `git diff --check` passed.
-  commit: Owner audit `8787a3f59`; owner progress pending.
+  next_action: Close the one cross-platform residual, then separately restore and validate the five Windows-only permissions contracts.
+  validation: Historical extraction mechanically confirmed 76/76 unique main tests and 5/5 unique Windows companion tests, with zero duplicates and zero cross-file overlap. Exact current-name search found 71/76 main names and 0/5 Windows names. Main ownership reconciles as config 8 + loader 14 + permissions/manager 54 = 76; final status reconciles as 71 migrated + 4 current-equivalent + 6 residual = 81. The only main residual is `requested_prefix_rule_can_approve_absolute_path_commands`; all five Windows cases remain residual because current parser/classifier evidence is partial and no native-Windows permissions adapter/direct-decision outcome was executed. Fixed reviewer `/self/owner_dev_3/reviewer` independently checked the extraction, counts, ownership groups, five absent-main classifications, all Windows cases, predecessor commit ancestry and follow-up briefs, and approved with no findings. Documentation-only: no Rust test, build, rustfmt or lint was run. `git diff --check` passed. PM reviewed the complete 81-row durable table and merged it by Git; no Runtime Capsule or restart is required.
+  commit: Owner audit `8787a3f59`; owner progress `69bdb9ae1`; canonical merge `fd48940b4`.
 
 - id: code-health-68-exec-policy-mixed-precedence-tests
   owner: /self/owner_dev_3
