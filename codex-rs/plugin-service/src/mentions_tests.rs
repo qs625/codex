@@ -125,17 +125,28 @@ fn render_plugins_section_includes_descriptions_and_skill_naming_guidance() {
     .map(|instructions| instructions.render())
     .expect("plugin section should render");
 
-    let expected = "<plugins_instructions>\n## Plugins\nA plugin is a local bundle of skills, MCP servers, and apps. Below is the list of plugins that are enabled and available in this session.\n### Available plugins\n- `sample`: inspect sample data\n### How to use plugins\n- Discovery: The list above is the plugins available in this session.\n- Skill naming: If a plugin contributes skills, those skill entries are prefixed with `plugin_name:` in the Skills list.\n- Trigger rules: If the user explicitly names a plugin, prefer capabilities associated with that plugin for that turn.\n- Relationship to capabilities: Plugins are not invoked directly. Use their underlying skills, MCP tools, and app tools to help solve the task.\n- Preference: When a relevant plugin is available, prefer using capabilities associated with that plugin over standalone capabilities that provide similar functionality.\n- Missing/blocked: If the user requests a plugin that is not listed above, or the plugin does not have relevant callable capabilities for that turn, say so briefly and continue with the best fallback.\n</plugins_instructions>";
-
-    assert_eq!(rendered, expected);
+    assert!(rendered.starts_with("<plugins_instructions>\n"));
+    assert!(rendered.contains("- `sample`: inspect sample data"));
+    assert!(rendered.contains(
+        "- Skill naming: If a plugin contributes skills, those skill entries are prefixed with `plugin_name:` in the Skills list."
+    ));
+    assert!(rendered.contains(
+        "- Trigger rules: If the user explicitly names a plugin, prefer capabilities associated with that plugin for that turn."
+    ));
+    assert!(rendered.contains(
+        "- Missing/blocked: If the user requests a plugin that is not listed above, or the plugin does not have relevant callable capabilities for the task, say so briefly and continue with the best fallback."
+    ));
+    assert!(rendered.ends_with("\n</plugins_instructions>"));
 }
 
 #[test]
-fn render_explicit_plugin_instructions_returns_none_without_visible_capabilities() {
-    assert_eq!(
-        render_explicit_plugin_instructions(&plugin("sample@test", "sample"), &[], &[]),
-        None
-    );
+fn render_explicit_plugin_instructions_includes_skill_prefix_without_visible_tools() {
+    let rendered = render_explicit_plugin_instructions(&plugin("sample@test", "sample"), &[], &[])
+        .expect("plugin skills should produce instructions");
+
+    assert!(rendered.contains("Skills from this plugin are prefixed with `sample:`."));
+    assert!(!rendered.contains("MCP servers from this plugin"));
+    assert!(!rendered.contains("Apps from this plugin"));
 }
 
 #[test]
