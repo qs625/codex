@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-56-shell-utils-test-dependency
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/code-health-56-shell-utils-test-dependency`
+  task_type: backend_test_dependency_boundary
+  depends_on: blocker discovered during code-health-55
+  files: shell-utils test-only dependency declaration and directly affected parse-command tests; production shell-utils dependencies/logic excluded
+  base_commit: `0e0b999c5`
+  status: owner_investigating
+  design_intent: Restore the shell-utils owning test target by declaring its directly used test-only error type dependency at the correct Cargo boundary.
+  current_problem_model: `cargo test -p codex-shell-utils` fails at `shell-utils/src/parse_command.rs:165` because a test returns `anyhow::Result` while shell-utils does not declare `anyhow` as a dev-dependency; its production lib check passes.
+  invariants: Production shell parsing behavior, APIs and normal dependency feature graph remain unchanged; existing tests execute rather than being rewritten around the missing dependency.
+  prohibited_paths: No production dependency addition, test signature/body rewrite merely to avoid the direct dependency, warning suppression, parser refactor or unrelated Cargo cleanup.
+  expected_shape: Reproduce the exact E0433, prove `anyhow` is test-only and already a workspace dependency, add the minimal dev-dependency edge, and update lock metadata only if Cargo requires it.
+  regression_matrix: shell-utils all-target no-run and full suite; affected parse-command test nonzero; shell-utils lib check; production/test dependency graph comparison; permissions 42/42 downstream guardian; fixed reviewer Pass; `git diff --check`.
+  next_action: Owner implements the minimal dev-only dependency repair, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-55-exec-policy-shell-parsing-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
