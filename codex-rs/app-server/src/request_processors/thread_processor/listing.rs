@@ -9,7 +9,6 @@ use codex_git_info::collect_git_info;
 use codex_git_info::get_git_repo_root;
 use futures::StreamExt;
 use std::future::Future;
-use thread_service_api::ThreadRuntimeStatus;
 
 const THREAD_LIST_READ_CONCURRENCY: usize = 8;
 
@@ -1014,23 +1013,6 @@ impl ThreadRequestProcessor {
         }
     }
 
-    pub(super) async fn live_current_turn_snapshot(
-        &self,
-        thread_id: ThreadId,
-        runtime_status: Option<ThreadRuntimeStatus>,
-    ) -> Option<Turn> {
-        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
-        let state = thread_state.lock().await;
-        match runtime_status {
-            Some(ThreadRuntimeStatus::IdleWaitCommand) => state
-                .active_in_progress_turn_snapshot()
-                .or_else(|| state.last_terminal_turn_snapshot()),
-            Some(ThreadRuntimeStatus::Active) | None => state.active_in_progress_turn_snapshot(),
-            Some(ThreadRuntimeStatus::IdleWaitChild)
-            | Some(ThreadRuntimeStatus::IdleWaitEventSubscription)
-            | Some(ThreadRuntimeStatus::Complete) => None,
-        }
-    }
 }
 
 fn runtime_restart_history(
@@ -1294,18 +1276,6 @@ fn settled_loaded_lifecycle_status(
 fn live_overlay_updated_at(stored_updated_at: i64) -> i64 {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     now.max(stored_updated_at.saturating_add(1))
-}
-
-fn is_missing_thread_history_error(err: &ThreadStoreError, thread_id: ThreadId) -> bool {
-    match err {
-        ThreadStoreError::ThreadNotFound {
-            thread_id: missing_thread_id,
-        } => *missing_thread_id == thread_id,
-        ThreadStoreError::InvalidRequest { message } => {
-            message == &format!("no rollout found for thread id {thread_id}")
-        }
-        _ => false,
-    }
 }
 
 async fn live_thread_git_info(cwd: &AbsolutePathBuf) -> Option<ApiGitInfo> {

@@ -715,16 +715,12 @@ mod persisted_lifecycle_status_tests {
 
 pub(super) enum ThreadReadViewError {
     InvalidRequest(String),
-    Unsupported(&'static str),
     Internal(String),
 }
 
 pub(super) fn thread_read_view_error(err: ThreadReadViewError) -> JSONRPCErrorError {
     match err {
         ThreadReadViewError::InvalidRequest(message) => invalid_request(message),
-        ThreadReadViewError::Unsupported(operation) => {
-            unsupported_thread_store_operation(operation)
-        }
         ThreadReadViewError::Internal(message) => internal_error(message),
     }
 }
@@ -753,55 +749,6 @@ pub(crate) fn thread_store_resume_read_error(err: ThreadStoreError) -> JSONRPCEr
             invalid_request(format!("no rollout found for thread id {thread_id}"))
         }
         err => internal_error(format!("failed to read thread: {err}")),
-    }
-}
-
-pub(super) fn thread_turns_list_history_load_error(
-    thread_id: ThreadId,
-    err: ThreadStoreError,
-) -> ThreadReadViewError {
-    match err {
-        ThreadStoreError::InvalidRequest { message }
-            if message.starts_with("failed to resolve rollout path `") =>
-        {
-            ThreadReadViewError::InvalidRequest(format!(
-                "thread {thread_id} is not materialized yet; thread/turns/list is unavailable before first user message"
-            ))
-        }
-        ThreadStoreError::InvalidRequest { message } => {
-            ThreadReadViewError::InvalidRequest(message)
-        }
-        ThreadStoreError::Unsupported { operation } => ThreadReadViewError::Unsupported(operation),
-        err => ThreadReadViewError::Internal(format!(
-            "failed to load thread history for thread {thread_id}: {err}"
-        )),
-    }
-}
-
-pub(super) fn thread_read_history_load_error(
-    thread_id: ThreadId,
-    err: ThreadStoreError,
-) -> ThreadReadViewError {
-    match err {
-        ThreadStoreError::InvalidRequest { message }
-            if message.starts_with("failed to resolve rollout path `") =>
-        {
-            ThreadReadViewError::InvalidRequest(format!(
-                "thread {thread_id} is not materialized yet; includeTurns is unavailable before first user message"
-            ))
-        }
-        ThreadStoreError::ThreadNotFound {
-            thread_id: missing_thread_id,
-        } if missing_thread_id == thread_id => ThreadReadViewError::InvalidRequest(format!(
-            "thread {thread_id} is not materialized yet; includeTurns is unavailable before first user message"
-        )),
-        ThreadStoreError::InvalidRequest { message } => {
-            ThreadReadViewError::InvalidRequest(message)
-        }
-        ThreadStoreError::Unsupported { operation } => ThreadReadViewError::Unsupported(operation),
-        err => ThreadReadViewError::Internal(format!(
-            "failed to load thread history for thread {thread_id}: {err}"
-        )),
     }
 }
 

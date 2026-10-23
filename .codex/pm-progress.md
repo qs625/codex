@@ -48,19 +48,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
   branch: `code-health-36-app-server-listing-dead-surface`
   task_type: backend_code_health
-  depends_on: canonical `80cd96670`
+  depends_on: canonical `e250f6e58`
   files: app-server thread listing/read private helpers and directly affected focused tests; public thread protocol, thread-store behavior and live runtime contracts excluded
-  base_commit: `80cd96670`
-  status: owner_assignment_pending
+  base_commit: `e250f6e58`
+  status: owner_complete_pending_canonical_merge
   design_intent: Remove or narrow app-server listing/read compatibility surface that the merged canonical debug build proves is no longer owned by a production caller, so the module exposes only current authoritative projection paths.
   current_problem_model: Canonical validation repeatedly reports private dead-code warnings for `ThreadRequestProcessor::live_current_turn_snapshot`, `is_missing_thread_history_error`, and `ThreadReadViewError::Unsupported`. These may be obsolete remnants after live snapshot/listing boundary migrations, but warning presence alone is not deletion proof. The owner must map production/test references and the current replacement path before editing.
   invariants: Preserve `thread/list(useStateDbOnly=true)` state-DB trust, loaded/running authoritative live snapshots, unloaded/cold persisted history authority, compact/display facts, source/cwd filtering and pagination, rollback/recovery behavior, provider-neutral runtime boundaries and public protocol/API.
   prohibited_paths: No broad warning suppression; no deleting tests merely to remove references; no restoring broad registry/facade; no live/persisted fallback or merge reintroduction; no schema/protocol change; no opportunistic lifecycle/restart changes; no bulk formatting.
   expected_shape: Audit the three warned symbols plus their current replacement callers, then remove genuinely dead private code and its now-unreachable error mapping/tests, or narrow test-only support behind the correct boundary. If any symbol is an intentional near-term hook or public compatibility requirement, leave it and select a stronger adjacent private listing/read cleanup with evidence. The tranche must delete or materially narrow an old ownership path, not just add `allow(dead_code)`.
   regression_matrix: Focused app-server thread list/read/live snapshot tests; state-db-only versus rollout-backed listing; loaded/running versus cold read; rollback/recovery tests if touched; debug app-server build must remove the targeted warnings without new warnings; `git diff --check`; fixed reviewer Pass.
-  next_action: Fixed owner performs bounded reference/contract audit, implements one coherent private cleanup, obtains fixed reviewer Pass and returns exact before/after ownership plus focused validation. No Capsule build/restart by owner.
-  validation: Candidate evidence is the post-merge canonical app-server build warnings; implementation not yet started.
-  commit: pending
+  next_action: PM merges the owner commit into canonical main. This backend-only dead-surface cleanup does not require an owner Capsule build/restart.
+  validation: Reference/history audit proved all three warned symbols had no production or test caller. `live_current_turn_snapshot` and `is_missing_thread_history_error` belonged to the old live/persisted merge and fallback introduced by `04ce48691`; `cc58289b7` replaced loaded/running reads with authoritative `live_thread_display_snapshot` and left their definitions behind. `ThreadReadViewError::Unsupported` was constructed only by two likewise uncalled rollout-era history error adapters; active list/resume/archive unsupported mappings remain owned by `unsupported_thread_store_operation`. Owner deleted those five definitions and, after the first compile exposed a newly dead terminal snapshot cache, removed its field/getter/writes and obsolete direct test; `last_terminal_turn_id`, active snapshot, state-DB-only list, cold persisted reads, filters/pagination and public/runtime contracts are unchanged. Fixed reviewer returned Pass twice. Focused `thread_list_state_db_only`, `thread_read_loaded_include_turns_uses_live_history_without_rollout_path`, `thread_read_cold_replay_preserves_compact_identity_and_typed_summary`, `thread_turns_list_reads_store_history_without_rollout_path`, and `thread_read_without_turns_reports_active_loaded_turn` tests passed. `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server` passed with the three target warnings and the temporary terminal snapshot warning absent; only pre-existing unrelated warnings remain. `git diff --check` passed.
+  commit: `c8aa05577` (`refactor(app-server): remove obsolete thread read surface`)
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
