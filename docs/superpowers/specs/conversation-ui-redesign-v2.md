@@ -11,6 +11,12 @@
 - 当前 UI 只约束产品上下文、对象位置和可实现能力，不约束新组件的局部造型。v2 允许重新设计 Conversation 的信息层级与交互。
 - 所有过程型对象共用一套渐进披露语法：`折叠组摘要 → 只展开当前/异常项 → 选中后在 RightPanel 查看完整证据`。成功的历史过程默认不逐条占据主线。
 
+用户指定的 folded-tools 视觉 / 交互参考：
+
+![Folded tools 渐进披露参考](assets/conversation-ui-redesign-v2/reference-folded-tools-disclosure.png)
+
+该图是用户指定的视觉与交互参考，不是当前 Morpheus baseline，也不证明任何 runtime 能力。各状态只采用其折叠、局部展开和按需详情模式。
+
 当前固定 shell 证据：
 
 ![Workspace tabs 安装态 baseline](assets/conversation-ui-redesign-v2/baseline-workspace-tabs-2026-10-23.png)
@@ -76,7 +82,7 @@
 - 动作后独立 UI 状态图：![I1 Init Context 初始摘要](assets/conversation-ui-redesign-v2/state-i1.png)
 - 独立真实参考 App 截图：暂无真实参考 UI。
 - 采用 / 拒绝：采用 Morpheus 已有 typed initialization facts 与固定三栏 shell；拒绝把 Init Context 伪装成消息 bubble 或把 Initialization Tools 合并进去。
-- 生成依据：以当前 Morpheus Init Context baseline 作为产品上下文输入；以 `e44feea` 的工具折叠为核心交互参考；无合适外部 Init Context UI，明确保留证据缺口。
+- 生成依据：以当前 Morpheus Init Context baseline 作为产品上下文输入；以全局 folded-tools reference 为核心交互参考；无合适外部 Init Context UI，明确保留证据缺口。
 - 状态变化：主线先出现一个低噪声 `Init Context` 组摘要；Initialization Tools 保持独立 typed identity，但视觉上服从同一折叠语法。
 - 下一动作：选择 Init Context 摘要查看来源。
 
@@ -88,7 +94,7 @@
 - 独立真实参考 App 截图：![Codex 输出面板真实截图](assets/conversation-ui-redesign-v2/step-d-codex-output-panel.png)
   来源为官方 Codex 桌面实际截图，2026-10-23 核验，非破坏性裁自同目录 `reference-codex-conversation-composer-output.png`。
 - 采用 / 拒绝：采用独立右栏、来源分组和按需详情；拒绝 Codex 品牌、漂浮卡形态，以及由该参考推断 Init Context runtime 语义。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考 + Codex output panel 的 selection-to-inspector 模式。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference + Codex output panel 的 selection-to-inspector 模式。
 - 状态变化：中栏行进入明确选中态，RightPanel 同步显示 canonical sources、贡献大小、revision 与 Copy/Locate。
 - 下一动作：继续任务，或在 Compact 后检查新 revision。
 
@@ -99,7 +105,7 @@
 - 动作后独立 UI 状态图：![I3 Compact 后重注入](assets/conversation-ui-redesign-v2/state-i3.png)
 - 独立真实参考 App 截图：暂无真实参考 UI。
 - 采用 / 拒绝：采用 boundary 后新增 revision、旧 revision 保留的审计结构；拒绝修改旧记录或用机制图冒充真实产品 UI。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考；无对应外部 Compact/reinject UI。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference；无对应外部 Compact/reinject UI。
 - 状态变化：revision 3 标为 Superseded；boundary 后出现 `Reinjected · Restored · revision 4`。
 - 下一动作：选择 revision 4 比较来源，或继续对话。
 
@@ -110,7 +116,7 @@
 - 动作后独立 UI 状态图：![I4 Init Context 截断与失败](assets/conversation-ui-redesign-v2/state-i4.png)
 - 独立真实参考 App 截图：暂无真实参考 UI。
 - 采用 / 拒绝：采用 retained/omitted/source count 与 typed error；拒绝从 raw marker 猜测失败，或无 durable evidence 时显示 `Use last durable context`。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考；异常只展开一行，完整 retained evidence 进入 RightPanel。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference；异常只展开一行，完整 retained evidence 进入 RightPanel。
 - 状态变化：Truncated 与 Reinjection failed 均保持可见；RightPanel 显示真实错误类型和 retained evidence。
 - 下一动作：仅在 runtime 标记 retryable 时选择 Retry。
 
@@ -184,8 +190,8 @@
 - 用户动作：继续观察当前 turn。
 - 动作后独立 UI 状态图：![C1 Tools 默认折叠摘要](assets/conversation-ui-redesign-v2/state-command-c1.png)
 - 独立真实参考 App 截图：暂无真实参考 UI。
-- 采用 / 拒绝：采用 typed command 独立行和事件顺序；拒绝少量 command 也套 group container。
-- 生成依据：当前 Morpheus Command baseline + `e44feea` 工具折叠参考。
+- 采用 / 拒绝：采用 typed event order / identity 与默认 group summary；拒绝让逐条成功历史常驻主线，或为少量项切回旧 flat 模式。
+- 生成依据：当前 Morpheus Command baseline + 全局 folded-tools reference。
 - 状态变化：过程收为一条 `Tools · 3` 摘要，保留 running/done 计数。
 - 下一动作：展开组查看当前项。
 
@@ -195,8 +201,8 @@
 - 用户动作：展开工具组。
 - 动作后独立 UI 状态图：![C2 Tools 只展开当前项](assets/conversation-ui-redesign-v2/state-command-c2.png)
 - 独立真实参考 App 截图：暂无真实参考 UI。
-- 采用 / 拒绝：采用稳定阈值与原位升级；拒绝把 group 移出 turn 或按状态重新排序。
-- 生成依据：当前 Morpheus Command baseline + `e44feea` 工具折叠参考。
+- 采用 / 拒绝：采用原位展开当前项并保持 typed event order；拒绝依赖数量阈值切换 flat/group，或按状态重新排序。
+- 生成依据：当前 Morpheus Command baseline + 全局 folded-tools reference。
 - 状态变化：组内只显示 running command；其余成功项继续折叠为 `3 completed`。
 - 下一动作：选择 running command，或重新收起组。
 
@@ -208,7 +214,7 @@
 - 独立真实参考 App 截图：![Codex 输出面板真实截图](assets/conversation-ui-redesign-v2/step-d-codex-output-panel.png)
   来源为官方 Codex 桌面实际截图，2026-10-23 核验，非破坏性裁自同目录 `reference-codex-conversation-composer-output.png`。
 - 采用 / 拒绝：采用按需右栏、来源/输出层级和明确 selection；拒绝漂浮详情、用 command PID 推断 agent identity，或把并行 command 画成 agent tree。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考 + Codex output panel 的右栏详情模式。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference + Codex output panel 的右栏详情模式。
 - 状态变化：Command A 进入选中态；RightPanel 显示对应 cwd、progress、elapsed 与 Terminal/Stop 能力。
 - 下一动作：Open in Terminal、Stop，或选择 Command B。
 
@@ -220,7 +226,7 @@
 - 独立真实参考 App 截图：![DeepSeek Harness inline error 真实截图](assets/conversation-ui-redesign-v2/step-e2-dsh-error.png)
   来源为本地真实运行 DSH UI，2026-10-23 核验，非破坏性裁自同目录 `reference-dsh-session-completion-error.png`。
 - 采用 / 拒绝：采用错误靠近失败项和原位恢复入口；拒绝只显示红字、隐藏 completed facts 或把恢复动作藏进 overflow。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考 + DSH inline error；仅未解决异常突破默认折叠。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference + DSH inline error；仅未解决异常突破默认折叠。
 - 状态变化：三类异常保持可见，RightPanel 按 typed capability 呈现 Retry、Approve、Take over 或 Rerun as new。
 - 下一动作：选择允许的恢复动作，或保留审计事实并取消。
 
@@ -296,10 +302,10 @@
 
 - 前置状态：当前 turn 已启动两个 direct child。
 - 用户动作：查看协作进度。
-- 动作后独立 UI 状态图：![A1 少量 Agents 直接展示](assets/conversation-ui-redesign-v2/state-agent-a1.png)
+- 动作后独立 UI 状态图：![A1 Agents 默认摘要](assets/conversation-ui-redesign-v2/state-agent-a1.png)
 - 独立真实参考 App 截图：暂无真实参考 UI。
-- 采用 / 拒绝：采用 role、canonical path、current work 与 lifecycle；拒绝 generic activity row 或用 PID 充当 agent identity。
-- 生成依据：当前 Morpheus Inter-agent baseline + `e44feea` 折叠参考。由于无真实 inline baseline，仅采用 shell，不声称现状已有该组件。
+- 采用 / 拒绝：采用 typed lifecycle / identity 与默认 Agents group summary；拒绝让少量 agent 切回独立 cards，或用 PID 充当 agent identity。
+- 生成依据：当前 Morpheus Inter-agent baseline + 全局 folded-tools reference。由于无真实 inline baseline，仅采用 shell，不声称现状已有该组件。
 - 状态变化：两个 child 收为一条 `Agents · 2` 摘要，显示 active/waiting 计数。
 - 下一动作：展开组查看当前 agent。
 
@@ -310,7 +316,7 @@
 - 动作后独立 UI 状态图：![A2 Agents 聚合与层级](assets/conversation-ui-redesign-v2/state-agent-a2.png)
 - 独立真实参考 App 截图：暂无真实参考 UI。
 - 采用 / 拒绝：采用 lifecycle 摘要与当前 agent 的短任务；拒绝在 Conversation 展开 agent tree、完整 path 或所有 completed agents。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考；无合适外部 agent-group UI。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference；无合适外部 agent-group UI。
 - 状态变化：组内只露出当前 agent 的 role、短任务和 lifecycle；其余 delivered agents 保持折叠。
 - 下一动作：选择当前 agent，或重新收起。
 
@@ -322,7 +328,7 @@
 - 独立真实参考 App 截图：![Codex workspace output 真实截图](assets/conversation-ui-redesign-v2/reference-codex-workspace-output.png)
   来源为官方 Codex 桌面实际 App 截图，2026-10-23 核验。
 - 采用 / 拒绝：采用来源、结果与详情的组织层级；拒绝由该参考推断 agent identity、parent-child 或 lifecycle，也不复制品牌视觉。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考 + Codex workspace output 的 selection/details 层级。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference + Codex workspace output 的 selection/details 层级。
 - 状态变化：选中 agent row 与 RightPanel 同步展示 role、path、parent、latest update 和允许的 follow-up/takeover。
 - 下一动作：发送 follow-up、打开 history，或选择 completed agent 的 result。
 
@@ -334,7 +340,7 @@
 - 独立真实参考 App 截图：![DeepSeek Harness inline error 真实截图](assets/conversation-ui-redesign-v2/step-e2-dsh-error.png)
   来源为本地真实运行 DSH UI，2026-10-23 核验，非破坏性裁自同目录 `reference-dsh-session-completion-error.png`。
 - 采用 / 拒绝：采用 inline blocker 与附近恢复动作；拒绝把 parent notification 当成 subtree complete，或隐藏已交付 results。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考 + DSH inline error；只让未解决 blocker 突破默认折叠。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference + DSH inline error；只让未解决 blocker 突破默认折叠。
 - 状态变化：completion proof 显示 Delivered/Blocked/Cancelled；blocked child 保持可选择，已交付证据不丢失。
 - 下一动作：Send input、Take over、Cancel，或等待新的 typed lifecycle。
 
@@ -420,7 +426,7 @@
 - 独立真实参考 App 截图：![Codex conversation/composer 真实截图](assets/conversation-ui-redesign-v2/reference-codex-conversation-composer-output.png)
   来源为官方 Codex 桌面实际 App 截图，2026-10-23 核验。
 - 采用 / 拒绝：采用连续 conversation 与 composer 锚定；拒绝深色品牌皮肤和用折叠隐藏 live facts。
-- 生成依据：当前 Morpheus Turn baseline + `e44feea` 折叠参考 + Codex conversation/composer 的阅读与输入锚点。
+- 生成依据：当前 Morpheus Turn baseline + 全局 folded-tools reference + Codex conversation/composer 的阅读与输入锚点。
 - 状态变化：当前 user intent 与 assistant 文本持续可见；Tools/Agents 仅显示摘要和未解决当前项。
 - 下一动作：等待完成，或选择 running item 查看详情。
 
@@ -432,7 +438,7 @@
 - 独立真实参考 App 截图：![DeepSeek Harness 长会话真实截图](assets/conversation-ui-redesign-v2/step-a-dsh-long-conversation.png)
   来源为本地真实运行 DSH UI，2026-10-23 核验，非破坏性裁自同目录 `reference-dsh-session-completion-error.png`。
 - 采用 / 拒绝：采用长会话位置感和完成状态；拒绝 hover-only 导航、跨 turn 合并或重排事件。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考 + DSH 长会话的位置感；不复制其高密度内容。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference + DSH 长会话的位置感；不复制其高密度内容。
 - 状态变化：选中的历史长 turn 展开；其他长历史 turn 保持摘要，active turn 仍可跳回。
 - 下一动作：折叠历史 turn 或跳回当前工作。
 
@@ -444,7 +450,7 @@
 - 独立真实参考 App 截图：![DeepSeek Harness inline error 真实截图](assets/conversation-ui-redesign-v2/step-e2-dsh-error.png)
   来源为本地真实运行 DSH UI，2026-10-23 核验，非破坏性裁自同目录 `reference-dsh-session-completion-error.png`。
 - 采用 / 拒绝：采用 inline error 与附近恢复入口；拒绝把异常收进折叠摘要、只靠颜色表达，或无 capability 时显示伪操作。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考 + DSH inline error。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference + DSH inline error。
 - 状态变化：Approval、Blocked 与恢复控件继续展开，auto-fold disabled。
 - 下一动作：Approve、Cancel、Retry 或 Take over，取决于 typed capability。
 
@@ -455,7 +461,7 @@
 - 动作后独立 UI 状态图：![T4 Compact / Reload 折叠连续](assets/conversation-ui-redesign-v2/state-t4.png)
 - 独立真实参考 App 截图：暂无真实参考 UI。
 - 采用 / 拒绝：采用 persisted display preference 与 typed boundary/restored/stale/proof；拒绝机制图、普通完成态或 DOM 推断作为证据。
-- 生成依据：Morpheus baseline + `e44feea` 折叠参考；无可核验的外部 Compact/reload UI。
+- 生成依据：Morpheus baseline + 全局 folded-tools reference；无可核验的外部 Compact/reload UI。
 - 状态变化：历史折叠偏好恢复，但 Compact boundary、Restored/Stale、当前 Init Context 和最新 proof 仍可见。
 - 下一动作：继续输入，或检查 stale 来源。
 
