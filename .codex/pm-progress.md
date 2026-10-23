@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-65-exec-policy-granular-profile-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-65-exec-policy-granular-profile-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-54 exact partition and completed slices 55-64
+  files: the final eleven historical granular/profile decision tests, partitioned by current owner, and only one selected coherent owner subgroup
+  base_commit: `db5667146`
+  status: owner_investigating
+  design_intent: Resolve the final unclassified historical exec-policy group by separating permission-profile, sandbox-permission and granular decision semantics into current-owner slices.
+  current_problem_model: All other 43 runtime/manager tests from the exact 54-test partition have been migrated or proven equivalent; eleven granular/profile tests remain, but may span multiple semantic owners and current equivalents.
+  invariants: Permission profile, sandbox permission, approval policy, policy decision precedence, bypass and amendment semantics remain unchanged.
+  prohibited_paths: No forced eleven-test bundle, production/API/visibility change, broad combinatorial harness, weak assertions or duplication of completed slices.
+  expected_shape: Produce an exact eleven-test table against all current coverage, rank natural subgroups, and implement at most one coherent subgroup in this tranche; leave any distinct residual subgroup named.
+  regression_matrix: Exact eleven-test accounting; selected nonzero; full permissions-service suite; affected shell/command consumers; permissions lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner audits all eleven, restores at most one coherent current-owner subgroup, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-64-exec-policy-requested-prefix-integration-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
