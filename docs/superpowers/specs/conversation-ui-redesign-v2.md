@@ -11,9 +11,11 @@
 
 当前固定 shell 证据：
 
-- [Workspace tabs 安装态 baseline](assets/conversation-ui-redesign-v2/baseline-workspace-tabs-2026-10-23.png)
-- [Conversation 顶部与 Compact baseline](assets/conversation-ui-redesign-v2/baseline-current-top-compact.png)
-- [Conversation 底部与 composer baseline](assets/conversation-ui-redesign-v2/baseline-current-bottom.png)
+![Workspace tabs 安装态 baseline](assets/conversation-ui-redesign-v2/baseline-workspace-tabs-2026-10-23.png)
+
+![Conversation 顶部与 Compact baseline](assets/conversation-ui-redesign-v2/baseline-current-top-compact.png)
+
+![Conversation 底部与 composer baseline](assets/conversation-ui-redesign-v2/baseline-current-bottom.png)
 
 ---
 
