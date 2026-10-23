@@ -211,11 +211,15 @@ test("Swift coordinate click prefers AX and narrowly gates exact-window coordina
   );
   assert.match(
     helperSource,
-    /func trustedOverlayWindowIdentifier\([\s\S]*kCGWindowNumber[\s\S]*kCGWindowOwnerPID[\s\S]*axTitle == windowServerTitle[\s\S]*hasIndistinguishableWindow[\s\S]*guard !hasIndistinguishableWindow/,
+    /func coordinateDiagnosticRole\([\s\S]*"unavailable"[\s\S]*role == kAXWindowRole \? "window" : "non-window"/,
   );
   assert.match(
     helperSource,
-    /func containingWindowIdentity\([\s\S]*kAXWindowAttribute[\s\S]*trustedOverlayWindowIdentifier\([\s\S]*return trustedIdentifier[\s\S]*return windowIdentifier\(/,
+    /func trustedOverlayWindowIdentity\([\s\S]*"trusted-identity-missing"[\s\S]*"trusted-pid-mismatch"[\s\S]*"trusted-window-missing"[\s\S]*"trusted-owner-pid-mismatch"[\s\S]*"geometry-mismatch"[\s\S]*"title-mismatch"[\s\S]*"indistinguishable-window"[\s\S]*"matched"/,
+  );
+  assert.match(
+    helperSource,
+    /func containingWindowIdentityResult\([\s\S]*kAXWindowAttribute[\s\S]*"window-element-unavailable"[\s\S]*"window-pid-unavailable"[\s\S]*"window-pid-mismatch"[\s\S]*"resolved-trusted-overlay"[\s\S]*"window-id-unresolved"[\s\S]*"resolved-generic"/,
   );
   assert.match(
     helperSource,
@@ -223,7 +227,7 @@ test("Swift coordinate click prefers AX and narrowly gates exact-window coordina
   );
   assert.match(
     hitSource,
-    /containingWindowIdentity\([\s\S]*element: hit,[\s\S]*pid: hitPid,[\s\S]*trustedOverlayPid: trustedOverlayPid,[\s\S]*trustedOverlayWindowId: trustedOverlayWindowId/,
+    /containingWindowIdentityResult\([\s\S]*element: hit,[\s\S]*pid: hitPid,[\s\S]*trustedOverlayPid: trustedOverlayPid,[\s\S]*trustedOverlayWindowId: trustedOverlayWindowId/,
   );
   assert.match(hitSource, /while let element = current, depth < 32/);
   assert.match(
@@ -232,7 +236,23 @@ test("Swift coordinate click prefers AX and narrowly gates exact-window coordina
   );
   assert.match(hitSource, /elementPid == pid/);
   assert.match(hitSource, /return \.noActionableContent/);
-  assert.match(hitSource, /return \.rejected/);
+  for (const reason of [
+    "element-lookup-failed",
+    "hit-pid-unavailable",
+    "foreign-window",
+    "element-pid-unavailable",
+    "element-pid-mismatch",
+    "conflicting-role",
+    "parent-exhausted",
+    "depth-limit",
+    "unexpected-classification",
+  ]) {
+    assert.match(hitSource, new RegExp(`reason: "${reason}"`));
+  }
+  assert.match(
+    clickSource,
+    /case let \.rejected\(diagnostics\)[\s\S]*"coordinateHitTest": diagnostics/,
+  );
   assert.match(
     helperSource,
     /func coordinateActionKind\([\s\S]*textInputs[\s\S]*return "focus"[\s\S]*actions[\s\S]*return "press"/,
@@ -1000,6 +1020,120 @@ struct Probe {
           ],
         ]]
       ) == nil,
+    ]
+    let trustedOverlayStatuses = [
+      "matched": trustedOverlayWindowIdentity(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows
+      ).status,
+      "wrongWindow": trustedOverlayWindowIdentity(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9999,
+        windowInfo: samePidSameBoundsWindows
+      ).status,
+      "wrongPid": trustedOverlayWindowIdentity(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: 41,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows
+      ).status,
+      "titleMismatch": trustedOverlayWindowIdentity(
+        pid: 42,
+        summary: overlaySummary.merging(["title": "Root Worker"]) { _, new in new },
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows
+      ).status,
+      "boundsMismatch": trustedOverlayWindowIdentity(
+        pid: 42,
+        summary: overlaySummary.merging([
+          "position": ["x": 12.0, "y": 20.0]
+        ]) { _, new in new },
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows
+      ).status,
+      "missingIdentity": trustedOverlayWindowIdentity(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: nil,
+        trustedOverlayWindowId: nil,
+        windowInfo: samePidSameBoundsWindows
+      ).status,
+      "indistinguishable": trustedOverlayWindowIdentity(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows + [[
+          kCGWindowNumber as String: 9003,
+          kCGWindowOwnerPID as String: 42,
+          kCGWindowName as String: "",
+          kCGWindowBounds as String: [
+            "X": 10.0,
+            "Y": 20.0,
+            "Width": 800.0,
+            "Height": 600.0,
+          ],
+        ]]
+      ).status,
+    ]
+    let diagnosticActionResult: [String: Any] = [
+      "ok": true,
+      "tool": "computer.act",
+      "status": "blocked",
+      "policy": [
+        "kind": "target-bound-action-unsupported",
+        "allowed": false,
+        "reason": "Exact-window AX hierarchy rejected.",
+      ],
+      "evidence": [
+        "ok": false,
+        "dispatchMode": "unsupported",
+        "dispatched": false,
+        "limitation": [
+          "code": "target-bound-action-unsupported",
+          "message": "Exact-window AX hierarchy rejected.",
+        ],
+        "coordinateHitTest": [
+          "version": "coordinate-hit-test-v1",
+          "stage": "parent-traversal",
+          "reason": "parent-exhausted",
+          "trustedOverlayStatus": "indistinguishable-window",
+        ],
+      ],
+    ]
+    let compactDiagnosticAction = formatMcpToolResult(diagnosticActionResult)
+    let fullDiagnosticAction = formatMcpToolResult(
+      diagnosticActionResult,
+      includeDiagnostics: true
+    )
+    let compactDiagnosticStructured =
+      compactDiagnosticAction["structuredContent"] as? [String: Any]
+    let fullDiagnosticStructured =
+      fullDiagnosticAction["structuredContent"] as? [String: Any]
+    let fullDiagnosticResult =
+      (fullDiagnosticStructured?["debug"] as? [String: Any])?["fullResult"]
+        as? [String: Any]
+    let fullDiagnosticEvidence =
+      fullDiagnosticResult?["evidence"] as? [String: Any]
+    let fullCoordinateDiagnostic =
+      fullDiagnosticEvidence?["coordinateHitTest"] as? [String: Any]
+    let coordinateDiagnosticVisibility: [String: Any] = [
+      "compactOmitsDebug": compactDiagnosticStructured?["debug"] == nil,
+      "compactOmitsCoordinateDiagnostic":
+        ((compactDiagnosticStructured?["result"] as? [String: Any])?[
+          "coordinateHitTest"
+        ] == nil),
+      "fullReason": fullCoordinateDiagnostic?["reason"] as Any,
+      "fullOverlayStatus":
+        fullCoordinateDiagnostic?["trustedOverlayStatus"] as Any,
     ]
     let result: [String: Any] = [
       "ok": true,
@@ -2189,6 +2323,8 @@ struct Probe {
       "coordinateWindowBoundaryClassifications":
         coordinateWindowBoundaryClassifications,
       "trustedOverlayIdentifiers": trustedOverlayIdentifiers,
+      "trustedOverlayStatuses": trustedOverlayStatuses,
+      "coordinateDiagnosticVisibility": coordinateDiagnosticVisibility,
       "oversized": oversized,
       "atLimitHasDataUrl": atLimit["dataUrl"] != nil,
       "currentAppJsonValid": JSONSerialization.isValidJSONObject(
@@ -2616,6 +2752,21 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     boundsMismatchRejected: true,
     missingIdentityRejected: true,
     indistinguishableWindowRejected: true,
+  });
+  assert.deepEqual(output.trustedOverlayStatuses, {
+    matched: "matched",
+    wrongWindow: "trusted-window-missing",
+    wrongPid: "trusted-pid-mismatch",
+    titleMismatch: "title-mismatch",
+    boundsMismatch: "geometry-mismatch",
+    missingIdentity: "trusted-identity-missing",
+    indistinguishable: "indistinguishable-window",
+  });
+  assert.deepEqual(output.coordinateDiagnosticVisibility, {
+    compactOmitsDebug: true,
+    compactOmitsCoordinateDiagnostic: true,
+    fullReason: "parent-exhausted",
+    fullOverlayStatus: "indistinguishable-window",
   });
   assert.equal(output.oversized.dataUrl, undefined);
   assert.equal(output.oversized.dataUrlOmitted, true);

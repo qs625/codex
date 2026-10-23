@@ -3064,6 +3064,12 @@ function applyActionEvidence(traceItem, actionResult) {
           : "Computer Use action could not be dispatched safely.",
     };
   }
+  const coordinateHitTest = normalizeCoordinateHitTestDiagnostics(
+    actionResult.coordinateHitTest,
+  );
+  if (coordinateHitTest) {
+    evidence.coordinateHitTest = coordinateHitTest;
+  }
   if (Number.isSafeInteger(actionResult.matchCount)) {
     evidence.matchCount = actionResult.matchCount;
   }
@@ -3180,6 +3186,51 @@ function applyActionEvidence(traceItem, actionResult) {
   if (Object.keys(evidence).length > 0) {
     traceItem.evidence = evidence;
   }
+}
+
+function normalizeCoordinateHitTestDiagnostics(value) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    value.version !== "coordinate-hit-test-v1" ||
+    typeof value.stage !== "string" ||
+    typeof value.reason !== "string"
+  ) {
+    return null;
+  }
+  const diagnostics = {
+    version: "coordinate-hit-test-v1",
+    stage: value.stage.slice(0, 40),
+    reason: value.reason.slice(0, 64),
+  };
+  for (const key of [
+    "hitIdentityStatus",
+    "trustedOverlayStatus",
+    "hitRole",
+    "elementRole",
+    "elementIdentityStatus",
+  ]) {
+    if (typeof value[key] === "string") {
+      diagnostics[key] = value[key].slice(0, 64);
+    }
+  }
+  for (const key of [
+    "axError",
+    "depth",
+    "targetPid",
+    "targetWindowId",
+    "trustedOverlayPid",
+    "trustedOverlayWindowId",
+    "hitPid",
+    "hitWindowId",
+    "elementPid",
+    "elementWindowId",
+  ]) {
+    if (Number.isSafeInteger(value[key])) {
+      diagnostics[key] = value[key];
+    }
+  }
+  return diagnostics;
 }
 
 function normalizeVisualProof(proof) {

@@ -1561,6 +1561,82 @@ test("computer use MCP dispatches coordinate click through exact-window Accessib
   }
 });
 
+test("computer use MCP exposes coordinate rejection diagnostics only in full diagnostics", async () => {
+  const nativeClient = fakeNativeClient({
+    targetVisibility: "frontmost",
+    clickResult: {
+      ok: false,
+      method: "accessibility-coordinate-action",
+      dispatchMode: "unsupported",
+      dispatched: false,
+      limitation: {
+        code: "target-bound-action-unsupported",
+        message:
+          "The coordinate did not resolve through a verified exact-window AX hierarchy.",
+      },
+      coordinateHitTest: {
+        version: "coordinate-hit-test-v1",
+        stage: "parent-traversal",
+        reason: "parent-exhausted",
+        depth: 0,
+        hitPid: 42,
+        hitWindowId: 9002,
+        hitIdentityStatus: "window-id-unresolved",
+        trustedOverlayStatus: "indistinguishable-window",
+        elementRole: "window",
+      },
+    },
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNativeAndOverlay(
+      nativeClient,
+      fakeOverlayController(),
+    ),
+  });
+  await server.callTool("computer.start_session", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+
+  const compact = await server.callTool("computer.act", {
+    action: { type: "click", x: 70, y: 55 },
+  });
+  assert.equal(compact.structuredContent.status, "blocked");
+  assert.equal(
+    compact.structuredContent.policy.kind,
+    "target-bound-action-unsupported",
+  );
+  assert.equal(
+    compact.structuredContent.result.limitation.code,
+    "target-bound-action-unsupported",
+  );
+  assert.equal(compact.structuredContent.debug, undefined);
+  assert.doesNotMatch(
+    JSON.stringify(compact.structuredContent),
+    /coordinateHitTest|parent-exhausted|indistinguishable-window/,
+  );
+
+  const diagnostic = await server.callTool("computer.act", {
+    action: { type: "click", x: 70, y: 55 },
+    includeDiagnostics: true,
+  });
+  const trace =
+    diagnostic.structuredContent.debug.fullResult.state.trace.at(-1);
+  assert.equal(diagnostic.structuredContent.status, "blocked");
+  assert.deepEqual(trace.evidence.coordinateHitTest, {
+    version: "coordinate-hit-test-v1",
+    stage: "parent-traversal",
+    reason: "parent-exhausted",
+    hitIdentityStatus: "window-id-unresolved",
+    trustedOverlayStatus: "indistinguishable-window",
+    elementRole: "window",
+    depth: 0,
+    hitPid: 42,
+    hitWindowId: 9002,
+  });
+  await server.close();
+});
+
 test("computer use MCP rejects legacy executionMode before dispatch", async () => {
   const nativeClient = fakeNativeClient();
   const server = createComputerUseMcpServer({
