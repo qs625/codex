@@ -520,6 +520,7 @@ pub async fn begin_network_approval(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codex_approval_service_api::DeferredNetworkApproval;
     use core_test_support::PathBufExt;
     use core_test_support::test_path_buf;
     use permissions_service::NetworkApprovalOutcome;
@@ -613,15 +614,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deferred_finish_reuses_denial_result_after_first_consumer() {
-        let service = NetworkApprovalService::default();
+    async fn deferred_finish_propagates_service_denial() {
+        let service = Arc::new(NetworkApprovalService::default());
         let cancellation_token =
             register_call_with_default_shell_trigger(&service, "registration-1").await;
-        let deferred = DeferredNetworkApproval {
-            registration_id: "registration-1".to_string(),
-            cancellation_token,
-            finish_outcome: Arc::new(OnceCell::new()),
-        };
+        let deferred = DeferredNetworkApproval::new(
+            "registration-1".to_string(),
+            cancellation_token.clone(),
+            service.clone(),
+        );
+        assert_eq!(deferred.registration_id(), "registration-1");
+        assert!(!deferred.cancellation_token().is_cancelled());
         service
             .record_call_outcome(
                 "registration-1",
@@ -629,20 +632,14 @@ mod tests {
             )
             .await;
 
-        let first = deferred
-            .finish(&service)
+        let err = deferred
+            .finish()
             .await
-            .expect_err("first consumer should see denial");
-        let second = deferred
-            .finish(&service)
-            .await
-            .expect_err("second consumer should reuse denial");
+            .expect_err("deferred consumer should see denial");
 
         assert!(
-            matches!(first, ToolRuntimeNetworkApprovalError::Rejected(message) if message == "network denied")
+            matches!(err, ToolRuntimeNetworkApprovalError::Rejected(message) if message == "network denied")
         );
-        assert!(
-            matches!(second, ToolRuntimeNetworkApprovalError::Rejected(message) if message == "network denied")
-        );
+        assert!(service.resolve_single_active_call().await.is_none());
     }
 }
