@@ -28,19 +28,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-76-memory-service-local-test-backend-owner`
   task_type: backend_test_compile_contract_fix
-  depends_on: canonical `baf1ac06e`; independent of pending code-health-71 Windows-only branch
-  files: `codex-rs/memory-service/src/mcp/local_tests.rs` stale backend imports and only directly affected memory-service test module declarations
-  base_commit: `baf1ac06e`
-  status: owner_assigned
+  depends_on: canonical `aceb0b1cebb116ac0fe8b28ea44bad1eac36631d`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/memory-service/src/mcp/local_tests.rs` two stale backend imports only
+  base_commit: `aceb0b1cebb116ac0fe8b28ea44bad1eac36631d`
+  status: pending_canonical_merge
   design_intent: Restore memory-service all-target compilation by making local MCP tests import result-limit constants from their current `mcp::backend` owner instead of a removed crate-root backend path.
   current_problem_model: Canonical workspace all-target check fails with two E0432 errors for `crate::backend::{DEFAULT_LIST_MAX_RESULTS, DEFAULT_SEARCH_MAX_RESULTS}`. Compiler resolution shows `crate::mcp::backend`; the owner must verify module visibility/history and ensure the stale imports are not evidence of a missing public re-export.
   invariants: Default list/search limits, local MCP search/list behavior, production module visibility and public memory-service API remain unchanged.
   prohibited_paths: No crate-root compatibility re-export solely for tests, no production visibility expansion, no changing limit values or assertions, no broad module move, no warning suppression, and no bundling unrelated protocol/MCP warnings.
   expected_shape: Audit the module move/history and current test owner, then update only the two stale test imports to the narrowest valid current path, or stop if a real production re-export contract is proven.
   regression_matrix: Memory-service all-target check; full memory-service tests; exact stale-path search; workspace all-target progress at least beyond memory-service (remaining independent warnings recorded separately); target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner confirms current ownership, fixes only the stale imports, obtains fixed-reviewer Pass and commits in dev.
-  validation: Canonical workspace all-target check currently fails nonzero at exactly the two stale imports before completing the workspace; app-server-protocol unused import and mcp-service fake metadata warning are separately scoped and excluded.
-  commit: Pending.
+  next_action: PM reviews and merges the owner/progress commits by Git. This test-only compile-contract fix requires no Runtime Capsule delivery.
+  validation: Full `local_tests.rs` and `mcp/mod.rs` reads plus module/history audit proved the stale path originated when `3602a14ef4` moved the former standalone memories MCP crate under `memory-service::mcp` without updating two test imports. `mcp::backend` is the declared owner; memory-service crate root deliberately re-exports selected public types but not the default limit constants. Owner changed only the two imports to `crate::mcp::backend`, preserving constants, assertions, production visibility and API. Fixed reviewer returned Pass with no blockers or coverage gaps. Target-file rustfmt passed; `cargo check --manifest-path codex-rs/Cargo.toml -p memory-service --all-targets` passed; complete `cargo test --manifest-path codex-rs/Cargo.toml -p memory-service` passed; stale `crate::backend` search returned zero and exact current-owner imports remained; `git diff --check` passed. Workspace all-target check advanced beyond memory-service, retained the separately scoped app-server-protocol `ExperimentalApi` unused-import warning, then failed in independent state tests because `StateRuntime` is not imported and `assert_eq` is ambiguous. No local AGENTS.md exists in the repository/path hierarchy beyond the supplied workspace instructions. No explorer was needed for the bounded single-module ownership audit. Disk exhaustion initially blocked Git lock creation; owner removed only 791.9 MiB of reproducible memory-service Cargo artifacts with `cargo clean -p memory-service`, then committed successfully. Existing untracked `apps/root-worker-prototype/artifacts/` remained untouched.
+  commit: owner `4da776c59`; progress pending.
 
 - id: code-health-75-manual-compaction-summary-selection
   owner: /self/owner_dev
