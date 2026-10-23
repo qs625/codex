@@ -3224,6 +3224,44 @@ body.macos-window-chrome
   color: #115e59;
 }
 
+.markdown-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px 0 12px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 12px;
+}
+
+.markdown-image-loading,
+.markdown-image-failure {
+  display: flex;
+  max-width: 100%;
+  min-height: 44px;
+  margin: 8px 0 12px;
+  align-items: flex-start;
+  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 12px;
+  background: #fafaf9;
+  color: #78716c;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.markdown-image-alt {
+  color: #44403c;
+  font-weight: 650;
+}
+
+.markdown-image-error {
+  color: #78716c;
+  font-size: 11px;
+}
+
 .markdown-content ul {
   padding-left: 20px;
 }

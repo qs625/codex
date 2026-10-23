@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import {
+  MarkdownContent,
+  markdownImageTargetKind,
+  releaseMarkdownImageObjectUrl,
+} from "./markdown";
+
+test("classifies remote, local, and unsupported Markdown image targets", () => {
+  assert.equal(markdownImageTargetKind("https://example.com/plot.png"), "remote");
+  assert.equal(markdownImageTargetKind("http://example.com/plot.png"), "remote");
+  assert.equal(markdownImageTargetKind("plot.png"), "local");
+  assert.equal(markdownImageTargetKind("./plot.png"), "local");
+  assert.equal(markdownImageTargetKind("../plot.png"), "local");
+  assert.equal(markdownImageTargetKind("/tmp/plot.png"), "local");
+  assert.equal(markdownImageTargetKind("file:///tmp/plot.png"), "local");
+  assert.equal(markdownImageTargetKind("C:\\repo\\plot.png"), "local");
+  assert.equal(markdownImageTargetKind("\\\\server\\share\\plot.png"), "local");
+  assert.equal(markdownImageTargetKind("data:image/png;base64,cG5n"), "unsupported");
+  assert.equal(markdownImageTargetKind("javascript:alert(1)"), "unsupported");
+});
+
+test("releases local Markdown image object URLs idempotently on failure cleanup", () => {
+  const revoked: string[] = [];
+  let objectUrl: string | null = "blob:markdown-image";
+  objectUrl = releaseMarkdownImageObjectUrl(objectUrl, (url) =>
+    revoked.push(url),
+  );
+  objectUrl = releaseMarkdownImageObjectUrl(objectUrl, (url) =>
+    revoked.push(url),
+  );
+  assert.equal(objectUrl, null);
+  assert.deepEqual(revoked, ["blob:markdown-image"]);
+});
+
+test("renders remote Markdown images directly without changing links or code blocks", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      text={
+        "![Remote plot](https://example.com/plot.png)\n\n[Docs](https://example.com)\n\n```ts\nconst ok = true;\n```"
+      }
+    />,
+  );
+
+  assert.match(markup, /class="markdown-image"/);
+  assert.match(markup, /src="https:\/\/example\.com\/plot\.png"/);
+  assert.match(markup, /alt="Remote plot"/);
+  assert.match(markup, /href="https:\/\/example\.com"/);
+  assert.match(markup, /class="markdown-code-block"/);
+});
+
+test("renders a bounded accessible loading state for local Markdown images", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      imageBasePath="/tmp/project"
+      text={"![Project chart](images/chart%20final.png)"}
+    />,
+  );
+
+  assert.match(markup, /class="markdown-image-loading"/);
+  assert.match(markup, /aria-label="Loading Project chart"/);
+  assert.match(markup, />Project chart<\/span>/);
+  assert.doesNotMatch(markup, /app\.asar/);
+});

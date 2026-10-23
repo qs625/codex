@@ -1,3 +1,11 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -16,17 +24,38 @@ type UserLinkActivation = {
   shiftKey: boolean;
 };
 
+const MarkdownImageBasePathContext = createContext<string | null>(null);
+
+export function MarkdownImageBasePathProvider({
+  basePath,
+  children,
+}: {
+  basePath: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <MarkdownImageBasePathContext.Provider value={basePath}>
+      {children}
+    </MarkdownImageBasePathContext.Provider>
+  );
+}
+
 export function MarkdownContent({
+  imageBasePath,
   linkTabIndex,
   onOpenLocalFile,
   onOpenUserLink,
   text,
 }: {
+  imageBasePath?: string | null;
   linkTabIndex?: number;
   onOpenLocalFile?: (target: string) => void;
   onOpenUserLink?: OpenUserLink;
   text: string;
 }) {
+  const contextImageBasePath = useContext(MarkdownImageBasePathContext);
+  const resolvedImageBasePath = imageBasePath ?? contextImageBasePath;
+
   return (
     <div className="markdown-content">
       <ReactMarkdown
@@ -72,12 +101,168 @@ export function MarkdownContent({
             );
           },
           pre: ({ children }) => <pre className="markdown-code-block">{children}</pre>,
+          img: ({ alt, src }) => (
+            <MarkdownImage
+              alt={alt ?? ""}
+              basePath={resolvedImageBasePath}
+              target={typeof src === "string" ? src : ""}
+            />
+          ),
         }}
       >
         {text}
       </ReactMarkdown>
     </div>
   );
+}
+
+type MarkdownImageState =
+  | { status: "loading" }
+  | { status: "ready"; src: string }
+  | { status: "error"; message: string };
+
+export function markdownImageTargetKind(
+  target: string,
+): "remote" | "local" | "unsupported" {
+  const trimmed = target.trim();
+  if (!trimmed) {
+    return "unsupported";
+  }
+  if (/^[A-Za-z]:[\\/]/.test(trimmed) || /^\\\\[^\\]+\\[^\\]+/.test(trimmed)) {
+    return "local";
+  }
+  try {
+    const protocol = new URL(trimmed).protocol.toLowerCase();
+    if (protocol === "http:" || protocol === "https:") {
+      return "remote";
+    }
+    if (protocol === "file:") {
+      return "local";
+    }
+    return "unsupported";
+  } catch {
+    return "local";
+  }
+}
+
+function MarkdownImage({
+  alt,
+  basePath,
+  target,
+}: {
+  alt: string;
+  basePath: string | null;
+  target: string;
+}) {
+  const kind = markdownImageTargetKind(target);
+  const objectUrlRef = useRef<string | null>(null);
+  const [state, setState] = useState<MarkdownImageState>(() =>
+    kind === "remote"
+      ? { status: "ready", src: target }
+      : { status: "loading" },
+  );
+
+  useEffect(() => {
+    if (kind === "remote") {
+      setState({ status: "ready", src: target });
+      return;
+    }
+    if (kind === "unsupported") {
+      setState({
+        status: "error",
+        message: "This image URL type is not supported.",
+      });
+      return;
+    }
+    if (!basePath) {
+      setState({
+        status: "error",
+        message: "A thread workspace is required to load this local image.",
+      });
+      return;
+    }
+
+    let cancelled = false;
+    setState({ status: "loading" });
+    void window.codexDesktop
+      .readMarkdownImage({ target, cwd: basePath })
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.ok) {
+          setState({ status: "error", message: result.error.message });
+          return;
+        }
+        const objectUrl = URL.createObjectURL(
+          new Blob([result.image.bytes], { type: result.image.mimeType }),
+        );
+        objectUrlRef.current = objectUrl;
+        setState({ status: "ready", src: objectUrl });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setState({
+            status: "error",
+            message: "The local image could not be loaded.",
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      objectUrlRef.current = releaseMarkdownImageObjectUrl(
+        objectUrlRef.current,
+      );
+    };
+  }, [basePath, kind, target]);
+
+  const label = alt.trim() || "Markdown image";
+  if (state.status === "error") {
+    return (
+      <span className="markdown-image-failure" role="img" aria-label={label}>
+        <span className="markdown-image-alt">{label}</span>
+        <span className="markdown-image-error">{state.message}</span>
+      </span>
+    );
+  }
+  if (state.status === "loading") {
+    return (
+      <span
+        className="markdown-image-loading"
+        role="img"
+        aria-label={`Loading ${label}`}
+      >
+        {label}
+      </span>
+    );
+  }
+  return (
+    <img
+      className="markdown-image"
+      src={state.src}
+      alt={alt}
+      onError={() => {
+        objectUrlRef.current = releaseMarkdownImageObjectUrl(
+          objectUrlRef.current,
+        );
+        setState({
+          status: "error",
+          message: "The image could not be displayed.",
+        });
+      }}
+    />
+  );
+}
+
+export function releaseMarkdownImageObjectUrl(
+  objectUrl: string | null,
+  revoke: (url: string) => void = URL.revokeObjectURL.bind(URL),
+) {
+  if (objectUrl) {
+    revoke(objectUrl);
+  }
+  return null;
 }
 
 async function openMarkdownLinkTarget(

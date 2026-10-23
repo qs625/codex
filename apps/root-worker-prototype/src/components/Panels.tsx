@@ -25,7 +25,10 @@ import {
   type RunConfigSelection,
 } from "../lib/runConfig";
 import { toErrorMessage } from "../lib/shared";
-import type { OpenUserLink } from "../lib/markdown";
+import {
+  MarkdownImageBasePathProvider,
+  type OpenUserLink,
+} from "../lib/markdown";
 import {
   ChevronDownIcon,
   GearIcon,
@@ -1730,17 +1733,21 @@ export function ConversationPanel({
           </div>
         ) : selectedThread ? (
           conversationCells.length > 0 ? (
-            <ConversationVirtualList
-              key={selectedThreadId}
-              cells={conversationCells}
-              conversationKey={selectedThreadId}
-              containerRef={conversationScrollRef}
-              focusedItem={focusedConversationListItem}
-              onOpenLocalFile={openLocalFile}
-              onOpenArtifactUrl={openUserLink}
-              searchCurrentCellId={activeSearchResult?.cellId ?? null}
-              searchMatchCellIds={conversationSearchMatchingCellIds}
-            />
+            <MarkdownImageBasePathProvider
+              basePath={selectedThread?.cwd ?? null}
+            >
+              <ConversationVirtualList
+                key={selectedThreadId}
+                cells={conversationCells}
+                conversationKey={selectedThreadId}
+                containerRef={conversationScrollRef}
+                focusedItem={focusedConversationListItem}
+                onOpenLocalFile={openLocalFile}
+                onOpenArtifactUrl={openUserLink}
+                searchCurrentCellId={activeSearchResult?.cellId ?? null}
+                searchMatchCellIds={conversationSearchMatchingCellIds}
+              />
+            </MarkdownImageBasePathProvider>
           ) : (
             <div className="conversation-empty">
               <p>

@@ -34,6 +34,7 @@ import {
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
 import type { ConversationCell, ConversationEntry, Thread } from "../types";
+import { MarkdownImageBasePathProvider } from "../lib/markdown";
 
 function initializationToolsEntry(
   initializationToolsJson: string,
@@ -83,6 +84,27 @@ test("image generation tool row renders its generated image inside the expanded 
   assert.match(markup, /Image generation/);
   assert.match(markup, /prompt: a lighthouse/);
   assert.match(markup, /src="data:image\/png;base64,cG5n"/);
+});
+
+test("conversation messages give project-relative Markdown images the thread cwd", () => {
+  const entry: ConversationEntry = {
+    id: "message-with-local-image",
+    kind: "message",
+    author: "assistant",
+    role: "agent",
+    text: "![Build result](artifacts/result.png)",
+    timestamp: "09:41",
+    attachments: [],
+  };
+  const markup = renderToStaticMarkup(
+    <MarkdownImageBasePathProvider basePath="/tmp/project">
+      <MessageRow entries={[entry]} />
+    </MarkdownImageBasePathProvider>,
+  );
+
+  assert.match(markup, /class="message-bubble"/);
+  assert.match(markup, /class="markdown-image-loading"/);
+  assert.match(markup, /aria-label="Loading Build result"/);
 });
 
 test("initialization tools render 57 ordered, collapsed function and custom blocks", () => {
