@@ -566,18 +566,6 @@ pub fn verify_record_for_spawn(
     Ok(verified)
 }
 
-pub fn remove_external_capsule(state_root: &Path, record: &CapsuleRecord) -> Result<bool> {
-    let artifacts = ensure_real_directory(&state_root.join("artifacts"))?;
-    let expected = artifacts.join(&record.digest);
-    if record.root != expected {
-        return Err(LauncherError::Conflict(format!(
-            "external capsule cleanup path is not its content-addressed store path: {}",
-            record.root.display()
-        )));
-    }
-    remove_external_artifact_by_digest(&artifacts, &record.digest)
-}
-
 pub fn gc_unreferenced_external_artifacts(
     state_root: &Path,
     protected_digests: &BTreeSet<String>,

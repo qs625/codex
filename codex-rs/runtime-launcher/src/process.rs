@@ -132,26 +132,6 @@ impl From<io::Error> for ProcessCleanupError {
     }
 }
 
-pub fn current_process_identity() -> io::Result<ProcessIdentity> {
-    let pid = unsafe { libc::getpid() };
-    ProcessIdentity::observe(pid)?.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("current process {pid} disappeared while reading its identity"),
-        )
-    })
-}
-
-pub fn current_parent_identity() -> io::Result<ProcessIdentity> {
-    let pid = unsafe { libc::getppid() };
-    ProcessIdentity::observe(pid)?.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("parent process {pid} disappeared while reading its identity"),
-        )
-    })
-}
-
 pub fn snapshot_processes() -> Result<Vec<ProcessRecord>, ProcessCleanupError> {
     platform::snapshot_processes()
 }
@@ -183,13 +163,6 @@ pub fn descendants_of(
         }
     }
     descendants
-}
-
-pub fn terminate_and_observe_empty(
-    target: &TerminationTarget,
-    policy: TerminationPolicy,
-) -> Result<CooperativeCleanupEvidence, ProcessCleanupError> {
-    terminate_and_observe_empty_with_reporter(target, policy, |_| Ok(()))
 }
 
 pub fn terminate_and_observe_empty_with_reporter<F>(
@@ -257,48 +230,6 @@ where
     Err(ProcessCleanupError::TimedOut(format!(
         "identities still alive after SIGKILL: {survivors:?}"
     )))
-}
-
-pub fn terminate_identity_and_observe_empty(
-    identity: ProcessIdentity,
-    policy: TerminationPolicy,
-) -> Result<CooperativeCleanupEvidence, ProcessCleanupError> {
-    let term_was_sent = signal_identity(identity, libc::SIGTERM)?;
-    let term_deadline = Instant::now() + policy.term_timeout;
-    while identity.is_alive()? && Instant::now() < term_deadline {
-        std::thread::sleep(
-            policy
-                .poll_interval
-                .min(term_deadline.saturating_duration_since(Instant::now())),
-        );
-    }
-    if !identity.is_alive()? {
-        return Ok(CooperativeCleanupEvidence {
-            term_was_sent,
-            kill_was_sent: false,
-            observed_exited: BTreeSet::from([identity]),
-        });
-    }
-    let kill_was_sent = signal_identity(identity, libc::SIGKILL)?;
-    let kill_deadline = Instant::now() + policy.kill_timeout;
-    while identity.is_alive()? && Instant::now() < kill_deadline {
-        std::thread::sleep(
-            policy
-                .poll_interval
-                .min(kill_deadline.saturating_duration_since(Instant::now())),
-        );
-    }
-    if identity.is_alive()? {
-        return Err(ProcessCleanupError::TimedOut(format!(
-            "identity {}/{} is still alive after SIGKILL",
-            identity.pid, identity.start_identity
-        )));
-    }
-    Ok(CooperativeCleanupEvidence {
-        term_was_sent,
-        kill_was_sent,
-        observed_exited: BTreeSet::from([identity]),
-    })
 }
 
 pub fn terminate_identity_tree_and_observe_empty(
