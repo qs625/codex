@@ -4652,13 +4652,6 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
       "atMs": nowUnixTimestampMs(),
     ]
     session.updatedAtMs = nowUnixTimestampMs()
-    mcpClaimHiddenOverlay(session)
-    session.overlay = [
-      "mode": "target-bound",
-      "visible": false,
-      "publication": "observation-failed",
-      "reason": result["error"] ?? "observe failed",
-    ]
     return false
   }
   session.observation = result
@@ -4697,7 +4690,7 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
     let boundsX = number(bounds["x"]),
     let boundsY = number(bounds["y"])
   else {
-    mcpClaimHiddenOverlay(session)
+    mcpDestroyOverlay(session)
     session.agentCursor = nil
     session.cursorEstablished = false
     session.cursorEstablishedByAction = false
@@ -4709,7 +4702,7 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
   }
   if let anchoredWindowId = session.cursorTargetWindowId,
     anchoredWindowId != windowId {
-    mcpClaimHiddenOverlay(session)
+    mcpDestroyOverlay(session)
     session.agentCursor = nil
     session.cursorEstablished = false
     session.cursorEstablishedByAction = false
@@ -4727,13 +4720,6 @@ func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
     session.agentCursor = point
   }
   if window["minimized"] as? Bool == true {
-    mcpClaimHiddenOverlay(session)
-    session.overlay = [
-      "mode": "target-bound",
-      "visible": false,
-      "publication": "window-hidden",
-      "reason": "Agent cursor overlay is hidden because the resolved target window is minimized.",
-    ]
     return
   }
   _ = mcpPublishOverlay(

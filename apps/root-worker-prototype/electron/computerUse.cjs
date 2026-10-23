@@ -159,10 +159,6 @@ class ComputerUseManager {
         return this.state();
       }
       this.applyError(error, "observe");
-      this.hideOverlay(
-        "Agent cursor overlay was cleared because observation failed.",
-      );
-      await this.claimHiddenOverlay();
     }
     return this.state();
   }
@@ -272,10 +268,6 @@ class ComputerUseManager {
       traceItem.completedAtMs = this.clock();
       completeActionAudit(traceItem, this.session, "failed");
       this.applyError(error, "pre-action");
-      this.hideOverlay(
-        "Agent cursor overlay was cleared because pre-action observation failed.",
-      );
-      await this.claimHiddenOverlay();
       this.clearPendingAction(actionGeneration);
       return this.state();
     }
@@ -795,10 +787,6 @@ class ComputerUseManager {
           traceItem.postActionObservationError = errorMessage(error);
           if (this.ownsAction(actionGeneration)) {
             this.applyError(error, "observe");
-            this.hideOverlay(
-              "Agent cursor overlay was cleared because observation failed.",
-            );
-            await this.claimHiddenOverlay();
           } else {
             traceItem.actionSuperseded = true;
           }
@@ -853,9 +841,8 @@ class ComputerUseManager {
                 visualGeneration,
               });
             } catch {
-              this.hideOverlay(
-                "Agent cursor overlay remains hidden because failure state publication was unavailable.",
-              );
+              // Preserve the last trusted host and cursor. A later successful
+              // observation can republish the failure state.
             }
           }
         }
@@ -1575,29 +1562,14 @@ class ComputerUseManager {
       this.clearLogicalCursor(
         "Agent cursor was cleared because the resolved target window is invalid.",
       );
-      await this.claimHiddenOverlay();
+      await this.destroyOwnedOverlay();
       return false;
     }
     if (targetWindow?.minimized === true) {
-      this.session.overlay = {
-        mode: "target-bound",
-        visible: false,
-        publication: "window-hidden",
-        reason:
-          "Agent cursor overlay is hidden because the resolved target window is minimized.",
-      };
-      await this.claimHiddenOverlay();
+      await this.retainHiddenOverlayForMinimizedTarget();
       return false;
     }
     if (!pointInRect(this.session.agentCursor, targetBounds)) {
-      this.session.overlay = {
-        mode: "target-bound",
-        visible: false,
-        publication: "outside-window",
-        reason:
-          "Agent cursor overlay is hidden because the agent cursor is outside the target window visible bounds.",
-      };
-      await this.claimHiddenOverlay();
       return false;
     }
     let overlayResult;
@@ -1630,13 +1602,6 @@ class ComputerUseManager {
       ) {
         return null;
       }
-      this.session.overlay = {
-        mode: "target-bound",
-        visible: false,
-        publication: "failed",
-        reason: `Computer Use overlay failed: ${errorMessage(error)}`,
-      };
-      await this.claimHiddenOverlay();
       return false;
     }
     if (
@@ -1652,15 +1617,6 @@ class ComputerUseManager {
       overlayResult &&
       (overlayResult.visible === false || overlayResult.available === false)
     ) {
-      this.session.overlay = {
-        mode: "target-bound",
-        visible: false,
-        publication: "failed",
-        reason:
-          overlayResult.reason ||
-          "Computer Use overlay helper is unavailable for this session.",
-      };
-      await this.claimHiddenOverlay();
       return false;
     }
     this.session.overlay = {
@@ -1700,7 +1656,7 @@ class ComputerUseManager {
       this.clearLogicalCursor(
         "Agent cursor was cleared because the resolved target window is invalid or changed.",
       );
-      await this.claimHiddenOverlay();
+      await this.destroyOwnedOverlay();
       return ownsObservation();
     }
     const previousPoint = { ...this.session.agentCursor };
@@ -1710,14 +1666,7 @@ class ComputerUseManager {
     if (
       targetWindow?.minimized === true
     ) {
-      this.session.overlay = {
-        mode: "target-bound",
-        visible: false,
-        publication: "window-hidden",
-        reason:
-          "Agent cursor overlay is hidden because the resolved target window is minimized.",
-      };
-      await this.claimHiddenOverlay();
+      await this.retainHiddenOverlayForMinimizedTarget();
       return ownsObservation();
     }
     if (
@@ -1741,11 +1690,6 @@ class ComputerUseManager {
       return;
     }
     this.session.lastVisualProof = null;
-    this.session.overlay = {
-      mode: "target-bound",
-      visible: false,
-      reason,
-    };
   }
 
   markOverlayStopped(reason = "Agent cursor overlay is stopped.") {
@@ -1862,6 +1806,31 @@ class ComputerUseManager {
     } catch {
       // Hidden publication is best-effort. Background target-bound AX actions
       // must remain executable without activating or raising the target app.
+    }
+  }
+
+  async retainHiddenOverlayForMinimizedTarget() {
+    if (!this.overlayController || !this.session?.id) {
+      return;
+    }
+    try {
+      const result = await this.publishOverlayUpdate({
+        ownerId: this.session.id,
+        lifecycleEvent: "target-window-miniaturized",
+        targetVisibility: "hidden",
+      });
+      if (result?.retained === true) {
+        this.session.overlay = {
+          ...this.session.overlay,
+          visible: false,
+          publication: "window-hidden-retained",
+          reason:
+            "Agent cursor overlay host is retained while the exact target window is minimized.",
+        };
+      }
+    } catch {
+      // Preserve the last trusted state; a later exact-window observation can
+      // restore the same host without creating a replacement.
     }
   }
 

@@ -149,11 +149,8 @@ const OVERLAY_HTML = `<!doctype html>
     const actionLabel = document.getElementById("action-label");
     let trailTimer = null;
     let latestGeneration = 0;
-    window.__setComputerUseCursor = (payload, generation = 0) => {
-      if (generation < latestGeneration) {
-        return false;
-      }
-      latestGeneration = generation;
+    let stagedCursor = null;
+    const applyComputerUseCursor = (payload) => {
       const point = payload && payload.agentCursor;
       if (!point) {
         cursor.style.display = "none";
@@ -197,6 +194,35 @@ const OVERLAY_HTML = `<!doctype html>
       }, 900);
       return true;
     };
+    window.__stageComputerUseCursor = (payload, generation = 0) => {
+      if (generation < latestGeneration) {
+        return false;
+      }
+      if (stagedCursor && generation < stagedCursor.generation) {
+        return false;
+      }
+      stagedCursor = { payload, generation };
+      return true;
+    };
+    window.__commitComputerUseCursor = (generation = 0) => {
+      if (
+        generation < latestGeneration ||
+        !stagedCursor ||
+        stagedCursor.generation !== generation
+      ) {
+        return false;
+      }
+      const staged = stagedCursor;
+      stagedCursor = null;
+      latestGeneration = generation;
+      return applyComputerUseCursor(staged.payload);
+    };
+    window.__setComputerUseCursor = (payload, generation = 0) => {
+      return (
+        window.__stageComputerUseCursor(payload, generation) &&
+        window.__commitComputerUseCursor(generation)
+      );
+    };
   </script>
 </body>
 </html>`;
@@ -231,6 +257,8 @@ class ComputerUseOverlayController {
     this.targetWindowId = null;
     this.ownerId = null;
     this.ownerLease = 0;
+    this.hasPublishedHost = false;
+    this.hostVisible = false;
     this.operationGeneration = 0;
     this.activeOperation = null;
     this.workspaceActivationSubscriptionId = null;
@@ -267,6 +295,37 @@ class ComputerUseOverlayController {
     ) {
       return supersededOverlayResult();
     }
+    if (
+      !agentCursor ||
+      !targetBounds ||
+      !targetWindowId ||
+      !pointInOverlayBounds(agentCursor, targetBounds)
+    ) {
+      if (
+        payload?.lifecycleEvent === "target-window-miniaturized" &&
+        this.ownerId === ownerId &&
+        this.window &&
+        !this.window.isDestroyed()
+      ) {
+        this.window.hide?.();
+        this.hostVisible = false;
+        return {
+          available: true,
+          visible: false,
+          retained: true,
+          ownerLease: this.ownerLease,
+          targetWindowId: this.targetWindowId,
+        };
+      }
+      return {
+        available: true,
+        visible: this.hostVisible,
+        retained: true,
+        ownerLease: this.ownerLease,
+        reason:
+          "Computer Use overlay retained the last trusted exact-window cursor state.",
+      };
+    }
     if (this.ownerId !== ownerId) {
       await this.destroyWindow();
       if (!this.ownsOperation(generation)) {
@@ -274,21 +333,6 @@ class ComputerUseOverlayController {
       }
       this.ownerId = ownerId;
       this.ownerLease += 1;
-    }
-    if (
-      !agentCursor ||
-      !targetBounds ||
-      !targetWindowId ||
-      !pointInOverlayBounds(agentCursor, targetBounds)
-    ) {
-      await this.destroyWindow();
-      return {
-        available: true,
-        visible: false,
-        ownerLease: this.ownerLease,
-        reason:
-          "Agent cursor overlay is hidden because the resolved target window is unavailable.",
-      };
     }
     if (this.targetWindowId !== null && this.targetWindowId !== targetWindowId) {
       await this.destroyWindow();
@@ -330,12 +374,22 @@ class ComputerUseOverlayController {
       typeof this.settleWindowOrdering === "function"
     ) {
       try {
+        overlayWindow.hide?.();
+        this.hostVisible = false;
+      } catch (error) {
+        return this.handleOperationError(generation, overlayWindow, error);
+      }
+      try {
         const settlement = await this.waitForOperation(
           operation,
           this.settleWindowOrdering(),
         );
         if (settlement.cancelled) {
-          return supersededOverlayResult();
+          return this.hasPublishedHost
+            ? this.retainedHostResult(
+                "Computer Use overlay retained a hidden host while exact-window restoration was cancelled.",
+              )
+            : supersededOverlayResult();
         }
         const targetSourceId = `window:${targetWindowId}:`;
         if (
@@ -346,10 +400,19 @@ class ComputerUseOverlayController {
               source.id.startsWith(targetSourceId),
           )
         ) {
-          await this.destroy({ ownerId, ownerLease: this.ownerLease });
+          if (!this.hasPublishedHost) {
+            await this.destroy({ force: true });
+            return {
+              available: false,
+              visible: false,
+              reason:
+                "Computer Use overlay could not publish because the restored target window is unavailable.",
+            };
+          }
           return {
             available: true,
             visible: false,
+            retained: true,
             ownerLease: this.ownerLease,
             reason:
               "Computer Use overlay is hidden because the restored target window is not available.",
@@ -359,21 +422,6 @@ class ComputerUseOverlayController {
         return this.handleOperationError(generation, overlayWindow, error);
       }
     }
-    try {
-      overlayWindow.setBounds(targetBounds);
-      if (typeof overlayWindow.showInactive === "function") {
-        overlayWindow.showInactive();
-      } else {
-        overlayWindow.show();
-      }
-      this.targetWindowId = targetWindowId;
-      // Keep the overlay immediately above the resolved target window, not at a
-      // global level. Any other window above the target therefore occludes it.
-      this.moveAboveTargetWindow(overlayWindow, targetWindowId);
-    } catch (error) {
-      return this.handleOperationError(generation, overlayWindow, error);
-    }
-    this.restoreRegularActivationPolicy();
     const overlayPayload = {
       agentCursor,
       bounds: targetBounds,
@@ -398,10 +446,18 @@ class ComputerUseOverlayController {
       const publishResult = await this.waitForOperation(
         operation,
         overlayWindow.webContents.executeJavaScript(
-          `window.__setComputerUseCursor(${JSON.stringify(overlayPayload)}, ${generation})`,
+          `window.__stageComputerUseCursor(${JSON.stringify(overlayPayload)}, ${generation})`,
         ),
       );
       if (publishResult.cancelled) {
+        if (this.hasPublishedHost && !this.hostVisible) {
+          return this.retainedHostResult(
+            "Computer Use overlay retained a hidden host after cursor staging was cancelled.",
+          );
+        }
+        return supersededOverlayResult();
+      }
+      if (publishResult.value === false) {
         return supersededOverlayResult();
       }
     } catch (error) {
@@ -417,7 +473,75 @@ class ComputerUseOverlayController {
         new Error("Computer Use overlay window was destroyed while publishing proof."),
       );
     }
+    try {
+      overlayWindow.hide?.();
+      this.hostVisible = false;
+    } catch (error) {
+      return this.handleOperationError(generation, overlayWindow, error);
+    }
+    try {
+      overlayWindow.setBounds(targetBounds);
+      // Keep the overlay immediately above the resolved target window, not at a
+      // global level. Any other window above the target therefore occludes it.
+      // Do not expose the newly published renderer state until exact-window
+      // ordering succeeds.
+      overlayWindow.moveAbove(`window:${targetWindowId}:0`);
+    } catch (error) {
+      return this.handleOperationError(generation, overlayWindow, error, {
+        visible: false,
+      });
+    }
+    try {
+      const commitResult = await this.waitForOperation(
+        operation,
+        overlayWindow.webContents.executeJavaScript(
+          `window.__commitComputerUseCursor(${generation})`,
+        ),
+      );
+      if (commitResult.cancelled) {
+        return this.hasPublishedHost
+          ? this.retainedHostResult(
+              "Computer Use overlay retained a hidden host after cursor commit was cancelled.",
+            )
+          : supersededOverlayResult();
+      }
+      if (commitResult.value === false) {
+        throw new Error(
+          "Computer Use overlay renderer rejected a stale cursor commit.",
+        );
+      }
+      if (!this.ownsOperation(generation, overlayWindow)) {
+        return this.hasPublishedHost
+          ? this.retainedHostResult(
+              "Computer Use overlay retained a hidden host after cursor commit was superseded.",
+            )
+          : supersededOverlayResult();
+      }
+      if (typeof overlayWindow.showInactive === "function") {
+        overlayWindow.showInactive();
+      } else {
+        overlayWindow.show();
+      }
+      this.hostVisible = true;
+    } catch (error) {
+      if (!overlayWindow.isDestroyed()) {
+        try {
+          overlayWindow.hide?.();
+        } catch (hideError) {
+          this.logger.warn?.(
+            "Computer Use overlay failed to hide after an incomplete cursor commit",
+            hideError,
+          );
+        }
+      }
+      return this.handleOperationError(generation, overlayWindow, error, {
+        visible: false,
+      });
+    }
+    this.targetWindowId = targetWindowId;
+    this.restoreRegularActivationPolicy();
     const hostWindowId = overlayWindowIdentifier(overlayWindow);
+    this.hasPublishedHost = true;
     return {
       available: true,
       visible: true,
@@ -443,7 +567,7 @@ class ComputerUseOverlayController {
     ) {
       return {
         available: true,
-        visible: this.window !== null && !this.window.isDestroyed(),
+        visible: this.hostVisible,
         ignored: true,
         ownerId: this.ownerId,
         reason: "Computer Use overlay destroy was ignored because another session owns the host.",
@@ -474,6 +598,8 @@ class ComputerUseOverlayController {
     this.window = null;
     this.readyPromise = null;
     this.targetWindowId = null;
+    this.hasPublishedHost = false;
+    this.hostVisible = false;
     this.unsubscribeFromWorkspaceActivation();
     if (shouldRestoreActivation) {
       overlayWindow.close();
@@ -551,8 +677,10 @@ class ComputerUseOverlayController {
         operation.cancel();
         this.activeOperation = null;
         this.operationGeneration += 1;
-        await this.destroyWindow();
-        this.ownerId = null;
+        if (!this.hasPublishedHost) {
+          await this.destroyWindow();
+          this.ownerId = null;
+        }
       }
       return { cancelled: true };
     }
@@ -565,12 +693,44 @@ class ComputerUseOverlayController {
     return { cancelled: false, value: outcome.value };
   }
 
-  async handleOperationError(generation, overlayWindow, error) {
+  async handleOperationError(
+    generation,
+    overlayWindow,
+    error,
+    { visible = this.hostVisible } = {},
+  ) {
     if (!this.ownsOperation(generation, overlayWindow)) {
       return supersededOverlayResult();
     }
+    if (this.hasPublishedHost) {
+      this.logger.warn?.(
+        "Computer Use overlay retained its last trusted host after an update failure",
+        error,
+      );
+      return {
+        available: false,
+        visible,
+        retained: true,
+        ownerId: this.ownerId,
+        ownerLease: this.ownerLease,
+        targetWindowId: this.targetWindowId,
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
     await this.destroy({ force: true });
     throw error;
+  }
+
+  retainedHostResult(reason) {
+    return {
+      available: true,
+      visible: this.hostVisible,
+      retained: true,
+      ownerId: this.ownerId,
+      ownerLease: this.ownerLease,
+      targetWindowId: this.targetWindowId,
+      reason,
+    };
   }
 
   ensureWindow() {
@@ -580,6 +740,8 @@ class ComputerUseOverlayController {
     this.window = null;
     this.readyPromise = null;
     this.targetWindowId = null;
+    this.hasPublishedHost = false;
+    this.hostVisible = false;
     let overlayWindow = null;
     try {
       if (!this.BrowserWindow) {
@@ -693,7 +855,8 @@ class ComputerUseOverlayController {
                 this.window === overlayWindow &&
                 this.targetWindowId === targetWindowId
               ) {
-                void this.destroy({ force: true });
+                // Keep the current host; transient workspace activation
+                // failures are recoverable on the next activation/update.
               }
             }
           },
@@ -786,7 +949,6 @@ class ComputerUseOverlayController {
               source.id.startsWith(targetSourceId),
           )
         ) {
-          void this.destroy({ force: true });
           return;
         }
         try {
@@ -800,7 +962,7 @@ class ComputerUseOverlayController {
             this.window === overlayWindow &&
             this.targetWindowId === targetWindowId
           ) {
-            void this.destroy({ force: true });
+            return;
           }
         }
       })
@@ -823,7 +985,7 @@ class ComputerUseOverlayController {
           this.window === overlayWindow &&
           this.targetWindowId === targetWindowId
         ) {
-          void this.destroy({ force: true });
+          return;
         }
       });
   }

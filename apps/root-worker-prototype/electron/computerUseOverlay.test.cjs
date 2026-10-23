@@ -114,10 +114,10 @@ test("computer use overlay binds a click-through transparent window directly abo
     hostProcessIdentifier: process.pid,
     hostWindowId: 456,
   });
-  assert.equal(windows[0].webContents.scripts.length, 1);
-  assert.match(windows[0].webContents.scripts.at(-1), /agentCursor/);
-  assert.match(windows[0].webContents.scripts.at(-1), /pathSamples/);
-  assert.match(windows[0].webContents.scripts.at(-1), /targetBounds/);
+  assert.equal(windows[0].webContents.scripts.length, 2);
+  assert.match(windows[0].webContents.scripts[0], /agentCursor/);
+  assert.match(windows[0].webContents.scripts[0], /pathSamples/);
+  assert.match(windows[0].webContents.scripts[0], /targetBounds/);
   assert.deepEqual(activationCalls, [
     ["setActivationPolicy", "regular"],
     ["dock.show"],
@@ -133,7 +133,7 @@ test("computer use overlay binds a click-through transparent window directly abo
   ]);
 });
 
-test("computer use overlay uses show fallback before moveAbove and publish", async () => {
+test("computer use overlay publishes and binds before using the show fallback", async () => {
   const windows = [];
   class FakeBrowserWindow {
     constructor() {
@@ -157,7 +157,8 @@ test("computer use overlay uses show fallback before moveAbove and publish", asy
       this.shown = true;
     }
     moveAbove(mediaSourceId) {
-      assert.equal(this.shown, true);
+      assert.equal(this.shown, undefined);
+      assert.equal(this.scripts.length, 1);
       this.movedAbove = mediaSourceId;
     }
     isDestroyed() {
@@ -182,7 +183,7 @@ test("computer use overlay uses show fallback before moveAbove and publish", asy
   assert.equal(result.visible, true);
   assert.equal(windows[0].shown, true);
   assert.equal(windows[0].movedAbove, "window:123:0");
-  assert.match(windows[0].scripts.at(-1), /"targetWindowId":123/);
+  assert.match(windows[0].scripts[0], /"targetWindowId":123/);
   await controller.destroy();
 });
 
@@ -319,7 +320,7 @@ test("computer use overlay stays bound to the exact target window while the targ
   assert.equal(result.visible, true);
   assert.equal(windows[0].shownInactive, true);
   assert.deepEqual(windows[0].movedAbove, ["window:123:0"]);
-  assert.equal(windows[0].webContents.scripts.length, 1);
+  assert.equal(windows[0].webContents.scripts.length, 2);
   assert.deepEqual(workspaceSubscriptions.map(({ name }) => name), [
     "NSWorkspaceDidActivateApplicationNotification",
   ]);
@@ -342,7 +343,7 @@ test("computer use overlay stays bound to the exact target window while the targ
   ]);
   assert.equal(
     windows[0].webContents.scripts.length,
-    1,
+    2,
     "activation reorders the existing host without publishing a new cursor action",
   );
 
@@ -432,7 +433,102 @@ test("deminiaturized lifecycle waits for exact WindowServer source before restor
   assert.deepEqual(controller.window.moves, ["window:123:0"]);
 });
 
-test("computer use overlay destroys a stale host when activation settlement no longer includes the target", async () => {
+test("deminiaturized lifecycle hides a visible published host before exact-source settlement", async () => {
+  const settlements = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.visible = false;
+      this.moves = [];
+      this.webContents = { async executeJavaScript() {} };
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() { return Promise.resolve(); }
+    setBounds() {}
+    showInactive() { this.visible = true; }
+    hide() { this.visible = false; }
+    moveAbove(source) { this.moves.push(source); }
+    isDestroyed() { return this.closed; }
+    close() { this.closed = true; }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    settleWindowOrdering() {
+      return new Promise((resolve) => settlements.push(resolve));
+    },
+  });
+  const payload = {
+    ownerId: "session-a",
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+  };
+  const published = await controller.update(payload);
+  const overlayWindow = controller.window;
+  assert.equal(published.visible, true);
+  assert.equal(overlayWindow.visible, true);
+
+  const restoring = controller.update({
+    ...payload,
+    lifecycleEvent: "AXWindowDeminiaturized",
+  });
+  await waitForOverlayTest(() => settlements.length === 1);
+  assert.equal(overlayWindow.visible, false);
+  assert.equal(controller.hostVisible, false);
+  assert.deepEqual(overlayWindow.moves, ["window:123:0"]);
+
+  settlements[0]([]);
+  const missingSource = await restoring;
+  assert.equal(missingSource.retained, true);
+  assert.equal(missingSource.visible, false);
+  assert.equal(controller.window, overlayWindow);
+  assert.equal(overlayWindow.closed, false);
+  assert.equal(overlayWindow.visible, false);
+  assert.equal(controller.hostVisible, false);
+  assert.deepEqual(overlayWindow.moves, ["window:123:0"]);
+});
+
+test("deminiaturized lifecycle does not retain an unpublished host when the exact source is missing", async () => {
+  const windows = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.webContents = { async executeJavaScript() {} };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() { return Promise.resolve(); }
+    hide() {}
+    moveAbove() {}
+    isDestroyed() { return this.closed; }
+    close() { this.closed = true; }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    settleWindowOrdering: async () => [],
+  });
+
+  const result = await controller.update({
+    ownerId: "session-a",
+    agentCursor: { x: 40, y: 50 },
+    targetBounds: { x: 10, y: 20, width: 300, height: 200 },
+    targetWindowId: 123,
+    lifecycleEvent: "AXWindowDeminiaturized",
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.visible, false);
+  assert.equal(result.retained, undefined);
+  assert.equal(windows.length, 1);
+  assert.equal(windows[0].closed, true);
+  assert.equal(controller.window, null);
+  assert.equal(controller.ownerId, null);
+  assert.equal(controller.hasPublishedHost, false);
+});
+
+test("computer use overlay retains its host when activation settlement temporarily omits the target", async () => {
   const workspaceSubscriptions = [];
   class FakeBrowserWindow {
     constructor() {
@@ -484,15 +580,273 @@ test("computer use overlay destroys a stale host when activation settlement no l
 
   workspaceSubscriptions[0]();
   assert.equal(overlayWindow.moveCount, 2);
-  await waitForOverlayTest(() => overlayWindow.closed);
+  await waitForOverlayTest(
+    () => controller.workspaceActivationRebindTask === null,
+  );
 
-  assert.equal(overlayWindow.closed, true);
-  assert.equal(controller.window, null);
-  assert.equal(controller.targetWindowId, null);
+  assert.equal(overlayWindow.closed, false);
+  assert.equal(controller.window, overlayWindow);
+  assert.equal(controller.targetWindowId, 123);
+});
+
+test("computer use overlay retains one published host across transient update failures and minimization", async () => {
+  const windows = [];
+  const timers = new Map();
+  let nextTimerId = 1;
+  let stageMode = "success";
+  let commitMode = "success";
+  let moveFails = false;
+  const lateStageExecutions = [];
+  const lateCommitExecutions = [];
+  class FakeBrowserWindow {
+    constructor() {
+      this.closed = false;
+      this.visible = false;
+      this.bounds = null;
+      this.movedAbove = null;
+      this.scripts = [];
+      this.stagedScript = null;
+      this.committedScript = null;
+      this.committedScriptsAtMove = [];
+      this.webContents = {
+        executeJavaScript: async (script) => {
+          if (script.includes("__stageComputerUseCursor")) {
+            if (stageMode === "reject") {
+              throw new Error("transient publish failure");
+            }
+            if (stageMode === "pending") {
+              return new Promise((resolve) => {
+                lateStageExecutions.push(() => {
+                  this.scripts.push(script);
+                  this.stagedScript = script;
+                  resolve(true);
+                });
+              });
+            }
+            this.scripts.push(script);
+            this.stagedScript = script;
+            return true;
+          }
+          if (commitMode === "pending") {
+            return new Promise((resolve) => {
+              lateCommitExecutions.push(() => {
+                this.scripts.push(script);
+                this.committedScript = this.stagedScript;
+                resolve(true);
+              });
+            });
+          }
+          this.scripts.push(script);
+          this.committedScript = this.stagedScript;
+          return true;
+        },
+      };
+      windows.push(this);
+    }
+    setIgnoreMouseEvents() {}
+    loadURL() {
+      return Promise.resolve();
+    }
+    setBounds(bounds) {
+      this.bounds = bounds;
+    }
+    showInactive() {
+      this.visible = true;
+    }
+    hide() {
+      this.visible = false;
+    }
+    moveAbove(mediaSourceId) {
+      this.committedScriptsAtMove.push(this.committedScript);
+      if (moveFails) {
+        throw new Error("transient move failure");
+      }
+      this.movedAbove = mediaSourceId;
+    }
+    isDestroyed() {
+      return this.closed;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const controller = createComputerUseOverlayController({
+    BrowserWindow: FakeBrowserWindow,
+    restoreActivationPolicy: false,
+    settleWindowOrdering: async () => [{ id: "window:123:0" }],
+    setTimeoutFn(callback) {
+      const id = nextTimerId++;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeoutFn(id) {
+      timers.delete(id);
+    },
+  });
+  const payload = {
+    ownerId: "session-a",
+    agentCursor: { x: 240, y: 220 },
+    targetBounds: { x: 0, y: 0, width: 500, height: 400 },
+    targetWindowId: 123,
+    targetVisibility: "background",
+  };
+  const first = await controller.update(payload);
+  const overlayWindow = controller.window;
+  const trustedBounds = overlayWindow.bounds;
+  const trustedTarget = controller.targetWindowId;
+  const trustedOrdering = overlayWindow.movedAbove;
+  const trustedScript = overlayWindow.committedScript;
+
+  stageMode = "reject";
+  const rejected = await controller.update({
+    ...payload,
+    agentCursor: { x: 420, y: 320 },
+    targetBounds: { x: 100, y: 100, width: 600, height: 500 },
+  });
+  assert.equal(rejected.retained, true);
+  assert.equal(controller.window, overlayWindow);
+  assert.equal(overlayWindow.closed, false);
+  assert.equal(controller.ownerLease, first.ownerLease);
+  assert.deepEqual(overlayWindow.bounds, trustedBounds);
+  assert.equal(controller.targetWindowId, trustedTarget);
+  assert.equal(overlayWindow.movedAbove, trustedOrdering);
+  assert.equal(overlayWindow.committedScript, trustedScript);
+
+  stageMode = "success";
+  moveFails = false;
+  const minimized = await controller.update({
+    ownerId: "session-a",
+    ownerLease: first.ownerLease,
+    lifecycleEvent: "target-window-miniaturized",
+    targetVisibility: "hidden",
+  });
+  assert.equal(minimized.retained, true);
+  assert.equal(minimized.visible, false);
+  assert.equal(overlayWindow.visible, false);
+  assert.equal(controller.window, overlayWindow);
+
+  moveFails = true;
+  const failedRestore = await controller.update({
+    ...payload,
+    ownerLease: first.ownerLease,
+    lifecycleEvent: "AXWindowDeminiaturized",
+    agentCursor: { x: 420, y: 320 },
+    targetBounds: { x: 100, y: 100, width: 600, height: 500 },
+  });
+  assert.equal(failedRestore.retained, true);
+  assert.equal(failedRestore.visible, false);
+  assert.equal(overlayWindow.visible, false);
+  assert.equal(controller.targetWindowId, trustedTarget);
+  assert.equal(overlayWindow.movedAbove, trustedOrdering);
+  assert.equal(overlayWindow.committedScript, trustedScript);
+  assert.equal(overlayWindow.committedScriptsAtMove.at(-1), trustedScript);
+  assert.equal(controller.window, overlayWindow);
+
+  moveFails = false;
+  const restored = await controller.update({
+    ...payload,
+    ownerLease: first.ownerLease,
+    lifecycleEvent: "AXWindowDeminiaturized",
+  });
+  assert.equal(restored.visible, true);
+  assert.equal(overlayWindow.visible, true);
+  assert.equal(controller.window, overlayWindow);
+
+  const restoredBounds = overlayWindow.bounds;
+  const restoredOrdering = overlayWindow.movedAbove;
+  const restoredScript = overlayWindow.committedScript;
+  stageMode = "pending";
+  const pending = controller.update({
+    ...payload,
+    agentCursor: { x: 360, y: 300 },
+    targetBounds: { x: 50, y: 50, width: 550, height: 450 },
+  });
+  await waitForOverlayTest(() => lateStageExecutions.length === 1);
+  assert.equal(timers.size, 1);
+  timers.values().next().value();
+  const timedOut = await pending;
+  assert.equal(timedOut.superseded, true);
+  assert.equal(controller.window, overlayWindow);
+  assert.equal(overlayWindow.closed, false);
+  assert.deepEqual(overlayWindow.bounds, restoredBounds);
+  assert.equal(controller.targetWindowId, trustedTarget);
+  assert.equal(overlayWindow.movedAbove, restoredOrdering);
+  assert.equal(overlayWindow.committedScript, restoredScript);
+  assert.equal(lateStageExecutions.length, 1);
+  lateStageExecutions[0]();
+  await Promise.resolve();
+  assert.equal(
+    overlayWindow.committedScript,
+    restoredScript,
+    "a timed-out stage may arrive late but cannot change the visible renderer state",
+  );
+  assert.equal(overlayWindow.visible, true);
+
+  stageMode = "success";
+  const recovered = await controller.update(payload);
+  assert.equal(recovered.visible, true);
+  assert.equal(controller.window, overlayWindow);
+  assert.equal(windows.length, 1);
+
+  commitMode = "pending";
+  const commitPending = controller.update({
+    ...payload,
+    agentCursor: { x: 260, y: 230 },
+  });
+  await waitForOverlayTest(() => lateCommitExecutions.length === 1);
+  assert.equal(overlayWindow.visible, false);
+  assert.equal(timers.size, 1);
+  timers.values().next().value();
+  const commitTimedOut = await commitPending;
+  assert.equal(commitTimedOut.retained, true);
+  assert.equal(commitTimedOut.visible, false);
+  assert.equal(controller.hostVisible, false);
+  lateCommitExecutions.shift()();
+  await Promise.resolve();
+  assert.equal(overlayWindow.visible, false);
+
+  commitMode = "success";
+  const recoveredAfterCommitTimeout = await controller.update(payload);
+  assert.equal(recoveredAfterCommitTimeout.visible, true);
+  assert.equal(overlayWindow.visible, true);
+
+  commitMode = "pending";
+  const supersededCommit = controller.update({
+    ...payload,
+    agentCursor: { x: 280, y: 250 },
+  });
+  await waitForOverlayTest(() => lateCommitExecutions.length === 1);
+  assert.equal(overlayWindow.visible, false);
+  stageMode = "reject";
+  const rejectingSuccessor = controller.update({
+    ...payload,
+    agentCursor: { x: 300, y: 270 },
+  });
+  const [supersededResult, rejectingResult] = await Promise.all([
+    supersededCommit,
+    rejectingSuccessor,
+  ]);
+  assert.equal(supersededResult.retained, true);
+  assert.equal(supersededResult.visible, false);
+  assert.equal(rejectingResult.retained, true);
+  assert.equal(rejectingResult.visible, false);
+  assert.equal(controller.hostVisible, false);
+  assert.equal(overlayWindow.visible, false);
+  lateCommitExecutions.shift()();
+  await Promise.resolve();
+  assert.equal(overlayWindow.visible, false);
+
+  stageMode = "success";
+  commitMode = "success";
+  const recoveredAfterSupersede = await controller.update(payload);
+  assert.equal(recoveredAfterSupersede.visible, true);
+  assert.equal(overlayWindow.visible, true);
+  assert.equal(controller.window, overlayWindow);
+  assert.equal(controller.ownerLease, first.ownerLease);
 });
 
 for (const settlementFailure of ["rejected", "non-array", "timeout"]) {
-  test(`computer use overlay fails closed when activation settlement is ${settlementFailure}`, async () => {
+  test(`computer use overlay retains its host when activation settlement is ${settlementFailure}`, async () => {
     const workspaceSubscriptions = [];
     const timers = new Map();
     let nextTimerId = 1;
@@ -560,10 +914,13 @@ for (const settlementFailure of ["rejected", "non-array", "timeout"]) {
       assert.equal(timers.size, 1);
       timers.values().next().value();
     }
-    await waitForOverlayTest(() => overlayWindow.closed);
+    await waitForOverlayTest(
+      () => controller.workspaceActivationRebindTask === null,
+    );
 
-    assert.equal(overlayWindow.closed, true);
-    assert.equal(controller.window, null);
+    assert.equal(overlayWindow.closed, false);
+    assert.equal(controller.window, overlayWindow);
+    assert.equal(controller.targetWindowId, 123);
     assert.equal(timers.size, 0);
   });
 }
@@ -1089,8 +1446,8 @@ test("new target owns final host when an older publish resumes later", { timeout
     targetVisibility: "frontmost",
   });
   await oldPublishStarted;
-  assert.equal(controller.targetWindowId, 123);
-  assert.equal(windows[0].movedAbove, "window:123:0");
+  assert.equal(controller.targetWindowId, null);
+  assert.equal(windows[0].movedAbove, undefined);
 
   const newResult = await controller.update({
     agentCursor: { x: 100, y: 110 },
@@ -1107,18 +1464,18 @@ test("new target owns final host when an older publish resumes later", { timeout
   assert.equal(oldResult.superseded, true);
   assert.equal(oldResult.ignored, true);
   assert.match(oldResult.reason, /superseded/);
-  assert.equal(windows.length, 2);
-  assert.equal(windows[0].closed, true);
-  assert.equal(controller.window, windows[1]);
-  assert.deepEqual(windows[1].bounds, {
+  assert.equal(windows.length, 1);
+  assert.equal(windows[0].closed, false);
+  assert.equal(controller.window, windows[0]);
+  assert.deepEqual(windows[0].bounds, {
     x: 60,
     y: 70,
     width: 400,
     height: 240,
   });
-  assert.equal(windows[1].movedAbove, "window:456:0");
+  assert.equal(windows[0].movedAbove, "window:456:0");
   assert.equal(
-    windows[1].scripts.filter((script) => /"targetWindowId":456/.test(script))
+    windows[0].scripts.filter((script) => /"targetWindowId":456/.test(script))
       .length,
     1,
   );
@@ -2109,6 +2466,8 @@ test("regular activation restore is a no-op without Electron app APIs", async ()
 
 test("computer use overlay html contains cursor and trail surfaces", () => {
   assert.match(OVERLAY_HTML, /__setComputerUseCursor/);
+  assert.match(OVERLAY_HTML, /__stageComputerUseCursor/);
+  assert.match(OVERLAY_HTML, /__commitComputerUseCursor/);
   assert.match(OVERLAY_HTML, /generation < latestGeneration/);
   assert.match(OVERLAY_HTML, /<polyline id="path"/);
   assert.match(OVERLAY_HTML, /id="agent-trail-gradient"/);
@@ -2169,6 +2528,22 @@ test("overlay renderer ignores older cursor generations", () => {
   assert.equal(context.window.__setComputerUseCursor(olderPayload, 1), false);
   assert.equal(element("cursor").style.left, "70px");
   assert.equal(element("cursor").style.top, "70px");
+  assert.equal(
+    context.window.__stageComputerUseCursor(
+      { ...newerPayload, agentCursor: { x: 100, y: 110 } },
+      3,
+    ),
+    true,
+  );
+  assert.equal(
+    element("cursor").style.left,
+    "70px",
+    "staging a cursor does not mutate the visible renderer state",
+  );
+  assert.equal(context.window.__stageComputerUseCursor(olderPayload, 1), false);
+  assert.equal(context.window.__commitComputerUseCursor(3), true);
+  assert.equal(element("cursor").style.left, "90px");
+  assert.equal(context.window.__commitComputerUseCursor(2), false);
   assert.equal(context.window.__setComputerUseCursor(null, 1), false);
   assert.equal(element("cursor").style.display, "block");
 });

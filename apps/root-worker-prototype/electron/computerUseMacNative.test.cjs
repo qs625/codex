@@ -470,7 +470,7 @@ test("Swift verified keyboard fallback publishes one cursor action fact without 
   );
 });
 
-test("Swift transient observation failure hides the owned host without clearing the logical cursor", () => {
+test("Swift transient observation failure retains the owned host and logical cursor", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const observeStart = helperSource.indexOf("func observeMcpSession(");
   const observeEnd = helperSource.indexOf(
@@ -487,9 +487,9 @@ test("Swift transient observation failure hides the owned host without clearing 
 
   assert.ok(failureStart >= 0);
   assert.ok(successAssignment > failureStart);
-  assert.match(
+  assert.doesNotMatch(
     observeSource.slice(failureStart, successAssignment),
-    /mcpClaimHiddenOverlay\(session\)[\s\S]*return/,
+    /mcpClaimHiddenOverlay\(session\)|mcpDestroyOverlay\(session\)|session\.overlay\s*=/,
   );
   assert.doesNotMatch(
     observeSource.slice(failureStart, successAssignment),
