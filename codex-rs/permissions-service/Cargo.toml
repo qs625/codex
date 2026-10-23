@@ -31,6 +31,8 @@ tracing = { workspace = true }
 protocol = { workspace = true }
 
 [dev-dependencies]
+codex-config-requirements = { workspace = true }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+toml = { workspace = true }
