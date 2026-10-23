@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-60-exec-policy-dangerous-fallback-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-60-exec-policy-dangerous-fallback-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-54 exact partition and code-health-56 shell-utils suite
+  files: the four historical dangerous-command fallback tests and only their proven current owner test modules/fixtures
+  base_commit: `7492f5958`
+  status: owner_investigating
+  design_intent: Separate shell-utils dangerous-command classification from permissions fallback approval behavior, restoring only missing adapter decision coverage.
+  current_problem_model: code-health-54 isolated four dangerous-fallback tests, while shell-utils now has extensive dangerous-command tests. Their permissions-specific fallback, approval and amendment residuals must be identified before migration.
+  invariants: Dangerous command classification, fallback decision, sandbox bypass and approval/amendment semantics remain unchanged; detection tables are not duplicated across crates.
+  prohibited_paths: No production classifier/refactor, visibility change, copying danger tables into permissions, broad harness, assertion weakening or bundling other exec-policy slices.
+  expected_shape: Map all four historical tests to shell-utils classification equivalents and permissions residuals; skip pure classifier duplicates and migrate only missing adapter outcomes to the true owner.
+  regression_matrix: Exact four-test decision table; selected tests nonzero; shell-utils 138/138; full permissions-service suite; affected command-service consumers; owning lib checks; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner completes equivalence mapping, restores only missing residual coverage, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-59-exec-policy-multisegment-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
