@@ -257,7 +257,7 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `a31c684e3`
   files: `codex-rs/plugin-service/src/manager_tests.rs` split test-submodule declarations only; production manager/API, individual test bodies and other services excluded
   base_commit: `a31c684e3`
-  status: owner_assignment_pending
+  status: owner_in_progress
   design_intent: Restore the plugin manager's owning test target by explicitly attaching the five existing split test files to the path-overridden harness, so cache/install/load/marketplace/project-scope behavior is again compiled and executed at its current owner.
   current_problem_model: `manager.rs` loads `manager_tests.rs` through `#[path = "manager_tests.rs"] mod tests`, while `dbb995ef03` split roughly 3,026 lines into `src/manager_tests/{cache_refresh,install_and_read,load_and_summary,marketplaces,project_scope}.rs` but left bare child `mod` declarations. Rust resolves those children as nonexistent `src/{name}.rs`, producing five E0583 errors; subsequent unused imports are cascading artifacts, not dead-surface evidence. Production lib compilation passes.
   invariants: Preserve every existing plugin manager test body, cache/install/read/load/summary/marketplace/project-scope behavior, production manager/API and app-server/thread-service consumers.
