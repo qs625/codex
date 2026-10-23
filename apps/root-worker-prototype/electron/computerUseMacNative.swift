@@ -709,6 +709,91 @@ func coordinateActionKind(
   return nil
 }
 
+enum CoordinateTraversalClassification {
+  case supportedAction(String)
+  case unsupportedActionable
+  case continueTraversal
+}
+
+struct CoordinateTraversalUpdate {
+  let conflictingRole: Bool
+  let acceptsSupportedAction: Bool
+}
+
+func coordinateTraversalUpdate(
+  conflictingRole: Bool,
+  hasTarget: Bool,
+  classification: CoordinateTraversalClassification
+) -> CoordinateTraversalUpdate {
+  switch classification {
+  case .unsupportedActionable:
+    return CoordinateTraversalUpdate(
+      conflictingRole: true,
+      acceptsSupportedAction: false
+    )
+  case .supportedAction:
+    return CoordinateTraversalUpdate(
+      conflictingRole: conflictingRole,
+      acceptsSupportedAction: !conflictingRole && !hasTarget
+    )
+  case .continueTraversal:
+    return CoordinateTraversalUpdate(
+      conflictingRole: conflictingRole,
+      acceptsSupportedAction: false
+    )
+  }
+}
+
+func coordinateTraversalClassification(
+  role: String?,
+  pressable: Bool,
+  writable: Bool,
+  depth: Int,
+  matchesTargetWindowBounds: Bool
+) -> CoordinateTraversalClassification {
+  if let action = coordinateActionKind(
+    role: role,
+    pressable: pressable,
+    writable: writable
+  ) {
+    return .supportedAction(action)
+  }
+  guard pressable || writable else {
+    return .continueTraversal
+  }
+  let fullWindowContainerRoles = Set(["AXGroup", "AXScrollArea", "AXWebArea"])
+  return depth > 0 &&
+    matchesTargetWindowBounds &&
+    fullWindowContainerRoles.contains(role ?? "")
+    ? .continueTraversal
+    : .unsupportedActionable
+}
+
+func coordinateRectsMatch(
+  _ lhs: [String: Double]?,
+  _ rhs: [String: Double]?,
+  tolerance: Double = 2
+) -> Bool {
+  guard
+    let lhs = lhs,
+    let rhs = rhs,
+    let lhsX = lhs["x"],
+    let lhsY = lhs["y"],
+    let lhsWidth = lhs["width"],
+    let lhsHeight = lhs["height"],
+    let rhsX = rhs["x"],
+    let rhsY = rhs["y"],
+    let rhsWidth = rhs["width"],
+    let rhsHeight = rhs["height"]
+  else {
+    return false
+  }
+  return abs(lhsX - rhsX) <= tolerance &&
+    abs(lhsY - rhsY) <= tolerance &&
+    abs(lhsWidth - rhsWidth) <= tolerance &&
+    abs(lhsHeight - rhsHeight) <= tolerance
+}
+
 func axSupportsAction(_ element: AXUIElement, _ action: String) -> Bool {
   var value: CFArray?
   guard AXUIElementCopyActionNames(element, &value) == .success,
@@ -2498,6 +2583,7 @@ func hitTestExactWindowTarget(
   var current: AXUIElement? = hit
   var target: (AXUIElement, [String: Any], String)?
   var conflictingRole = false
+  let targetWindowBounds = axRect(window)
   var depth = 0
   while let element = current, depth < 32 {
     var elementPid: pid_t = 0
@@ -2566,21 +2652,35 @@ func hitTestExactWindowTarget(
     }
     let pressable = axPressable(element)
     let writable = axAttributeSettable(element, kAXValueAttribute)
-    let action = coordinateActionKind(
+    let bounds = axRect(element)
+    let classification = coordinateTraversalClassification(
       role: role,
       pressable: pressable,
-      writable: writable
+      writable: writable,
+      depth: depth,
+      matchesTargetWindowBounds: coordinateRectsMatch(bounds, targetWindowBounds)
     )
-    if action == nil, pressable || writable {
-      conflictingRole = true
-    } else if target == nil, !conflictingRole, let action = action {
-      var candidate = axElementCandidate(element) ?? [:]
-      candidate["role"] = role
-      candidate["pressable"] = pressable
-      candidate["writable"] = writable
-      candidate["bounds"] = candidate["bounds"] ?? axRect(element)
-      candidate["center"] = candidate["center"] ?? ["x": point.x, "y": point.y]
-      target = (element, candidate, action)
+    let update = coordinateTraversalUpdate(
+      conflictingRole: conflictingRole,
+      hasTarget: target != nil,
+      classification: classification
+    )
+    conflictingRole = update.conflictingRole
+    switch classification {
+    case .unsupportedActionable:
+      break
+    case let .supportedAction(action):
+      if update.acceptsSupportedAction {
+        var candidate = axElementCandidate(element) ?? [:]
+        candidate["role"] = role
+        candidate["pressable"] = pressable
+        candidate["writable"] = writable
+        candidate["bounds"] = candidate["bounds"] ?? bounds
+        candidate["center"] = candidate["center"] ?? ["x": point.x, "y": point.y]
+        target = (element, candidate, action)
+      }
+    case .continueTraversal:
+      break
     }
     var parent: CFTypeRef?
     if AXUIElementCopyAttributeValue(
