@@ -917,6 +917,7 @@ fn build_glob_matcher(pattern: &str) -> Result<GlobMatcher, String> {
 mod tests {
     use super::*;
     use crate::PolicyParser;
+    use protocol::protocol::NetworkAccess;
     use protocol::protocol::SandboxPolicy;
 
     fn exec_approval_requirement_for_test(
@@ -954,6 +955,142 @@ mod tests {
                 prefix_rule,
             },
         )
+    }
+
+    #[test]
+    fn dangerous_rm_rf_requires_approval_in_danger_full_access() {
+        let command = vec![
+            "rm".to_string(),
+            "-rf".to_string(),
+            "/tmp/nonexistent".to_string(),
+        ];
+
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                command.clone(),
+                AskForApproval::OnRequest,
+                SandboxPolicy::DangerFullAccess,
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
+        );
+    }
+
+    #[test]
+    fn verify_approval_requirement_for_unsafe_powershell_command() {
+        let command = vec![
+            "rm".to_string(),
+            "-rf".to_string(),
+            "/important/data".to_string(),
+        ];
+
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                command.clone(),
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command.clone())),
+            },
+        );
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                command,
+                AskForApproval::Never,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Forbidden {
+                reason: "`rm -rf /important/data` rejected: blocked by policy".to_string(),
+            },
+        );
+
+        #[cfg(windows)]
+        {
+            let command = vec![
+                "pwsh".to_string(),
+                "-Command".to_string(),
+                "echo hi @(calc)".to_string(),
+            ];
+            assert_eq!(
+                exec_approval_requirement_for_test(
+                    None,
+                    command.clone(),
+                    AskForApproval::OnRequest,
+                    SandboxPolicy::new_read_only_policy(),
+                    SandboxPermissions::UseDefault,
+                    None,
+                ),
+                ExecApprovalRequirement::NeedsApproval {
+                    reason: None,
+                    proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn dangerous_command_allowed_when_sandbox_is_explicitly_disabled() {
+        let command = vec![
+            "rm".to_string(),
+            "-rf".to_string(),
+            "/tmp/nonexistent".to_string(),
+        ];
+
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                command.clone(),
+                AskForApproval::Never,
+                SandboxPolicy::ExternalSandbox {
+                    network_access: NetworkAccess::Restricted,
+                },
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Skip {
+                bypass_sandbox: false,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
+        );
+    }
+
+    #[test]
+    fn dangerous_command_forbidden_in_external_sandbox_when_policy_matches() {
+        let command = vec![
+            "rm".to_string(),
+            "-rf".to_string(),
+            "/tmp/nonexistent".to_string(),
+        ];
+
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                Some(r#"prefix_rule(pattern=["rm"], decision="prompt")"#),
+                command,
+                AskForApproval::Never,
+                SandboxPolicy::ExternalSandbox {
+                    network_access: NetworkAccess::Restricted,
+                },
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Forbidden {
+                reason: "approval required by policy, but AskForApproval is set to Never"
+                    .to_string(),
+            },
+        );
     }
 
     #[test]
