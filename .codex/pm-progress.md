@@ -312,19 +312,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
-  branch: `audit/code-health-49-permissions-exec-policy-tests`
-  task_type: backend_test_infrastructure_audit
-  depends_on: canonical `0f2a1348d`
-  files: read-only ownership/history/coverage audit of `permissions-service/src/exec_policy_loader.rs` missing `mod tests` target and the historical execpolicy-loader suite; Tokio macro feature errors and production loader behavior excluded during audit
-  base_commit: `0f2a1348d`
-  status: audited_pending_test_runtime_dependency
+  branch: `refactor/code-health-49-permissions-exec-policy-loader-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-50 canonical `48de923c9`
+  files: `permissions-service/src/exec_policy_loader/tests.rs` (or an equivalent explicit test-only module path), and only directly necessary permissions-service dev-dependencies; production loader behavior/API and non-loader historical tests excluded
+  base_commit: `106e57c65`
+  status: owner_implementing
   design_intent: Resolve the permissions exec-policy loader's false test ownership by determining whether its missing historical suite should migrate to the current service, is already covered by another owner, or leaves a stale module declaration to delete.
   current_problem_model: `cargo test -p permissions-service --all-targets --no-run` fails because `exec_policy_loader.rs` declares `mod tests;` but no current file exists. History shows a substantial `codex-rs/execpolicy-loader/src/tests.rs` before the service split; `84780e92c0` migrated production loader code without that test file. The separate 11 Tokio macro errors in network approval are a different root cause and are excluded from this audit.
   invariants: Production exec-policy config/runtime behavior, permissions APIs, policy enforcement and shared schema remain unchanged during audit; equivalent coverage must not be duplicated or discarded without proof.
-  prohibited_paths: No code edits; no blind deletion of `mod tests`; no blind resurrection of a historical file; no Tokio feature change, production refactor, visibility expansion, warning suppression or cross-service bundle.
-  expected_shape: Recover the historical suite, enumerate its subjects/count/dependencies, map every production symbol to current owners, search current equivalent tests, and recommend migrate/replace/delete with explicit before/after ownership and bounded implementation scope.
-  regression_matrix: Audit report must include expected restored/deleted test count, compile/API drift risks, likely files/dev-deps, full permissions-service and downstream policy gates, fixed review and Capsule requirements.
-  next_action: After code-health-50 restores the permissions-service test-only Tokio macro boundary, implement a new 14-test loader-owned suite; keep historical config/runtime/manager/Windows tests as separate owner-specific follow-ups.
+  prohibited_paths: No deletion of `mod tests`; no blind resurrection of the 75+5 historical monolith; no Tokio feature change, production refactor, production visibility/API expansion, warning suppression, config-service dependency cycle, weakened parser-error assertions or cross-service bundle.
+  expected_shape: Mechanically recover only the approximately 14 historical tests that directly own current async loader I/O, parse errors/formatting, rules subdirectory behavior, requirements overlay, host executable preservation and layer filtering. Adapt them to current names and fixtures without broad helpers or new abstractions. Add at most proven-necessary `codex-config-requirements` and/or `toml` dev-dependencies.
+  regression_matrix: Exact migrated names/count mapped to the historical selected set; full permissions-service all-target no-run and suite; network approval tests execute; requirements/ignore-rules coverage executes; thread-service guardian exec-policy and managed-network-proxy consumers; permissions-service lib check; debug app-server build; stale missing-path/old-crate search; target rustfmt and `git diff --check`; fixed reviewer Pass.
+  next_action: Owner implements the bounded loader-owned suite, obtains fixed-reviewer Pass, runs the regression matrix and commits only in dev-3.
   validation: Read-only history and coverage audit found 75 historical tests plus 5 Windows tests. Only 14 directly own current async loader I/O, parsing, layer filtering and requirements overlay behavior; none has equivalent current coverage. The remaining tests belong to current config-service or permissions exec-policy/manager owners and must not be restored into a loader monolith. Direct implementation is temporarily blocked because the separate network-approval test module has 11 `#[tokio::test]` uses while permissions-service test builds do not enable Tokio macros; code-health-50 will restore that dev-only boundary first.
   commit: None; audit stage.
 
