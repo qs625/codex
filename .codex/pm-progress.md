@@ -297,7 +297,7 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `e1649e432`
   files: approval-service test-only dependency/import repair and stale `DeferredNetworkApproval` fixture construction in `src/network.rs`/`network_policy.rs`; production approval behavior and approval-service-api contract excluded
   base_commit: `e1649e432`
-  status: owner_assignment_pending
+  status: owner_in_progress
   design_intent: Restore approval-service's owning test target while removing its obsolete direct private-field deferred-approval construction path, so tests exercise the current API-owned constructor/finish contract rather than recreating an old implementation.
   current_problem_model: The service test target has six first errors: missing direct test dependencies for `core_test_support` and `pretty_assertions`, plus `network.rs` tests that construct the old `DeferredNetworkApproval { finish_outcome: OnceCell }`. The current type is owned by approval-service-api with private fields, `DeferredNetworkApproval::new(..., Arc<dyn SessionNetworkApprovalApi>)`, and no-argument `finish()`. Production libs compile and use the API-owned contract through thread-service/tool-service.
   invariants: Preserve network approval resolution, registration/token identity, allow/deny outcomes, policy precedence and production callers; test dependencies remain dev-only and minimal.
