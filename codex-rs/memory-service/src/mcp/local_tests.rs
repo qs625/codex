@@ -1,6 +1,6 @@
 use super::*;
-use crate::backend::DEFAULT_LIST_MAX_RESULTS;
-use crate::backend::DEFAULT_SEARCH_MAX_RESULTS;
+use crate::mcp::backend::DEFAULT_LIST_MAX_RESULTS;
+use crate::mcp::backend::DEFAULT_SEARCH_MAX_RESULTS;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
