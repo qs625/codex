@@ -20,6 +20,24 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: computer-use-post-action-visual-feedback
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `feature/computer-use-post-action-visual`
+  task_type: complex_runtime_tool_feature
+  depends_on: completed audit `d1e1921ac`; canonical base `d1e1921ac`
+  files: Computer Use native Swift action/observation screenshot contract, JS fallback/formatter/schema and focused tests
+  base_commit: `d1e1921ac`
+  status: deving
+  design_intent: Reuse the existing real post-dispatch observation boundary to return one exact target-window crop when visual feedback is explicitly requested or adaptively needed for absent/unusable content AX, allowing a successful act to replace the usual immediate observe without enabling session-wide screenshots.
+  invariants: Exact binding, window identity/generation, policy/risk confirmation, typed dispatch/executed facts, independent AX/screen-recording permissions, element-index revalidation, async-state honesty, native/JS contract parity and existing includeScreenshotData compatibility.
+  prohibited_paths: No global includeScreenshotData default; no pre-action/pre-dispatch capture for this mode; no default full-desktop image; no fake post-action image for blocked/unsupported/confirmation paths; no screenshot substitution for binding/audit; no broad persistence/state-machine expansion.
+  regression_matrix: AX-rich and AX-absent success; blocked/confirmation/unsupported; stale binding/geometry/window switch; independent permissions; element-index; async UI; target-only sensitive desktop; oversized/capture failure; background/closed/recreated target.
+  next_action: Owner implements, reuses the fixed reviewer until Pass, and runs focused/debug verification in dev-3; PM then performs design-contract acceptance, merges canonical main, builds a complete Runtime Capsule, restarts and validates installed behavior.
+  validation: pending
+  commit: pending
+
 - id: computer-use-post-action-visual-feedback-audit
   owner: /self/owner_main
   collaborator: /self/ui_design
