@@ -45,11 +45,29 @@ test("renders remote Markdown images directly without changing links or code blo
     />,
   );
 
-  assert.match(markup, /class="markdown-image"/);
+  assert.match(markup, /class="markdown-image image-zoom-trigger"/);
+  assert.match(markup, /image-zoom-trigger/);
   assert.match(markup, /src="https:\/\/example\.com\/plot\.png"/);
   assert.match(markup, /alt="Remote plot"/);
+  assert.match(markup, /role="button"/);
+  assert.match(markup, /tabindex="0"/);
   assert.match(markup, /href="https:\/\/example\.com"/);
   assert.match(markup, /class="markdown-code-block"/);
+});
+
+test("renders linked Markdown images as one image lightbox control", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      text={
+        "[![Linked plot](https://example.com/plot.png)](https://example.com/docs)"
+      }
+    />,
+  );
+
+  assert.match(markup, /class="markdown-image-link"/);
+  assert.match(markup, /class="markdown-image image-zoom-trigger"/);
+  assert.match(markup, /role="button"/);
+  assert.doesNotMatch(markup, /<a\b/);
 });
 
 test("renders a bounded accessible loading state for local Markdown images", () => {
