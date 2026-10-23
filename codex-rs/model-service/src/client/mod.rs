@@ -120,8 +120,6 @@ use codex_auth_types::AuthEnvTelemetryInput;
 use codex_auth_types::collect_auth_env_telemetry;
 use codex_feedback_api::FeedbackRequestTags;
 use codex_feedback_api::emit_feedback_request_tags_with_auth_env;
-#[cfg(test)]
-use model_service_api::DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS;
 use model_service_api::ModelProviderAuthRecoveryError;
 use model_service_api::ModelProviderInfo;
 use model_service_api::ModelProviderUnauthorizedRecovery;
@@ -203,10 +201,6 @@ const RESPONSES_ENDPOINT: &str = "/responses";
 const CHAT_COMPLETIONS_ENDPOINT: &str = "/chat/completions";
 const RESPONSES_COMPACT_ENDPOINT: &str = "/responses/compact";
 const MEMORIES_SUMMARIZE_ENDPOINT: &str = "/memories/trace_summarize";
-#[cfg(test)]
-pub(crate) const WEBSOCKET_CONNECT_TIMEOUT: Duration =
-    Duration::from_millis(DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS);
-
 pub struct CompactConversationRequestSettings {
     pub effort: Option<ReasoningEffortConfig>,
     pub summary: ReasoningSummaryConfig,
