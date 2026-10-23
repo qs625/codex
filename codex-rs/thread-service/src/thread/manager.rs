@@ -2893,6 +2893,7 @@ impl ThreadServiceState {
     }
 
     /// Spawn a new thread with optional history and register it with the manager.
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn spawn_thread(
         &self,
