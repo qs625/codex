@@ -4289,14 +4289,16 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
     var result = try mcpRunAction(
       prepared?.0 ?? action,
       session: session,
-      bindingGuard: prepared?.1
+      bindingGuard: prepared?.1,
+      postActionVisualMode: try mcpPostActionVisualMode(args["postActionVisual"])
     )
     if let binding = mcpBindingFact(session) {
       result["binding"] = binding
     }
     return formatMcpToolResult(
       result,
-      includeImageContent: session.includeScreenshotData,
+      includeImageContent: session.includeScreenshotData ||
+        ((result["postActionVisual"] as? [String: Any])?["status"] as? String == "captured"),
       includeDiagnostics: args["includeDiagnostics"] as? Bool == true
     )
   case "computer.stop":
@@ -4321,6 +4323,20 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
   default:
     throw McpServerError(code: -32601, message: "Unsupported Computer Use MCP tool: \(name)")
   }
+}
+
+func mcpPostActionVisualMode(_ value: Any?) throws -> String {
+  guard let value = value else {
+    return "auto"
+  }
+  guard let mode = value as? String,
+    ["auto", "always", "never"].contains(mode) else {
+    throw McpServerError(
+      code: -32602,
+      message: "postActionVisual must be auto, always, or never"
+    )
+  }
+  return mode
 }
 
 func mcpGetOrCreateSession(_ args: [String: Any], sessions: inout [String: McpComputerUseSession]) -> McpComputerUseSession {
@@ -4508,7 +4524,8 @@ func mcpInitializeSessionCursor(_ session: McpComputerUseSession) {
 func mcpRunAction(
   _ action: [String: Any],
   session: McpComputerUseSession,
-  bindingGuard: [String: Any]? = nil
+  bindingGuard: [String: Any]? = nil,
+  postActionVisualMode: String = "auto"
 ) throws -> [String: Any] {
   let normalized = try normalizeMcpAction(action)
   let observationSucceeded = observeMcpSession(session, reason: "pre-action")
@@ -4648,6 +4665,13 @@ func mcpRunAction(
   let postObservationSucceeded = observeMcpSession(session, reason: "post-action")
   let postObservationError = postObservationSucceeded ? nil : session.error
   var evidence = mcpActionEvidence(rawEvidence, before: dispatchObservation)
+  let postActionVisual = mcpPostActionVisualFeedback(
+    mode: postActionVisualMode,
+    status: status,
+    evidence: evidence,
+    session: session,
+    postObservationSucceeded: postObservationSucceeded
+  )
   let visualPoint = mcpVisualPoint(action: normalized, evidence: evidence)
   if !postObservationSucceeded {
     evidence = mcpEvidenceWithVisualProof(
@@ -4739,11 +4763,118 @@ func mcpRunAction(
       dispatchObservation: dispatchObservation,
       postObservationError: postObservationError
     ),
+    "postActionVisual": postActionVisual,
     "postActionObservationError": postObservationError as Any,
     "error": errorMessage as Any,
     "permissions": mcpPermissions(from: session.observation),
     "state": session.state(),
   ]
+}
+
+func mcpPostActionVisualFeedback(
+  mode: String,
+  status: String,
+  evidence: Any,
+  session: McpComputerUseSession,
+  postObservationSucceeded: Bool
+) -> [String: Any] {
+  let evidenceObject = evidence as? [String: Any]
+  let executed = status == "completed" && evidenceObject?["dispatched"] as? Bool == true
+  var feedback: [String: Any] = [
+    "capturePhase": "post-action",
+    "mode": mode,
+    "executed": executed,
+    "dispatch": evidenceObject?["dispatchMode"] ?? "none",
+    "observationSequence": session.observation?["sequence"] ?? NSNull(),
+    "stability": "immediate",
+    "settled": false,
+  ]
+  func omitted(_ code: String, _ message: String) -> [String: Any] {
+    var result = feedback
+    result["status"] = "omitted"
+    result["omission"] = ["code": code, "message": message]
+    return result
+  }
+  guard mode != "never" else {
+    return omitted("post-action-visual-disabled", "Post-action visual feedback was disabled for this action.")
+  }
+  guard executed else {
+    return omitted("action-not-executed", "No post-action image was captured because native dispatch did not complete.")
+  }
+  guard postObservationSucceeded, var observation = session.observation else {
+    return omitted("post-action-observation-unavailable", "The post-action observation was unavailable.")
+  }
+  let accessibilityElements =
+    (observation["perception"] as? [String: Any])?["accessibilityElements"] as? [[String: Any]] ?? []
+  if mode == "auto" && !accessibilityElements.isEmpty {
+    return omitted("accessibility-content-available", "Post-action Accessibility content is available, so adaptive visual capture was not needed.")
+  }
+  guard let identity = mcpExactBindingIdentity(observation) else {
+    return omitted("exact-target-window-unavailable", "The exact target application/window identity was unavailable after dispatch.")
+  }
+  if let bindingIdentity = session.bindingIdentity,
+    !mcpBindingIdentityMatches(identity, bindingIdentity) {
+    return omitted("exact-target-window-changed", "The bound application/window identity changed before post-action capture.")
+  }
+  guard
+    let expectedWindowId = session.targetWindowId,
+    number(identity["windowId"]).map(Int.init) == expectedWindowId,
+    let bounds = mcpWindowGeometry(identity)
+  else {
+    return omitted("exact-target-window-changed", "The observed target window no longer matches the dispatched target.")
+  }
+  feedback["target"] = [
+    "application": [
+      "processIdentifier": identity["processIdentifier"] as Any,
+      "identifier": identity["bundleIdentifier"] as Any,
+    ],
+    "window": [
+      "id": expectedWindowId,
+      "bounds": bounds,
+      "geometryGeneration": session.sequence,
+    ],
+  ]
+  var perception = observation["perception"] as? [String: Any] ?? [:]
+  var windowCrop = perception["windowCrop"] as? [String: Any] ?? [
+    "source": "target-window",
+    "coordinateSpace": "screen",
+    "bounds": bounds,
+  ]
+  if var existing = windowCrop["screenshot"] as? [String: Any],
+    existing["dataUrl"] != nil {
+    existing["capturePhase"] = "post-action"
+    windowCrop["screenshot"] = existing
+    perception["windowCrop"] = windowCrop
+    observation["perception"] = perception
+    session.observation = observation
+    feedback["status"] = "captured"
+    feedback["source"] = "existing-post-action-observation"
+    return feedback
+  }
+  guard observation["screenRecordingGranted"] as? Bool == true else {
+    return omitted("screen-recording-permission-required", "Screen Recording permission is required for post-action visual feedback.")
+  }
+  let capture = mcpCaptureScreenshot(
+    bounds: ["windowId": expectedWindowId],
+    includeScreenshotData: true
+  )
+  guard var screenshot = capture["screenshot"] as? [String: Any] else {
+    var result = omitted("post-action-capture-failed", "The exact target-window post-action capture failed.")
+    result["captureError"] = capture["error"] ?? "unknown"
+    return result
+  }
+  screenshot["capturePhase"] = "post-action"
+  windowCrop["bounds"] = bounds
+  windowCrop["screenshot"] = screenshot
+  perception["windowCrop"] = windowCrop
+  observation["perception"] = perception
+  session.observation = observation
+  feedback["status"] = screenshot["dataUrl"] == nil ? "omitted" : "captured"
+  feedback["source"] = "exact-target-window"
+  if let omission = screenshot["imageContentOmitted"] {
+    feedback["omission"] = omission
+  }
+  return feedback
 }
 
 func mcpEvidenceWithVisualProof(
@@ -6078,6 +6209,17 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
   if let visualProof = evidence?["visualProof"] as? [String: Any] {
     compact["visualProof"] = mcpCompactVisualProof(visualProof)
   }
+  if let postActionVisual = result["postActionVisual"] as? [String: Any] {
+    compact["postActionVisual"] = mcpCompactPostActionVisual(postActionVisual)
+  }
+  return mcpPrunedJsonObject(compact)
+}
+
+func mcpCompactPostActionVisual(_ visual: [String: Any]) -> [String: Any] {
+  var compact: [String: Any] = [:]
+  for key in ["capturePhase", "mode", "status", "executed", "dispatch", "observationSequence", "stability", "settled", "source", "target", "omission"] {
+    mcpAssign(&compact, key, visual[key])
+  }
   return mcpPrunedJsonObject(compact)
 }
 
@@ -6345,6 +6487,11 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
         "message": limitation["message"] ??
           "Computer Use evidence is incomplete.",
       ]
+    }
+    if let postActionVisual = result["postActionVisual"] as? [String: Any] {
+      resultFact["postActionVisual"] = mcpCompactPostActionVisual(
+        postActionVisual
+      )
     }
     mcpAssign(&essential, "result", resultFact)
   }
@@ -6731,14 +6878,18 @@ func mcpTakeImageContent(
   let mimeType = screenshot["mimeType"] as? String ?? "image/png"
   screenshot["imageContentIncluded"] = true
   screenshot["imageContentSource"] = source
+  var metadata: [String: Any] = [
+    "computerUse/source": source,
+    "codex/imageDetail": source == "target-window" ? "high" : "auto",
+  ]
+  if let capturePhase = screenshot["capturePhase"] as? String {
+    metadata["computerUse/capturePhase"] = capturePhase
+  }
   return [
     "type": "image",
     "data": data,
     "mimeType": mimeType,
-    "_meta": [
-      "computerUse/source": source,
-      "codex/imageDetail": source == "target-window" ? "high" : "auto",
-    ],
+    "_meta": metadata,
   ]
 }
 
@@ -6908,6 +7059,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "observationId": stringSchema("Observation id returned for the current binding generation."),
         "elementIndex": integerSchema("Optional indexed Accessibility property selector for setText or selectText.", 0, 79),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
+        "postActionVisual": enumSchema(["auto", "always", "never"], "Exact target-window image after successful dispatch. auto captures only when post-action AX content is empty; always explicitly requests it; never disables it. Defaults to auto."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ], required: ["action"]),
     ],

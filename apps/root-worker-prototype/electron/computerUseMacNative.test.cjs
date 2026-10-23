@@ -109,6 +109,65 @@ test("Swift target-bound AX success payloads explicitly report dispatch", () => 
   }
 });
 
+test("Swift MCP action post visual captures only exact post-dispatch target windows", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const actionStart = helperSource.indexOf("func mcpRunAction(");
+  const visualStart = helperSource.indexOf(
+    "func mcpPostActionVisualFeedback(",
+    actionStart,
+  );
+  const visualEnd = helperSource.indexOf(
+    "func mcpEvidenceWithVisualProof(",
+    visualStart,
+  );
+  const actionSource = helperSource.slice(actionStart, visualStart);
+  const visualSource = helperSource.slice(visualStart, visualEnd);
+
+  assert.ok(actionStart >= 0);
+  assert.ok(visualStart > actionStart);
+  assert.ok(visualEnd > visualStart);
+  assert.match(
+    actionSource,
+    /observeMcpSession\(session, reason: "post-action"\)[\s\S]*mcpPostActionVisualFeedback\(/,
+  );
+  assert.doesNotMatch(
+    helperSource.slice(
+      helperSource.indexOf('reason: "pre-action"', actionStart),
+      helperSource.indexOf('reason: "post-action"', actionStart),
+    ),
+    /mcpPostActionVisualFeedback|mcpCaptureScreenshot/,
+  );
+  assert.match(
+    visualSource,
+    /status == "completed" && evidenceObject\?\["dispatched"\] as\? Bool == true/,
+  );
+  assert.match(
+    visualSource,
+    /mode == "auto" && !accessibilityElements\.isEmpty/,
+  );
+  assert.match(
+    visualSource,
+    /mcpBindingIdentityMatches\(identity, bindingIdentity\)/,
+  );
+  assert.match(
+    visualSource,
+    /number\(identity\["windowId"\]\)\.map\(Int\.init\) == expectedWindowId/,
+  );
+  assert.match(
+    visualSource,
+    /bounds: \["windowId": expectedWindowId\],[\s\S]*includeScreenshotData: true/,
+  );
+  assert.match(visualSource, /"capturePhase": "post-action"/);
+  assert.match(visualSource, /"stability": "immediate"/);
+  assert.match(visualSource, /"settled": false/);
+  assert.match(
+    visualSource,
+    /"screen-recording-permission-required"/,
+  );
+  assert.match(visualSource, /"post-action-capture-failed"/);
+  assert.match(visualSource, /feedback\["source"\] = "exact-target-window"/);
+});
+
 test("Swift coordinate click verifies exact-window ownership before bounded AX dispatch", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const hitStart = helperSource.indexOf("func hitTestExactWindowTarget(");

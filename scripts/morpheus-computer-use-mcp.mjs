@@ -215,6 +215,10 @@ const TOOL_DEFINITIONS = [
         includeScreenshotData: booleanSchema(
           "Include bounded screenshots as native MCP image content blocks. Defaults to false.",
         ),
+        postActionVisual: enumSchema(
+          ["auto", "always", "never"],
+          "Exact target-window image after successful dispatch. auto captures only when post-action AX content is empty; always explicitly requests it; never disables it. Defaults to auto.",
+        ),
         includeDiagnostics: booleanSchema(
           "Include the full internal session result for explicit debugging. Defaults to false.",
         ),
@@ -695,6 +699,7 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
   const traceCursor = managerTraceCursor(session.manager);
   const state = await session.manager.act(prepared.action, {
     guard: prepared.guard,
+    postActionVisual: normalizePostActionVisual(args.postActionVisual),
   });
   const traceItem = newTraceItemForAction(
     state,
@@ -713,10 +718,28 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
     policy: traceItem?.policy ?? null,
     evidence: traceItem?.evidence ?? null,
     audit: traceItem?.audit ?? null,
+    postActionVisual: traceItem?.postActionVisual ?? null,
     error: traceItem?.error ?? null,
     permissions: permissionsFromState(state),
-    state: sanitizeState(state, args),
+    state: sanitizeState(state, {
+      ...args,
+      preservePostActionVisualData:
+        traceItem?.postActionVisual?.status === "captured",
+    }),
   };
+}
+
+function normalizePostActionVisual(value) {
+  if (value === undefined) {
+    return "auto";
+  }
+  if (!["auto", "always", "never"].includes(value)) {
+    throw jsonRpcError(
+      -32602,
+      "postActionVisual must be auto, always, or never",
+    );
+  }
+  return value;
 }
 
 async function bindApp({ args, managerFactory, sessions, commitBinding }) {
@@ -1354,7 +1377,28 @@ function compactActionResult(result) {
   if (evidence.visualProof) {
     compact.visualProof = compactVisualProof(evidence.visualProof);
   }
+  if (result?.postActionVisual) {
+    compact.postActionVisual = compactPostActionVisual(
+      result.postActionVisual,
+    );
+  }
   return pruneEmpty(compact);
+}
+
+function compactPostActionVisual(visual) {
+  return pruneEmpty({
+    capturePhase: visual?.capturePhase,
+    mode: visual?.mode,
+    status: visual?.status,
+    executed: visual?.executed,
+    dispatch: visual?.dispatch,
+    observationSequence: visual?.observationSequence,
+    stability: visual?.stability,
+    settled: visual?.settled,
+    source: visual?.source,
+    target: visual?.target,
+    omission: visual?.omission,
+  });
 }
 
 function compactVisualProof(proof) {
@@ -1697,8 +1741,50 @@ function compactFallbackResult(result) {
     matchCount: result.matchCount,
     dispatched: result.dispatched,
     limitation: result.limitation,
+    visualProof: result.visualProof
+      ? compactVisualProof(result.visualProof)
+      : undefined,
+    postActionVisual: compactFallbackPostActionVisual(
+      result.postActionVisual,
+    ),
     matches: Array.isArray(result.matches)
       ? result.matches.slice(0, 1)
+      : undefined,
+  });
+}
+
+function compactFallbackPostActionVisual(visual) {
+  if (!visual || typeof visual !== "object") {
+    return undefined;
+  }
+  return pruneEmpty({
+    capturePhase: visual.capturePhase,
+    mode: visual.mode,
+    status: visual.status,
+    executed: visual.executed,
+    dispatch: visual.dispatch,
+    observationSequence: visual.observationSequence,
+    stability: visual.stability,
+    settled: visual.settled,
+    source: visual.source,
+    target: visual.target
+      ? {
+          application: visual.target.application,
+          window: visual.target.window
+            ? {
+                id: visual.target.window.id,
+                bounds: visual.target.window.bounds,
+                geometryGeneration:
+                  visual.target.window.geometryGeneration,
+              }
+            : undefined,
+        }
+      : undefined,
+    omission: visual.omission
+      ? {
+          code: visual.omission.code,
+          message: visual.omission.message,
+        }
       : undefined,
   });
 }
@@ -1751,6 +1837,9 @@ function essentialCompactFacts(value) {
           limitation: limitation
             ? { code: limitation.code, message: limitation.message }
             : undefined,
+          postActionVisual: compactFallbackPostActionVisual(
+            value.result.postActionVisual,
+          ),
         }
       : undefined,
     execution: value?.execution
@@ -1925,6 +2014,9 @@ function takeImageContent(screenshot, source, images) {
     mimeType: screenshot.mimeType ?? match[1] ?? "image/png",
     _meta: {
       "computerUse/source": source,
+      ...(screenshot.capturePhase
+        ? { "computerUse/capturePhase": screenshot.capturePhase }
+        : {}),
       "codex/imageDetail": source === "target-window" ? "high" : "auto",
     },
   });
@@ -1933,7 +2025,14 @@ function takeImageContent(screenshot, source, images) {
 function permissionsFromState(state) {
   const observation = state?.observation ?? null;
   return {
-    screenRecording: observation?.screenshot ? "granted" : "unknown",
+    screenRecording:
+      observation?.screenRecordingGranted === true
+        ? "granted"
+        : observation?.screenRecordingGranted === false
+          ? "denied"
+          : observation?.screenshot
+            ? "granted"
+            : "unknown",
     accessibilityTrusted:
       typeof observation?.accessibilityTrusted === "boolean"
         ? observation.accessibilityTrusted
@@ -2191,6 +2290,10 @@ function stripScreenshotData(screenshot, args = {}) {
   }
   if (
     args.includeScreenshotData !== true &&
+    !(
+      args.preservePostActionVisualData === true &&
+      screenshot.capturePhase === "post-action"
+    ) &&
     Object.hasOwn(screenshot, "dataUrl")
   ) {
     delete screenshot.dataUrl;
