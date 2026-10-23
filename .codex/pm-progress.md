@@ -257,16 +257,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: code-health-62 exact partition
   files: the single historical forbidden-justification rendering test and only the current permissions adapter test module/local fixture
   base_commit: `eae0eea5b`
-  status: owner_complete_pending_merge
+  status: canonical_merged_complete
   design_intent: Restore the explicit Forbidden policy justification rendering contract as its own narrow permissions presentation slice.
   current_problem_model: code-health-62 proved `justification_is_included_in_forbidden_exec_approval_requirement` is the sole missing member of its six-test group; no current equivalent protects the exact user-visible reason.
   invariants: Forbidden policy decision, matched-prefix rendering, justification text and wrapper command formatting remain unchanged.
   prohibited_paths: No production copy change, API/visibility change, broad harness, weak contains-only assertion or bundling other backlog slices.
   expected_shape: Mechanically adapt the one historical test into the existing permissions adapter test module and assert the complete `ExecApprovalRequirement::Forbidden` reason.
   regression_matrix: Exact test nonzero; full permissions-service suite; affected command-service consumer; permissions lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
-  next_action: PM reviews and merges owner commits from dev-3.
-  validation: Confirmed no current permissions adapter equivalent, then mechanically restored the historical explicit `rm` Forbidden policy input through `exec_approval_requirement_for_test`. The complete enum equality protects the exact user-visible reason ``rm -rf /some/important/folder` rejected: destructive command`, including wrapper command rendering and justification priority over the default forbidden-policy wording. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Selected exact test passed 1/1; permissions-service passed 66/66; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed.
-  commit: owner `07f8ba1ee`; owner progress pending.
+  next_action: None; test-only change requires no app-server build, Capsule or runtime restart.
+  validation: Confirmed no current permissions adapter equivalent, then mechanically restored the historical explicit `rm` Forbidden policy input through `exec_approval_requirement_for_test`. The complete enum equality protects the exact user-visible reason ``rm -rf /some/important/folder` rejected: destructive command`, including wrapper command rendering and justification priority over the default forbidden-policy wording. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Selected exact test passed 1/1; permissions-service passed 66/66; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed. PM merged by Git as canonical `974b78e3d` and reran the complete canonical permissions-service suite successfully at 66/66.
+  commit: owner `07f8ba1ee`; owner progress `8cc3e0e17`; canonical merge `974b78e3d`.
 
 - id: code-health-62-exec-policy-precedence-tests
   owner: /self/owner_dev_3
