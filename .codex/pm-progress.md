@@ -29,10 +29,10 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `fb1704b93`
   files: MarkdownContent/MarkdownImage renderer identity and focused mounted-component tests; local image IPC/security contract and unrelated RightPanel behavior excluded
   base_commit: `fb1704b93`
-  status: deving
-  next_action: Original Markdown image owner stabilizes renderer/component identity, adds a parent-rerender regression proving no image remount/read/blob churn/layout collapse, obtains fixed-reviewer Pass and runs focused frontend validation.
-  validation: Installed release `sha256:0c13d4f2...` reproduced the regression on the 30-image Markdown preview. A 10-second CDP MutationObserver recorded 90 image additions, 60 removals and 90 `src` changes; image count alternated `0 ↔ 30` and the first blob URL changed four times. Likely cause is the inline ReactMarkdown `components.img` function receiving a new component identity on unrelated parent renders.
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: Build one complete Runtime Capsule with the Compact follow-up, restart once, and repeat the installed 30-image MutationObserver check.
+  validation: Installed release `sha256:0c13d4f2...` reproduced 90 image additions, 60 removals and 90 `src` changes in 10 seconds, with image count alternating `0 ↔ 30`. The fix moves the stateful image renderer to module scope and passes the resolved base path through the existing context, so unrelated parent renders preserve DOM identity, reads and blob URLs while real target/base-path changes still reload and revoke. Fixed reviewer passed. Owner and canonical browser regression passed 1/1; canonical Markdown/Conversation tests passed 73/73; production build and diff checks passed.
+  commit: owner `20a9c90f4a9ca0a8fce1fdd0249b845fc7c01ea7`; canonical merge `62cc823e3`
 
 - id: compact-canonical-tools-anchor
   owner: /self/owner_dev_2
@@ -43,10 +43,10 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `4aea37b5d`
   files: Conversation/thread Compact projection and focused tests; Markdown/Electron local image paths excluded
   base_commit: `4aea37b5d`
-  status: installed_effective
-  next_action: None.
-  validation: Installed baseline `/tmp/morpheus-compact-tools-top-baseline.png` and CDP DOM proved `Initialization Tools · Tools` had remained the first conversation item. The fix matches the typed canonical initializationTools/compactionTools item and moves it only when a latest committed Compact has a following ordinary Init Context; provisional/no-Compact/missing-context paths retain prior behavior. Conversation/thread/virtualization focused tests passed, including the cross-turn fixture; canonical combined focused suite passed 514/514; production renderer build and diff check passed. Fixed reviewer passed after three rounds. Installed CDP verification on release `sha256:0c13d4f2a358633297fcabcd63fc811d859b1188c08bdc815aa0881f0b49eb5e` showed marker/summary first, ordinary Init Context next, and canonical Initialization Tools afterward; the Tools entry id `e27f6188-08f8-4c22-90e5-8a53305988b2:section:0` appeared exactly once. Reload preserved the same ordering and exactly-one result.
-  commit: owner `38c7df1fa8c3e339f4113d9618c0f952e853e64e`; canonical merge `ea0add258`
+  status: merged_pending_capsule_delivery
+  next_action: Build one complete Runtime Capsule with the Markdown stability fix, restart once, then verify the immediate post-Compact live order before reload and the identical restored order afterward.
+  validation: The reopened installed investigation found a live-only gap: a completed Compact marker could retain `startedAtMs` without `completedAtMs`, while a later ordinary Init Context in the same turn already proved recovery completion. Cold reload removed that transient timestamp, so the old acceptance only observed the correct final projection. The follow-up accepts a same-turn post-marker ordinary injected context as typed commit proof, explicitly excluding initializationTools/compactionTools and cross-turn contexts. Fixed reviewer passed. Canonical Conversation/thread/virtualization tests passed 451/451; production build and diff checks passed.
+  commit: initial owner `38c7df1fa8c3e339f4113d9618c0f952e853e64e`; initial canonical merge `ea0add258`; follow-up owner `3710cd4fca0134eeb779b54118e4a3750b0f08e0`; follow-up canonical merge `fdabadc49`
 
 - id: markdown-local-image-rendering
   owner: /self/owner_dev_3
