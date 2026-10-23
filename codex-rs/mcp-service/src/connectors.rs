@@ -542,11 +542,15 @@ pub fn with_app_plugin_sources(
 #[cfg(test)]
 mod tests {
     use config_service::ConfigBuilder;
+    use config_service::CONFIG_TOML_FILE;
+    use codex_connectors_api::merge::plugin_connector_to_app_info;
     use codex_connectors_api::metadata::connector_install_url;
     use codex_connectors_api::metadata::sanitize_name;
     use codex_features::Feature;
+    use mcp_types::CodexAppsAuthContext;
     use mcp_types::McpTool;
     use mcp_types::ToolAnnotations;
+    use plugin_service_api::DisabledPluginRuntime;
     use pretty_assertions::assert_eq;
     use tempfile::tempdir;
 
@@ -776,6 +780,109 @@ mod tests {
                 is_enabled: true,
                 plugin_display_names: Vec::new(),
             }]
+        );
+    }
+
+    #[tokio::test]
+    async fn tool_suggest_connector_ids_include_configured_tool_suggest_discoverables() {
+        let codex_home = tempdir().expect("tempdir should succeed");
+        std::fs::write(
+            codex_home.path().join(CONFIG_TOML_FILE),
+            r#"
+[tool_suggest]
+discoverables = [
+  { type = "connector", id = "connector_2128aebfecb84f64a069897515042a44" },
+  { type = "plugin", id = "slack@openai-curated" },
+  { type = "connector", id = "   " }
+]
+"#,
+        )
+        .expect("write config");
+        let config = ConfigBuilder::default()
+            .codex_home(codex_home.path().to_path_buf())
+            .build()
+            .await
+            .expect("config should load");
+        let plugin_runtime = DisabledPluginRuntime;
+
+        assert_eq!(
+            tool_suggest_connector_ids(&config, &plugin_runtime).await,
+            HashSet::from(["connector_2128aebfecb84f64a069897515042a44".to_string()])
+        );
+    }
+
+    #[tokio::test]
+    async fn tool_suggest_connector_ids_exclude_disabled_tool_suggestions() {
+        let codex_home = tempdir().expect("tempdir should succeed");
+        std::fs::write(
+            codex_home.path().join(CONFIG_TOML_FILE),
+            r#"
+[tool_suggest]
+discoverables = [
+  { type = "connector", id = "connector_calendar" },
+  { type = "connector", id = "connector_gmail" }
+]
+disabled_tools = [
+  { type = "connector", id = "connector_calendar" }
+]
+"#,
+        )
+        .expect("write config");
+        let config = ConfigBuilder::default()
+            .codex_home(codex_home.path().to_path_buf())
+            .build()
+            .await
+            .expect("config should load");
+        let plugin_runtime = DisabledPluginRuntime;
+
+        assert_eq!(
+            tool_suggest_connector_ids(&config, &plugin_runtime).await,
+            HashSet::from(["connector_gmail".to_string()])
+        );
+    }
+
+    #[tokio::test]
+    async fn tool_suggest_uses_connector_id_fallback_when_directory_cache_is_empty() {
+        let codex_home = tempdir().expect("tempdir should succeed");
+        std::fs::write(
+            codex_home.path().join(CONFIG_TOML_FILE),
+            r#"
+[features]
+apps = true
+
+[tool_suggest]
+discoverables = [
+  { type = "connector", id = "connector_gmail" }
+]
+"#,
+        )
+        .expect("write config");
+        let config = ConfigBuilder::default()
+            .codex_home(codex_home.path().to_path_buf())
+            .build()
+            .await
+            .expect("config should load");
+        let auth_context = CodexAppsAuthContext {
+            uses_codex_backend: true,
+            account_id: Some("account".to_string()),
+            chatgpt_user_id: None,
+            is_workspace_account: false,
+        };
+        let plugin_runtime = DisabledPluginRuntime;
+        let discoverable_tools = list_tool_suggest_discoverable_tools_with_auth(
+            &config,
+            &plugin_runtime,
+            Some(&auth_context),
+            &[],
+        )
+        .await
+        .expect("discoverable tools should load");
+
+        assert_eq!(
+            discoverable_tools,
+            vec![DiscoverableTool::from(plugin_connector_to_app_info(
+                "connector_gmail".to_string(),
+            ))]
         );
     }
 }
