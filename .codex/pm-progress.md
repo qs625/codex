@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_audit
   depends_on: code-health-49 through code-health-68
   files: historical `84780e92c0^:codex-rs/execpolicy-loader/src/tests.rs`, its Windows companion tests, current owner test modules and durable accounting documentation only unless a concrete uncovered residual is proven
-  base_commit: `e8ba763ee`
-  status: owner_assigned
+  base_commit: `4fc0bec22`
+  status: owner_complete_pending_merge
   design_intent: Prove item-by-item that the historical 76 main tests have a current owner or an evidenced current equivalent, and separately classify all five Windows-only tests without treating macOS non-execution as coverage.
   current_problem_model: Incremental tranches now claim closure of the main-file residual, but completion still requires a fresh exact-name accounting against canonical current state; Windows-only cases remain a distinct platform evidence question.
   invariants: Historical inputs and assertions are the accounting authority; migrated, equivalent and residual are distinct statuses; platform-gated tests are never counted as executed on macOS.
   prohibited_paths: No count-only summary, fuzzy name matching, inference from passing suite totals, production/API changes, bulk reintroduction of the old monolith, or silently classifying Windows cases as covered.
   expected_shape: Produce a durable exact 76+5 table with historical test name, current owner/equivalent evidence, status and platform execution evidence; reconcile counts mechanically; identify any true residual as a separately bounded follow-up rather than hiding it in the audit.
   regression_matrix: Exact historical extraction and duplicate/count checks; exact current symbol searches; canonical ownership references; reviewer independent spot-check across every ownership group and all Windows cases; `git diff --check`. Run focused tests only if the audit uncovers and implements a missing test, otherwise this is documentation-only.
-  next_action: Owner synchronizes dev-3, creates the named branch, builds the exact durable accounting, obtains fixed-reviewer Pass and commits; do not implement a newly found residual without PM re-scoping.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges the documentation-only audit, then schedules the one cross-platform absolute requested-prefix residual and the five Windows-only permissions-contract residuals as separately bounded follow-ups; do not implement either residual tranche in this audit.
+  validation: Historical extraction mechanically confirmed 76/76 unique main tests and 5/5 unique Windows companion tests, with zero duplicates and zero cross-file overlap. Exact current-name search found 71/76 main names and 0/5 Windows names. Main ownership reconciles as config 8 + loader 14 + permissions/manager 54 = 76; final status reconciles as 71 migrated + 4 current-equivalent + 6 residual = 81. The only main residual is `requested_prefix_rule_can_approve_absolute_path_commands`; all five Windows cases remain residual because current parser/classifier evidence is partial and no native-Windows permissions adapter/direct-decision outcome was executed. Fixed reviewer `/self/owner_dev_3/reviewer` independently checked the extraction, counts, ownership groups, five absent-main classifications, all Windows cases, predecessor commit ancestry and follow-up briefs, and approved with no findings. Documentation-only: no Rust test, build, rustfmt or lint was run. `git diff --check` passed.
+  commit: Owner audit `8787a3f59`; owner progress pending.
 
 - id: code-health-68-exec-policy-mixed-precedence-tests
   owner: /self/owner_dev_3
