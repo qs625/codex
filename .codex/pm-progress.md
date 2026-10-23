@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-46-service-test-target-audit
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `audit/code-health-46-service-test-target`
+  task_type: backend_test_infrastructure_audit
+  depends_on: canonical `df4511ff5`
+  files: read-only audit of current approval-service, permissions-service, skill-service and plugin-service all-target compile blockers; implementation scope pending PM approval of one coherent service/root cause
+  base_commit: `df4511ff5`
+  status: owner_audit_pending
+  design_intent: Restore one service's owning test target as a reliable validation boundary by removing or narrowing stale test harness paths, without rebuilding broad runtime facades or mixing unrelated services.
+  current_problem_model: The code-health-44 workspace/service sweep was blocked in four service test targets before it could classify their downstream warnings. Those failures may be stale imports, missing modules, obsolete mocks or real production contract drift; warning cascades after an early compile error are not deletion evidence.
+  invariants: Production service APIs, runtime dispatch, shared protocol/schema and provider-neutral boundaries remain unchanged during audit; each proposed fix must identify its current narrow owner and replacement contract.
+  prohibited_paths: No code edits during audit; no disabling tests/modules, warning suppression, broad facade restoration, production dependency added only for tests, cross-service mega-tranche or inference from cascading warnings.
+  expected_shape: Reproduce each blocker or a representative authoritative command, classify exact first errors and shared root causes, rank at most three single-service candidates by leverage/risk, and recommend one smallest coherent repair or deletion tranche with before/after ownership.
+  regression_matrix: Audit report names authoritative commands, first-error groups, caller/history/current-owner evidence, expected changed files, full owning test-target gate, production lib/debug app-server checks, conflict boundary and Capsule need.
+  next_action: Sync dev-3, perform read-only audit and report ranked candidates before editing.
+  validation: Pending.
+  commit: None; audit stage.
+
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
