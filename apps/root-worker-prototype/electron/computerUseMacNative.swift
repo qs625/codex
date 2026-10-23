@@ -6710,31 +6710,54 @@ func mcpEnforceAppInterfaceCompactBudget(_ value: [String: Any]) -> [String: Any
     }
   }
   let essential = mcpEssentialCompactFacts(value)
-  var safetyCandidate: [String: Any] = [
-    "protocol": "computer-use-facts-v1",
-    "ok": value["ok"] as? Bool == true,
-    "tool": value["tool"] ?? "computer.unknown",
-    "status": value["status"] ?? "unknown",
-  ]
-  mcpAssign(&safetyCandidate, "binding", essential["binding"])
-  mcpAssign(
-    &safetyCandidate,
-    "observationRef",
-    exactObservationReference(elementLimit: 0)
-  )
-  mcpAssign(&safetyCandidate, "action", essential["action"])
-  if let result = essential["result"] as? [String: Any],
-    let safetyEvidence = mcpMinimalSafetyEvidence(result) {
-    safetyCandidate["safetyEvidence"] = safetyEvidence
-  }
-  if let execution = essential["execution"] as? [String: Any] {
-    safetyCandidate["execution"] = [
-      "executed": execution["executed"] as? Bool == true,
-    ]
-  }
-  safetyCandidate = mcpPrunedJsonObject(safetyCandidate)
-  if mcpJsonByteCount(safetyCandidate) <= mcpCompactBudgetBytes {
-    return safetyCandidate
+  for causeStringBudget in [80, 48, 32, 24, 16, 12, 8, 4] {
+    let result = essential["result"] as? [String: Any]
+    let safetyEvidence = result.flatMap(mcpMinimalSafetyEvidence)
+    let executed = (essential["execution"] as? [String: Any])?["executed"]
+      as? Bool
+    let includeSafetyEvidenceOptions =
+      executed == false && safetyEvidence != nil ? [true, false] : [true]
+    for includeSafetyEvidence in includeSafetyEvidenceOptions {
+      var safetyCandidate: [String: Any] = [
+        "protocol": "computer-use-facts-v1",
+        "ok": value["ok"] as? Bool == true,
+        "tool": value["tool"] ?? "computer.unknown",
+        "status": value["status"] ?? "unknown",
+      ]
+      mcpAssign(&safetyCandidate, "binding", binding)
+      mcpAssign(
+        &safetyCandidate,
+        "observationRef",
+        exactObservationReference(elementLimit: 0)
+      )
+      mcpAssign(&safetyCandidate, "action", essential["action"])
+      if let policy = essential["policy"] {
+        safetyCandidate["policy"] = mcpBoundCompactUtf8Strings(
+          policy,
+          maxBytes: causeStringBudget
+        )
+      }
+      if let limitation = result?["limitation"] {
+        safetyCandidate["result"] = [
+          "limitation": mcpBoundCompactUtf8Strings(
+            limitation,
+            maxBytes: causeStringBudget
+          ),
+        ]
+      }
+      if includeSafetyEvidence, let safetyEvidence = safetyEvidence {
+        safetyCandidate["safetyEvidence"] = safetyEvidence
+      }
+      if let execution = essential["execution"] as? [String: Any] {
+        safetyCandidate["execution"] = [
+          "executed": execution["executed"] as? Bool == true,
+        ]
+      }
+      safetyCandidate = mcpPrunedJsonObject(safetyCandidate)
+      if mcpJsonByteCount(safetyCandidate) <= mcpCompactBudgetBytes {
+        return safetyCandidate
+      }
+    }
   }
   return [
     "protocol": "computer-use-facts-v1",
@@ -6808,7 +6831,14 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
   }
   if let policy = policy {
     var policyFact: [String: Any] = [:]
-    for key in ["kind", "allowed", "reason"] {
+    for key in [
+      "kind",
+      "allowed",
+      "reason",
+      "riskLevel",
+      "requiresConfirmation",
+      "confirmationSatisfied",
+    ] {
       mcpAssign(&policyFact, key, policy[key])
     }
     mcpAssign(&essential, "policy", policyFact)
@@ -6937,6 +6967,11 @@ func mcpFitEssentialFactsToBudget(
   ]
   mcpAssign(&safetyMinimal, "action", essential["action"])
   mcpAssign(&safetyMinimal, "binding", essential["binding"])
+  mcpAssign(&safetyMinimal, "policy", essential["policy"])
+  if let result = essential["result"] as? [String: Any],
+    let limitation = result["limitation"] {
+    safetyMinimal["result"] = ["limitation": limitation]
+  }
   if let result = essential["result"] as? [String: Any],
     let safetyEvidence = mcpMinimalSafetyEvidence(result) {
     safetyMinimal["safetyEvidence"] = safetyEvidence

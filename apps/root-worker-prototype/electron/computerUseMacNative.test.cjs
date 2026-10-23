@@ -1048,6 +1048,135 @@ struct Probe {
         ),
       ],
     ])
+    let appInterfaceBlockedCompacts = [
+      (
+        "backgroundAxWindowOnly",
+        [
+          "kind": "target-bound-action-unsupported",
+          "allowed": false,
+          "reason": "The exact window exposes no actionable AX content node.",
+        ] as [String: Any],
+        [
+          "code": "background-exact-window-routing-unsupported",
+          "message": "Coordinate fallback is unavailable for a background exact window.",
+        ] as [String: Any]
+      ),
+      (
+        "permissionDenied",
+        [
+          "kind": "needs-permission",
+          "allowed": false,
+          "reason": "Accessibility permission is required.",
+        ] as [String: Any],
+        [
+          "code": "accessibility-permission-required",
+          "message": "Accessibility permission is not trusted.",
+        ] as [String: Any]
+      ),
+      (
+        "confirmationBlocked",
+        [
+          "kind": "needs-confirmation",
+          "allowed": false,
+          "reason": "Explicit confirmation is required.",
+          "riskLevel": "high",
+          "requiresConfirmation": true,
+          "confirmationSatisfied": false,
+        ] as [String: Any],
+        [
+          "code": "confirmation-required",
+          "message": "The action was blocked pending confirmation.",
+        ] as [String: Any]
+      ),
+      (
+        "unsupported",
+        [
+          "kind": "target-bound-action-unsupported",
+          "allowed": false,
+          "reason": "No safe target-bound implementation is available.",
+        ] as [String: Any],
+        [
+          "code": "target-bound-action-unsupported",
+          "message": "The requested action is unsupported.",
+        ] as [String: Any]
+      ),
+    ].reduce(into: [String: [String: Any]]()) { output, blockedCase in
+      output[blockedCase.0] = mcpEnforceCompactBudget([
+        "protocol": "computer-use-facts-v1",
+        "ok": false,
+        "tool": "computer.act",
+        "status": "blocked",
+        "binding": [
+          "token": exactBindingToken,
+          "application": [
+            "processIdentifier": 4242,
+            "identifier": "com.openai.codex",
+          ],
+          "window": ["id": 416674],
+        ],
+        "observationRef": [
+          "observationId": "cua-observation-installed-shape",
+          "generation": 17,
+          "geometry": ["x": 0, "y": 0, "width": 1200, "height": 900],
+          "elementReferenceKind": "ax-property-selector-v1",
+          "elements": [["id": 1, "role": "AXWindow", "label": longText]],
+        ],
+        "action": ["type": "click", "x": 780, "y": 680],
+        "policy": blockedCase.1,
+        "result": [
+          "ok": false,
+          "dispatched": false,
+          "limitation": blockedCase.2,
+          "recipient": [
+            "initial": [
+              "verified": false,
+              "processIdentifier": 4242,
+              "applicationIdentifier": "com.openai.codex",
+              "windowId": 416674,
+              "verifiedBy": (0..<100).map {
+                "recipient-proof-\\($0)-\\(longText)"
+              },
+              "noise": Dictionary(
+                uniqueKeysWithValues: (0..<100).map {
+                  ("recipient-\\($0)", longText)
+                }
+              ),
+            ],
+            "before": [
+              "verified": false,
+              "processIdentifier": 4242,
+              "applicationIdentifier": "com.openai.codex",
+              "windowId": 416674,
+              "verifiedBy": (0..<100).map {
+                "recipient-proof-\\($0)-\\(longText)"
+              },
+            ],
+            "after": [
+              "verified": false,
+              "processIdentifier": 4242,
+              "applicationIdentifier": "com.openai.codex",
+              "windowId": 416674,
+              "verifiedBy": (0..<100).map {
+                "recipient-proof-\\($0)-\\(longText)"
+              },
+            ],
+          ],
+          "executionEvidence": [
+            "strength": "not-dispatched",
+            "consumptionAcknowledged": false,
+            "verifiedBy": (0..<100).map {
+              "execution-proof-\\($0)-\\(longText)"
+            },
+          ],
+        ],
+        "execution": ["executed": false, "dispatch": "none"],
+        "noise": Dictionary(
+          uniqueKeysWithValues: (0..<100).map {
+            ("field-\\($0)", longText)
+          }
+        ),
+      ])
+    }
     let impossibleAppInterfaceCompact = mcpEnforceCompactBudget([
       "protocol": "computer-use-facts-v1",
       "ok": true,
@@ -1874,6 +2003,7 @@ struct Probe {
       "forcedFallback": forcedFallback,
       "appInterfaceCompactBytes": try jsonBytes(appInterfaceCompact),
       "appInterfaceCompact": appInterfaceCompact,
+      "appInterfaceBlockedCompacts": appInterfaceBlockedCompacts,
       "exactBindingToken": exactBindingToken,
       "exactObservationId": exactObservationId,
       "impossibleAppInterfaceCompactBytes": try jsonBytes(impossibleAppInterfaceCompact),
@@ -2373,6 +2503,59 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(
     output.appInterfaceCompact.observationRef.elementReferenceKind,
     "ax-property-selector-v1",
+  );
+  const blockedExpectations = {
+    backgroundAxWindowOnly: {
+      policy: "target-bound-action-unsupported",
+      limitation: "background-exact-window-routing-unsupported",
+    },
+    permissionDenied: {
+      policy: "needs-permission",
+      limitation: "accessibility-permission-required",
+    },
+    confirmationBlocked: {
+      policy: "needs-confirmation",
+      limitation: "confirmation-required",
+    },
+    unsupported: {
+      policy: "target-bound-action-unsupported",
+      limitation: "target-bound-action-unsupported",
+    },
+  };
+  for (const [name, expected] of Object.entries(blockedExpectations)) {
+    const compact = output.appInterfaceBlockedCompacts[name];
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(compact), "utf8") <= 1200,
+      name,
+    );
+    assert.equal(compact.status, "blocked", name);
+    assert.deepEqual(compact.action, { type: "click" }, name);
+    assert.equal(compact.binding.token, output.exactBindingToken, name);
+    assert.equal(compact.binding.application.processIdentifier, 4242, name);
+    assert.equal(compact.binding.application.identifier, "com.openai.codex", name);
+    assert.equal(compact.binding.window.id, 416674, name);
+    assert.equal(compact.execution.executed, false, name);
+    assert.ok(compact.safetyEvidence.recipient, name);
+    assert.equal(
+      compact.safetyEvidence.execution.consumptionAcknowledged,
+      false,
+      name,
+    );
+    assert.equal(compact.policy.kind, expected.policy, name);
+    assert.equal(compact.policy.allowed, false, name);
+    assert.ok(compact.policy.reason, name);
+    assert.equal(compact.result.limitation.code, expected.limitation, name);
+    assert.ok(compact.result.limitation.message, name);
+  }
+  assert.equal(
+    output.appInterfaceBlockedCompacts.confirmationBlocked.policy
+      .requiresConfirmation,
+    true,
+  );
+  assert.equal(
+    output.appInterfaceBlockedCompacts.confirmationBlocked.policy
+      .confirmationSatisfied,
+    false,
   );
   assert.ok(output.impossibleAppInterfaceCompactBytes <= 1200);
   assert.equal(output.impossibleAppInterfaceCompact.status, "failed");

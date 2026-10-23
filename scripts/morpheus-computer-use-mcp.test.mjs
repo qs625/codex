@@ -2546,6 +2546,191 @@ test("computer use final budget fallback preserves bounded three-stage safety ev
   assert.doesNotMatch(JSON.stringify(compact), /:null/);
 });
 
+test("computer use app-interface safety fallback preserves typed blocked causes", () => {
+  const longText = "blocked🙂".repeat(2_000);
+  const exactBinding = {
+    token: "cua-app-12345678-1234-1234-1234-123456789abc",
+    application: {
+      processIdentifier: 4242,
+      identifier: "com.openai.codex",
+    },
+    window: { id: 416674 },
+  };
+  const oversizedRecipientProof = {
+    verified: false,
+    processIdentifier: 4242,
+    applicationIdentifier: "com.openai.codex",
+    windowId: 416674,
+    verifiedBy: Array.from(
+      { length: 100 },
+      (_, index) => `recipient-proof-${index}-${longText}`,
+    ),
+    noise: Object.fromEntries(
+      Array.from({ length: 100 }, (_, index) => [
+        `recipient-${index}`,
+        longText,
+      ]),
+    ),
+  };
+  const cases = [
+    {
+      name: "background AXWindow-only coordinate click",
+      policy: {
+        kind: "target-bound-action-unsupported",
+        allowed: false,
+        reason: "The exact window exposes no actionable AX content node.",
+      },
+      limitation: {
+        code: "background-exact-window-routing-unsupported",
+        message:
+          "Coordinate fallback is unavailable for a background exact window.",
+      },
+    },
+    {
+      name: "permission denied",
+      policy: {
+        kind: "needs-permission",
+        allowed: false,
+        reason: "Accessibility permission is required.",
+      },
+      limitation: {
+        code: "accessibility-permission-required",
+        message: "Accessibility permission is not trusted.",
+      },
+    },
+    {
+      name: "confirmation blocked",
+      policy: {
+        kind: "needs-confirmation",
+        allowed: false,
+        reason: "Explicit confirmation is required.",
+        riskLevel: "high",
+        requiresConfirmation: true,
+        confirmationSatisfied: false,
+      },
+      limitation: {
+        code: "confirmation-required",
+        message: "The action was blocked pending confirmation.",
+      },
+    },
+    {
+      name: "unsupported",
+      policy: {
+        kind: "target-bound-action-unsupported",
+        allowed: false,
+        reason: "No safe target-bound implementation is available.",
+      },
+      limitation: {
+        code: "target-bound-action-unsupported",
+        message: "The requested action is unsupported.",
+      },
+    },
+  ];
+
+  for (const blockedCase of cases) {
+    const input = {
+      protocol: "computer-use-facts-v1",
+      ok: false,
+      tool: "computer.act",
+      status: "blocked",
+      binding: exactBinding,
+      observationRef: {
+        observationId: "cua-observation-installed-shape",
+        generation: 17,
+        geometry: { x: 0, y: 0, width: 1200, height: 900 },
+        elementReferenceKind: "ax-property-selector-v1",
+        elements: [{ id: 1, role: "AXWindow", label: longText }],
+      },
+      action: { type: "click", x: 780, y: 680 },
+      policy: blockedCase.policy,
+      result: {
+        ok: false,
+        dispatched: false,
+        limitation: blockedCase.limitation,
+        recipient: {
+          initial: oversizedRecipientProof,
+          before: oversizedRecipientProof,
+          after: oversizedRecipientProof,
+        },
+        executionEvidence: {
+          strength: "not-dispatched",
+          consumptionAcknowledged: false,
+          verifiedBy: Array.from(
+            { length: 100 },
+            (_, index) => `execution-proof-${index}-${longText}`,
+          ),
+        },
+      },
+      execution: { executed: false, dispatch: "none" },
+      noise: Object.fromEntries(
+        Array.from({ length: 100 }, (_, index) => [
+          `field-${index}`,
+          longText,
+        ]),
+      ),
+    };
+    const compact = enforceCompactBudget(input);
+
+    assert.equal(compact.status, "blocked", blockedCase.name);
+    assert.deepEqual(compact.action, { type: "click" }, blockedCase.name);
+    assert.deepEqual(compact.binding, exactBinding, blockedCase.name);
+    assert.equal(compact.execution.executed, false, blockedCase.name);
+    assert.ok(compact.safetyEvidence?.recipient, blockedCase.name);
+    assert.equal(
+      compact.safetyEvidence.execution?.consumptionAcknowledged,
+      false,
+      blockedCase.name,
+    );
+    assert.equal(compact.policy.kind, blockedCase.policy.kind, blockedCase.name);
+    assert.equal(
+      compact.policy.allowed,
+      blockedCase.policy.allowed,
+      blockedCase.name,
+    );
+    assert.ok(compact.policy.reason, blockedCase.name);
+    assert.equal(
+      compact.policy.requiresConfirmation,
+      blockedCase.policy.requiresConfirmation,
+      blockedCase.name,
+    );
+    assert.equal(
+      compact.result.limitation.code,
+      blockedCase.limitation.code,
+      blockedCase.name,
+    );
+    assert.ok(compact.result.limitation.message, blockedCase.name);
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(compact), "utf8") <= 1200,
+      blockedCase.name,
+    );
+    const smallBudgetCompact = enforceCompactBudget(input, 800);
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(smallBudgetCompact), "utf8") <= 800,
+      `${blockedCase.name} small budget`,
+    );
+    assert.deepEqual(
+      smallBudgetCompact.binding,
+      exactBinding,
+      `${blockedCase.name} small budget`,
+    );
+    assert.equal(
+      smallBudgetCompact.policy.kind,
+      blockedCase.policy.kind,
+      `${blockedCase.name} small budget`,
+    );
+    assert.equal(
+      smallBudgetCompact.result.limitation.code,
+      blockedCase.limitation.code,
+      `${blockedCase.name} small budget`,
+    );
+    assert.equal(
+      smallBudgetCompact.execution.executed,
+      false,
+      `${blockedCase.name} small budget`,
+    );
+  }
+});
+
 test("computer use app-interface budget never truncates exact binding identity", () => {
   const exactToken = `token-${"t".repeat(120)}`;
   const exactIdentifier = `com.example.${"i".repeat(100)}`;
