@@ -28,7 +28,6 @@ use config_service::McpServerToolConfig;
 use config_service::types::McpServerTransportConfig;
 use codex_config_types::ConfigLayerSource;
 use codex_utils_absolute_path::test_support::PathBufExt;
-use pretty_assertions::assert_eq;
 use protocol::protocol::HookEventName;
 use protocol::protocol::Product;
 use std::fs;
@@ -142,8 +141,13 @@ async fn load_config(codex_home: &Path, cwd: &Path) -> PluginsConfigInput {
 }
 
 
+#[path = "manager_tests/cache_refresh.rs"]
 mod cache_refresh;
+#[path = "manager_tests/install_and_read.rs"]
 mod install_and_read;
+#[path = "manager_tests/load_and_summary.rs"]
 mod load_and_summary;
+#[path = "manager_tests/marketplaces.rs"]
 mod marketplaces;
+#[path = "manager_tests/project_scope.rs"]
 mod project_scope;
