@@ -21,16 +21,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 ## Active Work
 
 - id: conversation-ui-redesign-v2
-  owner: /self/owner_dev_2
-  reviewer: /self/owner_dev_2/reviewer
-  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
-  branch: `design/conversation-ui-redesign-v2`
+  owner: /self/ui_design
+  reviewer: PM design-gate acceptance
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: `main` design-only delivery
   task_type: ui_product_design
   depends_on: canonical `ee55d74a6`
   files: new Conversation v2 design spec and dedicated baseline/reference/storyboard assets; product code and Browser redesign excluded
   base_commit: `ee55d74a6`
   status: designing
-  next_action: Capture the current installed Conversation baseline, gather step-specific real reference-app screenshots, generate one coherent contextual storyboard, obtain fixed-reviewer Pass, and return a design-only commit.
+  next_action: The dedicated UI-design subagent independently completes baseline/reference evidence, image generation, storyboard, Chinese interaction spec, asset checks and a design-only commit; dev-2 is no longer involved.
   validation: The user requires a concise Chinese interaction story in which every storyboard step includes the corresponding real reference-app screenshot. The brief covers long-conversation navigation, task entry, running/tool/subagent activity, detail inspection, approval/error/takeover, completion proof, Compact and reload/restored behavior while preserving typed audit facts and the existing three-column shell.
   commit: pending
 
