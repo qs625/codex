@@ -331,20 +331,6 @@ pub(super) fn apply_runtime_activity_items_from_persisted_turns(thread: &mut Thr
     apply_runtime_activity_items_from_turns(thread, &persisted_turns);
 }
 
-pub(super) fn apply_live_active_command_items_from_active_turn(
-    thread: &mut Thread,
-    active_turn: Option<&Turn>,
-) {
-    let mut exited_command_item_ids = reconcile_command_execution_exit_notifications(thread);
-    if let Some(active_turn) = active_turn {
-        collect_command_execution_exit_notification_ids(active_turn, &mut exited_command_item_ids);
-    }
-    let active_command_items = active_turn
-        .map(|turn| active_command_items_from_live_turn(turn, &exited_command_item_ids))
-        .unwrap_or_default();
-    thread.active_command_items = Some(active_command_items);
-}
-
 pub(super) fn apply_active_command_items_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],
@@ -368,27 +354,6 @@ pub(super) fn apply_active_command_items_from_rollout_items(
     reconcile_command_execution_exit_notifications(thread);
 }
 
-fn active_command_items_from_live_turn(
-    turn: &Turn,
-    exited_command_item_ids: &HashSet<String>,
-) -> Vec<ThreadItem> {
-    let mut reconciled_turn = turn.clone();
-    let exit_notifications = command_execution_exit_notifications_from_turn(&reconciled_turn);
-    reconcile_turn_command_execution_exit_notifications(&mut reconciled_turn, &exit_notifications);
-    reconciled_turn
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            ThreadItem::CommandExecution {
-                id,
-                status: CommandExecutionStatus::InProgress,
-                ..
-            } if !exited_command_item_ids.contains(id) => Some(item.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
 fn reconcile_command_execution_exit_notifications(thread: &mut Thread) -> HashSet<String> {
     let exit_notifications = command_execution_exit_notifications_from_turns(&thread.turns);
     let exited_command_item_ids = exit_notifications.keys().cloned().collect::<HashSet<_>>();
@@ -397,22 +362,6 @@ fn reconcile_command_execution_exit_notifications(thread: &mut Thread) -> HashSe
     }
     prune_completed_active_command_items(thread, &exited_command_item_ids);
     exited_command_item_ids
-}
-
-fn collect_command_execution_exit_notification_ids(
-    turn: &Turn,
-    exited_command_item_ids: &mut HashSet<String>,
-) {
-    for item in &turn.items {
-        if let ThreadItem::CommandExecutionNotification {
-            command_item_id,
-            kind: CommandExecutionNotificationKind::Exit,
-            ..
-        } = item
-        {
-            exited_command_item_ids.insert(command_item_id.clone());
-        }
-    }
 }
 
 fn command_execution_exit_notifications_from_turns(
@@ -918,21 +867,68 @@ mod restore_persisted_injected_context_turns_tests {
         }
     }
 
-    fn command_exit_notification_item(
+    fn command_execution_rollout_item(id: &str, turn_id: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
+            protocol::protocol::ExecCommandBeginEvent {
+                call_id: id.to_string(),
+                started_at_ms: 1_000,
+                process_id: Some("process-1".to_string()),
+                turn_id: turn_id.to_string(),
+                command: vec!["cargo".to_string(), "test".to_string()],
+                cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+                parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
+                    cmd: "cargo test".to_string(),
+                }],
+                source: protocol::protocol::ExecCommandSource::Agent,
+                interaction_input: None,
+                initial_wait_ms: Some(1_000),
+                notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
+            },
+        ))
+    }
+
+    fn command_exit_notification_rollout_item(
         id: &str,
         command_item_id: &str,
-        exit_code: i32,
-        output: &str,
-    ) -> ThreadItem {
-        ThreadItem::CommandExecutionNotification {
-            id: id.to_string(),
-            command_item_id: command_item_id.to_string(),
-            kind: CommandExecutionNotificationKind::Exit,
-            message: format!("Command {command_item_id} has exited with code {exit_code}."),
-            output: Some(output.to_string()),
-            exit_code: Some(exit_code),
-            created_at_ms: 3_000,
-        }
+        turn_id: &str,
+    ) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::CommandExecutionNotificationCompleted(
+            protocol::protocol::CommandExecutionNotificationDisplayEvent {
+                thread_id: ThreadId::new(),
+                turn_id: turn_id.to_string(),
+                id: id.to_string(),
+                command_item_id: command_item_id.to_string(),
+                kind: protocol::models::CommandExecutionNotificationKind::Exit,
+                message: format!("Command {command_item_id} exited."),
+                output: Some("done\n".to_string()),
+                exit_code: Some(0),
+                created_at_ms: 3_000,
+                completed_at_ms: 3_001,
+            },
+        ))
+    }
+
+    fn agent_message_rollout_item(id: &str, turn_id: &str, text: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::new(),
+            turn_id: turn_id.to_string(),
+            item: protocol::items::TurnItem::AgentMessage(
+                protocol::items::AgentMessageItem {
+                    id: id.to_string(),
+                    content: vec![protocol::items::AgentMessageContent::Text {
+                        text: text.to_string(),
+                    }],
+                    phase: None,
+                    memory_citation: None,
+                },
+            ),
+            completed_at_ms: 3_002,
+        }))
+    }
+
+    fn apply_rollout_command_projection(thread: &mut Thread, rollout_items: &[RolloutItem]) {
+        populate_projected_display_turns_from_rollout_items(thread, rollout_items);
+        apply_active_command_items_from_rollout_items(thread, rollout_items);
     }
 
     fn turn(id: &str, items: Vec<ThreadItem>) -> Turn {
@@ -1869,28 +1865,18 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn live_active_command_items_override_persisted_command_current_state_items() {
+    fn rollout_active_command_items_override_stale_current_state_items() {
         let mut thread = thread_with_turns(vec![turn(
             "turn-1",
             vec![agent_message_item("msg-1", "thread restored live")],
         )]);
-        let persisted_turns = vec![turn(
-            "active-commands",
-            vec![command_execution_item(
-                "persisted-exec",
-                CommandExecutionStatus::InProgress,
-            )],
-        )];
+        thread.active_command_items = Some(vec![command_execution_item(
+            "stale-exec",
+            CommandExecutionStatus::InProgress,
+        )]);
+        let rollout_items = vec![command_execution_rollout_item("live-exec", "turn-live")];
 
-        apply_runtime_activity_items_from_turns(&mut thread, &persisted_turns);
-        let live_turn = turn(
-            "turn-live",
-            vec![command_execution_item(
-                "live-exec",
-                CommandExecutionStatus::InProgress,
-            )],
-        );
-        apply_live_active_command_items_from_active_turn(&mut thread, Some(&live_turn));
+        apply_rollout_command_projection(&mut thread, &rollout_items);
 
         assert_eq!(
             thread.active_command_items,
@@ -1929,25 +1915,22 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn apply_live_active_command_items_uses_only_live_in_progress_commands() {
+    fn rollout_active_command_items_use_only_in_progress_commands() {
         let mut thread = thread_with_turns(vec![turn(
             "turn-1",
             vec![agent_message_item("msg-1", "thread restored live")],
         )]);
-        thread.active_command_items = Some(vec![command_execution_item(
-            "stale-exec",
-            CommandExecutionStatus::InProgress,
-        )]);
-        let live_turn = turn(
-            "turn-live",
-            vec![
-                command_execution_item("exec-running", CommandExecutionStatus::InProgress),
-                command_execution_item("exec-done", CommandExecutionStatus::Completed),
-                schedule_subscribe_item("call-schedule", "sub-schedule", "standup"),
-            ],
-        );
+        let rollout_items = vec![
+            command_execution_rollout_item("exec-running", "turn-live"),
+            command_execution_rollout_item("exec-done", "turn-live"),
+            command_exit_notification_rollout_item(
+                "exec-done:notification:exit",
+                "exec-done",
+                "turn-live",
+            ),
+        ];
 
-        apply_live_active_command_items_from_active_turn(&mut thread, Some(&live_turn));
+        apply_rollout_command_projection(&mut thread, &rollout_items);
 
         assert_eq!(
             thread.active_command_items,
@@ -1960,40 +1943,22 @@ mod restore_persisted_injected_context_turns_tests {
 
     #[test]
     fn command_exit_notification_completes_cross_turn_command_and_clears_stale_active_item() {
-        let mut thread = thread_with_turns(vec![
-            turn(
-                "turn-command",
-                vec![command_execution_item(
-                    "exec-running",
-                    CommandExecutionStatus::InProgress,
-                )],
-            ),
-            turn(
-                "turn-exit",
-                vec![
-                    command_exit_notification_item(
-                        "exec-running:notification:exit",
-                        "exec-running",
-                        0,
-                        "done\n",
-                    ),
-                    agent_message_item("msg-after", "next output"),
-                ],
-            ),
-        ]);
+        let mut thread = thread_with_turns(Vec::new());
         thread.active_command_items = Some(vec![command_execution_item(
             "exec-running",
             CommandExecutionStatus::InProgress,
         )]);
-        let live_turn = turn(
-            "turn-live",
-            vec![command_execution_item(
+        let rollout_items = vec![
+            command_execution_rollout_item("exec-running", "turn-command"),
+            command_exit_notification_rollout_item(
+                "exec-running:notification:exit",
                 "exec-running",
-                CommandExecutionStatus::InProgress,
-            )],
-        );
+                "turn-exit",
+            ),
+            agent_message_rollout_item("msg-after", "turn-exit", "next output"),
+        ];
 
-        apply_live_active_command_items_from_active_turn(&mut thread, Some(&live_turn));
+        apply_rollout_command_projection(&mut thread, &rollout_items);
 
         assert_eq!(thread.active_command_items, Some(Vec::new()));
         let command_item = thread.turns[0]
@@ -2021,14 +1986,14 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn apply_live_active_command_items_clears_stale_commands_when_live_has_none() {
+    fn rollout_active_command_items_clear_stale_commands_when_snapshot_has_none() {
         let mut thread = thread_with_turns(Vec::new());
         thread.active_command_items = Some(vec![command_execution_item(
             "stale-exec",
             CommandExecutionStatus::InProgress,
         )]);
 
-        apply_live_active_command_items_from_active_turn(&mut thread, None);
+        apply_rollout_command_projection(&mut thread, &[]);
 
         assert_eq!(thread.active_command_items, Some(Vec::new()));
     }
