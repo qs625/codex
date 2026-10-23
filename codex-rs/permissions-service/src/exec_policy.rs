@@ -958,6 +958,135 @@ mod tests {
     }
 
     #[test]
+    fn proposed_execpolicy_amendment_is_present_for_single_command_without_policy_match() {
+        let command = vec!["cargo".to_string(), "build".to_string()];
+
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                command.clone(),
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
+        );
+    }
+
+    #[test]
+    fn proposed_execpolicy_amendment_is_omitted_when_policy_prompts() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                Some(r#"prefix_rule(pattern=["rm"], decision="prompt")"#),
+                vec!["rm".to_string()],
+                AskForApproval::OnRequest,
+                SandboxPolicy::DangerFullAccess,
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: Some("`rm` requires approval by policy".to_string()),
+                proposed_execpolicy_amendment: None,
+            },
+        );
+    }
+
+    #[test]
+    fn proposed_execpolicy_amendment_is_present_for_multi_command_scripts() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                vec![
+                    "bash".to_string(),
+                    "-lc".to_string(),
+                    "cargo build && echo ok".to_string(),
+                ],
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(vec![
+                    "cargo".to_string(),
+                    "build".to_string(),
+                ])),
+            },
+        );
+    }
+
+    #[test]
+    fn proposed_execpolicy_amendment_uses_first_no_match_in_multi_command_scripts() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                Some(r#"prefix_rule(pattern=["cat"], decision="allow")"#),
+                vec![
+                    "bash".to_string(),
+                    "-lc".to_string(),
+                    "cat && apple".to_string(),
+                ],
+                AskForApproval::UnlessTrusted,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::NeedsApproval {
+                reason: None,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(vec![
+                    "apple".to_string(),
+                ])),
+            },
+        );
+    }
+
+    #[test]
+    fn proposed_execpolicy_amendment_is_present_when_heuristics_allow() {
+        let command = vec!["echo".to_string(), "safe".to_string()];
+
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                None,
+                command.clone(),
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Skip {
+                bypass_sandbox: false,
+                proposed_execpolicy_amendment: Some(ExecPolicyAmendment::new(command)),
+            },
+        );
+    }
+
+    #[test]
+    fn proposed_execpolicy_amendment_is_suppressed_when_policy_matches_allow() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                Some(r#"prefix_rule(pattern=["python3"], decision="allow")"#),
+                vec![
+                    "python3".to_string(),
+                    "-c".to_string(),
+                    "print(1)".to_string(),
+                ],
+                AskForApproval::OnRequest,
+                SandboxPolicy::new_read_only_policy(),
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Skip {
+                bypass_sandbox: true,
+                proposed_execpolicy_amendment: None,
+            },
+        );
+    }
+
+    #[test]
     fn dangerous_rm_rf_requires_approval_in_danger_full_access() {
         let command = vec![
             "rm".to_string(),
