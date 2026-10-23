@@ -282,7 +282,7 @@ Compact boundary 之后新增 `Init Context · Reinjected · Restored` typed ite
 ### 默认规则
 
 - active turn 永远展开；
-- completed turn 在同时满足 `>= 8 typed items`、内容高度预计超过 `480 px` 或 `>= 3 commands/inter-agent items` 之一时，离开 active 后自动折叠；
+- completed turn 在满足以下任一条件时，离开 active 后自动折叠：`>= 8 typed items`、内容高度预计超过 `480 px` 或 `>= 3 commands/inter-agent items`；
 - 短 completed turn 保持展开，避免每条消息都变成手风琴；
 - 用户手动展开/折叠偏好只作为 display preference；reload 后可恢复，但不能覆盖 mandatory-visible 状态；
 - 同时最多一个历史长 turn 展开；展开历史时当前 active turn 保持锚定和可跳回；
