@@ -20,6 +20,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: computer-use-cross-app-input
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `feature/computer-use-cross-app-input`
+  task_type: complex_runtime_tool_feature
+  depends_on: installed exact-window coordinate fallback at canonical `59a32d9748dbde06e688f3221e53af5d606d5a36`
+  files: Computer Use native keyboard/text dispatch, exact-recipient verification, public action schema/results and focused tests; UI redesign and OS security bypasses excluded
+  base_commit: `59a32d9748dbde06e688f3221e53af5d606d5a36`
+  status: discovery_and_implementation_in_progress
+  design_intent: Make Computer Use useful across ordinary desktop applications as a complete task capability rather than an isolated click primitive. Prefer semantic AX operations when available; when an exact foreground window lacks usable AX content, provide narrowly verified keyboard text entry, submission and common key actions without turning the tool into unbound global input.
+  current_problem_model: The accepted exact-window coordinate fallback can create and focus a new ChatGPT/Codex conversation, but its AX-poor composer exposes no writable element. `setText` cannot match it and `pressText` is a semantic control press rather than text entry, so the real workflow stops before typing or submitting. Similar AX-poor Electron, canvas, game-streamed and custom-rendered apps need a safe input fallback. The implementation must distinguish event delivery from application consumption and must account for focus changes, IME/composed Unicode text, secure input and protected system surfaces.
+  invariants: Every keyboard side effect remains bound to a fresh exact app/window observation and verified foreground/focused recipient immediately before and after dispatch; target PID/window/geometry and policy/confirmation remain authoritative; AX-rich writable/pressable paths retain priority; text is redacted from audit/trace where existing contracts require it; secure text fields, password entry, system permission dialogs, background/occluded/stale/recreated targets and recipient changes fail closed; success proves dispatch plus recipient stability, never application consumption.
+  prohibited_paths: No AppleScript/System Events, shell typing, cliclick, clipboard/paste substitution without an explicit separately reviewed contract, app-name special cases, blind global CGEvent posting, target activation/raise inside Computer Use, system-pointer movement, fake success, broad persistence/state-machine work or weakening permissions/binding/recipient gates.
+  expected_shape: First produce a ranked capability matrix from current code and lightweight primary-reference research, then implement the smallest complete slice for exact-window text entry plus submit/common key actions. Reuse the existing verified keyboard recipient proof and coordinate fallback safety boundary; add only the minimal typed action/schema necessary. If Unicode/IME-safe injection cannot be proven with public APIs, return a typed limitation rather than silently degrading to keycode approximation.
+  regression_matrix: AX writable setText and semantic press remain preferred; AX-poor foreground exact-window ASCII and Unicode text entry; submit/Enter and common navigation/modifier key actions; focus/recipient changes before/during/after dispatch; stale observation/geometry/window recreation; background/occluded/minimized/closed target; secure input/password/system dialog; permission denied/confirmation blocked; partial composition or dispatch failure; redaction and compact budgets; cursor/action evidence; native/JS schema parity; real installed smoke across ChatGPT/Codex plus at least two different ordinary apps.
+  next_action: Fixed owner synchronizes dev-3 to canonical main, performs bounded discovery, implements the first complete exact-window input slice, obtains fixed-reviewer approval and returns focused validation evidence.
+  validation: Real installed smoke on 2026-10-23 opened a new blank ChatGPT/Codex conversation and exact-window clicked the composer successfully with stable recipient proof, but `pressText` returned `executed:false` because it searches for a pressable AX text match; the AX-poor composer exposed no writable candidate, so no content was entered or sent. No unsafe fallback was used and the session/overlay were stopped.
+  commit: pending
+
 - id: computer-use-exact-window-coordinate-click
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
