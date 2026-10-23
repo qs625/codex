@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-54 exact partition
   files: the two historical multi-segment bypass tests and only the current permissions adapter test module/local fixtures
-  base_commit: `efad18d48`
-  status: owner_investigating
+  base_commit: `80f44fc49`
+  status: owner_complete_awaiting_merge
   design_intent: Restore the multi-command aggregation boundary that decides whether exec-policy approval can bypass the sandbox when command segments have mixed policy outcomes.
   current_problem_model: code-health-54 isolated two historical multi-segment bypass tests; current equivalent coverage, command parsing path and aggregation semantics have not yet been confirmed.
   invariants: All parsed command segments participate in policy evaluation; sandbox bypass occurs only under the current complete-segment contract, and approval/amendment semantics remain unchanged.
   prohibited_paths: No production/API/visibility change, shell parser duplication, heredoc or other integration slice, broad harness, assertion weakening or test-only special casing.
   expected_shape: Map both historical tests to current adapter symbols and existing coverage, then restore only the missing mixed-segment aggregation assertions in the existing permissions test owner.
   regression_matrix: Exact two-test mapping/nonzero execution; full permissions-service suite; shell-utils full suite if parsing is involved; command-service unified-exec consumers; permissions lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
-  next_action: Owner investigates and restores only missing multi-segment adapter coverage, obtains fixed-reviewer Pass and commits in dev-3.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges owner commit `d2c0f4721`; test-only change requires no app-server build, Capsule or runtime restart.
+  validation: Exact mapping found no permissions-layer equivalents for either historical test. Both exercise `commands_for_exec_policy` segment lowering, aggregate policy evaluation and the adapter's separate `commands.iter().all(...)` explicit-Allow gate; shell-utils covers segmentation only. `multi_segment_shell_requires_policy_allow_for_every_segment_to_bypass_sandbox` retains the exact three-segment cat/curl/bash command, cat-only Allow policy and OnRequest/Never loop. Both fallbacks allow the unmatched segments and produce an aggregate Skip, while the complete-segment contract must keep `bypass_sandbox: false` and amendment None. `multi_segment_shell_bypasses_sandbox_when_every_segment_matches_policy_allow` retains explicit Allow rules for all three segments and requires `bypass_sandbox: true`. Restored both beside the adapter by reusing the existing synchronous in-memory fixture; the fixture was mechanically renamed from heredoc-specific to generic and its original seven calls and implementation are unchanged. No parser assertions were copied and no production, API, visibility, dependency or lockfile change was made. The fixed reviewer passed the semantic and final one-file reviews with no findings. Selected tests passed 2/2; permissions-service passed 53/53; locked shell-utils passed 138/138; command-service unified-exec consumers passed 25/25; permissions-service lib check passed. Package rustfmt completed, unrelated existing cross-file/import ordering churn was restored, and final `git diff --check` passed.
+  commit: owner `d2c0f4721`; owner progress pending
 
 - id: code-health-58-exec-policy-manager-persistence-tests
   owner: /self/owner_dev_3
