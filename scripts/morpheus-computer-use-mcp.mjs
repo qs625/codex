@@ -195,7 +195,7 @@ const TOOL_DEFINITIONS = [
         action: {
           type: "object",
           description:
-            "Computer Use action. click, pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use target-bound Accessibility. Raw keyboard actions require a verified foreground recipient; double/right click, scroll, drag, paste, and unsupported confirm actions return a typed unsupported result. Results report dispatchMode as target-bound-background, verified-foreground-fallback, or unsupported. No action activates, raises, or moves the system pointer.",
+            "Computer Use action. click accepts finite x/y screen coordinates from the referenced fresh observation: it prefers an actionable exact-window AX node, then permits one foreground exact-window coordinate fallback only when AX exposes no actionable content node and identity, geometry, visibility, permissions, policy, and recipient proofs remain valid. pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use target-bound Accessibility. Double/right click, scroll, drag, move, paste, key, hotkey, type, and unsupported confirm actions return a typed unsupported result. Results report dispatchMode as target-bound-background, verified-foreground-fallback, or unsupported. No action activates, raises, or moves the system pointer.",
           additionalProperties: true,
         },
         sessionId: stringSchema(
@@ -1377,12 +1377,59 @@ function compactActionResult(result) {
   if (evidence.visualProof) {
     compact.visualProof = compactVisualProof(evidence.visualProof);
   }
+  if (evidence.executionEvidence) {
+    compact.executionEvidence = pruneEmpty({
+      strength: evidence.executionEvidence.strength,
+      consumptionAcknowledged:
+        evidence.executionEvidence.consumptionAcknowledged === true,
+      verifiedBy: Array.isArray(evidence.executionEvidence.verifiedBy)
+        ? evidence.executionEvidence.verifiedBy.slice(0, 8)
+        : undefined,
+    });
+  }
+  const recipient = compactRecipientEvidence(evidence);
+  if (recipient) {
+    compact.recipient = recipient;
+  }
   if (result?.postActionVisual) {
     compact.postActionVisual = compactPostActionVisual(
       result.postActionVisual,
     );
   }
   return pruneEmpty(compact);
+}
+
+function compactRecipientEvidence(evidence) {
+  const compactProof = (proof) =>
+    proof && typeof proof === "object"
+      ? pruneEmpty({
+          verified: proof.verified === true,
+          processIdentifier: proof.targetPid,
+          applicationIdentifier: proof.targetBundleIdentifier,
+          windowId: proof.targetWindowId,
+          verifiedBy: Array.isArray(proof.verifiedBy)
+            ? proof.verifiedBy.slice(0, 8)
+            : undefined,
+          visibility: proof.visibility
+            ? {
+                verified: proof.visibility.verified === true,
+                source: proof.visibility.source,
+                topmostCoveringPid: proof.visibility.topmostCoveringPid,
+                topmostCoveringWindowId:
+                  proof.visibility.topmostCoveringWindowId,
+                verifiedBy: Array.isArray(proof.visibility.verifiedBy)
+                  ? proof.visibility.verifiedBy.slice(0, 8)
+                  : undefined,
+              }
+            : undefined,
+        })
+      : undefined;
+  const recipient = pruneEmpty({
+    initial: compactProof(evidence?.recipientInitial),
+    before: compactProof(evidence?.recipientBefore),
+    after: compactProof(evidence?.recipientAfter),
+  });
+  return Object.keys(recipient).length > 0 ? recipient : null;
 }
 
 function compactPostActionVisual(visual) {
@@ -1637,12 +1684,12 @@ export function enforceCompactBudget(
   value,
   budgetBytes = DEFAULT_COMPACT_RESULT_BUDGET_BYTES,
 ) {
+  if (value?.binding || value?.observationRef) {
+    return enforceAppInterfaceBudget(value, budgetBytes);
+  }
   let bounded = boundCompactStrings(value, DEFAULT_COMPACT_STRING_LIMIT);
   if (compactByteLength(bounded) <= budgetBytes) {
     return bounded;
-  }
-  if (value?.binding || value?.observationRef) {
-    return enforceAppInterfaceBudget(value, budgetBytes);
   }
   while (
     compactByteLength(bounded) > budgetBytes &&
@@ -1696,6 +1743,19 @@ function enforceAppInterfaceBudget(value, budgetBytes) {
   const elements = Array.isArray(value?.observationRef?.elements)
     ? value.observationRef.elements
     : [];
+  const exactObservationReference = (count) =>
+    value?.observationRef
+      ? pruneEmpty({
+          observationId: value.observationRef.observationId,
+          generation: value.observationRef.generation,
+          geometry: value.observationRef.geometry,
+          elementReferenceKind:
+            value.observationRef.elementReferenceKind,
+          elements: count > 0 ? elements.slice(0, count) : undefined,
+          elementsTruncated:
+            count < elements.length ? true : undefined,
+        })
+      : undefined;
   for (let count = elements.length; count >= 0; count -= 1) {
     const candidate = pruneEmpty({
       protocol: value.protocol ?? "computer-use-facts-v1",
@@ -1703,31 +1763,51 @@ function enforceAppInterfaceBudget(value, budgetBytes) {
       tool: value.tool,
       status: value.status,
       binding: value.binding,
-      observationRef: value.observationRef
-        ? {
-            observationId: value.observationRef.observationId,
-            generation: value.observationRef.generation,
-            geometry: value.observationRef.geometry,
-            elementReferenceKind:
-              value.observationRef.elementReferenceKind,
-            elements: elements.slice(0, count),
-            elementsTruncated: count < elements.length ? true : undefined,
-          }
-        : undefined,
+      observationRef: exactObservationReference(count),
       action: value.action,
       policy: value.policy,
       result: compactFallbackResult(value.result),
       execution: value.execution,
       error: value.error,
     });
-    const bounded = boundCompactStrings(candidate, 80);
+    const bounded = boundCompactStrings(
+      candidate,
+      count === elements.length ? 160 : 80,
+    );
+    bounded.binding = value.binding;
+    bounded.observationRef = exactObservationReference(count);
     if (compactByteLength(bounded) <= budgetBytes) {
       return bounded;
     }
   }
-  throw new RangeError(
-    `Computer Use App binding facts exceed the ${budgetBytes}-byte budget`,
-  );
+  const essential = essentialCompactFacts(value);
+  const safetyCandidate = pruneEmpty({
+    protocol: "computer-use-facts-v1",
+    ok: value?.ok === true,
+    tool: value?.tool ?? "computer.unknown",
+    status: value?.status ?? "unknown",
+    binding: essential.binding,
+    observationRef: exactObservationReference(0),
+    action: essential.action,
+    safetyEvidence: minimalSafetyEvidence(essential.result),
+    execution: essential.execution
+      ? { executed: essential.execution.executed }
+      : undefined,
+  });
+  if (compactByteLength(safetyCandidate) <= budgetBytes) {
+    return safetyCandidate;
+  }
+  return {
+    protocol: "computer-use-facts-v1",
+    ok: false,
+    tool: value?.tool ?? "computer.unknown",
+    status: "failed",
+    error: {
+      code: "app-interface-identity-exceeds-compact-budget",
+      message:
+        "The exact app binding identity could not fit in the Computer Use result budget.",
+    },
+  };
 }
 
 function compactFallbackResult(result) {
@@ -1741,6 +1821,8 @@ function compactFallbackResult(result) {
     matchCount: result.matchCount,
     dispatched: result.dispatched,
     limitation: result.limitation,
+    executionEvidence: result.executionEvidence,
+    recipient: result.recipient,
     visualProof: result.visualProof
       ? compactVisualProof(result.visualProof)
       : undefined,
@@ -1801,6 +1883,20 @@ function essentialCompactFacts(value) {
     sessionId: value?.sessionId,
     sequence: value?.sequence,
     action: value?.action?.type ? { type: value.action.type } : undefined,
+    binding: value?.binding
+      ? {
+          application: value.binding.application
+            ? {
+                processIdentifier:
+                  value.binding.application.processIdentifier,
+                identifier: value.binding.application.identifier,
+              }
+            : undefined,
+          window: value.binding.window
+            ? { id: value.binding.window.id }
+            : undefined,
+        }
+      : undefined,
     permissions: value?.permissions
       ? {
           accessibilityTrusted: value.permissions.accessibilityTrusted,
@@ -1837,6 +1933,20 @@ function essentialCompactFacts(value) {
           limitation: limitation
             ? { code: limitation.code, message: limitation.message }
             : undefined,
+          executionEvidence: value.result.executionEvidence
+            ? {
+                strength: value.result.executionEvidence.strength,
+                consumptionAcknowledged:
+                  value.result.executionEvidence.consumptionAcknowledged ===
+                  true,
+                verifiedBy: Array.isArray(
+                  value.result.executionEvidence.verifiedBy,
+                )
+                  ? value.result.executionEvidence.verifiedBy.slice(0, 4)
+                  : undefined,
+              }
+            : undefined,
+          recipient: essentialRecipientEvidence(value.result.recipient),
           postActionVisual: compactFallbackPostActionVisual(
             value.result.postActionVisual,
           ),
@@ -1852,6 +1962,117 @@ function essentialCompactFacts(value) {
   });
 }
 
+function essentialRecipientEvidence(recipient) {
+  if (!recipient || typeof recipient !== "object") {
+    return undefined;
+  }
+  const stageFact = (proof) =>
+    proof && typeof proof === "object"
+      ? pruneEmpty({
+          verified: proof.verified === true,
+          processIdentifier: proof.processIdentifier,
+          applicationIdentifier: proof.applicationIdentifier,
+          windowId: proof.windowId,
+          verifiedBy: Array.isArray(proof.verifiedBy)
+            ? proof.verifiedBy.slice(0, 4)
+            : undefined,
+          visibility:
+            proof.visibility && typeof proof.visibility === "object"
+              ? {
+                  verified: proof.visibility.verified === true,
+                  source: proof.visibility.source,
+                  topmostCoveringPid:
+                    proof.visibility.topmostCoveringPid,
+                  topmostCoveringWindowId:
+                    proof.visibility.topmostCoveringWindowId,
+                  verifiedBy: Array.isArray(proof.visibility.verifiedBy)
+                    ? proof.visibility.verifiedBy.slice(0, 4)
+                    : undefined,
+                }
+              : undefined,
+        })
+      : undefined;
+  const fact = pruneEmpty({
+    initial: stageFact(recipient.initial),
+    before: stageFact(recipient.before),
+    after: stageFact(recipient.after),
+  });
+  return Object.keys(fact).length > 0 ? fact : undefined;
+}
+
+const COMPACT_VERIFICATION_BITS = new Map([
+  ["workspace-frontmost-application", 1],
+  ["system-focused-application", 2],
+  ["system-focused-exact-window", 4],
+  ["window-server-onscreen-order", 8],
+  ["topmost-point-coverage", 16],
+  ["post-dispatch-recipient-stability", 32],
+]);
+
+function compactVerificationMask(values) {
+  return Array.isArray(values)
+    ? values.reduce(
+        (mask, value) => mask | (COMPACT_VERIFICATION_BITS.get(value) ?? 0),
+        0,
+      )
+    : 0;
+}
+
+function minimalSafetyEvidence(result) {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const recipient = result.recipient;
+  const recipientSummary = {};
+  for (const [stage, key] of [
+    ["initial", "initial"],
+    ["before", "before"],
+    ["after", "after"],
+  ]) {
+    const proof = recipient?.[stage];
+    if (!proof || typeof proof !== "object") {
+      continue;
+    }
+    const visibility = proof.visibility;
+    recipientSummary[key] = pruneEmpty({
+      verified: proof.verified === true,
+      pid: proof.processIdentifier,
+      windowId: proof.windowId,
+      proofMask: compactVerificationMask(proof.verifiedBy),
+      visibility:
+        visibility && typeof visibility === "object"
+          ? {
+              verified: visibility.verified === true,
+              source:
+                visibility.source === "window-server-z-order"
+                  ? "ws-z"
+                  : undefined,
+              pid: visibility.topmostCoveringPid,
+              windowId: visibility.topmostCoveringWindowId,
+              proofMask: compactVerificationMask(visibility.verifiedBy),
+            }
+          : undefined,
+    });
+  }
+  const execution = result.executionEvidence;
+  const summary = pruneEmpty({
+    recipient:
+      Object.keys(recipientSummary).length > 0
+        ? recipientSummary
+        : undefined,
+    execution:
+      execution && typeof execution === "object"
+        ? {
+            stable: execution.strength === "recipient-stable",
+            consumptionAcknowledged:
+              execution.consumptionAcknowledged === true,
+            proofMask: compactVerificationMask(execution.verifiedBy),
+          }
+        : undefined,
+  });
+  return Object.keys(summary).length > 0 ? summary : undefined;
+}
+
 function fitEssentialFactsToBudget(value, budgetBytes) {
   const essential = essentialCompactFacts(value);
   for (const stringBudgetBytes of [48, 32, 24, 16, 12, 8, 4]) {
@@ -1863,7 +2084,6 @@ function fitEssentialFactsToBudget(value, budgetBytes) {
   const minimal = JSON.parse(JSON.stringify(essential));
   delete minimal.sessionId;
   delete minimal.sequence;
-  delete minimal.action;
   if (minimal.target) {
     delete minimal.target.visibility;
     if (minimal.target.window) {
@@ -1883,6 +2103,22 @@ function fitEssentialFactsToBudget(value, budgetBytes) {
   const boundedMinimal = boundCompactUtf8Strings(pruneEmpty(minimal), 4);
   if (compactByteLength(boundedMinimal) <= budgetBytes) {
     return boundedMinimal;
+  }
+  const safetyMinimal = pruneEmpty({
+    protocol: "computer-use-facts-v1",
+    ok: value?.ok === true,
+    tool: value?.tool ?? "computer.unknown",
+    status: value?.status ?? "unknown",
+    action: value?.action?.type ? { type: value.action.type } : undefined,
+    binding: essential.binding,
+    safetyEvidence: minimalSafetyEvidence(essential.result),
+    execution: essential.execution
+      ? { executed: essential.execution.executed }
+      : undefined,
+  });
+  const boundedSafetyMinimal = boundCompactUtf8Strings(safetyMinimal, 12);
+  if (compactByteLength(boundedSafetyMinimal) <= budgetBytes) {
+    return boundedSafetyMinimal;
   }
   throw new RangeError(
     `Computer Use essential facts exceed the ${budgetBytes}-byte budget`,

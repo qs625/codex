@@ -2418,7 +2418,7 @@ test("semantic foreground dispatch remains target-bound when overlay publication
   assert.equal(state.trace.at(-1).evidence.visualProof.proofStatus, "failed");
   assert.match(
     state.trace.at(-1).evidence.visualProof.error,
-    /overlay unavailable/,
+    /unavailable for visual proof/,
   );
   assert.equal(state.trace.at(-1).audit.completion.status, "completed");
   assert.equal(
@@ -2429,7 +2429,7 @@ test("semantic foreground dispatch remains target-bound when overlay publication
     nativeClient.actions.map((action) => action.type),
     ["pressText"],
   );
-  assert.equal(state.overlay.visible, false);
+  assert.equal(state.overlay.visible, true);
   assert.deepEqual(state.agentCursor, { x: 120, y: 105 });
   assert.ok(state.pointerPath.length >= 2);
   assert.equal(destroyed, 0);
@@ -2446,8 +2446,13 @@ test("semantic background dispatch continues when overlay publication throws", a
       },
     ],
   });
+  let updateCount = 0;
   const overlayController = {
     async update() {
+      updateCount += 1;
+      if (updateCount === 1) {
+        return { available: true, visible: true };
+      }
       throw new Error("overlay unavailable");
     },
     async destroy() {},
@@ -2464,19 +2469,19 @@ test("semantic background dispatch continues when overlay publication throws", a
   assert.equal(trace.visualProof.targetVisibility, "background");
   assert.equal(trace.visualProof.overlayPublication, "failed");
   assert.equal(trace.visualProof.nativeDispatch, "completed");
-  assert.match(trace.visualProof.error, /overlay unavailable/);
-  assert.match(trace.visualProof.reason, /overlay unavailable/);
-  assert.match(trace.evidence.visualProof.reason, /overlay unavailable/);
+  assert.match(trace.visualProof.error, /unavailable for visual proof/);
+  assert.match(trace.visualProof.reason, /unavailable for visual proof/);
+  assert.match(trace.evidence.visualProof.reason, /unavailable for visual proof/);
   assert.match(
     trace.audit.completion.actionEvidence.visualProof.reason,
-    /overlay unavailable/,
+    /unavailable for visual proof/,
   );
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
     ["pressText"],
   );
-  assert.equal(state.overlay.visible, false);
-  assert.equal(state.overlay.publication, "failed");
+  assert.equal(state.overlay.visible, true);
+  assert.equal(state.overlay.publication, "window-bound");
 });
 
 test("completed dispatch records a failed proof when post-dispatch publication throws", async () => {
@@ -2513,16 +2518,16 @@ test("completed dispatch records a failed proof when post-dispatch publication t
   assert.equal(trace.evidence.dispatched, true);
   assert.equal(trace.visualProof.proofStatus, "failed");
   assert.equal(trace.visualProof.overlayPublication, "failed");
-  assert.match(trace.visualProof.reason, /final proof unavailable/);
+  assert.match(trace.visualProof.reason, /unavailable for visual proof/);
   assert.equal(trace.evidence.visualProof.overlayPublication, "failed");
-  assert.match(trace.evidence.visualProof.reason, /final proof unavailable/);
+  assert.match(trace.evidence.visualProof.reason, /unavailable for visual proof/);
   assert.equal(
     trace.audit.completion.actionEvidence.visualProof.overlayPublication,
     "failed",
   );
   assert.match(
     trace.audit.completion.actionEvidence.visualProof.reason,
-    /final proof unavailable/,
+    /unavailable for visual proof/,
   );
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
@@ -2568,13 +2573,13 @@ test("semantic foreground dispatch remains target-bound when overlay declines vi
   assert.equal(state.trace.at(-1).evidence.visualProof.proofStatus, "failed");
   assert.match(
     state.trace.at(-1).evidence.visualProof.error,
-    /target window disappeared/,
+    /unavailable for visual proof/,
   );
   assert.deepEqual(
     nativeClient.actions.map((action) => action.type),
     ["pressText"],
   );
-  assert.equal(state.overlay.visible, false);
+  assert.equal(state.overlay.visible, true);
   assert.deepEqual(state.agentCursor, { x: 120, y: 105 });
   assert.ok(state.pointerPath.length >= 2);
   assert.equal(overlayController.destroyed, 0);
@@ -2582,9 +2587,14 @@ test("semantic foreground dispatch remains target-bound when overlay declines vi
 
 test("direct move remains completed when overlay declines visibility", async () => {
   const nativeClient = fakeNativeClient();
+  let updateCount = 0;
   const overlayController = {
     destroyed: 0,
     async update() {
+      updateCount += 1;
+      if (updateCount === 1) {
+        return { available: true, visible: true };
+      }
       return {
         available: true,
         visible: false,
@@ -2602,8 +2612,8 @@ test("direct move remains completed when overlay declines visibility", async () 
 
   assert.equal(state.trace.at(-1).status, "completed");
   assert.equal(state.trace.at(-1).error, null);
-  assert.equal(state.overlay.visible, false);
-  assert.match(state.overlay.reason, /target window disappeared/);
+  assert.equal(state.overlay.visible, true);
+  assert.equal(state.overlay.reason, null);
   assert.deepEqual(state.agentCursor, { x: 320, y: 240 });
   assert.ok(state.pointerPath.length >= 2);
   assert.equal(overlayController.destroyed, 0);
@@ -2643,8 +2653,8 @@ test("typed ignored overlay result cancels current manager visual ownership", as
 
   assert.equal(second.trace.at(-1).status, "completed");
   assert.equal(second.trace.at(-1).visualSuperseded, true);
-  assert.equal(second.overlay.visible, false);
-  assert.match(second.overlay.reason, /cancelled before publication/);
+  assert.equal(second.overlay.visible, true);
+  assert.equal(second.overlay.reason, null);
   assert.deepEqual(second.agentCursor, { x: 330, y: 250 });
   assert.ok(second.pointerPath.length >= 2);
   assert.equal(overlayController.destroyed, 0);
@@ -3055,11 +3065,15 @@ test("newer pre-action observation failure prevents an older native dispatch fro
   assert.equal(finalState.trace[0].visualProof.proofStatus, "superseded");
   assert.equal(finalState.trace[1].status, "failed");
   assert.equal(finalState.trace[1].error, "Native observe 3 failed");
-  assert.equal(finalState.overlay.visible, false);
-  assert.match(finalState.overlay.reason, /pre-action observation failed/);
+  assert.equal(finalState.overlay.visible, true);
   assert.notEqual(finalState.agentCursor, null);
   assert.equal(finalState.lastVisualProof, null);
-  assertHiddenOverlayClaim(overlayController, finalState.id);
+  assert.equal(
+    overlayController.updates.filter(
+      (update) => update.targetVisibility === "hidden",
+    ).length,
+    0,
+  );
   assert.equal(overlayController.destroyed, 0);
   assert.equal(nativeClient.observePayloads.length, 3);
   assert.deepEqual(
@@ -3874,7 +3888,7 @@ test("move updates agent cursor and overlay path without moving native cursor", 
   assert.equal(animatedUpdate.pathSamples.at(-1).x, 320);
 });
 
-test("frontmost target without window bounds hides target-bound overlay", async () => {
+test("frontmost target without window bounds clears and destroys the target-bound overlay", async () => {
   const activeAppWithoutBounds = {
     name: "Firefox",
     bundleIdentifier: "org.mozilla.firefox",
@@ -3901,12 +3915,12 @@ test("frontmost target without window bounds hides target-bound overlay", async 
   assert.equal(state.overlay.mode, "target-bound");
   assert.equal(state.overlay.visible, false);
   assert.match(state.overlay.reason, /resolved target window is invalid/);
-  assertHiddenOverlayClaim(overlayController, state.id);
+  assert.equal(overlayController.updates.some((update) => !update.agentCursor), false);
   assert.equal(state.agentCursor, null);
-  assert.equal(overlayController.destroyed, 0);
+  assert.equal(overlayController.destroyed, 1);
 });
 
-test("frontmost target move outside target window hides target-bound overlay", async () => {
+test("frontmost target move outside target window retains the last trusted overlay", async () => {
   const nativeClient = fakeNativeClient();
   const overlayController = fakeOverlayController();
   const manager = createComputerUseManager({ nativeClient, overlayController });
@@ -3918,8 +3932,8 @@ test("frontmost target move outside target window hides target-bound overlay", a
   assert.equal(state.targetVisibility, "frontmost");
   assert.deepEqual(state.agentCursor, { x: 900, y: 700 });
   assert.equal(state.overlay.mode, "target-bound");
-  assert.equal(state.overlay.visible, false);
-  assert.match(state.overlay.reason, /outside the target window/);
+  assert.equal(state.overlay.visible, true);
+  assert.equal(state.overlay.reason, null);
   assert.equal(
     overlayController.updates.some(
       (update) =>
@@ -3929,8 +3943,7 @@ test("frontmost target move outside target window hides target-bound overlay", a
     ),
     false,
   );
-  assert.ok(overlayController.updates.length > updatesBeforeMove);
-  assertHiddenOverlayClaim(overlayController, state.id);
+  assert.equal(overlayController.updates.length, updatesBeforeMove);
   assert.equal(overlayController.destroyed, 0);
 });
 
@@ -4074,6 +4087,124 @@ test("verified keyboard fallback fails closed without complete recipient proof",
     assert.equal(state.trace.at(-1).status, "failed");
     assert.match(state.trace.at(-1).error, /full recipient proof/);
   }
+});
+
+test("coordinate fallback preserves stable exact-window recipient and evidence strength", async () => {
+  const recipient = {
+    verified: true,
+    targetPid: 42,
+    targetBundleIdentifier: "org.openai.codex",
+    targetWindowId: 123,
+    verifiedBy: [
+      "workspace-frontmost-application",
+      "system-focused-exact-window",
+    ],
+    visibility: {
+      verified: true,
+      source: "window-server-z-order",
+      topmostCoveringPid: 42,
+      topmostCoveringWindowId: 123,
+      point: { x: 320, y: 240 },
+      trustedOverlayPid: 9001,
+      trustedOverlayWindowId: 9002,
+      verifiedBy: [
+        "window-server-onscreen-order",
+        "topmost-point-coverage",
+      ],
+    },
+  };
+  const nativeClient = fakeNativeClient({
+    bundleIdentifier: "org.openai.codex",
+    targetVisibility: "frontmost",
+    clickResult: {
+      ok: true,
+      method: "coordinate-pid-fallback",
+      dispatchMode: "verified-foreground-fallback",
+      dispatchState: "complete",
+      dispatched: true,
+      recipientInitial: recipient,
+      recipientBefore: recipient,
+      recipientAfter: recipient,
+      executionEvidence: {
+        strength: "recipient-stable",
+        consumptionAcknowledged: false,
+        verifiedBy: ["post-dispatch-recipient-stability"],
+      },
+    },
+  });
+  const manager = createComputerUseManager({
+    nativeClient,
+    overlayController: {
+      async update() {
+        return {
+          available: true,
+          visible: true,
+          targetWindowId: 123,
+          hostProcessIdentifier: 9001,
+          hostWindowId: 9002,
+        };
+      },
+      async destroy() {},
+    },
+  });
+  await manager.startSession({
+    app: "org.openai.codex",
+    windowId: 123,
+  });
+
+  const state = await manager.act(
+    { type: "click", x: 320, y: 240 },
+    {
+      guard: {
+        binding: {
+          processIdentifier: 42,
+          bundleIdentifier: "org.openai.codex",
+          windowId: 123,
+        },
+        requireGeometry: true,
+        geometry: { x: 0, y: 0, width: 800, height: 600 },
+      },
+    },
+  );
+  const evidence = state.trace.at(-1).evidence;
+
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(evidence.method, "coordinate-pid-fallback");
+  assert.equal(evidence.dispatchMode, "verified-foreground-fallback");
+  assert.deepEqual(evidence.recipientInitial, {
+    verified: true,
+    targetPid: 42,
+    targetBundleIdentifier: "org.openai.codex",
+    targetWindowId: 123,
+    verifiedBy: [
+      "workspace-frontmost-application",
+      "system-focused-exact-window",
+    ],
+    visibility: {
+      verified: true,
+      source: "window-server-z-order",
+      topmostCoveringPid: 42,
+      topmostCoveringWindowId: 123,
+      point: { x: 320, y: 240 },
+      trustedOverlayPid: 9001,
+      trustedOverlayWindowId: 9002,
+      verifiedBy: [
+        "window-server-onscreen-order",
+        "topmost-point-coverage",
+      ],
+    },
+  });
+  assert.deepEqual(evidence.recipientAfter, evidence.recipientInitial);
+  assert.deepEqual(evidence.executionEvidence, {
+    strength: "recipient-stable",
+    consumptionAcknowledged: false,
+    verifiedBy: ["post-dispatch-recipient-stability"],
+  });
+  assert.equal(nativeClient.actions[0].dispatchGuard.trustedOverlayPid, 9001);
+  assert.equal(
+    nativeClient.actions[0].dispatchGuard.trustedOverlayWindowId,
+    9002,
+  );
 });
 
 test("coordinate click dispatches only through exact-window native Accessibility for frontmost and background targets", async () => {
@@ -4900,7 +5031,7 @@ test("stop and cleanup destroy the agent cursor overlay", async () => {
   );
 });
 
-test("observation failure hides the host but preserves the persistent logical cursor", async () => {
+test("observation failure retains the host and persistent logical cursor", async () => {
   const nativeClient = fakeNativeClient({
     failObserveAt: 4,
     observations: [
@@ -4917,18 +5048,18 @@ test("observation failure hides the host but preserves the persistent logical cu
   await manager.startSession();
   const acted = await manager.act({ type: "pressText", text: "Send" });
   assert.equal(acted.overlay.visible, true);
+  const updateCount = overlayController.updates.length;
   const completedTrace = completedTraceSnapshot(acted);
 
   const failed = await manager.observe("manual");
 
   assert.equal(failed.status, "error");
   assert.equal(failed.error.phase, "observe");
-  assert.equal(failed.overlay.visible, false);
-  assert.match(failed.overlay.reason, /observation failed/);
+  assert.deepEqual(failed.overlay, acted.overlay);
   assert.deepEqual(failed.agentCursor, acted.agentCursor);
   assert.deepEqual(failed.lastVisualProof, acted.lastVisualProof);
   assertCompletedTracePreserved(failed, completedTrace);
-  assertHiddenOverlayClaim(overlayController, failed.id);
+  assert.equal(overlayController.updates.length, updateCount);
   assert.equal(overlayController.destroyed, 0);
 });
 
@@ -5003,15 +5134,19 @@ test("post-action observation failure preserves completed action evidence", asyn
     nativeClient.actions.map((action) => action.type),
     ["pressText"],
   );
-  assert.equal(state.overlay.visible, false);
-  assert.match(state.overlay.reason, /observation failed/);
+  assert.equal(state.overlay.visible, true);
   assert.notEqual(state.agentCursor, null);
   assert.notEqual(state.lastVisualProof, null);
-  assertHiddenOverlayClaim(overlayController, state.id);
+  assert.equal(
+    overlayController.updates.filter(
+      (update) => update.targetVisibility === "hidden",
+    ).length,
+    0,
+  );
   assert.equal(overlayController.destroyed, 0);
 });
 
-test("pre-action observation failure hides the host but preserves a completed persistent cursor", async () => {
+test("pre-action observation failure retains the host and completed persistent cursor", async () => {
   const nativeClient = fakeNativeClient({
     failObserveAt: 4,
     observations: [
@@ -5032,6 +5167,7 @@ test("pre-action observation failure hides the host but preserves a completed pe
   await manager.startSession();
   const acted = await manager.act({ type: "pressText", text: "Send" });
   assert.equal(acted.overlay.visible, true);
+  const updateCount = overlayController.updates.length;
   const completedTrace = completedTraceSnapshot(acted);
 
   const failed = await manager.act({ type: "pressText", text: "Send" });
@@ -5060,12 +5196,11 @@ test("pre-action observation failure hides the host but preserves a completed pe
     afterObservationSequence: 3,
   });
   assert.equal(failed.error.phase, "pre-action");
-  assert.equal(failed.overlay.visible, false);
-  assert.match(failed.overlay.reason, /pre-action observation failed/);
+  assert.deepEqual(failed.overlay, acted.overlay);
   assert.deepEqual(failed.agentCursor, acted.agentCursor);
   assert.deepEqual(failed.lastVisualProof, acted.lastVisualProof);
   assertCompletedTracePreserved(failed, completedTrace);
-  assertHiddenOverlayClaim(overlayController, failed.id);
+  assert.equal(overlayController.updates.length, updateCount);
   assert.equal(overlayController.destroyed, 0);
 });
 

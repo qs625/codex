@@ -2352,9 +2352,12 @@ test("computer use compact budget fallback preserves actionable failure facts", 
     ok: false,
     tool: "computer.act",
     status: "blocked",
-    action: Object.fromEntries(
-      Array.from({ length: 100 }, (_, index) => [`field-${index}`, longText]),
-    ),
+    action: {
+      type: "click",
+      ...Object.fromEntries(
+        Array.from({ length: 100 }, (_, index) => [`field-${index}`, longText]),
+      ),
+    },
     permissions: {
       accessibilityTrusted: `blocked-${longText}`,
       screenRecording: `denied-${longText}`,
@@ -2401,6 +2404,7 @@ test("computer use compact budget fallback preserves actionable failure facts", 
 
   assert.equal(compact.tool, "computer.act");
   assert.equal(compact.status, "blocked");
+  assert.equal(compact.action.type, "click");
   assert.equal(compact.policy.kind, "target-bound-action-unsupported");
   assert.match(compact.policy.reason, /界/);
   assert.match(compact.error, /界/);
@@ -2413,6 +2417,189 @@ test("computer use compact budget fallback preserves actionable failure facts", 
   assert.equal(compact.execution.executed, false);
   assert.ok(Buffer.byteLength(JSON.stringify(compact), "utf8") <= 1200);
   assert.doesNotMatch(JSON.stringify(compact), /:null/);
+});
+
+test("computer use final budget fallback preserves bounded three-stage safety evidence", () => {
+  const longText = "proof🙂".repeat(2_000);
+  const recipient = Object.fromEntries(
+    ["initial", "before", "after"].map((stage) => [stage, {
+      verified: true,
+      processIdentifier: 42,
+      applicationIdentifier: `com.example.target.${longText}`,
+      windowId: 123,
+      verifiedBy: [
+        "workspace-frontmost-application",
+        "system-focused-application",
+        "system-focused-exact-window",
+        `unknown-recipient-proof-${longText}`,
+      ],
+      visibility: {
+        verified: true,
+        source: "window-server-z-order",
+        topmostCoveringPid: 42,
+        topmostCoveringWindowId: 123,
+        verifiedBy: [
+          "window-server-onscreen-order",
+          "topmost-point-coverage",
+          `unknown-visibility-proof-a-${longText}`,
+          `unknown-visibility-proof-b-${longText}`,
+        ],
+      },
+    }]),
+  );
+  const compact = enforceCompactBudget({
+    protocol: "computer-use-facts-v1",
+    ok: true,
+    tool: "computer.act",
+    status: "completed",
+    action: { type: "click", noise: longText },
+    binding: {
+      application: {
+        processIdentifier: 42,
+        identifier: "com.example.target",
+      },
+      window: { id: 123 },
+    },
+    observationRef: {
+      observationId: "observation-final-safety",
+      generation: 7,
+      geometry: { x: 0, y: 0, width: 800, height: 600 },
+      elementReferenceKind: "ax-property-selector-v1",
+      elements: [
+        { id: 1, label: longText },
+        { id: 2, label: longText },
+      ],
+    },
+    permissions: {
+      accessibilityTrusted: longText,
+      screenRecording: longText,
+    },
+    target: {
+      application: { identifier: longText },
+      window: { id: 123, category: longText },
+      visibility: longText,
+    },
+    policy: {
+      kind: longText,
+      allowed: true,
+      reason: longText,
+    },
+    result: {
+      ok: true,
+      dispatched: true,
+      recipient,
+      executionEvidence: {
+        strength: "recipient-stable",
+        consumptionAcknowledged: false,
+        verifiedBy: [
+          "post-dispatch-recipient-stability",
+          "workspace-frontmost-application",
+          "system-focused-application",
+          "system-focused-exact-window",
+        ],
+      },
+      limitation: { code: longText, message: longText },
+      postActionVisual: {
+        capturePhase: longText,
+        mode: longText,
+        status: longText,
+        executed: true,
+        dispatch: longText,
+        observationSequence: 999,
+        stability: longText,
+        settled: true,
+        source: longText,
+        target: {
+          application: { identifier: longText },
+          window: {
+            id: 123,
+            bounds: { x: 0, y: 0, width: 800, height: 600 },
+            geometryGeneration: 999,
+          },
+        },
+        omission: { code: longText, message: longText },
+      },
+    },
+    execution: { executed: true, dispatch: longText },
+    error: longText,
+  });
+
+  assert.ok(compact.safetyEvidence);
+  assert.equal(compact.observationRef.elements, undefined);
+  assert.equal(compact.observationRef.elementsTruncated, true);
+  for (const stage of ["initial", "before", "after"]) {
+    const proof = compact.safetyEvidence.recipient[stage];
+    assert.equal(proof.verified, true);
+    assert.equal(proof.pid, 42);
+    assert.equal(proof.windowId, 123);
+    assert.equal(proof.proofMask & 7, 7);
+    assert.equal(proof.visibility.verified, true);
+    assert.equal(proof.visibility.source, "ws-z");
+    assert.equal(proof.visibility.pid, 42);
+    assert.equal(proof.visibility.windowId, 123);
+    assert.equal(proof.visibility.proofMask & 24, 24);
+  }
+  assert.equal(compact.safetyEvidence.execution.consumptionAcknowledged, false);
+  assert.equal(compact.safetyEvidence.execution.stable, true);
+  assert.equal(compact.safetyEvidence.execution.proofMask & 39, 39);
+  assert.ok(Buffer.byteLength(JSON.stringify(compact), "utf8") <= 1200);
+  assert.doesNotMatch(JSON.stringify(compact), /:null/);
+});
+
+test("computer use app-interface budget never truncates exact binding identity", () => {
+  const exactToken = `token-${"t".repeat(120)}`;
+  const exactIdentifier = `com.example.${"i".repeat(100)}`;
+  const exactObservationId = `observation-${"o".repeat(100)}`;
+  const compact = enforceCompactBudget({
+    protocol: "computer-use-facts-v1",
+    ok: true,
+    tool: "computer.act",
+    status: "completed",
+    binding: {
+      token: exactToken,
+      application: {
+        processIdentifier: 42,
+        identifier: exactIdentifier,
+      },
+      window: { id: 123 },
+    },
+    observationRef: {
+      observationId: exactObservationId,
+      generation: 7,
+      geometry: { x: 0, y: 0, width: 800, height: 600 },
+      elementReferenceKind: "ax-property-selector-v1",
+    },
+    result: { ok: true, dispatched: true },
+  });
+
+  assert.equal(compact.binding.token, exactToken);
+  assert.equal(compact.binding.application.identifier, exactIdentifier);
+  assert.equal(compact.observationRef.observationId, exactObservationId);
+  assert.equal(compact.observationRef.elementsTruncated, undefined);
+
+  const impossible = enforceCompactBudget({
+    protocol: "computer-use-facts-v1",
+    ok: true,
+    tool: "computer.act",
+    status: "completed",
+    binding: {
+      token: "t".repeat(2_000),
+      application: {
+        processIdentifier: 42,
+        identifier: "i".repeat(2_000),
+      },
+      window: { id: 123 },
+    },
+    observationRef: {
+      observationId: "o".repeat(2_000),
+      generation: 7,
+    },
+  });
+  assert.equal(impossible.status, "failed");
+  assert.equal(
+    impossible.error.code,
+    "app-interface-identity-exceeds-compact-budget",
+  );
 });
 
 test("computer use compact fallback preserves post-action visual planning facts", () => {
