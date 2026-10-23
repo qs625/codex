@@ -26,6 +26,11 @@ use config_service::config_error_from_ignored_toml_fields;
 use config_service::config_error_from_toml;
 use config_service::config_toml::ConfigToml;
 use config_service::loader::load_config_layers_state;
+use permissions_service::ExecPolicyError;
+use permissions_service::ExecPolicyManager;
+use permissions_service::StarlarkExecPolicyLoader;
+use permissions_service::check_execpolicy_for_warnings;
+use permissions_service_api::Decision;
 use pretty_assertions::assert_eq;
 use protocol::config_types::TrustLevel;
 use protocol::config_types::WebSearchMode;
@@ -61,6 +66,33 @@ async fn make_config_for_test(
                 },
             )])),
             project_root_markers,
+            ..Default::default()
+        })
+        .expect("serialize config"),
+    )
+    .await
+}
+
+async fn write_project_trust_config(
+    codex_home: &Path,
+    trusted_projects: &[(&Path, TrustLevel)],
+) -> std::io::Result<()> {
+    tokio::fs::write(
+        codex_home.join(CONFIG_TOML_FILE),
+        toml::to_string(&ConfigToml {
+            projects: Some(
+                trusted_projects
+                    .iter()
+                    .map(|(project, trust_level)| {
+                        (
+                            project.to_string_lossy().to_string(),
+                            ProjectConfig {
+                                trust_level: Some(*trust_level),
+                            },
+                        )
+                    })
+                    .collect::<HashMap<_, _>>(),
+            ),
             ..Default::default()
         })
         .expect("serialize config"),
@@ -215,6 +247,46 @@ async fn ignore_rules_marks_config_stack_for_exec_policy_rule_skip() -> std::io:
     .await?;
 
     assert!(layers.ignore_user_and_project_exec_policy_rules());
+    Ok(())
+}
+
+#[tokio::test]
+async fn ignore_user_config_keeps_user_policy_files() -> std::io::Result<()> {
+    let temp = tempdir()?;
+    let codex_home = temp.path().join("home_ignore_user_config");
+    let rules_dir = codex_home.join("rules");
+    std::fs::create_dir_all(&rules_dir)?;
+    std::fs::write(
+        codex_home.join(CONFIG_TOML_FILE),
+        "model = \"from-user-config\"\ninvalid = [",
+    )?;
+    std::fs::write(
+        rules_dir.join("deny-curl.rules"),
+        r#"prefix_rule(pattern=["curl"], decision="forbidden")"#,
+    )?;
+
+    let config = ConfigBuilder::default()
+        .codex_home(codex_home)
+        .fallback_cwd(Some(temp.path().to_path_buf()))
+        .loader_overrides(LoaderOverrides {
+            ignore_user_config: true,
+            ..Default::default()
+        })
+        .build()
+        .await?;
+
+    let manager = ExecPolicyManager::load(&config.config_layer_stack, &StarlarkExecPolicyLoader)
+        .await
+        .map_err(std::io::Error::other)?;
+    let policy = manager.current();
+
+    assert_eq!(
+        policy
+            .check_multiple([vec!["curl".to_string()]].iter(), &|_| Decision::Allow)
+            .decision,
+        Decision::Forbidden,
+    );
+
     Ok(())
 }
 
@@ -2819,6 +2891,165 @@ async fn project_layer_without_config_toml_is_disabled_when_untrusted_or_unknown
         assert_eq!(
             project_layers[0].config,
             TomlValue::Table(toml::map::Map::new())
+        );
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn exec_policies_only_load_from_trusted_project_layers() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let codex_home = temp.path().join("home_execpolicy_nested");
+    let project_root = temp.path().join("project_execpolicy_nested");
+    let nested = project_root.join("nested");
+    let root_rules = project_root.join(".morpheus").join("rules");
+    let nested_rules = nested.join(".morpheus").join("rules");
+
+    std::fs::create_dir_all(&codex_home)?;
+    std::fs::create_dir_all(&nested_rules)?;
+    std::fs::write(project_root.join(".git"), "gitdir: here")?;
+    std::fs::create_dir_all(&root_rules)?;
+    std::fs::write(
+        root_rules.join("deny-rm.rules"),
+        r#"prefix_rule(pattern=["rm"], decision="forbidden")"#,
+    )?;
+    std::fs::write(
+        nested_rules.join("deny-mv.rules"),
+        r#"prefix_rule(pattern=["mv"], decision="forbidden")"#,
+    )?;
+    write_project_trust_config(&codex_home, &[(&nested, TrustLevel::Trusted)]).await?;
+
+    let config = ConfigBuilder::default()
+        .codex_home(codex_home)
+        .fallback_cwd(Some(nested))
+        .build()
+        .await?;
+
+    let manager = ExecPolicyManager::load(&config.config_layer_stack, &StarlarkExecPolicyLoader)
+        .await
+        .map_err(std::io::Error::other)?;
+    let policy = manager.current();
+    assert_eq!(
+        policy
+            .check_multiple([vec!["rm".to_string()]].iter(), &|_| Decision::Allow)
+            .decision,
+        Decision::Allow,
+    );
+    assert_eq!(
+        policy
+            .check_multiple([vec!["mv".to_string()]].iter(), &|_| Decision::Allow)
+            .decision,
+        Decision::Forbidden,
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn exec_policies_require_project_trust_without_config_toml() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let project_root = temp.path().join("project_execpolicy");
+    let nested = project_root.join("nested");
+    let rules_dir = project_root.join(".morpheus").join("rules");
+    std::fs::create_dir_all(&nested)?;
+    std::fs::write(project_root.join(".git"), "gitdir: here")?;
+    std::fs::create_dir_all(&rules_dir)?;
+    std::fs::write(
+        rules_dir.join("deny-rm.rules"),
+        r#"prefix_rule(pattern=["rm"], decision="forbidden")"#,
+    )?;
+
+    let cases = [
+        (
+            "unknown",
+            Vec::<(&Path, TrustLevel)>::new(),
+            Decision::Allow,
+        ),
+        (
+            "untrusted",
+            vec![(&project_root as &Path, TrustLevel::Untrusted)],
+            Decision::Allow,
+        ),
+        (
+            "trusted",
+            vec![(&project_root as &Path, TrustLevel::Trusted)],
+            Decision::Forbidden,
+        ),
+    ];
+
+    for (name, trust_entries, expected_decision) in cases {
+        let codex_home = temp.path().join(format!("home_execpolicy_{name}"));
+        std::fs::create_dir_all(&codex_home)?;
+        write_project_trust_config(&codex_home, &trust_entries).await?;
+
+        let config = ConfigBuilder::default()
+            .codex_home(codex_home)
+            .fallback_cwd(Some(nested.clone()))
+            .build()
+            .await?;
+
+        let manager =
+            ExecPolicyManager::load(&config.config_layer_stack, &StarlarkExecPolicyLoader)
+                .await
+                .map_err(std::io::Error::other)?;
+        let policy = manager.current();
+        assert_eq!(
+            policy
+                .check_multiple([vec!["rm".to_string()]].iter(), &|_| Decision::Allow)
+                .decision,
+            expected_decision,
+            "unexpected execpolicy decision for {name}",
+        );
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn exec_policy_warnings_ignore_untrusted_project_rules_without_config_toml()
+-> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let project_root = temp.path().join("project_execpolicy_warning");
+    let nested = project_root.join("nested");
+    let rules_dir = project_root.join(".morpheus").join("rules");
+    std::fs::create_dir_all(&nested)?;
+    std::fs::write(project_root.join(".git"), "gitdir: here")?;
+    std::fs::create_dir_all(&rules_dir)?;
+    std::fs::write(rules_dir.join("broken.rules"), "prefix_rule(")?;
+
+    let cases = [
+        ("unknown", Vec::<(&Path, TrustLevel)>::new(), false),
+        (
+            "untrusted",
+            vec![(&project_root as &Path, TrustLevel::Untrusted)],
+            false,
+        ),
+        (
+            "trusted",
+            vec![(&project_root as &Path, TrustLevel::Trusted)],
+            true,
+        ),
+    ];
+
+    for (name, trust_entries, expect_warning) in cases {
+        let codex_home = temp.path().join(format!("home_execpolicy_warning_{name}"));
+        std::fs::create_dir_all(&codex_home)?;
+        write_project_trust_config(&codex_home, &trust_entries).await?;
+
+        let config = ConfigBuilder::default()
+            .codex_home(codex_home)
+            .fallback_cwd(Some(nested.clone()))
+            .build()
+            .await?;
+
+        let warning = check_execpolicy_for_warnings(&config.config_layer_stack)
+            .await
+            .map_err(std::io::Error::other)?;
+        assert_eq!(
+            matches!(warning, Some(ExecPolicyError::ParsePolicy { .. })),
+            expect_warning,
+            "unexpected execpolicy warning state for {name}",
         );
     }
 
