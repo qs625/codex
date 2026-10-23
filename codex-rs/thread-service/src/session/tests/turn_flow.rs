@@ -2202,6 +2202,29 @@ async fn staged_compact_reuses_owning_client_and_streams_canonical_summary() -> 
     let history_texts = user_input_texts(history.raw_items());
     assert_eq!(count_text(&history_texts, "current request"), 1);
     assert_eq!(count_text(&history_texts, "tail before current"), 1);
+    let assistant_output_texts = history
+        .raw_items()
+        .iter()
+        .filter_map(|item| match item {
+            ResponseItem::Message { role, content, .. } if role == "assistant" => {
+                Some(content.as_slice())
+            }
+            _ => None,
+        })
+        .flat_map(|content| content.iter())
+        .filter_map(|item| match item {
+            ContentItem::OutputText { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        count_text(&assistant_output_texts, "real compact summary"),
+        1
+    );
+    assert_eq!(
+        count_text(&assistant_output_texts, "ignored extra summary"),
+        0
+    );
 
     Ok(())
 }
