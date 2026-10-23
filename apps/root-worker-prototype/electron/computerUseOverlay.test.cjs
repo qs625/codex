@@ -58,6 +58,9 @@ test("computer use overlay binds a click-through transparent window directly abo
     moveAbove(mediaSourceId) {
       this.movedAbove = mediaSourceId;
     }
+    getMediaSourceId() {
+      return "window:456:0";
+    }
     isDestroyed() {
       return this.closed;
     }
@@ -108,6 +111,8 @@ test("computer use overlay binds a click-through transparent window directly abo
     visible: true,
     targetWindowId: 123,
     ownerLease: 1,
+    hostProcessIdentifier: process.pid,
+    hostWindowId: 456,
   });
   assert.equal(windows[0].webContents.scripts.length, 1);
   assert.match(windows[0].webContents.scripts.at(-1), /agentCursor/);

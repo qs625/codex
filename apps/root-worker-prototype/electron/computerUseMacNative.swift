@@ -1854,6 +1854,104 @@ func exactForegroundRecipient(
   )
 }
 
+func exactWindowPointVisibility(
+  targetPid: pid_t,
+  windowId: Int,
+  point: CGPoint,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?
+) -> (ok: Bool, evidence: [String: Any]) {
+  guard let windows = CGWindowListCopyWindowInfo(
+    [.optionOnScreenOnly, .excludeDesktopElements],
+    kCGNullWindowID
+  ) as? [[String: Any]] else {
+    return (
+      false,
+      [
+        "verified": false,
+        "source": "window-server-z-order",
+        "reason": "WindowServer on-screen ordering was unavailable.",
+      ]
+    )
+  }
+  var topmostCoveringWindow: [String: Any]?
+  for window in windows {
+    let ownerPid = pid_t(number(window[kCGWindowOwnerPID as String]) ?? -1)
+    let candidateWindowId = number(window[kCGWindowNumber as String]).map(Int.init)
+    if let trustedOverlayPid = trustedOverlayPid,
+      let trustedOverlayWindowId = trustedOverlayWindowId,
+      ownerPid == trustedOverlayPid,
+      candidateWindowId == trustedOverlayWindowId {
+      continue
+    }
+    let alpha = number(window[kCGWindowAlpha as String]) ?? 1
+    guard alpha > 0.01,
+      let bounds = window[kCGWindowBounds as String] as? [String: Any],
+      let x = number(bounds["X"]),
+      let y = number(bounds["Y"]),
+      let width = number(bounds["Width"]),
+      let height = number(bounds["Height"]),
+      width > 0,
+      height > 0,
+      CGRect(x: x, y: y, width: width, height: height).contains(point)
+    else {
+      continue
+    }
+    topmostCoveringWindow = window
+    break
+  }
+  let coveringWindowId = topmostCoveringWindow
+    .flatMap { number($0[kCGWindowNumber as String]) }
+    .map(Int.init)
+  let coveringPid = topmostCoveringWindow
+    .flatMap { number($0[kCGWindowOwnerPID as String]) }
+    .map(Int.init)
+  let verified = coveringWindowId == windowId &&
+    coveringPid == Int(targetPid)
+  return (
+    verified,
+    [
+      "verified": verified,
+      "source": "window-server-z-order",
+      "targetPid": Int(targetPid),
+      "targetWindowId": windowId,
+      "point": ["x": point.x, "y": point.y],
+      "topmostCoveringPid": coveringPid as Any,
+      "topmostCoveringWindowId": coveringWindowId as Any,
+      "trustedOverlayPid": trustedOverlayPid.map(Int.init) as Any,
+      "trustedOverlayWindowId": trustedOverlayWindowId as Any,
+      "verifiedBy": [
+        "window-server-onscreen-order",
+        "topmost-point-coverage",
+      ],
+    ]
+  )
+}
+
+func exactForegroundCoordinateRecipient(
+  target: NSRunningApplication,
+  windowId: Int,
+  point: CGPoint,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?
+) -> (ok: Bool, evidence: [String: Any]) {
+  let foreground = exactForegroundRecipient(
+    target: target,
+    windowId: windowId
+  )
+  let visibility = exactWindowPointVisibility(
+    targetPid: target.processIdentifier,
+    windowId: windowId,
+    point: point,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  var evidence = foreground.evidence
+  evidence["verified"] = foreground.ok && visibility.ok
+  evidence["visibility"] = visibility.evidence
+  return (foreground.ok && visibility.ok, evidence)
+}
+
 func keyCode(_ key: String) -> CGKeyCode? {
   let keys: [String: CGKeyCode] = [
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7,
@@ -2030,11 +2128,17 @@ func unsupportedPointerAction(_ object: [String: Any]) {
   )
 }
 
+enum CoordinateHitTestOutcome {
+  case actionable(element: AXUIElement, candidate: [String: Any], action: String)
+  case noActionableContent
+  case rejected
+}
+
 func hitTestExactWindowTarget(
   pid: pid_t,
   window: AXUIElement,
   point: CGPoint
-) -> (element: AXUIElement, candidate: [String: Any], action: String)? {
+) -> CoordinateHitTestOutcome {
   var hit: AXUIElement?
   guard AXUIElementCopyElementAtPosition(
     AXUIElementCreateApplication(pid),
@@ -2042,7 +2146,7 @@ func hitTestExactWindowTarget(
     Float(point.y),
     &hit
   ) == .success, let hit = hit else {
-    return nil
+    return .rejected
   }
   var current: AXUIElement? = hit
   var target: (AXUIElement, [String: Any], String)?
@@ -2050,12 +2154,22 @@ func hitTestExactWindowTarget(
   var depth = 0
   while let element = current, depth < 32 {
     if sameAxElement(window, element) {
-      return conflictingRole ? nil : target
+      if conflictingRole {
+        return .rejected
+      }
+      if let target = target {
+        return .actionable(
+          element: target.0,
+          candidate: target.1,
+          action: target.2
+        )
+      }
+      return .noActionableContent
     }
     var elementPid: pid_t = 0
     guard AXUIElementGetPid(element, &elementPid) == .success,
       elementPid == pid else {
-      break
+      return .rejected
     }
     let role = axString(element, kAXRoleAttribute)
     let pressable = axPressable(element)
@@ -2065,7 +2179,7 @@ func hitTestExactWindowTarget(
       pressable: pressable,
       writable: writable
     )
-    if pressable, writable, action == nil {
+    if action == nil, pressable || writable {
       conflictingRole = true
     } else if target == nil, !conflictingRole, let action = action {
       var candidate = axElementCandidate(element) ?? [:]
@@ -2088,7 +2202,140 @@ func hitTestExactWindowTarget(
     }
     depth += 1
   }
-  return nil
+  return .rejected
+}
+
+func verifiedCoordinateFallback(
+  target: NSRunningApplication,
+  windowId: Int,
+  point: CGPoint,
+  visibility: String,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?
+) {
+  let method = "coordinate-pid-fallback"
+  guard CGPreflightScreenCaptureAccess() else {
+    unsupportedDispatch(
+      "Coordinate fallback requires Screen Recording permission for exact-window visibility evidence; nothing was dispatched.",
+      method: method,
+      visibility: visibility,
+      code: "screen-recording-permission-required"
+    )
+    return
+  }
+  let initialRecipient = exactForegroundCoordinateRecipient(
+    target: target,
+    windowId: windowId,
+    point: point,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  guard initialRecipient.ok else {
+    unsupportedDispatch(
+      "Coordinate fallback requires a verified foreground exact-window recipient; background or occluded targets are not dispatched.",
+      method: method,
+      visibility: visibility,
+      code: "verified-foreground-recipient-required",
+      extra: ["recipientInitial": initialRecipient.evidence]
+    )
+    return
+  }
+  guard let down = CGEvent(
+    mouseEventSource: nil,
+    mouseType: .leftMouseDown,
+    mouseCursorPosition: point,
+    mouseButton: .left
+  ), let up = CGEvent(
+    mouseEventSource: nil,
+    mouseType: .leftMouseUp,
+    mouseCursorPosition: point,
+    mouseButton: .left
+  ) else {
+    unsupportedDispatch(
+      "Could not create the exact-window coordinate click events.",
+      method: method,
+      visibility: visibility,
+      code: "coordinate-event-creation-failed"
+    )
+    return
+  }
+  down.setIntegerValueField(.mouseEventClickState, value: 1)
+  up.setIntegerValueField(.mouseEventClickState, value: 1)
+  let dispatchRecipient = exactForegroundCoordinateRecipient(
+    target: target,
+    windowId: windowId,
+    point: point,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  guard dispatchRecipient.ok else {
+    unsupportedDispatch(
+      "Coordinate recipient focus drifted while preparing the event; nothing was dispatched.",
+      method: method,
+      visibility: visibility,
+      code: "coordinate-recipient-focus-drift",
+      extra: [
+        "recipientInitial": initialRecipient.evidence,
+        "recipientBefore": dispatchRecipient.evidence,
+      ]
+    )
+    return
+  }
+  let pid = target.processIdentifier
+  down.postToPid(pid)
+  up.postToPid(pid)
+  usleep(20_000)
+  let recipientAfter = exactForegroundCoordinateRecipient(
+    target: target,
+    windowId: windowId,
+    point: point,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  let executionEvidence: [String: Any] = [
+    "strength": "recipient-stable",
+    "consumptionAcknowledged": false,
+    "verifiedBy": [
+      "workspace-frontmost-application",
+      "system-focused-application",
+      "system-focused-exact-window",
+      "post-dispatch-recipient-stability",
+    ],
+  ]
+  guard recipientAfter.ok else {
+    json([
+      "ok": false,
+      "method": method,
+      "targetVisibility": visibility,
+      "point": ["x": point.x, "y": point.y],
+      "dispatchMode": "verified-foreground-fallback",
+      "dispatchState": "partial",
+      "dispatched": true,
+      "recipientInitial": initialRecipient.evidence,
+      "recipientBefore": dispatchRecipient.evidence,
+      "recipientAfter": recipientAfter.evidence,
+      "executionEvidence": executionEvidence,
+      "error": "Coordinate recipient focus drifted after the paired event dispatch.",
+      "limitation": [
+        "code": "coordinate-recipient-focus-drift",
+        "message": "The leftDown/leftUp pair was posted, but recipient proof changed before completion.",
+      ],
+    ])
+    return
+  }
+  json([
+    "ok": true,
+    "method": method,
+    "targetVisibility": visibility,
+    "point": ["x": point.x, "y": point.y],
+    "dispatchMode": "verified-foreground-fallback",
+    "dispatchState": "complete",
+    "dispatched": true,
+    "recipientInitial": initialRecipient.evidence,
+    "recipientBefore": dispatchRecipient.evidence,
+    "recipientAfter": recipientAfter.evidence,
+    "executionEvidence": executionEvidence,
+  ])
 }
 
 func coordinateClick(_ object: [String: Any]) {
@@ -2157,39 +2404,55 @@ func coordinateClick(_ object: [String: Any]) {
       }
     }
   }
-  guard let hit = hitTestExactWindowTarget(
+  let hitTest = hitTestExactWindowTarget(
     pid: target.processIdentifier,
     window: selection.element,
     point: point
-  ) else {
-    unsupported("The coordinate did not resolve to a verified exact-window AX action.")
+  )
+  guard case let .actionable(element, candidate, action) = hitTest else {
+    if case .noActionableContent = hitTest {
+      verifiedCoordinateFallback(
+        target: target,
+        windowId: windowId,
+        point: point,
+        visibility: visibility,
+        trustedOverlayPid:
+          (object["dispatchGuard"] as? [String: Any])
+            .flatMap { number($0["trustedOverlayPid"]).map(pid_t.init) },
+        trustedOverlayWindowId:
+          (object["dispatchGuard"] as? [String: Any])
+            .flatMap { number($0["trustedOverlayWindowId"]).map(Int.init) }
+      )
+    } else {
+      unsupported("The coordinate did not resolve through a verified exact-window AX hierarchy.")
+    }
     return
   }
   let result: AXError
-  if hit.action == "press" {
-    result = AXUIElementPerformAction(hit.element, kAXPressAction as CFString)
+  if action == "press" {
+    result = AXUIElementPerformAction(element, kAXPressAction as CFString)
   } else {
-    guard axAttributeSettable(hit.element, kAXFocusedAttribute) else {
+    guard axAttributeSettable(element, kAXFocusedAttribute) else {
       unsupported("The exact writable target cannot accept AX focus.")
       return
     }
     result = AXUIElementSetAttributeValue(
-      hit.element,
+      element,
       kAXFocusedAttribute as CFString,
       kCFBooleanTrue
     )
   }
   guard result == .success else {
-    unsupported("Exact-window AX \(hit.action) failed: \(result.rawValue).")
+    unsupported("Exact-window AX \(action) failed: \(result.rawValue).")
     return
   }
   json([
     "ok": true,
-    "method": hit.action == "press" ? "accessibility-press" : "accessibility-focus",
+    "method": action == "press" ? "accessibility-press" : "accessibility-focus",
     "targetVisibility": visibility,
     "point": ["x": point.x, "y": point.y],
     "matchStatus": "unique",
-    "matchedElement": hit.candidate,
+    "matchedElement": candidate,
     "dispatchMode": "target-bound-background",
     "dispatched": true,
   ])
@@ -3535,18 +3798,20 @@ func mcpPublishOverlay(
       break
     }
     guard attempt == 0 else {
-      return [
+      session.overlay = [
         "mode": "target-bound",
         "visible": false,
         "publication": "superseded",
         "reason": response["reason"] ?? "Overlay publication was superseded by another session.",
       ]
+      session.overlayOwnerLease = nil
+      return session.overlay
     }
     mcpRotateOverlayOwner(session)
   }
   session.overlayOwnerLease = number(response["ownerLease"]).map(Int.init)
   let visible = response["visible"] as? Bool ?? response["available"] as? Bool ?? false
-  session.overlay = [
+  var publishedOverlay: [String: Any] = [
     "mode": "target-bound",
     "visible": visible,
     "state": actionState,
@@ -3554,6 +3819,15 @@ func mcpPublishOverlay(
     "ownerId": session.overlayOwnerId,
     "reason": visible ? NSNull() : response["reason"] ?? "Overlay update was unavailable.",
   ]
+  if visible,
+    let hostPid = number(response["hostProcessIdentifier"]).map(Int.init),
+    let hostWindowId = number(response["hostWindowId"]).map(Int.init),
+    hostPid > 0,
+    hostWindowId > 0 {
+    publishedOverlay["hostProcessIdentifier"] = hostPid
+    publishedOverlay["hostWindowId"] = hostWindowId
+  }
+  session.overlay = publishedOverlay
   if visible {
     let bindingOutcome = mcpBindWindowLifecycle(
       session,
@@ -5044,6 +5318,11 @@ func executeMcpAction(
         dispatchGuard["requireGeometry"] = true
         dispatchGuard["geometry"] = bindingGuard?["geometry"]
       }
+      if let overlayPid = number(session.overlay["hostProcessIdentifier"]).map(Int.init),
+        let overlayWindowId = number(session.overlay["hostWindowId"]).map(Int.init) {
+        dispatchGuard["trustedOverlayPid"] = overlayPid
+        dispatchGuard["trustedOverlayWindowId"] = overlayWindowId
+      }
       nativeAction["dispatchGuard"] = dispatchGuard
     }
     return runNativeHelperCommand("click", nativeAction)
@@ -6209,6 +6488,60 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
   if let visualProof = evidence?["visualProof"] as? [String: Any] {
     compact["visualProof"] = mcpCompactVisualProof(visualProof)
   }
+  if let executionEvidence = evidence?["executionEvidence"] as? [String: Any] {
+    compact["executionEvidence"] = [
+      "strength": executionEvidence["strength"] ?? "unknown",
+      "consumptionAcknowledged":
+        executionEvidence["consumptionAcknowledged"] as? Bool == true,
+      "verifiedBy": Array(
+        (executionEvidence["verifiedBy"] as? [String] ?? []).prefix(8)
+      ),
+    ]
+  }
+  var recipient: [String: Any] = [:]
+  for (sourceKey, compactKey) in [
+    ("recipientInitial", "initial"),
+    ("recipientBefore", "before"),
+    ("recipientAfter", "after"),
+  ] {
+    if let proof = evidence?[sourceKey] as? [String: Any] {
+      var compactProof: [String: Any] = [
+        "verified": proof["verified"] as? Bool == true,
+      ]
+      mcpAssign(&compactProof, "processIdentifier", proof["targetPid"])
+      mcpAssign(
+        &compactProof,
+        "applicationIdentifier",
+        proof["targetBundleIdentifier"]
+      )
+      mcpAssign(&compactProof, "windowId", proof["targetWindowId"])
+      compactProof["verifiedBy"] = Array(
+        (proof["verifiedBy"] as? [String] ?? []).prefix(8)
+      )
+      if let visibility = proof["visibility"] as? [String: Any] {
+        var compactVisibility: [String: Any] = [
+          "verified": visibility["verified"] as? Bool == true,
+          "verifiedBy": Array(
+            (visibility["verifiedBy"] as? [String] ?? []).prefix(8)
+          ),
+        ]
+        mcpAssign(&compactVisibility, "source", visibility["source"])
+        mcpAssign(
+          &compactVisibility,
+          "topmostCoveringPid",
+          visibility["topmostCoveringPid"]
+        )
+        mcpAssign(
+          &compactVisibility,
+          "topmostCoveringWindowId",
+          visibility["topmostCoveringWindowId"]
+        )
+        compactProof["visibility"] = mcpPrunedJsonObject(compactVisibility)
+      }
+      recipient[compactKey] = mcpPrunedJsonObject(compactProof)
+    }
+  }
+  mcpAssign(&compact, "recipient", recipient)
   if let postActionVisual = result["postActionVisual"] as? [String: Any] {
     compact["postActionVisual"] = mcpCompactPostActionVisual(postActionVisual)
   }
@@ -6363,9 +6696,12 @@ func mcpEnforceAppInterfaceCompactBudget(_ value: [String: Any]) -> [String: Any
         result[key] = item
       }
     }
-    if elementLimit > 0,
-      let elements = observationReference["elements"] as? [[String: Any]] {
+    let elements = observationReference["elements"] as? [[String: Any]] ?? []
+    if elementLimit > 0, !elements.isEmpty {
       result["elements"] = Array(elements.prefix(elementLimit))
+    }
+    if elementLimit < elements.count {
+      result["elementsTruncated"] = true
     }
     return result
   }
@@ -6387,30 +6723,32 @@ func mcpEnforceAppInterfaceCompactBudget(_ value: [String: Any]) -> [String: Any
       return candidate
     }
   }
-  var essential: [String: Any] = [
-    "protocol": value["protocol"] ?? "computer-use-facts-v1",
+  let essential = mcpEssentialCompactFacts(value)
+  var safetyCandidate: [String: Any] = [
+    "protocol": "computer-use-facts-v1",
     "ok": value["ok"] as? Bool == true,
     "tool": value["tool"] ?? "computer.unknown",
     "status": value["status"] ?? "unknown",
   ]
-  if let binding = binding {
-    let application = binding["application"] as? [String: Any]
-    let window = binding["window"] as? [String: Any]
-    var minimalBinding: [String: Any] = [:]
-    mcpAssign(&minimalBinding, "token", binding["token"])
-    var minimalApplication: [String: Any] = [:]
-    mcpAssign(&minimalApplication, "processIdentifier", application?["processIdentifier"])
-    mcpAssign(&minimalApplication, "identifier", application?["identifier"])
-    mcpAssign(&minimalBinding, "application", minimalApplication)
-    var minimalWindow: [String: Any] = [:]
-    mcpAssign(&minimalWindow, "id", window?["id"])
-    mcpAssign(&minimalBinding, "window", minimalWindow)
-    mcpAssign(&essential, "binding", minimalBinding)
+  mcpAssign(&safetyCandidate, "binding", essential["binding"])
+  mcpAssign(
+    &safetyCandidate,
+    "observationRef",
+    exactObservationReference(elementLimit: 0)
+  )
+  mcpAssign(&safetyCandidate, "action", essential["action"])
+  if let result = essential["result"] as? [String: Any],
+    let safetyEvidence = mcpMinimalSafetyEvidence(result) {
+    safetyCandidate["safetyEvidence"] = safetyEvidence
   }
-  mcpAssign(&essential, "observationRef", exactObservationReference(elementLimit: 0))
-  let pruned = mcpPrunedJsonObject(essential)
-  if mcpJsonByteCount(pruned) <= mcpCompactBudgetBytes {
-    return pruned
+  if let execution = essential["execution"] as? [String: Any] {
+    safetyCandidate["execution"] = [
+      "executed": execution["executed"] as? Bool == true,
+    ]
+  }
+  safetyCandidate = mcpPrunedJsonObject(safetyCandidate)
+  if mcpJsonByteCount(safetyCandidate) <= mcpCompactBudgetBytes {
+    return safetyCandidate
   }
   return [
     "protocol": "computer-use-facts-v1",
@@ -6438,8 +6776,21 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
     "tool": value["tool"] ?? "computer.unknown",
     "status": value["status"] ?? "unknown",
   ]
-  for key in ["sessionId", "binding", "observationRef", "sequence", "error"] {
+  for key in ["sessionId", "observationRef", "sequence", "error"] {
     mcpAssign(&essential, key, value[key])
+  }
+  if let binding = value["binding"] as? [String: Any] {
+    let application = binding["application"] as? [String: Any]
+    let window = binding["window"] as? [String: Any]
+    essential["binding"] = mcpPrunedJsonObject([
+      "application": mcpPrunedJsonObject([
+        "processIdentifier": application?["processIdentifier"] as Any,
+        "identifier": application?["identifier"] as Any,
+      ]),
+      "window": mcpPrunedJsonObject([
+        "id": window?["id"] as Any,
+      ]),
+    ])
   }
   if let action = value["action"] as? [String: Any],
     let type = action["type"] {
@@ -6493,6 +6844,47 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
         postActionVisual
       )
     }
+    if let executionEvidence = result["executionEvidence"] as? [String: Any] {
+      resultFact["executionEvidence"] = [
+        "strength": executionEvidence["strength"] ?? "unknown",
+        "consumptionAcknowledged":
+          executionEvidence["consumptionAcknowledged"] as? Bool == true,
+        "verifiedBy": Array(
+          (executionEvidence["verifiedBy"] as? [String] ?? []).prefix(4)
+        ),
+      ]
+    }
+    if let recipient = result["recipient"] as? [String: Any] {
+      var recipientFact: [String: Any] = [:]
+      for stage in ["initial", "before", "after"] {
+        guard let proof = recipient[stage] as? [String: Any] else {
+          continue
+        }
+        var proofFact: [String: Any] = [
+          "verified": proof["verified"] as? Bool == true,
+          "verifiedBy": Array(
+            (proof["verifiedBy"] as? [String] ?? []).prefix(4)
+          ),
+        ]
+        for key in ["processIdentifier", "applicationIdentifier", "windowId"] {
+          mcpAssign(&proofFact, key, proof[key])
+        }
+        if let visibility = proof["visibility"] as? [String: Any] {
+          var visibilityFact: [String: Any] = [
+            "verified": visibility["verified"] as? Bool == true,
+            "verifiedBy": Array(
+              (visibility["verifiedBy"] as? [String] ?? []).prefix(4)
+            ),
+          ]
+          for key in ["source", "topmostCoveringPid", "topmostCoveringWindowId"] {
+            mcpAssign(&visibilityFact, key, visibility[key])
+          }
+          proofFact["visibility"] = mcpPrunedJsonObject(visibilityFact)
+        }
+        recipientFact[stage] = mcpPrunedJsonObject(proofFact)
+      }
+      mcpAssign(&resultFact, "recipient", recipientFact)
+    }
     mcpAssign(&essential, "result", resultFact)
   }
   if let execution = execution {
@@ -6520,7 +6912,7 @@ func mcpFitEssentialFactsToBudget(
     }
   }
   var minimal = essential
-  for key in ["sessionId", "sequence", "action"] {
+  for key in ["sessionId", "sequence"] {
     minimal.removeValue(forKey: key)
   }
   if var target = minimal["target"] as? [String: Any] {
@@ -6551,18 +6943,90 @@ func mcpFitEssentialFactsToBudget(
   if mcpJsonByteCount(boundedMinimal) <= budgetBytes {
     return boundedMinimal
   }
-  return [
+  var safetyMinimal: [String: Any] = [
     "protocol": "computer-use-facts-v1",
     "ok": value["ok"] as? Bool == true,
-    "tool": mcpTruncateUtf8(
-      value["tool"] as? String ?? "computer.unknown",
-      maxBytes: 4
-    ),
-    "status": mcpTruncateUtf8(
-      value["status"] as? String ?? "unknown",
-      maxBytes: 4
-    ),
+    "tool": value["tool"] ?? "computer.unknown",
+    "status": value["status"] ?? "unknown",
   ]
+  mcpAssign(&safetyMinimal, "action", essential["action"])
+  mcpAssign(&safetyMinimal, "binding", essential["binding"])
+  if let result = essential["result"] as? [String: Any],
+    let safetyEvidence = mcpMinimalSafetyEvidence(result) {
+    safetyMinimal["safetyEvidence"] = safetyEvidence
+  }
+  if let execution = essential["execution"] as? [String: Any] {
+    safetyMinimal["execution"] = [
+      "executed": execution["executed"] as? Bool == true,
+    ]
+  }
+  return mcpBoundCompactUtf8Strings(
+    mcpPrunedJsonObject(safetyMinimal),
+    maxBytes: 12
+  ) as? [String: Any] ?? safetyMinimal
+}
+
+func mcpCompactVerificationMask(_ values: Any?) -> Int {
+  let bits = [
+    "workspace-frontmost-application": 1,
+    "system-focused-application": 2,
+    "system-focused-exact-window": 4,
+    "window-server-onscreen-order": 8,
+    "topmost-point-coverage": 16,
+    "post-dispatch-recipient-stability": 32,
+  ]
+  return (values as? [String] ?? []).reduce(0) {
+    $0 | (bits[$1] ?? 0)
+  }
+}
+
+func mcpMinimalSafetyEvidence(_ result: [String: Any]) -> [String: Any]? {
+  var recipientSummary: [String: Any] = [:]
+  if let recipient = result["recipient"] as? [String: Any] {
+    for stage in ["initial", "before", "after"] {
+      guard let proof = recipient[stage] as? [String: Any] else {
+        continue
+      }
+      var proofSummary: [String: Any] = [
+        "verified": proof["verified"] as? Bool == true,
+        "proofMask": mcpCompactVerificationMask(proof["verifiedBy"]),
+      ]
+      mcpAssign(&proofSummary, "pid", proof["processIdentifier"])
+      mcpAssign(&proofSummary, "windowId", proof["windowId"])
+      if let visibility = proof["visibility"] as? [String: Any] {
+        var visibilitySummary: [String: Any] = [
+          "verified": visibility["verified"] as? Bool == true,
+          "proofMask": mcpCompactVerificationMask(visibility["verifiedBy"]),
+        ]
+        if visibility["source"] as? String == "window-server-z-order" {
+          visibilitySummary["source"] = "ws-z"
+        }
+        mcpAssign(
+          &visibilitySummary,
+          "pid",
+          visibility["topmostCoveringPid"]
+        )
+        mcpAssign(
+          &visibilitySummary,
+          "windowId",
+          visibility["topmostCoveringWindowId"]
+        )
+        proofSummary["visibility"] = mcpPrunedJsonObject(visibilitySummary)
+      }
+      recipientSummary[stage] = mcpPrunedJsonObject(proofSummary)
+    }
+  }
+  var summary: [String: Any] = [:]
+  mcpAssign(&summary, "recipient", recipientSummary)
+  if let execution = result["executionEvidence"] as? [String: Any] {
+    summary["execution"] = [
+      "stable": execution["strength"] as? String == "recipient-stable",
+      "consumptionAcknowledged":
+        execution["consumptionAcknowledged"] as? Bool == true,
+      "proofMask": mcpCompactVerificationMask(execution["verifiedBy"]),
+    ]
+  }
+  return summary.isEmpty ? nil : mcpPrunedJsonObject(summary)
 }
 
 func mcpBoundCompactUtf8Strings(_ value: Any, maxBytes: Int) -> Any {
@@ -7053,7 +7517,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "name": "computer.act",
       "description": "Run a typed Computer Use action through the shared safety policy, permission gate, and audit trail.",
       "inputSchema": objectSchema([
-        "action": ["type": "object", "description": "Computer Use action. click, pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use resolved target-bound Accessibility without activating the app. Double/right click, scroll, drag, key, hotkey, type, and unsupported confirm actions return the same typed capability result regardless of target visibility.", "additionalProperties": true],
+        "action": ["type": "object", "description": "Computer Use action. click accepts finite x/y screen coordinates from the referenced fresh observation: it prefers an actionable exact-window AX node, then permits one foreground exact-window coordinate fallback only when AX exposes no actionable content node and identity, geometry, visibility, permissions, policy, and recipient proofs remain valid. pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use target-bound Accessibility. Double/right click, scroll, drag, move, paste, key, hotkey, type, and unsupported confirm actions return a typed unsupported result. Results report dispatchMode as target-bound-background, verified-foreground-fallback, or unsupported. No action activates, raises, or moves the system pointer.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "bindingToken": stringSchema("Opaque binding token returned by computer.bind_app."),
         "observationId": stringSchema("Observation id returned for the current binding generation."),

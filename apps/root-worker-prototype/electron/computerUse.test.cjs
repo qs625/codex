@@ -4076,6 +4076,124 @@ test("verified keyboard fallback fails closed without complete recipient proof",
   }
 });
 
+test("coordinate fallback preserves stable exact-window recipient and evidence strength", async () => {
+  const recipient = {
+    verified: true,
+    targetPid: 42,
+    targetBundleIdentifier: "org.openai.codex",
+    targetWindowId: 123,
+    verifiedBy: [
+      "workspace-frontmost-application",
+      "system-focused-exact-window",
+    ],
+    visibility: {
+      verified: true,
+      source: "window-server-z-order",
+      topmostCoveringPid: 42,
+      topmostCoveringWindowId: 123,
+      point: { x: 320, y: 240 },
+      trustedOverlayPid: 9001,
+      trustedOverlayWindowId: 9002,
+      verifiedBy: [
+        "window-server-onscreen-order",
+        "topmost-point-coverage",
+      ],
+    },
+  };
+  const nativeClient = fakeNativeClient({
+    bundleIdentifier: "org.openai.codex",
+    targetVisibility: "frontmost",
+    clickResult: {
+      ok: true,
+      method: "coordinate-pid-fallback",
+      dispatchMode: "verified-foreground-fallback",
+      dispatchState: "complete",
+      dispatched: true,
+      recipientInitial: recipient,
+      recipientBefore: recipient,
+      recipientAfter: recipient,
+      executionEvidence: {
+        strength: "recipient-stable",
+        consumptionAcknowledged: false,
+        verifiedBy: ["post-dispatch-recipient-stability"],
+      },
+    },
+  });
+  const manager = createComputerUseManager({
+    nativeClient,
+    overlayController: {
+      async update() {
+        return {
+          available: true,
+          visible: true,
+          targetWindowId: 123,
+          hostProcessIdentifier: 9001,
+          hostWindowId: 9002,
+        };
+      },
+      async destroy() {},
+    },
+  });
+  await manager.startSession({
+    app: "org.openai.codex",
+    windowId: 123,
+  });
+
+  const state = await manager.act(
+    { type: "click", x: 320, y: 240 },
+    {
+      guard: {
+        binding: {
+          processIdentifier: 42,
+          bundleIdentifier: "org.openai.codex",
+          windowId: 123,
+        },
+        requireGeometry: true,
+        geometry: { x: 0, y: 0, width: 800, height: 600 },
+      },
+    },
+  );
+  const evidence = state.trace.at(-1).evidence;
+
+  assert.equal(state.trace.at(-1).status, "completed");
+  assert.equal(evidence.method, "coordinate-pid-fallback");
+  assert.equal(evidence.dispatchMode, "verified-foreground-fallback");
+  assert.deepEqual(evidence.recipientInitial, {
+    verified: true,
+    targetPid: 42,
+    targetBundleIdentifier: "org.openai.codex",
+    targetWindowId: 123,
+    verifiedBy: [
+      "workspace-frontmost-application",
+      "system-focused-exact-window",
+    ],
+    visibility: {
+      verified: true,
+      source: "window-server-z-order",
+      topmostCoveringPid: 42,
+      topmostCoveringWindowId: 123,
+      point: { x: 320, y: 240 },
+      trustedOverlayPid: 9001,
+      trustedOverlayWindowId: 9002,
+      verifiedBy: [
+        "window-server-onscreen-order",
+        "topmost-point-coverage",
+      ],
+    },
+  });
+  assert.deepEqual(evidence.recipientAfter, evidence.recipientInitial);
+  assert.deepEqual(evidence.executionEvidence, {
+    strength: "recipient-stable",
+    consumptionAcknowledged: false,
+    verifiedBy: ["post-dispatch-recipient-stability"],
+  });
+  assert.equal(nativeClient.actions[0].dispatchGuard.trustedOverlayPid, 9001);
+  assert.equal(
+    nativeClient.actions[0].dispatchGuard.trustedOverlayWindowId,
+    9002,
+  );
+});
+
 test("coordinate click dispatches only through exact-window native Accessibility for frontmost and background targets", async () => {
   for (const targetVisibility of ["frontmost", "background"]) {
     const nativeClient = fakeNativeClient({ targetVisibility });

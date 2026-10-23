@@ -57,11 +57,31 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   assert.ok(visibleParse > ignoredBranch);
   assert.match(
     helperSource.slice(ignoredBranch, visibleParse),
-    /"visible": false,[\s\S]*"publication": "superseded"/,
+    /session\.overlay = \[[\s\S]*"visible": false,[\s\S]*"publication": "superseded"[\s\S]*session\.overlayOwnerLease = nil[\s\S]*return session\.overlay/,
   );
   assert.doesNotMatch(
     helperSource.slice(ignoredBranch, visibleParse),
-    /pointerPath|agentCursor|mcpDestroyOverlay|mcpOverlayRequest\(\["type": "destroy"\]\)|session\.overlay\s*=/,
+    /pointerPath|agentCursor|mcpDestroyOverlay|mcpOverlayRequest\(\["type": "destroy"\]\)/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpEssentialCompactFacts\([\s\S]*"verifiedBy": Array\([\s\S]*if let recipient = result\["recipient"\][\s\S]*for stage in \["initial", "before", "after"\][\s\S]*"topmostCoveringWindowId"/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpCompactVerificationMask\([\s\S]*"topmost-point-coverage": 16[\s\S]*"post-dispatch-recipient-stability": 32/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpMinimalSafetyEvidence\([\s\S]*for stage in \["initial", "before", "after"\][\s\S]*"proofMask"[\s\S]*"topmostCoveringWindowId"/,
+  );
+  assert.match(
+    helperSource,
+    /let safetyEvidence = mcpMinimalSafetyEvidence\(result\)[\s\S]*safetyMinimal\["safetyEvidence"\] = safetyEvidence/,
+  );
+  assert.match(
+    helperSource,
+    /let elements = observationReference\["elements"\][\s\S]*if elementLimit < elements\.count[\s\S]*result\["elementsTruncated"\] = true/,
   );
 });
 
@@ -168,12 +188,14 @@ test("Swift MCP action post visual captures only exact post-dispatch target wind
   assert.match(visualSource, /feedback\["source"\] = "exact-target-window"/);
 });
 
-test("Swift coordinate click verifies exact-window ownership before bounded AX dispatch", () => {
+test("Swift coordinate click prefers AX and narrowly gates exact-window coordinate fallback", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const hitStart = helperSource.indexOf("func hitTestExactWindowTarget(");
+  const fallbackStart = helperSource.indexOf("func verifiedCoordinateFallback(", hitStart);
   const clickStart = helperSource.indexOf("func coordinateClick(", hitStart);
   const clickEnd = helperSource.indexOf("func setText(", clickStart);
-  const hitSource = helperSource.slice(hitStart, clickStart);
+  const hitSource = helperSource.slice(hitStart, fallbackStart);
+  const fallbackSource = helperSource.slice(fallbackStart, clickStart);
   const clickSource = helperSource.slice(clickStart, clickEnd);
 
   assert.match(clickSource, /number\(object\["targetWindowId"\]\)\.map\(Int\.init\)/);
@@ -186,11 +208,13 @@ test("Swift coordinate click verifies exact-window ownership before bounded AX d
   assert.match(hitSource, /while let element = current, depth < 32/);
   assert.match(hitSource, /sameAxElement\(window, element\)/);
   assert.match(hitSource, /elementPid == pid/);
+  assert.match(hitSource, /return \.noActionableContent/);
+  assert.match(hitSource, /return \.rejected/);
   assert.match(
     helperSource,
     /func coordinateActionKind\([\s\S]*textInputs[\s\S]*return "focus"[\s\S]*actions[\s\S]*return "press"/,
   );
-  assert.match(hitSource, /pressable, writable, action == nil/);
+  assert.match(hitSource, /if action == nil, pressable \|\| writable/);
   assert.match(clickSource, /AXUIElementPerformAction\([\s\S]*kAXPressAction/);
   assert.match(
     clickSource,
@@ -200,9 +224,37 @@ test("Swift coordinate click verifies exact-window ownership before bounded AX d
     clickSource,
     /unsupportedDispatch\(/,
   );
-  assert.doesNotMatch(
+  assert.match(
     clickSource,
-    /CGEventPost|CGWarpMouseCursorPosition|activate\(|kAXRaiseAction/,
+    /case \.noActionableContent[\s\S]*verifiedCoordinateFallback\(/,
+  );
+  assert.match(fallbackSource, /CGPreflightScreenCaptureAccess\(\)/);
+  assert.match(
+    fallbackSource,
+    /let initialRecipient = exactForegroundCoordinateRecipient\([\s\S]*guard initialRecipient\.ok/,
+  );
+  assert.match(
+    fallbackSource,
+    /let dispatchRecipient = exactForegroundCoordinateRecipient\([\s\S]*guard dispatchRecipient\.ok[\s\S]*down\.postToPid\(pid\)[\s\S]*up\.postToPid\(pid\)[\s\S]*let recipientAfter = exactForegroundCoordinateRecipient/,
+  );
+  assert.match(
+    helperSource,
+    /CGWindowListCopyWindowInfo\([\s\S]*\.optionOnScreenOnly[\s\S]*candidateWindowId == trustedOverlayWindowId[\s\S]*coveringWindowId == windowId[\s\S]*coveringPid == Int\(targetPid\)/,
+  );
+  assert.match(clickSource, /trustedOverlayWindowId/);
+  assert.match(
+    helperSource,
+    /let hostPid = number\(response\["hostProcessIdentifier"\]\)\.map\(Int\.init\)[\s\S]*let hostWindowId = number\(response\["hostWindowId"\]\)\.map\(Int\.init\)[\s\S]*publishedOverlay\["hostProcessIdentifier"\] = hostPid[\s\S]*publishedOverlay\["hostWindowId"\] = hostWindowId[\s\S]*session\.overlay = publishedOverlay/,
+  );
+  assert.match(
+    helperSource,
+    /number\(session\.overlay\["hostProcessIdentifier"\]\)[\s\S]*number\(session\.overlay\["hostWindowId"\]\)[\s\S]*dispatchGuard\["trustedOverlayPid"\] = overlayPid[\s\S]*dispatchGuard\["trustedOverlayWindowId"\] = overlayWindowId/,
+  );
+  assert.match(fallbackSource, /"strength": "recipient-stable"/);
+  assert.match(fallbackSource, /"consumptionAcknowledged": false/);
+  assert.doesNotMatch(
+    fallbackSource,
+    /CGEventPost|CGWarpMouseCursorPosition|\.post\(tap:|activate\(|kAXRaiseAction/,
   );
 });
 
@@ -2140,7 +2192,11 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   );
   assert.match(
     actTool.inputSchema.properties.action.description,
-    /same typed capability result/,
+    /foreground exact-window coordinate fallback/,
+  );
+  assert.match(
+    actTool.inputSchema.properties.action.description,
+    /typed unsupported result/,
   );
   assert.equal(
     responses[2].result.structuredContent.debug.fullResult.diagnostics.contract,

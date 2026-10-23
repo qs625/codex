@@ -417,11 +417,14 @@ class ComputerUseOverlayController {
         new Error("Computer Use overlay window was destroyed while publishing proof."),
       );
     }
+    const hostWindowId = overlayWindowIdentifier(overlayWindow);
     return {
       available: true,
       visible: true,
       targetWindowId,
       ownerLease: this.ownerLease,
+      hostProcessIdentifier: process.pid,
+      ...(hostWindowId ? { hostWindowId } : {}),
     };
   }
 
@@ -863,6 +866,20 @@ function normalizeOverlayBounds(value) {
 function normalizeTargetWindowId(value) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function overlayWindowIdentifier(window) {
+  if (!window || typeof window.getMediaSourceId !== "function") {
+    return null;
+  }
+  const match = /^window:(\d+):/.exec(window.getMediaSourceId());
+  if (!match) {
+    return null;
+  }
+  const identifier = Number(match[1]);
+  return Number.isSafeInteger(identifier) && identifier > 0
+    ? identifier
+    : null;
 }
 
 function normalizeOwnerId(value) {

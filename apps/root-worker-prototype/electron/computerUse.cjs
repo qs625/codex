@@ -388,7 +388,22 @@ class ComputerUseManager {
             ? { targetWindowId }
             : {}),
           ...(options.guard
-            ? { dispatchGuard: nativeDispatchGuard(options.guard) }
+            ? {
+                dispatchGuard: {
+                  ...nativeDispatchGuard(options.guard),
+                  ...(Number.isSafeInteger(
+                    this.session.overlay?.hostProcessIdentifier,
+                  ) &&
+                  Number.isSafeInteger(this.session.overlay?.hostWindowId)
+                    ? {
+                        trustedOverlayPid:
+                          this.session.overlay.hostProcessIdentifier,
+                        trustedOverlayWindowId:
+                          this.session.overlay.hostWindowId,
+                      }
+                    : {}),
+                },
+              }
             : {}),
           x: normalized.x,
           y: normalized.y,
@@ -1656,6 +1671,12 @@ class ComputerUseManager {
       targetWindowId,
       targetBounds: { ...targetBounds },
       ownerId: this.session.id,
+      ...(Number.isSafeInteger(overlayResult?.hostProcessIdentifier)
+        ? { hostProcessIdentifier: overlayResult.hostProcessIdentifier }
+        : {}),
+      ...(Number.isSafeInteger(overlayResult?.hostWindowId)
+        ? { hostWindowId: overlayResult.hostWindowId }
+        : {}),
     };
     return true;
   }
@@ -2950,7 +2971,7 @@ function applyTargetBoundActionResult(traceItem, actionResult) {
       ))
   ) {
     throw new Error(
-      "Verified foreground keyboard dispatch completed without full recipient proof",
+      "Verified foreground dispatch completed without full recipient proof",
     );
   }
   if (
@@ -3091,6 +3112,84 @@ function applyActionEvidence(traceItem, actionResult) {
   }
   if (actionResult.point) {
     evidence.point = normalizePoint(actionResult.point);
+  }
+  for (const key of ["recipientInitial", "recipientBefore", "recipientAfter"]) {
+    if (actionResult[key] && typeof actionResult[key] === "object") {
+      const visibility = actionResult[key].visibility;
+      evidence[key] = {
+        verified: actionResult[key].verified === true,
+        targetPid: Number.isSafeInteger(actionResult[key].targetPid)
+          ? actionResult[key].targetPid
+          : null,
+        targetBundleIdentifier:
+          typeof actionResult[key].targetBundleIdentifier === "string"
+            ? actionResult[key].targetBundleIdentifier
+            : null,
+        targetWindowId: Number.isSafeInteger(actionResult[key].targetWindowId)
+          ? actionResult[key].targetWindowId
+          : null,
+        verifiedBy: Array.isArray(actionResult[key].verifiedBy)
+          ? actionResult[key].verifiedBy
+              .filter((item) => typeof item === "string")
+              .slice(0, 8)
+          : [],
+        ...(visibility && typeof visibility === "object"
+          ? {
+              visibility: {
+                verified: visibility.verified === true,
+                source:
+                  typeof visibility.source === "string"
+                    ? visibility.source
+                    : "unknown",
+                topmostCoveringPid: Number.isSafeInteger(
+                  visibility.topmostCoveringPid,
+                )
+                  ? visibility.topmostCoveringPid
+                  : null,
+                topmostCoveringWindowId: Number.isSafeInteger(
+                  visibility.topmostCoveringWindowId,
+                )
+                  ? visibility.topmostCoveringWindowId
+                  : null,
+                point: normalizePoint(visibility.point),
+                trustedOverlayPid: Number.isSafeInteger(
+                  visibility.trustedOverlayPid,
+                )
+                  ? visibility.trustedOverlayPid
+                  : null,
+                trustedOverlayWindowId: Number.isSafeInteger(
+                  visibility.trustedOverlayWindowId,
+                )
+                  ? visibility.trustedOverlayWindowId
+                  : null,
+                verifiedBy: Array.isArray(visibility.verifiedBy)
+                  ? visibility.verifiedBy
+                      .filter((item) => typeof item === "string")
+                      .slice(0, 8)
+                  : [],
+              },
+            }
+          : {}),
+      };
+    }
+  }
+  if (
+    actionResult.executionEvidence &&
+    typeof actionResult.executionEvidence === "object"
+  ) {
+    evidence.executionEvidence = {
+      strength:
+        typeof actionResult.executionEvidence.strength === "string"
+          ? actionResult.executionEvidence.strength
+          : "unknown",
+      consumptionAcknowledged:
+        actionResult.executionEvidence.consumptionAcknowledged === true,
+      verifiedBy: Array.isArray(actionResult.executionEvidence.verifiedBy)
+        ? actionResult.executionEvidence.verifiedBy
+            .filter((item) => typeof item === "string")
+            .slice(0, 8)
+        : [],
+    };
   }
   if (actionResult.compiledAction) {
     evidence.compiledAction = actionResult.compiledAction;
