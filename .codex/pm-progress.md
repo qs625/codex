@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-53-config-schema-fixture-drift
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `fix/code-health-53-config-schema-fixture-drift`
+  task_type: backend_schema_contract_repair
+  depends_on: canonical `4230a958d`
+  files: config-service schema generation test, its authoritative fixture, and only the directly owning schema/type source if evidence proves production stale
+  base_commit: `4230a958d`
+  status: owner_investigating
+  design_intent: Restore the config-service full suite by reconciling the single schema fixture drift against the authoritative current config contract, without mechanically accepting an unintended schema change.
+  current_problem_model: `runtime::schema::tests::config_schema_matches_fixture` is the only failure in the 494-test config-service suite; all other 493 tests pass when it is skipped. The exact diff and originating type/schema change have not yet been classified.
+  invariants: Published config schema and deserialization semantics remain aligned; fixture updates must be generated from and explained by intentional current source, and production changes require evidence that the source rather than the fixture is stale.
+  prohibited_paths: No blind snapshot regeneration, broad schema rewrite, unrelated config formatting cleanup, assertion weakening, ignored test or bundling exec-policy coverage.
+  expected_shape: Reproduce and capture the exact fixture diff, trace every changed field to current source/history, decide source-stale versus fixture-stale, then update only the stale side with the repository's canonical generator or minimal source repair.
+  regression_matrix: Exact schema test; full config-service 494/494; schema generation/check command if distinct; config-service lib check; affected serialization/deserialization tests; debug app-server build only if production schema/type changes; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner investigates exact drift, applies the minimal evidence-backed repair, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-52-config-exec-policy-test-ownership
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
