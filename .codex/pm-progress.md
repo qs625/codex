@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: goal-restart-auto-resume
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: `main`
+  task_type: complex_runtime_lifecycle_bugfix
+  depends_on: canonical `2bc493c3366517f8e09d36af741d483f1c3b76a1`; installed Runtime Capsule `sha256:8e4fcc60ba8562297d7ddce2ae242d9b628850c8c4fd857926c06e23bdc1dacc`
+  files: cooperative Runtime Capsule shutdown/restart intent, thread/session goal interrupt persistence, app-server resume continuation and focused restart integration tests; goal UI and unrelated lifecycle refactors excluded
+  base_commit: `2bc493c3366517f8e09d36af741d483f1c3b76a1`
+  status: owner_assignment_pending
+  design_intent: A cooperative complete Runtime Capsule restart is a recoverable lifecycle boundary, not a user cancellation. Preserve a durably active goal as active across teardown and let the existing resume continuation restart it after restore, while keeping explicit pause, user interrupt/cancel, completion and budget-limit semantics unchanged.
+  current_problem_model: Before restart, `get_goal` for thread `01a162d1-ba7f-7e50-bc36-af9833dd56ce` reported the full objective, status `active`, tokensUsed `32605` and timeUsedSeconds `101`. Restart `call_6b8a6909712544678776cf2acdfc3fcd` completed `committed_active`, but the same thread/objective/counters restored with status `paused` and timeUsedSeconds `158`. Goal identity and accounting are durable; running and cold resume paths already call active-goal continuation. The leading hypothesis is that cooperative Runtime teardown currently reuses ordinary interrupted-turn handling, which calls `pause_active_thread_goal_for_interrupt`, and therefore persists the wrong status before restore.
+  invariants: User cancel/interrupt pauses an active goal; explicit paused goals remain paused after restart and cannot be auto-continued; complete and budget-limited goals remain terminal; objective, thread identity and usage accounting stay continuous; restart continuation is idempotent and does not launch duplicate turns; ordered goal snapshot/replay remains intact.
+  prohibited_paths: No blanket paused-to-active conversion on resume; no tool-name, UI-string, client-name or test-fixture special case; no weakening ordinary interrupt/cancel pause behavior; no fake UI-only state correction; no broad new persistence schema/state machine without evidence; no installing an intermediate Capsule that disables old recovery before the replacement works end to end.
+  expected_shape: Trace the typed cooperative shutdown intent through Launcher/app-server/thread-service/session abort handling; make the narrowest existing-boundary change that prevents Runtime restart from being persisted as an ordinary goal-pausing interrupt, then reuse the existing active-goal resume/continue path. Prefer an existing typed restart/shutdown permit or reason; if the current boundary cannot express it, add only the smallest typed distinction and justify it.
+  regression_matrix: Ordinary user interrupt/cancel still persists paused; explicit pause survives a two-process/server restart as paused; an active goal survives a real app-server/runtime restart as active and continues once; idle/running and cold/loaded resume paths do not duplicate continuation; complete and budget-limited goals do not reactivate; objective/thread ID/token/time counters remain continuous; focused goal/session/manager tests, the existing app-server dual-process restart harness, and debug app-server build pass.
+  next_action: Assign the canonical fixed owner to reproduce the exact teardown chain, implement the smallest sufficient end-to-end fix, obtain fixed-reviewer Pass, and return design mapping plus exact focused validation. PM then performs canonical acceptance, full Capsule build/restart and installed-state active/paused acceptance.
+  validation: Installed reproduction above; control revision 313511 reported matching release/current/payload `sha256:8e4fcc60ba8562297d7ddce2ae242d9b628850c8c4fd857926c06e23bdc1dacc`, phase running, payload PID 85777 and no failure, ruling out activation failure.
+  commit: pending
+
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
