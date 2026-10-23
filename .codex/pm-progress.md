@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-55-exec-policy-shell-parsing-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-55-exec-policy-shell-parsing-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-54 exact partition at canonical `7259e02cf`
+  files: the three historical shell-parsing tests from the remaining exec-policy backlog and only their current owning test module/fixtures
+  base_commit: `bf93c6049`
+  status: owner_investigating
+  design_intent: Resolve the smallest remaining exec-policy slice by proving whether its shell-parsing behavior belongs in permissions exec-policy, an existing shell parser owner, or is already equivalently covered, then recover only genuinely missing coverage.
+  current_problem_model: code-health-54 partitioned three historical tests as shell parsing, but their exact names, current production call path and equivalent coverage have not yet been revalidated against current shell utilities.
+  invariants: Shell tokenization/quoting and exec-policy evaluation semantics remain unchanged; tests live with the current behavior owner and do not duplicate lower-level parser coverage.
+  prohibited_paths: No shell parser or production refactor, visibility change, broad harness, heredoc/integration tests, assertion weakening or migration merely because the tests historically lived in execpolicy-loader.
+  expected_shape: Map the exact three names to current symbols and existing coverage; migrate them mechanically only if they protect exec-policy-specific interpretation. Otherwise record a complete no-migration proof or move coverage to the true lower-level owner.
+  regression_matrix: Exact three-test mapping; selected tests nonzero if migrated; full owning crate suite; permissions 39/39 guardian; affected shell/command downstream tests; owning lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
+  next_action: Owner investigates ownership/equivalence, implements only missing current-owner coverage, obtains fixed-reviewer Pass and commits in dev-3.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-54-permissions-exec-policy-runtime-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
