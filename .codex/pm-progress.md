@@ -288,6 +288,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: The fixed reviewer passed the exact migration with no findings and corrected the base count to 27: 24 app-tools bodies are byte-for-byte unchanged below their adapted imports, while the 3 connector tests retain their configs and assertions and replace only the empty concrete plugin manager/dummy auth fixtures with existing `DisabledPluginRuntime` and an equivalent direct `CodexAppsAuthContext`. No Cargo dependency, production logic, API or visibility changed. The 24 app-tools tests passed 24/24 and the 3 connector tests passed 3/3. Full mcp-service passed 143/143; mcp-service lib check passed. Attached thread-service consumer smokes passed 1/1 guardian apps/plugins plus 2/2 connector-selection tests. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file merge conflict, merged by Git and reran the full mcp-service suite on canonical; all 143 tests passed. Only pre-existing dead-code, deprecated-field, linker-size and future-incompatibility warnings appeared.
   commit: owner code `a2a9a687f`; owner progress `2acf67594`; canonical merge `e7ed473b5`.
 
+- id: code-health-48-approval-service-test-contract
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-48-approval-service-test-contract`
+  task_type: backend_test_contract_cleanup
+  depends_on: canonical `e1649e432`
+  files: approval-service test-only dependency/import repair and stale `DeferredNetworkApproval` fixture construction in `src/network.rs`/`network_policy.rs`; production approval behavior and approval-service-api contract excluded
+  base_commit: `e1649e432`
+  status: owner_assignment_pending
+  design_intent: Restore approval-service's owning test target while removing its obsolete direct private-field deferred-approval construction path, so tests exercise the current API-owned constructor/finish contract rather than recreating an old implementation.
+  current_problem_model: The service test target has six first errors: missing direct test dependencies for `core_test_support` and `pretty_assertions`, plus `network.rs` tests that construct the old `DeferredNetworkApproval { finish_outcome: OnceCell }`. The current type is owned by approval-service-api with private fields, `DeferredNetworkApproval::new(..., Arc<dyn SessionNetworkApprovalApi>)`, and no-argument `finish()`. Production libs compile and use the API-owned contract through thread-service/tool-service.
+  invariants: Preserve network approval resolution, registration/token identity, allow/deny outcomes, policy precedence and production callers; test dependencies remain dev-only and minimal.
+  prohibited_paths: No production API/visibility changes; no making private fields public for tests; no restoring `OnceCell` construction; no production dependency added solely for tests; no disabling/deleting behavior tests, warning suppression, broad approval refactor or unrelated service fixes.
+  expected_shape: Add only missing direct dev dependencies already required by the tests, replace stale direct construction with the public API-owned constructor and the narrowest mock of `SessionNetworkApprovalApi`, update finish invocation to current contract, and delete now-orphaned imports/helpers. If equivalent behavior is already authoritatively covered in approval-service-api, prefer deleting duplicate implementation-coupled setup only with explicit coverage proof.
+  regression_matrix: approval-service all-target no-run and full suite; approval-service-api focused deferred tests; thread/tool network approval focused consumers; approval-service lib check; debug app-server build; exact stale constructor/import search; `git diff --check`; fixed reviewer Pass.
+  next_action: Sync owner, reproduce exact blockers, implement the minimal test-contract refresh, obtain fixed-reviewer approval and deliver commits.
+  validation: code-health-46 audit reproduced the six errors, mapped the current API owner and proved production lib compilation passes. Implementation pending.
+  commit: Pending.
+
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
