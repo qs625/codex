@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-74-app-server-compaction-test-completion-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `cleanup/code-health-74-app-server-compaction-test-completion-owner`
+  task_type: backend_test_state_cleanup
+  depends_on: canonical `18467f5e0`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/app-server/tests/suite/compaction.rs` manual compact lifecycle loop only
+  base_commit: `18467f5e0`
+  status: owner_assigned
+  design_intent: Make the terminal context-compaction notification owned by the event loop result instead of a preinitialized optional sentinel whose initial assignment is unobservable.
+  current_problem_model: Canonical app-server all-target check passes with exactly one first-party warning: `completed = None` is always overwritten by the terminal marker before any read, then immediately unwrapped after loop exit. The lifecycle vector, started marker and summary id retain independent optional state because they are populated earlier and validated separately.
+  invariants: Notification filtering, exact summary lifecycle ordering, completed marker payload, turn completion wait and subsequent thread-read assertions remain unchanged.
+  prohibited_paths: No warning suppression, assertion deletion, timeout/event-loop semantic change, helper extraction, production edit, unrelated compaction cleanup, or formatting churn.
+  expected_shape: Return the completed marker directly from the loop with `break <item>` and delete only the obsolete sentinel assignment/write/expect, preserving every lifecycle assertion.
+  regression_matrix: Exact `thread_compact_start_triggers_compaction_and_returns_empty_response`; adjacent manual/auto compaction tests if inexpensive; app-server all-target check with the warning absent; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner confirms the control-flow invariant, applies the minimal test-only cleanup, obtains fixed-reviewer Pass and commits in dev.
+  validation: Canonical app-server all-target baseline passes with exactly this one first-party unused-assignment warning plus the unrelated third-party future-incompatibility notice.
+  commit: Pending.
+
 - id: code-health-73-model-service-unused-timeout-alias
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
