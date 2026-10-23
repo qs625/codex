@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-69-exec-policy-historical-accounting-audit
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-69-exec-policy-historical-accounting-audit`
+  task_type: backend_test_ownership_audit
+  depends_on: code-health-49 through code-health-68
+  files: historical `84780e92c0^:codex-rs/execpolicy-loader/src/tests.rs`, its Windows companion tests, current owner test modules and durable accounting documentation only unless a concrete uncovered residual is proven
+  base_commit: `e8ba763ee`
+  status: owner_assigned
+  design_intent: Prove item-by-item that the historical 76 main tests have a current owner or an evidenced current equivalent, and separately classify all five Windows-only tests without treating macOS non-execution as coverage.
+  current_problem_model: Incremental tranches now claim closure of the main-file residual, but completion still requires a fresh exact-name accounting against canonical current state; Windows-only cases remain a distinct platform evidence question.
+  invariants: Historical inputs and assertions are the accounting authority; migrated, equivalent and residual are distinct statuses; platform-gated tests are never counted as executed on macOS.
+  prohibited_paths: No count-only summary, fuzzy name matching, inference from passing suite totals, production/API changes, bulk reintroduction of the old monolith, or silently classifying Windows cases as covered.
+  expected_shape: Produce a durable exact 76+5 table with historical test name, current owner/equivalent evidence, status and platform execution evidence; reconcile counts mechanically; identify any true residual as a separately bounded follow-up rather than hiding it in the audit.
+  regression_matrix: Exact historical extraction and duplicate/count checks; exact current symbol searches; canonical ownership references; reviewer independent spot-check across every ownership group and all Windows cases; `git diff --check`. Run focused tests only if the audit uncovers and implements a missing test, otherwise this is documentation-only.
+  next_action: Owner synchronizes dev-3, creates the named branch, builds the exact durable accounting, obtains fixed-reviewer Pass and commits; do not implement a newly found residual without PM re-scoping.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-68-exec-policy-mixed-precedence-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
@@ -257,16 +277,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: code-health-65 exact-eleven partition and completed direct-decision/profile-helper subgroups
   files: the final two historical mixed rule/sandbox precedence tests and only the current permissions exec-policy adapter test module/local fixture
   base_commit: `c24a90870`
-  status: owner_complete_pending_merge
+  status: canonical_merged_complete
   design_intent: Close the final exact-eleven residual by directly protecting precedence when both an exec-policy rule and sandbox escalation influence the final adapter decision.
   current_problem_model: One historical case must preserve rule-first rejection semantics when rule and sandbox both prompt, while the other must reject when granular rule approval is disabled; existing isolated rule or sandbox tests do not prove their combined precedence.
   invariants: Explicit rule decision precedence, sandbox escalation handling, granular rules gate, rejection reason and amendment projection remain unchanged.
   prohibited_paths: No production/API/visibility change, no broad matrix, no variant-only assertion, no weakening of the first historical assertion, no duplication of completed sandbox-only/direct/profile slices, and no unrelated formatting churn.
   expected_shape: Reuse the current full adapter fixture only for these two mixed-input cases; reproduce historical inputs, strengthen the historically weak first assertion to complete enum equality using the production contract, and document why each case is not equivalent to isolated coverage.
   regression_matrix: Both exact filters nonzero; full permissions-service suite; shell-utils full suite; command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: PM reviews and merges owner commits from dev-3; this closes the final exact-eleven residual.
-  validation: Confirmed isolated rule-only and sandbox-only tests do not cover an evaluation containing both an explicit rule Prompt and an unmatched restricted-sandbox escalation Prompt. Restored the two historical mixed inputs through the full adapter fixture. With granular rule and sandbox approvals enabled, the formerly weak assertion is strengthened to the complete NeedsApproval result: the exact original-wrapper policy reason and no proposed amendment because a policy Prompt matched. With granular `rules` disabled, rule-first prompt-source precedence returns the exact rules-approval Forbidden reason even though sandbox approval remains enabled. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Each selected exact filter passed 1/1; permissions-service passed 81/81; shell-utils passed 138/138; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed.
-  commit: owner `8ac55134a`; owner progress pending.
+  next_action: Run the exact historical 76+5 accounting audit before declaring the migration family complete.
+  validation: Confirmed isolated rule-only and sandbox-only tests do not cover an evaluation containing both an explicit rule Prompt and an unmatched restricted-sandbox escalation Prompt. Restored the two historical mixed inputs through the full adapter fixture. With granular rule and sandbox approvals enabled, the formerly weak assertion is strengthened to the complete NeedsApproval result: the exact original-wrapper policy reason and no proposed amendment because a policy Prompt matched. With granular `rules` disabled, rule-first prompt-source precedence returns the exact rules-approval Forbidden reason even though sandbox approval remains enabled. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Each selected exact filter passed 1/1; owner permissions-service passed 81/81; shell-utils passed 138/138; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed. PM reviewed the complete enum assertions, merged by Git and reran canonical permissions-service 81/81. This is test-only coverage and requires no Runtime Capsule or restart.
+  commit: owner `8ac55134a`; owner progress `f466cbfee`; canonical merge `e8ba763ee`.
 
 - id: code-health-67-exec-policy-managed-profile-helper-tests
   owner: /self/owner_dev_3
