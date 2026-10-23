@@ -957,6 +957,35 @@ mod tests {
         )
     }
 
+    #[test]
+    fn justification_is_included_in_forbidden_exec_approval_requirement() {
+        assert_eq!(
+            exec_approval_requirement_for_test(
+                Some(
+                    r#"
+prefix_rule(
+    pattern=["rm"],
+    decision="forbidden",
+    justification="destructive command",
+)
+"#,
+                ),
+                vec![
+                    "rm".to_string(),
+                    "-rf".to_string(),
+                    "/some/important/folder".to_string(),
+                ],
+                AskForApproval::OnRequest,
+                SandboxPolicy::DangerFullAccess,
+                SandboxPermissions::UseDefault,
+                None,
+            ),
+            ExecApprovalRequirement::Forbidden {
+                reason: "`rm -rf /some/important/folder` rejected: destructive command".to_string(),
+            },
+        );
+    }
+
     fn host_absolute_path(segments: &[&str]) -> String {
         let mut path = if cfg!(windows) {
             PathBuf::from(r"C:\")
