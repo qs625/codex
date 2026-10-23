@@ -248,6 +248,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: Deleted only the zero-caller `build_test_model_service` wrapper, 15 lines total, from the single session test file; no import became orphaned. The active explicit transport-state helper, config-only helper, their ten callers, shared registry assertions, guardian setup and production paths are unchanged. Exact residual search returned zero matches. Fixed reviewer `/self/owner_dev/reviewer` approved with no blocking findings or coverage gaps. Thread-service lib-test compilation and all-target check passed, and the target dead-code warning disappeared; only the two known deprecated `TurnContext::cwd` warnings remained. Runtime-feature focused tests passed 4/4. The focused guardian tests `process_compacted_history_preserves_separate_guardian_developer_message` and `guardian_subagent_does_not_inherit_parent_exec_policy_rules` passed 1/1 each. Other exact guardian tests exposed existing fixture/runtime failures (`Arc::get_mut` single-ref assumption, dead `TurnContext`, disabled tool-service dispatch, and an expected validation-result mismatch); the removed zero-caller wrapper cannot affect those paths, so they remain out of scope. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file status conflict, merged by Git and reran the full thread-service all-target check on canonical; it passed with the target warning absent. Existing untracked renderer artifacts remained untouched.
   commit: owner `32fb1dd94`; owner progress `58bad8bad`; canonical merge `aad1f0b15`
 
+- id: code-health-68-exec-policy-mixed-precedence-tests
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: `refactor/code-health-68-exec-policy-mixed-precedence-tests`
+  task_type: backend_test_ownership_recovery
+  depends_on: code-health-65 exact-eleven partition and completed direct-decision/profile-helper subgroups
+  files: the final two historical mixed rule/sandbox precedence tests and only the current permissions exec-policy adapter test module/local fixture
+  base_commit: `da7259ea8`
+  status: owner_assigned
+  design_intent: Close the final exact-eleven residual by directly protecting precedence when both an exec-policy rule and sandbox escalation influence the final adapter decision.
+  current_problem_model: One historical case must preserve rule-first rejection semantics when rule and sandbox both prompt, while the other must reject when granular rule approval is disabled; existing isolated rule or sandbox tests do not prove their combined precedence.
+  invariants: Explicit rule decision precedence, sandbox escalation handling, granular rules gate, rejection reason and amendment projection remain unchanged.
+  prohibited_paths: No production/API/visibility change, no broad matrix, no variant-only assertion, no weakening of the first historical assertion, no duplication of completed sandbox-only/direct/profile slices, and no unrelated formatting churn.
+  expected_shape: Reuse the current full adapter fixture only for these two mixed-input cases; reproduce historical inputs, strengthen the historically weak first assertion to complete enum equality using the production contract, and document why each case is not equivalent to isolated coverage.
+  regression_matrix: Both exact filters nonzero; full permissions-service suite; shell-utils full suite; command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner synchronizes dev-3, creates the named branch, restores only the exact two mixed precedence cases, obtains fixed-reviewer Pass and commits.
+  validation: Pending.
+  commit: Pending.
+
 - id: code-health-67-exec-policy-managed-profile-helper-tests
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
@@ -257,16 +277,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: code-health-65 exact-eleven partition and code-health-66 direct-decision subgroup
   files: the two remaining historical `profile_is_managed_read_only` tests and only the current permissions exec-policy private test module
   base_commit: `1b496511d`
-  status: owner_complete_pending_merge
+  status: canonical_merged_complete
   design_intent: Give the private managed-profile classification helper direct ownership of its two edge contracts without routing through unrelated approval decisions.
   current_problem_model: A managed profile with cwd write access must not be classified read-only, while a managed profile whose write root cannot be resolved must remain conservatively read-only; neither edge is explicitly owned by current direct tests.
   invariants: Managed write-root resolution and conservative failure behavior remain unchanged; cwd write access is distinguished from an effectively read-only profile.
   prohibited_paths: No production/API/visibility change, no adapter-level surrogate, no generalized profile matrix, no weak boolean smoke assertion without preserving the historical setup, and no bundling of mixed rule/sandbox precedence.
   expected_shape: Compare both historical fixtures and assertions against the current helper and constructors, then add exactly the two missing direct tests beside `profile_is_managed_read_only`.
   regression_matrix: Both exact filters nonzero; full permissions-service suite; affected command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: PM reviews and merges owner commits from dev-3; then continue with the separately owned mixed rule/sandbox precedence residual.
-  validation: Historical exact-two accounting found no current direct-helper equivalents. Restored the original filesystem fixtures directly against `profile_is_managed_read_only`: Root read plus ProjectRoots write resolves `/tmp/project` as a writable root and returns false; Root read plus an unknown future special-path write root cannot resolve, produces no writable root and conservatively returns true. Both construct the managed profile with `PermissionProfile::from_runtime_permissions` and restricted network policy. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Each selected exact filter passed 1/1; permissions-service passed 79/79; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed.
-  commit: owner `d9ed550bb`; owner progress pending.
+  next_action: Continue with the separately owned mixed rule/sandbox precedence residual.
+  validation: Historical exact-two accounting found no current direct-helper equivalents. Restored the original filesystem fixtures directly against `profile_is_managed_read_only`: Root read plus ProjectRoots write resolves `/tmp/project` as a writable root and returns false; Root read plus an unknown future special-path write root cannot resolve, produces no writable root and conservatively returns true. Both construct the managed profile with `PermissionProfile::from_runtime_permissions` and restricted network policy. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Each selected exact filter passed 1/1; owner permissions-service passed 79/79; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed. PM reviewed the exact helper fixtures, merged by Git and reran canonical permissions-service 79/79. This is test-only coverage and requires no Runtime Capsule or restart.
+  commit: owner `d9ed550bb`; owner progress `c8cd9677e`; canonical merge `da7259ea8`.
 
 - id: code-health-66-exec-policy-direct-decision-tests
   owner: /self/owner_dev_3
