@@ -217,14 +217,14 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `bb08031ef`
   files: `codex-rs/model-service/tests/responses_websocket_stale_retry.rs` unused fake turn-state fields/methods only; production turn-session/SSE/WebSocket clients and other test helpers excluded
   base_commit: `bb08031ef`
-  status: owner_assignment_pending
+  status: owner_in_progress
   design_intent: Remove the fake's unowned response turn-state scaffolding so the integration fixture exposes only observations that tests actually drive or assert, while production turn-state lifecycle remains solely owned by model-service client code.
   current_problem_model: The authoritative integration-target check reports five dead `FakeWebsocketState` fields and five unused methods for HTTP/WS response turn-state queues and observed vectors. Full-repo caller and history audit found definitions only: all ten arrived together in `e22db2f5f4`, never gained a caller, and are not feature- or target-gated. The same fixture's real reset/account-identity coverage uses `connect_turn_states`; production turn-state lifecycle is owned by `client/turn_session.rs`, `responses_sse.rs`, and `responses_websocket_client.rs`.
   invariants: Preserve every existing stale-retry request, logical request id, send context, auth header, connection turn-state and reset/account identity assertion; no production/API/schema behavior changes.
   prohibited_paths: No production edits; no replacement abstraction or future-facing fake state; no warning suppression; no deletion of active `connect_turn_states` or assertions; no bundling the separate thread-service wrapper or timeout-alias candidates; no test weakening or bulk formatting.
   expected_shape: Delete only the ten zero-caller fields/methods and directly orphaned initialization lines/imports if any. The resulting fake keeps the current request/connection observations as the single test-owned surface.
   regression_matrix: Full `responses_websocket_stale_retry` integration target; target-specific check with selected warnings absent; debug app-server build; exact residual symbol search; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner to current canonical, implement the pure-deletion tranche, obtain fixed-reviewer approval and deliver commits.
+  next_action: Owner implements the approved pure-deletion tranche, obtains fixed-reviewer approval and delivers commits.
   validation: Audit build/checks passed and proved the selected surface is test-only and zero-caller. Implementation pending.
   commit: Pending.
 
