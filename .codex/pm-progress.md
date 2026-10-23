@@ -237,14 +237,14 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `2c5bb3f75`
   files: `codex-rs/thread-service/src/session/tests/turn_flow.rs::build_test_model_service` and directly orphaned test-only imports only; active transport-state/config helpers and production client/session code excluded
   base_commit: `2c5bb3f75`
-  status: owner_assignment_pending
+  status: owner_in_progress
   design_intent: Remove the obsolete default transport-registry wrapper so session tests use only the explicit fixture owners that expose the transport state or configuration they actually require.
   current_problem_model: The all-target thread-service check reports `build_test_model_service` as dead. Full-repo audit found zero callers. History shows `6d31f1d077` migrated all three callers to `build_test_model_service_with_transport_state` to share and observe the registry but left the old wrapper behind; guardian config tests separately use `build_test_model_service_for_config`.
   invariants: Preserve runtime-feature shared transport registry assertions, guardian config setup, model-service construction, websocket timeout behavior and production session/client behavior.
   prohibited_paths: No production edits; no change to active `build_test_model_service_with_transport_state` or `build_test_model_service_for_config`; no bundling the separate model-service timeout alias; no warning suppression, replacement abstraction, test weakening or bulk formatting.
   expected_shape: Delete only the zero-caller wrapper and any import proven orphaned by that deletion, approximately 14 lines. Existing callers and fixture ownership remain unchanged.
   regression_matrix: Thread-service lib-test/all-target compilation; runtime-features tests that own the explicit transport-state helper; guardian tests that own config-only setup; debug app-server build; exact residual symbol search; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner to current canonical, implement pure deletion, obtain fixed-reviewer approval and deliver commits.
+  next_action: Owner implements pure deletion, obtains fixed-reviewer approval and delivers commits.
   validation: code-health-44 audit proved the wrapper is zero-caller and identified both active replacement owners. Implementation pending.
   commit: Pending.
 
