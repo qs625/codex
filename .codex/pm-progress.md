@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-54 exact partition at canonical `7259e02cf`
   files: the three historical shell-parsing tests from the remaining exec-policy backlog and only their current owning test module/fixtures
-  base_commit: `bf93c6049`
-  status: owner_investigating
+  base_commit: `a7ec3a897`
+  status: owner_complete_awaiting_merge
   design_intent: Resolve the smallest remaining exec-policy slice by proving whether its shell-parsing behavior belongs in permissions exec-policy, an existing shell parser owner, or is already equivalently covered, then recover only genuinely missing coverage.
   current_problem_model: code-health-54 partitioned three historical tests as shell parsing, but their exact names, current production call path and equivalent coverage have not yet been revalidated against current shell utilities.
   invariants: Shell tokenization/quoting and exec-policy evaluation semantics remain unchanged; tests live with the current behavior owner and do not duplicate lower-level parser coverage.
   prohibited_paths: No shell parser or production refactor, visibility change, broad harness, heredoc/integration tests, assertion weakening or migration merely because the tests historically lived in execpolicy-loader.
   expected_shape: Map the exact three names to current symbols and existing coverage; migrate them mechanically only if they protect exec-policy-specific interpretation. Otherwise record a complete no-migration proof or move coverage to the true lower-level owner.
   regression_matrix: Exact three-test mapping; selected tests nonzero if migrated; full owning crate suite; permissions 39/39 guardian; affected shell/command downstream tests; owning lib check; fixed reviewer Pass; rustfmt and `git diff --check`.
-  next_action: Owner investigates ownership/equivalence, implements only missing current-owner coverage, obtains fixed-reviewer Pass and commits in dev-3.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges owner commit `bd33bd5cf`; test-only change requires no app-server build, Capsule or runtime restart.
+  validation: Exact mapping proved all three historical tests belong to the permissions adapter rather than the lower-level parser. `evaluates_bash_lc_inner_commands` protects the exec-policy-specific handoff from a parsed `bash -lc` inner command to policy evaluation while preserving the original wrapper in the exact forbidden reason. The empty and whitespace tests protect `commands_for_exec_policy`'s non-empty guard and fallback DTO contract: original argv, `used_complex_parsing: false`, and `ExecPolicyCommandOrigin::Generic`. Shell-utils owns tokenization, quoting and segmentation but has no equivalent coverage for either permissions DTO/fallback behavior or the policy evaluation/rendering integration; exact-name and semantic searches found no current equivalents. Restored only these three tests in the existing `exec_policy.rs` test module with no production, API, visibility, dependency or lockfile change. The fixed reviewer passed both the semantic review and final one-file diff review with no findings. Selected tests passed at 1/1 plus 2/2; full permissions-service passed 42/42; the pre-existing permissions guardian passed 39/39 with the three selected tests skipped; command-service unified-exec downstream passed 25/25; permissions-service and shell-utils lib checks passed; package rustfmt completed, all unrelated pre-existing cross-file/import ordering changes were restored, and final `git diff --check` passed. The shell-utils full test target remains independently blocked because `shell-utils/src/parse_command.rs:165` uses `anyhow::Result` without an `anyhow` dev-dependency; this tranche does not modify shell-utils or Cargo metadata, and its production lib check passed.
+  commit: owner `bd33bd5cf`; owner progress pending
 
 - id: code-health-54-permissions-exec-policy-runtime-tests
   owner: /self/owner_dev_3
