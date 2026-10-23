@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-65 exact-eleven partition and code-health-66 direct-decision subgroup
   files: the two remaining historical `profile_is_managed_read_only` tests and only the current permissions exec-policy private test module
-  base_commit: `9f494afc9`
-  status: owner_assigned
+  base_commit: `1b496511d`
+  status: owner_complete_pending_merge
   design_intent: Give the private managed-profile classification helper direct ownership of its two edge contracts without routing through unrelated approval decisions.
   current_problem_model: A managed profile with cwd write access must not be classified read-only, while a managed profile whose write root cannot be resolved must remain conservatively read-only; neither edge is explicitly owned by current direct tests.
   invariants: Managed write-root resolution and conservative failure behavior remain unchanged; cwd write access is distinguished from an effectively read-only profile.
   prohibited_paths: No production/API/visibility change, no adapter-level surrogate, no generalized profile matrix, no weak boolean smoke assertion without preserving the historical setup, and no bundling of mixed rule/sandbox precedence.
   expected_shape: Compare both historical fixtures and assertions against the current helper and constructors, then add exactly the two missing direct tests beside `profile_is_managed_read_only`.
   regression_matrix: Both exact filters nonzero; full permissions-service suite; affected command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner synchronizes dev-3, creates the named branch, restores only the exact two managed-profile helper cases, obtains fixed-reviewer Pass and commits.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges owner commits from dev-3; then continue with the separately owned mixed rule/sandbox precedence residual.
+  validation: Historical exact-two accounting found no current direct-helper equivalents. Restored the original filesystem fixtures directly against `profile_is_managed_read_only`: Root read plus ProjectRoots write resolves `/tmp/project` as a writable root and returns false; Root read plus an unknown future special-path write root cannot resolve, produces no writable root and conservatively returns true. Both construct the managed profile with `PermissionProfile::from_runtime_permissions` and restricted network policy. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Each selected exact filter passed 1/1; permissions-service passed 79/79; command-service `unified_exec` passed 25/25; permissions-service lib check passed. Target file rustfmt ran and unrelated pre-existing import-order churn was restored; final `git diff --check` passed.
+  commit: owner `d9ed550bb`; owner progress pending.
 
 - id: code-health-66-exec-policy-direct-decision-tests
   owner: /self/owner_dev_3

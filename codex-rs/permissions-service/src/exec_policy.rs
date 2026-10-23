@@ -917,6 +917,11 @@ fn build_glob_matcher(pattern: &str) -> Result<GlobMatcher, String> {
 mod tests {
     use super::*;
     use crate::PolicyParser;
+    use protocol::permissions::FileSystemAccessMode;
+    use protocol::permissions::FileSystemPath;
+    use protocol::permissions::FileSystemSandboxEntry;
+    use protocol::permissions::FileSystemSpecialPath;
+    use protocol::permissions::NetworkSandboxPolicy;
     use protocol::protocol::GranularApprovalConfig;
     use protocol::protocol::NetworkAccess;
     use protocol::protocol::SandboxPolicy;
@@ -1039,6 +1044,71 @@ mod tests {
                 },
             ),
             Decision::Prompt,
+        );
+    }
+
+    #[test]
+    fn managed_cwd_write_profile_is_not_read_only() {
+        let file_system_sandbox_policy = FileSystemSandboxPolicy::restricted(vec![
+            FileSystemSandboxEntry {
+                path: FileSystemPath::Special {
+                    value: FileSystemSpecialPath::Root,
+                },
+                access: FileSystemAccessMode::Read,
+            },
+            FileSystemSandboxEntry {
+                path: FileSystemPath::Special {
+                    value: FileSystemSpecialPath::project_roots(/* subpath */ None),
+                },
+                access: FileSystemAccessMode::Write,
+            },
+        ]);
+        let permission_profile = PermissionProfile::from_runtime_permissions(
+            &file_system_sandbox_policy,
+            NetworkSandboxPolicy::Restricted,
+        );
+
+        assert_eq!(
+            false,
+            profile_is_managed_read_only(
+                &permission_profile,
+                &file_system_sandbox_policy,
+                Path::new("/tmp/project"),
+            ),
+        );
+    }
+
+    #[test]
+    fn managed_unresolvable_write_profile_is_still_read_only() {
+        let file_system_sandbox_policy = FileSystemSandboxPolicy::restricted(vec![
+            FileSystemSandboxEntry {
+                path: FileSystemPath::Special {
+                    value: FileSystemSpecialPath::Root,
+                },
+                access: FileSystemAccessMode::Read,
+            },
+            FileSystemSandboxEntry {
+                path: FileSystemPath::Special {
+                    value: FileSystemSpecialPath::unknown(
+                        ":future_special_path",
+                        /* subpath */ None,
+                    ),
+                },
+                access: FileSystemAccessMode::Write,
+            },
+        ]);
+        let permission_profile = PermissionProfile::from_runtime_permissions(
+            &file_system_sandbox_policy,
+            NetworkSandboxPolicy::Restricted,
+        );
+
+        assert_eq!(
+            true,
+            profile_is_managed_read_only(
+                &permission_profile,
+                &file_system_sandbox_policy,
+                Path::new("/tmp/project"),
+            ),
         );
     }
 
