@@ -29,13 +29,13 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: delivered Conversation v2 design `b5c2f872e`; current installed baseline `sha256:8920113d0f5558574501da93c20b21af84afa766f748ba0fb06d452c67cb49d1`
   files: Conversation v2 spec and dedicated baseline/reference/storyboard assets; product code excluded
   base_commit: `829e1a55d`
-  status: designing
+  status: design_delivered
   design_intent: Preserve the existing Workspace tabs shell unchanged while refining Init Context, turn-level disclosure and multi-command/multi-agent activity into an implementable interaction contract grounded in the installed UI and real reference evidence.
   invariants: Workspace tabs remain visible with current navigation semantics in every relevant frame; typed display facts remain authoritative; command and inter-agent semantics stay distinct; active/blocked/approval/error evidence cannot be hidden by folding; RightPanel and existing Terminal/Live Commands relationships are explicit.
   prohibited_paths: No product code; no removal or semantic replacement of Workspace tabs; no universal collapse rule without state exceptions; no generic activity group that erases command/agent identity; no fabricated reference screenshots.
-  next_action: UI designer captures the installed baseline, compares alternatives, updates the Chinese spec and produces full-context storyboards for Init Context, hybrid turn folding, multi-command and multi-agent states; PM then performs design-gate acceptance.
-  validation: pending
-  commit: pending
+  next_action: None until implementation is requested. Any implementation must preserve the installed Workspace tablist contract and replay I1–I4, T1–T4, C1–C4 and A1–A4 in the installed app.
+  validation: Design-only delivery adds one installed Workspace-tabs baseline, one refined full-shell main design and four 2x2 storyboards, all valid PNGs (baseline 1728x1085, main 1586x992, storyboards 1536x1024). The spec makes the tablist position/object-navigation/selected/unselected/close/add/overflow semantics immutable; recommends inline typed Init Context summary plus RightPanel provenance inspector with separate Initialization Tools; uses hybrid turn folding with active and mandatory-visible exception states; and keeps Commands and Inter-agent as distinct adaptive groups with separate thresholds, identity, state, details and completion proof. PM verified the commit contains only the spec and six PNG assets, the reference mapping states what each real Codex/DSH image does and does not prove, and missing reinjection/Compact/batching/nesting references are explicitly marked rather than fabricated. PM found one ambiguous threshold sentence; the designer corrected it to an unambiguous OR rule without changing images or other behavior. No product code changed and no Runtime restart is required.
+  commit: delivery `c8ee91624 docs: refine conversation UI interaction design`; clarification `db517f20a docs: clarify turn folding trigger`
 
 - id: computer-use-post-action-visual-feedback
   owner: /self/owner_dev_3
