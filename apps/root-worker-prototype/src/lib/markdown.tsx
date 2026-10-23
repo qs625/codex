@@ -57,62 +57,79 @@ export function MarkdownContent({
   const resolvedImageBasePath = imageBasePath ?? contextImageBasePath;
 
   return (
-    <div className="markdown-content">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ href, children, ...props }) => {
-            const target = href ?? "";
-            const fallbackHref = isLocalMarkdownLinkTarget(target) ? "#" : target;
+    <MarkdownImageBasePathContext.Provider value={resolvedImageBasePath}>
+      <div className="markdown-content">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            a: ({ href, children, ...props }) => {
+              const target = href ?? "";
+              const fallbackHref = isLocalMarkdownLinkTarget(target)
+                ? "#"
+                : target;
 
-            return (
-              <a
-                {...props}
-                href={fallbackHref}
-                tabIndex={linkTabIndex}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (target) {
-                    void openMarkdownLinkTarget(
-                      target,
-                      userLinkDispositionForActivation(event),
-                      onOpenLocalFile,
-                      onOpenUserLink,
-                    );
-                  }
-                }}
-                onAuxClick={(event) => {
-                  if (event.button !== 1) {
-                    return;
-                  }
-                  event.preventDefault();
-                  if (target) {
-                    void openMarkdownLinkTarget(
-                      target,
-                      "external",
-                      onOpenLocalFile,
-                      onOpenUserLink,
-                    );
-                  }
-                }}
-              >
-                {children}
-              </a>
-            );
-          },
-          pre: ({ children }) => <pre className="markdown-code-block">{children}</pre>,
-          img: ({ alt, src }) => (
-            <MarkdownImage
-              alt={alt ?? ""}
-              basePath={resolvedImageBasePath}
-              target={typeof src === "string" ? src : ""}
-            />
-          ),
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
+              return (
+                <a
+                  {...props}
+                  href={fallbackHref}
+                  tabIndex={linkTabIndex}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    if (target) {
+                      void openMarkdownLinkTarget(
+                        target,
+                        userLinkDispositionForActivation(event),
+                        onOpenLocalFile,
+                        onOpenUserLink,
+                      );
+                    }
+                  }}
+                  onAuxClick={(event) => {
+                    if (event.button !== 1) {
+                      return;
+                    }
+                    event.preventDefault();
+                    if (target) {
+                      void openMarkdownLinkTarget(
+                        target,
+                        "external",
+                        onOpenLocalFile,
+                        onOpenUserLink,
+                      );
+                    }
+                  }}
+                >
+                  {children}
+                </a>
+              );
+            },
+            pre: ({ children }) => (
+              <pre className="markdown-code-block">{children}</pre>
+            ),
+            img: MarkdownImageRenderer,
+          }}
+        >
+          {text}
+        </ReactMarkdown>
+      </div>
+    </MarkdownImageBasePathContext.Provider>
+  );
+}
+
+function MarkdownImageRenderer({
+  alt,
+  src,
+}: {
+  alt?: string;
+  src?: string | Blob;
+}) {
+  const basePath = useContext(MarkdownImageBasePathContext);
+  return (
+    <MarkdownImage
+      alt={alt ?? ""}
+      basePath={basePath}
+      target={typeof src === "string" ? src : ""}
+    />
   );
 }
 
