@@ -268,25 +268,25 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   validation: The single-file repair adds explicit paths for all five existing split manager test modules. Restoring those modules exposed one same-root second-order compile error: the split left a parent-level `pretty_assertions::assert_eq` import with zero parent callers, and each child imported it through `use super::*`, making all 66 child `assert_eq!` calls ambiguous with the prelude macro. PM approved deleting that one stale parent import; no child body, dependency or production code changed. The fixed reviewer passed both the path-only diff and the complete six-line ownership repair. `cargo test -p plugin-service --all-targets --no-run` passed. The five restored subdomains executed successfully: cache refresh 11/11, install/read 16/16, load/summary 14/14, marketplaces 7/7 and project scope 1/1, for 49/49 restored manager tests. The full plugin-service suite is explicitly not green: 208/210 passed, with two unrelated failures in the already reachable `mentions_tests.rs` (`render_explicit_plugin_instructions_returns_none_without_visible_capabilities` now receives skill-prefix guidance, and `render_plugins_section_includes_descriptions_and_skill_naming_guidance` expects `for that turn` while production renders `for the task`). Those semantic/copy expectation drifts are a separate follow-up candidate and were not modified or weakened. Plugin-service lib check passed. The attempted `connectors_tests::` thread-service filter ran zero tests because that file is currently not attached to the test target; two attached session smokes that construct `PluginsManager` passed. Debug app-server build and `git diff --check` passed. PM resolved only the progress-file conflict, merged by Git and reran the restored canonical `manager::tests` filter; it exited successfully with the recovered manager tests passing.
   commit: owner `11a06ca18`; owner progress `1d540a016`; canonical merge `87a2e6da6`
 
-- id: code-health-47-thread-service-connectors-test-ownership
+- id: code-health-47-connectors-test-owner-migration
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
-  branch: `audit/code-health-47-thread-service-connectors-tests`
-  task_type: backend_test_infrastructure_audit
-  depends_on: canonical `6454eed15`
-  files: read-only ownership audit of `codex-rs/thread-service/src/connectors_tests.rs` and its intended module/test owners; production connector/plugin behavior excluded until evidence proves a defect
-  base_commit: `6454eed15`
-  status: owner_audit_pending
-  design_intent: Determine whether the 1,048-line unattached connector test file is a stale orphan to delete or an owning suite to restore, then select the smallest evidence-backed path that removes the false ownership state and re-establishes reliable connector validation.
-  current_problem_model: During code-health-46 validation, the `connectors_tests::` filter executed zero tests. The file exists under thread-service but no module declaration was found in the initial canonical search. It may have been dropped during a split, superseded by another crate, or intentionally retained but not compiled; file existence and size alone do not prove restoration is correct.
-  invariants: Production connector/plugin session behavior, plugin-service ownership, tool dispatch and shared protocol/schema remain unchanged during audit; duplicate or obsolete tests must not be revived merely to increase counts.
-  prohibited_paths: No code edits during audit; no blind `mod connectors_tests`; no deleting the file without caller/history/current-coverage proof; no cross-crate production refactor, warning suppression or broad facade restoration.
-  expected_shape: Map git history and former module attachment, enumerate the test subjects and current production owners, compare equivalent coverage elsewhere, then recommend restore, migrate or delete with explicit before/after ownership and bounded regression matrix.
-  regression_matrix: Audit must name expected test count, compile blockers likely exposed by restoration, equivalent current tests, affected files, full thread-service target/build gates, reviewer and Capsule requirements.
-  next_action: Sync dev-3, perform read-only ownership/coverage/history audit and report recommendation before editing.
-  validation: Pending.
-  commit: None; audit stage.
+  branch: `refactor/code-health-47-connectors-test-owner-migration`
+  task_type: backend_test_ownership_migration
+  depends_on: canonical `19f04d570`
+  files: move the 23 app policy/config tests from `thread-service/src/connectors_tests.rs` to an mcp-service app-tools test owner, move the 3 connector-ID/tool-suggest tests to the mcp-service connectors test owner, delete the thread-service orphan, and add only minimal test-only dependencies if unavoidable; production code excluded
+  base_commit: `19f04d570`
+  status: owner_assignment_pending
+  design_intent: Reattach all 26 unique connector tests to the crates/modules that now own the production behavior, eliminating a 1,048-line zero-owner thread-service orphan without losing coverage or reviving the deleted thread-service connector facade.
+  current_problem_model: History shows connectors production and tests moved together through core, session-runtime and thread-service until `3602a14ef4` deleted `thread-service/src/connectors.rs` and moved production behavior into mcp-service but left `connectors_tests.rs` behind. The orphan has 26 unique tests and no module declaration. Current owners are `mcp-service/src/app_tools.rs` for 23 policy/config/approval tests and `mcp-service/src/connectors.rs` for 3 connector-ID/tool-suggest tests; no exact duplicate coverage exists.
+  invariants: Preserve all 26 test bodies and assertions except mechanical owner/import/fixture adaptation; production app policy, connector discovery, plugin/session/tool behavior and shared schema remain unchanged; private connector-ID helper tests stay within the owning module boundary.
+  prohibited_paths: No blind reattachment in thread-service; no production logic, visibility or API changes; no test deletion or assertion weakening; no broad connector refactor; no restoring removed facade; no production dependency added only for tests; no unrelated formatting.
+  expected_shape: Add a test module declaration beside mcp-service app-tools, mechanically migrate/adapt the 23 app-tools tests to a sibling test file, place/adapt the 3 connector tests within the existing connectors test owner or a narrow sibling, then delete the thread-service orphan. Prefer existing mcp-service mocks and test-support dependencies; any need to change production visibility/API stops the tranche for PM review.
+  regression_matrix: All 26 migrated tests enumerate and pass under mcp-service; full mcp-service suite; thread-service connector/plugin consumer smokes or closest attached owners; mcp-service lib check; debug app-server build; exact old-file/old-owner search; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner performs the test-only owner migration, requests fixed review before expensive Rust validation, then delivers commits and exact test counts.
+  validation: Read-only audit mapped the exact loss-of-attachment commit, all 26 unique subjects, current mcp-service owners, missing equivalent coverage and expected fixture/import risks.
+  commit: Pending.
 
 - id: code-health-21-tool-service-test-harness
   owner: /self/owner_dev_3
