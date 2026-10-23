@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-72-thread-service-turn-cwd-test-ownership
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-72-thread-service-turn-cwd-test-ownership`
+  task_type: backend_test_contract_cleanup
+  depends_on: canonical `c2b99ec29`; independent of pending code-health-71 Windows-only test branch
+  files: the two thread-service tests currently reading or writing deprecated `TurnContext::cwd`, their narrow test fixtures, and no production path unless audit proves the replacement environment owner is inaccessible
+  base_commit: `c2b99ec29`
+  status: owner_assigned
+  design_intent: Move the remaining test contracts from the deprecated shadow cwd field to the selected turn environment cwd that owns current runtime behavior, removing both compiler warnings without changing production semantics.
+  current_problem_model: `cargo check -p thread-service --all-targets` reports exactly two deprecated-field uses: a direct write in `session/tests/context_and_history.rs:484` and a direct assertion in `thread/manager_tests.rs:1061`. The deprecation contract says the selected turn environment cwd is authoritative, but each test's intended behavior must be preserved rather than mechanically silencing the warning.
+  invariants: Context/history project-root behavior, resumed/forked selected environment restoration, cwd normalization and existing environment selection semantics remain unchanged; tests must assert the same externally meaningful contract through the current owner.
+  prohibited_paths: No `allow(deprecated)`, warning suppression, production behavior change, broad environment refactor, assertion deletion/weakening, direct replacement with another shadow copy, or bundling unrelated warnings.
+  expected_shape: Trace each test's fixture and production read path, then update only the narrow test setup/assertion to construct or inspect the selected turn environment cwd. Delete the two deprecated test accesses and any helper made obsolete; if the current owner cannot be observed without production API expansion, stop with evidence rather than widening production solely for tests.
+  regression_matrix: Both exact affected tests; their adjacent context/history and resume/fork environment tests; thread-service all-target check with both deprecation warnings absent; debug app-server build only if test-support/production code changes; exact residual deprecated-access search; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner audits both test contracts, migrates them to selected environment ownership, obtains fixed-reviewer Pass and commits in dev.
+  validation: Canonical baseline `cargo check --manifest-path codex-rs/Cargo.toml -p thread-service --all-targets` passes with exactly the two target deprecation warnings plus only the unrelated third-party future-incompatibility notice.
+  commit: Pending.
+
 - id: goal-restart-auto-resume
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
