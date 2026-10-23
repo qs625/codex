@@ -211,18 +211,25 @@ test("Swift coordinate click prefers AX and narrowly gates exact-window coordina
   );
   assert.match(
     helperSource,
-    /func trustedOverlayWindowIdentifier\([\s\S]*kCGWindowNumber[\s\S]*kCGWindowOwnerPID[\s\S]*axTitle == windowServerTitle/,
+    /func trustedOverlayWindowIdentifier\([\s\S]*kCGWindowNumber[\s\S]*kCGWindowOwnerPID[\s\S]*axTitle == windowServerTitle[\s\S]*hasIndistinguishableWindow[\s\S]*guard !hasIndistinguishableWindow/,
   );
   assert.match(
     helperSource,
     /func containingWindowIdentity\([\s\S]*kAXWindowAttribute[\s\S]*trustedOverlayWindowIdentifier\([\s\S]*return trustedIdentifier[\s\S]*return windowIdentifier\(/,
   );
   assert.match(
+    helperSource,
+    /func coordinateWindowBoundaryMatches\([\s\S]*elementPid == targetPid[\s\S]*role == kAXWindowRole[\s\S]*elementWindowId == targetWindowId/,
+  );
+  assert.match(
     hitSource,
     /containingWindowIdentity\([\s\S]*element: hit,[\s\S]*pid: hitPid,[\s\S]*trustedOverlayPid: trustedOverlayPid,[\s\S]*trustedOverlayWindowId: trustedOverlayWindowId/,
   );
   assert.match(hitSource, /while let element = current, depth < 32/);
-  assert.match(hitSource, /sameAxElement\(window, element\)/);
+  assert.match(
+    hitSource,
+    /sameAxElement\(window, element\)[\s\S]*coordinateWindowBoundaryMatches\([\s\S]*targetWindowId: targetWindowId/,
+  );
   assert.match(hitSource, /elementPid == pid/);
   assert.match(hitSource, /return \.noActionableContent/);
   assert.match(hitSource, /return \.rejected/);
@@ -865,6 +872,43 @@ struct Probe {
         )
       ),
     ]
+    let coordinateWindowBoundaryClassifications = [
+      "exactTargetWindow": coordinateWindowBoundaryMatches(
+        elementPid: 42,
+        role: "AXWindow",
+        elementWindowId: 123,
+        targetPid: 42,
+        targetWindowId: 123
+      ),
+      "wrongWindow": coordinateWindowBoundaryMatches(
+        elementPid: 42,
+        role: "AXWindow",
+        elementWindowId: 124,
+        targetPid: 42,
+        targetWindowId: 123
+      ),
+      "missingWindow": coordinateWindowBoundaryMatches(
+        elementPid: 42,
+        role: "AXWindow",
+        elementWindowId: nil,
+        targetPid: 42,
+        targetWindowId: 123
+      ),
+      "crossPid": coordinateWindowBoundaryMatches(
+        elementPid: 9001,
+        role: "AXWindow",
+        elementWindowId: 123,
+        targetPid: 42,
+        targetWindowId: 123
+      ),
+      "nonWindow": coordinateWindowBoundaryMatches(
+        elementPid: 42,
+        role: "AXButton",
+        elementWindowId: 123,
+        targetPid: 42,
+        targetWindowId: 123
+      ),
+    ]
     let overlaySummary: [String: Any] = [
       "title": "",
       "position": ["x": 10.0, "y": 20.0],
@@ -938,6 +982,23 @@ struct Probe {
         trustedOverlayPid: nil,
         trustedOverlayWindowId: nil,
         windowInfo: samePidSameBoundsWindows
+      ) == nil,
+      "indistinguishableWindowRejected": trustedOverlayWindowIdentifier(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows + [[
+          kCGWindowNumber as String: 9003,
+          kCGWindowOwnerPID as String: 42,
+          kCGWindowName as String: "",
+          kCGWindowBounds as String: [
+            "X": 10.0,
+            "Y": 20.0,
+            "Width": 800.0,
+            "Height": 600.0,
+          ],
+        ]]
       ) == nil,
     ]
     let result: [String: Any] = [
@@ -2125,6 +2186,8 @@ struct Probe {
       "missingCrop": missingCrop == nil,
       "coordinateHitIdentityClassifications":
         coordinateHitIdentityClassifications,
+      "coordinateWindowBoundaryClassifications":
+        coordinateWindowBoundaryClassifications,
       "trustedOverlayIdentifiers": trustedOverlayIdentifiers,
       "oversized": oversized,
       "atLimitHasDataUrl": atLimit["dataUrl"] != nil,
@@ -2538,6 +2601,13 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     foreignOverlay: "rejected",
     missingOverlayIdentity: "rejected",
   });
+  assert.deepEqual(output.coordinateWindowBoundaryClassifications, {
+    exactTargetWindow: true,
+    wrongWindow: false,
+    missingWindow: false,
+    crossPid: false,
+    nonWindow: false,
+  });
   assert.deepEqual(output.trustedOverlayIdentifiers, {
     samePidSameBounds: 9002,
     wrongWindowRejected: true,
@@ -2545,6 +2615,7 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     titleMismatchRejected: true,
     boundsMismatchRejected: true,
     missingIdentityRejected: true,
+    indistinguishableWindowRejected: true,
   });
   assert.equal(output.oversized.dataUrl, undefined);
   assert.equal(output.oversized.dataUrlOmitted, true);

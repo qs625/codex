@@ -2196,6 +2196,27 @@ func trustedOverlayWindowIdentifier(
   guard axTitle == windowServerTitle else {
     return nil
   }
+  let hasIndistinguishableWindow = windows.contains { window in
+    let windowId = number(window[kCGWindowNumber as String]).map(Int.init)
+    guard windowId != trustedOverlayWindowId,
+      pid_t(number(window[kCGWindowOwnerPID as String]) ?? -1) == pid,
+      (window[kCGWindowName as String] as? String ?? "") == axTitle,
+      let otherBounds = window[kCGWindowBounds as String] as? [String: Any],
+      let otherX = number(otherBounds["X"]),
+      let otherY = number(otherBounds["Y"]),
+      let otherWidth = number(otherBounds["Width"]),
+      let otherHeight = number(otherBounds["Height"])
+    else {
+      return false
+    }
+    return abs(positionX - otherX) < 2 &&
+      abs(positionY - otherY) < 2 &&
+      abs(summaryWidth - otherWidth) < 2 &&
+      abs(summaryHeight - otherHeight) < 2
+  }
+  guard !hasIndistinguishableWindow else {
+    return nil
+  }
   return trustedOverlayWindowId
 }
 
@@ -2242,9 +2263,22 @@ func containingWindowIdentity(
   )
 }
 
+func coordinateWindowBoundaryMatches(
+  elementPid: pid_t,
+  role: String?,
+  elementWindowId: Int?,
+  targetPid: pid_t,
+  targetWindowId: Int
+) -> Bool {
+  return elementPid == targetPid &&
+    role == kAXWindowRole &&
+    elementWindowId == targetWindowId
+}
+
 func hitTestExactWindowTarget(
   pid: pid_t,
   window: AXUIElement,
+  targetWindowId: Int,
   point: CGPoint,
   trustedOverlayPid: pid_t?,
   trustedOverlayWindowId: Int?
@@ -2281,7 +2315,28 @@ func hitTestExactWindowTarget(
   var conflictingRole = false
   var depth = 0
   while let element = current, depth < 32 {
-    if sameAxElement(window, element) {
+    var elementPid: pid_t = 0
+    guard AXUIElementGetPid(element, &elementPid) == .success,
+      elementPid == pid else {
+      return .rejected
+    }
+    let role = axString(element, kAXRoleAttribute)
+    let isExactWindowBoundary = sameAxElement(window, element) ||
+      coordinateWindowBoundaryMatches(
+        elementPid: elementPid,
+        role: role,
+        elementWindowId: role == kAXWindowRole
+          ? containingWindowIdentity(
+            element: element,
+            pid: elementPid,
+            trustedOverlayPid: trustedOverlayPid,
+            trustedOverlayWindowId: trustedOverlayWindowId
+          )
+          : nil,
+        targetPid: pid,
+        targetWindowId: targetWindowId
+      )
+    if isExactWindowBoundary {
       if conflictingRole {
         return .rejected
       }
@@ -2294,12 +2349,6 @@ func hitTestExactWindowTarget(
       }
       return .noActionableContent
     }
-    var elementPid: pid_t = 0
-    guard AXUIElementGetPid(element, &elementPid) == .success,
-      elementPid == pid else {
-      return .rejected
-    }
-    let role = axString(element, kAXRoleAttribute)
     let pressable = axPressable(element)
     let writable = axAttributeSettable(element, kAXValueAttribute)
     let action = coordinateActionKind(
@@ -2535,6 +2584,7 @@ func coordinateClick(_ object: [String: Any]) {
   let hitTest = hitTestExactWindowTarget(
     pid: target.processIdentifier,
     window: selection.element,
+    targetWindowId: windowId,
     point: point,
     trustedOverlayPid:
       (object["dispatchGuard"] as? [String: Any])
