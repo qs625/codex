@@ -2132,7 +2132,30 @@ enum CoordinateHitTestOutcome {
   case actionable(element: AXUIElement, candidate: [String: Any], action: String)
   case noActionableContent
   case trustedOverlayCover
-  case rejected
+  case rejected(diagnostics: [String: Any])
+}
+
+func coordinateHitRejection(
+  stage: String,
+  reason: String,
+  facts: [String: Any] = [:]
+) -> CoordinateHitTestOutcome {
+  var diagnostics: [String: Any] = [
+    "version": "coordinate-hit-test-v1",
+    "stage": stage,
+    "reason": reason,
+  ]
+  for (key, value) in facts {
+    diagnostics[key] = value
+  }
+  return .rejected(diagnostics: diagnostics)
+}
+
+func coordinateDiagnosticRole(_ role: String?) -> String {
+  guard let role = role else {
+    return "unavailable"
+  }
+  return role == kAXWindowRole ? "window" : "non-window"
 }
 
 func coordinateHitWindowIdentity(
@@ -2148,32 +2171,67 @@ func coordinateHitWindowIdentity(
     hitWindowId == trustedOverlayWindowId {
     return .trustedOverlayCover
   }
-  return hitPid == targetPid ? nil : .rejected
+  return hitPid == targetPid
+    ? nil
+    : coordinateHitRejection(
+      stage: "hit-identity",
+      reason: "pid-mismatch"
+    )
 }
 
-func trustedOverlayWindowIdentifier(
+struct TrustedOverlayWindowIdentityResult {
+  let windowId: Int?
+  let status: String
+}
+
+func trustedOverlayWindowIdentity(
   pid: pid_t,
   summary: [String: Any],
   trustedOverlayPid: pid_t?,
   trustedOverlayWindowId: Int?,
   windowInfo: [[String: Any]]? = nil
-) -> Int? {
+) -> TrustedOverlayWindowIdentityResult {
   guard let trustedOverlayPid = trustedOverlayPid,
     let trustedOverlayWindowId = trustedOverlayWindowId,
-    pid == trustedOverlayPid,
-    trustedOverlayWindowId > 0,
-    let windows = windowInfo ?? (
+    trustedOverlayWindowId > 0 else {
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "trusted-identity-missing"
+    )
+  }
+  guard pid == trustedOverlayPid else {
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "trusted-pid-mismatch"
+    )
+  }
+  guard let windows = windowInfo ?? (
       CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements],
         kCGNullWindowID
       ) as? [[String: Any]]
-    ),
-    let candidate = windows.first(where: {
+    ) else {
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "window-list-unavailable"
+    )
+  }
+  guard let candidate = windows.first(where: {
       number($0[kCGWindowNumber as String]).map(Int.init) ==
         trustedOverlayWindowId
-    }),
-    pid_t(number(candidate[kCGWindowOwnerPID as String]) ?? -1) == pid,
-    let bounds = candidate[kCGWindowBounds as String] as? [String: Any],
+    }) else {
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "trusted-window-missing"
+    )
+  }
+  guard pid_t(number(candidate[kCGWindowOwnerPID as String]) ?? -1) == pid else {
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "trusted-owner-pid-mismatch"
+    )
+  }
+  guard let bounds = candidate[kCGWindowBounds as String] as? [String: Any],
     let x = number(bounds["X"]),
     let y = number(bounds["Y"]),
     let width = number(bounds["Width"]),
@@ -2183,18 +2241,28 @@ func trustedOverlayWindowIdentifier(
     let positionX = position["x"],
     let positionY = position["y"],
     let summaryWidth = size["width"],
-    let summaryHeight = size["height"],
-    abs(positionX - x) < 2,
+    let summaryHeight = size["height"] else {
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "geometry-unavailable"
+    )
+  }
+  guard abs(positionX - x) < 2,
     abs(positionY - y) < 2,
     abs(summaryWidth - width) < 2,
-    abs(summaryHeight - height) < 2
-  else {
-    return nil
+    abs(summaryHeight - height) < 2 else {
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "geometry-mismatch"
+    )
   }
   let axTitle = summary["title"] as? String ?? ""
   let windowServerTitle = candidate[kCGWindowName as String] as? String ?? ""
   guard axTitle == windowServerTitle else {
-    return nil
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "title-mismatch"
+    )
   }
   let hasIndistinguishableWindow = windows.contains { window in
     let windowId = number(window[kCGWindowNumber as String]).map(Int.init)
@@ -2215,17 +2283,46 @@ func trustedOverlayWindowIdentifier(
       abs(summaryHeight - otherHeight) < 2
   }
   guard !hasIndistinguishableWindow else {
-    return nil
+    return TrustedOverlayWindowIdentityResult(
+      windowId: nil,
+      status: "indistinguishable-window"
+    )
   }
-  return trustedOverlayWindowId
+  return TrustedOverlayWindowIdentityResult(
+    windowId: trustedOverlayWindowId,
+    status: "matched"
+  )
 }
 
-func containingWindowIdentity(
+func trustedOverlayWindowIdentifier(
+  pid: pid_t,
+  summary: [String: Any],
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?,
+  windowInfo: [[String: Any]]? = nil
+) -> Int? {
+  return trustedOverlayWindowIdentity(
+    pid: pid,
+    summary: summary,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId,
+    windowInfo: windowInfo
+  ).windowId
+}
+
+struct ContainingWindowIdentityResult {
+  let windowId: Int?
+  let status: String
+  let trustedOverlayStatus: String
+  let windowPid: pid_t?
+}
+
+func containingWindowIdentityResult(
   element: AXUIElement,
   pid: pid_t,
   trustedOverlayPid: pid_t?,
   trustedOverlayWindowId: Int?
-) -> Int? {
+) -> ContainingWindowIdentityResult {
   var windowElement: AXUIElement?
   if axString(element, kAXRoleAttribute) == kAXWindowRole {
     windowElement = element
@@ -2241,26 +2338,69 @@ func containingWindowIdentity(
     }
   }
   guard let windowElement = windowElement else {
-    return nil
+    return ContainingWindowIdentityResult(
+      windowId: nil,
+      status: "window-element-unavailable",
+      trustedOverlayStatus: "not-evaluated",
+      windowPid: nil
+    )
   }
   var windowPid: pid_t = 0
-  guard AXUIElementGetPid(windowElement, &windowPid) == .success,
-    windowPid == pid else {
-    return nil
+  guard AXUIElementGetPid(windowElement, &windowPid) == .success else {
+    return ContainingWindowIdentityResult(
+      windowId: nil,
+      status: "window-pid-unavailable",
+      trustedOverlayStatus: "not-evaluated",
+      windowPid: nil
+    )
+  }
+  guard windowPid == pid else {
+    return ContainingWindowIdentityResult(
+      windowId: nil,
+      status: "window-pid-mismatch",
+      trustedOverlayStatus: "not-evaluated",
+      windowPid: windowPid
+    )
   }
   let summary = windowSummary(windowElement, pid: pid)
-  if let trustedIdentifier = trustedOverlayWindowIdentifier(
+  let trusted = trustedOverlayWindowIdentity(
     pid: pid,
     summary: summary,
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId
-  ) {
-    return trustedIdentifier
+  )
+  if let trustedIdentifier = trusted.windowId {
+    return ContainingWindowIdentityResult(
+      windowId: trustedIdentifier,
+      status: "resolved-trusted-overlay",
+      trustedOverlayStatus: trusted.status,
+      windowPid: windowPid
+    )
   }
-  return windowIdentifier(
+  let genericIdentifier = windowIdentifier(
     pid: pid,
     summary: summary
   )
+  return ContainingWindowIdentityResult(
+    windowId: genericIdentifier,
+    status: genericIdentifier == nil ? "window-id-unresolved" : "resolved-generic",
+    trustedOverlayStatus: trusted.status,
+    windowPid: windowPid
+  )
+}
+
+func containingWindowIdentity(
+  element: AXUIElement,
+  pid: pid_t,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?
+) -> Int? {
+  return containingWindowIdentityResult(
+    element: element,
+    pid: pid,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  ).windowId
 }
 
 func coordinateWindowBoundaryMatches(
@@ -2284,31 +2424,76 @@ func hitTestExactWindowTarget(
   trustedOverlayWindowId: Int?
 ) -> CoordinateHitTestOutcome {
   var hit: AXUIElement?
-  guard AXUIElementCopyElementAtPosition(
+  let hitError = AXUIElementCopyElementAtPosition(
     AXUIElementCreateApplication(pid),
     Float(point.x),
     Float(point.y),
     &hit
-  ) == .success, let hit = hit else {
-    return .rejected
+  )
+  guard hitError == .success, let hit = hit else {
+    return coordinateHitRejection(
+      stage: "initial-hit",
+      reason: "element-lookup-failed",
+      facts: [
+        "axError": Int(hitError.rawValue),
+        "targetPid": Int(pid),
+        "targetWindowId": targetWindowId,
+        "trustedOverlayPid": trustedOverlayPid.map(Int.init) as Any,
+        "trustedOverlayWindowId": trustedOverlayWindowId as Any,
+      ]
+    )
   }
+  let hitRole = axString(hit, kAXRoleAttribute)
   var hitPid: pid_t = 0
   guard AXUIElementGetPid(hit, &hitPid) == .success else {
-    return .rejected
+    return coordinateHitRejection(
+      stage: "initial-hit",
+      reason: "hit-pid-unavailable",
+      facts: [
+        "targetPid": Int(pid),
+        "targetWindowId": targetWindowId,
+        "hitRole": coordinateDiagnosticRole(hitRole),
+      ]
+    )
   }
+  let hitIdentity = containingWindowIdentityResult(
+    element: hit,
+    pid: hitPid,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
   if let identityOutcome = coordinateHitWindowIdentity(
     hitPid: hitPid,
-    hitWindowId: containingWindowIdentity(
-      element: hit,
-      pid: hitPid,
-      trustedOverlayPid: trustedOverlayPid,
-      trustedOverlayWindowId: trustedOverlayWindowId
-    ),
+    hitWindowId: hitIdentity.windowId,
     targetPid: pid,
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId
   ) {
-    return identityOutcome
+    switch identityOutcome {
+    case .trustedOverlayCover:
+      return identityOutcome
+    case .rejected:
+      return coordinateHitRejection(
+        stage: "hit-identity",
+        reason: "foreign-window",
+        facts: [
+          "targetPid": Int(pid),
+          "targetWindowId": targetWindowId,
+          "hitPid": Int(hitPid),
+          "hitRole": coordinateDiagnosticRole(hitRole),
+          "hitWindowId": hitIdentity.windowId as Any,
+          "hitIdentityStatus": hitIdentity.status,
+          "trustedOverlayStatus": hitIdentity.trustedOverlayStatus,
+          "trustedOverlayPid": trustedOverlayPid.map(Int.init) as Any,
+          "trustedOverlayWindowId": trustedOverlayWindowId as Any,
+        ]
+      )
+    default:
+      return coordinateHitRejection(
+        stage: "hit-identity",
+        reason: "unexpected-classification"
+      )
+    }
   }
   var current: AXUIElement? = hit
   var target: (AXUIElement, [String: Any], String)?
@@ -2316,29 +2501,59 @@ func hitTestExactWindowTarget(
   var depth = 0
   while let element = current, depth < 32 {
     var elementPid: pid_t = 0
-    guard AXUIElementGetPid(element, &elementPid) == .success,
-      elementPid == pid else {
-      return .rejected
+    guard AXUIElementGetPid(element, &elementPid) == .success else {
+      return coordinateHitRejection(
+        stage: "parent-traversal",
+        reason: "element-pid-unavailable",
+        facts: [
+          "depth": depth,
+          "targetPid": Int(pid),
+          "targetWindowId": targetWindowId,
+        ]
+      )
+    }
+    guard elementPid == pid else {
+      return coordinateHitRejection(
+        stage: "parent-traversal",
+        reason: "element-pid-mismatch",
+        facts: [
+          "depth": depth,
+          "targetPid": Int(pid),
+          "targetWindowId": targetWindowId,
+          "elementPid": Int(elementPid),
+        ]
+      )
     }
     let role = axString(element, kAXRoleAttribute)
+    let elementIdentity = role == kAXWindowRole
+      ? containingWindowIdentityResult(
+        element: element,
+        pid: elementPid,
+        trustedOverlayPid: trustedOverlayPid,
+        trustedOverlayWindowId: trustedOverlayWindowId
+      )
+      : nil
     let isExactWindowBoundary = sameAxElement(window, element) ||
       coordinateWindowBoundaryMatches(
         elementPid: elementPid,
         role: role,
-        elementWindowId: role == kAXWindowRole
-          ? containingWindowIdentity(
-            element: element,
-            pid: elementPid,
-            trustedOverlayPid: trustedOverlayPid,
-            trustedOverlayWindowId: trustedOverlayWindowId
-          )
-          : nil,
+        elementWindowId: elementIdentity?.windowId,
         targetPid: pid,
         targetWindowId: targetWindowId
       )
     if isExactWindowBoundary {
       if conflictingRole {
-        return .rejected
+        return coordinateHitRejection(
+          stage: "parent-traversal",
+          reason: "conflicting-role",
+          facts: [
+            "depth": depth,
+            "targetPid": Int(pid),
+            "targetWindowId": targetWindowId,
+            "elementRole": coordinateDiagnosticRole(role),
+            "elementWindowId": elementIdentity?.windowId as Any,
+          ]
+        )
       }
       if let target = target {
         return .actionable(
@@ -2372,14 +2587,44 @@ func hitTestExactWindowTarget(
       element,
       kAXParentAttribute as CFString,
       &parent
-    ) == .success, let parent = parent {
+    ) == .success, let parent = parent,
+      CFGetTypeID(parent) == AXUIElementGetTypeID() {
       current = (parent as! AXUIElement)
     } else {
-      current = nil
+      return coordinateHitRejection(
+        stage: "parent-traversal",
+        reason: "parent-exhausted",
+        facts: [
+          "depth": depth,
+          "targetPid": Int(pid),
+          "targetWindowId": targetWindowId,
+          "hitPid": Int(hitPid),
+          "hitRole": coordinateDiagnosticRole(hitRole),
+          "hitWindowId": hitIdentity.windowId as Any,
+          "hitIdentityStatus": hitIdentity.status,
+          "trustedOverlayStatus": hitIdentity.trustedOverlayStatus,
+          "elementRole": coordinateDiagnosticRole(role),
+          "elementWindowId": elementIdentity?.windowId as Any,
+          "elementIdentityStatus": elementIdentity?.status as Any,
+        ]
+      )
     }
     depth += 1
   }
-  return .rejected
+  return coordinateHitRejection(
+    stage: "parent-traversal",
+    reason: "depth-limit",
+    facts: [
+      "depth": depth,
+      "targetPid": Int(pid),
+      "targetWindowId": targetWindowId,
+      "hitPid": Int(hitPid),
+      "hitRole": coordinateDiagnosticRole(hitRole),
+      "hitWindowId": hitIdentity.windowId as Any,
+      "hitIdentityStatus": hitIdentity.status,
+      "trustedOverlayStatus": hitIdentity.trustedOverlayStatus,
+    ]
+  )
 }
 
 func verifiedCoordinateFallback(
@@ -2613,6 +2858,16 @@ func coordinateClick(_ object: [String: Any]) {
         trustedOverlayWindowId:
           (object["dispatchGuard"] as? [String: Any])
             .flatMap { number($0["trustedOverlayWindowId"]).map(Int.init) }
+      )
+    } else if case let .rejected(diagnostics) = hitTest {
+      unsupportedDispatch(
+        "The coordinate did not resolve through a verified exact-window AX hierarchy.",
+        method: "accessibility-coordinate-action",
+        visibility: visibility,
+        extra: [
+          "point": ["x": point.x, "y": point.y],
+          "coordinateHitTest": diagnostics,
+        ]
       )
     } else {
       unsupported("The coordinate did not resolve through a verified exact-window AX hierarchy.")

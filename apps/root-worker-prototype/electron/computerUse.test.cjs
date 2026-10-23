@@ -4209,6 +4209,68 @@ test("coordinate fallback preserves stable exact-window recipient and evidence s
   );
 });
 
+test("coordinate hierarchy rejection preserves bounded typed diagnostics", async () => {
+  const nativeClient = fakeNativeClient({
+    bundleIdentifier: "org.openai.codex",
+    targetVisibility: "frontmost",
+    clickResult: {
+      ok: false,
+      method: "accessibility-coordinate-action",
+      dispatchMode: "unsupported",
+      dispatched: false,
+      limitation: {
+        code: "target-bound-action-unsupported",
+        message:
+          "The coordinate did not resolve through a verified exact-window AX hierarchy.",
+      },
+      coordinateHitTest: {
+        version: "coordinate-hit-test-v1",
+        stage: "parent-traversal",
+        reason: "parent-exhausted",
+        depth: 0,
+        hitPid: 42,
+        hitWindowId: 9002,
+        hitIdentityStatus: "window-id-unresolved",
+        trustedOverlayStatus: "indistinguishable-window",
+        elementRole: "window",
+        elementWindowId: 9002,
+        secretAxText: "must-not-propagate",
+        oversized: "x".repeat(1_000),
+      },
+    },
+  });
+  const manager = createComputerUseManager({
+    nativeClient,
+    overlayController: fakeOverlayController(),
+  });
+  await manager.startSession({
+    app: "org.openai.codex",
+    windowId: 123,
+  });
+
+  const state = await manager.act({ type: "click", x: 320, y: 240 });
+  const trace = state.trace.at(-1);
+
+  assert.equal(trace.status, "blocked");
+  assert.equal(trace.policy.kind, "target-bound-action-unsupported");
+  assert.equal(
+    trace.evidence.limitation.code,
+    "target-bound-action-unsupported",
+  );
+  assert.deepEqual(trace.evidence.coordinateHitTest, {
+    version: "coordinate-hit-test-v1",
+    stage: "parent-traversal",
+    reason: "parent-exhausted",
+    hitIdentityStatus: "window-id-unresolved",
+    trustedOverlayStatus: "indistinguishable-window",
+    elementRole: "window",
+    depth: 0,
+    hitPid: 42,
+    hitWindowId: 9002,
+    elementWindowId: 9002,
+  });
+});
+
 test("coordinate click dispatches only through exact-window native Accessibility for frontmost and background targets", async () => {
   for (const targetVisibility of ["frontmost", "background"]) {
     const nativeClient = fakeNativeClient({ targetVisibility });
