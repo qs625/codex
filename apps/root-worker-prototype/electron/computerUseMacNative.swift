@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import Darwin
 import Foundation
 import ScreenCaptureKit
@@ -828,6 +829,20 @@ func focusedWindowElement(pid: pid_t) -> AXUIElement? {
   let app = AXUIElementCreateApplication(pid)
   var value: CFTypeRef?
   guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success else {
+    return nil
+  }
+  return (value as! AXUIElement)
+}
+
+func focusedUIElement(pid: pid_t) -> AXUIElement? {
+  let app = AXUIElementCreateApplication(pid)
+  var value: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(
+    app,
+    kAXFocusedUIElementAttribute as CFString,
+    &value
+  ) == .success, let value = value,
+    CFGetTypeID(value) == AXUIElementGetTypeID() else {
     return nil
   }
   return (value as! AXUIElement)
@@ -1970,7 +1985,7 @@ func exactWindowPointVisibility(
       continue
     }
     let alpha = number(window[kCGWindowAlpha as String]) ?? 1
-    guard alpha > 0.01,
+    guard alpha > 0,
       let bounds = window[kCGWindowBounds as String] as? [String: Any],
       let x = number(bounds["X"]),
       let y = number(bounds["Y"]),
@@ -2063,6 +2078,190 @@ func eventFlags(_ modifiers: [String]) -> CGEventFlags {
   return flags
 }
 
+func canonicalKeyboardModifiers(_ modifiers: [String]) -> [String]? {
+  var result: [String] = []
+  for raw in modifiers {
+    let modifier = raw.lowercased()
+    let canonical: String
+    if ["cmd", "command", "meta"].contains(modifier) {
+      canonical = "command"
+    } else if modifier == "shift" {
+      canonical = "shift"
+    } else if ["option", "alt"].contains(modifier) {
+      canonical = "option"
+    } else if ["control", "ctrl"].contains(modifier) {
+      canonical = "control"
+    } else {
+      return nil
+    }
+    if !result.contains(canonical) {
+      result.append(canonical)
+    }
+  }
+  return result
+}
+
+func modifierKeyCode(_ modifier: String) -> CGKeyCode? {
+  [
+    "command": 55,
+    "shift": 56,
+    "option": 58,
+    "control": 59,
+  ][modifier]
+}
+
+func exactWindowVisibilityProof(
+  targetPid: pid_t,
+  windowId: Int,
+  bounds: [String: Double],
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?,
+  windows: [[String: Any]],
+  screenFrames: [CGRect]
+) -> (ok: Bool, evidence: [String: Any]) {
+  guard let x = bounds["x"],
+    let y = bounds["y"],
+    let width = bounds["width"],
+    let height = bounds["height"],
+    width > 2,
+    height > 2 else {
+    return (
+      false,
+      [
+        "verified": false,
+        "source": "window-server-z-order",
+        "reason": "Exact positive target-window geometry is required.",
+      ]
+    )
+  }
+  let targetBounds = CGRect(x: x, y: y, width: width, height: height)
+  guard screenFrames.contains(where: { $0.contains(targetBounds) }) else {
+    return (
+      false,
+      [
+        "verified": false,
+        "source": "window-server-z-order",
+        "reason": "The exact target window is not fully contained by one display.",
+      ]
+    )
+  }
+  var blockers: [[String: Any]] = []
+  var foundTarget = false
+  for window in windows {
+    let ownerPid = Int(number(window[kCGWindowOwnerPID as String]) ?? -1)
+    let candidateWindowId = number(window[kCGWindowNumber as String]).map(Int.init)
+    if ownerPid == Int(targetPid), candidateWindowId == windowId {
+      foundTarget = true
+      break
+    }
+    if let trustedOverlayPid = trustedOverlayPid,
+      let trustedOverlayWindowId = trustedOverlayWindowId,
+      ownerPid == Int(trustedOverlayPid),
+      candidateWindowId == trustedOverlayWindowId {
+      continue
+    }
+    let alpha = number(window[kCGWindowAlpha as String]) ?? 1
+    guard alpha > 0,
+      let rawBounds = window[kCGWindowBounds as String] as? [String: Any],
+      let blockerX = number(rawBounds["X"]),
+      let blockerY = number(rawBounds["Y"]),
+      let blockerWidth = number(rawBounds["Width"]),
+      let blockerHeight = number(rawBounds["Height"]),
+      blockerWidth > 0,
+      blockerHeight > 0,
+      CGRect(
+        x: blockerX,
+        y: blockerY,
+        width: blockerWidth,
+        height: blockerHeight
+      ).intersects(targetBounds) else {
+      continue
+    }
+    blockers.append([
+      "ownerPid": ownerPid,
+      "windowId": candidateWindowId as Any,
+    ])
+  }
+  let verified = foundTarget && blockers.isEmpty
+  return (
+    verified,
+    [
+      "verified": verified,
+      "source": "window-server-z-order",
+      "targetPid": Int(targetPid),
+      "targetWindowId": windowId,
+      "targetFound": foundTarget,
+      "blockerCount": blockers.count,
+      "blockers": Array(blockers.prefix(4)),
+      "verifiedBy": [
+        "window-server-onscreen-order",
+        "full-target-bounds-occlusion-scan",
+        "single-display-containment",
+      ],
+    ]
+  )
+}
+
+func quartzDisplayBounds() -> [CGRect] {
+  NSScreen.screens.compactMap { screen in
+    guard let number = screen.deviceDescription[
+      NSDeviceDescriptionKey("NSScreenNumber")
+    ] as? NSNumber else {
+      return nil
+    }
+    return CGDisplayBounds(CGDirectDisplayID(number.uint32Value))
+  }
+}
+
+func exactWindowVisibility(
+  targetPid: pid_t,
+  windowId: Int,
+  bounds: [String: Double],
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?
+) -> (ok: Bool, evidence: [String: Any]) {
+  guard CGPreflightScreenCaptureAccess(),
+    let windows = CGWindowListCopyWindowInfo(
+      [.optionOnScreenOnly, .excludeDesktopElements],
+      kCGNullWindowID
+    ) as? [[String: Any]] else {
+    return (
+      false,
+      [
+        "verified": false,
+        "source": "window-server-z-order",
+        "reason": "Screen Recording permission and WindowServer ordering are required.",
+      ]
+    )
+  }
+  return exactWindowVisibilityProof(
+    targetPid: targetPid,
+    windowId: windowId,
+    bounds: bounds,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId,
+    windows: windows,
+    screenFrames: quartzDisplayBounds()
+  )
+}
+
+func secureKeyboardInputReason(pid: pid_t) -> (code: String, message: String)? {
+  if IsSecureEventInputEnabled() {
+    return (
+      "secure-event-input-enabled",
+      "Secure Event Input is enabled; keyboard injection is blocked."
+    )
+  }
+  if let focused = focusedUIElement(pid: pid),
+    axString(focused, kAXSubroleAttribute) == kAXSecureTextFieldSubrole as String {
+    return (
+      "secure-text-field-focused",
+      "The focused Accessibility element is a secure text field."
+    )
+  }
+  return nil
+}
+
 func verifiedKeyboardFallback(_ object: [String: Any]) {
   let actionType = object["type"] as? String ?? "key"
   let method = "keyboard-pid-fallback"
@@ -2094,26 +2293,76 @@ func verifiedKeyboardFallback(_ object: [String: Any]) {
     pid: target.processIdentifier,
     explicitWindowId: windowId
   ), number(selection.summary["windowId"]).map(Int.init) == windowId,
-    selection.summary["minimized"] as? Bool != true else {
+    selection.summary["minimized"] as? Bool != true,
+    selection.summary["subrole"] as? String != "AXSystemDialog",
+    let bounds = axRect(selection.element) else {
     unsupportedDispatch("The exact target window is unavailable or minimized.", method: method, visibility: visibility)
     return
   }
-  let before = exactForegroundRecipient(target: target, windowId: windowId)
-  guard before.ok else {
+  guard let dispatchGuard = object["dispatchGuard"] as? [String: Any],
+    number(dispatchGuard["processIdentifier"]).map(Int.init) == targetPid,
+    dispatchGuard["bundleIdentifier"] as? String == target.bundleIdentifier,
+    number(dispatchGuard["windowId"]).map(Int.init) == windowId,
+    dispatchGuard["requireGeometry"] as? Bool == true,
+    let expectedBounds = dispatchGuard["geometry"] as? [String: Any],
+    coordinateRectsMatch(
+      bounds,
+      [
+        "x": number(expectedBounds["x"]) ?? .nan,
+        "y": number(expectedBounds["y"]) ?? .nan,
+        "width": number(expectedBounds["width"]) ?? .nan,
+        "height": number(expectedBounds["height"]) ?? .nan,
+      ],
+      tolerance: 0
+    ) else {
     unsupportedDispatch(
-      "Public APIs cannot route raw keyboard input to a background exact window; verified foreground recipient proof was unavailable.",
+      "Keyboard dispatch requires a fresh exact-window identity and geometry guard.",
+      method: method,
+      visibility: visibility,
+      code: "keyboard-dispatch-guard-mismatch"
+    )
+    return
+  }
+  if let secure = secureKeyboardInputReason(pid: target.processIdentifier) {
+    unsupportedDispatch(
+      secure.message,
+      method: method,
+      visibility: visibility,
+      code: secure.code
+    )
+    return
+  }
+  let before = exactForegroundRecipient(target: target, windowId: windowId)
+  let trustedOverlayPid = number(dispatchGuard["trustedOverlayPid"]).map(pid_t.init)
+  let trustedOverlayWindowId = number(dispatchGuard["trustedOverlayWindowId"]).map(Int.init)
+  let initialVisibility = exactWindowVisibility(
+    targetPid: target.processIdentifier,
+    windowId: windowId,
+    bounds: bounds,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  var initialEvidence = before.evidence
+  initialEvidence["visibility"] = initialVisibility.evidence
+  guard before.ok, initialVisibility.ok else {
+    unsupportedDispatch(
+      "Keyboard fallback requires a fully visible foreground exact-window recipient.",
       method: method,
       visibility: visibility,
       code: "verified-foreground-recipient-required",
-      extra: ["recipientBefore": before.evidence]
+      extra: [
+        "recipientBefore": initialEvidence,
+      ]
     )
     return
   }
   let pid = target.processIdentifier
-  let down: CGEvent
-  let up: CGEvent
+  var events: [CGEvent] = []
+  var canonicalModifiers: [String] = []
+  var inputKind = "key"
   if actionType == "type" || actionType == "typeText" {
-    guard let text = object["text"] as? String else {
+    guard let text = object["text"] as? String, !text.isEmpty,
+      text.utf16.count <= 4096 else {
       unsupportedDispatch("typeText requires text.", method: method, visibility: visibility)
       return
     }
@@ -2122,57 +2371,96 @@ func verifiedKeyboardFallback(_ object: [String: Any]) {
       unsupportedDispatch("Could not create Unicode keyboard events.", method: method, visibility: visibility)
       return
     }
-    down = createdDown
-    up = createdUp
     let utf16 = Array(text.utf16)
     utf16.withUnsafeBufferPointer { buffer in
-      down.keyboardSetUnicodeString(
+      createdDown.keyboardSetUnicodeString(
         stringLength: buffer.count,
         unicodeString: buffer.baseAddress
       )
-      up.keyboardSetUnicodeString(
+      createdUp.keyboardSetUnicodeString(
         stringLength: buffer.count,
         unicodeString: buffer.baseAddress
       )
     }
+    events = [createdDown, createdUp]
+    inputKind = "unicode-event-payload"
   } else {
     let key = object["key"] as? String ?? ""
     guard let code = keyCode(key),
-      let createdDown = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
-      let createdUp = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+      let modifiers = canonicalKeyboardModifiers(object["modifiers"] as? [String] ?? []) else {
       unsupportedDispatch("The requested key has no supported public virtual-key mapping.", method: method, visibility: visibility)
       return
     }
-    down = createdDown
-    up = createdUp
-    let modifiers = object["modifiers"] as? [String] ?? []
-    down.flags = eventFlags(modifiers)
-    up.flags = eventFlags(modifiers)
+    canonicalModifiers = modifiers
+    for modifier in modifiers {
+      guard let modifierCode = modifierKeyCode(modifier),
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: modifierCode, keyDown: true) else {
+        unsupportedDispatch("Could not create modifier keyboard events.", method: method, visibility: visibility)
+        return
+      }
+      events.append(event)
+    }
+    guard let createdDown = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+      let createdUp = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+      unsupportedDispatch("Could not create keyboard events.", method: method, visibility: visibility)
+      return
+    }
+    let flags = eventFlags(modifiers)
+    createdDown.flags = flags
+    createdUp.flags = flags
+    events.append(contentsOf: [createdDown, createdUp])
+    for modifier in modifiers.reversed() {
+      guard let modifierCode = modifierKeyCode(modifier),
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: modifierCode, keyDown: false) else {
+        unsupportedDispatch("Could not create modifier release events.", method: method, visibility: visibility)
+        return
+      }
+      events.append(event)
+    }
   }
   let dispatchRecipient = exactForegroundRecipient(
     target: target,
     windowId: windowId
   )
-  guard dispatchRecipient.ok else {
+  let dispatchVisibility = exactWindowVisibility(
+    targetPid: target.processIdentifier,
+    windowId: windowId,
+    bounds: bounds,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  var dispatchEvidence = dispatchRecipient.evidence
+  dispatchEvidence["visibility"] = dispatchVisibility.evidence
+  guard dispatchRecipient.ok, dispatchVisibility.ok,
+    secureKeyboardInputReason(pid: pid) == nil else {
     unsupportedDispatch(
-      "Keyboard recipient focus drifted while preparing the event; nothing was dispatched.",
+      "Keyboard recipient, visibility, or secure-input state changed while preparing the event; nothing was dispatched.",
       method: method,
       visibility: visibility,
       code: "keyboard-recipient-focus-drift",
       extra: [
-        "recipientInitial": before.evidence,
-        "recipientBefore": dispatchRecipient.evidence,
+        "recipientInitial": initialEvidence,
+        "recipientBefore": dispatchEvidence,
       ]
     )
     return
   }
-  // Once keyDown is posted, always post its paired keyUp to avoid leaving
-  // a key or modifier logically held if focus changes between the events.
-  down.postToPid(pid)
-  up.postToPid(pid)
+  for event in events {
+    event.postToPid(pid)
+  }
   usleep(20_000)
   let after = exactForegroundRecipient(target: target, windowId: windowId)
-  guard after.ok else {
+  let afterVisibility = exactWindowVisibility(
+    targetPid: target.processIdentifier,
+    windowId: windowId,
+    bounds: bounds,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  var afterEvidence = after.evidence
+  afterEvidence["visibility"] = afterVisibility.evidence
+  guard after.ok, afterVisibility.ok,
+    secureKeyboardInputReason(pid: pid) == nil else {
     json([
       "ok": false,
       "method": method,
@@ -2180,13 +2468,18 @@ func verifiedKeyboardFallback(_ object: [String: Any]) {
       "dispatchMode": "verified-foreground-fallback",
       "dispatchState": "partial",
       "dispatched": true,
-      "recipientInitial": before.evidence,
-      "recipientBefore": dispatchRecipient.evidence,
-      "recipientAfter": after.evidence,
-      "error": "Keyboard recipient focus drifted after the paired event dispatch.",
+      "recipientInitial": initialEvidence,
+      "recipientBefore": dispatchEvidence,
+      "recipientAfter": afterEvidence,
+      "error": "Keyboard recipient, visibility, or secure-input state changed after event dispatch.",
       "limitation": [
         "code": "keyboard-recipient-focus-drift",
-        "message": "The keyDown/keyUp pair was delivered, but recipient proof changed before completion.",
+        "message": "The keyboard event sequence was posted, but exact recipient proof changed before completion; application state may require reconciliation.",
+      ],
+      "executionEvidence": [
+        "strength": "dispatch-only-partial",
+        "consumptionAcknowledged": false,
+        "verifiedBy": ["pid-targeted-event-post"],
       ],
     ])
     return
@@ -2198,9 +2491,21 @@ func verifiedKeyboardFallback(_ object: [String: Any]) {
     "dispatchMode": "verified-foreground-fallback",
     "dispatchState": "complete",
     "dispatched": true,
-    "recipientInitial": before.evidence,
-    "recipientBefore": dispatchRecipient.evidence,
-    "recipientAfter": after.evidence,
+    "recipientInitial": initialEvidence,
+    "recipientBefore": dispatchEvidence,
+    "recipientAfter": afterEvidence,
+    "inputKind": inputKind,
+    "modifiers": canonicalModifiers,
+    "executionEvidence": [
+      "strength": "recipient-stable",
+      "consumptionAcknowledged": false,
+      "verifiedBy": [
+        "pid-targeted-event-post",
+        "foreground-exact-window-before-after",
+        "full-target-bounds-occlusion-scan",
+        "secure-input-disabled",
+      ],
+    ],
   ])
 }
 
@@ -4767,25 +5072,26 @@ func mcpPrepareBoundAction(
   var prepared = action
   let type = action["type"] as? String ?? ""
   let coordinate = ["move", "click", "doubleClick", "rightClick", "scroll", "drag"].contains(type)
+  let keyboard = ["type", "typeText", "key", "pressKey", "hotkey"].contains(type)
   let elementIndex = number(args["elementIndex"]).map(Int.init)
-  guard !coordinate && elementIndex == nil || args["observationId"] is String else {
+  guard !coordinate && !keyboard && elementIndex == nil || args["observationId"] is String else {
     throw McpServerError(
       code: -32602,
-      message: "Coordinate and element-index actions require observationId"
+      message: "Coordinate, keyboard, and element-index actions require observationId"
     )
   }
   let reference = try (args["observationId"] as? String).map {
     try mcpRequireObservationReference(session, observationId: $0)
   }
   var guardFact: [String: Any] = ["binding": session.bindingIdentity as Any]
-  if coordinate {
+  if coordinate || keyboard {
     guard let geometry = reference?["geometry"] as? [String: Any],
       let width = number(geometry["width"]), width > 0,
       let height = number(geometry["height"]), height > 0,
       number(geometry["x"]) != nil, number(geometry["y"]) != nil else {
       throw McpServerError(
         code: -32602,
-        message: "Coordinate action requires an observation with complete target window geometry"
+        message: "Coordinate and keyboard actions require an observation with complete target window geometry"
       )
     }
     guardFact["geometry"] = geometry
@@ -5883,6 +6189,32 @@ func executeMcpAction(
     if let targetAppFact = session.observation?["targetApp"] as? [String: Any],
       let targetPid = number(targetAppFact["processIdentifier"]).map(Int.init) {
       nativeAction["targetPid"] = targetPid
+    }
+    if let targetAppFact = session.observation?["targetApp"] as? [String: Any],
+      let targetPid = number(
+        session.bindingIdentity?["processIdentifier"] ??
+          targetAppFact["processIdentifier"]
+      ).map(Int.init),
+      let bundleIdentifier =
+        session.bindingIdentity?["bundleIdentifier"] as? String ??
+        targetAppFact["bundleIdentifier"] as? String,
+      let geometry =
+        bindingGuard?["geometry"] as? [String: Any] ??
+        mcpTargetWindowOverlayContext(session.observation)?["targetBounds"]
+          as? [String: Any] {
+      var dispatchGuard: [String: Any] = [
+        "processIdentifier": targetPid,
+        "bundleIdentifier": bundleIdentifier,
+        "windowId": targetWindowId,
+        "requireGeometry": true,
+        "geometry": geometry,
+      ]
+      if let overlayPid = number(session.overlay["hostProcessIdentifier"]).map(Int.init),
+        let overlayWindowId = number(session.overlay["hostWindowId"]).map(Int.init) {
+        dispatchGuard["trustedOverlayPid"] = overlayPid
+        dispatchGuard["trustedOverlayWindowId"] = overlayWindowId
+      }
+      nativeAction["dispatchGuard"] = dispatchGuard
     }
     let actionFact = mcpPublishDispatchedAction(
       session,
@@ -8084,10 +8416,10 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "name": "computer.act",
       "description": "Run a typed Computer Use action through the shared safety policy, permission gate, and audit trail.",
       "inputSchema": objectSchema([
-        "action": ["type": "object", "description": "Computer Use action. click accepts finite x/y screen coordinates from the referenced fresh observation: it prefers an actionable exact-window AX node, then permits one foreground exact-window coordinate fallback only when AX exposes no actionable content node and identity, geometry, visibility, permissions, policy, and recipient proofs remain valid. pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use target-bound Accessibility. Double/right click, scroll, drag, move, paste, key, hotkey, type, and unsupported confirm actions return a typed unsupported result. Results report dispatchMode as target-bound-background, verified-foreground-fallback, or unsupported. No action activates, raises, or moves the system pointer.", "additionalProperties": true],
+        "action": ["type": "object", "description": "Computer Use action. click accepts finite x/y screen coordinates from the referenced fresh observation, prefers semantic AX, and narrowly permits a foreground exact-window coordinate fallback. typeText sends one bounded Unicode event payload; key/pressKey support Enter, Escape, Tab, arrows, delete, space, and mapped keys; hotkey adds command/shift/option/control modifiers. Keyboard fallback requires a fresh exact foreground window observation, unchanged geometry, full-window WindowServer visibility, Accessibility and Screen Recording permissions, secure input disabled, and stable recipient proof before/after. pressText remains a semantic text-match press; setText and selectText remain target-bound Accessibility actions; supported confirmText uses AXConfirm. Paste and unsupported pointer actions fail closed with a typed unsupported result. Successful keyboard dispatch never claims application consumption.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "bindingToken": stringSchema("Opaque binding token returned by computer.bind_app."),
-        "observationId": stringSchema("Observation id returned for the current binding generation."),
+        "observationId": stringSchema("Observation id returned for the current binding generation. Required for coordinate and keyboard actions."),
         "elementIndex": integerSchema("Optional indexed Accessibility property selector for setText or selectText.", 0, 79),
         "includeScreenshotData": booleanSchema("Include bounded screenshots as native MCP image content blocks. Defaults to false."),
         "postActionVisual": enumSchema(["auto", "always", "never"], "Exact target-window image after successful dispatch. auto captures only when post-action AX content is empty; always explicitly requests it; never disables it. Defaults to auto."),

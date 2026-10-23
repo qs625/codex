@@ -465,11 +465,29 @@ test("Swift P2 routing never activates targets and gates raw input on exact fore
     helperSource,
     /workspace-frontmost-application[\s\S]*system-focused-application[\s\S]*system-focused-exact-window/,
   );
-  assert.match(routingSource, /down\.postToPid\(pid\)[\s\S]*up\.postToPid\(pid\)/);
+  assert.match(
+    helperSource,
+    /func exactWindowVisibilityProof\([\s\S]*\.intersects\(targetBounds\)[\s\S]*full-target-bounds-occlusion-scan[\s\S]*func exactWindowVisibility\([\s\S]*CGPreflightScreenCaptureAccess\(\)/,
+  );
+  assert.match(
+    helperSource,
+    /func quartzDisplayBounds\([\s\S]*NSScreenNumber[\s\S]*CGDisplayBounds/,
+  );
+  assert.doesNotMatch(routingSource, /window-server-full-window-sampling/);
+  assert.match(
+    helperSource,
+    /func secureKeyboardInputReason\([\s\S]*IsSecureEventInputEnabled\(\)[\s\S]*kAXSecureTextFieldSubrole/,
+  );
+  assert.match(routingSource, /for event in events \{[\s\S]*event\.postToPid\(pid\)/);
   assert.match(
     routingSource,
-    /let dispatchRecipient = exactForegroundRecipient\([\s\S]*guard dispatchRecipient\.ok[\s\S]*return[\s\S]*down\.postToPid\(pid\)/,
+    /let dispatchRecipient = exactForegroundRecipient\([\s\S]*let dispatchVisibility = exactWindowVisibility\([\s\S]*guard dispatchRecipient\.ok, dispatchVisibility\.ok,[\s\S]*secureKeyboardInputReason\(pid: pid\) == nil/,
   );
+  assert.match(routingSource, /keyboardSetUnicodeString\(/);
+  assert.match(routingSource, /modifierKeyCode\([\s\S]*modifiers\.reversed\(\)/);
+  assert.match(routingSource, /keyboard-dispatch-guard-mismatch/);
+  assert.match(routingSource, /consumptionAcknowledged": false/);
+  assert.match(routingSource, /strength": "recipient-stable"/);
   assert.match(routingSource, /dispatchMode": "verified-foreground-fallback"/);
   assert.match(routingSource, /keyboard-recipient-focus-drift/);
   assert.match(routingSource, /paste-consumption-unverifiable/);
@@ -1072,6 +1090,119 @@ struct Probe {
         targetPid: 42,
         targetWindowId: 123
       ),
+    ]
+    func windowFact(
+      id: Int,
+      pid: Int,
+      x: Double,
+      y: Double,
+      width: Double,
+      height: Double,
+      alpha: Double = 1
+    ) -> [String: Any] {
+      [
+        kCGWindowNumber as String: id,
+        kCGWindowOwnerPID as String: pid,
+        kCGWindowAlpha as String: alpha,
+        kCGWindowBounds as String: [
+          "X": x,
+          "Y": y,
+          "Width": width,
+          "Height": height,
+        ],
+      ]
+    }
+    let keyboardTargetBounds = [
+      "x": 10.0, "y": 20.0, "width": 640.0, "height": 480.0,
+    ]
+    let keyboardTargetWindow = windowFact(
+      id: 123, pid: 42, x: 10, y: 20, width: 640, height: 480
+    )
+    func keyboardVisibility(
+      windows: [[String: Any]],
+      trustedOverlayPid: pid_t? = nil,
+      trustedOverlayWindowId: Int? = nil,
+      screenFrames: [CGRect] = [CGRect(x: 0, y: 0, width: 1000, height: 800)]
+    ) -> Bool {
+      exactWindowVisibilityProof(
+        targetPid: 42,
+        windowId: 123,
+        bounds: keyboardTargetBounds,
+        trustedOverlayPid: trustedOverlayPid,
+        trustedOverlayWindowId: trustedOverlayWindowId,
+        windows: windows,
+        screenFrames: screenFrames
+      ).ok
+    }
+    let keyboardVisibilityClassifications = [
+      "unobscured": keyboardVisibility(windows: [keyboardTargetWindow]),
+      "unsampledStripBlocked": keyboardVisibility(windows: [
+        windowFact(id: 500, pid: 77, x: 10, y: 140, width: 640, height: 20),
+        keyboardTargetWindow,
+      ]),
+      "trustedOverlayIgnored": keyboardVisibility(
+        windows: [
+          windowFact(id: 900, pid: 88, x: 10, y: 20, width: 640, height: 480),
+          keyboardTargetWindow,
+        ],
+        trustedOverlayPid: 88,
+        trustedOverlayWindowId: 900
+      ),
+      "transparentCoverIgnored": keyboardVisibility(windows: [
+        windowFact(
+          id: 501, pid: 77, x: 10, y: 20, width: 640, height: 480,
+          alpha: 0
+        ),
+        keyboardTargetWindow,
+      ]),
+      "tinyPositiveAlphaBlocked": keyboardVisibility(windows: [
+        windowFact(
+          id: 502, pid: 77, x: 10, y: 20, width: 640, height: 480,
+          alpha: 0.001
+        ),
+        keyboardTargetWindow,
+      ]),
+      "targetMissing": keyboardVisibility(windows: []),
+      "crossDisplayRejected": keyboardVisibility(
+        windows: [keyboardTargetWindow],
+        screenFrames: [CGRect(x: 0, y: 0, width: 400, height: 800)]
+      ),
+      "upperDisplayAccepted": exactWindowVisibilityProof(
+        targetPid: 42,
+        windowId: 123,
+        bounds: ["x": 10, "y": -700, "width": 300, "height": 200],
+        trustedOverlayPid: nil,
+        trustedOverlayWindowId: nil,
+        windows: [
+          windowFact(id: 123, pid: 42, x: 10, y: -700, width: 300, height: 200)
+        ],
+        screenFrames: [CGRect(x: 0, y: -900, width: 1000, height: 900)]
+      ).ok,
+      "lowerDisplayAccepted": exactWindowVisibilityProof(
+        targetPid: 42,
+        windowId: 123,
+        bounds: ["x": 10, "y": 900, "width": 300, "height": 200],
+        trustedOverlayPid: nil,
+        trustedOverlayWindowId: nil,
+        windows: [
+          windowFact(id: 123, pid: 42, x: 10, y: 900, width: 300, height: 200)
+        ],
+        screenFrames: [CGRect(x: 0, y: 800, width: 1000, height: 900)]
+      ).ok,
+      "verticalSpanRejected": exactWindowVisibilityProof(
+        targetPid: 42,
+        windowId: 123,
+        bounds: ["x": 10, "y": 750, "width": 300, "height": 100],
+        trustedOverlayPid: nil,
+        trustedOverlayWindowId: nil,
+        windows: [
+          windowFact(id: 123, pid: 42, x: 10, y: 750, width: 300, height: 100)
+        ],
+        screenFrames: [
+          CGRect(x: 0, y: 0, width: 1000, height: 800),
+          CGRect(x: 0, y: 800, width: 1000, height: 800),
+        ]
+      ).ok,
     ]
     let overlaySummary: [String: Any] = [
       "title": "",
@@ -2470,6 +2601,8 @@ struct Probe {
         coordinateHitIdentityClassifications,
       "coordinateWindowBoundaryClassifications":
         coordinateWindowBoundaryClassifications,
+      "keyboardVisibilityClassifications":
+        keyboardVisibilityClassifications,
       "trustedOverlayIdentifiers": trustedOverlayIdentifiers,
       "trustedOverlayStatuses": trustedOverlayStatuses,
       "coordinateDiagnosticVisibility": coordinateDiagnosticVisibility,
@@ -2709,7 +2842,7 @@ test("Swift MCP app bindings are exact-window scoped and invalidate opaque token
   );
   assert.match(
     helperSource,
-    /func mcpPrepareBoundAction[\s\S]*Coordinate and element-index actions require observationId[\s\S]*\["setText", "selectText"\]/,
+    /func mcpPrepareBoundAction[\s\S]*Coordinate, keyboard, and element-index actions require observationId[\s\S]*\["setText", "selectText"\]/,
   );
   assert.match(
     helperSource,
@@ -2833,6 +2966,14 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     actTool.inputSchema.properties.action.description,
     /typed unsupported result/,
   );
+  assert.match(
+    actTool.inputSchema.properties.action.description,
+    /setText and selectText remain target-bound Accessibility actions/,
+  );
+  assert.match(
+    actTool.inputSchema.properties.action.description,
+    /supported confirmText uses AXConfirm/,
+  );
   assert.equal(
     responses[2].result.structuredContent.debug.fullResult.diagnostics.contract,
     "helper-as-mcp-server",
@@ -2891,6 +3032,18 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     missingWindow: false,
     crossPid: false,
     nonWindow: false,
+  });
+  assert.deepEqual(output.keyboardVisibilityClassifications, {
+    unobscured: true,
+    unsampledStripBlocked: false,
+    trustedOverlayIgnored: true,
+    transparentCoverIgnored: true,
+    tinyPositiveAlphaBlocked: false,
+    targetMissing: false,
+    crossDisplayRejected: false,
+    upperDisplayAccepted: true,
+    lowerDisplayAccepted: true,
+    verticalSpanRejected: false,
   });
   assert.deepEqual(output.trustedOverlayIdentifiers, {
     samePidSameBounds: 9002,
