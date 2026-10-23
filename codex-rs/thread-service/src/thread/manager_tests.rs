@@ -564,6 +564,8 @@ async fn shutdown_all_threads_bounded_submits_shutdown_to_every_thread() {
         .await
         .expect("start first thread")
         .thread_id;
+    config.cwd = temp_dir.path().join("second-project").abs();
+    std::fs::create_dir_all(&config.cwd).expect("create second project");
     let thread_2 = manager
         .start_thread(config.clone())
         .await
@@ -1578,6 +1580,10 @@ async fn resume_stopped_thread_from_rollout_spawns_new_thread() {
         .shutdown_and_wait()
         .await
         .expect("shutdown source thread");
+    manager
+        .remove_thread(&source.thread_id)
+        .await
+        .expect("remove stopped source thread");
 
     let resumed = manager
         .resume_thread_from_rollout(config, rollout_path, /*parent_trace*/ None)
