@@ -1781,21 +1781,41 @@ function enforceAppInterfaceBudget(value, budgetBytes) {
     }
   }
   const essential = essentialCompactFacts(value);
-  const safetyCandidate = pruneEmpty({
-    protocol: "computer-use-facts-v1",
-    ok: value?.ok === true,
-    tool: value?.tool ?? "computer.unknown",
-    status: value?.status ?? "unknown",
-    binding: essential.binding,
-    observationRef: exactObservationReference(0),
-    action: essential.action,
-    safetyEvidence: minimalSafetyEvidence(essential.result),
-    execution: essential.execution
-      ? { executed: essential.execution.executed }
-      : undefined,
-  });
-  if (compactByteLength(safetyCandidate) <= budgetBytes) {
-    return safetyCandidate;
+  for (const causeStringBudget of [80, 48, 32, 24, 16, 12, 8, 4]) {
+    const safetyEvidence = minimalSafetyEvidence(essential.result);
+    const evidenceOptions =
+      essential.execution?.executed === false && safetyEvidence
+        ? [safetyEvidence, undefined]
+        : [safetyEvidence];
+    for (const evidence of evidenceOptions) {
+      const safetyCandidate = pruneEmpty({
+        protocol: "computer-use-facts-v1",
+        ok: value?.ok === true,
+        tool: value?.tool ?? "computer.unknown",
+        status: value?.status ?? "unknown",
+        binding: value.binding,
+        observationRef: exactObservationReference(0),
+        action: essential.action,
+        policy: essential.policy
+          ? boundCompactUtf8Strings(essential.policy, causeStringBudget)
+          : undefined,
+        result: essential.result?.limitation
+          ? {
+              limitation: boundCompactUtf8Strings(
+                essential.result.limitation,
+                causeStringBudget,
+              ),
+            }
+          : undefined,
+        safetyEvidence: evidence,
+        execution: essential.execution
+          ? { executed: essential.execution.executed }
+          : undefined,
+      });
+      if (compactByteLength(safetyCandidate) <= budgetBytes) {
+        return safetyCandidate;
+      }
+    }
   }
   return {
     protocol: "computer-use-facts-v1",
@@ -1924,6 +1944,9 @@ function essentialCompactFacts(value) {
           kind: value.policy.kind,
           allowed: value.policy.allowed,
           reason: value.policy.reason,
+          riskLevel: value.policy.riskLevel,
+          requiresConfirmation: value.policy.requiresConfirmation,
+          confirmationSatisfied: value.policy.confirmationSatisfied,
         }
       : undefined,
     result: value?.result
@@ -2111,6 +2134,10 @@ function fitEssentialFactsToBudget(value, budgetBytes) {
     status: value?.status ?? "unknown",
     action: value?.action?.type ? { type: value.action.type } : undefined,
     binding: essential.binding,
+    policy: essential.policy,
+    result: essential.result?.limitation
+      ? { limitation: essential.result.limitation }
+      : undefined,
     safetyEvidence: minimalSafetyEvidence(essential.result),
     execution: essential.execution
       ? { executed: essential.execution.executed }
