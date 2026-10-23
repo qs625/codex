@@ -4161,6 +4161,8 @@ test("coordinate fallback preserves stable exact-window recipient and evidence s
           bundleIdentifier: "org.openai.codex",
           windowId: 123,
         },
+        trustedOverlayPid: 6661,
+        trustedOverlayWindowId: 6662,
         requireGeometry: true,
         geometry: { x: 0, y: 0, width: 800, height: 600 },
       },

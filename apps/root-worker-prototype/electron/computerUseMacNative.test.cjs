@@ -205,6 +205,22 @@ test("Swift coordinate click prefers AX and narrowly gates exact-window coordina
   );
   assert.match(clickSource, /hitTestExactWindowTarget\(/);
   assert.match(hitSource, /AXUIElementCopyElementAtPosition\(/);
+  assert.match(
+    helperSource,
+    /func coordinateHitWindowIdentity\([\s\S]*hitPid == trustedOverlayPid[\s\S]*hitWindowId == trustedOverlayWindowId[\s\S]*return \.trustedOverlayCover/,
+  );
+  assert.match(
+    helperSource,
+    /func trustedOverlayWindowIdentifier\([\s\S]*kCGWindowNumber[\s\S]*kCGWindowOwnerPID[\s\S]*axTitle == windowServerTitle/,
+  );
+  assert.match(
+    helperSource,
+    /func containingWindowIdentity\([\s\S]*kAXWindowAttribute[\s\S]*trustedOverlayWindowIdentifier\([\s\S]*return trustedIdentifier[\s\S]*return windowIdentifier\(/,
+  );
+  assert.match(
+    hitSource,
+    /containingWindowIdentity\([\s\S]*element: hit,[\s\S]*pid: hitPid,[\s\S]*trustedOverlayPid: trustedOverlayPid,[\s\S]*trustedOverlayWindowId: trustedOverlayWindowId/,
+  );
   assert.match(hitSource, /while let element = current, depth < 32/);
   assert.match(hitSource, /sameAxElement\(window, element\)/);
   assert.match(hitSource, /elementPid == pid/);
@@ -226,7 +242,7 @@ test("Swift coordinate click prefers AX and narrowly gates exact-window coordina
   );
   assert.match(
     clickSource,
-    /case \.noActionableContent[\s\S]*verifiedCoordinateFallback\(/,
+    /case \.noActionableContent, \.trustedOverlayCover:[\s\S]*verifiedCoordinateFallback\(/,
   );
   assert.match(fallbackSource, /CGPreflightScreenCaptureAccess\(\)/);
   assert.match(
@@ -785,6 +801,145 @@ struct Probe {
         ],
       ],
     ])
+    func coordinateHitIdentityLabel(
+      _ outcome: CoordinateHitTestOutcome?
+    ) -> String {
+      guard let outcome = outcome else {
+        return "target-or-unknown"
+      }
+      switch outcome {
+      case .trustedOverlayCover:
+        return "trusted-overlay"
+      case .rejected:
+        return "rejected"
+      case .actionable:
+        return "actionable"
+      case .noActionableContent:
+        return "no-actionable-content"
+      }
+    }
+    let coordinateHitIdentityClassifications = [
+      "samePidExactOverlay": coordinateHitIdentityLabel(
+        coordinateHitWindowIdentity(
+          hitPid: 42,
+          hitWindowId: 9002,
+          targetPid: 42,
+          trustedOverlayPid: 42,
+          trustedOverlayWindowId: 9002
+        )
+      ),
+      "foreignExactOverlay": coordinateHitIdentityLabel(
+        coordinateHitWindowIdentity(
+          hitPid: 9001,
+          hitWindowId: 9002,
+          targetPid: 42,
+          trustedOverlayPid: 9001,
+          trustedOverlayWindowId: 9002
+        )
+      ),
+      "trustedPidWrongWindow": coordinateHitIdentityLabel(
+        coordinateHitWindowIdentity(
+          hitPid: 9001,
+          hitWindowId: 9003,
+          targetPid: 42,
+          trustedOverlayPid: 9001,
+          trustedOverlayWindowId: 9002
+        )
+      ),
+      "foreignOverlay": coordinateHitIdentityLabel(
+        coordinateHitWindowIdentity(
+          hitPid: 8001,
+          hitWindowId: 8002,
+          targetPid: 42,
+          trustedOverlayPid: 9001,
+          trustedOverlayWindowId: 9002
+        )
+      ),
+      "missingOverlayIdentity": coordinateHitIdentityLabel(
+        coordinateHitWindowIdentity(
+          hitPid: 9001,
+          hitWindowId: 9002,
+          targetPid: 42,
+          trustedOverlayPid: nil,
+          trustedOverlayWindowId: nil
+        )
+      ),
+    ]
+    let overlaySummary: [String: Any] = [
+      "title": "",
+      "position": ["x": 10.0, "y": 20.0],
+      "size": ["width": 800.0, "height": 600.0],
+    ]
+    let samePidSameBoundsWindows: [[String: Any]] = [
+      [
+        kCGWindowNumber as String: 123,
+        kCGWindowOwnerPID as String: 42,
+        kCGWindowName as String: "Root Worker",
+        kCGWindowBounds as String: [
+          "X": 10.0,
+          "Y": 20.0,
+          "Width": 800.0,
+          "Height": 600.0,
+        ],
+      ],
+      [
+        kCGWindowNumber as String: 9002,
+        kCGWindowOwnerPID as String: 42,
+        kCGWindowName as String: "",
+        kCGWindowBounds as String: [
+          "X": 10.0,
+          "Y": 20.0,
+          "Width": 800.0,
+          "Height": 600.0,
+        ],
+      ],
+    ]
+    let trustedOverlayIdentifiers: [String: Any] = [
+      "samePidSameBounds": trustedOverlayWindowIdentifier(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows
+      ) as Any,
+      "wrongWindowRejected": trustedOverlayWindowIdentifier(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9999,
+        windowInfo: samePidSameBoundsWindows
+      ) == nil,
+      "wrongPidRejected": trustedOverlayWindowIdentifier(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: 41,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows
+      ) == nil,
+      "titleMismatchRejected": trustedOverlayWindowIdentifier(
+        pid: 42,
+        summary: overlaySummary.merging(["title": "Root Worker"]) { _, new in new },
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows
+      ) == nil,
+      "boundsMismatchRejected": trustedOverlayWindowIdentifier(
+        pid: 42,
+        summary: overlaySummary.merging([
+          "position": ["x": 12.0, "y": 20.0]
+        ]) { _, new in new },
+        trustedOverlayPid: 42,
+        trustedOverlayWindowId: 9002,
+        windowInfo: samePidSameBoundsWindows
+      ) == nil,
+      "missingIdentityRejected": trustedOverlayWindowIdentifier(
+        pid: 42,
+        summary: overlaySummary,
+        trustedOverlayPid: nil,
+        trustedOverlayWindowId: nil,
+        windowInfo: samePidSameBoundsWindows
+      ) == nil,
+    ]
     let result: [String: Any] = [
       "ok": true,
       "tool": "computer.observe",
@@ -1968,6 +2123,9 @@ struct Probe {
       "missing": missing == nil,
       "coordinateKinds": coordinateKinds,
       "missingCrop": missingCrop == nil,
+      "coordinateHitIdentityClassifications":
+        coordinateHitIdentityClassifications,
+      "trustedOverlayIdentifiers": trustedOverlayIdentifiers,
       "oversized": oversized,
       "atLimitHasDataUrl": atLimit["dataUrl"] != nil,
       "currentAppJsonValid": JSONSerialization.isValidJSONObject(
@@ -2373,6 +2531,21 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.explicitIndex, 1);
   assert.equal(output.missing, true);
   assert.equal(output.missingCrop, true);
+  assert.deepEqual(output.coordinateHitIdentityClassifications, {
+    samePidExactOverlay: "trusted-overlay",
+    foreignExactOverlay: "trusted-overlay",
+    trustedPidWrongWindow: "rejected",
+    foreignOverlay: "rejected",
+    missingOverlayIdentity: "rejected",
+  });
+  assert.deepEqual(output.trustedOverlayIdentifiers, {
+    samePidSameBounds: 9002,
+    wrongWindowRejected: true,
+    wrongPidRejected: true,
+    titleMismatchRejected: true,
+    boundsMismatchRejected: true,
+    missingIdentityRejected: true,
+  });
   assert.equal(output.oversized.dataUrl, undefined);
   assert.equal(output.oversized.dataUrlOmitted, true);
   assert.equal(
