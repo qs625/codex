@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-54 exact partition and code-health-56 shell-utils suite
   files: the four historical dangerous-command fallback tests and only their proven current owner test modules/fixtures
-  base_commit: `7492f5958`
-  status: owner_investigating
+  base_commit: `7dd5fcf5c`
+  status: owner_complete_pending_merge
   design_intent: Separate shell-utils dangerous-command classification from permissions fallback approval behavior, restoring only missing adapter decision coverage.
   current_problem_model: code-health-54 isolated four dangerous-fallback tests, while shell-utils now has extensive dangerous-command tests. Their permissions-specific fallback, approval and amendment residuals must be identified before migration.
   invariants: Dangerous command classification, fallback decision, sandbox bypass and approval/amendment semantics remain unchanged; detection tables are not duplicated across crates.
   prohibited_paths: No production classifier/refactor, visibility change, copying danger tables into permissions, broad harness, assertion weakening or bundling other exec-policy slices.
   expected_shape: Map all four historical tests to shell-utils classification equivalents and permissions residuals; skip pure classifier duplicates and migrate only missing adapter outcomes to the true owner.
   regression_matrix: Exact four-test decision table; selected tests nonzero; shell-utils 138/138; full permissions-service suite; affected command-service consumers; owning lib checks; fixed reviewer Pass; rustfmt and `git diff --check`.
-  next_action: Owner completes equivalence mapping, restores only missing residual coverage, obtains fixed-reviewer Pass and commits in dev-3.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges owner commits from dev-3.
+  validation: Mapped all four historical tests: shell-utils retains `rm -rf` and PowerShell dangerous-command classification ownership, while permissions-service now owns the missing DangerFullAccess + OnRequest approval/amendment, managed read-only + OnRequest/Never fallback, External + Never allow/amendment, and explicit Prompt policy + Never rejection outcomes. The PowerShell assertion is Windows-gated without an installed-`pwsh` early return; the same exact test always executes its managed read-only `rm` residual on every platform. Fixed reviewer `/self/owner_dev_3/reviewer` passed with no findings. Each selected exact-name filter ran 1/1; permissions-service passed 57/57, shell-utils passed 138/138, command-service `unified_exec` passed 25/25, and permissions-service plus shell-utils lib checks passed. Target file rustfmt ran; unrelated pre-existing package import-order drift was not retained. Final `git diff --check` passed.
+  commit: owner `71d8e95bf`; owner progress pending.
 
 - id: code-health-59-exec-policy-multisegment-tests
   owner: /self/owner_dev_3
