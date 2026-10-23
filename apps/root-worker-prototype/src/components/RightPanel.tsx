@@ -3600,6 +3600,10 @@ export function FilePreviewPanel({
                 <div className="preview-markdown-pad">
                   <MarkdownContent
                     text={preview.content}
+                    imageBasePath={resolveMarkdownPreviewLocalFileTarget(
+                      preview.path,
+                      "./",
+                    )}
                     onOpenUserLink={onOpenUserLink}
                     onOpenLocalFile={(target) =>
                       onOpenTreeFile(

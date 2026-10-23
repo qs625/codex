@@ -60,6 +60,7 @@ const invokeChannels = {
       reportRendererContext reportRendererFatal reportRendererHealthy
       retryRendererCrash openRendererSafeEntry
       listLocalDirectory readLocalFile writeLocalFile readLocalImage
+      readMarkdownImage
       readGitSnapshot readGitCommitFiles readGitCommitFileDiff readGitFileDiff
       readGitStatusSnapshot lspDefinition lspStatus openLink sendMessage
       interruptTurn respondServerRequest rejectServerRequest requestMicrophoneAccess

@@ -570,6 +570,17 @@ function renderScheduleAgendaDateGroup(index: number, collapsed: boolean) {
 
 test("resolves markdown preview relative links from the current file directory", () => {
   assert.equal(
+    resolveMarkdownPreviewLocalFileTarget("/tmp/docs/README.md", "./"),
+    "/tmp/docs",
+  );
+  assert.equal(
+    resolveMarkdownPreviewLocalFileTarget(
+      "C:\\repo\\docs\\README.markdown",
+      ".\\",
+    ),
+    "C:\\repo\\docs",
+  );
+  assert.equal(
     resolveMarkdownPreviewLocalFileTarget("/tmp/docs/README.md", "./other.md"),
     "/tmp/docs/other.md",
   );
@@ -3605,7 +3616,8 @@ test("cwd tree keeps root and expanded directory loading and empty states", () =
 test("renders markdown file previews as markdown content", () => {
   const markup = renderPreviewPanel({
     preview: makePreview({
-      content: "# Title\n\nThis is **bold**.\n\n[Other](./other.md)",
+      content:
+        "# Title\n\nThis is **bold**.\n\n[Other](./other.md)\n\n![Diagram](./diagram.png)",
       language: "markdown",
     }),
   });
@@ -3614,6 +3626,8 @@ test("renders markdown file previews as markdown content", () => {
     /<h1>Title<\/h1>/,
     /This is <strong>bold<\/strong>\./,
     /href="#"/,
+    /class="markdown-image-loading"/,
+    /aria-label="Loading Diagram"/,
   ]);
   assert.doesNotMatch(markup, /Loading editor/);
 });

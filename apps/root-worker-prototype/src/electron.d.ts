@@ -351,6 +351,37 @@ declare global {
         byteSize: number;
         bytes: ArrayBuffer;
       }>;
+      readMarkdownImage: (payload: {
+        target: string;
+        cwd: string;
+      }) => Promise<
+        | {
+            ok: true;
+            image: {
+              path: string;
+              name: string;
+              mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+              byteSize: number;
+              bytes: ArrayBuffer;
+            };
+          }
+        | {
+            ok: false;
+            error: {
+              code:
+                | "invalidTarget"
+                | "invalidBasePath"
+                | "unsupportedTarget"
+                | "unsupportedType"
+                | "notFile"
+                | "tooLarge"
+                | "contentMismatch"
+                | "notFound"
+                | "readFailed";
+              message: string;
+            };
+          }
+      >;
       readGitSnapshot: (
         cwd: string,
         options?: { ref?: string | null },

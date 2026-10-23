@@ -95,6 +95,7 @@ const {
   buildPdfPreview,
   FILE_PREVIEW_PROTOCOL,
 } = require("./localFilePreview.cjs");
+const { readMarkdownImage } = require("./localMarkdownImage.cjs");
 const { writeLocalFileTarget } = require("./localFileWrite.cjs");
 const { languageForFilePath } = require("./filePreviewLanguages.cjs");
 const {
@@ -1535,6 +1536,7 @@ registerIpcHandler("codex:writeLocalFile", (target, content) =>
 );
 registerIpcHandler("codex:listLocalDirectory", listLocalDirectoryTarget);
 registerIpcHandler("codex:readLocalImage", readLocalImageTarget);
+registerIpcHandler("codex:readMarkdownImage", readMarkdownImage);
 registerIpcHandler("codex:readGitSnapshot", readGitSnapshot);
 registerIpcHandler("codex:readGitCommitFiles", readGitCommitFiles);
 registerIpcHandler("codex:readGitCommitFileDiff", readGitCommitFileDiff);
