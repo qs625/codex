@@ -697,6 +697,13 @@ class ComputerUseManager {
           await this.dragAgentCursor(normalized, traceItem);
         }
         await this.validateBeforeDispatch(actionGeneration, options.guard, traceItem);
+        const keyboardAction = [
+          "type",
+          "typeText",
+          "key",
+          "pressKey",
+          "hotkey",
+        ].includes(normalized.type);
         const actionResult = await this.nativeClient.act({
           ...normalized,
           targetApp: this.session.target?.app,
@@ -705,6 +712,14 @@ class ComputerUseManager {
             : {}),
           ...(this.session.target?.windowId
             ? { targetWindowId: this.session.target.windowId }
+            : {}),
+          ...(keyboardAction
+            ? {
+                dispatchGuard: keyboardNativeDispatchGuard(
+                  this.session,
+                  options.guard,
+                ),
+              }
             : {}),
         });
         applyTargetBoundActionResult(traceItem, actionResult);
@@ -3472,6 +3487,33 @@ function nativeDispatchGuard(guard) {
     windowId: guard?.binding?.windowId,
     requireGeometry: guard?.requireGeometry === true,
     geometry: guard?.geometry,
+  };
+}
+
+function keyboardNativeDispatchGuard(session, guard) {
+  const targetApp = session?.targetApp;
+  const targetWindow = targetApp?.window ?? session?.target?.window;
+  const processIdentifier = targetApp?.processIdentifier;
+  const bundleIdentifier =
+    targetApp?.bundleIdentifier ?? session?.target?.app ?? null;
+  const windowId = targetWindowIdentifier(targetWindow);
+  const geometry = targetWindowBounds(targetWindow);
+  const external = nativeDispatchGuard(guard);
+  return {
+    processIdentifier:
+      external.processIdentifier ?? processIdentifier,
+    bundleIdentifier:
+      external.bundleIdentifier ?? bundleIdentifier,
+    windowId: external.windowId ?? windowId,
+    requireGeometry: true,
+    geometry: external.geometry ?? geometry,
+    ...(Number.isSafeInteger(session?.overlay?.hostProcessIdentifier) &&
+    Number.isSafeInteger(session?.overlay?.hostWindowId)
+      ? {
+          trustedOverlayPid: session.overlay.hostProcessIdentifier,
+          trustedOverlayWindowId: session.overlay.hostWindowId,
+        }
+      : {}),
   };
 }
 

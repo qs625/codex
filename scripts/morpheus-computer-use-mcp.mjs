@@ -195,7 +195,7 @@ const TOOL_DEFINITIONS = [
         action: {
           type: "object",
           description:
-            "Computer Use action. click accepts finite x/y screen coordinates from the referenced fresh observation: it prefers an actionable exact-window AX node, then permits one foreground exact-window coordinate fallback only when AX exposes no actionable content node and identity, geometry, visibility, permissions, policy, and recipient proofs remain valid. pressText, clickText, setText (string AXValue only), selectText, and supported confirmText use target-bound Accessibility. Double/right click, scroll, drag, move, paste, key, hotkey, type, and unsupported confirm actions return a typed unsupported result. Results report dispatchMode as target-bound-background, verified-foreground-fallback, or unsupported. No action activates, raises, or moves the system pointer.",
+            "Computer Use action. click accepts finite x/y screen coordinates from the referenced fresh observation, prefers semantic AX, and narrowly permits a foreground exact-window coordinate fallback. typeText sends one bounded Unicode event payload; key/pressKey support Enter, Escape, Tab, arrows, delete, space, and mapped keys; hotkey adds command/shift/option/control modifiers. Keyboard fallback requires a fresh exact foreground window observation, unchanged geometry, full-window WindowServer visibility, Accessibility and Screen Recording permissions, secure input disabled, and stable recipient proof before/after. pressText remains a semantic text-match press; setText and selectText remain target-bound Accessibility actions; supported confirmText uses AXConfirm. Paste and unsupported pointer actions fail closed with a typed unsupported result. Successful keyboard dispatch never claims application consumption.",
           additionalProperties: true,
         },
         sessionId: stringSchema(
@@ -205,7 +205,7 @@ const TOOL_DEFINITIONS = [
           "Opaque binding token returned by computer.bind_app.",
         ),
         observationId: stringSchema(
-          "Observation id returned for this binding. Required for coordinate actions and elementIndex.",
+          "Observation id returned for this binding. Required for coordinate actions, keyboard actions, and elementIndex.",
         ),
         elementIndex: integerSchema(
           "AX property-selector index from the referenced observation. Supported for setText/selectText; it revalidates the indexed role, text properties, flags, and relative bounds, not persistent AX object identity.",
@@ -710,7 +710,7 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
     ok: true,
     tool: name,
     sessionId: session.id,
-    action: prepared.action,
+    action: redactAction(prepared.action),
     binding: session.bindingToken
       ? compactBindingFact(session.bindingToken, session.bindingIdentity)
       : null,
@@ -787,6 +787,31 @@ async function bindApp({ args, managerFactory, sessions, commitBinding }) {
   }
 }
 
+function redactAction(action) {
+  if (!action || typeof action !== "object") {
+    return action;
+  }
+  if (
+    ["setText", "selectText", "type", "typeText", "paste"].includes(
+      action.type,
+    )
+  ) {
+    const { text, prefix, suffix, ...rest } = action;
+    return {
+      ...rest,
+      textOmitted: true,
+      characterCount: String(text ?? "").length,
+      ...(action.type === "selectText"
+        ? {
+            prefixProvided: prefix !== undefined,
+            suffixProvided: suffix !== undefined,
+          }
+        : {}),
+    };
+  }
+  return { ...action };
+}
+
 function prepareBoundAction(session, step) {
   const action = { ...requireObject(step.action, "step.action") };
   const coordinateAction = [
@@ -797,10 +822,20 @@ function prepareBoundAction(session, step) {
     "scroll",
     "drag",
   ].includes(action.type);
+  const keyboardAction = [
+    "type",
+    "typeText",
+    "key",
+    "pressKey",
+    "hotkey",
+  ].includes(action.type);
   const hasElement = Number.isSafeInteger(step.elementIndex);
-  if ((coordinateAction || hasElement) && typeof step.observationId !== "string") {
+  if (
+    (coordinateAction || keyboardAction || hasElement) &&
+    typeof step.observationId !== "string"
+  ) {
     throw new Error(
-      "Coordinate and element-index actions require observationId",
+      "Coordinate, keyboard, and element-index actions require observationId",
     );
   }
   const observation = step.observationId
@@ -825,16 +860,16 @@ function prepareBoundAction(session, step) {
       );
     }
   }
-  if (coordinateAction && !validGeometry(observation?.geometry)) {
+  if ((coordinateAction || keyboardAction) && !validGeometry(observation?.geometry)) {
     throw new Error(
-      "Coordinate action requires an observation with complete target window geometry",
+      "Coordinate and keyboard actions require an observation with complete target window geometry",
     );
   }
   return {
     action,
     guard: {
       binding: session.bindingIdentity,
-      ...(coordinateAction
+      ...(coordinateAction || keyboardAction
         ? { requireGeometry: true, geometry: observation.geometry }
         : {}),
       ...(hasElement

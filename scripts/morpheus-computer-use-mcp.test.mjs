@@ -622,6 +622,7 @@ test("computer use MCP bound act preserves verified foreground dispatch results"
   });
   const result = await server.callTool("computer.act", {
     bindingToken: bound.structuredContent.binding.token,
+    observationId: bound.structuredContent.observationRef.observationId,
     action: { type: "key", key: "Tab" },
   });
 
@@ -684,8 +685,10 @@ test("computer use MCP post-action visual modes preserve AX-rich default and typ
     windowId: 123,
   });
   const token = bound.structuredContent.binding.token;
+  const observationId = bound.structuredContent.observationRef.observationId;
   const automatic = await server.callTool("computer.act", {
     bindingToken: token,
+    observationId,
     action: { type: "key", key: "Tab" },
   });
   assert.equal(
@@ -696,6 +699,7 @@ test("computer use MCP post-action visual modes preserve AX-rich default and typ
 
   const explicit = await server.callTool("computer.act", {
     bindingToken: token,
+    observationId,
     action: { type: "key", key: "Tab" },
     postActionVisual: "always",
   });
@@ -704,6 +708,7 @@ test("computer use MCP post-action visual modes preserve AX-rich default and typ
 
   const disabled = await server.callTool("computer.act", {
     bindingToken: token,
+    observationId,
     action: { type: "key", key: "Tab" },
     postActionVisual: "never",
   });
@@ -729,6 +734,7 @@ test("computer use MCP never emits a post-action crop for blocked dispatch or de
   });
   const denied = await deniedServer.callTool("computer.act", {
     bindingToken: bound.structuredContent.binding.token,
+    observationId: bound.structuredContent.observationRef.observationId,
     action: { type: "key", key: "Tab" },
   });
   assert.equal(
@@ -785,6 +791,7 @@ test("computer use MCP preserves dispatch facts when exact-window post capture i
   });
   const stale = await staleServer.callTool("computer.act", {
     bindingToken: staleBound.structuredContent.binding.token,
+    observationId: staleBound.structuredContent.observationRef.observationId,
     action: { type: "key", key: "Tab" },
   });
   assert.equal(stale.structuredContent.execution.executed, true);
@@ -808,6 +815,7 @@ test("computer use MCP preserves dispatch facts when exact-window post capture i
   });
   const failed = await failedServer.callTool("computer.act", {
     bindingToken: failedBound.structuredContent.binding.token,
+    observationId: failedBound.structuredContent.observationRef.observationId,
     action: { type: "key", key: "Tab" },
   });
   assert.equal(failed.structuredContent.execution.executed, true);
@@ -847,6 +855,7 @@ test("computer use MCP omits post-action capture when a newer observation supers
   });
   const actionPromise = server.callTool("computer.act", {
     bindingToken: bound.structuredContent.binding.token,
+    observationId: bound.structuredContent.observationRef.observationId,
     action: { type: "key", key: "Tab" },
   });
   await postObservationEntered;
@@ -1025,6 +1034,83 @@ test("computer use MCP rejects coordinate references without complete geometry",
   await server.close();
 });
 
+test("computer use MCP requires fresh geometry-bound observations for keyboard actions", async () => {
+  const targetWindow = {
+    windowId: 123,
+    title: "Target",
+    position: { x: 10, y: 20 },
+    size: { width: 640, height: 480 },
+  };
+  const nativeClient = fakeNativeClient({
+    targetWindow,
+    onObserve(count, window) {
+      if (count === 6) {
+        window.position.x = 80;
+      }
+    },
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const bound = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  const bindingToken = bound.structuredContent.binding.token;
+  const observationId =
+    bound.structuredContent.observationRef.observationId;
+
+  await assert.rejects(
+    server.callTool("computer.act", {
+      bindingToken,
+      action: { type: "typeText", text: "hello 世界" },
+    }),
+    /keyboard.*require observationId/i,
+  );
+
+  const completed = await server.callTool("computer.act", {
+    bindingToken,
+    observationId,
+    action: { type: "typeText", text: "hello 世界" },
+    includeDiagnostics: true,
+  });
+  assert.equal(completed.structuredContent.status, "completed");
+  assert.equal(completed.structuredContent.execution.executed, true);
+  const dispatched = nativeClient.actPayloads.at(-1);
+  assert.equal(dispatched.dispatchGuard.requireGeometry, true);
+  assert.deepEqual(dispatched.dispatchGuard.geometry, {
+    x: 10,
+    y: 20,
+    width: 640,
+    height: 480,
+  });
+  assert.equal(
+    JSON.stringify(completed.structuredContent).includes("hello 世界"),
+    false,
+  );
+  assert.deepEqual(
+    completed.structuredContent.debug.fullResult.action,
+    {
+      type: "typeText",
+      textOmitted: true,
+      characterCount: 8,
+    },
+  );
+
+  const rebound = await server.callTool("computer.observe", {
+    bindingToken,
+  });
+  const stale = await server.callTool("computer.act", {
+    bindingToken,
+    observationId: rebound.structuredContent.observationRef.observationId,
+    action: { type: "key", key: "Enter" },
+  });
+  assert.equal(stale.structuredContent.status, "failed");
+  assert.match(stale.structuredContent.error, /geometry changed/);
+  assert.equal(nativeClient.actPayloads.length, 1);
+  await server.close();
+});
+
 test("computer use MCP invalidates bindings on exact-window replacement and stop", async () => {
   const targetWindow = {
     windowId: 123,
@@ -1044,6 +1130,7 @@ test("computer use MCP invalidates bindings on exact-window replacement and stop
   targetWindow.windowId = 456;
   const replaced = await server.callTool("computer.act", {
     bindingToken,
+    observationId: bound.structuredContent.observationRef.observationId,
     action: { type: "key", key: "Tab" },
   });
   assert.equal(replaced.structuredContent.status, "failed");
@@ -1067,12 +1154,16 @@ test("computer use MCP keeps app bindings bounded and expires the oldest token",
     managerFactory: managerFactoryWithNative(fakeNativeClient(options)),
   });
   const tokens = [];
+  const observationIds = [];
   for (let index = 0; index < 16; index += 1) {
     const bound = await server.callTool("computer.bind_app", {
       app: "com.apple.finder",
       windowId: 123,
     });
     tokens.push(bound.structuredContent.binding.token);
+    observationIds.push(
+      bound.structuredContent.observationRef.observationId,
+    );
   }
   options.resolution = { status: "ambiguous", matchCount: 2 };
   const failed = await server.callTool("computer.bind_app", {
@@ -1082,6 +1173,7 @@ test("computer use MCP keeps app bindings bounded and expires the oldest token",
   assert.equal(failed.structuredContent.status, "failed");
   const oldestStillValid = await server.callTool("computer.act", {
     bindingToken: tokens[0],
+    observationId: observationIds[0],
     action: { type: "key", key: "Tab" },
   });
   assert.equal(oldestStillValid.structuredContent.status, "completed");
@@ -1095,6 +1187,9 @@ test("computer use MCP keeps app bindings bounded and expires the oldest token",
     windowId: 123,
   });
   tokens.push(newestBinding.structuredContent.binding.token);
+  observationIds.push(
+    newestBinding.structuredContent.observationRef.observationId,
+  );
   assert.equal(newestBinding.structuredContent.status, "completed");
   await assert.rejects(
     server.callTool("computer.act", {
@@ -1105,6 +1200,7 @@ test("computer use MCP keeps app bindings bounded and expires the oldest token",
   );
   const newest = await server.callTool("computer.act", {
     bindingToken: tokens.at(-1),
+    observationId: observationIds.at(-1),
     action: { type: "key", key: "Tab" },
   });
   assert.equal(newest.structuredContent.status, "completed");

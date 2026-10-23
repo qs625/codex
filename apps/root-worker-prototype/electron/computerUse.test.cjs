@@ -3982,6 +3982,16 @@ test("pointer actions remain unsupported while raw keyboard requires verified fo
     for (const action of keyboardActions) {
       const state = await manager.act(action);
       const trace = state.trace.at(-1);
+      const dispatchedAction = nativeClient.actions.at(-1);
+      assert.equal(dispatchedAction.dispatchGuard.requireGeometry, true);
+      assert.deepEqual(dispatchedAction.dispatchGuard.geometry, {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+      });
+      assert.equal(dispatchedAction.dispatchGuard.processIdentifier, 42);
+      assert.equal(dispatchedAction.dispatchGuard.windowId, 123);
       if (targetVisibility === "frontmost") {
         assert.equal(trace.status, "completed");
         assert.equal(trace.evidence.dispatched, true);
