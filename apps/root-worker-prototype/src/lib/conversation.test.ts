@@ -4207,6 +4207,61 @@ test("primary conversation anchors restored tools into a cross-turn Compact reco
   );
 });
 
+test("primary conversation treats a completed recovery context as live Compact commit proof", () => {
+  const payload = '[{"type":"function","name":"exec"}]';
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn(
+        [makeInitializationTools("tools-live-recovery", payload)],
+        { id: "initialization", startedAt: 1, completedAt: 1 },
+      ),
+      makeTurn(
+        [
+          {
+            type: "contextCompaction",
+            id: "compact-live-recovery",
+            startedAtMs: 2_000,
+          },
+          {
+            type: "agentMessage",
+            id: "compact-live-recovery:summary",
+            text: "Compacted summary",
+            phase: null,
+            memoryCitation: null,
+          },
+          makeInitContext("ctx-live-recovery"),
+          {
+            type: "agentMessage",
+            id: "after-live-recovery",
+            text: "continued",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        {
+          id: "compact-turn",
+          status: "running",
+          startedAt: 2,
+          completedAt: null,
+          durationMs: null,
+        },
+      ),
+    ]),
+  );
+
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    [
+      "compact-live-recovery",
+      "compact-live-recovery:summary",
+      "ctx-live-recovery",
+      "tools-live-recovery:section:0",
+      "after-live-recovery",
+    ],
+  );
+  assert.equal(state.entries.at(3)?.initializationToolsJson, payload);
+});
+
 test("primary conversation preserves the first typed Compact-time tool capture", () => {
   const payload = '[{"type":"function","name":"exec"}]';
   const thread = makeThreadWithTurns([

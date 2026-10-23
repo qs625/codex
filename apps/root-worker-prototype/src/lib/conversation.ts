@@ -541,6 +541,15 @@ function collectConversationProjectionFacts(
   }
 
   if (latestCompactBoundary) {
+    if (
+      !latestCompactBoundary.committed &&
+      hasRecoveryContextAfterCompact(thread, latestCompactBoundary)
+    ) {
+      latestCompactBoundary = {
+        ...latestCompactBoundary,
+        committed: true,
+      };
+    }
     compactSummaryIds.delete(`${latestCompactBoundary.id}:summary`);
   }
 
@@ -551,6 +560,21 @@ function collectConversationProjectionFacts(
     latestCompactBoundary,
     supersededCompactSummaryIds: compactSummaryIds,
   };
+}
+
+function hasRecoveryContextAfterCompact(
+  thread: Thread,
+  boundary: ConversationCompactionBoundary,
+) {
+  const compactTurn = thread.turns[boundary.turnIndex];
+  return (
+    compactTurn?.items.slice(boundary.itemIndex + 1).some(
+      (item) =>
+        item.type === "injectedContext" &&
+        item.kind !== "initializationTools" &&
+        item.kind !== "compactionTools",
+    ) ?? false
+  );
 }
 
 function compareConversationFlatItems(
