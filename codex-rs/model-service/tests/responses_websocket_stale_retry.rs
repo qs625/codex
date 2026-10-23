@@ -79,11 +79,6 @@ struct FakeWebsocketState {
     send_contexts: Mutex<Vec<ProviderAttemptContext>>,
     connect_turn_states: Mutex<Vec<Option<String>>>,
     auth_headers: Mutex<Vec<(String, Option<String>)>>,
-    http_request_turn_states: Mutex<Vec<Option<String>>>,
-    http_response_turn_state_attempts: Mutex<VecDeque<Option<String>>>,
-    http_observed_turn_states: Mutex<Vec<Option<String>>>,
-    websocket_response_turn_state_attempts: Mutex<VecDeque<Option<String>>>,
-    websocket_observed_turn_states: Mutex<Vec<Option<String>>>,
     stream_responses: Mutex<VecDeque<Vec<Result<ResponseEvent, ApiError>>>>,
 }
 
@@ -191,47 +186,6 @@ impl FakeWebsocketState {
         self.auth_headers
             .lock()
             .expect("auth headers mutex")
-            .clone()
-    }
-
-    fn set_http_response_turn_state_attempts(&self, attempts: Vec<Option<&str>>) {
-        *self
-            .http_response_turn_state_attempts
-            .lock()
-            .expect("http response turn state attempts mutex") = attempts
-            .into_iter()
-            .map(|value| value.map(str::to_string))
-            .collect();
-    }
-
-    fn set_websocket_response_turn_state_attempts(&self, attempts: Vec<Option<&str>>) {
-        *self
-            .websocket_response_turn_state_attempts
-            .lock()
-            .expect("websocket response turn state attempts mutex") = attempts
-            .into_iter()
-            .map(|value| value.map(str::to_string))
-            .collect();
-    }
-
-    fn http_request_turn_states(&self) -> Vec<Option<String>> {
-        self.http_request_turn_states
-            .lock()
-            .expect("http request turn states mutex")
-            .clone()
-    }
-
-    fn http_observed_turn_states(&self) -> Vec<Option<String>> {
-        self.http_observed_turn_states
-            .lock()
-            .expect("http observed turn states mutex")
-            .clone()
-    }
-
-    fn websocket_observed_turn_states(&self) -> Vec<Option<String>> {
-        self.websocket_observed_turn_states
-            .lock()
-            .expect("websocket observed turn states mutex")
             .clone()
     }
 }
