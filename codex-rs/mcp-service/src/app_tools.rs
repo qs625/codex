@@ -8,6 +8,10 @@ use mcp_types::ToolAnnotations;
 use mcp_types::ToolInfo;
 use serde::Deserialize;
 
+#[cfg(test)]
+#[path = "app_tools_tests.rs"]
+mod tests;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppToolPolicy {
     pub enabled: bool,

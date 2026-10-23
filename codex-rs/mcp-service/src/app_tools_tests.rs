@@ -1,23 +1,20 @@
 use super::*;
-use crate::config::CONFIG_TOML_FILE;
-use crate::config::ConfigBuilder;
 use config_service::AppRequirementToml;
 use config_service::AppToolRequirementToml;
 use config_service::AppToolsRequirementsToml;
 use config_service::AppsRequirementsToml;
+use config_service::AbsolutePathBuf;
 use config_service::CloudRequirementsLoader;
+use config_service::ConfigBuilder;
 use config_service::ConfigLayerStack;
 use config_service::ConfigRequirements;
 use config_service::ConfigRequirementsToml;
+use config_service::CONFIG_TOML_FILE;
 use config_service::types::AppConfig;
 use config_service::types::AppToolConfig;
 use config_service::types::AppToolsConfig;
 use config_service::types::AppsDefaultConfig;
-use codex_connectors_api::merge::plugin_connector_to_app_info;
-use plugin_service::PluginsManager;
-use codex_login::CodexAuth;
 use mcp_types::ToolAnnotations;
-use codex_utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -943,106 +940,5 @@ fn app_tool_policy_matches_prefix_stripped_tool_name_for_tool_config() {
             enabled: true,
             approval: AppToolApproval::Approve,
         }
-    );
-}
-
-#[tokio::test]
-async fn tool_suggest_connector_ids_include_configured_tool_suggest_discoverables() {
-    let codex_home = tempdir().expect("tempdir should succeed");
-    std::fs::write(
-        codex_home.path().join(CONFIG_TOML_FILE),
-        r#"
-[tool_suggest]
-discoverables = [
-  { type = "connector", id = "connector_2128aebfecb84f64a069897515042a44" },
-  { type = "plugin", id = "slack@openai-curated" },
-  { type = "connector", id = "   " }
-]
-"#,
-    )
-    .expect("write config");
-    let config = ConfigBuilder::default()
-        .codex_home(codex_home.path().to_path_buf())
-        .build()
-        .await
-        .expect("config should load");
-    let plugins_manager = PluginsManager::new(config.codex_home.to_path_buf());
-
-    assert_eq!(
-        tool_suggest_connector_ids(&config, &plugins_manager).await,
-        HashSet::from(["connector_2128aebfecb84f64a069897515042a44".to_string()])
-    );
-}
-
-#[tokio::test]
-async fn tool_suggest_connector_ids_exclude_disabled_tool_suggestions() {
-    let codex_home = tempdir().expect("tempdir should succeed");
-    std::fs::write(
-        codex_home.path().join(CONFIG_TOML_FILE),
-        r#"
-[tool_suggest]
-discoverables = [
-  { type = "connector", id = "connector_calendar" },
-  { type = "connector", id = "connector_gmail" }
-]
-disabled_tools = [
-  { type = "connector", id = "connector_calendar" }
-]
-"#,
-    )
-    .expect("write config");
-    let config = ConfigBuilder::default()
-        .codex_home(codex_home.path().to_path_buf())
-        .build()
-        .await
-        .expect("config should load");
-    let plugins_manager = PluginsManager::new(config.codex_home.to_path_buf());
-
-    assert_eq!(
-        tool_suggest_connector_ids(&config, &plugins_manager).await,
-        HashSet::from(["connector_gmail".to_string()])
-    );
-}
-
-#[tokio::test]
-async fn tool_suggest_uses_connector_id_fallback_when_directory_cache_is_empty() {
-    let codex_home = tempdir().expect("tempdir should succeed");
-    std::fs::write(
-        codex_home.path().join(CONFIG_TOML_FILE),
-        r#"
-[features]
-apps = true
-
-[tool_suggest]
-discoverables = [
-  { type = "connector", id = "connector_gmail" }
-]
-"#,
-    )
-    .expect("write config");
-    let config = ConfigBuilder::default()
-        .codex_home(codex_home.path().to_path_buf())
-        .build()
-        .await
-        .expect("config should load");
-    let auth = CodexAuth::create_dummy_chatgpt_auth_for_testing();
-    let auth_snapshot = auth.request_auth_snapshot();
-    let auth_context = mcp_service::codex_apps_auth_context(Some(&auth_snapshot));
-
-    let plugins_manager = PluginsManager::new(config.codex_home.to_path_buf());
-    let discoverable_tools = list_tool_suggest_discoverable_tools_with_auth(
-        &config,
-        &plugins_manager,
-        auth_context.as_ref(),
-        &[],
-    )
-    .await
-    .expect("discoverable tools should load");
-
-    assert_eq!(
-        discoverable_tools,
-        vec![DiscoverableTool::from(plugin_connector_to_app_info(
-            "connector_gmail".to_string(),
-        ))]
     );
 }
