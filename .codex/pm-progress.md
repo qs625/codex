@@ -256,17 +256,17 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   task_type: backend_test_ownership_recovery
   depends_on: code-health-69 exact 76+5 audit
   files: historical `requested_prefix_rule_can_approve_absolute_path_commands` and only the current permissions exec-policy adapter test module/local fixture
-  base_commit: `fd48940b4`
-  status: owner_assigned
+  base_commit: `3ffe51caa`
+  status: owner_complete_pending_merge
   design_intent: Close the only cross-platform residual by protecting the composition of host executable mapping and a requested prefix through the full permissions adapter.
   current_problem_model: Bare requested-prefix tests and absolute-host tests exist separately, but none combines an absolute cargo executable, requested `cargo install`, UnlessTrusted, read-only sandbox and the exact requested amendment.
   invariants: Host executable basename mapping, requested-prefix validation, approval projection and amendment contents remain unchanged.
   prohibited_paths: No production/API/visibility change, no generalized matrix, no duplicate isolated host/request-prefix tests, no weak assertion, no Windows residual work, and no unrelated formatting churn.
   expected_shape: Reproduce the historical input through the current full adapter fixture or the smallest necessary local extension, preserving the absolute executable mapping and asserting the complete NeedsApproval result with requested-prefix amendment.
   regression_matrix: Exact filter 1/1; full permissions-service suite; command-service `unified_exec`; permissions-service lib check; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner synchronizes dev-3, creates the named branch, restores exactly this one cross-platform residual, obtains fixed-reviewer Pass and commits.
-  validation: Pending.
-  commit: Pending.
+  next_action: PM reviews and merges the test-only tranche. The five Windows-only residuals remain separately scoped and untouched.
+  validation: Restored the historical exact-name test through the existing full adapter fixture with no fixture changes: empty policy; platform-correct absolute host `cargo` path; `cargo install cargo-insta`; requested prefix `cargo install`; UnlessTrusted; legacy read-only projected to both permission and filesystem policies; UseDefault; complete `NeedsApproval` equality including `reason: None` and the requested-prefix amendment. Fixed reviewer `/self/owner_dev_3/reviewer` approved with no findings and independently confirmed host basename resolution plus requested-prefix revalidation are exercised. Exact filter passed 1/1; full permissions-service passed 82/82; command-service `unified_exec` filter passed 25/25; permissions-service lib check passed; `git diff --check` passed. Target `cargo +nightly fmt -p permissions-service -- --check` remains blocked by pre-existing import ordering in this file plus untouched `exec_policy_loader.rs` and `lib.rs`; applying it would introduce prohibited unrelated churn, and formatting the base version of this exact file reports the same import-only diff. No production/API/visibility, fixture, or Windows changes.
+  commit: Owner test `9d2b953de`; owner progress pending.
 
 - id: code-health-69-exec-policy-historical-accounting-audit
   owner: /self/owner_dev_3
