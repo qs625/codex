@@ -28,19 +28,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `cleanup/code-health-74-app-server-compaction-test-completion-owner`
   task_type: backend_test_state_cleanup
-  depends_on: canonical `18467f5e0`; independent of pending code-health-71 Windows-only branch
+  depends_on: canonical `7b3322f419a9fe0d9e98bd42fb12275eb47635de`; independent of pending code-health-71 Windows-only branch
   files: `codex-rs/app-server/tests/suite/compaction.rs` manual compact lifecycle loop only
-  base_commit: `18467f5e0`
-  status: owner_assigned
+  base_commit: `7b3322f419a9fe0d9e98bd42fb12275eb47635de`
+  status: owner_delivered
   design_intent: Make the terminal context-compaction notification owned by the event loop result instead of a preinitialized optional sentinel whose initial assignment is unobservable.
   current_problem_model: Canonical app-server all-target check passes with exactly one first-party warning: `completed = None` is always overwritten by the terminal marker before any read, then immediately unwrapped after loop exit. The lifecycle vector, started marker and summary id retain independent optional state because they are populated earlier and validated separately.
   invariants: Notification filtering, exact summary lifecycle ordering, completed marker payload, turn completion wait and subsequent thread-read assertions remain unchanged.
   prohibited_paths: No warning suppression, assertion deletion, timeout/event-loop semantic change, helper extraction, production edit, unrelated compaction cleanup, or formatting churn.
   expected_shape: Return the completed marker directly from the loop with `break <item>` and delete only the obsolete sentinel assignment/write/expect, preserving every lifecycle assertion.
   regression_matrix: Exact `thread_compact_start_triggers_compaction_and_returns_empty_response`; adjacent manual/auto compaction tests if inexpensive; app-server all-target check with the warning absent; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner confirms the control-flow invariant, applies the minimal test-only cleanup, obtains fixed-reviewer Pass and commits in dev.
-  validation: Canonical app-server all-target baseline passes with exactly this one first-party unused-assignment warning plus the unrelated third-party future-incompatibility notice.
-  commit: Pending.
+  next_action: PM merge owner commits if accepting the proven non-attributable exact-test baseline failure. Pure test cleanup requires no Capsule or runtime restart.
+  validation: The notification loop has exactly one value-producing exit: a successfully decoded `item/completed` notification whose item is `ContextCompaction`; the loop now returns that owned `ItemCompletedNotification` directly. Notification filters, independent started/summary-id state, exact lifecycle ordering, payload assertions, turn-completion wait and thread-read assertions are unchanged. Product diff is one test file, +3/-6. Fixed reviewer initially found a missing semicolon parse blocker; it was fixed and the same reviewer approved the corrected diff with no remaining findings or coverage gaps. The canonical exact test ran nonzero but failed at its unchanged lifecycle assertion because the fixture produced trailing summary `IGNORED_EXTRA` instead of expected `MANUAL_COMPACT_SUMMARY`. A detached worktree at exact base `7b3322f41` reproduced the same failure, proving it is baseline behavior; no adjacent compaction fix was bundled. After clearing app-server Cargo artifacts that had been shared with the temporary base worktree, adjacent auto-compaction and manual thread-compact preservation tests passed 1/1 each. `cargo check --manifest-path codex-rs/Cargo.toml -p app-server --all-targets` passed with the target first-party warning absent. Target-file rustfmt, exact residual search and `git diff --check` passed. Existing untracked renderer artifacts remained untouched.
+  commit: owner `9b28cae5f`; owner progress pending.
 
 - id: code-health-73-model-service-unused-timeout-alias
   owner: /self/owner_dev
