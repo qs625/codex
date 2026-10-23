@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-75-manual-compaction-summary-selection
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-75-manual-compaction-summary-selection`
+  task_type: backend_compaction_behavior_bugfix
+  depends_on: canonical `a9dea648f`; discovered during code-health-74 validation and reproduced unchanged at its base
+  files: manual compaction response-item selection, typed context-compaction lifecycle projection, the exact failing integration test and only directly affected focused coverage
+  base_commit: `a9dea648f`
+  status: owner_assigned
+  design_intent: Restore a single authoritative compact summary when a provider response contains the intended summary message followed by unrelated extra assistant output, so lifecycle notification, persisted compact item and subsequent thread read all agree on the intended summary.
+  current_problem_model: The nonzero integration test `thread_compact_start_triggers_compaction_and_returns_empty_response` mounts `MANUAL_COMPACT_SUMMARY`, then an extra assistant item `IGNORED_EXTRA`. Canonical and the pre-code-health-74 base both project `IGNORED_EXTRA` into the completed context-compaction marker, contradicting the test's explicit lifecycle/read contract. The leading hypothesis is that current compact response aggregation overwrites the selected summary with a later assistant item, but the owner must trace SSE response items through compact-service/thread-service/app-server projection before choosing a fix.
+  invariants: Manual compact emits exactly one marker start and completion; streamed summary lifecycle remains ordered and uses the same selected summary; persisted compact history/model context/thread read agree; token usage and turn completion remain intact; auto compact and ordinary multi-message responses remain unchanged; extra provider output remains auditable if the typed history contract requires it but cannot replace the compact summary.
+  prohibited_paths: No changing the expected summary to `IGNORED_EXTRA`, deleting the extra fixture events, matching literal text or item id, UI-only correction, raw-marker parsing, blanket first/last-message rule without tracing the compact protocol, broad response aggregation rewrite, or weakening lifecycle/read assertions.
+  expected_shape: Trace the typed compact response owner and identify the semantic boundary that distinguishes the compact summary from later unrelated output. Apply the narrowest production or fixture-contract correction there, keep display/persisted/model-visible projections consistent, and add the minimal regression matrix for multiple assistant items. If the provider contract truly defines the last item as summary, stop with authoritative evidence and propose a test/spec correction rather than guessing.
+  regression_matrix: Exact failing manual compact test; a focused multiple-assistant-item selection test at the owning layer; adjacent manual project-agent-path and auto-compaction tests; compact persisted thread-read/model-context assertions; debug app-server build; relevant service tests; `git diff --check`; fixed reviewer Pass.
+  next_action: Owner diagnoses the end-to-end selection path, implements only if the authoritative contract supports the intended first summary, obtains fixed-reviewer Pass and commits in dev.
+  validation: Canonical and detached exact base both fail nonzero at the unchanged lifecycle assertion with actual `IGNORED_EXTRA` versus expected `MANUAL_COMPACT_SUMMARY`; adjacent manual project-agent-path and auto-compaction tests pass. This is a pre-existing real test/behavior mismatch, not caused by code-health-74.
+  commit: Pending.
+
 - id: code-health-74-app-server-compaction-test-completion-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -31,16 +51,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `7b3322f419a9fe0d9e98bd42fb12275eb47635de`; independent of pending code-health-71 Windows-only branch
   files: `codex-rs/app-server/tests/suite/compaction.rs` manual compact lifecycle loop only
   base_commit: `7b3322f419a9fe0d9e98bd42fb12275eb47635de`
-  status: owner_delivered
+  status: canonical_merged_complete
   design_intent: Make the terminal context-compaction notification owned by the event loop result instead of a preinitialized optional sentinel whose initial assignment is unobservable.
   current_problem_model: Canonical app-server all-target check passes with exactly one first-party warning: `completed = None` is always overwritten by the terminal marker before any read, then immediately unwrapped after loop exit. The lifecycle vector, started marker and summary id retain independent optional state because they are populated earlier and validated separately.
   invariants: Notification filtering, exact summary lifecycle ordering, completed marker payload, turn completion wait and subsequent thread-read assertions remain unchanged.
   prohibited_paths: No warning suppression, assertion deletion, timeout/event-loop semantic change, helper extraction, production edit, unrelated compaction cleanup, or formatting churn.
   expected_shape: Return the completed marker directly from the loop with `break <item>` and delete only the obsolete sentinel assignment/write/expect, preserving every lifecycle assertion.
   regression_matrix: Exact `thread_compact_start_triggers_compaction_and_returns_empty_response`; adjacent manual/auto compaction tests if inexpensive; app-server all-target check with the warning absent; `git diff --check`; fixed reviewer Pass.
-  next_action: PM merge owner commits if accepting the proven non-attributable exact-test baseline failure. Pure test cleanup requires no Capsule or runtime restart.
-  validation: The notification loop has exactly one value-producing exit: a successfully decoded `item/completed` notification whose item is `ContextCompaction`; the loop now returns that owned `ItemCompletedNotification` directly. Notification filters, independent started/summary-id state, exact lifecycle ordering, payload assertions, turn-completion wait and thread-read assertions are unchanged. Product diff is one test file, +3/-6. Fixed reviewer initially found a missing semicolon parse blocker; it was fixed and the same reviewer approved the corrected diff with no remaining findings or coverage gaps. The canonical exact test ran nonzero but failed at its unchanged lifecycle assertion because the fixture produced trailing summary `IGNORED_EXTRA` instead of expected `MANUAL_COMPACT_SUMMARY`. A detached worktree at exact base `7b3322f41` reproduced the same failure, proving it is baseline behavior; no adjacent compaction fix was bundled. After clearing app-server Cargo artifacts that had been shared with the temporary base worktree, adjacent auto-compaction and manual thread-compact preservation tests passed 1/1 each. `cargo check --manifest-path codex-rs/Cargo.toml -p app-server --all-targets` passed with the target first-party warning absent. Target-file rustfmt, exact residual search and `git diff --check` passed. Existing untracked renderer artifacts remained untouched.
-  commit: owner `9b28cae5f`; owner progress pending.
+  next_action: None for this cleanup. The independently reproduced compact-summary mismatch is tracked as code-health-75.
+  validation: The notification loop has exactly one value-producing exit: a successfully decoded `item/completed` notification whose item is `ContextCompaction`; the loop now returns that owned `ItemCompletedNotification` directly. Notification filters, independent started/summary-id state, exact lifecycle ordering, payload assertions, turn-completion wait and thread-read assertions are unchanged. Product diff is one test file, +3/-6. Fixed reviewer initially found a missing semicolon parse blocker; it was fixed and the same reviewer approved the corrected diff with no remaining findings or coverage gaps. The exact test ran nonzero but failed at its unchanged lifecycle assertion because the fixture produced trailing summary `IGNORED_EXTRA` instead of expected `MANUAL_COMPACT_SUMMARY`; a detached worktree at exact base `7b3322f41` reproduced the same failure, proving it is baseline behavior. PM accepted that non-attribution, merged by Git, reran canonical app-server all-target check with the target warning absent, and reran the adjacent manual project-agent-path and auto-compaction tests successfully. The baseline mismatch is not waived and is separately scoped as code-health-75. Target-file rustfmt, exact residual search and `git diff --check` passed. Existing untracked renderer artifacts remained untouched. Pure test cleanup requires no Capsule or runtime restart.
+  commit: owner `9b28cae5f`; owner progress `6064815c7`; canonical merge `a9dea648f`.
 
 - id: code-health-73-model-service-unused-timeout-alias
   owner: /self/owner_dev
