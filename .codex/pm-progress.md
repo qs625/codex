@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-100-cli-doctor-report-doc-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-100-cli-doctor-report-doc-owner`
+  task_type: cli_documentation_ownership_cleanup
+  depends_on: canonical `656cba81a`; independent of code-health-71
+  files: `codex-rs/cli/src/doctor.rs`, `codex-rs/cli/src/doctor_parts/report_types.rs`, and directly affected doctor tests only
+  base_commit: `656cba81a`
+  status: staged_for_owner
+  design_intent: Attach the diagnostic-report options documentation to the type it describes after the doctor module split, or remove it only if the real type already owns equivalent documentation.
+  current_problem_model: Workspace all-target reports an unused doc comment at `doctor.rs:130`; the comment describes local diagnostic report options but now precedes `include!("doctor_parts/report_types.rs")`, and rustdoc does not attach documentation to items expanded by this macro position. Blame shows the comment predates split `dbb995ef036`.
+  invariants: Doctor CLI flags, summary/detail defaults, report schema, clap help, JSON/human output and module inclusion order remain unchanged.
+  prohibited_paths: No converting `///` to `//` merely to silence lint, warning suppression, public API/CLI text changes without evidence, include/module refactor, broad docs rewrite, or TUI changes.
+  expected_shape: Identify the exact report-options type in `report_types.rs` and its current docs/history. Move the orphaned wording to that type if still accurate and absent; otherwise delete only proven duplicate/stale wording. Keep the diff documentation-only.
+  regression_matrix: Exact rustdoc ownership/history inventory; codex-cli all-target; focused doctor help/report/summary tests; full doctor test family; workspace all-target with zero project warnings aside from dependency future-incompat notice; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner creates the named branch, reconciles the doc owner, validates, commits and reports. Documentation-only cleanup requires no Capsule.
+  validation: pending
+  commit: pending
+
 - id: code-health-99-tui-padded-emoji-conditional-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
