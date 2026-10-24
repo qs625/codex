@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-130-thread-skills-batch-insert-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_state_write_batching_audit
+  depends_on: canonical main `d82909913`; semantically adjacent to code-health-129 but must independently prove replace-all behavior
+  files: `codex-rs/state/src/runtime/threads.rs::persist_thread_skills`, direct callers and focused persistence tests only
+  base_commit: d82909913
+  status: audit_pending_dispatch
+  objective: Determine whether the DELETE plus N serial thread-skill INSERT statements in one transaction can be replaced by conservative QueryBuilder chunked multi-row inserts while preserving replace-all, order, duplicate/error and rollback semantics.
+  constraints: Read-only audit first; no schema/index/API change, no skill lifecycle rewrite, no weakening of DELETE-plus-insert atomicity, no silent duplicate handling and no mechanical assumption that code-health-129 semantics apply.
+  go_gate: Map exact keys/order/error behavior, bind limits, empty replacement, duplicate inputs and rollback after DELETE or a later chunk failure; quantify N statements to bounded chunks and identify focused tests. Otherwise return NO-GO.
+  next_action: Fixed owner performs the audit from the synced canonical baseline, reports GO/NO-GO evidence, and only implements after a proven GO using the fixed reviewer.
+  validation: pending
+  commit: pending
+
 - id: code-health-129-dynamic-tools-batch-insert-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
