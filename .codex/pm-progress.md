@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical/staging `9b21c56e9` (code baseline `6740bca68`); independent of code-health-71
   files: `codex-rs/state/src/runtime/memories/tests/phase2_selection/locks_and_snapshots.rs` only, plus `.codex/pm-progress.md` owner completion evidence
   base_commit: `9b21c56e9`
-  status: owner_complete_pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Give the phase2 lock/snapshot leaf test module one explicit parent-scope ownership import by deleting the exact duplicate, without changing memory selection, locking, snapshot, cooldown, or test behavior.
   current_problem_model: The file began with `use super::*;`, then `use pretty_assertions::assert_eq;`, then repeated `use super::*;`. Workspace all-target reported duplicate parent ownership. Both globs were the same lexical import; either one fully exposed the parent helpers/types used throughout the leaf.
   invariants: All phase2 global-lock, success-cooldown, snapshot, selection and persistence assertions execute unchanged; parent helper/type resolution remains unchanged; production memory behavior and APIs remain untouched.
@@ -43,9 +43,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   history_and_ownership: Split commit `dbb995ef03` created this leaf with both identical `use super::*` declarations in the same scope. `b4b1b836b8` later inserted only `pretty_assertions::assert_eq` between them and did not give the first glob an independent owner. Parent `phase2_selection/mod.rs` has one parent glob; the retained leaf glob continues to import `StateRuntime`, claim enums, `ThreadId`/`Uuid`, and shared helpers.
   implementation: Deleted only the first exact duplicate `use super::*`; retained the identical leaf parent import adjacent to the test body. No assertion, fixture, test behavior, production code, API, or other import changed.
   independent_review: Fixed reviewer `/self/owner_dev/reviewer` returned Pass with no blocking findings, confirming exact same-scope duplication, no cfg/alias/macro boundary, complete retained ownership, and no unrelated churn.
-  next_action: Complete in owner checkout; ready for canonical merge. This test-scope-only cleanup requires no Runtime Capsule.
-  validation: Focused `phase2_selection::locks_and_snapshots` tests pass 9/9; state all-target locked check passes; full state tests pass 138/138; workspace all-target locked check passes and the target duplicate-import warning is absent. Only independent existing memories-extension, TUI, CLI and other out-of-scope warnings remain. Target rustfmt check and `git diff --check` pass. User artifacts remain untouched.
-  commit: code `e972db8d9`; owner completion pending
+  next_action: Complete. Canonical merge and canonical validation are finished; this test-scope-only cleanup requires no Runtime Capsule.
+  validation: Owner checkout: focused `phase2_selection::locks_and_snapshots` tests pass 9/9; state all-target locked check passes; full state tests pass 138/138; workspace all-target locked check passes and the target duplicate-import warning is absent. Only independent existing memories-extension, TUI, CLI and other out-of-scope warnings remain. Target rustfmt check and `git diff --check` pass. Canonical main: focused tests pass 9/9 and state all-target locked check passes. User artifacts remain untouched.
+  commit: code `e972db8d9`; owner completion `4d2d01e2c`; canonical merge `96c39eb43`; completion record pending
 
 - id: code-health-94-agent-lifecycle-contract-drift
   owner: /self/owner_dev
