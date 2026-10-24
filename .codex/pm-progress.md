@@ -33,12 +33,15 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: none
   files: Root Worker restart/navigation project-list callers and app-server `thread/list` `useStateDbOnly` request/processor path only
   base_commit: f53bc1c71
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Determine whether project/sidebar/restart navigation still triggers eager `thread/read(include_history=true)`, rollout loading or per-thread history fallback instead of the metadata-only `thread/list(useStateDbOnly: true)` path.
   constraints: Read-only audit. Trace only navigation/restart list construction and the corresponding app-server request semantics; exclude conversation opening, selected-thread hydration and redesign.
   go_gate: GO only for a concrete reachable navigation path whose required output is already present in state-db metadata and which performs avoidable history/rollout work. Candidate must admit a narrow ownership change with exact behavioral equivalence and focused regression evidence; otherwise return NO-GO.
-  next_action: Fixed canonical owner traces all relevant callers and reports one ranked GO candidate or an evidence-backed NO-GO.
-  validation: pending
+  audit_decision: NO-GO. Bootstrap, explicit navigation refresh and every pagination request share `buildThreadListParams`, which fixes `useStateDbOnly: true`. The sidebar consumes only metadata already projected from state DB rows plus live metadata/lifecycle overlay. App-server forces `history=None` on that branch and gates per-thread history fallback behind `!useStateDbOnly`; local thread-store uses the state DB list API without rollout scan/repair.
+  exclusions_confirmed: `thread/read(includeTurns=true)` fanout is gated durable restart reconciliation with typed recovery facts, not project-list hydration. The only ordinary `thread/read` is selected-thread hydration after selection. Existing `/self` is recognized from list rows; missing `/self` materialization starts a root rather than reading history.
+  regression_evidence: Existing focused tests cover `useStateDbOnly: true` on all pages, non-blocking bootstrap recovery, no history/read counter increase on state-db-only listing, sqlite metadata listing after rollout deletion and persisted lifecycle listing for unloaded threads. Git history confirms the optimization landed in `362d9edeef` and was strengthened by `a663a5cc2f` and `ef265de61`.
+  next_action: Closed. Do not repeat or manufacture a change without new reachable-path evidence.
+  validation: Read-only caller-to-processor audit completed; no code, tests or tracked files changed.
   commit: none
 
 - id: code-health-159-spawn-agent-schema-fixture-repair
