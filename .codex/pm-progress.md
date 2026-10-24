@@ -33,12 +33,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-169 removed one proven legacy parameter from a named main helper
   files: named internal helper declarations and static callers in Root Worker `electron/main.cjs` only
   base_commit: 4c90cfe9c
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Find at most one additional completely unread formal parameter on a named internal helper whose removal narrows a stale contract without changing behavior.
   constraints: Read-only. Exclude IPC/EventEmitter/Electron callbacks, interface/adapter methods, destructured compatibility inputs, platform-specific branches, public exports and test fakes.
   go_gate: GO requires exact body/reference/caller/reflection evidence and a focused seam; otherwise return NO-GO.
-  next_action: Fixed canonical owner performs an AST-assisted inventory plus manual ownership review, then reports one candidate or NO-GO.
-  validation: pending
+  audit_decision: NO-GO. AST plus lexical-scope analysis found 165 named local functions and 240 parameter bindings. The only ten zero-reference bindings occur in six Electron WebContents/EventEmitter listeners; each is a positional callback slot with later parameters still read, so removal would shift framework arguments.
+  exclusions_confirmed: Top-level named helpers have no zero-reference simple formals. No non-callback migration residue, arity/reflection or dynamic-call candidate remains.
+  next_action: Closed. Do not treat underscore-prefixed Electron listener slots as dead internal API.
+  validation: Read-only AST/scope and registration/removal identity audit completed; no files or tests changed.
   commit: none
 
 - id: code-health-169-internal-thread-list-parameter-audit
