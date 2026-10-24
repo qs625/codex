@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-164 identified `health` as unused but excluded it pending readiness/diagnostic contract analysis
   files: Root Worker renderer/preload/main health IPC surface, readiness callers and documented automation/diagnostic entrypoints only
   base_commit: 4b4702a81
-  status: deletion_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Determine whether renderer-facing `health` is a dead bridge or a supported readiness/diagnostic contract that must remain.
   constraints: Read-only. Exclude changing app-server readiness, bootstrap, mobile health, Launcher probes, automation setup or internal status computation.
   go_gate: GO only if no production, test, documented automation or operational entry invokes the bridge and all readiness paths have independent owners. Any supported diagnostic use makes this NO-GO.
@@ -42,9 +42,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   deletion_scope: Remove the preload token, main `codex:health` handler and ambient declaration; extend the VM registry test with method and literal-channel absence.
   invariants: `ensureDefaultWorkspace`, AppServerClient initialization/ready, bootstrap, mobile connection info, payload startup readiness, renderer healthy reporting and Launcher supervision remain unchanged.
   forbidden_path: Do not change readiness ordering, bootstrap response, workspace setup, app-server status, mobile, Launcher, packaging or automation setup.
-  next_action: Fixed canonical owner performs the three-surface deletion, obtains fixed-reviewer approval and runs bridge, app-server client/workspace, packaging readiness and Root Worker build validation.
-  validation: Read-only current/history entry graph and production/test/docs/ops audit established the dead surface and independent readiness owners; implementation validation pending.
-  commit: none
+  implementation: Removed the preload `health` token, main `codex:health` handler and ambient declaration. Extended the VM registry test to prove the renderer method and literal channel are absent while bootstrap exact invocation remains covered.
+  independent_review: Fixed reviewer Pass with no P0/P1/P2; confirmed the complete surface deletion, robust literal assertion, preserved readiness owners and no unrelated bridge churn.
+  next_action: Include `544ce11ff795d37c9aca86acd0896e4e02f960e1` in the next complete Runtime Capsule with 163–165 and the existing pending low-risk batch.
+  validation: Owner passed preload 6/6, app-server client 61/61, workspace 11/11 and Root Worker build (412 modules). Package startup tests were 7/8; the single source-regex failure reproduces on base because unrelated startup logic now sits between the expected statements. PM independently inspected the four-file diff and reran preload plus app-server client tests (67/67).
+  commit: 544ce11ff795d37c9aca86acd0896e4e02f960e1
 
 - id: code-health-165-renderer-relaunch-bridge-reachability
   owner: /self/owner_main
