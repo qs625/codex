@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `1b186f7d5`; independent of code-health-71 and completed 114/115 audits
   files: `codex-rs/thread-store/src/local/read_thread.rs`, `live_writer.rs`, and only directly connected path-resolution/history-read helpers and tests
   base_commit: `1b186f7d5`
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether rollout read/resolve performs redundant existence, canonicalization, metadata or file-prefix work on real read/resume paths and whether one owner can be deleted or narrowed end-to-end. Prefer a hot-path operation-count reduction with unchanged fallback/error semantics.
   constraints: Read-only first; no implementation, cache/index/schema/state, broad thread-store rewrite, persisted/live ownership change, error swallowing, or weakening thread-id/path/archive validation. Do not count test-only `try_exists` or restate the environment TOML micro-optimization.
   go_gate: Map each candidate's exact call chain and frequency, quantify before/after syscalls/file opens/parses/traversals, name the obsolete owner removed, prove race/error/fallback semantics can remain, and provide a minimal regression matrix. Return NO-GO if the only saving is one cold-path existence check or requires caching/new persisted state.
@@ -42,9 +42,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_constraints: Production scope only `local/read_thread.rs`; preserve filename validation, read-session-meta leading-significant-record semantics (ignore Event/TurnContext/Compacted/invalid lines; ResponseItem before SessionMeta rejects), SessionMeta-only histories, stale/missing/wrong-id fallback, archived/current-segment/SQLite overlay, include-history false laziness and active-before-archived ordering. No cache/index/schema/state, rollout API change, live-path optimization, writer materialization change, resolver rewrite or error swallowing.
   implementation: Two production files. `read_thread.rs` replaces the stat + validator prefix read + metadata projection prefix read + later full history read with one verified full load whose items and `forked_from_id` are reused in the same call. The old boolean validator is deleted. `metadata.rs` adds a narrow core accepting an already verified `forked_from_id`; the original entry retains its prefix-read behavior for non-target callers. Two inline tests prove leading-significant-record filtering, ResponseItem-before-meta rejection and same-snapshot fork ancestry.
   independent_review: Fixed reviewer required three rounds. Round one blocked because SQLite metadata projection still performed a hidden second prefix read; owner split the narrow projection core and reused snapshot ancestry. Final review Pass after adding a same-Snapshot `forked_from_id` assertion.
-  next_action: PM accepts and merges owner commit, reruns focused canonical validation, then records a low-risk pending Capsule delivery boundary.
-  validation: Owner target rustfmt/check passes; verified-history 2/2, `read_thread_` 26/26, live-writer load-history 3/3 and resume 1/1 pass; thread-store no-run passes. Full crate is 102/103 with one stable unrelated failure in `live_thread_observes_appended_items_into_sqlite_metadata` (empty title), outside the changed read/history projection.
-  commit: owner `86a05772c1d744b444762990236f7c3308ff61f9`
+  next_action: Low-risk optimization is merged; batch into the next suitable complete Runtime Capsule delivery.
+  validation: Owner target rustfmt/check passes; verified-history 2/2, `read_thread_` 26/26, live-writer load-history 3/3 and resume 1/1 pass; thread-store no-run passes. Full crate is 102/103 with one stable unrelated failure in `live_thread_observes_appended_items_into_sqlite_metadata` (empty title), outside the changed read/history projection. Canonical main reran verified-history 2/2 and `read_thread_` 26/26 successfully; old validator symbol is absent and diff check passes.
+  delivery: `pending_capsule_delivery`; batch from canonical merge `d9b2f3cb3`. Current installed release remains `sha256:6c9a8a5411c81900e7bb59a7137a0eef19cc32ad32d9a7d11db8727c8c7eeea4`.
+  commit: owner `86a05772c1d744b444762990236f7c3308ff61f9`; canonical merge `d9b2f3cb3`
 
 - id: code-health-115-config-state-runtime-ownership-audit
   owner: /self/owner_dev
