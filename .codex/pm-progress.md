@@ -28,19 +28,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-78-sandboxing-api-shell-escalation-test-module-owner`
   task_type: backend_test_module_compile_contract_fix
-  depends_on: canonical `6cf7d3159`; independent of pending code-health-71 Windows-only branch
-  files: `codex-rs/sandboxing-api/src/shell_escalation.rs`, the referenced/moved shell escalation test module if it exists, and only directly affected test ownership declarations
-  base_commit: `6cf7d3159`
-  status: staging
+  depends_on: canonical code base `6cf7d3159`; staged from `a4e069038`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/sandboxing-api/src/shell_escalation.rs` test declaration and restored `codex-rs/sandboxing-api/src/shell_escalation_tests.rs`
+  base_commit: `a4e069038`
+  status: pending_canonical_merge
   design_intent: Restore sandboxing-api all-target compilation by reconciling the shell escalation test module declaration with the current test owner, preserving real contract coverage rather than blindly deleting or recreating a stale path.
-  current_problem_model: Canonical workspace all-target now advances beyond config-requirements and fails because `shell_escalation.rs:433` declares a tests module whose resolved file `sandboxing-api/src/policy_engine_tests.rs` does not exist. Owner must determine whether tests moved, were intentionally removed, or the module path/name became stale.
+  current_problem_model: Split-core commit `e5159b3e5a` moved the production policy engine into `sandboxing-api::shell_escalation`, deleted the former Unix `policy_engine_tests.rs`, but retained its module declaration. The deleted file mixed current owners: policy parsing/evaluation moved to permissions-service and is covered there, while eight shell-escalation-specific contracts had no remaining equivalent coverage.
   invariants: Shell escalation policy behavior, public API, production module layout and existing meaningful test coverage remain unchanged.
   prohibited_paths: No empty placeholder file, no deleting the test declaration merely to compile without proving coverage ownership, no production behavior/API change, no broad test move, no warning suppression, and no bundling protocol/state/MCP failures.
-  expected_shape: Audit the declaration, repository/history and any current equivalent tests; then point the test module at its true existing owner or remove only a proven orphaned declaration while preserving equivalent coverage. Stop and report if restoring missing coverage requires a larger behavioral tranche.
+  expected_shape: Rename the declaration to a current-owner `shell_escalation_tests.rs` module and restore only the eight lost shell-escalation contracts; leave policy-service-owned coverage with permissions-service and make restored path fixtures platform-neutral.
   regression_matrix: Sandboxing-api all-target check and full tests; exact missing-path/declaration search; relevant shell escalation tests nonzero if present; workspace all-target progress beyond this crate with next independent failure recorded; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Commit this staging record, sync/branch the fixed dev checkout and dispatch the owner.
-  validation: Canonical workspace all-target fails first with `couldn't read sandboxing-api/src/policy_engine_tests.rs` from `shell_escalation.rs:433 mod tests`; the independent app-server-protocol warning remains excluded.
-  commit: Pending.
+  next_action: PM may merge owner code and progress commits into canonical. This test-only coverage restoration requires no Runtime Capsule delivery.
+  validation: Full module-tree/repository/history audit traced the orphan to `e5159b3e5a`. The old 519-line file contained eight shell-escalation contracts plus policy parsing/evaluation cases whose current owner is permissions-service; the latter owner retains tests for shell parsing, additional permissions and host-executable policy behavior. Owner restored the eight otherwise-lost shell contracts rather than deleting the declaration or creating an empty placeholder. Fixed reviewer first found that inherited `/tmp` fixtures lost their former Unix-only boundary; owner changed them to platform-native absolute paths derived from `std::env::temp_dir()`, and the same reviewer then returned Pass with no remaining findings. `cargo check --manifest-path codex-rs/Cargo.toml -p codex-sandboxing-api --all-targets` passed. `cargo test --manifest-path codex-rs/Cargo.toml -p codex-sandboxing-api` passed. Filtered test listing reported exactly eight `shell_escalation::tests` tests, proving nonzero restored coverage. Exact search found only the new `shell_escalation_tests.rs` declaration and no stale `policy_engine_tests.rs`; `git diff --check` passed. Target rustfmt reported no diff for the new test file, but the combined check remained nonzero because `shell_escalation.rs` has pre-existing import-order differences and stable rustfmt cannot apply the workspace unstable `imports_granularity` setting; no unrelated production formatting was bundled. Workspace all-target advanced beyond sandboxing-api, retained the independent app-server-protocol unused-import warning, then failed in independently scoped state tests on missing `StateRuntime` imports and ambiguous `assert_eq` macros; none were bundled. Existing user artifacts remained untouched.
+  commit: owner `ce606154e`; owner progress pending.
 
 - id: code-health-77-config-requirements-network-permission-test-owner
   owner: /self/owner_dev
