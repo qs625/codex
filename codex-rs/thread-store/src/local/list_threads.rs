@@ -77,7 +77,13 @@ pub(super) async fn list_threads(
         })
         .collect::<Vec<_>>();
 
-    apply_listing_metadata_overlays(store, &mut items, state_db.as_ref()).await;
+    apply_listing_metadata_overlays(
+        store,
+        &mut items,
+        state_db.as_ref(),
+        params.use_state_db_only,
+    )
+    .await;
 
     Ok(ThreadPage { items, next_cursor })
 }
@@ -86,6 +92,7 @@ async fn apply_listing_metadata_overlays(
     store: &LocalThreadStore,
     items: &mut [StoredThread],
     state_db: Option<&StateDbHandle>,
+    use_state_db_only: bool,
 ) {
     let thread_ids = items
         .iter()
@@ -96,16 +103,24 @@ async fn apply_listing_metadata_overlays(
     }
     let mut metadata_overlays =
         HashMap::<ThreadId, ThreadMetadataOverlay>::with_capacity(thread_ids.len());
-    if let Some(state_db_ctx) = state_db {
-        for &thread_id in &thread_ids {
-            let Ok(Some(metadata)) = state_db_ctx.get_thread(thread_id).await else {
-                continue;
-            };
-            metadata_overlays.insert(thread_id, ThreadMetadataOverlay::from_metadata(&metadata));
+    if !use_state_db_only {
+        if let Some(state_db_ctx) = state_db {
+            for &thread_id in &thread_ids {
+                let Ok(Some(metadata)) = state_db_ctx.get_thread(thread_id).await else {
+                    continue;
+                };
+                metadata_overlays
+                    .insert(thread_id, ThreadMetadataOverlay::from_metadata(&metadata));
+            }
         }
     }
+    let missing_name_ids = items
+        .iter()
+        .filter(|thread| thread.name.is_none())
+        .map(|thread| thread.thread_id)
+        .collect::<HashSet<_>>();
     if let Ok(legacy_names) =
-        find_thread_names_by_ids(store.config.codex_home.as_path(), &thread_ids).await
+        find_thread_names_by_ids(store.config.codex_home.as_path(), &missing_name_ids).await
     {
         for (thread_id, title) in legacy_names {
             metadata_overlays
@@ -481,6 +496,10 @@ mod tests {
             ThreadId::from_string(&Uuid::from_u128(104).to_string()).expect("valid thread id");
         let uninitialized_id =
             ThreadId::from_string(&Uuid::from_u128(105).to_string()).expect("valid thread id");
+        let blank_id =
+            ThreadId::from_string(&Uuid::from_u128(106).to_string()).expect("valid thread id");
+        let archived_id =
+            ThreadId::from_string(&Uuid::from_u128(107).to_string()).expect("valid thread id");
 
         for (thread_id, filename) in [
             (initialized_id, "rollout-initialized-title.jsonl"),
@@ -513,6 +532,45 @@ mod tests {
                 .await
                 .expect("initial title should be durably initialized")
         );
+        let mut blank_builder = state::ThreadMetadataBuilder::new(
+            blank_id,
+            home.path().join("missing-blank-rollout.jsonl"),
+            Utc::now(),
+            SessionSource::Cli,
+        );
+        blank_builder.model_provider = Some(config.default_model_provider_id.clone());
+        blank_builder.cwd = home.path().to_path_buf();
+        blank_builder.cli_version = Some("test_version".to_string());
+        let mut blank_metadata = blank_builder.build(config.default_model_provider_id.as_str());
+        blank_metadata.title = "  ".to_string();
+        blank_metadata.title_initialized = true;
+        runtime
+            .upsert_thread(&blank_metadata)
+            .await
+            .expect("blank initialized metadata should persist");
+
+        let mut archived_builder = state::ThreadMetadataBuilder::new(
+            archived_id,
+            home.path().join("missing-archived-rollout.jsonl"),
+            Utc::now(),
+            SessionSource::Cli,
+        );
+        archived_builder.model_provider = Some(config.default_model_provider_id.clone());
+        archived_builder.cwd = home.path().to_path_buf();
+        archived_builder.cli_version = Some("test_version".to_string());
+        let mut archived_metadata =
+            archived_builder.build(config.default_model_provider_id.as_str());
+        archived_metadata.title = title.to_string();
+        archived_metadata.title_initialized = true;
+        archived_metadata.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&archived_metadata)
+            .await
+            .expect("archived initialized metadata should persist");
+
+        rollout::append_thread_name(home.path(), initialized_id, "legacy title")
+            .await
+            .expect("append conflicting legacy name");
 
         let page = store
             .list_threads(ListThreadsParams {
@@ -537,6 +595,12 @@ mod tests {
             .expect("initialized thread");
         assert_eq!(initialized.preview, title);
         assert_eq!(initialized.name.as_deref(), Some(title));
+        let blank = page
+            .items
+            .iter()
+            .find(|thread| thread.thread_id == blank_id)
+            .expect("blank initialized thread");
+        assert_eq!(blank.name, None);
 
         let legacy_uninitialized = page
             .items
@@ -570,6 +634,25 @@ mod tests {
             .find(|thread| thread.thread_id == uninitialized_id)
             .expect("legacy named thread");
         assert_eq!(legacy_named.name.as_deref(), Some(title));
+
+        let archived_page = store
+            .list_threads(ListThreadsParams {
+                page_size: 10,
+                cursor: None,
+                sort_key: ThreadSortKey::CreatedAt,
+                sort_direction: SortDirection::Desc,
+                allowed_sources: Vec::new(),
+                model_providers: None,
+                cwd_filters: None,
+                archived: true,
+                search_term: None,
+                use_state_db_only: true,
+            })
+            .await
+            .expect("archived thread listing");
+        assert_eq!(archived_page.items.len(), 1);
+        assert_eq!(archived_page.items[0].thread_id, archived_id);
+        assert_eq!(archived_page.items[0].name.as_deref(), Some(title));
     }
 
     #[tokio::test]

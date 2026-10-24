@@ -1104,6 +1104,7 @@ fn fill_missing_thread_item_metadata(item: &mut ThreadItem, state_item: ThreadIt
         thread_id: _state_thread_id,
         first_user_message,
         preview,
+        title,
         cwd,
         git_branch,
         git_sha,
@@ -1126,6 +1127,9 @@ fn fill_missing_thread_item_metadata(item: &mut ThreadItem, state_item: ThreadIt
     }
     if item.preview.is_none() {
         item.preview = preview;
+    }
+    if item.title.is_none() {
+        item.title = title;
     }
     if item.cwd.is_none() {
         item.cwd = cwd;
@@ -2139,11 +2143,13 @@ impl From<state_api::ThreadsPage> for ThreadsPage {
 }
 
 fn thread_item_from_state_metadata(item: state_api::ThreadMetadata) -> ThreadItem {
+    let title = item.initialized_title();
     ThreadItem {
         path: item.rollout_path,
         thread_id: Some(item.id),
         first_user_message: item.first_user_message,
         preview: item.preview,
+        title,
         cwd: Some(item.cwd),
         git_branch: item.git_branch,
         git_sha: item.git_sha,

@@ -268,7 +268,7 @@ pub(super) fn stored_thread_from_rollout_item(
         rollout_path: Some(item.path),
         forked_from_id: None,
         preview,
-        name: None,
+        name: item.title,
         model_provider: item
             .model_provider
             .filter(|provider| !provider.is_empty())
@@ -298,12 +298,7 @@ pub(super) fn stored_thread_from_rollout_item(
 }
 
 pub(super) fn distinct_thread_metadata_title(metadata: &ThreadMetadata) -> Option<String> {
-    let title = metadata.title.trim();
-    if title.is_empty() || !metadata.title_initialized {
-        None
-    } else {
-        Some(title.to_string())
-    }
+    metadata.initialized_title()
 }
 
 pub(super) fn set_thread_name_from_title(thread: &mut StoredThread, title: String) {
