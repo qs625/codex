@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-116-thread-store-rollout-read-ownership-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; fresh branch only after PM GO)
+  task_type: bounded_read_only_performance_and_ownership_audit
+  depends_on: canonical `1b186f7d5`; independent of code-health-71 and completed 114/115 audits
+  files: `codex-rs/thread-store/src/local/read_thread.rs`, `live_writer.rs`, and only directly connected path-resolution/history-read helpers and tests
+  base_commit: `1b186f7d5`
+  status: owner_audit_dispatched
+  objective: Determine whether rollout read/resolve performs redundant existence, canonicalization, metadata or file-prefix work on real read/resume paths and whether one owner can be deleted or narrowed end-to-end. Prefer a hot-path operation-count reduction with unchanged fallback/error semantics.
+  constraints: Read-only first; no implementation, cache/index/schema/state, broad thread-store rewrite, persisted/live ownership change, error swallowing, or weakening thread-id/path/archive validation. Do not count test-only `try_exists` or restate the environment TOML micro-optimization.
+  go_gate: Map each candidate's exact call chain and frequency, quantify before/after syscalls/file opens/parses/traversals, name the obsolete owner removed, prove race/error/fallback semantics can remain, and provide a minimal regression matrix. Return NO-GO if the only saving is one cold-path existence check or requires caching/new persisted state.
+  next_action: Owner returns GO/NO-GO evidence; PM either issues a full implementation brief or records a bounded rejection.
+  validation: pending read-only audit
+  commit: none
+
 - id: code-health-115-config-state-runtime-ownership-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
