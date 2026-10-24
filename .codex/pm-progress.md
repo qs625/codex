@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `69dd52722`; follows code-health-132 audit but owns only extension's validated unclaimed INSERT loop
   files: `codex-rs/state/src/runtime/threads.rs::extend_agent_subtree_deletion`, direct callers and focused extension/concurrency tests only
   base_commit: 69dd52722
-  status: go_implementation_in_progress
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether the already-validated expanded-minus-claimed ordinary INSERT loop can be conservatively chunked without changing claimed Deleting validation, unclaimed absence gate, duplicate-input failure, concurrent extension ownership or rollback.
   constraints: Read-only audit first; no change to BEGIN IMMEDIATE, per-ID validation SELECTs, claimed filtering, caller API/results, admission/set/delete/clear paths or actual deletion.
   go_gate: Prove claimed/expanded subset behavior, missing/non-Deleting claimed conflicts, existing unclaimed conflicts, duplicate expanded IDs, concurrent same/overlap extensions, timestamp, bind limit and later-chunk rollback. Otherwise return NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Validation remains M ordered SELECTs. Before writing uses U ordinary INSERT executions with three binds, where U counts unclaimed positions in expanded input. After uses `ceil(U/100)` ordinary multi-row INSERT executions with at most 300 binds, in the same transaction and timestamp.
   implementation_shape: Preserve the claimed HashSet, subset gate, transaction and every validation query. Build owned unclaimed IDs directly from `expanded.iter().filter(...)` in original order without deduplication, then issue 100-row ordinary INSERT chunks.
   invariants: Claimed duplicates remain HashSet-deduped; expanded claimed duplicates validate repeatedly but do not write; expanded unclaimed duplicates remain a PK error with full rollback. Missing/non-Deleting claimed and existing unclaimed conflicts, same/overlap concurrent first winner, caller cleanup/error mapping and one timestamp remain exact.
-  next_action: Fixed owner implements only the validated unclaimed INSERT loop, adds the full subset/duplicate/concurrency/failure matrix, obtains fixed-reviewer approval and submits one commit.
-  validation: Planned coverage: empty combinations; claimed-not-expanded; missing/Blocked/Deleted claimed; existing unclaimed; all-claimed and claimed duplicate; mixed new rows; same/cross-chunk unclaimed duplicates; 101 rows/timestamp; second-chunk trigger rollback; two-runtime same/overlap extensions and caller result mapping.
-  commit: pending
+  implementation: One file. The owner added a private 100-row extension chunk bound, derived owned unclaimed IDs directly from expanded order through the existing claimed HashSet, and emitted ordinary multi-row INSERTs with at most 300 binds in the unchanged immediate transaction and timestamp.
+  independent_review: Fixed reviewer passed the initial implementation, the named-lifetime test fix and final churn cleanup. No blocking or non-blocking finding remains; validation, lock, projection, duplicate and concurrency semantics were confirmed unchanged.
+  next_action: PM accepted the implementation and review evidence; merge to canonical main and rerun the focused extension tests plus state check.
+  validation: After an initial E0716 compile failure from temporary `&[claimed_id]` values crossing `tokio::join!`, the owner introduced named `claimed_set` values and passed four focused extension tests plus `cargo check -p state`, targeted rustfmt and diff check. Coverage proves all subset/conflict states, claimed and unclaimed duplicates, 101 rows/timestamp, second-chunk rollback and same/overlap two-runtime winner behavior.
+  commit: owner `f1f4d5872560179a47f119ec9866b941118b1a4c`
 
 - id: code-health-134-agent-deletion-admission-insert-batching-audit
   owner: /self/owner_dev
