@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `9e191265b`; follows code-health-132 audit but owns only the final Deleted tombstone upsert loop
   files: `codex-rs/state/src/runtime/threads.rs::delete_thread_subtree`, direct callers and focused deletion tests only
   base_commit: 9e191265b
-  status: go_implementation_in_progress
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether the final per-thread Deleted tombstone targeted-upsert loop can be conservatively chunked without changing preceding edge/thread DELETE ordering, returned delete count, duplicate-ID behavior, timestamp or full transaction rollback.
   constraints: Read-only audit first; no batching or reordering of edge/thread DELETEs, no change to rows-affected accumulation, transaction mode, schema/API/state machine or other deletion paths.
   go_gate: Prove duplicate input effects on DELETE count and tombstones, existing state overwrite, missing threads, empty input, timestamp, bind limits and later-chunk failure rollback of all preceding deletes. Otherwise return NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: The two DELETE loops remain unchanged. Final tombstones move from N three-bind targeted-upsert executions to `ceil(N/100)` exact multi-row upserts with at most 300 binds in the same transaction and timestamp.
   implementation_shape: Preserve both DELETE loops and count accumulation byte-for-byte. Prebuild owned IDs for only the final loop, then use 100-row QueryBuilder chunks with the exact `ON CONFLICT(thread_id) DO UPDATE SET state=excluded.state, updated_at_ms=excluded.updated_at_ms`.
   invariants: Empty count, unique existing-thread count under duplicates, missing-thread tombstones, existing state overwrite, timestamp and caller result remain exact; any second-chunk error restores all thread rows, spawn edges, old states and earlier tombstones.
-  next_action: Fixed owner implements only the final tombstone loop, adds the full duplicate/count/failure matrix, obtains fixed-reviewer approval and submits one commit.
-  validation: Planned coverage: empty; single/multi; missing; duplicate existing/missing and returned count; Deleting/Blocked/Deleted overwrite; 101 tombstones and one timestamp; second-chunk trigger proving threads, edges and old states all restore; direct return contract.
-  commit: pending
+  implementation: One file. The owner added a private 100-row tombstone chunk bound, preserved input order through owned IDs and emitted exact targeted multi-row upserts with at most 300 binds after the two unchanged DELETE loops.
+  independent_review: Fixed reviewer returned final Pass with no blocking or non-blocking finding and confirmed DELETE/count ownership, conflict semantics, duplicate/missing behavior and full second-chunk transaction rollback evidence.
+  next_action: PM accepted the implementation and review evidence; merge to canonical main and rerun focused subtree-delete tests plus state check.
+  validation: Owner passed two focused `delete_thread_subtree` tests and `cargo check -p state`; targeted rustfmt and diff check passed. Coverage proves empty/single/multi, missing and duplicate IDs with exact returned count, all prior states, 101 rows/timestamp, and a second-chunk trigger restoring 101 threads, two edges, the 34/34/33 old-state distribution and earlier tombstones; retry succeeds with count 101 and full deletion.
+  commit: owner `e2d2b4c6348612f505e63a71154a359958af5b3c`
 
 - id: code-health-135-agent-deletion-extension-insert-batching-audit
   owner: /self/owner_dev
