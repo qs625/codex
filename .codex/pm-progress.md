@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `69dd52722`; follows code-health-132 audit but owns only extension's validated unclaimed INSERT loop
   files: `codex-rs/state/src/runtime/threads.rs::extend_agent_subtree_deletion`, direct callers and focused extension/concurrency tests only
   base_commit: 69dd52722
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether the already-validated expanded-minus-claimed ordinary INSERT loop can be conservatively chunked without changing claimed Deleting validation, unclaimed absence gate, duplicate-input failure, concurrent extension ownership or rollback.
   constraints: Read-only audit first; no change to BEGIN IMMEDIATE, per-ID validation SELECTs, claimed filtering, caller API/results, admission/set/delete/clear paths or actual deletion.
   go_gate: Prove claimed/expanded subset behavior, missing/non-Deleting claimed conflicts, existing unclaimed conflicts, duplicate expanded IDs, concurrent same/overlap extensions, timestamp, bind limit and later-chunk rollback. Otherwise return NO-GO.
@@ -43,9 +43,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Claimed duplicates remain HashSet-deduped; expanded claimed duplicates validate repeatedly but do not write; expanded unclaimed duplicates remain a PK error with full rollback. Missing/non-Deleting claimed and existing unclaimed conflicts, same/overlap concurrent first winner, caller cleanup/error mapping and one timestamp remain exact.
   implementation: One file. The owner added a private 100-row extension chunk bound, derived owned unclaimed IDs directly from expanded order through the existing claimed HashSet, and emitted ordinary multi-row INSERTs with at most 300 binds in the unchanged immediate transaction and timestamp.
   independent_review: Fixed reviewer passed the initial implementation, the named-lifetime test fix and final churn cleanup. No blocking or non-blocking finding remains; validation, lock, projection, duplicate and concurrency semantics were confirmed unchanged.
-  next_action: PM accepted the implementation and review evidence; merge to canonical main and rerun the focused extension tests plus state check.
-  validation: After an initial E0716 compile failure from temporary `&[claimed_id]` values crossing `tokio::join!`, the owner introduced named `claimed_set` values and passed four focused extension tests plus `cargo check -p state`, targeted rustfmt and diff check. Coverage proves all subset/conflict states, claimed and unclaimed duplicates, 101 rows/timestamp, second-chunk rollback and same/overlap two-runtime winner behavior.
-  commit: owner `f1f4d5872560179a47f119ec9866b941118b1a4c`
+  next_action: Low-risk state write batching is merged and canonical-validated; include canonical merge `b96a3ba76` in the next complete Runtime Capsule.
+  validation: After an initial E0716 compile failure from temporary `&[claimed_id]` values crossing `tokio::join!`, the owner introduced named `claimed_set` values and passed four focused extension tests plus `cargo check -p state`, targeted rustfmt and diff check. Canonical main reran all four tests and state check successfully, restored Cargo.lock ordering noise and passed diff check. Coverage proves all subset/conflict states, claimed and unclaimed duplicates, 101 rows/timestamp, second-chunk rollback and same/overlap two-runtime winner behavior.
+  delivery: `pending_capsule_delivery` from canonical merge `b96a3ba76`; current installed release remains `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from source `aae168a059e81df32985497572b4571bf811a2ee`.
+  commit: owner `f1f4d5872560179a47f119ec9866b941118b1a4c`; canonical merge `b96a3ba76`
 
 - id: code-health-134-agent-deletion-admission-insert-batching-audit
   owner: /self/owner_dev
