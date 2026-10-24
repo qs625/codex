@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-164 identified `relaunchApp` as unused but excluded it pending recovery-ownership analysis
   files: Root Worker renderer/preload/main relaunch IPC surface and internal restart-recovery owner only
   base_commit: 1a9723473
-  status: deletion_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Determine whether renderer-facing `relaunchApp` is an unused privileged bridge separable from the main-owned runtime/client restart recovery path, with a complete deletion boundary.
   constraints: Read-only. Exclude changing restart/recovery semantics, Runtime Capsule activation, app-server notifications, crash recovery UI and the internal relaunch owner.
   go_gate: GO requires proof that no production renderer or supported external entry invokes the bridge and that every real relaunch path calls the main-owned owner directly. Otherwise return NO-GO.
@@ -42,9 +42,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   deletion_scope: Remove the preload token, `codex:relaunchApp` handler and ambient method declaration; extend the existing VM registry test with method and literal-channel absence.
   invariants: App-server restart notifications, durable intent/handoff, expected restart bookkeeping, Launcher selection/commit/rollback, app-server stop/exit, renderer crash/safe-mode recovery and internal relaunch owners remain byte-for-byte unchanged.
   forbidden_path: Do not modify `requestClientRelaunch`, `appRelaunch`, runtime restart controller, crash recovery, Launcher, `request_runtime_restart`, health or platform-specific behavior.
-  next_action: Fixed canonical owner performs the three-surface deletion, obtains fixed-reviewer approval and runs bridge, lifecycle/crash recovery, error-boundary and Root Worker build validation.
-  validation: Read-only current and Git-history call-graph audit established the dead privileged surface and independent production owners; implementation validation pending.
-  commit: none
+  implementation: Removed the preload `relaunchApp` token, main `codex:relaunchApp` handler and ambient method declaration. Extended the VM registry test to prove the renderer method and literal channel are absent; all internal relaunch/recovery owners remain unchanged.
+  independent_review: Fixed reviewer Pass with no P0/P1/P2; confirmed the complete surface deletion, robust literal assertion, preserved internal owners and no unrelated restart churn.
+  next_action: Include `acce6d9c21cafed20e00e67741186f89f385156f` in the next complete Runtime Capsule with 163–164 and the existing pending low-risk batch.
+  validation: Owner passed preload 6/6, app lifecycle 30/30, AppErrorBoundary 6/6, Root Worker build (412 modules) and diff/artifact checks. PM independently inspected the four-file diff and reran preload plus app lifecycle tests (36/36).
+  commit: acce6d9c21cafed20e00e67741186f89f385156f
 
 - id: code-health-164-preload-invoke-surface-reachability
   owner: /self/owner_main
