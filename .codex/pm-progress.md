@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `35b12b5e7`; independent of code-health-71 and code-health-105 delivery
   files: `codex-rs/thread-service/src/session/events_history.rs`, `state/session.rs`, existing thread-service test-support helpers, and only tests currently calling raw `replace_history`
   base_commit: `35b12b5e7`
-  status: owner_validation_in_progress
+  status: canonical_merged_pending_capsule_delivery
   design_intent: Remove raw full-history replacement from production `Session`/`SessionState` ownership when every real consumer is test setup, and give that mutation an explicit narrow test-support owner without changing production compact/reconstruction semantics.
   current_problem_model: `Session::replace_history` and `SessionState::replace_history` are production-visible methods hidden by `allow(dead_code)`, yet exact inventory found roughly 27 consumers exclusively in test modules. They replace full model history and reference context and reset compact-window start, behavior used to construct tests rather than a runtime contract. Production compaction uses distinct `replace_compacted_history` and `replace_history_with_compact_window_start` paths that must remain.
   invariants: Preserve exact test fixture semantics, locking/order, reference context and `compact_window_start = None`; preserve production compact/reconstruction methods and behavior; retain any workspace `test-support` feature consumers explicitly required by policy; do not touch known turn-reconstruction failure assertions beyond mechanical setup migration.
@@ -43,9 +43,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   consumer_and_policy_evidence: Base inventory found two production method definitions plus 29 calls: 27 Session fixtures and two SessionState semantics, all inside thread-service's own `cfg(test)` modules. Workspace has cross-crate `thread-service/test-support` consumers, but none call raw history replacement, so the helper does not expand feature/public surface.
   implementation_progress: Added `session/history_test_support.rs`, declared only as `#[cfg(test)] pub(crate)`, with explicit Session and SessionState test extensions. Session retains one state lock with no await inside and delegates to the state helper; the state helper calls canonical `replace_history_with_compact_window_start(items, reference, None)`. All 29 callers mechanically use `replace_history_for_test`; the two production-visible wrappers and dead-code allowances are deleted. A state assertion proves an existing compact window resets to None; production compact/reconstruction APIs are unchanged.
   independent_review: Fixed reviewer returned static Pass, confirming cfg/feature visibility, exact trait imports, single-lock behavior, semantic equivalence and no missed external consumer.
-  next_action: Owner is running target rustfmt, focused state/stream/guardian/session families, compact/history coverage and test-support/all-target compile.
-  validation: pending
-  commit: pending
+  implementation: Added a crate-private `cfg(test)` history support extension implemented solely through the canonical locked replacement primitive. All 29 test callers now use `replace_history_for_test`; both production-visible raw replacement wrappers and dead-code allowances are deleted. Production compact/reconstruction APIs and code are unchanged.
+  next_action: Low-risk test-ownership cleanup is canonical merged and queued with code-health-105 for later batch Capsule delivery.
+  validation: Owner: exact state/stream/guardian/permissions/context/turn-flow/auto-compact tests pass; compact family 29/29 passes; thread-service test-support all-target no-run passes; target rustfmt and diff check pass. The thread_rollback filter has four independent pre-existing `Arc::get_mut` setup failures before helper invocation. Canonical main reran the compact family 29/29 successfully.
+  pending_capsule_delivery: canonical `8fab82f69`; currently installed release `sha256:16294a1fce7e1dba715ec27f67dc091e09bed769fb9a34400e8939aa406d8b5f`; includes pending code-health-105 merge `4ba3fb36d`.
+  commit: code `03d884c46`; canonical merge `8fab82f69`; completion record pending
 
 - id: code-health-105-mcp-refresh-snapshot-plan-dedup
   owner: /self/owner_dev
