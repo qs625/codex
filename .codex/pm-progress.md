@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-86-model-provider-info-test-module-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-86-model-provider-info-test-module-owner`
+  task_type: backend_test_module_compile_contract_fix
+  depends_on: canonical `9fd5a7a2a`; independent of code-health-71
+  files: `codex-rs/model-service-api/src/provider_info.rs`, missing/moved provider-info tests and only directly affected test ownership
+  base_commit: `9fd5a7a2a`
+  status: staging
+  design_intent: Reconcile the model provider-info test module declaration with its current owner while preserving meaningful provider contract coverage; do not delete the declaration merely to compile.
+  current_problem_model: `provider_info.rs:661` declares a tests module resolved as missing `model_provider_info_tests.rs`. Owner must determine whether the tests moved, were accidentally deleted during a split, or the path/name is stale.
+  invariants: Provider configuration/default/header/auth semantics, public API, production module layout and real test coverage remain unchanged.
+  prohibited_paths: No empty placeholder, no orphan-declaration deletion without coverage proof, no production behavior/API change, no broad test move, no warning suppression, and no bundling skill-service/config-types failures.
+  expected_shape: Audit repository/history/current equivalent tests; point to the true existing owner or restore only otherwise-lost provider-info contracts under a correctly named module, keeping coverage at the narrowest current owner.
+  regression_matrix: Model-service-api all-target and full tests; provider-info focused tests nonzero; exact stale-path/coverage ownership search; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit staging, sync/branch dev and dispatch owner.
+  validation: Canonical model-service-api all-target fails because `provider_info.rs:661 mod tests` resolves to nonexistent `src/model_provider_info_tests.rs`.
+  commit: Pending.
+
 - id: code-health-85-tool-types-discovery-test-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
