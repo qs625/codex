@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-83-analytics-test-assertion-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-83-analytics-test-assertion-owner`
+  task_type: backend_test_scope_compile_contract_fix
+  depends_on: canonical `34269711c`; independent of code-health-71
+  files: `codex-rs/analytics/src/analytics_client_tests/**` and only the closest shared tests module that currently leaks the assertion macro
+  base_commit: `34269711c`
+  status: staging
+  design_intent: Restore analytics test compilation by assigning the intended assertion macro to the actual assertion-owning leaf modules, removing accidental glob-import ownership without changing analytics behavior or expectations.
+  current_problem_model: Analytics all-target compilation reports ambiguous `assert_eq` in `analytics_client_tests/lifecycle_and_reviews.rs` because `use super::*` imports a macro from an outer test module that conflicts with the standard prelude. Owner must inventory all affected leaves/assertions before editing.
+  invariants: Analytics payloads, event lifecycle semantics, production API/visibility, test bodies and expectations remain unchanged.
+  prohibited_paths: No per-assertion qualification churn without module-level evidence, no replacing/removing assertions, no warning suppression, no production import/re-export change, no mass formatting, and no bundling skill-service/protocol/computer-use failures.
+  expected_shape: Remove an unused/leaking shared assertion import if the parent owns no assertions and explicitly import the intended macro at each actual assertion-owning leaf; otherwise choose the narrowest equivalent module boundary proven by inventory.
+  regression_matrix: Analytics all-target check and full tests; exact affected leaf/assertion counts; focused analytics-client tests nonzero; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit staging, sync/branch dev and dispatch owner.
+  validation: Canonical analytics all-target fails with E0659 ambiguous `assert_eq` in `analytics_client_tests/lifecycle_and_reviews.rs`; complete error inventory remains owner work.
+  commit: Pending.
+
 - id: code-health-82-rmcp-client-remote-exec-test-dependency-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
