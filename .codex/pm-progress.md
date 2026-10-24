@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-170-main-helper-dead-parameter-audit
+  owner: /self/owner_main
+  reviewer: pending only if a cleanup is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_internal_api_audit
+  depends_on: code-health-169 removed one proven legacy parameter from a named main helper
+  files: named internal helper declarations and static callers in Root Worker `electron/main.cjs` only
+  base_commit: 4c90cfe9c
+  status: discovery_in_progress
+  objective: Find at most one additional completely unread formal parameter on a named internal helper whose removal narrows a stale contract without changing behavior.
+  constraints: Read-only. Exclude IPC/EventEmitter/Electron callbacks, interface/adapter methods, destructured compatibility inputs, platform-specific branches, public exports and test fakes.
+  go_gate: GO requires exact body/reference/caller/reflection evidence and a focused seam; otherwise return NO-GO.
+  next_action: Fixed canonical owner performs an AST-assisted inventory plus manual ownership review, then reports one candidate or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-169-internal-thread-list-parameter-audit
   owner: /self/owner_main
   reviewer: pending only if a cleanup is approved
