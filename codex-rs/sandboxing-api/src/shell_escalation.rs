@@ -429,5 +429,5 @@ fn is_likely_sandbox_denied(sandbox_type: SandboxType, exec_output: &ExecToolCal
 }
 
 #[cfg(test)]
-#[path = "policy_engine_tests.rs"]
+#[path = "shell_escalation_tests.rs"]
 mod tests;
