@@ -30,19 +30,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-96-memories-extension-tool-name-owner`
   task_type: backend_test_contract_ownership_audit
-  depends_on: canonical `e95d304ba`; independent of code-health-71
+  depends_on: canonical/staging `8e9026ed1`; independent of code-health-71
   files: `codex-rs/ext/memories/src/tests.rs` and directly affected memories-extension tool registration/name tests only
-  base_commit: `e95d304ba`
-  status: staged_for_owner
+  base_commit: `8e9026ed1`
+  status: owner_complete_pending_canonical_merge
   design_intent: Reconcile the unused `memory_service::memory_extension_tool_name` test import with the current memory-extension registration contract: restore a narrowly missing name assertion if this test module is its intended owner, otherwise delete a proven stale import.
-  current_problem_model: Workspace all-target passes but warns that `memory_extension_tool_name` is unused in `ext/memories/src/tests.rs`; the file uses `memory_extension_tools`. The unused symbol may be residue after helper replacement, or evidence that exact tool-name coverage was silently lost.
+  current_problem_model: Workspace all-target warned that `memory_extension_tool_name` was unused in `ext/memories/src/tests.rs`. History and coverage show it was migration residue: the module deliberately retained an independent local name constructor while production owns the imported helper.
   invariants: Registered memory tool names, schemas, handlers, ordering, public API and production behavior remain unchanged unless a real current regression is first demonstrated and split for separate handling.
   prohibited_paths: No warning suppression, dummy read, assertion weakening, production behavior change to satisfy a stale test, speculative abstraction, broad memories refactor, or bundling TUI/CLI/agent-runtime warnings.
   expected_shape: Audit declaration/call sites, test history, neighboring registration/schema/name coverage and generated/provider-visible contract. Prefer deleting the import if exact-name ownership already exists elsewhere; add only the smallest faithful assertion if history proves this module lost that ownership.
   regression_matrix: Exact symbol/history/coverage inventory; focused memories-extension tests including any affected name/schema cases; crate all-target and full tests; workspace all-target proving the target warning absent; target rustfmt; `git diff --check`; fixed reviewer `/self/owner_dev/reviewer` Pass.
-  next_action: Owner creates the named branch, performs the audit and minimal evidence-backed change, validates, commits and reports merge-ready evidence.
-  validation: pending
-  commit: pending
+  history_and_ownership: `3602a14ef4` moved memory tools into memory-service and bulk-imported constants, backend, tool factory and `memory_extension_tool_name`, while retaining the pre-existing local `memory_tool_name`; the imported helper had no consumer from introduction. Production `ListTool`, `ReadTool` and `SearchTool` remain the helper's real owners. The extension test independently constructs expected `ToolName` values, so using the production helper there would weaken drift detection.
+  implementation: Deleted only the stale `memory_extension_tool_name` import. Exact namespace/local-name/order assertions, registration lookup, read/search schema paths, handlers, production code and public API are unchanged.
+  independent_review: Fixed reviewer `/self/owner_dev/reviewer` returned Pass with no blocking findings, confirmed the import was stale from introduction, and agreed no replacement assertion is needed because current independent coverage is stronger.
+  next_action: Complete in owner checkout; ready for canonical merge. This test-import-only cleanup requires no Runtime Capsule.
+  validation: Focused `tools_are_contributed_when_enabled` passes; memories-extension all-target locked check passes; full crate tests pass 8/8, including read/search success and legacy-schema rejection. Workspace all-target locked check passes and the target warning is absent; only independent existing TUI/CLI warnings remain. Target rustfmt check and `git diff --check` pass. User artifacts remain untouched.
+  commit: code `7f5ad77ee`; owner completion pending
 
 - id: code-health-95-state-phase2-duplicate-parent-import
   owner: /self/owner_dev
