@@ -4164,7 +4164,7 @@ async fn isolated_compact_does_not_replay_after_partial_business_output() {
 }
 
 #[tokio::test]
-async fn built_tools_include_custom_agent_roles_in_spawn_agent_schema() {
+async fn built_tools_include_custom_agent_roles_in_default_agent_type_description() {
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
@@ -4194,23 +4194,12 @@ async fn built_tools_include_custom_agent_roles_in_spawn_agent_schema() {
     )
     .await
     .expect("build tool inputs");
-    let tool_specs = session.services.tool_service.model_visible_specs(
-        crate::session::turn::tool_service_request(&session, &turn_context, &tool_inputs),
-    );
-    let spawn_agent_type_description = tool_specs
-        .iter()
-        .find_map(|tool| match tool {
-            tool_service_api::ToolSpec::Function(tool) if tool.name == "spawn_agent" => tool
-                .parameters
-                .properties
-                .as_ref()
-                .and_then(|properties| properties.get("agent_type"))
-                .and_then(|schema| schema.description.as_deref()),
-            _ => None,
-        })
-        .expect("spawn_agent agent_type description");
 
-    assert!(spawn_agent_type_description.contains("custom: {\nCustom agent role.\n}"));
+    assert!(
+        tool_inputs
+            .default_agent_type_description
+            .contains("custom: {\nCustom agent role.\n}")
+    );
 }
 
 #[tokio::test]
