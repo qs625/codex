@@ -45,20 +45,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-153-sibling-service-duplicate-scan
   owner: /self/owner_main
-  reviewer: pending only if deletion is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_cross_repo_duplicate_discovery
   depends_on: skill-service cleanup pattern plus command/agent/context/tool NO-GO evidence; canonical main `f8acc725b`
   files: Rust source files directly under sibling `codex-rs/*-service/src` and `codex-rs/*-service-api/src` pairs only
   base_commit: c6bf6b556
-  status: discovery_in_progress
+  status: discovery_complete_no_go
   objective: Use exact content/blob and basename evidence to identify at most one further coherent group of duplicate service/API sources, then prove the non-API copies unreachable; otherwise return NO-GO.
   constraints: Read-only discovery; exact sibling pairs only, no semantic similarity guessing, no compiled implementation deletion, no behavior/API refactor and no previously closed crates.
   go_gate: Candidate copies must be exact blobs or byte-identical, the service-side copies must lack module/non-Rust consumers, and API owners must be active. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs the bounded exact-duplicate and reachability scan.
-  validation: pending
-  commit: none
+  audit_decision: NO-GO. Across 12 real service/API sibling pairs, 16 same-basename direct-source pairs produced zero exact Git blob or byte matches. Independent `cmp` verification confirmed the empty candidate set, so no reachability promotion was allowed.
+  rejected_path: Do not infer duplicates from semantic similarity, different basenames or nested files, or conflate API contracts with service implementations.
+  next_action: Closed without implementation.
+  validation: Read-only pair enumeration, blob hashing and independent byte comparison; no files changed or tests/builds run.
+  commit: progress-only
 
 - id: code-health-151-context-manager-source-audit
   owner: /self/owner_main
