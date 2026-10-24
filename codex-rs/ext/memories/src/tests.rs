@@ -18,7 +18,6 @@ use memory_service::LocalMemoriesBackend;
 use memory_service::MEMORY_TOOLS_NAMESPACE;
 use memory_service::READ_TOOL_NAME;
 use memory_service::SEARCH_TOOL_NAME;
-use memory_service::memory_extension_tool_name;
 use memory_service::memory_extension_tools;
 use pretty_assertions::assert_eq;
 use serde_json::json;
