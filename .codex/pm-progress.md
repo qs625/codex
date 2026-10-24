@@ -24,6 +24,27 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-105-mcp-refresh-snapshot-plan-dedup
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `perf/code-health-105-mcp-refresh-snapshot-plan-dedup`
+  task_type: app_server_performance_optimization
+  depends_on: canonical `1fcbea911`; independent of code-health-71
+  files: `codex-rs/app-server/src/mcp_refresh.rs`, directly affected MCP refresh tests, and only if necessary the existing config loader seam in `config_manager.rs`
+  base_commit: `1fcbea911`
+  status: staged_for_owner
+  design_intent: Within one MCP refresh operation, rebuild and plan an identical `LiveThreadConfigRefreshSnapshot` once rather than once per live thread, while retaining per-thread snapshot reads and all strict/best-effort semantics.
+  current_problem_model: Both strict and best-effort refresh list live thread ids and read each thread's typed refresh snapshot. `plan_refreshes` then unconditionally calls `load_latest_config_for_thread_refresh_snapshot` and MCP planning for every successful thread, so N threads with equal cwd/session layers repeat the same config discovery, file I/O and server planning N times. `LiveThreadConfigRefreshSnapshot` already has typed equality; no runtime/schema change is needed.
+  measurement_contract: Before optimization, add or use an injected loader/planner call counter proving two or more equal snapshots perform duplicate rebuilds. After optimization the same snapshots perform one rebuild/plan, distinct snapshots perform one each. Report the measured call-count before/after; do not claim wall-clock gains without a stable benchmark.
+  invariants: Continue reading every live thread snapshot; preserve per-thread ThreadNotFound/error classification, queue order, buffered concurrency, strict default-config preflight and all-planning-before-any-queue atomicity, best-effort per-item warning/continuation, refresh config content, hot-update visibility and one submitted refresh command per eligible thread.
+  prohibited_paths: No cross-call cache, watcher, global state, shared API/schema change, Hash requirement added to shared snapshot types, removal of strict preflight without separate proof, broad MCP/config refactor, behavior change for failures, restart/Launcher/UI/Windows changes.
+  expected_shape: Add the smallest per-call resolved-plan grouping/cache inside existing app-server planning. Prefer a bounded linear group keyed by snapshot equality if shared types are not Hash. Reuse one built `McpServerRefreshConfig` for equal snapshots and clone the small typed result into per-thread queue items. Keep thread-specific facts and commands separate.
+  regression_matrix: Existing strict/best-effort MCP refresh tests; equal snapshot loader/planner call count; distinct snapshots; one snapshot-group failure isolation in best effort; strict planning failure queues nothing; ThreadNotFound tolerance; queue order and one command per eligible thread; app-server debug build/all-target compile; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner establishes the call-count baseline, applies one per-call dedup optimization, obtains fixed-reviewer Pass, validates and reports. No release build/restart in dev.
+  validation: pending
+  commit: pending
+
 - id: code-health-104-agent-role-loader-single-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
