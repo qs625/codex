@@ -28,17 +28,21 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; fresh branch only after PM GO)
+  branch: `perf/code-health-119-db-only-listing-title-projection`
   task_type: bounded_read_only_listing_performance_audit
   depends_on: canonical `71a581a45` with code-health-116/118 installed effective; independent of code-health-71
   files: `codex-rs/rollout/src/list.rs`, rollout/thread-store listing entrypoints, and direct state-DB/filesystem fallback callers/tests
   base_commit: `71a581a45`
-  status: owner_audit_dispatched
+  status: owner_implementation_dispatched
   objective: Find at most one repeated scan/read/projection owner in thread listing where state-DB candidates and filesystem fallback duplicate work, especially metadata-only navigation paths. The candidate must remove or narrow a complete owner and preserve repair/fallback semantics.
   constraints: Read-only; no index/schema/cache/state, no change to `useStateDbOnly` contract, no eager history, no weakening stale/wrong-path repair, archive/source/provider/sort/cursor filters, or current-segment identity. Treat the two known listing/search test failures as baseline evidence, not permission to fix unrelated behavior.
   go_gate: Map exact production entrypoints and DB-only vs fallback paths; quantify scans/stats/prefix parses/sorts; identify a deletable/narrowable owner with stronger recurring benefit than one cold I/O; prove output/order/repair/error equivalence and a bounded regression matrix. Otherwise NO-GO.
-  next_action: Owner returns a GO/NO-GO evidence packet; PM decides whether to issue an implementation brief.
-  validation: pending read-only audit
+  audit_decision: GO. `useStateDbOnly` active/archived listing already receives complete `ThreadMetadata` rows from each SQL page query, but rollout drops durable initialized title and thread-store then performs a serial `get_thread(id)` for every unique row to recover metadata already present. Across K pages/M rows this is K list queries plus M redundant point reads; the target after-state is the same K page queries and zero per-row reads.
+  before_after_ownership: Before, state DB page query owns complete metadata, rollout projects nearly all fields but discards title, and thread-store owns a second per-row DB overlay. After, state-api owns one canonical initialized-title accessor, rollout carries that listing fact, StoredThread receives it, and the DB-only branch deletes the second overlay owner while retaining legacy-index fallback only for missing names. ScanAndRepair keeps its current overlay/retry/repair owner.
+  implementation_shape: Narrow changes in state-api thread metadata, rollout list/recorder, thread-store helpers/listing; no app-server production change, schema/index/cache/state or filesystem behavior. `ThreadItem` gains one additive optional title fact; all workspace literals are updated mechanically. DB-only skips per-row DB reads; non-DB paths remain byte-for-byte semantic owners.
+  compatibility_gate: `ThreadItem` is public, so the additive field can break external exhaustive struct literals/destructuring. Keep the field optional and additive, document the source-compatibility risk, and do not alter other fields or expose policy. If implementation needs a broader DTO/facade or app-server changes, stop for PM review.
+  next_action: Owner implements, fixed reviewer checks DB-only/non-DB ownership separation and public DTO minimality, then runs focused rollout/thread-store/app-server compile validation and commits dev only.
+  validation: Audit completed at exact base `71a581a45`; implementation/review/tests pending.
   commit: none
 
 - id: code-health-118-rollout-single-snapshot-projection-audit
