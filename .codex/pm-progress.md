@@ -26,19 +26,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-147-remove-orphaned-skill-service-tests
   owner: /self/owner_main
-  reviewer: pending only if deletion is approved
+  reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_dead_test_discovery
   depends_on: code-health-146 canonical `bb4afd454`; parent modules deleted after proof of unreachability
   files: `codex-rs/skill-service/src/injection_tests.rs`, `codex-rs/skill-service/src/invocation_utils_tests.rs`
   base_commit: 80bf28528
-  status: discovery_in_progress
+  status: deletion_approved
   objective: Prove the two residual test files are unreachable orphaned copies whose active equivalents live in `skill-service-api`, then delete them; otherwise return NO-GO.
   constraints: Discovery first; no deletion of API tests, no production/Cargo/BUILD/module changes and no unrelated cleanup.
   go_gate: Both files must lack any reachable parent/path/include consumer, their active test coverage must be mapped to API equivalents, and deletion must preserve both crate test inventories. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs bounded reachability and coverage-equivalence discovery.
-  validation: pending
+  audit_decision: GO for both files. Their sole dead parent `#[path]` declarations were removed in code-health-146, neither is an integration-test target, and no other path/include/script/codegen consumer exists.
+  coverage_equivalence: Each orphan is byte-identical to its active `skill-service-api` counterpart: injection tests share blob `1d4191de...` with 22 tests, and invocation utility tests share blob `ec7f7cc8...` with 10 tests. There is no unique dormant coverage to migrate.
+  before_after_ownership: Before, 597 lines of unreachable duplicate tests misleadingly coexist beside active API tests. After, only the compiled API parent modules and their canonical test files own the 32 cases.
+  implementation_shape: Delete exactly the two orphan files; no API test, Cargo, BUILD, lib root or production edit.
+  next_action: Owner deletes the two files, obtains fixed-reviewer approval, runs both complete crate test suites/checks, reference scans and the non-release app-server build.
+  validation: Read-only module/target/path/script/Bazel/history inspection plus identical blob and test-name/content comparison.
   commit: none
 
 - id: code-health-145-skill-render-hotspot-discovery
