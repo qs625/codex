@@ -33,12 +33,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-163 through 166 removed four proven dead renderer surfaces
   files: Root Worker preload `codexDesktop` exposure and `src/electron.d.ts` ambient interface only
   base_commit: abc331674
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Find at most one exact runtime/type parity mismatch that leaves a stale ambient method or an untyped production preload method, with a narrow ownership repair.
   constraints: Read-only. Exclude semantic type-quality improvements, event payload redesign, browser/terminal internal preloads, generated artifacts and broad interface regeneration.
   go_gate: GO requires exact method-name evidence after accounting for spread groups, aliases, subscription helpers and platform-conditional exposure, plus a real production/test consequence. Otherwise return NO-GO.
-  next_action: Fixed canonical owner computes and manually validates the exposure/declaration sets, then reports one ranked mismatch or NO-GO.
-  validation: pending
+  audit_decision: NO-GO. Executing the real preload in a temporary VM produced 80 `codexDesktop` own method keys; an independent TypeScript AST parse produced 80 ambient interface members with no duplicates. Both exact set differences are empty after expanding invoke groups, aliases, manual methods and subscription helpers.
+  exclusions_confirmed: `openBrowserDevTools` is runtime-present but ambient-optional; the name matches and optionality is semantic type precision outside this tranche. Browser-page/terminal preloads and payload/return type quality remain excluded. The four surfaces removed by 163–166 are absent on both sides.
+  next_action: Closed. Do not regenerate or churn the interface without a new exact mismatch.
+  validation: Read-only VM/AST comparison completed; no tracked files, tests or untracked assets changed.
   commit: none
 
 - id: code-health-167-package-startup-contract-test-diagnosis
