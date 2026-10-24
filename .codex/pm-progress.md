@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `f1c12e2e1`; follows code-health-132 audit but owns only admission's post-validation INSERT loop
   files: `codex-rs/state/src/runtime/threads.rs::begin_agent_subtree_deletion`, direct callers and focused admission/concurrency tests only
   base_commit: f1c12e2e1
-  status: go_implementation_in_progress
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether the already-validated N ordinary admission INSERTs can be conservatively chunked without changing BEGIN IMMEDIATE first-winner semantics, all-absent gate, duplicate-input failure or rollback.
   constraints: Read-only audit first; no change to per-ID validation SELECTs, transaction mode, admission result enum, state schema, extend/set/delete/clear paths or actual deletion.
   go_gate: Prove concurrent winner behavior, duplicate input failure, existing Deleting/Blocked/Deleted outcomes, empty input, global timestamp, bind limits and later-chunk rollback with focused tests. Otherwise return NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before: N ordinary INSERT executions with three binds after N unchanged validation SELECTs. After: `ceil(N/100)` ordinary multi-row INSERT executions with at most 300 binds, still after the same validation and inside the same immediate transaction and one timestamp.
   implementation_shape: Preserve empty error, transaction mode and every validation query/order. Prebuild owned ID strings only after the all-absent gate, then issue 100-row ordinary QueryBuilder INSERT chunks with no conflict clause.
   invariants: Same/overlap-set concurrent runtimes yield one Started winner and a Conflict loser; duplicate input remains an SQL error with zero rows even across chunks; all Deleted/Deleting/Blocked results, one timestamp, caller mappings and rollback remain exact.
-  next_action: Fixed owner implements only the post-validation INSERT loop, adds the full concurrency/duplicate/failure matrix, obtains fixed-reviewer approval and submits one commit.
-  validation: Planned coverage: empty error; single/multi Started; all Deleted AlreadyDeleted; Deleting/Blocked Conflict; same- and cross-chunk duplicates; 101 rows and one timestamp; second-chunk trigger failure; two-runtime same-set and overlap-set first winner; existing caller mapping coverage.
-  commit: pending
+  implementation: One file. The owner added a private 100-row admission chunk bound, prebuilt owned IDs only after all validation passed, and emitted ordinary QueryBuilder multi-row INSERTs with at most 300 binds under the unchanged immediate transaction and timestamp.
+  independent_review: Fixed reviewer returned final Pass with no blocking or non-blocking finding, confirming lock/validation preservation, SQL/bind order and lifetimes, duplicate/trigger rollback and the two-runtime concurrency evidence.
+  next_action: PM accepted the implementation and review evidence; merge to canonical main and rerun the focused admission tests plus state check.
+  validation: Owner passed four focused admission tests and `cargo check -p state`; targeted rustfmt and diff check passed. Coverage proves empty error, single/multi Started, all Deleted AlreadyDeleted, Deleting/Blocked Conflict, same- and cross-chunk duplicate errors with zero rows, 101 rows with one timestamp, second-chunk trigger rollback, and unique Started/Conflict outcomes for two-runtime same-set and overlap-set races with no loser-only residue.
+  commit: owner `c71afb977ecfcb34b36ac4e53048515132734b3e`
 
 - id: code-health-133-phase2-selection-mark-batching-audit
   owner: /self/owner_main
