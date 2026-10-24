@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-77-config-requirements-network-permission-test-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-77-config-requirements-network-permission-test-owner`
+  task_type: backend_test_compile_contract_fix
+  depends_on: canonical `2733502ad`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/config-requirements/src/config_requirements.rs` test-only network permission type references and only directly required import/module ownership surface
+  base_commit: `2733502ad`
+  status: staging
+  design_intent: Restore config-requirements all-target compilation by making network permission tests reference the current owning types through the narrowest valid test import, without widening the production API or restoring obsolete ownership.
+  current_problem_model: Canonical workspace all-target check now advances beyond memory-service and fails with seven E0422 errors in `config_requirements.rs` tests because `NetworkDomainPermissionsToml` and `NetworkUnixSocketPermissionsToml` are not in scope. Owner must identify the current type owner and the history that left these test references stale before editing.
+  invariants: Network permission parsing, requirement enforcement, serialized config shape, production imports/API/visibility and test expectations remain unchanged.
+  prohibited_paths: No new compatibility re-export solely for tests, no production visibility expansion, no schema/type duplication, no changing test expectations, no warning suppression, and no bundling later state-test or warning failures.
+  expected_shape: Audit the type declarations, module imports and relevant history; then add or qualify only the narrowest test-scoped references required by the seven existing constructions, or stop if the errors reveal a real production contract gap.
+  regression_matrix: Config-requirements all-target check and full tests; exact missing-type/reference search; workspace all-target progress beyond this crate with next independent failure recorded; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit this staging record, sync/branch the fixed dev checkout and dispatch the owner.
+  validation: Canonical `cargo check --manifest-path codex-rs/Cargo.toml --workspace --all-targets` fails first at lines 2220-2402 with seven E0422 missing-type errors for the two network permission TOML types.
+  commit: Pending.
+
 - id: code-health-76-memory-service-local-test-backend-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
