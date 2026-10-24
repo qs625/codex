@@ -127,11 +127,6 @@ const TMUX_OPTION_NAMES: &[&str] = &[
 const NARROW_TERMINAL_COLUMNS: u16 = 80;
 const NARROW_TERMINAL_ROWS: u16 = 24;
 
-/// Options for building a local Codex diagnostic report.
-///
-/// The command always runs the full bounded diagnostic set. Human output includes
-/// detailed diagnostics by default; --summary keeps the terminal output compact.
-
 include!("doctor_parts/report_types.rs");
 include!("doctor_parts/auth_and_terminal.rs");
 include!("doctor_parts/provider_checks.rs");
