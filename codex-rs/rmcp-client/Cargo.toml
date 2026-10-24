@@ -67,6 +67,7 @@ webbrowser = { workspace = true }
 which = { workspace = true }
 
 [dev-dependencies]
+codex-exec-server = { workspace = true }
 codex-utils-cargo-bin = { workspace = true }
 plugin-service-api = { workspace = true }
 pretty_assertions = { workspace = true }

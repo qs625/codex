@@ -3344,6 +3344,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "codex-config-types",
+ "codex-exec-server",
  "codex-exec-server-protocol",
  "codex-keyring-store",
  "codex-utils-cargo-bin",
