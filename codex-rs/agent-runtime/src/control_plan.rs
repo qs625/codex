@@ -685,7 +685,6 @@ mod tests {
 
     #[test]
     fn list_agents_plan_root_prefix_does_not_match_project_root_paths() {
-        let root = AgentPath::root();
         let root_worker = AgentPath::try_from("/root/worker").expect("root worker path");
         let project = AgentPath::try_from("/project").expect("project path");
         let root_thread = ThreadId::new();
