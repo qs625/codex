@@ -30,17 +30,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-88-permissions-service-api-test-dependency-owner`
   task_type: backend_test_dependency_ownership_fix
-  depends_on: canonical `8ac97d63f`; independent of code-health-71 and skill-service
+  depends_on: canonical `b43acb16c`; independent of code-health-71 and skill-service
   files: `codex-rs/permissions-service-api/Cargo.toml`, `codex-rs/permissions-service-api/src/amend.rs`, and the exact lockfile edges only if required
-  base_commit: `8ac97d63f`
-  status: staged_for_owner
+  base_commit: `b43acb16c`
+  status: owner_deving
   design_intent: Restore the permissions-service-api amend tests' direct test dependency ownership while keeping both dependencies out of the production graph and preserving the existing filesystem contract tests.
   current_problem_model: After code-health-87, canonical workspace all-target reaches `permissions-service-api/src/amend.rs` and fails because its test module imports `pretty_assertions::assert_eq` and `tempfile::tempdir` without manifest declarations.
   invariants: Production dependencies, public API, permission amendment behavior, filesystem assertions and unrelated crates remain unchanged.
   prohibited_paths: No production dependency, no replacement ad-hoc temporary directory, no downgrade to standard assertions without ownership/history evidence, no test deletion/ignore, no warning suppression, and no bundling skill-service or unrelated warnings.
   expected_shape: Audit split history and current direct uses, then declare only the directly required test dependencies under `[dev-dependencies]`; update only exact lockfile package edges required by Cargo.
   regression_matrix: Permissions-service-api all-target check and full tests; normal/dev dependency graph inspection; workspace all-target progression; target formatting only if source changes; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner_dev to canonical, create the task branch, implement the minimal ownership repair, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  next_action: Owner is auditing amend test usage, split history and dependency ownership before the minimal dev-dependency repair and fixed-reviewer review.
   validation: Canonical workspace all-target passes config-types and fails with E0432 for `pretty_assertions` and `tempfile` at amend.rs:198-199. Skill-service and existing warnings remain independent and excluded.
   commit: pending
 
