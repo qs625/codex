@@ -33,11 +33,15 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical current main; independent of code-health-127 and claim state machine
   files: `codex-rs/state/src/runtime/threads.rs::persist_dynamic_tools`, direct callers and focused persistence tests only
   base_commit: pending sync to current canonical
-  status: audit_in_progress
+  status: implementation_in_progress
   objective: Determine whether N serial dynamic-tool INSERT…ON CONFLICT DO NOTHING statements in one transaction can be replaced by QueryBuilder chunked multi-row inserts while preserving first-write/position/partial-existing/error semantics.
   constraints: Read-only audit first; no schema/index/API change, no replacement semantics, no tool reordering, no weakened JSON serialization errors and no dynamic-tool lifecycle rewrite.
   go_gate: Prove multi-row conflict behavior for empty/full/partial-existing positions, bind limits and transaction rollback; quantify N statements to bounded chunks and provide focused tests. Otherwise return NO-GO.
-  next_action: Fixed owner audits in parallel with the canonical code-health-127 Capsule build and returns a full implementation brief or NO-GO. No product-code change is authorized yet.
+  audit_decision: GO. Dynamic tools are immutable first-write data keyed by `(thread_id, position)`. The current single transaction holds SQLite writer ownership across all N inserts, so chunked multi-row inserts in the same transaction preserve concurrent first-writer behavior, per-position partial-existing conflict handling and rollback.
+  before_after_ownership: Before: begin + N INSERT executions/awaits + commit with 7N binds. After: pre-serialize the same schemas, then begin + `ceil(N/100)` QueryBuilder multi-row INSERT executions + commit with the same 7N binds. A 100-row chunk uses 700 variables and stays below the traditional 999 limit.
+  implementation_shape: In `threads.rs`, keep None/empty early returns and original global position numbering; pre-serialize schema strings, then use a file-private 100-row chunk constant and QueryBuilder `push_values` with targeted `ON CONFLICT(thread_id, position) DO NOTHING`. All chunks share one transaction. Do not use `INSERT OR IGNORE`, replace/update, pre-selects or chunk-local positions.
+  invariants: Full/partial existing positions retain first-written content; missing positions insert; get order remains position ascending; namespace/defer/schema roundtrip is unchanged; serialization or any chunk SQL error leaves zero newly committed rows; concurrent writers cannot produce a mixed committed set under the existing transaction-level writer lock.
+  next_action: Fixed owner implements the state-only batching, obtains fixed-reviewer approval, runs focused state tests/check and submits one commit.
   validation: pending
   commit: pending
 
