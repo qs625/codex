@@ -28,17 +28,21 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: pending owner audit branch
+  branch: perf/code-health-135-agent-deletion-extension-insert-batching-audit
   task_type: bounded_read_only_concurrent_state_write_audit
   depends_on: canonical main `69dd52722`; follows code-health-132 audit but owns only extension's validated unclaimed INSERT loop
   files: `codex-rs/state/src/runtime/threads.rs::extend_agent_subtree_deletion`, direct callers and focused extension/concurrency tests only
   base_commit: 69dd52722
-  status: audit_pending_dispatch
+  status: go_implementation_in_progress
   objective: Determine whether the already-validated expanded-minus-claimed ordinary INSERT loop can be conservatively chunked without changing claimed Deleting validation, unclaimed absence gate, duplicate-input failure, concurrent extension ownership or rollback.
   constraints: Read-only audit first; no change to BEGIN IMMEDIATE, per-ID validation SELECTs, claimed filtering, caller API/results, admission/set/delete/clear paths or actual deletion.
   go_gate: Prove claimed/expanded subset behavior, missing/non-Deleting claimed conflicts, existing unclaimed conflicts, duplicate expanded IDs, concurrent same/overlap extensions, timestamp, bind limit and later-chunk rollback. Otherwise return NO-GO.
-  next_action: Fixed owner audits only the post-validation extension INSERT owner from the synced canonical baseline and reports GO/NO-GO before implementation.
-  validation: pending
+  audit_decision: GO. Empty inputs and claimed-not-in-expanded fail before the transaction. Under `BEGIN IMMEDIATE`, ordered validation requires every claimed position to exist as Deleting and every unclaimed position to be absent; only then does one timestamp feed ordinary INSERTs for expanded positions not in the claimed HashSet.
+  before_after_ownership: Validation remains M ordered SELECTs. Before writing uses U ordinary INSERT executions with three binds, where U counts unclaimed positions in expanded input. After uses `ceil(U/100)` ordinary multi-row INSERT executions with at most 300 binds, in the same transaction and timestamp.
+  implementation_shape: Preserve the claimed HashSet, subset gate, transaction and every validation query. Build owned unclaimed IDs directly from `expanded.iter().filter(...)` in original order without deduplication, then issue 100-row ordinary INSERT chunks.
+  invariants: Claimed duplicates remain HashSet-deduped; expanded claimed duplicates validate repeatedly but do not write; expanded unclaimed duplicates remain a PK error with full rollback. Missing/non-Deleting claimed and existing unclaimed conflicts, same/overlap concurrent first winner, caller cleanup/error mapping and one timestamp remain exact.
+  next_action: Fixed owner implements only the validated unclaimed INSERT loop, adds the full subset/duplicate/concurrency/failure matrix, obtains fixed-reviewer approval and submits one commit.
+  validation: Planned coverage: empty combinations; claimed-not-expanded; missing/Blocked/Deleted claimed; existing unclaimed; all-claimed and claimed duplicate; mixed new rows; same/cross-chunk unclaimed duplicates; 101 rows/timestamp; second-chunk trigger rollback; two-runtime same/overlap extensions and caller result mapping.
   commit: pending
 
 - id: code-health-134-agent-deletion-admission-insert-batching-audit
