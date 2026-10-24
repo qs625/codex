@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-117-thread-store-live-history-read-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; fresh branch only after PM GO)
+  task_type: bounded_read_only_performance_and_ownership_audit
+  depends_on: canonical `97ff48313` including code-health-116; independent of code-health-71
+  files: `codex-rs/thread-store/src/local/read_thread.rs`, direct summary/history helpers, and only caller/test evidence necessary to distinguish live/read-by-path/fallback paths
+  base_commit: `97ff48313`
+  status: owner_audit_dispatched
+  objective: Determine whether include-history live-writer or explicit rollout-path reads still open/parse the same rollout separately for summary/SessionMeta and full history, and whether one summary-read owner can be removed while deriving exactly equivalent metadata from the single full snapshot.
+  constraints: Read-only. Do not modify code; do not extend code-health-116 opportunistically; no cache/index/schema/state, public rollout API change, live/persisted authority change, broad metadata projection rewrite, or weakened title/preview/git/archive/path semantics.
+  go_gate: Enumerate exact call chains and repeated operation counts by path, identify the removable old owner, prove all summary fields and fallback/error semantics can be derived from one snapshot, and show a bounded regression matrix. NO-GO if it merely trades a bounded prefix read for unconditional full parsing where history is not already requested, duplicates rollout parsing logic, or needs new retained state.
+  next_action: Owner returns GO/NO-GO evidence; PM decides whether a distinct tranche is justified.
+  validation: pending read-only audit
+  commit: none
+
 - id: code-health-116-thread-store-rollout-read-ownership-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
