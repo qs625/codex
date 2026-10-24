@@ -30,15 +30,19 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_state_write_batching_audit
-  depends_on: canonical main `cfb662234`; independent of code-health-130 file and contract
+  depends_on: canonical main `4c7472dd6`; independent of code-health-130 file and contract
   files: `codex-rs/state/src/runtime/agent_jobs.rs::create_agent_job`, direct callers and focused agent-job state tests only
-  base_commit: cfb662234
-  status: audit_pending_dispatch
+  base_commit: 4c7472dd6
+  status: go_implementation_in_progress
   objective: Determine whether agent-job creation's one parent INSERT plus N serial item INSERT statements can use conservative QueryBuilder chunked multi-row item inserts without changing atomic creation, item order/identity, duplicate/error or empty-job behavior.
   constraints: Read-only audit first; no schema/index/API/status-machine change, no ID generation change, no silent conflict handling and no job execution/cancellation rewrite.
   go_gate: Prove parent-plus-items transaction ownership, item key/order and bind limits, empty input contract, duplicate identifiers, later-chunk rollback and exact returned job semantics; quantify before/after statements and focused tests. Otherwise return NO-GO.
-  next_action: Fixed canonical owner performs the audit independently of code-health-130, reports GO/NO-GO evidence, and only implements after a proven GO using its fixed reviewer.
-  validation: pending
+  audit_decision: GO. Creation already owns one transaction containing the parent INSERT and all ordinary item INSERTs. Item identity is `(job_id, item_id)` with a parent FK; there is no row-index/source unique constraint. Empty input validly creates only the parent, while duplicate item identity must remain a propagated constraint error.
+  before_after_ownership: Before: one parent INSERT plus N item INSERT executions/awaits with eight binds per item, then commit and `get_agent_job` readback. After: the same parent statement plus `ceil(N/chunk)` item INSERT executions in the same transaction, with commit/readback unchanged.
+  implementation_shape: Add only a file-private conservative chunk bound and QueryBuilder multi-row ordinary INSERT in `agent_jobs.rs`. Keep JSON serialization in the transaction and in input/chunk order; do not add conflict handling or alter ID generation.
+  invariants: Parent and every item remain atomically created; empty jobs remain valid; item IDs/content/status/order facts and returned job are equivalent; duplicate/constraint errors propagate; any later-chunk failure leaves neither parent nor partial items.
+  next_action: Fixed canonical owner implements the one-file batching, proves cross-chunk duplicate rollback without a production hook, obtains fixed-reviewer approval and commits on main.
+  validation: Planned coverage: empty/single/multi creation, ordered IDs/content, more than one chunk, duplicate `(job_id,item_id)` in a later chunk with parent/items absent afterward, existing readback/progress behavior; then focused tests, `cargo check -p state`, targeted rustfmt and diff check.
   commit: pending
 
 - id: code-health-130-thread-skills-batch-insert-audit
