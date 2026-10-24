@@ -28,12 +28,12 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: pending owner audit branch
+  branch: perf/code-health-129-dynamic-tools-batch-insert-audit
   task_type: bounded_read_only_state_write_batching_audit
   depends_on: canonical current main; independent of code-health-127 and claim state machine
   files: `codex-rs/state/src/runtime/threads.rs::persist_dynamic_tools`, direct callers and focused persistence tests only
-  base_commit: pending sync to current canonical
-  status: implementation_in_progress
+  base_commit: aae168a059e81df32985497572b4571bf811a2ee
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether N serial dynamic-tool INSERT…ON CONFLICT DO NOTHING statements in one transaction can be replaced by QueryBuilder chunked multi-row inserts while preserving first-write/position/partial-existing/error semantics.
   constraints: Read-only audit first; no schema/index/API change, no replacement semantics, no tool reordering, no weakened JSON serialization errors and no dynamic-tool lifecycle rewrite.
   go_gate: Prove multi-row conflict behavior for empty/full/partial-existing positions, bind limits and transaction rollback; quantify N statements to bounded chunks and provide focused tests. Otherwise return NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before: begin + N INSERT executions/awaits + commit with 7N binds. After: pre-serialize the same schemas, then begin + `ceil(N/100)` QueryBuilder multi-row INSERT executions + commit with the same 7N binds. A 100-row chunk uses 700 variables and stays below the traditional 999 limit.
   implementation_shape: In `threads.rs`, keep None/empty early returns and original global position numbering; pre-serialize schema strings, then use a file-private 100-row chunk constant and QueryBuilder `push_values` with targeted `ON CONFLICT(thread_id, position) DO NOTHING`. All chunks share one transaction. Do not use `INSERT OR IGNORE`, replace/update, pre-selects or chunk-local positions.
   invariants: Full/partial existing positions retain first-written content; missing positions insert; get order remains position ascending; namespace/defer/schema roundtrip is unchanged; serialization or any chunk SQL error leaves zero newly committed rows; concurrent writers cannot produce a mixed committed set under the existing transaction-level writer lock.
-  next_action: Fixed owner implements the state-only batching, obtains fixed-reviewer approval, runs focused state tests/check and submits one commit.
-  validation: pending
-  commit: pending
+  implementation: One file, +134/-17. The owner added a private 100-row chunk bound, pre-serialized every schema before opening the transaction, retained global positions, and executed each QueryBuilder multi-row insert with 700 binds inside the original shared transaction and targeted position conflict clause.
+  independent_review: Fixed reviewer passed the implementation in the first round with no findings. Review confirmed bind order/lifetimes, first-write and partial-existing behavior, global ordering, None/empty handling and the 101-tool chunk boundary.
+  next_action: PM accepted the owner/reviewer evidence; commit is ready for canonical non-fast-forward merge and canonical validation.
+  validation: Owner passed two focused `persist_dynamic_tools` tests, `cargo check -p state`, rustfmt and diff check. Focused coverage includes None/empty, first-write plus partial-existing positions, namespace Some/None, defer values, nested schema roundtrip and 101 tools across two chunks. No injected second-chunk rollback test; the unchanged single-transaction structure provides the rollback boundary and reviewer judged this non-blocking.
+  commit: owner `da6a83886c7dcdd542bb21f0f41a0ad0dcfc4d70`
 
 - id: code-health-128-memory-startup-claim-batching-audit
   owner: /self/owner_dev
@@ -74,7 +76,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical current main; independent of recent thread/subscription paths
   files: `codex-rs/state/src/runtime/memories.rs::record_stage1_output_usage`, direct state-api bridge/callers and focused usage/ranking tests only
   base_commit: pending sync to current canonical
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Determine whether N serial UPDATE statements inside one transaction can be replaced by one existing QueryBuilder/CTE update while preserving duplicate-ID increment multiplicity, missing-row behavior, shared timestamp and rows-affected contract.
   constraints: Read-only audit first; no schema/index/cache/state, no change to citation detection or ranking semantics, no dedup that loses multiplicity, no SQL business-schema duplication and no broad memory-pipeline rewrite.
   go_gate: Prove SQLite/SQLx-supported one-statement shape for empty/single/duplicate/missing IDs and parameter limits; quantify statements/round trips before/after; preserve exact updated-row return semantics and transaction/error atomicity with focused tests. Otherwise return NO-GO.
@@ -84,9 +86,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Duplicate IDs increment and count once per occurrence; missing rows are ignored; NULL usage starts at zero; every updated row receives the same timestamp; any chunk failure rolls back earlier chunks; no citation parser, ranking, state API, schema or index change.
   implementation: Two files, +143/-12. A BTreeMap aggregates stable owned ID/count pairs; each 400-entry chunk builds one 801-bind-or-fewer VALUES CTE UPDATE…RETURNING inside a shared transaction and timestamp. Returned existing IDs are binary-searched in the sorted chunk and contribute their original multiplicity. No API/schema/caller change.
   independent_review: Fixed reviewer found only trailing whitespace in round one; the owner removed it and added an explicit cross-chunk equal-timestamp assertion. Final Pass confirmed SQL/bind order and lifetimes, multiplicity, missing/NULL behavior, chunk boundary and transaction rollback structure.
-  next_action: Low-risk state write batching is merged; include in the next complete Runtime Capsule.
+  next_action: Complete; merged and installed effective.
   validation: Owner passed three focused record-stage1-usage tests and state check, targeted package rustfmt and diff check. Canonical main reran all three focused tests and state check successfully. Cargo.lock and unrelated runtime import-order noise were restored.
-  delivery: `pending_capsule_delivery` from canonical merge `6690a9feb`; current installed release is `sha256:b980df7001fa52197cfc15ff7bbae4ad490b75044719b6baaf49a41b36666784` from source `945834e7684cb09766b07b4ad0cbace79bcd4d85`.
+  delivery: `canonical_merged_installed_effective` in schema-v2/293-entry Runtime Capsule `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from canonical source `aae168a059e81df32985497572b4571bf811a2ee`. Deep strict codesign passed with ad-hoc identifier `com.openai.root-worker-prototype.runtime.dev`. Exact restart request `call_3cc4d400eea6482ba58d750ea8154a90`, activation `5840b1cb-196e-4cca-9c90-ba515991bf19`, source/new launch `32758-1792869551235` -> `32758-1792870665938`, commit/current control revision `340898` / `340915`, payload PID/PGID `17670`, app-server descendant PID `17822`; prepare was `prepared`/sealed and authoritative outcome `completed`/`committed_active`. Selected, committed, external-current and active launch all identify the new release; external-previous is `sha256:b980df7001fa52197cfc15ff7bbae4ad490b75044719b6baaf49a41b36666784`; pending selection and last failure are null.
   commit: owner `c58ca1e627d14c23ffafaa0b620cfb3be3d16b92`; canonical merge `6690a9feb`
 
 - id: code-health-126-outgoing-connection-fanout-audit
