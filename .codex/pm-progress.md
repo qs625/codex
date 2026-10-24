@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-161-loaded-thread-read-single-snapshot-audit
+  owner: /self/owner_main
+  reviewer: pending only if an implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_runtime_ownership_audit
+  depends_on: none
+  files: app-server `thread/read` / `thread/turns/list` processors and provider-neutral live history runtime boundary only
+  base_commit: 025e4b756
+  status: discovery_in_progress
+  objective: Determine whether loaded/running thread reads still combine persisted history with separately sampled live fields, or route through storage despite an available live runtime, instead of returning one ordered live-runtime snapshot.
+  constraints: Read-only audit. Exclude cold/unloaded restore, thread/list navigation metadata, UI projection and runtime behavior changes.
+  go_gate: GO only for a reachable loaded/running path with concrete split-read or storage fallback evidence, a narrow provider-neutral ownership target and a regression seam proving one-snapshot ordering/active-state consistency. Otherwise return NO-GO.
+  next_action: Fixed canonical owner traces read/turn-list request routing and live history runtime implementations, then reports one bounded GO candidate or an evidence-backed NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-160-navigation-metadata-only-audit
   owner: /self/owner_main
   reviewer: pending only if an implementation is approved
