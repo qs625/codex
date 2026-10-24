@@ -1,4 +1,5 @@
 use super::*;
+use crate::session::history_test_support::SessionStateHistoryTestSupport;
 use crate::session::tests::make_session_configuration_for_tests;
 use pretty_assertions::assert_eq;
 use protocol::models::ContentItem;
@@ -12,7 +13,7 @@ async fn history_len_tracks_the_authoritative_raw_history() {
     let mut state = SessionState::new(session_configuration);
     assert_eq!(state.history_len(), 0);
 
-    state.replace_history(
+    state.replace_history_for_test(
         vec![
             ResponseItem::Message {
                 id: None,
@@ -36,7 +37,18 @@ async fn history_len_tracks_the_authoritative_raw_history() {
     assert_eq!(state.history_len(), state.clone_history().raw_items().len());
     assert_eq!(state.history_len(), 2);
 
-    state.replace_history(
+    state.replace_history_with_compact_window_start(
+        state.clone_history().raw_items().to_vec(),
+        None,
+        Some(1),
+    );
+    assert_eq!(
+        state
+            .clone_in_memory_history_snapshot()
+            .compact_window_start,
+        Some(1)
+    );
+    state.replace_history_for_test(
         vec![ResponseItem::Message {
             id: None,
             role: "user".to_string(),
@@ -48,6 +60,12 @@ async fn history_len_tracks_the_authoritative_raw_history() {
         None,
     );
     assert_eq!(state.history_len(), 1);
+    assert_eq!(
+        state
+            .clone_in_memory_history_snapshot()
+            .compact_window_start,
+        None
+    );
 }
 
 #[tokio::test]

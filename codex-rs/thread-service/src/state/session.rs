@@ -131,18 +131,6 @@ impl SessionState {
         self.compact_window_start = compact_window_start;
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn replace_history(
-        &mut self,
-        items: Vec<ResponseItem>,
-        reference_context_item: Option<TurnContextItem>,
-    ) {
-        self.history.replace(items);
-        self.history
-            .set_reference_context_item(reference_context_item);
-        self.compact_window_start = None;
-    }
-
     pub(crate) fn replace_history_with_compact_window_start(
         &mut self,
         items: Vec<ResponseItem>,

@@ -327,7 +327,7 @@ async fn thread_rollback_drops_last_turn_from_history() {
     full_history.extend(initial_context.clone());
     full_history.extend(turn_1.clone());
     full_history.extend(turn_2);
-    sess.replace_history(full_history.clone(), Some(tc.to_turn_context_item()))
+    sess.replace_history_for_test(full_history.clone(), Some(tc.to_turn_context_item()))
         .await;
     let rollout_items: Vec<RolloutItem> = full_history
         .into_iter()
@@ -386,7 +386,7 @@ async fn thread_rollback_clears_history_when_num_turns_exceeds_existing_turns() 
     let mut full_history = Vec::new();
     full_history.extend(initial_context.clone());
     full_history.extend(turn_1);
-    sess.replace_history(full_history.clone(), Some(tc.to_turn_context_item()))
+    sess.replace_history_for_test(full_history.clone(), Some(tc.to_turn_context_item()))
         .await;
     let rollout_items: Vec<RolloutItem> = full_history
         .into_iter()
@@ -507,7 +507,7 @@ async fn thread_rollback_recomputes_previous_turn_settings_and_reference_context
         })),
     ])
     .await;
-    sess.replace_history(
+    sess.replace_history_for_test(
         vec![assistant_message("stale history")],
         Some(first_context_item.clone()),
     )
@@ -637,7 +637,7 @@ async fn thread_rollback_restores_cleared_reference_context_item_after_compactio
         })),
     ])
     .await;
-    sess.replace_history(
+    sess.replace_history_for_test(
         vec![assistant_message("stale history")],
         Some(first_context_item),
     )

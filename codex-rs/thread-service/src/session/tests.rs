@@ -4,6 +4,8 @@ use crate::config::CONFIG_TOML_FILE;
 use crate::config::ConfigBuilder;
 use crate::config::test_config;
 use crate::runtime_shell_model::default_user_shell;
+use crate::session::history_test_support::SessionHistoryTestSupport;
+use crate::session::history_test_support::SessionStateHistoryTestSupport;
 use crate::test_support::models_manager_with_provider;
 use approval_service::network::NetworkApprovalService;
 use codex_approval_service_api::SessionNetworkApprovalApi;

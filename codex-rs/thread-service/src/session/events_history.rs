@@ -1676,16 +1676,6 @@ impl Session {
         .await;
     }
 
-    #[allow(dead_code)]
-    pub(crate) async fn replace_history(
-        &self,
-        items: Vec<ResponseItem>,
-        reference_context_item: Option<TurnContextItem>,
-    ) {
-        let mut state = self.state.lock().await;
-        state.replace_history(items, reference_context_item);
-    }
-
     pub(crate) async fn replace_compacted_history(
         &self,
         items: Vec<ResponseItem>,

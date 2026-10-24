@@ -5,6 +5,7 @@ use crate::config::Constrained;
 use crate::config::ManagedFeatures;
 use crate::config::NetworkProxySpec;
 use crate::config::test_config;
+use crate::session::history_test_support::SessionHistoryTestSupport;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::test_support::create_model_provider_for_tests_with_provider_auth;
@@ -385,7 +386,7 @@ async fn build_guardian_prompt_stale_delta_version_falls_back_to_full_prompt() -
     let (session, turn) = guardian_test_session_and_turn_with_base_url("http://localhost").await;
     seed_guardian_parent_history(&session, &turn).await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 ResponseItem::Message {
                     id: None,
