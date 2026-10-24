@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-164-preload-invoke-surface-reachability
+  owner: /self/owner_main
+  reviewer: pending only if a deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_bridge_surface_audit
+  depends_on: code-health-163 established the fixed private renderer/preload entry graph
+  files: Root Worker main/preload/renderer invoke-method registry and ambient bridge types only
+  base_commit: 6c6d55813
+  status: discovery_in_progress
+  objective: Compare fixed preload invoke exposure against production renderer consumers and main registrations to find at most one additional provably dead bridge surface with a complete deletion boundary.
+  constraints: Read-only. Exclude event subscriptions, browser/terminal view channels, dynamic tool/server requests, documented external/mobile contracts and any method with computed/indirect production use.
+  go_gate: GO only when method, exact IPC registration and ambient type are all production-unreachable while the underlying internal behavior has another confirmed owner or is itself dead. Otherwise return NO-GO.
+  next_action: Fixed canonical owner builds the exact exposure/consumer/registration evidence and reports one ranked deletion or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-163-root-worker-navigation-legacy-reachability
   owner: /self/owner_main
   reviewer: pending only if a deletion is approved
