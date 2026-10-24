@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-175-built-tools-user-message-borrow-audit
+  owner: /self/owner_main
+  reviewer: pending only if an optimization is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_allocation_audit
+  depends_on: performance-174 confirmed each built-tools pass allocates a full `Vec<String>` user-message projection before scanning
+  files: thread-service `built_tools` user-message collection and connector filter/scanner input signatures only
+  base_commit: c0b165cb1
+  status: discovery_in_progress
+  objective: Determine whether built-tools can borrow user-message text as `&str` instead of cloning every message into `String`, while retaining fresh mention resolution on every call.
+  constraints: Read-only. Exclude scan-result caching, parser/resolver splitting, connector state reuse, history mutation and public API changes beyond private/internal borrowed inputs.
+  go_gate: GO requires all message sources to outlive the scan/filter operation, no downstream ownership need, measurable allocation removal and focused large/repeated-input equivalence tests. Otherwise return NO-GO.
+  next_action: Fixed canonical owner traces lifetimes and consumers of `collect_user_messages`, then reports one borrowed-input change or NO-GO.
+  validation: pending
+  commit: none
+
 - id: performance-174-app-mention-repeat-scan-audit
   owner: /self/owner_main
   reviewer: pending only if an optimization is approved
