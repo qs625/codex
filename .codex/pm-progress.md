@@ -33,16 +33,18 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `54c764064`; independent of code-health-71
   files: `codex-rs/app-server/src/request_processors/config_processor.rs`, only if type inference requires it `message_processor.rs`, and existing config/apps integration tests
   base_commit: `54c764064`
-  status: owner_in_progress
+  status: owner_completed_pending_pm_merge
   design_intent: Remove the stable plugin-runtime getter from the mixed `ConfigRuntime` facade, delete that old facade path/name, and retain only a narrow reload-side-effect runtime with its real fake/counter test value.
   current_problem_model: `ConfigRuntime` mixes one stable `SharedPluginRuntime` getter used once by Apps enablement with two ordered reload side effects used once each. Production has one `ThreadService` impl; `FakeConfigRuntime` provides meaningful counters only for the two reload effects. The plugin getter is forwarding-only and has no behavior assertion.
   invariants: After a successful config write and only when `reload_user_config=true`, load latest config, await live runtime config refresh, then queue best-effort MCP refresh; write failure or false flag triggers neither. Apps enablement preserves feature/auth gates, plugin runtime identity, spawn point, cache invalidation and response/notification order.
   prohibited_paths: No change to `mcp_refresh.rs`; no merging the two reload effects into an opaque closure; do not delete fake/counters; no AppsRequestProcessor, plugin/account, catalog, MCP processor, protocol/schema/UI/restart changes; no performance claim.
   expected_shape: Constructor accepts concrete `Arc<ThreadService>`, clones its stable `SharedPluginRuntime` into an explicit field, and coerces the same service to a narrowly renamed reload runtime. Delete `ConfigRuntime`, both plugin getter impls and the fake plugin field. Preserve the two-method fake/counter seam; do not store a broad concrete service field or add another facade.
   regression_matrix: Existing three batch-write 0/1 counter tests; experimental Apps enablement refresh; config write/batch/reload/failure cases; exact old symbol zero and constructor caller one; app-server all-target no-run and debug build; target rustfmt/diff; fixed reviewer Pass.
-  next_action: Fixed owner is implementing from synchronized base `54c764064`, then validates and obtains fixed-reviewer Pass. No release build/restart in dev.
-  validation: pending
-  commit: pending
+  implementation: Replaced the mixed facade with `ConfigReloadRuntime`, containing only the two ordered reload effects and their real fake/counter seam. The processor constructor takes concrete `Arc<ThreadService>`, stores the stable `SharedPluginRuntime` directly and coerces the same service only to the narrow reload runtime. Old `ConfigRuntime`, production/fake plugin getters, fake plugin field and generic bound are deleted. One file changed, +25/-36.
+  independent_review: Fixed reviewer returned final Pass in one round, confirming Arc identity, reload ordering/failure gates, Apps enablement behavior, retained fake counters and zero old-symbol residue.
+  next_action: PM merges the owner commit into canonical main, reruns focused counter/Apps validation and records batched Capsule delivery.
+  validation: Owner: batch-write counters 3/3, Apps enablement 1/1 and config RPC 16/16 pass; app-server all-target no-run and debug build pass; target rustfmt/diff check pass.
+  commit: owner `f7a9d871747862eb32bbbc08e389f7893c71ddbb`; canonical pending
 
 - id: code-health-109-apps-runtime-single-getter-facade
   owner: /self/owner_dev
