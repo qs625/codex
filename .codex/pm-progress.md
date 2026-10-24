@@ -72,7 +72,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-156 isolated `LocalImage` as the sole nondeterministic projection variant; canonical main `be7e98626`
   files: `codex-rs/thread-service/src/session/turn.rs` and model-input variant semantics/tests
   base_commit: 5c316a2f5
-  status: implementation_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Determine whether turns without `LocalImage` can reuse the first owned projection while turns containing any `LocalImage` retain the exact existing second projection timing, or return NO-GO.
   constraints: Read-only discovery; no local-image behavior change, no compact/hook/history/order change, no projection API/cache/state extension and no heuristic beyond exact variant presence.
   go_gate: One simple branch must preserve every variant/path exactly, remove the second conversion for all deterministic inputs, retain it for mixed LocalImage input and admit stable path-count plus structural tests. Otherwise NO-GO.
@@ -82,9 +82,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Add a small private selector with a lazy fallback closure so tests can count fallback invocation without production instrumentation. Keep the first projection, tool construction, compact and hook order unchanged; select/move or reproject immediately before the user-prompt hook.
   invariants: Empty and early-return paths remain exact; LocalImage filesystem races retain the current later read; persisted/model-visible/UI content and tool/skill/plugin ordering remain exact; no borrow crosses await and no cache/state/API is added.
   minimum_regression: Deterministic variant whitelist including 1 MiB Text and mixed inputs; LocalImage/mixed fallback count and mutation race; empty, compact noop/success/error/cancel, session/user hook stops; moved String pointer identity plus structural/persisted/event equality.
-  next_action: Owner implements the narrow local selector, obtains fixed-reviewer approval and runs focused turn-flow/model-input tests, thread-service checks and non-release app-server build.
-  validation: Discovery proved built-tools borrow-only ownership, deterministic structural equality for current non-local variants, exact LocalImage race counterexamples and all early-return paths.
-  commit: none
+  implementation: A private deterministic whitelist and lazy selector move the first one-item projection for current pure variants. `LocalImage` and wildcard future variants execute the exact prior second conversion and clone at the same point before the user-prompt hook.
+  independent_review: Fixed reviewer Pass found no P0/P1/P2 issues across whitelist/wildcard policy, LocalImage timing, ownership, one-item invariant, early returns, ordering and stable tests.
+  next_action: Low-risk normal-turn performance change is canonical committed; include `8393b74ca` in the next complete Runtime Capsule.
+  validation: Owner passed four new focused tests, 12 related turn tests, four compact/turn-flow regressions, checks for thread-service/app-server and non-release app-server build. Canonical PM reran all four new tests (4/4). Tests prove one conversion for deterministic variants, two for LocalImage/mixed, 1 MiB String pointer-preserving move and missing-to-created LocalImage later-read behavior. Only existing linker and future-incompat warnings remain.
+  commit: 8393b74ca
 
 - id: code-health-154-model-service-source-reachability
   owner: /self/owner_main
