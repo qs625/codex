@@ -64,6 +64,103 @@ struct ListedThreadProjection {
     live_git_info: Option<ApiGitInfo>,
 }
 
+enum ThreadTurnsListSource {
+    Live {
+        items: Vec<RolloutItem>,
+    },
+    Cold {
+        items: Vec<RolloutItem>,
+        loaded_status: ThreadLifecycleStatus,
+        has_live_running_thread: bool,
+    },
+}
+
+impl ThreadTurnsListSource {
+    fn into_turns(self) -> Vec<Turn> {
+        match self {
+            Self::Live { items } => {
+                let mut turns = build_display_turns_from_rollout_items(&items);
+                prune_turns_to_latest_compaction_boundary(&mut turns);
+                turns
+            }
+            Self::Cold {
+                items,
+                loaded_status,
+                has_live_running_thread,
+            } => reconstruct_thread_turns_for_turns_list(
+                &items,
+                loaded_status,
+                has_live_running_thread,
+                None,
+            ),
+        }
+    }
+}
+
+async fn build_thread_turns_list_response<F, Fut>(
+    load_source: F,
+    cursor: Option<String>,
+    limit: Option<u32>,
+    sort_direction: Option<SortDirection>,
+    items_view: TurnItemsView,
+) -> Result<ThreadTurnsListResponse, JSONRPCErrorError>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<ThreadTurnsListSource, ThreadReadViewError>>,
+{
+    let source = load_source().await.map_err(thread_read_view_error)?;
+    let mut turns = source.into_turns();
+    turns.retain(|turn| !is_active_subscriptions_turn(turn) && !is_active_commands_turn(turn));
+    project_thread_turn_items_view(&mut turns, items_view);
+    let page = paginate_thread_turns(
+        turns,
+        cursor.as_deref(),
+        limit,
+        sort_direction.unwrap_or(SortDirection::Desc),
+    )?;
+    Ok(ThreadTurnsListResponse {
+        data: page.turns,
+        next_cursor: page.next_cursor,
+        backwards_cursor: page.backwards_cursor,
+    })
+}
+
+async fn select_thread_turns_list_source<
+    LoadLive,
+    LiveFuture,
+    LoadPersisted,
+    PersistedFuture,
+    BuildCold,
+    ColdFuture,
+>(
+    thread_id: ThreadId,
+    mut load_live: LoadLive,
+    load_persisted: LoadPersisted,
+    build_cold: BuildCold,
+) -> Result<ThreadTurnsListSource, ThreadReadViewError>
+where
+    LoadLive: FnMut() -> LiveFuture,
+    LiveFuture: Future<Output = Result<Option<ThreadTurnsListSource>, ThreadReadViewError>>,
+    LoadPersisted: FnOnce() -> PersistedFuture,
+    PersistedFuture: Future<Output = Result<Option<Vec<RolloutItem>>, ThreadReadViewError>>,
+    BuildCold: FnOnce(Vec<RolloutItem>) -> ColdFuture,
+    ColdFuture: Future<Output = ThreadTurnsListSource>,
+{
+    if let Some(source) = load_live().await? {
+        return Ok(source);
+    }
+    let persisted_items = load_persisted().await?;
+    if let Some(source) = load_live().await? {
+        return Ok(source);
+    }
+    match persisted_items {
+        Some(items) => Ok(build_cold(items).await),
+        None => Err(ThreadReadViewError::InvalidRequest(format!(
+            "thread not loaded: {thread_id}"
+        ))),
+    }
+}
+
 impl ThreadListQuery {
     fn new(
         requested_page_size: usize,
@@ -841,57 +938,38 @@ impl ThreadRequestProcessor {
         let thread_uuid = ThreadId::from_string(&thread_id)
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
 
-        let items = self
-            .load_thread_turns_list_history(thread_uuid)
-            .await
-            .map_err(thread_read_view_error)?;
         // This API optimizes network transfer by letting clients page through a
         // thread's turns incrementally, but it still replays the entire rollout on
         // every request. Rollback and compaction events can change earlier turns, so
         // the server has to rebuild the full turn list until turn metadata is indexed
         // separately.
-        let mut turns = if self
-            .live_thread_inspection
-            .is_live_thread_loaded(thread_uuid)
-            .await
-        {
-            let mut turns = build_display_turns_from_rollout_items(&items);
-            prune_turns_to_latest_compaction_boundary(&mut turns);
-            turns
-        } else {
-            let live_agent_status = self
-                .thread_lifecycle_runtime
-                .live_thread_agent_status(thread_uuid)
-                .await
-                .ok();
-            reconstruct_thread_turns_for_turns_list(
-                &items,
-                self.thread_watch_manager
-                    .loaded_status_for_thread(&thread_uuid.to_string())
-                    .await,
-                matches!(live_agent_status, Some(AgentStatus::Running)),
-                None,
-            )
-        };
-        turns.retain(|turn| !is_active_subscriptions_turn(turn) && !is_active_commands_turn(turn));
-        project_thread_turn_items_view(&mut turns, items_view);
-        let page = paginate_thread_turns(
-            turns,
-            cursor.as_deref(),
+        build_thread_turns_list_response(
+            || self.load_thread_turns_list_source(thread_uuid),
+            cursor,
             limit,
-            sort_direction.unwrap_or(SortDirection::Desc),
-        )?;
-        Ok(ThreadTurnsListResponse {
-            data: page.turns,
-            next_cursor: page.next_cursor,
-            backwards_cursor: page.backwards_cursor,
-        })
+            sort_direction,
+            items_view,
+        )
+        .await
     }
 
-    pub(super) async fn load_thread_turns_list_history(
+    async fn load_thread_turns_list_source(
         &self,
         thread_id: ThreadId,
-    ) -> Result<Vec<RolloutItem>, ThreadReadViewError> {
+    ) -> Result<ThreadTurnsListSource, ThreadReadViewError> {
+        select_thread_turns_list_source(
+            thread_id,
+            || self.try_load_live_thread_turns_list_source(thread_id),
+            || self.try_load_persisted_thread_turns_list_items(thread_id),
+            |items| self.build_cold_thread_turns_list_source(thread_id, items),
+        )
+        .await
+    }
+
+    async fn try_load_live_thread_turns_list_source(
+        &self,
+        thread_id: ThreadId,
+    ) -> Result<Option<ThreadTurnsListSource>, ThreadReadViewError> {
         if let Some(live_snapshot) = self
             .live_thread_inspection
             .live_thread_snapshot(thread_id)
@@ -907,53 +985,61 @@ impl ThreadRequestProcessor {
                 .live_thread_history
                 .live_thread_display_snapshot(thread_id)
                 .await
-                .map(|snapshot| snapshot.items)
+                .map(|snapshot| {
+                    Some(ThreadTurnsListSource::Live {
+                        items: snapshot.items,
+                    })
+                })
                 .map_err(|err| {
                     ThreadReadViewError::Internal(format!(
                         "failed to read authoritative live thread display snapshot: {err}"
                     ))
                 });
         }
+        Ok(None)
+    }
 
+    async fn try_load_persisted_thread_turns_list_items(
+        &self,
+        thread_id: ThreadId,
+    ) -> Result<Option<Vec<RolloutItem>>, ThreadReadViewError> {
         match read_thread_history_items(self.thread_store.as_ref(), thread_id).await {
-            Ok(items) => return Ok(items),
+            Ok(items) => Ok(Some(items)),
             Err(ThreadStoreError::InvalidRequest { message })
-                if message == format!("no rollout found for thread id {thread_id}") => {}
+                if message == format!("no rollout found for thread id {thread_id}") =>
+            {
+                Ok(None)
+            }
             Err(ThreadStoreError::ThreadNotFound {
                 thread_id: missing_thread_id,
-            }) if missing_thread_id == thread_id => {}
+            }) if missing_thread_id == thread_id => Ok(None),
             Err(ThreadStoreError::InvalidRequest { message }) => {
-                return Err(ThreadReadViewError::InvalidRequest(message));
+                Err(ThreadReadViewError::InvalidRequest(message))
             }
-            Err(err) => {
-                return Err(ThreadReadViewError::Internal(format!(
-                    "failed to read thread: {err}"
-                )));
-            }
+            Err(err) => Err(ThreadReadViewError::Internal(format!(
+                "failed to read thread: {err}"
+            ))),
         }
+    }
 
-        let live_snapshot = self
-            .live_thread_inspection
-            .live_thread_snapshot(thread_id)
+    async fn build_cold_thread_turns_list_source(
+        &self,
+        thread_id: ThreadId,
+        items: Vec<RolloutItem>,
+    ) -> ThreadTurnsListSource {
+        let live_agent_status = self
+            .thread_lifecycle_runtime
+            .live_thread_agent_status(thread_id)
             .await
-            .map_err(|_| {
-                ThreadReadViewError::InvalidRequest(format!("thread not loaded: {thread_id}"))
-            })?;
-        if live_snapshot.config_snapshot.ephemeral {
-            return Err(ThreadReadViewError::InvalidRequest(
-                "ephemeral threads do not support thread/turns/list".to_string(),
-            ));
+            .ok();
+        ThreadTurnsListSource::Cold {
+            items,
+            loaded_status: self
+                .thread_watch_manager
+                .loaded_status_for_thread(&thread_id.to_string())
+                .await,
+            has_live_running_thread: matches!(live_agent_status, Some(AgentStatus::Running)),
         }
-
-        self.live_thread_history
-            .live_thread_display_snapshot(thread_id)
-            .await
-            .map(|snapshot| snapshot.items)
-            .map_err(|err| {
-                ThreadReadViewError::Internal(format!(
-                    "failed to read authoritative live thread display snapshot: {err}"
-                ))
-            })
     }
 
     pub(crate) fn thread_created_receiver(&self) -> broadcast::Receiver<ThreadCreatedEvent> {
@@ -1020,7 +1106,6 @@ impl ThreadRequestProcessor {
             );
         }
     }
-
 }
 
 fn runtime_restart_history(
@@ -1240,6 +1325,185 @@ fn live_thread_lifecycle_overlay_from_facts(
             false,
             false,
         ),
+    }
+}
+
+#[cfg(test)]
+mod thread_turns_list_source_tests {
+    use super::*;
+    use protocol::protocol::TurnStartedEvent;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+
+    fn in_progress_turn_items() -> Vec<RolloutItem> {
+        vec![RolloutItem::EventMsg(EventMsg::TurnStarted(
+            TurnStartedEvent {
+                turn_id: "turn-1".to_string(),
+                started_at: Some(1),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            },
+        ))]
+    }
+
+    #[tokio::test]
+    async fn thread_turns_list_live_source_is_not_resampled_after_selection() {
+        let source_loads = Arc::new(AtomicUsize::new(0));
+        let is_live = Arc::new(AtomicBool::new(true));
+        let response = build_thread_turns_list_response(
+            {
+                let source_loads = Arc::clone(&source_loads);
+                let is_live = Arc::clone(&is_live);
+                move || async move {
+                    source_loads.fetch_add(1, Ordering::Relaxed);
+                    let source = ThreadTurnsListSource::Live {
+                        items: in_progress_turn_items(),
+                    };
+                    is_live.store(false, Ordering::Relaxed);
+                    Ok(source)
+                }
+            },
+            None,
+            None,
+            None,
+            TurnItemsView::Full,
+        )
+        .await
+        .expect("live source response");
+
+        assert_eq!(source_loads.load(Ordering::Relaxed), 1);
+        assert!(!is_live.load(Ordering::Relaxed));
+        assert_eq!(response.data.len(), 1);
+        assert_eq!(response.data[0].status, TurnStatus::InProgress);
+    }
+
+    #[tokio::test]
+    async fn thread_turns_list_cold_source_is_not_resampled_after_selection() {
+        let source_loads = Arc::new(AtomicUsize::new(0));
+        let is_live = Arc::new(AtomicBool::new(false));
+        let response = build_thread_turns_list_response(
+            {
+                let source_loads = Arc::clone(&source_loads);
+                let is_live = Arc::clone(&is_live);
+                move || async move {
+                    source_loads.fetch_add(1, Ordering::Relaxed);
+                    let source = ThreadTurnsListSource::Cold {
+                        items: in_progress_turn_items(),
+                        loaded_status: ThreadLifecycleStatus::completed(None),
+                        has_live_running_thread: false,
+                    };
+                    is_live.store(true, Ordering::Relaxed);
+                    Ok(source)
+                }
+            },
+            None,
+            None,
+            None,
+            TurnItemsView::Full,
+        )
+        .await
+        .expect("cold source response");
+
+        assert_eq!(source_loads.load(Ordering::Relaxed), 1);
+        assert!(is_live.load(Ordering::Relaxed));
+        assert_eq!(response.data.len(), 1);
+        assert_eq!(response.data[0].status, TurnStatus::Interrupted);
+    }
+
+    #[tokio::test]
+    async fn thread_turns_list_retries_live_after_persisted_hit() {
+        let live_loads = Arc::new(AtomicUsize::new(0));
+        let persisted_loads = Arc::new(AtomicUsize::new(0));
+        let cold_fact_loads = Arc::new(AtomicUsize::new(0));
+        let source_result = select_thread_turns_list_source(
+            ThreadId::new(),
+            {
+                let live_loads = Arc::clone(&live_loads);
+                move || {
+                    let attempt = live_loads.fetch_add(1, Ordering::Relaxed);
+                    async move {
+                        Ok((attempt == 1).then(|| ThreadTurnsListSource::Live {
+                            items: in_progress_turn_items(),
+                        }))
+                    }
+                }
+            },
+            {
+                let persisted_loads = Arc::clone(&persisted_loads);
+                move || async move {
+                    persisted_loads.fetch_add(1, Ordering::Relaxed);
+                    Ok(Some(in_progress_turn_items()))
+                }
+            },
+            {
+                let cold_fact_loads = Arc::clone(&cold_fact_loads);
+                move |items| async move {
+                    cold_fact_loads.fetch_add(1, Ordering::Relaxed);
+                    ThreadTurnsListSource::Cold {
+                        items,
+                        loaded_status: ThreadLifecycleStatus::completed(None),
+                        has_live_running_thread: false,
+                    }
+                }
+            },
+        )
+        .await;
+        let source = match source_result {
+            Ok(source) => source,
+            Err(_) => panic!("second live lookup should win"),
+        };
+
+        assert_eq!(live_loads.load(Ordering::Relaxed), 2);
+        assert_eq!(persisted_loads.load(Ordering::Relaxed), 1);
+        assert_eq!(cold_fact_loads.load(Ordering::Relaxed), 0);
+        assert_eq!(source.into_turns()[0].status, TurnStatus::InProgress);
+    }
+
+    #[tokio::test]
+    async fn thread_turns_list_uses_cold_source_after_two_live_misses() {
+        let live_loads = Arc::new(AtomicUsize::new(0));
+        let persisted_loads = Arc::new(AtomicUsize::new(0));
+        let cold_fact_loads = Arc::new(AtomicUsize::new(0));
+        let source_result = select_thread_turns_list_source(
+            ThreadId::new(),
+            {
+                let live_loads = Arc::clone(&live_loads);
+                move || {
+                    live_loads.fetch_add(1, Ordering::Relaxed);
+                    async { Ok(None) }
+                }
+            },
+            {
+                let persisted_loads = Arc::clone(&persisted_loads);
+                move || async move {
+                    persisted_loads.fetch_add(1, Ordering::Relaxed);
+                    Ok(Some(in_progress_turn_items()))
+                }
+            },
+            {
+                let cold_fact_loads = Arc::clone(&cold_fact_loads);
+                move |items| async move {
+                    cold_fact_loads.fetch_add(1, Ordering::Relaxed);
+                    ThreadTurnsListSource::Cold {
+                        items,
+                        loaded_status: ThreadLifecycleStatus::completed(None),
+                        has_live_running_thread: false,
+                    }
+                }
+            },
+        )
+        .await;
+        let source = match source_result {
+            Ok(source) => source,
+            Err(_) => panic!("cold source should remain authoritative"),
+        };
+
+        assert_eq!(live_loads.load(Ordering::Relaxed), 2);
+        assert_eq!(persisted_loads.load(Ordering::Relaxed), 1);
+        assert_eq!(cold_fact_loads.load(Ordering::Relaxed), 1);
+        assert_eq!(source.into_turns()[0].status, TurnStatus::Interrupted);
     }
 }
 
