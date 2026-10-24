@@ -24,6 +24,20 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-next-tranche-audit
+  owner: /self/owner_dev
+  reviewer: none (read-only candidate audit)
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-102-runtime-restart-auto-execution`
+  task_type: bounded_architecture_audit
+  depends_on: canonical `9ed5da37c`; independent of code-health-71
+  files: read-only inventory outside the just-modified Launcher/restart and shared protocol/schema hotspots
+  base_commit: `9ed5da37c`
+  status: owner_in_progress
+  next_action: Owner will return two or three concrete cleanup candidates with before/after ownership, deletable or narrowable old paths, risks and minimum validation, and recommend one simplest sufficient tranche. No implementation is authorized in this audit.
+  validation: pending
+  commit: none
+
 - id: code-health-102-runtime-restart-auto-execution
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
