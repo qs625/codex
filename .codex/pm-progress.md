@@ -30,17 +30,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-107-thread-service-test-api-surface`
   task_type: thread_service_test_api_ownership_cleanup
-  depends_on: canonical `7d2dc213a`; independent of code-health-71
+  depends_on: canonical `6ab0f9b1f`; independent of code-health-71
   files: `codex-rs/thread-service/src/agent/control.rs`, `thread/codex.rs`, `thread/manager.rs`, existing `test_support.rs` or a narrower local test extension, and directly affected control/manager tests
-  base_commit: `7d2dc213a`
-  status: staged_for_owner
+  base_commit: `6ab0f9b1f`
+  status: owner_in_progress
   design_intent: Delete truly dead AgentControl helpers and move remaining test-only thread/manager conveniences out of production concrete-type impls into an explicit narrow test-support owner, without changing runtime behavior or widening public feature surface.
   current_problem_model: Exact inventory found `interrupt_agent`, `agent_thread_enabled`, `agent_subtree_is_active` and `agent_descendants_are_active` with definitions but zero callers. `CodexThread::inject_user_message_without_turn` has four callers only in agent control tests, and `ThreadManager::state_db` has two callers only in manager tests. All are exposed from production-owned concrete impls under test/test-support gates and rely on dead-code allowances, despite being fixture conveniences.
   invariants: Preserve the six live test callers' exact async ordering, message injection behavior and `StateDbHandle` clone semantics; preserve all production AgentControl/CodexThread/ThreadManager behavior and public test-support features legitimately used by other crates; do not touch `Session::build_initial_context` or real compact/runtime APIs.
   prohibited_paths: No deletion based only on ordinary `rg` without feature-consumer inventory; no new general-purpose production API, broad test harness rewrite, protocol/runtime behavior change, fixes for unrelated lifecycle/reconstruction failures, restart/UI/Windows changes.
   expected_shape: Prove workspace feature consumers and exact symbols. Delete the four zero-consumer wrappers and allowances. Express the two required test capabilities as the narrowest existing test-support free helper or extension using existing primitives, migrate six callers mechanically, and remove the concrete-type methods rather than renaming them.
   regression_matrix: Exact old-symbol search; four agent-control injection cases; two manager state-db cases; thread-service test-support feature/all-target no-run; thread-service lib check; relevant focused control/manager tests; rustfmt/diff check; fixed reviewer Pass.
-  next_action: Owner inventories feature consumers, implements the deletion and narrow migration, obtains reviewer Pass, validates and reports. No release build/restart in dev.
+  next_action: Fixed owner is implementing from synchronized base `6ab0f9b1f`: inventory feature consumers, delete/migrate the narrow API surface, obtain fixed-reviewer Pass, validate and report. No release build/restart in dev.
   validation: pending
   commit: pending
 
