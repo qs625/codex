@@ -33,12 +33,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-160 and 169 established the global metadata-only bootstrap listing owner
   files: Root Worker main bootstrap thread normalization, IPC payload and renderer bootstrap/sidebar ingestion only
   base_commit: 96a1255f6
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Determine whether every bootstrap thread row is normalized twice with equivalent work across main and renderer, and whether one projection can be eliminated without weakening the IPC contract.
   constraints: Read-only. Exclude selected-thread hydration, thread/list server behavior, sidebar redesign, schema changes and caching.
   go_gate: GO requires field-by-field equivalence, proven O(N) duplicate work on the bootstrap path and a single authoritative normalization owner with safe focused tests. Otherwise return NO-GO.
-  next_action: Fixed canonical owner traces raw/stored/list-normalized/bootstrap/renderer row shapes and reports one bounded owner consolidation or NO-GO.
-  validation: pending
+  audit_decision: NO-GO. Main normalization owns protocol/runtime coercion and feeds restart fanout; renderer normalization owns cross-process unknown-input validation plus legacy/display reconciliation used by several entry paths. They are not field-equivalent projections.
+  performance_evidence: Bootstrap performs N normalizer calls on each side, but canonical metadata-only empty-turn rows normally take the renderer identity fast path. Removing the map would trust an ambient `unknown[]` IPC payload without a brand/validator; removing main normalization would lose runtime overlay/coercion before recovery.
+  next_action: Closed. A future optimization requires an explicit validated/typed bootstrap payload contract and integration seam; do not delete either normalizer under the current boundary.
+  validation: Read-only stage/field/history/test audit completed; no files or tests changed.
   commit: none
 
 - id: performance-171-tui-loaded-subagent-backfill-read-audit
