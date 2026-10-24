@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-90-app-server-notification-experimental-import-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-90-app-server-notification-experimental-import-owner`
+  task_type: protocol_import_ownership_cleanup
+  depends_on: canonical `8a3158be5`; independent of code-health-71
+  files: `codex-rs/app-server-protocol/src/protocol/item/notifications.rs` and directly affected schema/protocol tests only
+  base_commit: `8a3158be5`
+  status: staged_for_owner
+  design_intent: Remove or correctly restore ownership of the stale `ExperimentalApi` macro import without changing notification wire/schema stability or experimental gating semantics.
+  current_problem_model: Canonical workspace all-target passes but warns that `codex_experimental_api_macros::ExperimentalApi` is unused in item/notifications.rs, including the schema-export build path; unlike sibling request/protocol modules, no notification type in this file visibly derives the macro.
+  invariants: Notification serde/TS/JSON schema shapes, stable-versus-experimental classification, public API and generated bindings remain unchanged unless history proves an omitted derive is the actual regression.
+  prohibited_paths: No warning suppression, no blanket import, no adding `ExperimentalApi` derives merely to consume the import, no wire/schema change without contract evidence, no mass formatting, and no bundling other warnings.
+  expected_shape: Audit all derives/attributes, schema-export feature builds, generated artifacts and history. Prefer deleting the stale feature-gated import if no type owns it; restore a missing derive only with direct historical/protocol evidence and focused compatibility tests.
+  regression_matrix: App-server-protocol default and schema-export all-target checks; focused protocol/schema tests relevant to item notifications; generated artifact diff or proof of no schema change; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Sync owner_dev to canonical, create the task branch, audit protocol/schema ownership, implement the narrowest correct cleanup, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  validation: Canonical workspace all-target is green and reports this warning for both lib and lib-test. Current inventory finds the import only at notifications.rs:7 and no `ExperimentalApi` derive within that file; sibling request types do use the macro.
+  commit: pending
+
 - id: code-health-89-skill-service-test-layer-entry-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,16 +53,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `f8ee0e700`; independent of code-health-71
   files: `codex-rs/skill-service/src/loader.rs` and only directly affected test ownership
   base_commit: `f8ee0e700`
-  status: pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Restore the test-only layer conversion helper's explicit ownership of `SkillConfigLayerEntry` at the current API boundary without duplicating the type or broadening production imports.
   current_problem_model: After code-health-88, canonical workspace all-target fails in `skill-service/src/loader.rs:1786` because a cfg(test) helper constructs `SkillConfigLayerEntry` while loader.rs imports only `SkillConfigLayerStack` and `SkillConfigLayerStackOrdering` from skill-service-api.
   invariants: Skill layer ordering, disabled-layer inclusion, config-folder projection, production imports/API and test behavior remain unchanged.
   prohibited_paths: No duplicate type, no new compatibility re-export, no production behavior change, no helper rewrite merely to avoid the import, no warning suppression, and no bundling unrelated warnings/failures.
   expected_shape: Audit the type's authoritative declaration/re-export and split history, then add the narrowest explicit test ownership import at the correct scope; remove a stale reference instead only if history and coverage prove the helper obsolete.
   regression_matrix: Skill-service all-target check and full tests; focused layer-stack conversion coverage nonzero; workspace all-target progression; target rustfmt; exact ownership search; `git diff --check`; fixed reviewer Pass.
-  next_action: PM merge the owner commits to canonical. This test-only ownership repair requires no Runtime Capsule.
-  validation: `SkillConfigLayerEntry` is authoritatively declared in `skill-service-api/src/config_layers.rs` and publicly exported by that API crate. History shows `0a9d202907` introduced the config-layer conversion helper together with an explicit Entry import from the then-current API owner; split commit `84780e92c0` retained the helper and migrated Stack/Ordering imports to skill-service-api but omitted Entry. The type has one loader use, inside a cfg(test) helper, so the fix adds an explicit `#[cfg(test)] use skill_service_api::SkillConfigLayerEntry` next to the sibling owner imports. The helper's LowestPrecedenceFirst ordering, `include_disabled = true`, config/config-folder/disabled projection, production imports/API and behavior remain unchanged. Fixed reviewer returned Pass with no blocking finding. `cargo check --manifest-path codex-rs/Cargo.toml -p skill-service --all-targets --locked` passes; full skill-service tests pass with 52 tests; focused `skill_roots_from_layer_stack` coverage passes 3/3. Workspace all-target now passes completely; existing app-server-protocol/config/state/mcp/tui and other warnings remain independent and were not bundled. Direct target rustfmt, exact declaration/export/import/use inventory and `git diff --check` pass. Existing user artifacts remain untouched.
-  commit: owner staging `7b0c35b05`; owner code `b7096c6de`; progress commit pending.
+  next_action: Complete. Canonical merge and canonical validation are finished; this test-only ownership repair requires no Runtime Capsule.
+  validation: `SkillConfigLayerEntry` is authoritatively declared in `skill-service-api/src/config_layers.rs` and publicly exported by that API crate. History shows `0a9d202907` introduced the config-layer conversion helper together with an explicit Entry import from the then-current API owner; split commit `84780e92c0` retained the helper and migrated Stack/Ordering imports to skill-service-api but omitted Entry. The type has one loader use, inside a cfg(test) helper, so the fix adds an explicit `#[cfg(test)] use skill_service_api::SkillConfigLayerEntry` next to the sibling owner imports. The helper's LowestPrecedenceFirst ordering, `include_disabled = true`, config/config-folder/disabled projection, production imports/API and behavior remain unchanged. Fixed reviewer returned Pass with no blocking finding. On canonical main, `cargo check --manifest-path codex-rs/Cargo.toml -p skill-service --all-targets --locked` passes; full skill-service tests pass with 52 tests; focused `skill_roots_from_layer_stack` coverage passes 3/3. Canonical workspace all-target passes completely; existing app-server-protocol/config/state/mcp/tui and other warnings remain independent and were not bundled. Direct target rustfmt, exact declaration/export/import/use inventory and `git diff --check` pass. Existing user artifacts remain untouched.
+  commit: owner staging `7b0c35b05`; owner code `b7096c6de`; owner progress `e216c3bd2`; canonical merge `8a3158be5`; completion record pending.
 
 - id: code-health-88-permissions-service-api-test-dependency-owner
   owner: /self/owner_dev
