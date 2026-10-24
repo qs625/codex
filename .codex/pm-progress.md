@@ -30,19 +30,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-99-tui-padded-emoji-conditional-owner`
   task_type: frontend_conditional_ownership_cleanup
-  depends_on: canonical `39e112cd2`; independent of code-health-71
+  depends_on: canonical `05b834521`; independent of code-health-71
   files: `codex-rs/tui/src/history_cell/session.rs`, `codex-rs/tui/src/history_cell/notices.rs`, `codex-rs/tui/src/history_cell/mod.rs`, `codex-rs/tui/src/update_prompt.rs`, and directly affected rendering tests only
-  base_commit: `39e112cd2`
-  status: staged_for_owner
+  base_commit: `05b834521db0cf314e29ed23fd80e6a527b79261`
+  status: owner_complete_pending_canonical_merge
   design_intent: Give `padded_emoji` an accurate conditional owner that reflects its real release/update-notice use without retaining an apparently dead debug helper or duplicating formatting logic.
   current_problem_model: Debug workspace all-target reports `history_cell/session.rs::padded_emoji` dead. Exact search finds calls from `history_cell/notices.rs::UpdateAvailableHistoryCell` and `update_prompt.rs`; the latter module is `cfg(not(debug_assertions))`, while the former type/impl are allowed dead under debug. The lint therefore reflects conditional reachability, not an obvious zero-consumer helper.
   invariants: Release update prompt and update-history notice continue rendering the emoji plus U+200A hair space exactly; debug/release module availability, notice behavior and public crate surface remain unchanged except for a narrower truthful internal ownership boundary.
   prohibited_paths: No deletion of release behavior, dummy debug call/test solely to mark use, blanket warning suppression, changing whitespace/emoji rendering, duplicating the helper, broad history-cell reorganization, or bundling CLI doctor.
   expected_shape: Audit cfg expansion and history for both consumers. Prefer moving/narrowing the helper to the smallest module/boundary shared by real consumers or aligning conditional compilation of owner and consumers; use a narrow cfg-aware lint allowance only if structural ownership cannot express the existing contract, with evidence.
   regression_matrix: Debug and release codex-tui all-target checks; focused update notice/prompt rendering tests or exact snapshot/string coverage; workspace all-target target-warning disappearance; full relevant history/update tests subject to known stack-overflow baseline; rustfmt/diff check; fixed reviewer Pass.
-  next_action: Owner creates the named branch, proves conditional ownership, implements the smallest behavior-preserving boundary cleanup, validates and reports. Production/release code movement requires canonical delivery decision after merge.
-  validation: pending
-  commit: pending
+  history_and_ownership: `e6a7368810` split history cells and placed `padded_emoji` in the generic `session` module while both real consumers remained update-notice surfaces. In debug builds, `update_prompt` is compiled out and `UpdateAvailableHistoryCell` deliberately remains available under narrow dead-code allowances, so its trait body does not make the generic helper live. A later non-ancestor upstream cleanup (`221a341029`) avoided the warning by duplicating the U+200A literal, which is explicitly not acceptable here. Before ownership is a generic session helper with no debug live root; after ownership is the update-notice module shared through the unchanged `crate::history_cell::padded_emoji` path, with the same narrow debug allowance as the deliberately available update notice.
+  implementation: Moved the unchanged `format!("{emoji}\u{200A}")` helper and documentation from `history_cell/session.rs` to `history_cell/notices.rs`; no call site or module export path changed. Added a real update-notice rendering assertion that checks the exact `✨` plus U+200A sequence rather than a dummy helper call.
+  independent_review: Fixed reviewer `/self/owner_dev/reviewer` returned Pass with no findings. Review confirmed the helper-level debug allowance is narrower than module/re-export suppression, cfg-gating the helper would break the deliberately available debug notice, the wildcard re-export and crate path are unchanged, both release consumers remain, and the new test exercises the real notice render path.
+  next_action: PM may merge the owner commits into canonical. The helper body and release call sites are byte-for-byte unchanged, so this code-health ownership move does not require a dedicated Runtime Capsule.
+  validation: Debug exact notice rendering passes 1/1 and the full history-cell family passes 93/93. Debug and release `codex-tui --all-targets` checks pass. Workspace all-target passes with only the explicitly out-of-scope CLI doctor doc-comment warning; the `padded_emoji` warning is gone. The release update-prompt snapshot executes but fails on an independent environment-sensitive npm command (`@openai/codex@latest` expected versus `@openai/codex` actual); its generated snapshot preserves the exact `  ✨` plus U+200A line, directly confirming this change does not alter prompt spacing. Changed-file rustfmt check and `git diff --check` pass. The known broader app-test stack-overflow boundary is not reached by the 93-test history suite and was not rerun.
+  commit: code `f74b66728`
 
 - id: code-health-98-tui-test-config-builder-import-owners
   owner: /self/owner_dev
