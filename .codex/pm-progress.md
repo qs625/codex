@@ -69,14 +69,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_performance_semantics_discovery
-  depends_on: code-health-156 isolated `LocalImage` as the sole nondeterministic projection variant
+  depends_on: code-health-156 isolated `LocalImage` as the sole nondeterministic projection variant; canonical main `be7e98626`
   files: `codex-rs/thread-service/src/session/turn.rs` and model-input variant semantics/tests
   base_commit: 5c316a2f5
-  status: queued
+  status: discovery_in_progress
   objective: Determine whether turns without `LocalImage` can reuse the first owned projection while turns containing any `LocalImage` retain the exact existing second projection timing, or return NO-GO.
   constraints: Read-only discovery; no local-image behavior change, no compact/hook/history/order change, no projection API/cache/state extension and no heuristic beyond exact variant presence.
   go_gate: One simple branch must preserve every variant/path exactly, remove the second conversion for all deterministic inputs, retain it for mixed LocalImage input and admit stable path-count plus structural tests. Otherwise NO-GO.
-  next_action: Commit the 156 decision, then audit the conditional ownership/control-flow shape.
+  next_action: Fixed canonical owner audits the conditional ownership/control-flow shape.
   validation: pending
   commit: none
 
