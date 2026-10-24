@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-126-outgoing-connection-fanout-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_outgoing_queue_fanout_audit
+  depends_on: canonical current main; independent of thread-store/subscription audits
+  files: `codex-rs/app-server/src/outgoing_message.rs` multi-connection send loops, channel ownership and focused tests only
+  base_commit: pending sync to current canonical
+  status: audit_in_progress
+  objective: Determine whether repeated serial `sender.send(...).await` loops for connection fan-out duplicate enqueue/backpressure ownership and can be consolidated or narrowed using an existing ordered bounded-channel primitive without changing per-connection delivery/order/error semantics.
+  constraints: Read-only audit first; no unbounded task fan-out, no channel capacity change, no dropped messages, no cross-message/per-connection reorder, no protocol change and no generic messaging framework.
+  go_gate: Map all fan-out loops and call frequency, channel capacity/consumer ordering and failure behavior; quantify N sends/awaits/clones before/after; identify one existing helper or reservation primitive that preserves bounded backpressure and deterministic order with a focused regression matrix. Otherwise return NO-GO.
+  next_action: Fixed owner performs the bounded audit and returns a complete implementation brief or NO-GO. No product-code change is authorized yet.
+  validation: pending
+  commit: pending
+
 - id: code-health-125-resume-state-metadata-reread-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,13 +50,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: installed-effective code-health-118/121/122; independent of paused code-health-123/124
   files: `app-server` persisted native thread resume loader, `thread-store::read_thread(include_history=true)` output projection, and direct state metadata callers/tests only
   base_commit: pending sync to current canonical
-  status: audit_in_progress
+  status: no_go_complete
   objective: Determine whether persisted resume performs a second state-DB `get_thread` after `thread_store.read_thread(include_history=true)` has already loaded and overlaid the same authoritative metadata, and whether one projection owner can be removed or narrowed.
   constraints: Read-only audit first; preserve agent path/role/root identity, config cwd/provider/environment, archive/history and DB-unavailable semantics; no StoredThread catch-all DTO growth, schema/cache/state or unrelated resume rewrite.
   go_gate: Map exact reads and field provenance for cold/live/already-loaded and DB-unavailable paths; prove which state fields are duplicated versus missing from StoredThread; quantify per-resume point reads and identify a minimal existing projection boundary with a complete regression matrix. Otherwise return NO-GO.
-  next_action: Fixed owner performs the audit and returns a full implementation brief or NO-GO. No product-code change is authorized yet.
-  validation: pending
-  commit: pending
+  audit_decision: NO-GO. Local include-history resume currently performs two full thread metadata reads, but the later app-server read is the only owner of DB-only atomic `run_config`, raw approval/sandbox merge semantics and a newer t2 snapshot used by already-loaded metadata repair. StoredThread carries many overlapping fields but not all equivalent resume facts.
+  before_after_ownership: State-backed ID or explicit-path resume currently performs two metadata point reads plus one full rollout snapshot parse; an ideal projection could reduce this to one row and one parse. Direct deletion would lose run-config fallback and change cwd/path/role/root/config timing. A narrow replacement requires a new resume DTO/API and an explicit snapshot contract, while only saving one small point-row decode without measurement.
+  evidence: Field provenance was mapped across state-backed, state-missing/error, DB-absent, rollout-only, explicit path, archived, already-loaded and root/subagent cases. The later read's error remains intentionally ignored; state-vs-rollout conflict and raw policy parsing differ from StoredThread's typed/defaulted projection.
+  next_action: Pause this region. Revisit only if a store-owned typed resume projection already exists for another requirement and can atomically return StoredThread plus run-config/raw policy facts; do not widen public StoredThread or add a one-off DTO for this optimization.
+  validation: Read-only call-chain and field-provenance audit; no product change or tests.
+  commit: none
 
 - id: code-health-124-subscription-resume-task-fanout-audit
   owner: /self/owner_dev
