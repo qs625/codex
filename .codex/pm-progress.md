@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-165-renderer-relaunch-bridge-reachability
+  owner: /self/owner_main
+  reviewer: pending only if a deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_privileged_bridge_audit
+  depends_on: code-health-164 identified `relaunchApp` as unused but excluded it pending recovery-ownership analysis
+  files: Root Worker renderer/preload/main relaunch IPC surface and internal restart-recovery owner only
+  base_commit: 1a9723473
+  status: discovery_in_progress
+  objective: Determine whether renderer-facing `relaunchApp` is an unused privileged bridge separable from the main-owned runtime/client restart recovery path, with a complete deletion boundary.
+  constraints: Read-only. Exclude changing restart/recovery semantics, Runtime Capsule activation, app-server notifications, crash recovery UI and the internal relaunch owner.
+  go_gate: GO requires proof that no production renderer or supported external entry invokes the bridge and that every real relaunch path calls the main-owned owner directly. Otherwise return NO-GO.
+  next_action: Fixed canonical owner traces renderer exposure, main IPC registration and all direct/indirect relaunch owners, then reports a deletion candidate or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-164-preload-invoke-surface-reachability
   owner: /self/owner_main
   reviewer: pending only if a deletion is approved
