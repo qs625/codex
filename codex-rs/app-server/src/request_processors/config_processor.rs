@@ -70,9 +70,7 @@ const SUPPORTED_EXPERIMENTAL_FEATURE_ENABLEMENT: &[&str] = &[
     "tool_call_mcp_elicitation",
 ];
 
-pub(crate) trait ConfigRuntime: Send + Sync {
-    fn plugin_runtime(&self) -> plugin_service_api::SharedPluginRuntime;
-
+pub(crate) trait ConfigReloadRuntime: Send + Sync {
     fn refresh_live_threads_runtime_config(
         &self,
         next_config: thread_service::config::Config,
@@ -84,11 +82,7 @@ pub(crate) trait ConfigRuntime: Send + Sync {
     ) -> BoxFuture<'a, ()>;
 }
 
-impl ConfigRuntime for ThreadService {
-    fn plugin_runtime(&self) -> plugin_service_api::SharedPluginRuntime {
-        ThreadService::plugin_runtime(self)
-    }
-
+impl ConfigReloadRuntime for ThreadService {
     fn refresh_live_threads_runtime_config(
         &self,
         next_config: thread_service::config::Config,
@@ -115,7 +109,8 @@ pub(crate) struct ConfigRequestProcessor {
     outgoing: Arc<OutgoingMessageSender>,
     config_manager: ConfigManager,
     auth_manager: Arc<AuthManager>,
-    runtime: Arc<dyn ConfigRuntime>,
+    plugin_runtime: plugin_service_api::SharedPluginRuntime,
+    reload_runtime: Arc<dyn ConfigReloadRuntime>,
     skill_service: SharedSkillServiceApi,
     plugins_manager: Arc<PluginsManager>,
     environment_manager: Arc<EnvironmentManager>,
@@ -124,25 +119,24 @@ pub(crate) struct ConfigRequestProcessor {
 
 impl ConfigRequestProcessor {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new<R>(
+    pub(crate) fn new(
         outgoing: Arc<OutgoingMessageSender>,
         config_manager: ConfigManager,
         auth_manager: Arc<AuthManager>,
-        runtime: Arc<R>,
+        thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
         plugins_manager: Arc<PluginsManager>,
         environment_manager: Arc<EnvironmentManager>,
         analytics_events_client: AnalyticsEventsClient,
-    ) -> Self
-    where
-        R: ConfigRuntime + 'static,
-    {
-        let runtime: Arc<dyn ConfigRuntime> = runtime;
+    ) -> Self {
+        let plugin_runtime = thread_service.plugin_runtime();
+        let reload_runtime: Arc<dyn ConfigReloadRuntime> = thread_service;
         Self {
             outgoing,
             config_manager,
             auth_manager,
-            runtime,
+            plugin_runtime,
+            reload_runtime,
             skill_service,
             plugins_manager,
             environment_manager,
@@ -297,7 +291,7 @@ impl ConfigRequestProcessor {
 
         let outgoing = Arc::clone(&self.outgoing);
         let environment_manager = Arc::clone(&self.environment_manager);
-        let plugin_runtime = self.runtime.plugin_runtime();
+        let plugin_runtime = Arc::clone(&self.plugin_runtime);
         tokio::spawn(async move {
             let chatgpt_config = chatgpt_config_from_core(&config);
             let mcp_auth_runtime = mcp_service::DefaultMcpAuthRuntime;
@@ -462,10 +456,10 @@ impl ConfigRequestProcessor {
                 return;
             }
         };
-        self.runtime
+        self.reload_runtime
             .refresh_live_threads_runtime_config(next_config)
             .await;
-        self.runtime
+        self.reload_runtime
             .queue_best_effort_mcp_refresh_for_current_config(&self.config_manager)
             .await;
     }
@@ -744,16 +738,14 @@ mod tests {
     use tempfile::TempDir;
     use tokio::sync::mpsc;
 
-    struct FakeConfigRuntime {
-        plugin_runtime: plugin_service_api::SharedPluginRuntime,
+    struct FakeConfigReloadRuntime {
         runtime_config_refreshes: AtomicUsize,
         mcp_refreshes: AtomicUsize,
     }
 
-    impl FakeConfigRuntime {
+    impl FakeConfigReloadRuntime {
         fn new() -> Self {
             Self {
-                plugin_runtime: Arc::new(plugin_service_api::DisabledPluginRuntime),
                 runtime_config_refreshes: AtomicUsize::new(0),
                 mcp_refreshes: AtomicUsize::new(0),
             }
@@ -768,11 +760,7 @@ mod tests {
         }
     }
 
-    impl ConfigRuntime for FakeConfigRuntime {
-        fn plugin_runtime(&self) -> plugin_service_api::SharedPluginRuntime {
-            Arc::clone(&self.plugin_runtime)
-        }
-
+    impl ConfigReloadRuntime for FakeConfigReloadRuntime {
         fn refresh_live_threads_runtime_config(
             &self,
             _next_config: thread_service::config::Config,
@@ -799,10 +787,10 @@ mod tests {
 
     fn test_processor(
         temp_dir: &TempDir,
-    ) -> anyhow::Result<(ConfigRequestProcessor, Arc<FakeConfigRuntime>)> {
+    ) -> anyhow::Result<(ConfigRequestProcessor, Arc<FakeConfigReloadRuntime>)> {
         let config_manager =
             ConfigManager::without_managed_config_for_tests(temp_dir.path().to_path_buf());
-        let runtime = Arc::new(FakeConfigRuntime::new());
+        let reload_runtime = Arc::new(FakeConfigReloadRuntime::new());
         let (tx, _rx) = mpsc::channel(8);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
@@ -820,17 +808,18 @@ mod tests {
             Some(Product::Codex),
         ));
         let environment_manager = Arc::new(EnvironmentManager::default_for_tests());
-        let processor = ConfigRequestProcessor::new(
+        let processor = ConfigRequestProcessor {
             outgoing,
             config_manager,
             auth_manager,
-            runtime.clone(),
+            plugin_runtime: Arc::new(plugin_service_api::DisabledPluginRuntime),
+            reload_runtime: reload_runtime.clone(),
             skill_service,
             plugins_manager,
             environment_manager,
-            AnalyticsEventsClient::disabled(),
-        );
-        Ok((processor, runtime))
+            analytics_events_client: AnalyticsEventsClient::disabled(),
+        };
+        Ok((processor, reload_runtime))
     }
 
     fn batch_write_params(temp_dir: &TempDir, reload_user_config: bool) -> ConfigBatchWriteParams {
