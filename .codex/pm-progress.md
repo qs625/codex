@@ -32,17 +32,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   task_type: backend_test_fixture_schema_contract_fix
   depends_on: canonical `eca6629e8`; completes runtime validation for code-health-83; independent of code-health-71
   files: `codex-rs/analytics/src/client_tests.rs` and `codex-rs/analytics/src/analytics_client_tests.rs` two `Thread` fixtures only
-  base_commit: `eca6629e8`
-  status: staging
+  base_commit: `b700b19fa`
+  status: pending_canonical_merge
   design_intent: Update two analytics `Thread` fixtures to the current authoritative DTO schema with scenario-correct explicit values, preserving their analytics meaning and future schema-drift visibility.
   current_problem_model: Analytics tests now compile past all assertion-macro errors but two explicit `app_server_protocol::Thread` fixtures omit required fields `model`, `reasoning_effort` and `stats`.
   invariants: Analytics scenario semantics, emitted payloads, DTO schema/defaults, production code and assertions remain unchanged.
   prohibited_paths: No wildcard/default update without fixture-specific evidence, no DTO/schema change, no changing expected payloads, no production helper modification, no warning suppression, and no bundling skill-service/computer-use failures.
   expected_shape: Audit field meanings/defaults, current builders and field-introduction history; add explicit neutral or scenario-derived values to exactly the two fixtures.
   regression_matrix: Analytics all-target and full tests; focused analytics-client tests proving code-health-83; exact two-fixture inventory; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Commit staging, sync/branch dev and dispatch owner.
-  validation: Canonical analytics all-target reports exactly two E0063 errors at `client_tests.rs:122` and `analytics_client_tests.rs:164`, each missing `Thread.model`, `reasoning_effort` and `stats`.
-  commit: Pending.
+  next_action: PM merge owner commits into canonical main. This is a test-only fixture correction with no production runtime change, so no Runtime Capsule delivery is required.
+  validation: Owner confirmed analytics contains exactly two direct `app_server_protocol::Thread` literals. `model` and `reasoning_effort` mean the latest persisted future-turn overrides; history `986ff1cc7c` previously added explicit `None` to these exact fixtures, while current DTO commit `fd90677baf` restored the fields without resynchronizing them. The outer response model `"gpt-5"` remains a separate current-response value and is not copied into thread metadata. `stats`, introduced by `26df823d99`, is bounded history-derived data; these synthetic fixtures have no persisted history or compaction facts, so explicit `None` is correct and omitted from serialized payloads. Owner added exactly `model: None`, `reasoning_effort: None` and `stats: None` to each fixture, with no wildcard default, assertion, payload, DTO/schema or production change. Fixed reviewer returned Pass and confirmed inventory, ordering, types and semantics. `cargo check -p codex-analytics --all-targets --locked` passes; focused `analytics_client_tests` run 62/62 and full analytics tests run 70/70, completing code-health-83 runtime validation. Workspace all-target advances beyond analytics and next fails independently in tool-types (`tool_service_api` unresolved), skill-service (`SkillConfigLayerEntry` unresolved) and config-types tests (`tempfile` unresolved); none were bundled. Direct target rustfmt check remains blocked only by pre-existing import-order/blank-line drift in the two files, so prohibited mass-format churn was not applied; the six inserted field lines themselves match DTO ordering and surrounding formatting. Exact two-fixture inventory and `git diff --check` pass. Existing user artifacts remain untouched.
+  commit: owner `28c23ff51`; owner progress recorded by the following commit; canonical merge pending; no Runtime Capsule required.
 
 - id: code-health-83-analytics-test-assertion-owner
   owner: /self/owner_dev
