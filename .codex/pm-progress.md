@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `cf4c3b459`; independent of state batching tranche
   files: remaining `codex-rs/app-server/src/request_processors` production paths excluding start/resume active-subscription work and previously rejected outgoing fan-out
   base_commit: cf4c3b459
-  status: go_implementation_in_progress
+  status: canonical_committed_pending_capsule_delivery
   objective: Identify at most one high-leverage N-dependent serial runtime/state/network hotspot with a narrow request-owner boundary and measurable safe before/after, or return NO-GO.
   constraints: Read-only discovery; no product edits, no provider/protocol/schema/state-machine change, no detached-task semaphore-only proposal, no removal of the second resume state read and no outgoing fan-out batching.
   go_gate: Candidate must have real production N-dependent awaits or repeated heavy work, exact ordering/error/partial-effect contract, a simplest sufficient existing-boundary fix and focused regression matrix. Otherwise NO-GO.
@@ -42,9 +42,12 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Single-file change in `feedback_processor.rs`: add a private concurrency bound and ordered futures stream, collect `Vec<Option<PathBuf>>`, then feed the existing builder in original thread order. Do not change runtime/state APIs, subtree selection, caps, guardian/extra ordering or upload.
   invariants: `include_logs=false` performs zero subtree lookups; live hit skips state; live None/Err falls back once; per-item errors stay best-effort; output and first-seen dedupe follow input order; subtree then guardian then extra priority remains exact; only read-only lookups overlap and network upload stays single and last.
   forbidden_paths: Do not restore an attachment-count cap, use unordered collection, parallelize guardian/upload/external side effects, change thread archive/deletion/connection listener paths or revisit code-health-124 through 126.
-  next_action: Fixed canonical owner implements ordered bounded resolution, adds max-in-flight/order/fallback/error/dedupe/include-logs regression coverage, obtains fixed-reviewer approval and commits on main.
-  validation: Planned focused `feedback_` app-server tests, targeted rustfmt, `cargo check -p app-server` and non-release app-server debug build, plus diff check.
-  commit: pending
+  implementation: One file, +323/-28 including focused tests. A private concurrency constant and file-local resolver use ordered `buffered(8)` around the complete per-item live-first/state-fallback unit; all results are collected before the unchanged builder, guardian, extra and upload sequence.
+  independent_review: Fixed reviewer identified two P1 test races in round one (started-only wave synchronization and sleep-based completion inference). The owner replaced them with explicit completion barriers and per-item Semaphore plus acknowledgement. A later source-contract self-match was fixed by scanning production source only. Final Pass found no remaining issue.
+  next_action: Low-risk app-server performance change is canonical committed and validated; include `72fabf3b6` in the next complete Runtime Capsule.
+  validation: Owner and canonical PM each passed 10 focused `feedback_` tests. Owner passed targeted rustfmt, `cargo check -p app-server`, non-release app-server debug build and diff checks; PM reran the debug app-server build successfully. Tests prove N=17 waves, max in-flight greater than one and at most eight, input order under controlled out-of-order completion, live/fallback/error paths, include-logs guard, first-seen priorities and upload-after-aggregation. Only existing linker `__eh_frame` and proc-macro future-incompat warnings remain; Cargo.lock ordering noise was restored.
+  delivery: `pending_capsule_delivery` from canonical commit `72fabf3b6`; current installed release remains `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from source `aae168a059e81df32985497572b4571bf811a2ee`.
+  commit: canonical `72fabf3b6`
 
 - id: code-health-138-remaining-state-runtime-hotspot-discovery
   owner: /self/owner_main
