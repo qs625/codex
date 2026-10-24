@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-163-root-worker-navigation-legacy-reachability
+  owner: /self/owner_main
+  reviewer: pending only if a deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_frontend_backend_reachability_audit
+  depends_on: code-health-160 proved bootstrap/navigation uses the metadata-only listing path
+  files: Root Worker Electron main/preload/renderer navigation and bootstrap thread-list wrappers plus their focused tests only
+  base_commit: 284dcf2cf
+  status: discovery_in_progress
+  objective: Find at most one provably unreachable legacy project/thread listing or eager-hydration path left behind by the metadata-only bootstrap/navigation migration, with an exact deletion boundary.
+  constraints: Read-only. Exclude selected-thread hydration, durable restart reconciliation, `/self` materialization, UI redesign and protocol changes.
+  go_gate: GO requires registration/export/call-site and test evidence that production cannot reach the candidate, plus a deletion that does not merely move compatibility behavior. Otherwise return NO-GO.
+  next_action: Fixed canonical owner audits exact IPC exposure and JS/TS call graph, then reports one deletion candidate or evidence-backed NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-162-thread-read-without-turns-audit
   owner: /self/owner_main
   reviewer: pending only if an implementation is approved
