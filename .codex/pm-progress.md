@@ -24,19 +24,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
-- id: code-health-next-tranche-audit-2
+- id: code-health-104-agent-role-loader-single-owner
   owner: /self/owner_dev
-  reviewer: none (read-only candidate audit)
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: `refactor/code-health-103-app-server-conversation-summary-test-island`
-  task_type: bounded_architecture_audit
-  depends_on: canonical `b92cdd2d9`; independent of code-health-71
-  files: read-only inventory outside completed ConversationSummary, restart/Launcher, shared protocol/schema, Windows and unarchived UI areas
-  base_commit: `b92cdd2d9`
-  status: owner_in_progress
-  next_action: Owner will propose two or three concrete non-micro cleanup/performance candidates with exact consumer evidence and recommend one medium independent tranche. No implementation is authorized.
+  branch: `refactor/code-health-104-agent-role-loader-single-owner`
+  task_type: cross_crate_role_config_ownership_cleanup
+  depends_on: canonical `e4803fd8b`; independent of code-health-71 and code-health-103 delivery
+  files: `codex-rs/agent-runtime/src/role_config.rs`, `role_config_tests.rs`, `codex-rs/thread-service/src/session/events_history.rs`, `session/turn_context.rs`, and directly affected role tests
+  base_commit: `e4803fd8b`
+  status: staged_for_owner
+  design_intent: Give one typed owner responsibility for locating, reading and parsing an agent-role layer, so runtime config application and thread-service developer-instruction projection consume the same semantics without caching or changing refresh behavior.
+  current_problem_model: `agent-runtime::apply_role_to_config_inner` uses private `load_role_layer_toml`, while thread-service history and turn-context helpers each independently repeat role resolution, built-in/config path selection, async file read, base-directory selection, role parse and developer-instruction trim/filter. The same semantic chain therefore has three owners across production paths.
+  invariants: Preserve built-in roles using `codex_home` as base; custom roles using the file parent; `source_path.or(config_file)` precedence; relative-path resolution and validation; caller-specific parse/read failure degradation to None; trim and empty filtering; per-turn disk refresh visibility; all current role layer precedence and application behavior.
+  prohibited_paths: No cache, watcher, schema or persisted-state addition; no role precedence/model/personality behavior change; no broad role/runtime facade; no shared protocol changes; no changing silent projection failures into user-visible errors; no touching restart, UI, Windows or unrelated test failures.
+  expected_shape: Promote or add the narrowest typed loader at the existing agent-runtime or agent-roles boundary, reuse it from `apply_role_to_config` and both thread-service consumers, and leave thread-service responsible only for selecting the current role name and wrapping `AgentRoleDeveloperInstructions`. Delete the duplicate path/I/O/parse chains and avoid a new broad facade.
+  regression_matrix: agent-runtime role_config full tests; thread-service built-in/custom role developer-instruction, relative-path, permissions/context and refresh cases; app-server debug build because it directly calls apply_role; relevant crate all-target compile; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner creates the named branch, proves exact behavior equivalence, implements the narrow shared loader, deletes duplicate paths, validates and reports.
   validation: pending
-  commit: none
+  commit: pending
 
 - id: code-health-103-app-server-conversation-summary-test-island
   owner: /self/owner_dev
