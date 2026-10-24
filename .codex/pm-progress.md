@@ -45,19 +45,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-144-app-mention-borrowed-input-discovery
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_cross_crate_api_performance_discovery
   depends_on: code-health-143 NO-GO; canonical main `dd20c71b2`
   files: `skill-service-api` explicit app-id collection contract and all production callers, especially `thread-service/src/session/turn.rs`
   base_commit: 09d16ffae
-  status: discovery_in_progress
+  status: implementation_approved
   objective: Determine whether the app-mention scanner can accept borrowed text without cloning every `UserInput::Text`, with a complete caller inventory and no semantic or public-contract regression, or return NO-GO.
   constraints: Read-only discovery; no product edits, unrelated skill API redesign, input parsing changes, cache/state changes or model-context/compaction work.
   go_gate: All callers and implementations must be enumerable; a borrowed slice/iterator contract must be simpler than existing ownership, eliminate real O(total text bytes) cloning, preserve ordering/duplicates/errors and admit narrow focused tests. Otherwise NO-GO.
-  next_action: Fixed canonical owner inventories the complete API boundary and reports GO or NO-GO.
-  validation: pending
+  audit_decision: GO. The synchronous pure scanner has exactly two production callers, both of which clone source-owned text solely to satisfy `&[String]`: normal turn `UserInput::Text` scanning and `ResponseItem` skill-item scanning. Neither borrow crosses an await or is stored.
+  before_after_ownership: Before, each source owner retains its strings while creating a second owned `Vec<String>`; the scanner immediately reads it. After, callers collect `Vec<&str>` and the existing API accepts `&[&str]`, leaving string ownership solely with the input/history objects and reducing O(total text bytes) copying to O(message count) pointer collection.
+  api_decision: Directly narrow the existing public signature rather than add an owned compatibility wrapper. The crate is a workspace `0.0.0` path dependency, all repository callers are enumerated, and no publish/release usage was found. Keep public iterator/generic complexity out of the contract; use a private iterator helper only if needed to share the unchanged parser.
+  implementation_shape: Change `app_mentions.rs`, both callers there and `thread-service/src/session/turn.rs`; preserve the existing re-export name. Do not alter public tool-mention helper signatures or parsing behavior.
+  invariants: Mention parsing, case/path handling, ambiguity rules, dedupe, mixed-input filtering, connector/skill snapshot timing, errors, cancellation, compact/model-visible/event ordering remain exact. Borrows stay within one synchronous call.
+  minimum_regression: Empty, known plain/link, 1 MiB tail mention, repeated/multi-message, reordered input, unknown/plugin path, ambiguity and empty connectors; retain skill-item coverage and verify mixed turn input filtering without introducing test-only production abstraction.
+  next_action: Owner implements the narrow two-crate change, obtains fixed-reviewer approval and runs focused tests plus related checks and the required non-release app-server build.
+  validation: Complete repository symbol inventory found the definition, re-export and exactly two synchronous production callers; no direct test callers or external publish workflow.
   commit: none
 
 - id: code-health-140-app-server-core-hotspot-discovery
