@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-136-deleted-tombstone-upsert-batching-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_transactional_write_audit
+  depends_on: canonical main `9e191265b`; follows code-health-132 audit but owns only the final Deleted tombstone upsert loop
+  files: `codex-rs/state/src/runtime/threads.rs::delete_thread_subtree`, direct callers and focused deletion tests only
+  base_commit: 9e191265b
+  status: audit_pending_dispatch
+  objective: Determine whether the final per-thread Deleted tombstone targeted-upsert loop can be conservatively chunked without changing preceding edge/thread DELETE ordering, returned delete count, duplicate-ID behavior, timestamp or full transaction rollback.
+  constraints: Read-only audit first; no batching or reordering of edge/thread DELETEs, no change to rows-affected accumulation, transaction mode, schema/API/state machine or other deletion paths.
+  go_gate: Prove duplicate input effects on DELETE count and tombstones, existing state overwrite, missing threads, empty input, timestamp, bind limits and later-chunk failure rollback of all preceding deletes. Otherwise return NO-GO.
+  next_action: Fixed owner audits only the final tombstone write owner from the synced canonical baseline and reports GO/NO-GO before implementation.
+  validation: pending
+  commit: pending
+
 - id: code-health-135-agent-deletion-extension-insert-batching-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
