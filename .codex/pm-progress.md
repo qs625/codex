@@ -65,19 +65,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-157-deterministic-turn-input-projection-reuse
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_performance_semantics_discovery
   depends_on: code-health-156 isolated `LocalImage` as the sole nondeterministic projection variant; canonical main `be7e98626`
   files: `codex-rs/thread-service/src/session/turn.rs` and model-input variant semantics/tests
   base_commit: 5c316a2f5
-  status: discovery_in_progress
+  status: implementation_approved
   objective: Determine whether turns without `LocalImage` can reuse the first owned projection while turns containing any `LocalImage` retain the exact existing second projection timing, or return NO-GO.
   constraints: Read-only discovery; no local-image behavior change, no compact/hook/history/order change, no projection API/cache/state extension and no heuristic beyond exact variant presence.
   go_gate: One simple branch must preserve every variant/path exactly, remove the second conversion for all deterministic inputs, retain it for mixed LocalImage input and admit stable path-count plus structural tests. Otherwise NO-GO.
-  next_action: Fixed canonical owner audits the conditional ownership/control-flow shape.
-  validation: pending
+  audit_decision: GO with a conservative deterministic-variant whitelist. The first owned projection is borrowed only by tool construction and survives compact/hooks; after session-start hooks, deterministic inputs can move its sole response item into the existing persistence path. Any `LocalImage` input must execute the current second conversion at the current point.
+  future_variant_policy: Because `UserInput` is non-exhaustive, reuse eligibility must explicitly whitelist currently proven deterministic variants and use a wildcard fallback to second projection. Do not encode open-world “not LocalImage” reuse.
+  before_after_ownership: Before, deterministic nonempty turns perform two deep raw-input clones/projections plus a second response-input clone. After, they perform one clone/projection and later move the existing response item; LocalImage/mixed and all unknown future variants preserve both conversions and timing.
+  implementation_shape: Add a small private selector with a lazy fallback closure so tests can count fallback invocation without production instrumentation. Keep the first projection, tool construction, compact and hook order unchanged; select/move or reproject immediately before the user-prompt hook.
+  invariants: Empty and early-return paths remain exact; LocalImage filesystem races retain the current later read; persisted/model-visible/UI content and tool/skill/plugin ordering remain exact; no borrow crosses await and no cache/state/API is added.
+  minimum_regression: Deterministic variant whitelist including 1 MiB Text and mixed inputs; LocalImage/mixed fallback count and mutation race; empty, compact noop/success/error/cancel, session/user hook stops; moved String pointer identity plus structural/persisted/event equality.
+  next_action: Owner implements the narrow local selector, obtains fixed-reviewer approval and runs focused turn-flow/model-input tests, thread-service checks and non-release app-server build.
+  validation: Discovery proved built-tools borrow-only ownership, deterministic structural equality for current non-local variants, exact LocalImage race counterexamples and all early-return paths.
   commit: none
 
 - id: code-health-154-model-service-source-reachability
