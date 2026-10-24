@@ -52,7 +52,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-143 NO-GO; canonical main `dd20c71b2`
   files: `skill-service-api` explicit app-id collection contract and all production callers, especially `thread-service/src/session/turn.rs`
   base_commit: 09d16ffae
-  status: implementation_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Determine whether the app-mention scanner can accept borrowed text without cloning every `UserInput::Text`, with a complete caller inventory and no semantic or public-contract regression, or return NO-GO.
   constraints: Read-only discovery; no product edits, unrelated skill API redesign, input parsing changes, cache/state changes or model-context/compaction work.
   go_gate: All callers and implementations must be enumerable; a borrowed slice/iterator contract must be simpler than existing ownership, eliminate real O(total text bytes) cloning, preserve ordering/duplicates/errors and admit narrow focused tests. Otherwise NO-GO.
@@ -62,9 +62,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Change `app_mentions.rs`, both callers there and `thread-service/src/session/turn.rs`; preserve the existing re-export name. Do not alter public tool-mention helper signatures or parsing behavior.
   invariants: Mention parsing, case/path handling, ambiguity rules, dedupe, mixed-input filtering, connector/skill snapshot timing, errors, cancellation, compact/model-visible/event ordering remain exact. Borrows stay within one synchronous call.
   minimum_regression: Empty, known plain/link, 1 MiB tail mention, repeated/multi-message, reordered input, unknown/plugin path, ambiguity and empty connectors; retain skill-item coverage and verify mixed turn input filtering without introducing test-only production abstraction.
-  next_action: Owner implements the narrow two-crate change, obtains fixed-reviewer approval and runs focused tests plus related checks and the required non-release app-server build.
-  validation: Complete repository symbol inventory found the definition, re-export and exactly two synchronous production callers; no direct test callers or external publish workflow.
-  commit: none
+  implementation: The existing scanner now accepts `&[&str]`; ordinary-turn and skill-item callers borrow source-owned text via `as_str()`. A private iterator helper preserves the existing parser while other public mention helper signatures remain unchanged.
+  independent_review: Fixed reviewer Pass found no borrow-lifetime, parser, dedupe, unknown-app, skill-conflict or event-order regression and confirmed no borrow crosses await or storage.
+  next_action: Low-risk ownership/performance change is canonical committed; include `2dbb789f86` in the next complete Runtime Capsule.
+  validation: Owner passed 12 app-mention tests, checks for skill-service-api/thread-service/app-server, targeted formatting, diff checks and non-release app-server build. Canonical PM verified the complete symbol caller set and reran all 12 app-mention tests. Cargo.lock ordering noise was restored.
+  commit: 2dbb789f86
 
 - id: code-health-140-app-server-core-hotspot-discovery
   owner: /self/owner_main
