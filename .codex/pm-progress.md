@@ -33,12 +33,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-162 proved `thread/read(includeTurns=false)` remains O(history) and identified TUI loaded-subagent backfill as a looped caller
   files: TUI session lifecycle loaded-subagent backfill/liveness callers and existing lightweight thread loaded/list/status metadata APIs only
   base_commit: 03d4a2b9b
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Determine whether the TUI can replace repeated heavy `thread/read(includeTurns=false)` calls with existing loaded/status/list metadata without changing agent identity, lifecycle or display behavior.
   constraints: Read-only. Exclude server API/schema changes, thread-read semantics, initial session hydration and renderer clients.
   go_gate: GO requires a precise field-by-field equivalence for the caller's actual needs and a bounded caller-only change with focused tests; otherwise return NO-GO.
-  next_action: Fixed canonical owner traces the TUI callers, consumed response fields and available lightweight API shapes, then reports one substitution candidate or NO-GO.
-  validation: pending
+  audit_decision: NO-GO. Backfill needs id plus spawn parent, nickname and role for every loaded thread; liveness additionally depends on lifecycle and per-thread terminal-versus-transient error semantics. `thread/loaded/list` exposes only ids, while metadata-only `thread/list` omits loaded ephemeral forks and its lifecycle is not the authoritative loaded-state source.
+  alternatives_rejected: Joining loaded ids with persisted list rows would lose pre-connect ephemeral parent/role facts; defaulting missing fields violates the contract, and per-thread fallback retains the looped heavy reads. Notifications are future-only and local agent navigation can be stale/incomplete.
+  next_action: Closed. A future optimization requires a new provider-neutral loaded metadata/status snapshot API and is not a caller-only tranche.
+  validation: Read-only caller/field/API/error/retry audit completed; no files or tests changed.
   commit: none
 
 - id: code-health-170-main-helper-dead-parameter-audit
