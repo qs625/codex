@@ -37,7 +37,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   prohibited_followup: Do not repackage the environment TOML micro-optimization, `pending_request_count` test seam, live environment upsert path, or client session cleanup as a high-leverage tranche without new measured evidence or a larger complete ownership deletion.
   validation: Workspace-wide symbol counts and targeted source inspection only; no files changed and no build/restart required.
   next_action: Complete; choose a different bounded ownership boundary for code-health-115.
-  commit: documentation pending
+  commit: canonical documentation `aa38667f5`
 
 - id: code-health-113-command-wait-compatibility-owner
   owner: /self/owner_dev
