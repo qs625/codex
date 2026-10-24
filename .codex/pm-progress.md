@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `9e191265b`; follows code-health-132 audit but owns only the final Deleted tombstone upsert loop
   files: `codex-rs/state/src/runtime/threads.rs::delete_thread_subtree`, direct callers and focused deletion tests only
   base_commit: 9e191265b
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether the final per-thread Deleted tombstone targeted-upsert loop can be conservatively chunked without changing preceding edge/thread DELETE ordering, returned delete count, duplicate-ID behavior, timestamp or full transaction rollback.
   constraints: Read-only audit first; no batching or reordering of edge/thread DELETEs, no change to rows-affected accumulation, transaction mode, schema/API/state machine or other deletion paths.
   go_gate: Prove duplicate input effects on DELETE count and tombstones, existing state overwrite, missing threads, empty input, timestamp, bind limits and later-chunk failure rollback of all preceding deletes. Otherwise return NO-GO.
@@ -43,9 +43,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Empty count, unique existing-thread count under duplicates, missing-thread tombstones, existing state overwrite, timestamp and caller result remain exact; any second-chunk error restores all thread rows, spawn edges, old states and earlier tombstones.
   implementation: One file. The owner added a private 100-row tombstone chunk bound, preserved input order through owned IDs and emitted exact targeted multi-row upserts with at most 300 binds after the two unchanged DELETE loops.
   independent_review: Fixed reviewer returned final Pass with no blocking or non-blocking finding and confirmed DELETE/count ownership, conflict semantics, duplicate/missing behavior and full second-chunk transaction rollback evidence.
-  next_action: PM accepted the implementation and review evidence; merge to canonical main and rerun focused subtree-delete tests plus state check.
-  validation: Owner passed two focused `delete_thread_subtree` tests and `cargo check -p state`; targeted rustfmt and diff check passed. Coverage proves empty/single/multi, missing and duplicate IDs with exact returned count, all prior states, 101 rows/timestamp, and a second-chunk trigger restoring 101 threads, two edges, the 34/34/33 old-state distribution and earlier tombstones; retry succeeds with count 101 and full deletion.
-  commit: owner `e2d2b4c6348612f505e63a71154a359958af5b3c`
+  next_action: Low-risk state write batching is merged and canonical-validated; include canonical merge `77f932e3f` in the next complete Runtime Capsule.
+  validation: Owner passed two focused `delete_thread_subtree` tests and `cargo check -p state`; targeted rustfmt and diff check passed. Canonical main reran both focused tests and state check successfully, restored Cargo.lock ordering noise and passed diff check. Coverage proves empty/single/multi, missing and duplicate IDs with exact returned count, all prior states, 101 rows/timestamp, and a second-chunk trigger restoring 101 threads, two edges, the 34/34/33 old-state distribution and earlier tombstones; retry succeeds with count 101 and full deletion.
+  delivery: `pending_capsule_delivery` from canonical merge `77f932e3f`; current installed release remains `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from source `aae168a059e81df32985497572b4571bf811a2ee`.
+  commit: owner `e2d2b4c6348612f505e63a71154a359958af5b3c`; canonical merge `77f932e3f`
 
 - id: code-health-135-agent-deletion-extension-insert-batching-audit
   owner: /self/owner_dev
