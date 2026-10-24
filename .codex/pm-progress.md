@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-101-tree-resume-completed-message-projection
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-101-tree-resume-completed-message-projection`
+  task_type: runtime_restore_projection_bugfix
+  depends_on: canonical `518da37dc`; independent of code-health-71
+  files: `codex-rs/thread-service/src/agent/control.rs`, `codex-rs/thread-service/src/agent/control_tests.rs`, relevant agent-runtime projection helpers, and only directly affected restore/list status paths
+  base_commit: `518da37dc`
+  status: staged_for_owner
+  design_intent: Preserve the authoritative persisted completed child message through tree resume and list projection, so direct lifecycle reads and `list_agents` expose the same final status snapshot.
+  current_problem_model: `tree_resume_restores_completed_child_status_for_parent_wait_child` proves direct `normalized_thread_lifecycle(worker)` returns `Completed(Some("done"))` and parent wait-child liveness is correct after rollout restore, but the subsequent `list_agents` entry currently returns `Completed(None)`. The message is therefore present in authoritative persisted/live lifecycle facts but lost or overwritten while assembling the list snapshot.
+  invariants: Completed/Errored/Shutdown precedence, subscription and Interrupted liveness semantics from code-health-94 remain unchanged; list ordering/path resolution and parent wait-child behavior remain unchanged; final message provenance must come from typed persisted/live status, not raw rollout text guessing or UI markers.
+  prohibited_paths: No weakening expected message to None, no hard-coded fallback text, no parsing assistant display history for completion, no tool/provider/test-name special case, no making Interrupted terminal, no broad list/runtime registry refactor, and no bundling unrelated app-server failures.
+  expected_shape: Trace the exact direct lifecycle and list snapshot call chains, identify where a richer final status is replaced by `Completed(None)` or a message-less fallback, and preserve the same typed authoritative fact at the narrow generic projection boundary. If the test fixture is constructing an impossible mixed snapshot, prove that before changing tests.
+  regression_matrix: Exact tree-resume test; cold and live completed children with/without messages; authoritative final versus subscriptions/active-turn overlays; parent wait-child completion; list/filter/path behavior; full thread-service agent control tests or focused restore/list families; codex-agent-runtime full tests; thread-service all-target; app-server debug build; workspace all-target; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner creates the named branch, diagnoses typed message provenance and fixes the narrow projection boundary, validates and reports. Production runtime change requires complete Capsule delivery after canonical merge.
+  validation: pending
+  commit: pending
+
 - id: code-health-100-cli-doctor-report-doc-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
