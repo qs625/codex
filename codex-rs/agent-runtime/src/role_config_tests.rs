@@ -674,6 +674,20 @@ model_reasoning_effort = "high"
     assert_eq!(config.model_provider_id, "role-provider");
     assert_eq!(config.model_provider.name, "Role Provider");
     assert_eq!(config.model_reasoning_effort, Some(ReasoningEffort::High));
+    let reasoning_effort_owners = config
+        .config_layer_stack
+        .get_layers(
+            ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ true,
+        )
+        .into_iter()
+        .filter(|layer| layer.name == ConfigLayerSource::SessionFlags)
+        .filter_map(|layer| layer.config.get("model_reasoning_effort").cloned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reasoning_effort_owners,
+        vec![TomlValue::String("high".to_string())]
+    );
 }
 
 #[tokio::test]
@@ -778,6 +792,42 @@ async fn apply_role_takes_precedence_over_existing_session_flags_for_same_key() 
         .await
         .expect("custom role should apply");
 
+    let session_layers = config
+        .config_layer_stack
+        .get_layers(
+            ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ true,
+        )
+        .into_iter()
+        .filter(|layer| layer.name == ConfigLayerSource::SessionFlags)
+        .collect::<Vec<_>>();
+
     assert_eq!(config.model.as_deref(), Some("role-model"));
-    assert_eq!(session_flags_layer_count(&config), before_layers + 1);
+    assert_eq!(before_layers, 1);
+    assert_eq!(session_layers.len(), 3);
+    assert_eq!(
+        session_layers[0].config.get("model"),
+        Some(&TomlValue::String("cli-model".to_string()))
+    );
+    assert_eq!(session_layers[1].config.get("model"), None);
+    assert_eq!(
+        session_layers[1].config.get("approval_policy"),
+        Some(&TomlValue::String("on-request".to_string()))
+    );
+    assert_eq!(
+        session_layers[1].config.get("approvals_reviewer"),
+        Some(&TomlValue::String("user".to_string()))
+    );
+    assert_eq!(
+        session_layers[1].config.get("personality"),
+        Some(&TomlValue::String("pragmatic".to_string()))
+    );
+    assert_eq!(
+        session_layers[2].config.get("model"),
+        Some(&TomlValue::String("role-model".to_string()))
+    );
+    assert_eq!(
+        session_layers[2].config.get("developer_instructions"),
+        Some(&TomlValue::String("Stay focused".to_string()))
+    );
 }
