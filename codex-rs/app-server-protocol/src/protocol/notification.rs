@@ -44,7 +44,7 @@ pub struct GuardianWarningNotification {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
-pub struct ClientRelaunchRequestedNotification {
+pub struct ClientRelaunchRequestParams {
     /// Correlation identifier for this lifecycle operation.
     pub request_id: String,
     /// Optional human-readable reason supplied by the runtime tool caller.
@@ -53,6 +53,21 @@ pub struct ClientRelaunchRequestedNotification {
     pub requested_by_thread_id: Option<String>,
     /// Reminder that post-relaunch continuation is handled by client bootstrap autoresume.
     pub resume_strategy: String,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ClientRelaunchRequestResponse {
+    /// True only after the Host durably records the expected candidate and owns its executor.
+    pub accepted: bool,
+    /// Whether the accepted executor will complete a supervised Runtime Capsule restart.
+    pub restarting: bool,
+    /// Typed unsupported result for Hosts that cannot produce a Runtime Capsule candidate.
+    pub unsupported: bool,
+    /// Human-readable handoff or failure summary.
+    pub message: String,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

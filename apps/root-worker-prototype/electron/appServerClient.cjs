@@ -222,7 +222,6 @@ class AppServerClient extends EventEmitter {
       pendingMessage: `app-server completing graceful shutdown: ${reason}`,
       timeoutMs: 5_000,
       forceKill: true,
-      sendTerminate: false,
     });
     return {
       ...response,

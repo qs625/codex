@@ -7,6 +7,7 @@ const test = require("node:test");
 const {
   CAPSULE_SWITCH_EXIT_CODE,
   createClientRelaunchNotificationHandler,
+  createClientRelaunchRequestHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
   createRendererCrashRecoveryController,
   createRendererRecoveryBudget,
@@ -1083,8 +1084,8 @@ test("disabled installed update does not mark expected restart handoff", async (
 test("client relaunch maps legacy full to the complete restart and rejects other modes", async () => {
   let relaunches = 0;
   const handler = createClientRelaunchNotificationHandler({
-    fullRelaunch: {
-      async requestRelaunch() {
+    installedArtifactUpdate: {
+      async requestUpdateAndRelaunch() {
         relaunches += 1;
         return { ok: true, relaunching: true };
       },
@@ -1109,13 +1110,80 @@ test("client relaunch maps legacy full to the complete restart and rejects other
   assert.equal(relaunches, 1);
 });
 
+test("client relaunch request acknowledges only the durable Host handoff", async () => {
+  const responses = [];
+  const handler = createClientRelaunchRequestHandler({
+    getController: () => ({
+      async handle() {
+        return {
+          handoff: Promise.resolve({
+            ok: true,
+            restarting: true,
+          }),
+        };
+      },
+    }),
+    respond: async (id, result) => responses.push({ id, result }),
+    reject: async () => assert.fail("durable handoff should not reject"),
+  });
+
+  await handler({ id: 17, method: "client/relaunch/requested", params: {} });
+
+  assert.deepEqual(responses, [
+    {
+      id: 17,
+      result: {
+        accepted: true,
+        restarting: true,
+        unsupported: false,
+        message:
+          "Runtime Capsule restart handoff is durably owned by the Host executor.",
+      },
+    },
+  ]);
+});
+
+test("client relaunch request returns typed unsupported without acceptance", async () => {
+  const responses = [];
+  const handler = createClientRelaunchRequestHandler({
+    getController: () => ({
+      async handle() {
+        return {
+          handoff: Promise.resolve({
+            ok: false,
+            unsupported: true,
+            restarting: false,
+            reason: "source workspace unavailable",
+          }),
+        };
+      },
+    }),
+    respond: async (id, result) => responses.push({ id, result }),
+    reject: async () => assert.fail("typed unsupported should not reject"),
+  });
+
+  await handler({ id: 18, method: "client/relaunch/requested", params: {} });
+
+  assert.deepEqual(responses, [
+    {
+      id: 18,
+      result: {
+        accepted: false,
+        restarting: false,
+        unsupported: true,
+        message: "source workspace unavailable",
+      },
+    },
+  ]);
+});
+
 test("client relaunch without mode uses the current relaunch path", async () => {
   const reasons = [];
   const handler = createClientRelaunchNotificationHandler({
-    fullRelaunch: {
-      async requestRelaunch(reason) {
+    installedArtifactUpdate: {
+      async requestUpdateAndRelaunch(reason, requestId) {
         reasons.push(reason);
-        return { ok: true, relaunching: true, reason };
+        return { ok: true, relaunching: true, reason, requestId };
       },
     },
   });
@@ -1156,19 +1224,13 @@ test("client relaunch forwards expected restart handoff marker to installed upda
   assert.equal(marker, expectedMarker);
 });
 
-test("client relaunch fallback does not mark expected restart handoff", async () => {
+test("client relaunch reports unsupported without falling back to app relaunch", async () => {
   let markerCalls = 0;
   let fullRelaunches = 0;
   const handler = createClientRelaunchNotificationHandler({
     installedArtifactUpdate: {
       async requestUpdateAndRelaunch() {
         return { ok: false, unsupported: true };
-      },
-    },
-    fullRelaunch: {
-      async requestRelaunch() {
-        fullRelaunches += 1;
-        return { ok: true, relaunching: true };
       },
     },
   });
@@ -1185,7 +1247,8 @@ test("client relaunch fallback does not mark expected restart handoff", async ()
     },
   });
 
-  assert.equal(result.ok, true);
-  assert.equal(fullRelaunches, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.unsupported, true);
+  assert.equal(fullRelaunches, 0);
   assert.equal(markerCalls, 0);
 });

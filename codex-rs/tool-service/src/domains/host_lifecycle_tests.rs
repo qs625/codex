@@ -30,8 +30,29 @@ impl HostLifecycleToolRuntime for FakeHostLifecycleRuntime {
                 request_id: request.request_id,
                 status: HostRelaunchStatus::Accepted,
                 accepted: true,
-                restarting: false,
+                restarting: true,
                 message: "accepted".to_string(),
+                reason: request.reason,
+                resume_strategy: RESUME_STRATEGY.to_string(),
+            }
+        })
+    }
+}
+
+struct FailedHostLifecycleRuntime;
+
+impl HostLifecycleToolRuntime for FailedHostLifecycleRuntime {
+    fn request_client_relaunch<'a>(
+        &'a self,
+        request: HostRelaunchRequest,
+    ) -> tool_service_api::ToolServiceFuture<'a, HostRelaunchResult> {
+        Box::pin(async move {
+            HostRelaunchResult {
+                request_id: request.request_id,
+                status: HostRelaunchStatus::Failed,
+                accepted: false,
+                restarting: false,
+                message: "Host handoff failed".to_string(),
                 reason: request.reason,
                 resume_strategy: RESUME_STRATEGY.to_string(),
             }
@@ -118,6 +139,30 @@ async fn unsupported_restart_remains_a_model_visible_error_result() {
     assert!(response_json.get("requestedMode").is_none());
     assert!(response_json.get("executedMode").is_none());
     assert_eq!(response_json["resumeStrategy"], RESUME_STRATEGY);
+}
+
+#[tokio::test]
+async fn failed_host_handoff_remains_model_visible_and_does_not_finish_turn() {
+    let (session, turn) = test_support::make_session_and_context().await;
+
+    let result = dispatch(
+        Some(agent_path(AUTHORIZED_AGENT_PATH)),
+        session,
+        turn,
+        Some(Arc::new(FailedHostLifecycleRuntime)),
+        tool_call(json!({})),
+    )
+    .await
+    .expect("failed Host handoff is model-visible");
+    let ToolCallOutcome::ReturnToModel(result) = result else {
+        panic!("failed Host handoff must not finish the turn");
+    };
+    let response_json = tool_output_json(&result);
+
+    assert_eq!(response_json["status"], "failed");
+    assert_eq!(response_json["accepted"], false);
+    assert_eq!(response_json["restarting"], false);
+    assert_eq!(response_json["message"], "Host handoff failed");
 }
 
 #[tokio::test]
@@ -243,7 +288,10 @@ fn request_runtime_restart_tool_schema_is_narrow() {
     assert_eq!(tool.name, REQUEST_RUNTIME_RESTART_TOOL_NAME);
     assert!(tool.description.contains("Use after completing a feature"));
     assert!(tool.description.contains("frontend and backend builds"));
-    assert!(tool.description.contains("complete Runtime Capsule restart"));
+    assert!(
+        tool.description
+            .contains("complete Runtime Capsule restart")
+    );
     assert!(!tool.description.contains("hot"));
     assert!(!tool.description.contains("full"));
     assert!(!tool.description.contains("run shell commands"));

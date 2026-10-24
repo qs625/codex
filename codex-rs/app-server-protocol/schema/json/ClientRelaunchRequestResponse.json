@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "accepted": {
+      "description": "True only after the Host durably records the expected candidate and owns its executor.",
+      "type": "boolean"
+    },
+    "message": {
+      "description": "Human-readable handoff or failure summary.",
+      "type": "string"
+    },
+    "restarting": {
+      "description": "Whether the accepted executor will complete a supervised Runtime Capsule restart.",
+      "type": "boolean"
+    },
+    "unsupported": {
+      "description": "Typed unsupported result for Hosts that cannot produce a Runtime Capsule candidate.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "accepted",
+    "message",
+    "restarting",
+    "unsupported"
+  ],
+  "title": "ClientRelaunchRequestResponse",
+  "type": "object"
+}

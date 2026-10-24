@@ -28,6 +28,6 @@
     "requestId",
     "resumeStrategy"
   ],
-  "title": "ClientRelaunchRequestedNotification",
+  "title": "ClientRelaunchRequestParams",
   "type": "object"
 }

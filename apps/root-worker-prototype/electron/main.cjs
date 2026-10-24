@@ -142,6 +142,7 @@ const { showSystemNotification } = require("./systemNotification.cjs");
 const {
   createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
+  createClientRelaunchRequestHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
   createRendererCrashRecoveryController,
   createRendererRecoveryBudget,
@@ -347,10 +348,14 @@ const installedArtifactUpdateLifecycle =
   });
 const handleClientRelaunchNotification =
   createClientRelaunchNotificationHandler({
-    rendererReload: rendererReloadLifecycle,
     installedArtifactUpdate: installedArtifactUpdateLifecycle,
-    fullRelaunch: appRelaunch,
   });
+const handleClientRelaunchRequest = createClientRelaunchRequestHandler({
+  getController: getRuntimeRestartController,
+  respond: (id, result) => appServerClient.respondToServerRequest(id, result),
+  reject: (id, message, code) =>
+    appServerClient.rejectServerRequest(id, message, code),
+});
 const windows = new Set();
 const rendererRecoveryByWindowId = new Map();
 const rendererThreadContextByWindowId = new Map();
@@ -714,10 +719,6 @@ appServerClient.on("notification", (notification) => {
   if (normalizedNotification.method === "command/exec/started") {
     return;
   }
-  if (isClientRelaunchNotification(normalizedNotification)) {
-    void getRuntimeRestartController().handle(normalizedNotification);
-    return;
-  }
   if (
     normalizedNotification.method === "thread/status/changed" &&
     normalizedNotification.params?.lifecycleStatus?.type === "final"
@@ -736,6 +737,10 @@ appServerClient.on("notification", (notification) => {
 });
 
 appServerClient.on("request", (request) => {
+  if (isClientRelaunchNotification(request)) {
+    void handleClientRelaunchRequest(request);
+    return;
+  }
   if (!isApprovalServerRequest(request)) {
     void appServerClient.rejectServerRequest(
       request.id,

@@ -344,6 +344,7 @@ function createRuntimeRestartController({
   logger = console,
 } = {}) {
   const inFlight = new Set();
+  const handoffByRequestId = new Map();
   const recoveryClaimId = randomUUID();
   const currentRequestIdByThread = new Map();
   const terminalThreadIds = new Set();
@@ -447,11 +448,17 @@ function createRuntimeRestartController({
       }
       if (admission.kind === "duplicate") {
         reportProgress(broadcastStatus, admission.record);
+        const executingRequestId =
+          normalizeString(admission.record.coalescedInto) ??
+          admission.record.requestId;
         return {
           ok: admission.record.phase !== "failed",
           duplicate: true,
           persisted: true,
           record: admission.record,
+          handoff:
+            handoffByRequestId.get(executingRequestId)?.promise ??
+            settledHandoffForRecord(admission.record),
         };
       }
       if (admission.kind === "coalesced") {
@@ -461,9 +468,14 @@ function createRuntimeRestartController({
           coalesced: true,
           persisted: true,
           record: admission.record,
+          handoff:
+            handoffByRequestId.get(admission.executingRequestId)?.promise ??
+            settledHandoffForRecord(admission.record),
         };
       }
 
+      const handoff = createDeferred();
+      handoffByRequestId.set(admission.record.requestId, handoff);
       const execution = runAcceptedRestart({
         broadcastStatus,
         execute,
@@ -473,6 +485,7 @@ function createRuntimeRestartController({
         recoverFailedRecordsAfterTerminal,
         hostInstanceId,
         requestId: admission.record.requestId,
+        settleHandoff: handoff.resolve,
         store,
       });
       reportProgress(broadcastStatus, admission.record);
@@ -487,11 +500,19 @@ function createRuntimeRestartController({
             }),
           );
         })
-        .finally(() => inFlight.delete(execution));
+        .finally(() => {
+          inFlight.delete(execution);
+          if (
+            handoffByRequestId.get(admission.record.requestId) === handoff
+          ) {
+            handoffByRequestId.delete(admission.record.requestId);
+          }
+        });
       return {
         ok: true,
         persisted: true,
         record: admission.record,
+        handoff: handoff.promise,
       };
     },
 
@@ -536,6 +557,7 @@ async function runAcceptedRestart({
   recoverFailedRecordsAfterTerminal,
   hostInstanceId,
   requestId,
+  settleHandoff,
   store,
 }) {
   try {
@@ -551,6 +573,25 @@ async function runAcceptedRestart({
       expectedCandidateRecords = records;
       reportProgress(broadcastStatus, records[0]);
       clearTerminalRecords(records);
+      if (records[0]?.phase !== "awaiting_candidate") {
+        const reason =
+          records[0]?.error ??
+          "Runtime restart handoff has no complete source generation identity";
+        settleHandoff({
+          ok: false,
+          persisted: true,
+          restarting: false,
+          reason,
+          record: records[0],
+        });
+        throw new Error(reason);
+      }
+      settleHandoff({
+        ok: true,
+        persisted: true,
+        restarting: true,
+        record: records[0],
+      });
       return records;
     };
     const markRuntimeRestartPrepared = async (report) => {
@@ -575,6 +616,12 @@ async function runAcceptedRestart({
             fallbackExpectation,
             hostInstanceId,
           );
+          settleHandoff({
+            ok: true,
+            persisted: true,
+            restarting: true,
+            record: expectedCandidateRecords[0],
+          });
         } else {
           const reason =
             "Runtime restart exited without durable expected activation and release identity";
@@ -583,6 +630,13 @@ async function runAcceptedRestart({
             "proof_unavailable",
             reason,
           );
+          settleHandoff({
+            ok: false,
+            persisted: true,
+            restarting: false,
+            reason,
+            record: expectedCandidateRecords[0],
+          });
         }
       }
       reportProgress(broadcastStatus, expectedCandidateRecords[0]);
@@ -591,6 +645,14 @@ async function runAcceptedRestart({
     }
     const reason = result?.reason ?? "Runtime restart failed";
     const records = await store.updateGroup(requestId, "failed", reason);
+    settleHandoff({
+      ok: false,
+      unsupported: result?.unsupported === true,
+      persisted: true,
+      restarting: false,
+      reason,
+      record: records[0],
+    });
     if (records.length > 0) {
       reportFailure(broadcastStatus, records[0], reason);
     }
@@ -608,11 +670,61 @@ async function runAcceptedRestart({
       const failureReason = `${reason}; failed to persist failure outcome: ${errorMessage(persistError)}`;
       const record = failureRecord(notification, requestId, failureReason);
       reportFailure(broadcastStatus, record, failureReason);
+      settleHandoff({
+        ok: false,
+        persisted: false,
+        restarting: false,
+        reason: failureReason,
+        record,
+      });
       return;
     }
+    settleHandoff({
+      ok: false,
+      persisted: true,
+      restarting: false,
+      reason,
+      record: records[0],
+    });
     reportFailure(broadcastStatus, records[0], reason);
     await recoverFailedRecordsAfterTerminal(records);
   }
+}
+
+function createDeferred() {
+  let resolve;
+  const promise = new Promise((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+function settledHandoffForRecord(record) {
+  const phase = effectivePhase(record);
+  if (
+    phase === "awaiting_candidate" &&
+    normalizeString(record?.expectedActivationId) &&
+    normalizeString(record?.expectedReleaseId) &&
+    normalizeSourceGeneration(record?.sourceGeneration)
+  ) {
+    return Promise.resolve({
+      ok: true,
+      duplicate: true,
+      persisted: true,
+      restarting: true,
+      record,
+    });
+  }
+  return Promise.resolve({
+    ok: false,
+    duplicate: true,
+    persisted: true,
+    restarting: false,
+    reason:
+      record?.error ??
+      "Runtime restart intent has no executor-owned durable handoff",
+    record,
+  });
 }
 
 async function recoverPendingRuntimeRestarts({

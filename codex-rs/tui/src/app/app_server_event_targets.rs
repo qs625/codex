@@ -24,7 +24,8 @@ pub(super) fn server_request_thread_id(request: &ServerRequest) -> Option<Thread
         ServerRequest::DynamicToolCall { params, .. } => {
             ThreadId::from_string(&params.thread_id).ok()
         }
-        ServerRequest::ChatgptAuthTokensRefresh { .. }
+        ServerRequest::ClientRelaunchRequest { .. }
+        | ServerRequest::ChatgptAuthTokensRefresh { .. }
         | ServerRequest::AttestationGenerate { .. } => None,
     }
 }
@@ -65,9 +66,6 @@ pub(super) fn server_notification_thread_target(
         }
         ServerNotification::ThreadGoalCleared(notification) => {
             Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ClientRelaunchRequested(notification) => {
-            notification.requested_by_thread_id.as_deref()
         }
         ServerNotification::WorkflowRunUpdated(_) => None,
         ServerNotification::TurnStarted(notification) => Some(notification.thread_id.as_str()),

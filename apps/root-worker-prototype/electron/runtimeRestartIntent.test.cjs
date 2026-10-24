@@ -214,11 +214,23 @@ test("controller persists received intent before executing restart", async () =>
     assert.equal(accepted.ok, true);
     assert.equal(accepted.persisted, true);
     assert.equal(accepted.record.phase, "received");
+    let handoffSettled = false;
+    void accepted.handoff.then(() => {
+      handoffSettled = true;
+    });
     await executionStarted;
     assert.equal(executingRecord.requestId, "restart-1");
     assert.equal(executingRecord.phase, "executing");
+    await Promise.resolve();
+    assert.equal(handoffSettled, false);
 
     releaseExecution({ ok: true });
+    const handoff = await accepted.handoff;
+    assert.equal(handoff.ok, true);
+    assert.equal(handoff.restarting, true);
+    assert.equal(handoff.record.phase, "awaiting_candidate");
+    assert.equal(handoff.record.expectedActivationId, "activation-1");
+    assert.equal(handoff.record.expectedReleaseId, "release-new");
     await controller.waitForIdle();
     assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
   });
@@ -267,6 +279,32 @@ test("controller broadcasts runtime restart progress snapshots", async () => {
       statuses.map((status) => status.runtimeRestart?.requestedByThreadId),
       ["thread-1", "thread-1", "thread-1", "thread-1"],
     );
+  });
+});
+
+test("controller handoff reports unsupported before Host acceptance", async () => {
+  await withStore(async (store) => {
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => ({
+        ok: false,
+        unsupported: true,
+        reason: "source workspace unavailable",
+      }),
+      recover: async () => {},
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const admission = await controller.handle(notification("restart-1"));
+    const handoff = await admission.handoff;
+    await controller.waitForIdle();
+
+    assert.equal(admission.persisted, true);
+    assert.equal(handoff.ok, false);
+    assert.equal(handoff.unsupported, true);
+    assert.equal(handoff.restarting, false);
+    assert.equal(handoff.reason, "source workspace unavailable");
+    assert.equal((await store.recoverable())[0].phase, "failed");
   });
 });
 
@@ -403,11 +441,21 @@ test("concurrent restart requests coalesce into one Runtime Capsule restart", as
       logger: { error: () => {}, warn: () => {} },
     });
 
-    assert.equal((await controller.handle(notification("one"))).ok, true);
-    assert.equal(
-      (await controller.handle(notification("two"))).coalesced,
-      true,
-    );
+    const first = await controller.handle(notification("one"));
+    const second = await controller.handle(notification("two"));
+    assert.equal(first.ok, true);
+    assert.equal(second.coalesced, true);
+    let firstHandoffSettled = false;
+    let secondHandoffSettled = false;
+    void first.handoff.then(() => {
+      firstHandoffSettled = true;
+    });
+    void second.handoff.then(() => {
+      secondHandoffSettled = true;
+    });
+    await Promise.resolve();
+    assert.equal(firstHandoffSettled, false);
+    assert.equal(secondHandoffSettled, false);
     assert.equal(executions, 1);
     assert.equal(
       (await store.recoverable()).find((record) => record.requestId === "one")
@@ -416,6 +464,8 @@ test("concurrent restart requests coalesce into one Runtime Capsule restart", as
     );
 
     releaseExecution({ ok: true });
+    assert.equal((await first.handoff).restarting, true);
+    assert.equal((await second.handoff).restarting, true);
     await controller.waitForIdle();
     assert.equal(executions, 1);
     assert.deepEqual(

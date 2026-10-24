@@ -235,7 +235,6 @@ impl ChatWidget {
             | ServerNotification::ThreadArchived(_)
             | ServerNotification::ThreadUnarchived(_)
             | ServerNotification::ThreadSkillsUpdated(_)
-            | ServerNotification::ClientRelaunchRequested(_)
             | ServerNotification::CommandExecOutputDelta(_)
             | ServerNotification::CommandExecStarted(_)
             | ServerNotification::CommandExecExited(_)
