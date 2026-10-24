@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-135-agent-deletion-extension-insert-batching-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_concurrent_state_write_audit
+  depends_on: canonical main `69dd52722`; follows code-health-132 audit but owns only extension's validated unclaimed INSERT loop
+  files: `codex-rs/state/src/runtime/threads.rs::extend_agent_subtree_deletion`, direct callers and focused extension/concurrency tests only
+  base_commit: 69dd52722
+  status: audit_pending_dispatch
+  objective: Determine whether the already-validated expanded-minus-claimed ordinary INSERT loop can be conservatively chunked without changing claimed Deleting validation, unclaimed absence gate, duplicate-input failure, concurrent extension ownership or rollback.
+  constraints: Read-only audit first; no change to BEGIN IMMEDIATE, per-ID validation SELECTs, claimed filtering, caller API/results, admission/set/delete/clear paths or actual deletion.
+  go_gate: Prove claimed/expanded subset behavior, missing/non-Deleting claimed conflicts, existing unclaimed conflicts, duplicate expanded IDs, concurrent same/overlap extensions, timestamp, bind limit and later-chunk rollback. Otherwise return NO-GO.
+  next_action: Fixed owner audits only the post-validation extension INSERT owner from the synced canonical baseline and reports GO/NO-GO before implementation.
+  validation: pending
+  commit: pending
+
 - id: code-health-134-agent-deletion-admission-insert-batching-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
