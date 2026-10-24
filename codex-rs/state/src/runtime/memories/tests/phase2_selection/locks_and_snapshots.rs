@@ -1,6 +1,81 @@
+use chrono::DateTime;
 use pretty_assertions::assert_eq;
+use std::path::Path;
 
 use super::*;
+use crate::Stage1Output;
+use crate::runtime::memories::PHASE2_SELECTION_UPDATE_CHUNK_SIZE;
+
+async fn insert_stage1_output(
+    runtime: &StateRuntime,
+    codex_home: &Path,
+    thread_id: ThreadId,
+    source_updated_at: i64,
+) -> Stage1Output {
+    runtime
+        .upsert_thread(&test_thread_metadata(
+            codex_home,
+            thread_id,
+            codex_home.join(thread_id.to_string()),
+        ))
+        .await
+        .expect("upsert thread");
+    sqlx::query(
+        r#"
+INSERT INTO stage1_outputs (
+    thread_id,
+    source_updated_at,
+    raw_memory,
+    rollout_summary,
+    generated_at
+) VALUES (?, ?, ?, ?, ?)
+        "#,
+    )
+    .bind(thread_id.to_string())
+    .bind(source_updated_at)
+    .bind(format!("raw-{source_updated_at}"))
+    .bind(format!("summary-{source_updated_at}"))
+    .bind(source_updated_at)
+    .execute(runtime.pool.as_ref())
+    .await
+    .expect("insert stage1 output");
+
+    Stage1Output {
+        thread_id,
+        rollout_path: codex_home.join(format!("{thread_id}.jsonl")),
+        source_updated_at: DateTime::from_timestamp(source_updated_at, 0)
+            .expect("valid source timestamp"),
+        raw_memory: format!("raw-{source_updated_at}"),
+        rollout_summary: format!("summary-{source_updated_at}"),
+        rollout_slug: None,
+        cwd: codex_home.join(thread_id.to_string()),
+        git_branch: None,
+        generated_at: DateTime::from_timestamp(source_updated_at, 0)
+            .expect("valid generated timestamp"),
+    }
+}
+
+async fn claim_global_phase2_job(
+    runtime: &StateRuntime,
+    owner: ThreadId,
+    input_watermark: i64,
+) -> (String, i64) {
+    runtime
+        .enqueue_global_consolidation(input_watermark)
+        .await
+        .expect("enqueue global consolidation");
+    match runtime
+        .try_claim_global_phase2_job(owner, /*lease_seconds*/ 3_600)
+        .await
+        .expect("claim global phase2 job")
+    {
+        Phase2JobClaimOutcome::Claimed {
+            ownership_token,
+            input_watermark,
+        } => (ownership_token, input_watermark),
+        other => panic!("unexpected global phase2 claim outcome: {other:?}"),
+    }
+}
 
 #[tokio::test]
 async fn phase2_global_lock_respects_success_cooldown() {
@@ -780,6 +855,214 @@ async fn get_phase2_input_selection_returns_regenerated_selected_rows() {
         .expect("load selected_for_phase2");
     assert_eq!(selected_for_phase2, 1);
     assert_eq!(selected_for_phase2_source_updated_at, Some(100));
+
+    let _ = tokio::fs::remove_dir_all(codex_home).await;
+}
+
+#[tokio::test]
+async fn mark_global_phase2_job_succeeded_batches_exact_snapshots_across_chunks() {
+    let codex_home = unique_temp_dir();
+    let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+    let owner = ThreadId::new();
+    let mut outputs = Vec::new();
+    for index in 0..=PHASE2_SELECTION_UPDATE_CHUNK_SIZE {
+        outputs.push(
+            insert_stage1_output(
+                runtime.as_ref(),
+                codex_home.as_path(),
+                ThreadId::new(),
+                1_000 + index as i64,
+            )
+            .await,
+        );
+    }
+    let stale_output = insert_stage1_output(
+        runtime.as_ref(),
+        codex_home.as_path(),
+        ThreadId::new(),
+        2_000,
+    )
+    .await;
+    sqlx::query(
+        "UPDATE stage1_outputs SET selected_for_phase2 = 1, \
+         selected_for_phase2_source_updated_at = source_updated_at",
+    )
+    .execute(runtime.pool.as_ref())
+    .await
+    .expect("seed prior selection markers");
+
+    let mut selected_outputs = outputs.clone();
+    selected_outputs.push(outputs[0].clone());
+    let mut stale_input = stale_output.clone();
+    stale_input.source_updated_at =
+        DateTime::from_timestamp(1_999, 0).expect("valid stale timestamp");
+    selected_outputs.push(stale_input);
+    let mut missing_input = outputs[0].clone();
+    missing_input.thread_id = ThreadId::new();
+    selected_outputs.push(missing_input);
+
+    let (ownership_token, input_watermark) =
+        claim_global_phase2_job(runtime.as_ref(), owner, 2_000).await;
+    assert!(
+        runtime
+            .mark_global_phase2_job_succeeded(
+                ownership_token.as_str(),
+                input_watermark,
+                &selected_outputs,
+            )
+            .await
+            .expect("mark global phase2 succeeded"),
+        "owned running job should complete"
+    );
+
+    let marked_rows = sqlx::query_as::<_, (String, i64, Option<i64>)>(
+        r#"
+SELECT thread_id, selected_for_phase2, selected_for_phase2_source_updated_at
+FROM stage1_outputs
+ORDER BY source_updated_at ASC
+        "#,
+    )
+    .fetch_all(runtime.pool.as_ref())
+    .await
+    .expect("load selection markers");
+    assert_eq!(marked_rows.len(), PHASE2_SELECTION_UPDATE_CHUNK_SIZE + 2);
+    for ((thread_id, selected, selected_source_updated_at), expected) in
+        marked_rows.iter().take(outputs.len()).zip(&outputs)
+    {
+        assert_eq!(thread_id, &expected.thread_id.to_string());
+        assert_eq!(*selected, 1);
+        assert_eq!(
+            *selected_source_updated_at,
+            Some(expected.source_updated_at.timestamp())
+        );
+    }
+    assert_eq!(
+        marked_rows.last(),
+        Some(&(stale_output.thread_id.to_string(), 0, None))
+    );
+
+    let (status, last_success_watermark) = sqlx::query_as::<_, (String, Option<i64>)>(
+        "SELECT status, last_success_watermark FROM jobs WHERE kind = ? AND job_key = ?",
+    )
+    .bind(JOB_KIND_MEMORY_CONSOLIDATE_GLOBAL)
+    .bind(MEMORY_CONSOLIDATION_JOB_KEY)
+    .fetch_one(runtime.pool.as_ref())
+    .await
+    .expect("load completed global job");
+    assert_eq!(status, "done");
+    assert_eq!(last_success_watermark, Some(input_watermark));
+
+    let _ = tokio::fs::remove_dir_all(codex_home).await;
+}
+
+#[tokio::test]
+async fn mark_global_phase2_job_succeeded_rolls_back_on_second_chunk_sql_error() {
+    let codex_home = unique_temp_dir();
+    let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+    let owner = ThreadId::new();
+    let sentinel =
+        insert_stage1_output(runtime.as_ref(), codex_home.as_path(), ThreadId::new(), 900).await;
+    sqlx::query(
+        "UPDATE stage1_outputs SET selected_for_phase2 = 1, \
+         selected_for_phase2_source_updated_at = source_updated_at WHERE thread_id = ?",
+    )
+    .bind(sentinel.thread_id.to_string())
+    .execute(runtime.pool.as_ref())
+    .await
+    .expect("seed prior selection marker");
+
+    let mut selected_outputs = Vec::new();
+    for index in 0..=PHASE2_SELECTION_UPDATE_CHUNK_SIZE {
+        selected_outputs.push(
+            insert_stage1_output(
+                runtime.as_ref(),
+                codex_home.as_path(),
+                ThreadId::new(),
+                1_000 + index as i64,
+            )
+            .await,
+        );
+    }
+    let failing_thread_id = selected_outputs[PHASE2_SELECTION_UPDATE_CHUNK_SIZE]
+        .thread_id
+        .to_string();
+    sqlx::query(
+        format!(
+            r#"
+CREATE TRIGGER fail_second_phase2_selection_chunk
+BEFORE UPDATE OF selected_for_phase2 ON stage1_outputs
+WHEN NEW.selected_for_phase2 = 1 AND NEW.thread_id = '{failing_thread_id}'
+BEGIN
+    SELECT RAISE(ABORT, 'second phase2 selection chunk failed');
+END
+            "#,
+        )
+        .as_str(),
+    )
+    .execute(runtime.pool.as_ref())
+    .await
+    .expect("install second chunk failure trigger");
+
+    let (ownership_token, input_watermark) =
+        claim_global_phase2_job(runtime.as_ref(), owner, 2_000).await;
+    let prior_last_success_watermark: Option<i64> = sqlx::query_scalar(
+        "SELECT last_success_watermark FROM jobs WHERE kind = ? AND job_key = ?",
+    )
+    .bind(JOB_KIND_MEMORY_CONSOLIDATE_GLOBAL)
+    .bind(MEMORY_CONSOLIDATION_JOB_KEY)
+    .fetch_one(runtime.pool.as_ref())
+    .await
+    .expect("load prior global job watermark");
+    let result = runtime
+        .mark_global_phase2_job_succeeded(
+            ownership_token.as_str(),
+            input_watermark,
+            &selected_outputs,
+        )
+        .await;
+    assert!(result.is_err());
+
+    let (status, persisted_token, last_success_watermark) =
+        sqlx::query_as::<_, (String, Option<String>, Option<i64>)>(
+            "SELECT status, ownership_token, last_success_watermark \
+             FROM jobs WHERE kind = ? AND job_key = ?",
+        )
+        .bind(JOB_KIND_MEMORY_CONSOLIDATE_GLOBAL)
+        .bind(MEMORY_CONSOLIDATION_JOB_KEY)
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("load rolled back global job");
+    assert_eq!(status, "running");
+    assert_eq!(persisted_token.as_deref(), Some(ownership_token.as_str()));
+    assert_eq!(last_success_watermark, prior_last_success_watermark);
+
+    let (sentinel_selected, sentinel_timestamp) = sqlx::query_as::<_, (i64, Option<i64>)>(
+        "SELECT selected_for_phase2, selected_for_phase2_source_updated_at \
+             FROM stage1_outputs WHERE thread_id = ?",
+    )
+    .bind(sentinel.thread_id.to_string())
+    .fetch_one(runtime.pool.as_ref())
+    .await
+    .expect("load prior selection marker");
+    assert_eq!(sentinel_selected, 1);
+    assert_eq!(
+        sentinel_timestamp,
+        Some(sentinel.source_updated_at.timestamp())
+    );
+
+    let newly_marked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM stage1_outputs \
+         WHERE thread_id != ? AND selected_for_phase2 != 0",
+    )
+    .bind(sentinel.thread_id.to_string())
+    .fetch_one(runtime.pool.as_ref())
+    .await
+    .expect("count rolled back new markers");
+    assert_eq!(newly_marked, 0);
 
     let _ = tokio::fs::remove_dir_all(codex_home).await;
 }

@@ -22,6 +22,7 @@ const JOB_KIND_MEMORY_STAGE1: &str = "memory_stage1";
 const JOB_KIND_MEMORY_CONSOLIDATE_GLOBAL: &str = "memory_consolidate_global";
 const MEMORY_CONSOLIDATION_JOB_KEY: &str = "global";
 const PHASE2_SUCCESS_COOLDOWN_SECONDS: i64 = 6 * 60 * 60;
+const PHASE2_SELECTION_UPDATE_CHUNK_SIZE: usize = 400;
 const STAGE1_USAGE_UPDATE_CHUNK_SIZE: usize = 400;
 
 const DEFAULT_RETRY_REMAINING: i64 = 3;
@@ -1088,21 +1089,35 @@ WHERE selected_for_phase2 != 0 OR selected_for_phase2_source_updated_at IS NOT N
         .execute(&mut *tx)
         .await?;
 
-        for output in selected_outputs {
-            sqlx::query(
+        for chunk in selected_outputs.chunks(PHASE2_SELECTION_UPDATE_CHUNK_SIZE) {
+            let mut builder =
+                QueryBuilder::<Sqlite>::new("WITH selected(thread_id, source_updated_at) AS (");
+            builder.push_values(chunk, |mut row, output| {
+                row.push_bind(output.thread_id.to_string())
+                    .push_bind(output.source_updated_at.timestamp());
+            });
+            builder.push(
                 r#"
+)
 UPDATE stage1_outputs
 SET
     selected_for_phase2 = 1,
-    selected_for_phase2_source_updated_at = ?
-WHERE thread_id = ? AND source_updated_at = ?
+    selected_for_phase2_source_updated_at = (
+        SELECT selected.source_updated_at
+        FROM selected
+        WHERE selected.thread_id = stage1_outputs.thread_id
+          AND selected.source_updated_at = stage1_outputs.source_updated_at
+        LIMIT 1
+    )
+WHERE EXISTS (
+    SELECT 1
+    FROM selected
+    WHERE selected.thread_id = stage1_outputs.thread_id
+      AND selected.source_updated_at = stage1_outputs.source_updated_at
+)
                 "#,
-            )
-            .bind(output.source_updated_at.timestamp())
-            .bind(output.thread_id.to_string())
-            .bind(output.source_updated_at.timestamp())
-            .execute(&mut *tx)
-            .await?;
+            );
+            builder.build().execute(&mut *tx).await?;
         }
 
         tx.commit().await?;
