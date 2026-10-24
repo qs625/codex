@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-81-state-memory-stage1-run-config-projection
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-81-state-memory-stage1-run-config-projection`
+  task_type: backend_test_database_contract_fix
+  depends_on: canonical `c65e0bddc`; follows code-health-80 and is independent of code-health-71
+  files: state memory stage1 claim SQL/row projection owner and only directly affected tests
+  base_commit: `c65e0bddc`
+  status: staging
+  design_intent: Restore the stage1 claim query/row decoding contract so every selected `ThreadRow` field, including `run_config`, is projected by the authoritative SQL path rather than patched in tests.
+  current_problem_model: Five stage1 claim tests now compile and execute but fail at row decoding with `no column found for name: run_config`; nine sibling stage1 tests pass. The shared claim projection appears stale relative to the current row DTO.
+  invariants: Candidate filtering, ordering, claim caps, memory-mode behavior, watermarks, persistence schema and production result semantics remain unchanged.
+  prohibited_paths: No test-only fake column, no decoder fallback/default that hides missing production projection, no schema migration without evidence, no changing test expectations, no broad query rewrite, no warning suppression, and no bundling the duplicate import warning or rmcp-client failure.
+  expected_shape: Audit the five call paths, shared SQL builder/projection, `ThreadRow` decoder and field-introduction history; update the single authoritative production projection if all failures share it, and add/strengthen a focused contract assertion only if needed to prevent future DTO/projection drift.
+  regression_matrix: Five failing stage1 tests plus full 14-test stage1 subset; state all-target and full 138-test suite; relevant query/row contract test; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit staging, sync/branch dev and dispatch owner.
+  validation: Canonical stage1 subset runs 14 tests: nine pass and exactly five claim tests fail at row decode because `run_config` is absent (`filters_by_age...`, `prefilters...`, `skips_disabled...`, `enforces_global_running_cap`, `processes_two_full_batches...`).
+  commit: Pending.
+
 - id: code-health-80-state-dto-test-fixture-ownership
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -31,16 +51,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical code base `eeadf1f17`; staged from `20b9bf593`; completes the compile blocker for code-health-79; independent of code-health-71
   files: `codex-rs/state/src/extract.rs`, `codex-rs/state/src/model/thread_metadata.rs`, `codex-rs/state/src/runtime/threads.rs` test fixtures only
   base_commit: `20b9bf593`
-  status: pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Bring five state test fixtures up to the current authoritative DTO schema with semantically correct neutral values, without weakening explicit fixture intent or changing production behavior.
   current_problem_model: State all-target compilation had exactly five E0063 errors: four ordinary CLI `SessionMeta` fixtures omitted optional external-provider reconnect identity, and one expected `ThreadMetadata` fixture omitted optional root product mode. The fields were added after those explicit fixtures were written.
   invariants: Fixture scenarios, persisted/extracted values under test, production DTO defaults, serialization and runtime behavior remain unchanged.
   prohibited_paths: No wildcard/default update that hides future required fields without justification, no DTO/schema change, no changing asserted scenario semantics, no warning suppression, no bundling rmcp/protocol warnings or failures.
   expected_shape: Add explicit `external_reconnect: None` to the four ordinary CLI session fixtures and explicit `root_thread_mode: None` to the expected metadata fixture, matching authoritative defaults and the existing scenario without wildcard defaults.
   regression_matrix: State all-target check and full state tests; nonzero focused log-db and memory tests completing code-health-79 validation; exact five-fixture inventory; workspace all-target progression with next independent failure recorded; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: PM may merge owner code and progress commits into canonical, then schedule the independent memory stage1 `run_config` SQL projection drift. This test-only fixture update requires no Runtime Capsule delivery.
-  validation: Field and history audit confirmed `SessionMeta.external_reconnect` was introduced by `11e7a86457` as an optional provider-owned reconnect descriptor with serde/default neutral `None`; all four affected fixtures represent ordinary CLI rollouts. `ThreadMetadata.root_thread_mode` was introduced by `7a8bd05700`; its builder/default row value and the source row for this expected fixture are `None`. Owner added exactly those five explicit neutral fields across three test-containing files, with no wildcard default, assertion, DTO/schema or runtime change. Fixed reviewer returned Pass and confirmed the inventory and semantics. `cargo check --manifest-path codex-rs/Cargo.toml -p state --all-targets` passed, proving all five E0063 errors are closed. Full state tests compiled and ran 138 tests: 133 passed and five independent memory stage1 cases failed because a SQL projection lacks the newer `run_config` column. Focused log-db tests passed 6/6; focused memory tests ran 38 with 33 passing and the same five independent `run_config` failures. Workspace all-target advanced beyond state and failed independently in `codex-rmcp-client` tests on unresolved `codex_exec_server` imports, while retaining unrelated warnings; none were bundled. Target rustfmt passed for all three files (stable-channel unstable-option warnings only); exact five-fixture inventory and `git diff --check` passed. Existing user artifacts remained untouched.
-  commit: owner `b035e8fd8`; owner progress pending.
+  next_action: Complete. The independent memory stage1 `run_config` SQL projection drift is code-health-81. This test-only fixture update requires no Runtime Capsule delivery.
+  validation: Field and history audit confirmed `SessionMeta.external_reconnect` was introduced by `11e7a86457` as an optional provider-owned reconnect descriptor with serde/default neutral `None`; all four affected fixtures represent ordinary CLI rollouts. `ThreadMetadata.root_thread_mode` was introduced by `7a8bd05700`; its builder/default row value and the source row for this expected fixture are `None`. Owner added exactly those five explicit neutral fields across three test-containing files, with no wildcard default, assertion, DTO/schema or runtime change. Fixed reviewer returned Pass and confirmed the inventory and semantics. Owner and canonical `cargo check --manifest-path codex-rs/Cargo.toml -p state --all-targets` passed, proving all five E0063 errors are closed. Canonical focused log-db tests passed 6/6. Owner and canonical full state tests compiled and ran 138 tests: 133 passed and five independent memory stage1 cases failed because a SQL projection lacks the newer `run_config` column. Focused memory tests ran 38 with 33 passing and the same five independent failures. Workspace all-target advanced beyond state and failed independently in `codex-rmcp-client` tests on unresolved `codex_exec_server` imports, while retaining unrelated warnings; none were bundled. Target rustfmt passed for all three files; exact five-fixture inventory and `git diff --check` passed. Existing user artifacts remained untouched.
+  commit: owner `b035e8fd8`; owner progress `c65e0bddc`; canonical merge `c65e0bddc`.
 
 - id: code-health-79-state-test-scope-ownership
   owner: /self/owner_dev
