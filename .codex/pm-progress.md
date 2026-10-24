@@ -30,19 +30,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-97-agent-role-session-layer-ownership`
   task_type: runtime_config_precedence_bugfix
-  depends_on: canonical `2eeefdba8`; independent of code-health-71
+  depends_on: canonical/staging `41513f722`; independent of code-health-71
   files: `codex-rs/agent-runtime/src/role_config.rs`, `codex-rs/agent-runtime/src/role_config_tests.rs`, and only directly affected config-layer helpers/tests
-  base_commit: `2eeefdba8`
-  status: staged_for_owner
+  base_commit: `41513f722`
+  status: owner_complete_pending_canonical_merge
   design_intent: Restore one authoritative session-flag owner per effective key when applying a role at session precedence, while preserving the role's precedence over existing caller flags and the documented sticky profile/provider semantics.
-  current_problem_model: Full agent-runtime tests reproducibly fail `apply_role_takes_precedence_over_existing_session_flags_for_same_key` because the resulting session-flag layer count is 3 rather than expected 2. `apply_role_to_config_inner` rebuilds config with a role layer inserted at session precedence and separately preserves caller-owned runtime selections. The failure may represent a duplicate same-key session layer, a newly legitimate distinct layer that made a count assertion stale, or config-builder ownership drift; exact layer sources, values and history must decide.
+  current_problem_model: The failure combined a necessary third SessionFlags layer with real duplicate key ownership. Low-to-high inventory was caller CLI `{model=cli-model}`, runtime snapshot `{model=cli-model, approval_policy=on-request, approvals_reviewer=user, personality=pragmatic}`, and role `{model=role-model, developer_instructions=Stay focused}`. The runtime layer is needed for caller mutations/update_settings, but must not copy fields the role explicitly owns.
   invariants: Role values override pre-existing session flags for the same key; unrelated caller session flags remain effective; current profile/model provider remain sticky unless the role explicitly overrides the documented selectors; role application remains deterministic and does not mutate persisted project/user layers; empty roles remain no-ops.
   prohibited_paths: No changing only the expected count without proving all effective layer owners; no flattening all session flags and losing source/precedence; no special-case by test name, role name or individual config key; no weakening value assertions; no broad config-stack redesign; no bundling lifecycle/list projection failures.
   expected_shape: Inventory the before/after layer stack including each SessionFlags entry and effective values, audit builder/role history, then fix the narrowest ownership boundary. If three layers are semantically required, replace the brittle count with explicit source/value ownership assertions only with proof; if one layer is duplicate or stale, eliminate it at the generic role/config-layer assembly boundary.
   regression_matrix: Exact failing test; repeated role application/idempotency where supported; same-key override and unrelated-key preservation; explicit profile/provider override and sticky fallback cases; empty role no-op; full agent-runtime tests; agent-runtime all-target; affected config-service tests if helper behavior changes; app-server debug build for production runtime changes; workspace all-target; rustfmt/diff check; fixed reviewer Pass.
-  next_action: Owner creates the named branch, diagnoses layer ownership from concrete stack evidence/history, implements the smallest contract-correct fix, validates and reports. Production change requires canonical delivery decision after merge.
-  validation: pending
-  commit: pending
+  history_and_ownership: `6b6d16abf0` established role insertion at SessionFlags precedence. `f9444cc6e7` added the runtime snapshot so role load preserves direct session mutations and update_settings overlays; its thread-service coverage proves that layer is semantically required. The drift came from serializing all runtime fields even when the role already owned a field, while the old test reduced ownership to a brittle layer-count delta.
+  implementation: `session_runtime_layer` now reuses `role_preserves_field` and serializes only fields not owned by the role through a top-level key, explicit profile selector, or active-profile edit. Caller CLI and role layers remain ordered; unrelated runtime approval/reviewer/personality values remain in the runtime layer. Tests assert concrete low-to-high key/value ownership and ensure active-profile `model_reasoning_effort` has exactly one top-level SessionFlags owner.
+  independent_review: Fixed reviewer `/self/owner_dev/reviewer` returned Pass on the production change and ownership matrix. A non-blocking request for active-profile provenance coverage was added and the same reviewer re-reviewed it Pass with no new findings.
+  next_action: Complete in owner checkout; ready for canonical merge. Because production runtime config assembly changed, canonical delivery should include a complete Runtime Capsule build/restart and installed identity verification after merge.
+  validation: Exact former failure passes; all role-config tests pass 19/19, covering same-key override, unrelated-key preservation, sticky and explicit profile/provider cases, active-profile edit and empty-role no-op. Full agent-runtime passes 97/97; agent-runtime all-target locked check passes; app-server debug build passes. Workspace all-target locked check passes with only independent existing TUI/CLI warnings. Target rustfmt and `git diff --check` pass. User artifacts remain untouched.
+  commit: code `2a68e748e`; owner completion pending
 
 - id: code-health-96-memories-extension-tool-name-owner
   owner: /self/owner_dev
