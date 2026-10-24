@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-146/147 canonical deletions through `8ab3cf736`
   files: remaining tracked `codex-rs/skill-service/src/*.rs` files only
   base_commit: 59a46567a
-  status: deletion_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Audit the remaining flat source files against the current module/test graph and identify at most one further coherent group of unreachable split-era residuals, or return NO-GO.
   constraints: Read-only discovery; do not re-audit deleted files, recurse into other crates, propose behavioral refactors or treat reachable `#[path]` tests as dead.
   go_gate: Every candidate must lack Rust and non-Rust consumers and have a clear canonical owner or no intended owner; any dormant unique coverage or ambiguous generated/script use forces NO-GO for that file.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before, four split-era uncompiled copies coexist with API owners and the model/config-layer copies have drifted. After, only `skill-service-api` owns those contracts; skill-service retains its seven compiled production/test files.
   coverage_boundary: `config_rules` and `env_var_dependencies` are identical blobs; API model is a superset. The only extra in stale `config_layers` is an unreachable cfg-test conversion, while reachable loader code already implements and tests the same layer projection. No dormant test case requires migration.
   implementation_shape: Delete exactly the four approved files. Do not change or delete lib/loader/loader_tests/manager/manager_tests/remote/system, Cargo, BUILD or API files.
-  next_action: Owner deletes the four files, obtains fixed-reviewer approval and runs both complete crate suites/checks, reference scans and non-release app-server build.
-  validation: Complete 11-file module/feature/test inventory, Cargo target, content/blob, symbol, path/script/Bazel and split-history inspection.
-  commit: none
+  implementation: Deleted exactly the final four residual copies (534 lines) while retaining the seven reachable flat production/test/feature files.
+  independent_review: Fixed reviewer Pass confirmed exact deletion, retained set, API canonical ownership, the reachable config-layer test helper equivalence and preservation of feature-gated remote plus active test attachments.
+  next_action: Skill-service flat source cleanup is closed and canonical; include `a7615605a` in the next complete Runtime Capsule and do not reopen this directory without new evidence.
+  validation: Owner passed both complete crate suites (61/61 and 52/52), checks, reference scans and non-release app-server build. Canonical PM verified exact deletes/retained set and reran both crate checks with `--locked`. Bazel retains the known external BuildBuddy API-key gap.
+  commit: a7615605a
 
 - id: code-health-147-remove-orphaned-skill-service-tests
   owner: /self/owner_main
