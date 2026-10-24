@@ -26,20 +26,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-149-command-service-flat-source-audit
   owner: /self/owner_main
-  reviewer: pending only if deletion is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_dead_code_discovery
   depends_on: skill-service cleanup closed at `a7615605a`; independent command-service boundary
   files: tracked `codex-rs/command-service/src/*.rs` flat files only
   base_commit: 23bfdc14a
-  status: discovery_in_progress
+  status: discovery_complete_no_go
   objective: Inventory the command-service flat module graph and identify at most one coherent group of unreachable split-era source copies, or return NO-GO.
   constraints: Read-only discovery; no command execution, permission, process lifecycle or public API behavior changes; no cross-crate performance proposals.
   go_gate: Every candidate must lack Rust/non-Rust consumers and have a clear canonical owner; feature/platform conditional modules and generated/include paths must be proven before deletion. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs a complete ten-file reachability inventory.
-  validation: pending
-  commit: none
+  audit_decision: NO-GO. All ten flat files are reachable: `lib.rs` is the sole Cargo target root and declares the other nine implementation modules unconditionally. Platform cfgs select implementations inside reachable files rather than making files dead, and `command-service-api` owns contracts rather than duplicate execution implementations.
+  rejected_path: Do not treat macOS-inactive Windows/Linux branches as dead, remove process/shell/runtime modules, or conflate API contract extraction with implementation migration.
+  next_action: Closed without implementation; do not reopen command-service flat source deletion without new module-graph evidence.
+  validation: Complete ten-file module, symbol, cfg/platform, Cargo target, non-Rust consumer and split-history inspection; no files changed or tests/builds run.
+  commit: progress-only
 
 - id: code-health-148-skill-service-residual-source-audit
   owner: /self/owner_main
