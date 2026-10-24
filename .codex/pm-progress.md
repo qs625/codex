@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-155-plugin-service-source-reachability
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_code_discovery
+  depends_on: model-service audit closed NO-GO; canonical main `3e37799fe`
+  files: tracked direct-child `codex-rs/plugin-service/src/*.rs` files only
+  base_commit: 3e37799fe
+  status: discovery_in_progress
+  objective: Classify all 24 plugin-service direct source files by current target/module/test reachability and identify at most one coherent unreachable group, or return NO-GO.
+  constraints: Read-only discovery; no plugin manifest/config/install/runtime behavior changes, no nested-directory refactor and no API/performance proposal.
+  go_gate: Candidates must be absent from all Cargo targets, module/path/cfg/include/build and non-Rust consumers with clear API replacement ownership or no intended owner. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs the complete bounded graph audit.
+  validation: pending
+  commit: none
+
 - id: code-health-154-model-service-source-reachability
   owner: /self/owner_main
   reviewer: not required (discovery-only NO-GO)
