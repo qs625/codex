@@ -26,20 +26,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-154-model-service-source-reachability
   owner: /self/owner_main
-  reviewer: pending only if deletion is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_dead_code_discovery
   depends_on: exact sibling duplicate scan closed NO-GO; canonical main `04309faa5`
   files: tracked direct-child `codex-rs/model-service/src/*.rs` files only
   base_commit: 04309faa5
-  status: discovery_in_progress
+  status: discovery_complete_no_go
   objective: Build a complete module/test/target reachability classification for the model-service direct source files and identify at most one coherent unreachable group, or return NO-GO.
   constraints: Read-only discovery; no provider/auth/network/catalog behavior changes, no nested-directory refactor and no API/performance proposal.
   go_gate: Candidates must be absent from all lib/bin/test/cfg/path/include/build/non-Rust consumers with clear replacement ownership or no intended owner. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs the bounded direct-source graph audit.
-  validation: pending
-  commit: none
+  audit_decision: NO-GO. All 32 direct files are reachable: one lib root, 26 unconditionally declared production modules and five explicitly path-attached test modules with 7/2/29/8/4 cases. Nested directory modules only close lib edges and no direct module has platform/feature ambiguity.
+  rejected_path: Do not treat production-compiled `test_support.rs`, path-attached tests or inline cfg branches as dead. Model-service direct-source deletion is closed.
+  next_action: Closed without implementation.
+  validation: Complete Cargo target, direct module/path-test, nested-edge, non-Rust/build and history inspection; no files changed or tests/builds run.
+  commit: progress-only
 
 - id: code-health-152-tool-service-source-audit
   owner: /self/owner_main
