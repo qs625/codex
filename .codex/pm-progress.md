@@ -28,17 +28,21 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: pending owner audit branch
+  branch: perf/code-health-136-deleted-tombstone-upsert-batching-audit
   task_type: bounded_read_only_transactional_write_audit
   depends_on: canonical main `9e191265b`; follows code-health-132 audit but owns only the final Deleted tombstone upsert loop
   files: `codex-rs/state/src/runtime/threads.rs::delete_thread_subtree`, direct callers and focused deletion tests only
   base_commit: 9e191265b
-  status: audit_pending_dispatch
+  status: go_implementation_in_progress
   objective: Determine whether the final per-thread Deleted tombstone targeted-upsert loop can be conservatively chunked without changing preceding edge/thread DELETE ordering, returned delete count, duplicate-ID behavior, timestamp or full transaction rollback.
   constraints: Read-only audit first; no batching or reordering of edge/thread DELETEs, no change to rows-affected accumulation, transaction mode, schema/API/state machine or other deletion paths.
   go_gate: Prove duplicate input effects on DELETE count and tombstones, existing state overwrite, missing threads, empty input, timestamp, bind limits and later-chunk failure rollback of all preceding deletes. Otherwise return NO-GO.
-  next_action: Fixed owner audits only the final tombstone write owner from the synced canonical baseline and reports GO/NO-GO before implementation.
-  validation: pending
+  audit_decision: GO. `BEGIN IMMEDIATE` owns ordered edge DELETEs, ordered thread DELETEs with rows-affected accumulation, then one timestamp and targeted Deleted tombstone upserts. The final loop does not affect the returned count; missing IDs still receive tombstones and duplicate IDs repeatedly write the same state/timestamp.
+  before_after_ownership: The two DELETE loops remain unchanged. Final tombstones move from N three-bind targeted-upsert executions to `ceil(N/100)` exact multi-row upserts with at most 300 binds in the same transaction and timestamp.
+  implementation_shape: Preserve both DELETE loops and count accumulation byte-for-byte. Prebuild owned IDs for only the final loop, then use 100-row QueryBuilder chunks with the exact `ON CONFLICT(thread_id) DO UPDATE SET state=excluded.state, updated_at_ms=excluded.updated_at_ms`.
+  invariants: Empty count, unique existing-thread count under duplicates, missing-thread tombstones, existing state overwrite, timestamp and caller result remain exact; any second-chunk error restores all thread rows, spawn edges, old states and earlier tombstones.
+  next_action: Fixed owner implements only the final tombstone loop, adds the full duplicate/count/failure matrix, obtains fixed-reviewer approval and submits one commit.
+  validation: Planned coverage: empty; single/multi; missing; duplicate existing/missing and returned count; Deleting/Blocked/Deleted overwrite; 101 tombstones and one timestamp; second-chunk trigger proving threads, edges and old states all restore; direct return contract.
   commit: pending
 
 - id: code-health-135-agent-deletion-extension-insert-batching-audit
