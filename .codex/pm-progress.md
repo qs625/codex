@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-133-phase2-selection-mark-batching-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_state_write_batching_audit
+  depends_on: canonical main `10dd89645`; independent of code-health-132 file/state owner
+  files: `codex-rs/state/src/runtime/memories.rs::mark_global_phase2_job_succeeded`, direct callers and focused phase2 selection tests only
+  base_commit: 10dd89645
+  status: audit_pending_dispatch
+  objective: Determine whether the post-clear N serial stage1 selection-mark UPDATEs can be replaced by one or conservatively chunked set-based update while preserving snapshot-match, missing/stale output, duplicate input, ownership and rollback semantics.
+  constraints: Read-only audit first; no schema/index/API/job-state change, no altered clear-all baseline, no marking a newer snapshot by thread ID alone and no weakening of owned-running job CAS.
+  go_gate: Prove exact `(thread_id, source_updated_at)` match semantics, duplicate and missing rows, selection timestamp values, bind limits, transaction rollback and public bool contract; quantify before/after statements with focused tests. Otherwise return NO-GO.
+  next_action: Fixed canonical owner audits the phase2 selection rewrite independently and reports GO/NO-GO before implementation.
+  validation: pending
+  commit: pending
+
 - id: code-health-132-agent-deletion-state-write-batching-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
