@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-145-skill-render-hotspot-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: code-health-144 canonical `2dbb789f86`; exclude its borrowed app-mention contract
+  files: `codex-rs/skill-service/src/{render,injection,invocation_utils,mention_counts}.rs` and direct production callers
+  base_commit: 26e77a436
+  status: discovery_in_progress
+  objective: Identify at most one measurable repeated local CPU/allocation hotspot in normal-turn skill selection or rendering, or return NO-GO.
+  constraints: Read-only discovery; exclude loader/config/filesystem/remote paths, app-mention text ownership, model-context compaction, protocol/API/cache/state changes and speculative indexing.
+  go_gate: Candidate must have real per-turn frequency and payload scale, exact before/after ownership, preserved ordering/content/error semantics, narrow files and stable focused evidence. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-143-thread-session-local-hotspot-discovery
   owner: /self/owner_main
   reviewer: not required (discovery-only NO-GO)
