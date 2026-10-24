@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-122-startup-subscription-restore-fanout-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_startup_restore_performance_audit
+  depends_on: canonical `dce439165`; code-health-121 enumeration contract; independent of the canonical 119/120/121 Capsule build
+  files: `codex-rs/app-server/src/request_processors/thread_processor/start.rs::restore_active_event_subscription_threads_on_startup_inner`, its direct loader/runtime calls and focused startup tests only
+  base_commit: `dce439165`
+  status: audit_in_progress
+  objective: Determine whether startup restoration of S active subscription threads serially owns independent per-thread loads and can use an existing bounded-concurrency pattern or narrower skip boundary without changing startup, failure or lifecycle semantics.
+  constraints: Read-only audit first; no change to the code-health-121 enumeration/store contract, no unbounded fan-out, no startup completion redefinition, no swallowed failures beyond the existing warn-and-continue contract, no schema/cache/state, and no app-wide executor abstraction.
+  go_gate: Prove exact caller frequency, per-ID call chain and shared-resource/ordering dependencies; quantify serial versus bounded-concurrent critical path and load count; identify an existing concurrency primitive/pattern and a deterministic regression matrix. Otherwise return NO-GO.
+  next_action: Fixed owner performs the audit in parallel with canonical Capsule production and returns a complete implementation brief or NO-GO. No product-code change is authorized yet.
+  validation: pending
+  commit: pending
+
 - id: code-health-121-active-file-subscription-enumeration-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
