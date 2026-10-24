@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-87-config-types-test-tempfile-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-87-config-types-test-tempfile-owner`
+  task_type: backend_test_dependency_ownership_fix
+  depends_on: canonical `0183cf1c2`; independent of code-health-71
+  files: `codex-rs/config-types/Cargo.toml`, `codex-rs/config-types/src/memories.rs`, and the exact lockfile edge only if required
+  base_commit: `0183cf1c2`
+  status: staged_for_owner
+  design_intent: Restore the narrow test-only dependency ownership needed by config-types memory tests without expanding the production dependency graph or changing test semantics.
+  current_problem_model: Canonical workspace all-target check fails at `config-types/src/memories.rs:261` because the lib-test target calls `tempfile::tempdir()` while `codex-config-types` does not declare `tempfile`; current `[dev-dependencies]` contains only `pretty_assertions`.
+  invariants: Production dependencies, public API, memory config behavior, test assertions and unrelated crates remain unchanged.
+  prohibited_paths: No production dependency, no replacement ad-hoc temporary-directory implementation, no test deletion/ignore, no warning suppression, no bundling permissions-service-api, skill-service or unrelated warnings.
+  expected_shape: Audit declaration ownership and split history, then add or restore only the directly required test dependency under `[dev-dependencies]`; update the lockfile only if Cargo requires an exact package edge.
+  regression_matrix: Config-types all-target check and full tests; exact dependency graph inspection; workspace all-target progression to the next independent failure; target formatting if source changes; `git diff --check`; fixed reviewer Pass.
+  next_action: Sync owner_dev to canonical, create the task branch, implement the minimal ownership repair, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  validation: Canonical `cargo check --manifest-path codex-rs/Cargo.toml --workspace --all-targets --locked` currently reaches config-types and fails with unresolved `tempfile` at `src/memories.rs:261`; app-server-protocol and state warnings are independent and excluded.
+  commit: pending
+
 - id: code-health-86-model-provider-info-test-module-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
