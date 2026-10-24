@@ -28,17 +28,20 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; fresh branch only after PM GO)
+  branch: `perf/code-health-116-thread-store-single-load-history`
   task_type: bounded_read_only_performance_and_ownership_audit
   depends_on: canonical `1b186f7d5`; independent of code-health-71 and completed 114/115 audits
   files: `codex-rs/thread-store/src/local/read_thread.rs`, `live_writer.rs`, and only directly connected path-resolution/history-read helpers and tests
   base_commit: `1b186f7d5`
-  status: owner_audit_dispatched
+  status: owner_implementation_dispatched
   objective: Determine whether rollout read/resolve performs redundant existence, canonicalization, metadata or file-prefix work on real read/resume paths and whether one owner can be deleted or narrowed end-to-end. Prefer a hot-path operation-count reduction with unchanged fallback/error semantics.
   constraints: Read-only first; no implementation, cache/index/schema/state, broad thread-store rewrite, persisted/live ownership change, error swallowing, or weakening thread-id/path/archive validation. Do not count test-only `try_exists` or restate the environment TOML micro-optimization.
   go_gate: Map each candidate's exact call chain and frequency, quantify before/after syscalls/file opens/parses/traversals, name the obsolete owner removed, prove race/error/fallback semantics can remain, and provide a minimal regression matrix. Return NO-GO if the only saving is one cold-path existence check or requires caching/new persisted state.
-  next_action: Owner returns GO/NO-GO evidence; PM either issues a full implementation brief or records a bounded rejection.
-  validation: pending read-only audit
+  audit_decision: GO. On the valid unloaded SQLite-metadata history path, the old boolean validator performs one `try_exists`, one prefix open/read/parse and identity check, then `attach_history_if_requested` opens and fully parses the same rollout again. A single verified full load can reduce `1 stat + 2 opens + prefix parse + full parse` to `1 open + full parse` for every valid unloaded history read, while deleting the separate validator owner and reusing items only within the current call stack.
+  before_after_ownership: Before, `sqlite_rollout_path_can_load_history_for_thread` owns existence/filename/leading SessionMeta identity validation and `attach_history_if_requested` independently owns the later full load. After, one narrow local verified-history loader owns filename plus leading-significant-record/expected-thread validation and returns the exact loaded items for direct attachment; the boolean validator and second open disappear.
+  implementation_constraints: Production scope only `local/read_thread.rs`; preserve filename validation, read-session-meta leading-significant-record semantics (ignore Event/TurnContext/Compacted/invalid lines; ResponseItem before SessionMeta rejects), SessionMeta-only histories, stale/missing/wrong-id fallback, archived/current-segment/SQLite overlay, include-history false laziness and active-before-archived ordering. No cache/index/schema/state, rollout API change, live-path optimization, writer materialization change, resolver rewrite or error swallowing.
+  next_action: Owner implements the single-file tranche, reuses fixed reviewer, runs the focused regression matrix and thread-store compile/tests, then commits only in the dev checkout.
+  validation: Audit completed at exact base `1b186f7d5`; implementation/review/tests pending.
   commit: none
 
 - id: code-health-115-config-state-runtime-ownership-audit
