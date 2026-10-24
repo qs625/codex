@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-154-model-service-source-reachability
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_code_discovery
+  depends_on: exact sibling duplicate scan closed NO-GO; canonical main `04309faa5`
+  files: tracked direct-child `codex-rs/model-service/src/*.rs` files only
+  base_commit: 04309faa5
+  status: discovery_in_progress
+  objective: Build a complete module/test/target reachability classification for the model-service direct source files and identify at most one coherent unreachable group, or return NO-GO.
+  constraints: Read-only discovery; no provider/auth/network/catalog behavior changes, no nested-directory refactor and no API/performance proposal.
+  go_gate: Candidates must be absent from all lib/bin/test/cfg/path/include/build/non-Rust consumers with clear replacement ownership or no intended owner. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs the bounded direct-source graph audit.
+  validation: pending
+  commit: none
+
 - id: code-health-152-tool-service-source-audit
   owner: /self/owner_main
   reviewer: not required (discovery-only NO-GO)
