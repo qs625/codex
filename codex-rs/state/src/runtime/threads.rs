@@ -11,6 +11,8 @@ use state_api::ThreadSpawnEdgeAdmission;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
+const DYNAMIC_TOOLS_INSERT_CHUNK_SIZE: usize = 100;
+
 impl StateRuntime {
     pub async fn get_thread(&self, id: ThreadId) -> anyhow::Result<Option<crate::ThreadMetadata>> {
         let row = sqlx::query(
@@ -1114,12 +1116,21 @@ ON CONFLICT(id) DO UPDATE SET
         if tools.is_empty() {
             return Ok(());
         }
+        let serialized_tools = tools
+            .iter()
+            .enumerate()
+            .map(|(idx, tool)| {
+                Ok((
+                    i64::try_from(idx).unwrap_or(i64::MAX),
+                    tool,
+                    serde_json::to_string(&tool.input_schema)?,
+                ))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
         let thread_id = thread_id.to_string();
         let mut tx = self.pool.begin().await?;
-        for (idx, tool) in tools.iter().enumerate() {
-            let position = i64::try_from(idx).unwrap_or(i64::MAX);
-            let input_schema = serde_json::to_string(&tool.input_schema)?;
-            sqlx::query(
+        for chunk in serialized_tools.chunks(DYNAMIC_TOOLS_INSERT_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
                 r#"
 INSERT INTO thread_dynamic_tools (
     thread_id,
@@ -1129,19 +1140,19 @@ INSERT INTO thread_dynamic_tools (
     description,
     input_schema,
     defer_loading
-) VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(thread_id, position) DO NOTHING
-                "#,
-            )
-            .bind(thread_id.as_str())
-            .bind(position)
-            .bind(tool.namespace.as_deref())
-            .bind(tool.name.as_str())
-            .bind(tool.description.as_str())
-            .bind(input_schema)
-            .bind(tool.defer_loading)
-            .execute(&mut *tx)
-            .await?;
+) "#,
+            );
+            builder.push_values(chunk, |mut row, (position, tool, input_schema)| {
+                row.push_bind(thread_id.as_str())
+                    .push_bind(*position)
+                    .push_bind(tool.namespace.as_deref())
+                    .push_bind(tool.name.as_str())
+                    .push_bind(tool.description.as_str())
+                    .push_bind(input_schema.as_str())
+                    .push_bind(tool.defer_loading);
+            });
+            builder.push(" ON CONFLICT(thread_id, position) DO NOTHING");
+            builder.build().execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -1836,7 +1847,113 @@ mod tests {
     use protocol::protocol::ThreadRunConfig;
     use protocol::subscriptions::PersistedSubscription;
     use protocol::subscriptions::ScheduleSpec;
+    use serde_json::json;
     use std::path::PathBuf;
+
+    fn dynamic_tool(position: usize, namespace: Option<String>) -> DynamicToolSpec {
+        DynamicToolSpec {
+            namespace,
+            name: format!("tool-{position}"),
+            description: format!("description-{position}"),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "position": {
+                        "type": "integer",
+                        "const": position,
+                    },
+                },
+            }),
+            defer_loading: position % 2 == 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn persist_dynamic_tools_preserves_first_write_and_fills_missing_positions() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread metadata should persist");
+
+        runtime
+            .persist_dynamic_tools(thread_id, None)
+            .await
+            .expect("missing tools should be a no-op");
+        runtime
+            .persist_dynamic_tools(thread_id, Some(&[]))
+            .await
+            .expect("empty tools should be a no-op");
+        assert_eq!(
+            runtime
+                .get_dynamic_tools(thread_id)
+                .await
+                .expect("dynamic tools should load"),
+            None
+        );
+
+        let first = vec![dynamic_tool(0, Some("first".to_string()))];
+        runtime
+            .persist_dynamic_tools(thread_id, Some(&first))
+            .await
+            .expect("first dynamic tool should persist");
+
+        let later = vec![
+            dynamic_tool(0, Some("replacement".to_string())),
+            dynamic_tool(1, None),
+            dynamic_tool(2, Some("later".to_string())),
+        ];
+        runtime
+            .persist_dynamic_tools(thread_id, Some(&later))
+            .await
+            .expect("missing positions should persist");
+
+        assert_eq!(
+            runtime
+                .get_dynamic_tools(thread_id)
+                .await
+                .expect("dynamic tools should load"),
+            Some(vec![first[0].clone(), later[1].clone(), later[2].clone()])
+        );
+    }
+
+    #[tokio::test]
+    async fn persist_dynamic_tools_batches_more_than_one_chunk_in_position_order() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread metadata should persist");
+        let tools = (0..=DYNAMIC_TOOLS_INSERT_CHUNK_SIZE)
+            .map(|position| {
+                let namespace = (position % 3 == 0).then(|| format!("namespace-{position}"));
+                dynamic_tool(position, namespace)
+            })
+            .collect::<Vec<_>>();
+
+        runtime
+            .persist_dynamic_tools(thread_id, Some(&tools))
+            .await
+            .expect("all dynamic tool chunks should persist");
+
+        assert_eq!(
+            runtime
+                .get_dynamic_tools(thread_id)
+                .await
+                .expect("dynamic tools should load"),
+            Some(tools)
+        );
+    }
 
     #[tokio::test]
     async fn set_thread_status_updates_canonical_and_legacy_columns_atomically() {
