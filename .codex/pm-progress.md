@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `54c764064`; independent of code-health-71
   files: `codex-rs/app-server/src/request_processors/config_processor.rs`, only if type inference requires it `message_processor.rs`, and existing config/apps integration tests
   base_commit: `54c764064`
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   design_intent: Remove the stable plugin-runtime getter from the mixed `ConfigRuntime` facade, delete that old facade path/name, and retain only a narrow reload-side-effect runtime with its real fake/counter test value.
   current_problem_model: `ConfigRuntime` mixes one stable `SharedPluginRuntime` getter used once by Apps enablement with two ordered reload side effects used once each. Production has one `ThreadService` impl; `FakeConfigRuntime` provides meaningful counters only for the two reload effects. The plugin getter is forwarding-only and has no behavior assertion.
   invariants: After a successful config write and only when `reload_user_config=true`, load latest config, await live runtime config refresh, then queue best-effort MCP refresh; write failure or false flag triggers neither. Apps enablement preserves feature/auth gates, plugin runtime identity, spawn point, cache invalidation and response/notification order.
@@ -42,9 +42,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   regression_matrix: Existing three batch-write 0/1 counter tests; experimental Apps enablement refresh; config write/batch/reload/failure cases; exact old symbol zero and constructor caller one; app-server all-target no-run and debug build; target rustfmt/diff; fixed reviewer Pass.
   implementation: Replaced the mixed facade with `ConfigReloadRuntime`, containing only the two ordered reload effects and their real fake/counter seam. The processor constructor takes concrete `Arc<ThreadService>`, stores the stable `SharedPluginRuntime` directly and coerces the same service only to the narrow reload runtime. Old `ConfigRuntime`, production/fake plugin getters, fake plugin field and generic bound are deleted. One file changed, +25/-36.
   independent_review: Fixed reviewer returned final Pass in one round, confirming Arc identity, reload ordering/failure gates, Apps enablement behavior, retained fake counters and zero old-symbol residue.
-  next_action: Low-risk narrowing is merged and validated; batch with code-health-109 in the next suitable complete Runtime Capsule delivery. Current installed release is `sha256:b7e8d276988555107b8453eef5c1e94053034195b25c9431bacd3e94292e365d`.
+  next_action: Complete. Canonical merge, validation, batched Capsule build and unattended installed-state acceptance are finished.
   validation: Owner: batch-write counters 3/3, Apps enablement 1/1 and config RPC 16/16 pass; app-server all-target no-run and debug build pass; target rustfmt/diff check pass. Canonical main reran batch-write counters 3/3 and Apps enablement 1/1 successfully.
-  delivery: `pending_capsule_delivery` from canonical merge `c74e82efc43d3b8fd4c6974d9c5dfff5d8efc0a3`, batched with code-health-109.
+  delivery: Batched with code-health-109 in schema-v2 Runtime Capsule `sha256:971050b1e7df7dfa948cab3cd2d093721b143eb3f40d489a5d027dbf36970df6`, 293 verified entries, built from canonical completion `76dad4fbc`. Exact `/self` request `call_cf46a52bfb3c41108e9ed08d8d06893f` completed unattended: durable intent is consumed/completed with sealed prepare and `committed_active` proof for activation `8d84ac9e-aaba-4f40-a4f3-79ef7b9e858d`. Source launch `32758-1792860504124` on `sha256:b7e8d276...e365d` transitioned to launch `32758-1792862075491`; commit revision `337908`, verified revision `337919`. Active selection and externalCurrent match the new release; externalPrevious is the source release; pendingSelection and lastFailure are null. Payload PID/PGID `79732` and app-server PID `79816` run from the new artifact. Deep strict codesign passes. Goal/thread remain active; existing degraded supervision evidence was not mutated.
   commit: owner `f7a9d871747862eb32bbbc08e389f7893c71ddbb`; canonical merge `c74e82efc43d3b8fd4c6974d9c5dfff5d8efc0a3`
 
 - id: code-health-109-apps-runtime-single-getter-facade
@@ -56,7 +56,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `e217cd56e`; independent of code-health-71
   files: `codex-rs/app-server/src/request_processors/apps_processor.rs`, only if type inference requires it `message_processor.rs`, and existing apps-list tests
   base_commit: `e217cd56e`
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   design_intent: Delete the single-getter `AppsRuntime` facade and store the stable shared plugin runtime directly, while preserving the independent provider-neutral live-thread inspection boundary and all apps-list behavior.
   current_problem_model: `AppsRuntime` has one `plugin_runtime()` method, one `ThreadService` implementation and no fake or alternative consumer. The sole processor construction passes one `Arc<ThreadService>` for both this facade and `LiveThreadInspectionRuntime`; the getter only clones the stable `state.plugin_runtime` Arc, while live inspection has real thread-scoped semantics and must remain.
   invariants: Preserve feature/auth/workspace gates, thread-scoped Apps feature lookup and ThreadNotFound error, spawn timing, plugin runtime object identity/lifetime, auth snapshot, force-refetch, accessibility/directory join, notification order, pagination and cache fallback.
@@ -65,9 +65,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   regression_matrix: Exact removed-symbol and constructor wiring inventory; core apps-list behavior suite including policy/auth/thread feature, projection, ordering, wait/interim/pagination/force-refetch/cache preservation; experimental Apps enablement refresh; app-server all-target no-run and debug build; target rustfmt/diff; fixed reviewer Pass.
   implementation: Deleted the `AppsRuntime` trait, sole `ThreadService` impl, dyn field/bound/coercion and request-time getter. `AppsRequestProcessor` now clones the stable `SharedPluginRuntime` once at construction and retains the same `Arc<ThreadService>` only through the independent `LiveThreadInspectionRuntime` coercion. One file changed, +8/-22, with no replacement abstraction.
   independent_review: Fixed reviewer returned final Pass in one round, confirming stable Arc equivalence, retained inspection boundary, unchanged gates/spawn timing and zero old-symbol residue.
-  next_action: Low-risk facade cleanup is merged and validated; batch with the next suitable complete Runtime Capsule delivery. Current installed release is `sha256:b7e8d276988555107b8453eef5c1e94053034195b25c9431bacd3e94292e365d`.
+  next_action: Complete. Canonical merge, validation, batched Capsule build and unattended installed-state acceptance are finished.
   validation: Owner: apps-list integration filter 12/12 passes including experimental Apps enablement refresh; app-server all-target no-run and debug binary build pass; target rustfmt and diff check pass; exact removed symbols are zero. Canonical main reran the same apps-list integration filter 12/12 successfully and confirmed zero old-symbol residue.
-  delivery: `pending_capsule_delivery` from canonical merge `951e629e007419c30297dd11082dcc8ca312b0a6`; no immediate restart for this isolated low-risk internal facade deletion.
+  delivery: Batched with code-health-110 in Runtime Capsule `sha256:971050b1e7df7dfa948cab3cd2d093721b143eb3f40d489a5d027dbf36970df6` from canonical completion `76dad4fbc`; unattended restart and installed-state evidence are recorded on code-health-110 above.
   commit: owner `3ae3ebdc6e193ef377684169df2bd2c9824cfb15`; canonical merge `951e629e007419c30297dd11082dcc8ca312b0a6`
 
 - id: code-health-108-effective-plugin-change-single-owner
