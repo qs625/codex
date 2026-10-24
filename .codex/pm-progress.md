@@ -26,18 +26,37 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-155-plugin-service-source-reachability
   owner: /self/owner_main
-  reviewer: pending only if deletion is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_dead_code_discovery
   depends_on: model-service audit closed NO-GO; canonical main `3e37799fe`
   files: tracked direct-child `codex-rs/plugin-service/src/*.rs` files only
   base_commit: 3e37799fe
-  status: discovery_in_progress
+  status: discovery_complete_no_go
   objective: Classify all 24 plugin-service direct source files by current target/module/test reachability and identify at most one coherent unreachable group, or return NO-GO.
   constraints: Read-only discovery; no plugin manifest/config/install/runtime behavior changes, no nested-directory refactor and no API/performance proposal.
   go_gate: Candidates must be absent from all Cargo targets, module/path/cfg/include/build and non-Rust consumers with clear API replacement ownership or no intended owner. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs the complete bounded graph audit.
+  audit_decision: NO-GO. All 24 direct files are reachable: one lib root, 16 unconditional production modules, one lib-attached cfg-test helper and six explicitly path-attached test modules. Nested remote/add/upgrade directories only close active module edges.
+  rejected_path: Do not remove test-named helpers, manager's active nested test aggregator or Bazel-globbed production modules. Plugin-service direct-source deletion is closed.
+  next_action: Closed without implementation.
+  validation: Complete Cargo target, direct module/test/path, nested-edge, Bazel/build and history inspection; no files changed or tests/builds run.
+  commit: progress-only
+
+- id: code-health-156-turn-input-projection-reuse-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_performance_semantics_discovery
+  depends_on: code-health-143 identified duplicate normal-turn projection but excluded it from the prior local-only scope
+  files: `codex-rs/thread-service/src/session/turn.rs` and direct pre-turn compaction/tool-input helpers only
+  base_commit: 39c6314ff
+  status: queued
+  objective: Determine whether one pure user-input projection can safely serve both authoritative pre-turn compaction tool assembly and later initial tool input without changing ownership or compact/model-visible semantics, or return NO-GO.
+  constraints: Read-only discovery; no compact threshold/recovery/state-machine change, no prompt/history content change, no cache or cross-turn state and no external side-effect reorder.
+  go_gate: The two projections must be provably identical and shareable within one synchronous ownership boundary; marker/order/error/cancellation behavior must remain exact and a narrow regression can prove one conversion. Otherwise NO-GO.
+  next_action: Commit the 155 decision, then dispatch a focused call-chain/ownership audit.
   validation: pending
   commit: none
 
