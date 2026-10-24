@@ -26,18 +26,37 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-145-skill-render-hotspot-discovery
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: code-health-144 canonical `2dbb789f86`; exclude its borrowed app-mention contract
   files: `codex-rs/skill-service/src/{render,injection,invocation_utils,mention_counts}.rs` and direct production callers
   base_commit: 26e77a436
-  status: discovery_in_progress
+  status: discovery_complete_no_go_stale_scope
   objective: Identify at most one measurable repeated local CPU/allocation hotspot in normal-turn skill selection or rendering, or return NO-GO.
   constraints: Read-only discovery; exclude loader/config/filesystem/remote paths, app-mention text ownership, model-context compaction, protocol/API/cache/state changes and speculative indexing.
   go_gate: Candidate must have real per-turn frequency and payload scale, exact before/after ownership, preserved ordering/content/error semantics, narrow files and stable focused evidence. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO.
+  audit_decision: NO-GO because the four scoped implementation files are stale, uncompiled copies after the split to `skill-service-api`. `skill-service/src/lib.rs` re-exports the API render module inline and declares none of the other files; repository production callers resolve to the API crate. The only runtime near-candidate, repeated skill-name count construction, therefore lies outside this tranche and lacks production-scale evidence.
+  rejected_path: Do not optimize stale files, widen into repeated-count public API changes without profiling, or treat retry/compact rebuilds as normal-turn evidence.
+  next_action: Closed as NO-GO; separately verify whether the four uncompiled residual files can be deleted as dead code.
+  validation: Read-only module, symbol, caller and history inspection; no product files changed and no tests or builds run.
+  commit: progress-only
+
+- id: code-health-146-remove-stale-skill-service-sources
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_code_discovery
+  depends_on: code-health-145 stale-scope finding; canonical main after its progress commit
+  files: `codex-rs/skill-service/src/{render,injection,invocation_utils,mention_counts}.rs`
+  base_commit: 29969c4da
+  status: queued
+  objective: Prove the four post-split source files are unreachable from builds, tests, scripts and generated/include paths, then delete exactly those proven-dead files; otherwise return NO-GO.
+  constraints: Discovery first; no API or replacement implementation changes, no deletion of tests still compiled, no Cargo/module reshaping and no unrelated cleanup.
+  go_gate: Each file must lack module/include/path references and its production symbols must be owned by `skill-service-api`; deletion must leave workspace check/tests unchanged. Otherwise NO-GO.
+  next_action: Commit the 145 decision, then dispatch fixed canonical owner for deletion proof.
   validation: pending
   commit: none
 
