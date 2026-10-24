@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-92-config-precedence-test-module-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-92-config-precedence-test-module-owner`
+  task_type: backend_test_coverage_ownership_recovery
+  depends_on: canonical `114e2a250`; independent of code-health-71
+  files: `codex-rs/config/src/runtime/config_tests/fixtures_and_requirements/precedence_and_setup.rs`, `codex-rs/config/src/runtime/mod.rs`, and directly affected config tests only
+  base_commit: `114e2a250`
+  status: staged_for_owner
+  design_intent: Recover or correctly remove the precedence/setup test module's orphaned test functions so meaningful configuration contracts execute again, while eliminating duplicate scope imports and preserving production behavior.
+  current_problem_model: Canonical workspace all-target passes but reports a duplicate/unused `use super::*`, a dead `test_config` helper, and eight dead functions in precedence_and_setup.rs whose names and bodies are test-shaped but several lack `#[test]`/`#[tokio::test]`. This may be split damage that silently disabled coverage.
+  invariants: Config precedence, requirements, trust/sandbox, OAuth callback and provider validation semantics remain unchanged; restored tests must assert existing behavior, not rewrite production to fit stale expectations.
+  prohibited_paths: No deleting test-shaped functions merely to silence warnings, no blanket `allow(dead_code)`, no mass attribute addition without history/body audit, no production behavior/API changes, no broad config test reorganization, and no bundling unrelated warnings.
+  expected_shape: Audit pre-split history and every warned function. Restore exact test attributes/import ownership where coverage was accidentally orphaned; delete only truly duplicate imports or obsolete helpers with proof. If restored tests reveal real regressions, report and split them rather than weakening assertions.
+  regression_matrix: Exact warned-function inventory and nonzero execution proof; config-service all-target check; focused restored tests; full config-service tests; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Sync owner_dev to canonical, create the task branch, audit historical attributes and current test ownership, restore only proven coverage, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  validation: Canonical workspace all-target is green but reports nine config-service lib-test warnings: duplicate `super::*`, dead shared `test_config`, and eight dead test-shaped functions. Current file begins with two identical `use super::*`; its first two async functions have no test attributes, while later functions do.
+  commit: pending
+
 - id: code-health-91-mcp-tool-call-metadata-fixture-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,7 +53,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `f7112ae5d`; independent of code-health-71
   files: `codex-rs/mcp-service/src/tool_call_flow.rs` and directly affected MCP metadata-flow tests only
   base_commit: `f7112ae5d`
-  status: pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Reconcile the fake host's unused metadata state with the production metadata lookup contract: remove genuinely stale fixture state, or wire and assert it only if the current top-level tests are intended to own metadata propagation coverage.
   current_problem_model: Canonical workspace all-target passes but warns that `FakeTopLevelHost.metadata` is never read. Production `handle_mcp_tool_call` obtains metadata through `McpToolMetadataLookupHost`, then uses it for app policy, approval, connector metrics and approved execution; the fake currently returns empty lookup inputs and ignores metadata parameters.
   invariants: Production metadata lookup/approval/metrics/execution behavior, MCP event ordering, public traits and existing test semantics remain unchanged unless a real missing contract test is added.
@@ -44,8 +64,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation: Deleted only the stale `FakeTopLevelHost.metadata` field. Production lookup/approval/metrics/execution, event ordering, public traits and all test behavior are unchanged; no dummy read or replacement test was added.
   independent_review: Fixed reviewer `/self/owner_dev/reviewer` Pass with no blocking findings; reviewer agreed a new top-level propagation test would blur existing module ownership.
   validation: `cargo check --manifest-path codex-rs/Cargo.toml -p mcp-service --all-targets --locked` Pass; full `cargo test --manifest-path codex-rs/Cargo.toml -p mcp-service --locked` Pass (143 tests); focused `tool_call_flow::tests::` Pass (2 tests) and `tool_call_metadata::tests::` Pass (7 tests); workspace all-target locked check Pass with unrelated existing warnings only and the target warning absent; target rustfmt check Pass with only the repository's stable-rustfmt/nightly-option notice; exact ownership inventory and `git diff --check` Pass.
-  next_action: PM may merge the three owner commits into canonical; this test-fixture-only cleanup does not require a Runtime Capsule.
-  commits: staging/progress `e5a33ac54`; code `d1fcf1666`; final progress is recorded by the commit containing this status transition
+  next_action: Complete. Canonical merge and canonical validation are finished; this test-fixture-only cleanup does not require a Runtime Capsule.
+  canonical_validation: On canonical main, mcp-service all-target passes, full mcp-service tests pass 143/143, workspace all-target passes, and the FakeTopLevelHost metadata warning is absent. Existing unrelated warnings remain. `git diff --check` passes and user artifacts remain untouched.
+  commits: staging `e5a33ac54`; code `d1fcf1666`; owner completion `f1f33d6de`; canonical merge `114e2a250`; completion record pending
 
 - id: code-health-90-app-server-notification-experimental-import-owner
   owner: /self/owner_dev
