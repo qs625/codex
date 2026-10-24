@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 const DYNAMIC_TOOLS_INSERT_CHUNK_SIZE: usize = 100;
+const AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE: usize = 100;
 const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
 
@@ -1435,16 +1436,21 @@ ON CONFLICT(thread_id) DO UPDATE SET
             transaction.rollback().await?;
             return Ok(AgentDeletionAdmission::Conflict);
         }
+        let thread_ids = thread_ids
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
         let updated_at_ms = Utc::now().timestamp_millis();
-        for thread_id in thread_ids {
-            sqlx::query(
-                "INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms) VALUES (?, ?, ?)",
-            )
-            .bind(thread_id.to_string())
-            .bind(AgentDeletionState::Deleting.as_ref())
-            .bind(updated_at_ms)
-            .execute(&mut *transaction)
-            .await?;
+        for chunk in thread_ids.chunks(AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
+                "INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms) ",
+            );
+            builder.push_values(chunk, |mut row, thread_id| {
+                row.push_bind(thread_id.as_str())
+                    .push_bind(AgentDeletionState::Deleting.as_ref())
+                    .push_bind(updated_at_ms);
+            });
+            builder.build().execute(&mut *transaction).await?;
         }
         transaction.commit().await?;
         Ok(AgentDeletionAdmission::Started)
@@ -2139,6 +2145,266 @@ WHERE state = 'blocked'
         .expect("blocked states should summarize");
         assert_eq!(blocked_count, thread_ids.len() as i64);
         assert_eq!(distinct_timestamps, 1);
+    }
+
+    #[tokio::test]
+    async fn begin_agent_subtree_deletion_preserves_admission_results_and_timestamp() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        assert!(
+            runtime
+                .begin_agent_subtree_deletion(&[])
+                .await
+                .expect_err("empty deletion admission should fail")
+                .to_string()
+                .contains("must not be empty")
+        );
+
+        let single_id = ThreadId::new();
+        assert_eq!(
+            runtime
+                .begin_agent_subtree_deletion(&[single_id])
+                .await
+                .expect("single deletion admission should succeed"),
+            AgentDeletionAdmission::Started
+        );
+        runtime
+            .set_agent_subtree_deletion_state(&[single_id], AgentDeletionState::Deleted)
+            .await
+            .expect("single deletion should complete");
+        assert_eq!(
+            runtime
+                .begin_agent_subtree_deletion(&[single_id])
+                .await
+                .expect("completed deletion admission should resolve"),
+            AgentDeletionAdmission::AlreadyDeleted
+        );
+
+        let blocked_id = ThreadId::new();
+        runtime
+            .set_agent_subtree_deletion_state(&[blocked_id], AgentDeletionState::Blocked)
+            .await
+            .expect("blocked deletion state should persist");
+        assert_eq!(
+            runtime
+                .begin_agent_subtree_deletion(&[blocked_id])
+                .await
+                .expect("blocked deletion admission should resolve"),
+            AgentDeletionAdmission::Conflict
+        );
+        let deleting_id = ThreadId::new();
+        runtime
+            .set_agent_subtree_deletion_state(&[deleting_id], AgentDeletionState::Deleting)
+            .await
+            .expect("deleting state should persist");
+        assert_eq!(
+            runtime
+                .begin_agent_subtree_deletion(&[deleting_id])
+                .await
+                .expect("active deletion admission should resolve"),
+            AgentDeletionAdmission::Conflict
+        );
+
+        let thread_ids = (0..=AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            runtime
+                .begin_agent_subtree_deletion(&thread_ids)
+                .await
+                .expect("multi-chunk deletion admission should succeed"),
+            AgentDeletionAdmission::Started
+        );
+        let (deleting_count, distinct_timestamps) = sqlx::query_as::<_, (i64, i64)>(
+            r#"
+SELECT COUNT(*), COUNT(DISTINCT updated_at_ms)
+FROM agent_deletion_states
+WHERE state = 'deleting'
+  AND thread_id NOT IN (?, ?)
+            "#,
+        )
+        .bind(deleting_id.to_string())
+        .bind(single_id.to_string())
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("admission states should summarize");
+        assert_eq!(deleting_count, thread_ids.len() as i64);
+        assert_eq!(distinct_timestamps, 1);
+    }
+
+    #[tokio::test]
+    async fn begin_agent_subtree_deletion_duplicate_input_errors_without_rows() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let same_chunk_duplicate_id = ThreadId::new();
+        runtime
+            .begin_agent_subtree_deletion(&[same_chunk_duplicate_id, same_chunk_duplicate_id])
+            .await
+            .expect_err("same-chunk duplicate input should violate the primary key");
+        let row_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_deletion_states")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("same-chunk admission rows should count");
+        assert_eq!(row_count, 0);
+
+        let duplicate_id = ThreadId::new();
+        let mut thread_ids = (0..AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        thread_ids[0] = duplicate_id;
+        thread_ids.push(duplicate_id);
+
+        runtime
+            .begin_agent_subtree_deletion(&thread_ids)
+            .await
+            .expect_err("cross-chunk duplicate input should violate the primary key");
+
+        let row_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_deletion_states")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("cross-chunk admission rows should count");
+        assert_eq!(row_count, 0);
+    }
+
+    #[tokio::test]
+    async fn begin_agent_subtree_deletion_rolls_back_prior_chunks_on_later_failure() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_ids = (0..=AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        let failing_thread_id = thread_ids[AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE];
+        let trigger = format!(
+            r#"
+CREATE TRIGGER fail_agent_deletion_admission_insert
+BEFORE INSERT ON agent_deletion_states
+WHEN NEW.thread_id = '{failing_thread_id}'
+BEGIN
+    SELECT RAISE(ABORT, 'forced agent deletion admission failure');
+END
+            "#,
+        );
+        sqlx::query(trigger.as_str())
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("failure trigger should install");
+
+        runtime
+            .begin_agent_subtree_deletion(&thread_ids)
+            .await
+            .expect_err("second chunk should fail");
+
+        let row_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_deletion_states")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("admission rows should count");
+        assert_eq!(row_count, 0);
+    }
+
+    #[tokio::test]
+    async fn begin_agent_subtree_deletion_concurrent_sets_have_one_complete_winner() {
+        let codex_home = unique_temp_dir();
+        let first_runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("first state db should initialize");
+        let second_runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("second state db should initialize");
+        let same_set = vec![ThreadId::new(), ThreadId::new()];
+
+        let (first_result, second_result) = tokio::join!(
+            first_runtime.begin_agent_subtree_deletion(&same_set),
+            second_runtime.begin_agent_subtree_deletion(&same_set),
+        );
+        let results = [
+            first_result.expect("first same-set admission should resolve"),
+            second_result.expect("second same-set admission should resolve"),
+        ];
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| **result == AgentDeletionAdmission::Started)
+                .count(),
+            1
+        );
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| **result == AgentDeletionAdmission::Conflict)
+                .count(),
+            1
+        );
+        for thread_id in &same_set {
+            assert_eq!(
+                first_runtime
+                    .get_agent_deletion_state(*thread_id)
+                    .await
+                    .expect("same-set deletion state should load"),
+                Some(AgentDeletionState::Deleting)
+            );
+        }
+
+        let shared_id = ThreadId::new();
+        let first_only_id = ThreadId::new();
+        let second_only_id = ThreadId::new();
+        let first_set = [shared_id, first_only_id];
+        let second_set = [shared_id, second_only_id];
+        let (first_result, second_result) = tokio::join!(
+            first_runtime.begin_agent_subtree_deletion(&first_set),
+            second_runtime.begin_agent_subtree_deletion(&second_set),
+        );
+        let first_result = first_result.expect("first overlap admission should resolve");
+        let second_result = second_result.expect("second overlap admission should resolve");
+        assert!(
+            matches!(
+                (first_result, second_result),
+                (
+                    AgentDeletionAdmission::Started,
+                    AgentDeletionAdmission::Conflict
+                ) | (
+                    AgentDeletionAdmission::Conflict,
+                    AgentDeletionAdmission::Started
+                )
+            ),
+            "unexpected overlap results: {first_result:?}, {second_result:?}"
+        );
+        let winner_only_id = if first_result == AgentDeletionAdmission::Started {
+            first_only_id
+        } else {
+            second_only_id
+        };
+        let loser_only_id = if first_result == AgentDeletionAdmission::Started {
+            second_only_id
+        } else {
+            first_only_id
+        };
+        assert_eq!(
+            first_runtime
+                .get_agent_deletion_state(shared_id)
+                .await
+                .expect("shared deletion state should load"),
+            Some(AgentDeletionState::Deleting)
+        );
+        assert_eq!(
+            first_runtime
+                .get_agent_deletion_state(winner_only_id)
+                .await
+                .expect("winner deletion state should load"),
+            Some(AgentDeletionState::Deleting)
+        );
+        assert_eq!(
+            first_runtime
+                .get_agent_deletion_state(loser_only_id)
+                .await
+                .expect("loser deletion state should load"),
+            None
+        );
     }
 
     #[tokio::test]
