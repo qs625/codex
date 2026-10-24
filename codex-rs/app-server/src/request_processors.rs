@@ -364,8 +364,6 @@ use protocol::protocol::ConversationAudioParams;
 use protocol::protocol::ConversationStartParams;
 use protocol::protocol::ConversationStartTransport;
 use protocol::protocol::ConversationTextParams;
-#[cfg(test)]
-use protocol::protocol::GitInfo as CoreGitInfo;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::McpAuthStatus as CoreMcpAuthStatus;
 use protocol::protocol::Op;
@@ -377,8 +375,6 @@ use protocol::protocol::ReviewRequest;
 use protocol::protocol::ReviewTarget as CoreReviewTarget;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionConfiguredEvent;
-#[cfg(test)]
-use protocol::protocol::SessionMetaLine;
 use protocol::protocol::TurnEnvironmentSelection;
 use protocol::protocol::USER_MESSAGE_BEGIN;
 use protocol::protocol::W3cTraceContext;
@@ -388,8 +384,6 @@ use rollout::EventPersistenceMode;
 #[cfg(test)]
 use rollout::SessionMeta;
 use rollout::is_persisted_rollout_item;
-#[cfg(test)]
-use rollout::read_head_for_summary;
 use rollout::state_db::StateDbHandle;
 use rollout::state_db::reconcile_rollout;
 use state::ThreadMetadata;
@@ -548,29 +542,6 @@ async fn load_latest_config_for_request(
         .map_err(|err| internal_error(format!("failed to reload config: {err}")))
 }
 
-#[allow(dead_code)]
-#[derive(Debug, Clone, PartialEq)]
-struct ConversationGitInfo {
-    sha: Option<String>,
-    branch: Option<String>,
-    origin_url: Option<String>,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ConversationSummary {
-    conversation_id: ThreadId,
-    path: PathBuf,
-    preview: String,
-    timestamp: Option<String>,
-    updated_at: Option<String>,
-    model_provider: String,
-    cwd: PathBuf,
-    cli_version: String,
-    source: protocol::protocol::SessionSource,
-    git_info: Option<ConversationGitInfo>,
-}
-
 mod config_errors;
 mod request_errors;
 mod thread_goal_processor;
@@ -590,10 +561,6 @@ use self::thread_summary::*;
 pub(crate) use self::thread_processor::project_thread_from_runtime_snapshots;
 pub(crate) use self::thread_processor::thread_from_stored_thread;
 pub(crate) use self::thread_resume_projection::populate_thread_turns_from_history;
-#[cfg(test)]
-pub(crate) use self::thread_summary::read_summary_from_rollout;
-#[cfg(test)]
-pub(crate) use self::thread_summary::summary_to_thread;
 
 #[cfg(test)]
 pub(crate) fn build_api_turns_from_rollout_items(items: &[RolloutItem]) -> Vec<Turn> {

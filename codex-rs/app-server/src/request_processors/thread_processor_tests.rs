@@ -60,6 +60,7 @@ mod thread_processor_behavior_tests {
     use app_server_protocol::ToolRequestUserInputParams;
     use chrono::DateTime;
     use chrono::Utc;
+    use codex_git_info::GitSha;
     use codex_utils_absolute_path::test_support::PathBufExt;
     use codex_utils_absolute_path::test_support::test_path_buf;
     use config_service::CloudRequirementsLoader;
@@ -1794,52 +1795,37 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
-    fn summary_from_stored_thread_preserves_millisecond_precision() {
+    fn thread_from_stored_thread_projects_timestamps_provider_and_git_metadata() -> Result<()> {
         let created_at =
             DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z").expect("valid timestamp");
         let updated_at =
             DateTime::parse_from_rfc3339("2025-01-02T03:04:06.789Z").expect("valid timestamp");
-        let stored_thread = stored_thread_fixture(
+        let mut stored_thread = stored_thread_fixture(
             created_at.with_timezone(&Utc),
             updated_at.with_timezone(&Utc),
         );
+        stored_thread.model_provider.clear();
+        stored_thread.git_info = Some(protocol::protocol::GitInfo {
+            commit_hash: Some(GitSha::new("abc123")),
+            branch: Some("main".to_string()),
+            repository_url: Some("https://example.com/repo.git".to_string()),
+        });
+        let fallback_cwd = AbsolutePathBuf::from_absolute_path("/")?;
 
-        let summary = summary_from_stored_thread(stored_thread, "fallback");
+        let (thread, _) = thread_from_stored_thread(stored_thread, "fallback", &fallback_cwd);
 
+        assert_eq!(thread.created_at, created_at.timestamp());
+        assert_eq!(thread.updated_at, updated_at.timestamp());
+        assert_eq!(thread.model_provider, "fallback");
         assert_eq!(
-            summary.timestamp.as_deref(),
-            Some("2025-01-02T03:04:05.678Z")
-        );
-        assert_eq!(
-            summary.updated_at.as_deref(),
-            Some("2025-01-02T03:04:06.789Z")
-        );
-    }
-
-    #[test]
-    fn summary_from_stored_thread_restores_agent_path_from_metadata() {
-        let created_at =
-            DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z").expect("valid timestamp");
-        let parent_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000456").expect("valid thread");
-        let stored_thread =
-            subagent_stored_thread(created_at.with_timezone(&Utc), parent_thread_id, None);
-
-        let summary = summary_from_stored_thread(stored_thread, "fallback");
-
-        assert_eq!(
-            summary.source,
-            SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(
-                    protocol::AgentPath::from_string("/root/researcher".to_string())
-                        .expect("agent path")
-                ),
-                agent_nickname: Some("researcher".to_string()),
-                agent_role: Some("explorer".to_string()),
+            thread.git_info,
+            Some(ApiGitInfo {
+                sha: Some("abc123".to_string()),
+                branch: Some("main".to_string()),
+                origin_url: Some("https://example.com/repo.git".to_string()),
             })
         );
+        Ok(())
     }
 
     #[test]
@@ -2321,22 +2307,6 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
-    fn summary_from_thread_metadata_formats_protocol_timestamps_as_seconds() -> Result<()> {
-        let mut metadata =
-            test_thread_metadata(/*model*/ None, /*reasoning_effort*/ None)?;
-        metadata.created_at =
-            DateTime::parse_from_rfc3339("2025-09-05T16:53:11.123Z")?.with_timezone(&Utc);
-        metadata.updated_at =
-            DateTime::parse_from_rfc3339("2025-09-05T16:53:12.456Z")?.with_timezone(&Utc);
-
-        let summary = summary_from_thread_metadata(&metadata);
-
-        assert_eq!(summary.timestamp, Some("2025-09-05T16:53:11Z".to_string()));
-        assert_eq!(summary.updated_at, Some("2025-09-05T16:53:12Z".to_string()));
-        Ok(())
-    }
-
-    #[test]
     fn merge_persisted_resume_metadata_prefers_persisted_model_and_reasoning_effort() -> Result<()>
     {
         let mut request_overrides = None;
@@ -2600,113 +2570,7 @@ mod thread_processor_behavior_tests {
     }
 
     #[tokio::test]
-    async fn read_summary_from_rollout_returns_empty_preview_when_no_user_message() -> Result<()> {
-        use protocol::protocol::RolloutItem;
-        use protocol::protocol::RolloutLine;
-        use protocol::protocol::SessionMetaLine;
-        use std::fs;
-        use std::fs::FileTimes;
-
-        let temp_dir = TempDir::new()?;
-        let path = temp_dir.path().join("rollout.jsonl");
-
-        let conversation_id = ThreadId::from_string("bfd12a78-5900-467b-9bc5-d3d35df08191")?;
-        let timestamp = "2025-09-05T16:53:11.850Z".to_string();
-
-        let session_meta = SessionMeta {
-            id: conversation_id,
-            timestamp: timestamp.clone(),
-            model_provider: None,
-            ..SessionMeta::default()
-        };
-
-        let line = RolloutLine {
-            timestamp: timestamp.clone(),
-            item: RolloutItem::SessionMeta(SessionMetaLine {
-                meta: session_meta.clone(),
-                git: None,
-            }),
-        };
-
-        fs::write(&path, format!("{}\n", serde_json::to_string(&line)?))?;
-        let parsed = chrono::DateTime::parse_from_rfc3339(&timestamp)?.with_timezone(&Utc);
-        let times = FileTimes::new().set_modified(parsed.into());
-        std::fs::OpenOptions::new()
-            .append(true)
-            .open(&path)?
-            .set_times(times)?;
-
-        let summary = read_summary_from_rollout(path.as_path(), "fallback").await?;
-
-        let expected = ConversationSummary {
-            conversation_id,
-            timestamp: Some(timestamp.clone()),
-            updated_at: Some(timestamp),
-            path: path.clone(),
-            preview: String::new(),
-            model_provider: "fallback".to_string(),
-            cwd: PathBuf::new(),
-            cli_version: String::new(),
-            source: SessionSource::VSCode,
-            git_info: None,
-        };
-
-        assert_eq!(summary, expected);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn read_summary_from_rollout_preserves_agent_nickname() -> Result<()> {
-        use protocol::protocol::RolloutItem;
-        use protocol::protocol::RolloutLine;
-        use protocol::protocol::SessionMetaLine;
-        use std::fs;
-
-        let temp_dir = TempDir::new()?;
-        let path = temp_dir.path().join("rollout.jsonl");
-
-        let conversation_id = ThreadId::from_string("bfd12a78-5900-467b-9bc5-d3d35df08191")?;
-        let parent_thread_id = ThreadId::from_string("ad7f0408-99b8-4f6e-a46f-bd0eec433370")?;
-        let timestamp = "2025-09-05T16:53:11.850Z".to_string();
-
-        let session_meta = SessionMeta {
-            id: conversation_id,
-            timestamp: timestamp.clone(),
-            source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            }),
-            thread_source: Some(protocol::protocol::ThreadSource::Subagent),
-            agent_nickname: Some("atlas".to_string()),
-            agent_role: Some("explorer".to_string()),
-            model_provider: Some("test-provider".to_string()),
-            ..SessionMeta::default()
-        };
-
-        let line = RolloutLine {
-            timestamp,
-            item: RolloutItem::SessionMeta(SessionMetaLine {
-                meta: session_meta,
-                git: None,
-            }),
-        };
-        fs::write(&path, format!("{}\n", serde_json::to_string(&line)?))?;
-
-        let summary = read_summary_from_rollout(path.as_path(), "fallback").await?;
-        let fallback_cwd = AbsolutePathBuf::from_absolute_path("/")?;
-        let thread = summary_to_thread(summary, &fallback_cwd);
-
-        assert_eq!(thread.agent_nickname, Some("atlas".to_string()));
-        assert_eq!(thread.agent_role, Some("explorer".to_string()));
-        assert_eq!(thread.thread_source, None);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn read_summary_from_rollout_preserves_forked_from_id() -> Result<()> {
+    async fn rollout_session_meta_preserves_forked_from_id() -> Result<()> {
         use protocol::protocol::RolloutItem;
         use protocol::protocol::RolloutLine;
         use protocol::protocol::SessionMetaLine;
@@ -2803,59 +2667,6 @@ mod thread_processor_behavior_tests {
                 .is_empty()
         );
         assert!(outgoing_rx.try_recv().is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn summary_from_state_db_metadata_preserves_agent_nickname() -> Result<()> {
-        let conversation_id = ThreadId::from_string("bfd12a78-5900-467b-9bc5-d3d35df08191")?;
-        let source =
-            serde_json::to_string(&SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: ThreadId::from_string("ad7f0408-99b8-4f6e-a46f-bd0eec433370")?,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            }))?;
-
-        let summary = summary_from_state_db_metadata(
-            conversation_id,
-            PathBuf::from("/tmp/rollout.jsonl"),
-            Some("hi".to_string()),
-            /*preview*/ None,
-            "2025-09-05T16:53:11Z".to_string(),
-            "2025-09-05T16:53:12Z".to_string(),
-            "test-provider".to_string(),
-            PathBuf::from("/"),
-            "0.0.0".to_string(),
-            source,
-            Some(protocol::protocol::ThreadSource::Subagent),
-            Some("atlas".to_string()),
-            Some("explorer".to_string()),
-            Some("/root/atlas".to_string()),
-            /*git_sha*/ None,
-            /*git_branch*/ None,
-            /*git_origin_url*/ None,
-        );
-
-        let fallback_cwd = AbsolutePathBuf::from_absolute_path("/")?;
-        let thread = summary_to_thread(summary, &fallback_cwd);
-
-        assert_eq!(thread.agent_nickname, Some("atlas".to_string()));
-        assert_eq!(thread.agent_role, Some("explorer".to_string()));
-        assert_eq!(
-            thread.source,
-            app_server_protocol::SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: ThreadId::from_string("ad7f0408-99b8-4f6e-a46f-bd0eec433370")?,
-                depth: 1,
-                agent_path: Some(
-                    protocol::AgentPath::from_string("/root/atlas".to_string())
-                        .expect("agent path")
-                ),
-                agent_nickname: Some("atlas".to_string()),
-                agent_role: Some("explorer".to_string()),
-            })
-        );
         Ok(())
     }
 
