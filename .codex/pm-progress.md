@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-152-tool-service-source-audit
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_code_discovery
+  depends_on: context-manager deletion audit closed NO-GO; canonical main `00668aced`
+  files: tracked `codex-rs/tool-service/src/*.rs` flat files only
+  base_commit: 00668aced
+  status: discovery_in_progress
+  objective: Inventory the tool-service five-file module graph and identify at most one coherent unreachable source group, or return NO-GO.
+  constraints: Read-only discovery; no tool dispatch, event, output, session or context behavior changes and no cross-crate refactor proposal.
+  go_gate: Candidates must lack Rust/non-Rust consumers with explicit cfg/include/generated evidence and clear ownership. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs a complete five-file reachability inventory.
+  validation: pending
+  commit: none
+
 - id: code-health-151-context-manager-source-audit
   owner: /self/owner_main
   reviewer: not required (discovery-only NO-GO)
