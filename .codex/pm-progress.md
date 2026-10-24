@@ -25,9 +25,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 ## Active Work
 
 - id: code-health-123-subscription-state-boolean-projection-audit
-  owner: /self/owner_dev_2
-  reviewer: /self/owner_dev_2/reviewer
-  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: pending owner audit branch
   task_type: bounded_read_only_state_projection_performance_audit
   depends_on: installed-effective code-health-121 contract; independent of code-health-122 `start.rs`
@@ -37,7 +37,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   objective: Determine whether the authoritative subscription-state enumeration can preserve strict invalid/non-array failure semantics while projecting only thread ID and active boolean in SQLite/Rust, rather than transferring and fully deserializing every subscription JSON payload.
   constraints: Read-only audit first; preserve code-health-121 empty-vs-missing authority, archived filter, updated-desc order and fail-closed semantics; no schema/index/cache/state, no change to ThreadStore or startup restoration, and no weakening of JSON validation.
   go_gate: Quantify rows and bytes/allocations/deserializations before/after; prove SQLite JSON functions and the Rust row decoder distinguish malformed, non-array, empty and nonempty snapshots with the same error boundary; identify one complete removable owner and focused tests. Otherwise return NO-GO.
-  next_action: Fixed dev-2 owner performs a bounded audit in parallel with code-health-122 canonical validation. No product-code change is authorized yet.
+  next_action: Dev-2 could not safely fast-forward because preserved untracked UI assets collide with main paths; fixed dev owner performs the bounded audit after a safe fast-forward, in parallel with code-health-122 canonical validation. No product-code change is authorized yet.
   validation: pending
   commit: pending
 
