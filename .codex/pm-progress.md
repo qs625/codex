@@ -30,19 +30,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-91-mcp-tool-call-metadata-fixture-owner`
   task_type: backend_test_fixture_ownership_cleanup
-  depends_on: canonical `f16ddcc05`; independent of code-health-71
+  depends_on: canonical `f7112ae5d`; independent of code-health-71
   files: `codex-rs/mcp-service/src/tool_call_flow.rs` and directly affected MCP metadata-flow tests only
-  base_commit: `f16ddcc05`
-  status: staged_for_owner
+  base_commit: `f7112ae5d`
+  status: pending_canonical_merge
   design_intent: Reconcile the fake host's unused metadata state with the production metadata lookup contract: remove genuinely stale fixture state, or wire and assert it only if the current top-level tests are intended to own metadata propagation coverage.
   current_problem_model: Canonical workspace all-target passes but warns that `FakeTopLevelHost.metadata` is never read. Production `handle_mcp_tool_call` obtains metadata through `McpToolMetadataLookupHost`, then uses it for app policy, approval, connector metrics and approved execution; the fake currently returns empty lookup inputs and ignores metadata parameters.
   invariants: Production metadata lookup/approval/metrics/execution behavior, MCP event ordering, public traits and existing test semantics remain unchanged unless a real missing contract test is added.
   prohibited_paths: No `allow(dead_code)`, no reading the field solely to silence the warning, no production behavior change, no mock-only branch in production, no speculative broad metadata framework, and no bundling other warnings.
   expected_shape: Audit history, the lookup helper, fake trait implementation and existing metadata coverage across mcp-service. If coverage already lives elsewhere, delete the stale fake field; if this fixture is the intended owner, implement the minimal faithful fake lookup and add focused assertions that exercise real production propagation.
   regression_matrix: MCP-service all-target check and full tests; focused top-level tool-call and metadata-flow tests; exact metadata coverage inventory; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner_dev to canonical, create the task branch, audit metadata coverage ownership, implement the simplest correct reconciliation, obtain fixed reviewer Pass, and return commit plus validation evidence.
-  validation: Canonical workspace all-target is green and warns only that the test fake's metadata field is unread. Current source shows production metadata is retrieved via `lookup_mcp_tool_metadata`, while this fake's lookup host returns empty tool/connectors and both policy/approval callbacks ignore received metadata.
-  commit: pending
+  history_and_ownership: `6b6d16abf0` introduced the field when the old FakeTopLevelHost implementation returned `self.metadata.clone()` from a direct `McpToolCallHost::lookup_mcp_tool_metadata` method. The later split to `McpToolMetadataLookupHost` changed this fake to return empty tools/connectors but left the field behind. No top-level test has ever configured or asserted it. Lookup/build ownership lives in tool_call_metadata tests; approval/request metadata ownership lives in tool_call_approval tests; connector tags, request metadata, file inputs and auth elicitation ownership live in tool_call_execution tests. The top-level suite owns disabled/decline skip lifecycle, event ordering and metrics only.
+  implementation: Deleted only the stale `FakeTopLevelHost.metadata` field. Production lookup/approval/metrics/execution, event ordering, public traits and all test behavior are unchanged; no dummy read or replacement test was added.
+  independent_review: Fixed reviewer `/self/owner_dev/reviewer` Pass with no blocking findings; reviewer agreed a new top-level propagation test would blur existing module ownership.
+  validation: `cargo check --manifest-path codex-rs/Cargo.toml -p mcp-service --all-targets --locked` Pass; full `cargo test --manifest-path codex-rs/Cargo.toml -p mcp-service --locked` Pass (143 tests); focused `tool_call_flow::tests::` Pass (2 tests) and `tool_call_metadata::tests::` Pass (7 tests); workspace all-target locked check Pass with unrelated existing warnings only and the target warning absent; target rustfmt check Pass with only the repository's stable-rustfmt/nightly-option notice; exact ownership inventory and `git diff --check` Pass.
+  next_action: PM may merge the three owner commits into canonical; this test-fixture-only cleanup does not require a Runtime Capsule.
+  commits: staging/progress `e5a33ac54`; code `d1fcf1666`; final progress is recorded by the commit containing this status transition
 
 - id: code-health-90-app-server-notification-experimental-import-owner
   owner: /self/owner_dev

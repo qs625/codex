@@ -339,7 +339,6 @@ mod tests {
 
     #[derive(Default)]
     struct FakeTopLevelHost {
-        metadata: Option<McpToolApprovalMetadata>,
         app_tool_policy: AppToolPolicy,
         approval_decision: Option<McpToolApprovalDecision>,
         started_items: Arc<Mutex<Vec<TurnItem>>>,
