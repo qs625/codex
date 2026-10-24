@@ -76,8 +76,6 @@ use codex_agent_runtime::thread_lifecycle_is_active;
 use codex_agent_runtime::thread_spawn_depth;
 use codex_agent_runtime::thread_spawn_descendants;
 use codex_agent_runtime::thread_spawn_parent_thread_id;
-#[cfg(any(test, feature = "test-support"))]
-use codex_features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use futures::StreamExt;
 use futures::future::BoxFuture;
@@ -2915,14 +2913,6 @@ impl AgentControl {
         result
     }
 
-    /// Interrupt the current task for an existing agent thread.
-    #[cfg(any(test, feature = "test-support"))]
-    #[allow(dead_code)]
-    pub(crate) async fn interrupt_agent(&self, agent_id: ThreadId) -> CodexResult<String> {
-        let state = self.upgrade()?;
-        state.submit_live_thread_op(agent_id, Op::Interrupt).await
-    }
-
     async fn handle_thread_request_result(
         &self,
         agent_id: ThreadId,
@@ -3680,52 +3670,12 @@ impl AgentControl {
             .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))
     }
 
-    /// Returns whether the live agent thread has `feature` enabled.
-    #[cfg(any(test, feature = "test-support"))]
-    #[allow(dead_code)]
-    pub(crate) async fn agent_thread_enabled(&self, agent_id: ThreadId, feature: Feature) -> bool {
-        let Ok(state) = self.upgrade() else {
-            return false;
-        };
-        state
-            .live_thread_feature_enabled(agent_id, feature)
-            .await
-            .unwrap_or(false)
-    }
-
     /// Returns whether `agent_id` is active according to the same runtime facts
     /// used by thread status: current turn, active event subscriptions, or
     /// non-final lifecycle status.
     pub(crate) async fn agent_thread_is_active(&self, agent_id: ThreadId) -> bool {
         let lifecycle = Box::pin(self.normalized_thread_lifecycle(agent_id)).await;
         thread_lifecycle_is_active(&lifecycle)
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    #[allow(dead_code)]
-    pub(crate) async fn agent_subtree_is_active(&self, agent_id: ThreadId) -> bool {
-        let Ok(thread_ids) = Box::pin(self.list_live_agent_subtree_thread_ids(agent_id)).await
-        else {
-            return false;
-        };
-        let mut active_flags = Vec::with_capacity(thread_ids.len());
-        for thread_id in thread_ids {
-            active_flags.push(Box::pin(self.agent_thread_is_active(thread_id)).await);
-        }
-        any_agent_thread_active(active_flags)
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    #[allow(dead_code)]
-    pub(crate) async fn agent_descendants_are_active(&self, agent_id: ThreadId) -> bool {
-        let Ok(thread_ids) = Box::pin(self.live_thread_spawn_descendants(agent_id)).await else {
-            return false;
-        };
-        let mut active_flags = Vec::with_capacity(thread_ids.len());
-        for thread_id in thread_ids {
-            active_flags.push(Box::pin(self.agent_thread_is_active(thread_id)).await);
-        }
-        any_agent_thread_active(active_flags)
     }
 
     pub(crate) async fn direct_agent_children_are_active(&self, agent_id: ThreadId) -> bool {
