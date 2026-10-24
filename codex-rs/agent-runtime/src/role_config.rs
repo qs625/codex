@@ -287,7 +287,7 @@ mod reload {
         active_profile_name: Option<&str>,
     ) -> anyhow::Result<ConfigLayerStack> {
         let mut layers = existing_layers(config);
-        if let Some(session_runtime_layer) = session_runtime_layer(config)? {
+        if let Some(session_runtime_layer) = session_runtime_layer(config, role_layer_toml)? {
             insert_layer(&mut layers, session_runtime_layer);
         }
         if let Some(resolved_profile_layer) =
@@ -331,35 +331,56 @@ mod reload {
         )))
     }
 
-    fn session_runtime_layer(config: &Config) -> anyhow::Result<Option<ConfigLayerEntry>> {
+    fn session_runtime_layer(
+        config: &Config,
+        role_layer_toml: &TomlValue,
+    ) -> anyhow::Result<Option<ConfigLayerEntry>> {
         let mut table = toml::map::Map::new();
-        if let Some(model) = config.model.as_ref() {
+        if role_preserves_field(config, role_layer_toml, "model")
+            && let Some(model) = config.model.as_ref()
+        {
             table.insert("model".to_string(), TomlValue::String(model.clone()));
         }
-        insert_serialized_option(
-            &mut table,
-            "model_reasoning_effort",
-            config.model_reasoning_effort,
-        )?;
-        insert_serialized_option(
-            &mut table,
-            "model_reasoning_summary",
-            config.model_reasoning_summary,
-        )?;
-        insert_serialized_option(&mut table, "service_tier", config.service_tier.as_ref())?;
-        insert_serialized_option(&mut table, "personality", config.personality)?;
-        insert_serialized(
-            &mut table,
-            "approval_policy",
-            config.permissions.approval_policy.value(),
-        )?;
-        insert_serialized(&mut table, "approvals_reviewer", config.approvals_reviewer)?;
-        insert_serialized_option(
-            &mut table,
-            "developer_instructions",
-            config.developer_instructions.as_ref(),
-        )?;
-        insert_serialized_option(&mut table, "compact_prompt", config.compact_prompt.as_ref())?;
+        if role_preserves_field(config, role_layer_toml, "model_reasoning_effort") {
+            insert_serialized_option(
+                &mut table,
+                "model_reasoning_effort",
+                config.model_reasoning_effort,
+            )?;
+        }
+        if role_preserves_field(config, role_layer_toml, "model_reasoning_summary") {
+            insert_serialized_option(
+                &mut table,
+                "model_reasoning_summary",
+                config.model_reasoning_summary,
+            )?;
+        }
+        if role_preserves_field(config, role_layer_toml, "service_tier") {
+            insert_serialized_option(&mut table, "service_tier", config.service_tier.as_ref())?;
+        }
+        if role_preserves_field(config, role_layer_toml, "personality") {
+            insert_serialized_option(&mut table, "personality", config.personality)?;
+        }
+        if role_preserves_field(config, role_layer_toml, "approval_policy") {
+            insert_serialized(
+                &mut table,
+                "approval_policy",
+                config.permissions.approval_policy.value(),
+            )?;
+        }
+        if role_preserves_field(config, role_layer_toml, "approvals_reviewer") {
+            insert_serialized(&mut table, "approvals_reviewer", config.approvals_reviewer)?;
+        }
+        if role_preserves_field(config, role_layer_toml, "developer_instructions") {
+            insert_serialized_option(
+                &mut table,
+                "developer_instructions",
+                config.developer_instructions.as_ref(),
+            )?;
+        }
+        if role_preserves_field(config, role_layer_toml, "compact_prompt") {
+            insert_serialized_option(&mut table, "compact_prompt", config.compact_prompt.as_ref())?;
+        }
 
         Ok((!table.is_empty()).then(|| {
             ConfigLayerEntry::new(ConfigLayerSource::SessionFlags, TomlValue::Table(table))
