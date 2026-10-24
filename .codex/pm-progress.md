@@ -33,16 +33,19 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `6ab0f9b1f`; independent of code-health-71
   files: `codex-rs/thread-service/src/agent/control.rs`, `thread/codex.rs`, `thread/manager.rs`, existing `test_support.rs` or a narrower local test extension, and directly affected control/manager tests
   base_commit: `6ab0f9b1f`
-  status: owner_in_progress
+  status: owner_completed_pending_pm_merge
   design_intent: Delete truly dead AgentControl helpers and move remaining test-only thread/manager conveniences out of production concrete-type impls into an explicit narrow test-support owner, without changing runtime behavior or widening public feature surface.
   current_problem_model: Exact inventory found `interrupt_agent`, `agent_thread_enabled`, `agent_subtree_is_active` and `agent_descendants_are_active` with definitions but zero callers. `CodexThread::inject_user_message_without_turn` has four callers only in agent control tests, and `ThreadManager::state_db` has two callers only in manager tests. All are exposed from production-owned concrete impls under test/test-support gates and rely on dead-code allowances, despite being fixture conveniences.
   invariants: Preserve the six live test callers' exact async ordering, message injection behavior and `StateDbHandle` clone semantics; preserve all production AgentControl/CodexThread/ThreadManager behavior and public test-support features legitimately used by other crates; do not touch `Session::build_initial_context` or real compact/runtime APIs.
   prohibited_paths: No deletion based only on ordinary `rg` without feature-consumer inventory; no new general-purpose production API, broad test harness rewrite, protocol/runtime behavior change, fixes for unrelated lifecycle/reconstruction failures, restart/UI/Windows changes.
   expected_shape: Prove workspace feature consumers and exact symbols. Delete the four zero-consumer wrappers and allowances. Express the two required test capabilities as the narrowest existing test-support free helper or extension using existing primitives, migrate six callers mechanically, and remove the concrete-type methods rather than renaming them.
   regression_matrix: Exact old-symbol search; four agent-control injection cases; two manager state-db cases; thread-service test-support feature/all-target no-run; thread-service lib check; relevant focused control/manager tests; rustfmt/diff check; fixed reviewer Pass.
-  next_action: Fixed owner is implementing from synchronized base `6ab0f9b1f`: inventory feature consumers, delete/migrate the narrow API surface, obtain fixed-reviewer Pass, validate and report. No release build/restart in dev.
-  validation: pending
-  commit: pending
+  consumer_correction: Exact resolution showed the two manager-test `source.thread.state_db()` calls target production-used `CodexThread::state_db`, which also serves thread metadata/state-DB registration and a memory-service test adapter; that method remains. The actual `ThreadServiceState::state_db` wrapper had zero workspace callers and is the deleted manager helper.
+  implementation: Deleted four zero-consumer AgentControl helpers plus zero-consumer `ThreadServiceState::state_db`. Replaced the concrete `CodexThread::inject_user_message_without_turn` test convenience with a crate-private `cfg(test)` free helper in `thread/codex.rs`; its four unit-test callers were migrated mechanically with the body, fallback, await order and locks unchanged. Final diff is 5 files, +54/-101, with no Cargo.lock or unrelated churn.
+  independent_review: Fixed reviewer completed three rounds and returned final Pass after two import-cleanup findings were corrected; no remaining finding or test gap.
+  next_action: PM verifies scope/contract, merges the owner commit into canonical main, reruns focused canonical checks and records pending Capsule delivery.
+  validation: Owner: thread-service `--features test-support --all-targets --no-run` passes; thread-service lib check passes; two representative injection tests pass; both manager retained-path tests pass; target rustfmt and diff check pass. One lifecycle test still hits the known baseline stack overflow and one reconstruction test still hits the known extra developer-context assertion, both outside this tranche and unchanged.
+  commit: owner `295ec03a8d043215564c9fed379cda553e584d85`; canonical pending
 
 - id: code-health-106-raw-history-test-support-owner
   owner: /self/owner_dev
