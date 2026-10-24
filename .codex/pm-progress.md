@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `675ab200f`; independent of code-health-71
   files: `codex-rs/command-service/src/unified_exec/mod.rs`, `process_manager.rs`, and only directly affected existing command-service tests
   base_commit: `675ab200f`
-  status: owner_in_progress
+  status: owner_completed_pending_pm_merge
   design_intent: Delete the zero-consumer per-process exit subscription and one-shot wait compatibility owners, and stop retaining an unused transcript Arc in every registry entry, without changing the real streaming/exit-watcher or typed begin/finish wait paths.
   current_problem_model: `ProcessExitSubscription` and its wait methods are produced only by `subscribe_process_exit`, which has zero workspace callers. `wait_for_command_notification` is a zero-caller wrapper around the real begin/finish command-wait state machine. `ProcessEntry.transcript` is read only by the dead subscription path and otherwise just stores an extra clone; active streaming and exit watcher each retain their own local Arc.
   measurement_contract: This is primarily dead-owner deletion, not wall-clock optimization. Each stored background process's registry-held transcript Arc goes 1→0; stream/output/exit watcher transcript allocation and processing remain unchanged. All deleted callable paths have zero current consumers.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   prohibited_paths: Do not delete or merge `UnifiedExecManagerHandle`; no poll_event/command notification, lifecycle, buffer, network approval, sandbox/Windows, API/protocol/schema changes; do not remove transcript ownership from actual streaming or exit watchers.
   expected_shape: Purely delete `ProcessExitSubscription`, producer/methods, zero-caller wait wrapper, `ProcessEntry.transcript`, its initialization clone/imports and dead-code allowances. No replacement abstraction.
   regression_matrix: Exact old symbols and registry transcript field zero; unified exec foreground/background/exit aggregation; begin+finish notification pending/completed/timeout; async watcher output-drained/manager removal; pruning/id reuse/network approval cleanup; command-service full tests; thread-service affected compile/focused tool dispatch; app-server all-target no-run/debug build; rustfmt/diff; fixed reviewer Pass.
-  next_action: Fixed owner is implementing from synchronized base `675ab200f`, then validates and obtains fixed-reviewer Pass. No release build/restart in dev.
-  validation: pending
-  commit: pending
+  implementation: Purely deleted `ProcessExitSubscription`, its methods and producer, the zero-caller one-shot wait wrapper, and `ProcessEntry.transcript` plus its registry-held clone/import/allowance. Real streaming and exit watchers retain their local transcript ownership; the typed begin/finish wait state machine is unchanged. Two production files, -54 lines with no replacement abstraction.
+  independent_review: Fixed reviewer returned final Pass in one round, confirming zero old-symbol residue, preserved watcher ownership/aggregation, one fewer registry strong reference per process, and unchanged lifecycle/notification/buffer/network-approval paths.
+  next_action: PM merges the owner commit into canonical main, reruns command-service validation and batches Capsule delivery with code-health-112.
+  validation: Owner: command-service 32/32 passes; thread-service no-run, app-server all-target no-run and debug build pass; target rustfmt/diff check pass. Broad thread-service run and lifecycle-trace filter hit known unrelated stack/DisabledToolService fixtures before this changed path.
+  commit: owner `35b6cc5dc18fa48a2875206707d580b06d835b3f`; canonical pending
 
 - id: code-health-112-code-mode-lazy-dispatch-planning
   owner: /self/owner_dev
