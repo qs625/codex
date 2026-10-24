@@ -26,19 +26,38 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-140-app-server-core-hotspot-discovery
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `5a209b46b`; excludes request-processor and prior code-health owners
   files: `codex-rs/app-server/src` production modules outside `request_processors`, excluding listener/connection delivery, thread archive/deletion teardown and external side-effect orchestration
   base_commit: 5a209b46b
-  status: discovery_in_progress
+  status: discovery_complete_no_go
   objective: Identify at most one high-leverage serial read-only/runtime-state hotspot with a narrow existing owner and safe measurable reduction, or return NO-GO.
   constraints: Read-only discovery; no product edits, no protocol/schema/API/cache/state-machine change, no parallel external side effects, listener delivery or teardown work.
   go_gate: Candidate must have real N-dependent awaits or repeated heavy work, explicit input bound/source, preservable order/error/snapshot contract, simplest sufficient existing-boundary implementation and focused tests. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO.
-  validation: read-only production/caller/test/history inspection
+  audit_decision: NO-GO. The sole near-candidate was `models.rs::supported_models`, which serially awaits up to N provider catalog reads in stable provider order. Its `OnlineIfUncached` boundary can issue provider HTTP requests, retries and telemetry and can persist the OpenAI model cache, so ordered bounded concurrency would still parallelize external work, widen cancellation side effects and alter auth/cache timing. Default configurations also provide insufficient evidence of multiple high-latency providers. Other inspected loops were existing bounded work, synchronous projection, connection/listener delivery, teardown or command side effects.
+  rejected_path: Do not parallelize provider model catalog reads, add an auth/config snapshot or cache coordination API for this speculative workload, or revisit MCP refresh, outgoing fan-out, listener teardown or request-processor owners.
+  next_action: Closed as NO-GO; no product implementation or review.
+  validation: Read-only production/caller/test/history inspection; no files changed and no tests or builds run.
+  commit: progress-only
+
+- id: code-health-141-core-local-hotspot-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: code-health-140 NO-GO; canonical main after its progress commit
+  files: `codex-rs/core/src` production code, excluding provider transport/retry, model-context compaction/recovery state machines, tool execution side effects and prior code-health owners
+  base_commit: 541c69617
+  status: queued
+  objective: Identify at most one measurable local CPU/allocation or repeated-read hotspot on a bounded request/turn path with a narrow existing owner, or return NO-GO.
+  constraints: Read-only discovery; no product edits, protocol/schema/API/cache/state-machine changes, provider/network concurrency, recovery semantic changes or speculative abstraction.
+  go_gate: Candidate must show real repeated work or allocation scaling with an identified input, preserve exact ordering/error/model-visible context semantics, fit one narrow owner and admit focused regression or benchmark evidence. Otherwise NO-GO.
+  next_action: Commit the 140 decision, then dispatch the fixed canonical owner.
+  validation: pending
   commit: none
 
 - id: code-health-139-app-server-request-hotspot-discovery
