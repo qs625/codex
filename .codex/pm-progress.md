@@ -33,16 +33,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `9fd5a7a2a`; independent of code-health-71
   files: `codex-rs/model-service-api/src/provider_info.rs`, missing/moved provider-info tests and only directly affected test ownership
   base_commit: `9fd5a7a2a`
-  status: staging
+  status: pending_canonical_merge
   design_intent: Reconcile the model provider-info test module declaration with its current owner while preserving meaningful provider contract coverage; do not delete the declaration merely to compile.
   current_problem_model: `provider_info.rs:661` declares a tests module resolved as missing `model_provider_info_tests.rs`. Owner must determine whether the tests moved, were accidentally deleted during a split, or the path/name is stale.
   invariants: Provider configuration/default/header/auth semantics, public API, production module layout and real test coverage remain unchanged.
   prohibited_paths: No empty placeholder, no orphan-declaration deletion without coverage proof, no production behavior/API change, no broad test move, no warning suppression, and no bundling skill-service/config-types failures.
   expected_shape: Audit repository/history/current equivalent tests; point to the true existing owner or restore only otherwise-lost provider-info contracts under a correctly named module, keeping coverage at the narrowest current owner.
   regression_matrix: Model-service-api all-target and full tests; provider-info focused tests nonzero; exact stale-path/coverage ownership search; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Commit staging, sync/branch dev and dispatch owner.
-  validation: Canonical model-service-api all-target fails because `provider_info.rs:661 mod tests` resolves to nonexistent `src/model_provider_info_tests.rs`.
-  commit: Pending.
+  next_action: PM merge owner code and progress commits to canonical. This test-only repair requires no Runtime Capsule.
+  validation: History identifies split commit `84780e92c0` as the regression: it renamed `model-provider-info/src/lib.rs` to `model-service-api/src/provider_info.rs` at 99% similarity, deleted the 22-test sibling `model_provider_info_tests.rs`, and left its `#[path] mod tests` declaration intact. The current owner now has a real 20-test sibling module covering provider TOML/wire parsing, timeout/retry defaults and caps, remote compaction, command auth defaults/zero refresh/conflicts, OpenAI and Bedrock defaults/headers/auth, actor authorization, AWS conflicts, configured-provider merge/validation and inline model-option projection. The four restored test-only dependencies are dev-only and the lockfile entry is synchronized; production code/API/layout are unchanged. Fixed reviewer returned Pass with no blocking finding. `cargo check --manifest-path codex-rs/Cargo.toml -p model-service-api --all-targets --locked` passes; focused provider-info tests pass 20/20; full model-service-api tests pass 54/54. Workspace all-target progresses beyond model-service-api and next fails independently because permissions-service-api tests lack `pretty_assertions` and `tempfile`; not bundled. Exact declaration/file ownership inventory, direct rustfmt check for the new file and `git diff --check` pass. Package-wide fmt check remains blocked by pre-existing formatting drift in untouched model-service-api files; no mass-format churn was applied. Existing user artifacts remain untouched.
+  commit: owner `4dc5c0972`; progress commit pending.
 
 - id: code-health-85-tool-types-discovery-test-owner
   owner: /self/owner_dev
