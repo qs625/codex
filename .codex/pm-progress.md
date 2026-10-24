@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-93-agent-runtime-root-prefix-fixture-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-93-agent-runtime-root-prefix-fixture-owner`
+  task_type: backend_test_fixture_ownership_cleanup
+  depends_on: canonical `8053d5d6a`; independent of code-health-71
+  files: `codex-rs/agent-runtime/src/control_plan.rs` and directly affected list-agents plan tests only
+  base_commit: `8053d5d6a`
+  status: staged_for_owner
+  design_intent: Remove or restore purpose to the unused root-path fixture in the global `/root` prefix isolation test while preserving the exact global namespace contract.
+  current_problem_model: Canonical workspace all-target passes but warns that `let root = AgentPath::root()` is unused in `list_agents_plan_root_prefix_does_not_match_project_root_paths`; the test invokes planning from `/project` with absolute `/root`, so the variable may be stale setup or evidence of a lost assertion/case.
+  invariants: Absolute `/root` prefix matching, project-root isolation, include_root semantics, candidate ordering and global path behavior remain unchanged.
+  prohibited_paths: No underscore rename or dummy read, no weakening/removing assertions, no production path behavior change, no broad agent path refactor, and no bundling unrelated warnings.
+  expected_shape: Audit the test's history and neighboring root-prefix cases. Delete the stale variable if its former role is already represented by explicit paths/assertions; otherwise restore the narrowly missing case/assertion that gives it semantic ownership.
+  regression_matrix: Agent-runtime all-target check and full tests; focused list_agents_plan tests; exact root-prefix case inventory; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Sync owner_dev to canonical, create the task branch, audit fixture history/coverage, implement the narrowest correct cleanup, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  validation: Canonical workspace all-target is green and reports the single unused `root` local at control_plan.rs:688. The test otherwise uses explicit `/root/worker`, `/project`, an absolute `/root` prefix and assertions for include_root/candidate isolation.
+  commit: pending
+
 - id: code-health-92-config-precedence-test-module-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,7 +53,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `a3ebb84f8`; independent of code-health-71
   files: `codex-rs/config/src/runtime/config_tests/fixtures_and_requirements/precedence_and_setup.rs`, `codex-rs/config/src/runtime/mod.rs`, and directly affected config tests only
   base_commit: `a3ebb84f8`
-  status: pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Recover or correctly remove the precedence/setup test module's orphaned test functions so meaningful configuration contracts execute again, while eliminating duplicate scope imports and preserving production behavior.
   current_problem_model: Canonical workspace all-target passes but reports a duplicate/unused `use super::*`, a dead `test_config` helper, and eight dead functions in precedence_and_setup.rs whose names and bodies are test-shaped but several lack `#[test]`/`#[tokio::test]`. This may be split damage that silently disabled coverage.
   invariants: Config precedence, requirements, trust/sandbox, OAuth callback and provider validation semantics remain unchanged; restored tests must assert existing behavior, not rewrite production to fit stale expectations.
@@ -45,8 +65,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation: Test attributes/import/helper ownership only; no production config logic, assertion, schema, provider behavior or public API changed.
   independent_review: Fixed reviewer `/self/owner_dev/reviewer` Pass with no blocking findings; all seven attributes and Unix cfg ordering matched pre-split history, and helper deletion had no missed consumer.
   validation: `cargo test --manifest-path codex-rs/Cargo.toml -p config-service --locked -- --list` lists all seven restored tests; each focused name filter executes exactly one test and passes; config-service all-target locked check Pass; full config-service suite Pass (501 tests); workspace all-target locked check Pass with all nine target warnings absent and only unrelated state/agent/memories warnings; target rustfmt Pass using `skip_children=true` for runtime/mod.rs to avoid unrelated child-module formatting drift; exact ownership/consumer inventory and `git diff --check` Pass.
-  next_action: PM may merge the three owner commits into canonical; this debug-test coverage recovery does not require a Runtime Capsule.
-  commits: staging/progress `d9579b2d5`; code `4630444e4`; final progress is recorded by the commit containing this status transition
+  next_action: Complete. Canonical merge and canonical validation are finished; this debug-test coverage recovery does not require a Runtime Capsule.
+  canonical_validation: On canonical main, full config-service tests pass 501/501, workspace all-target passes, and all nine target warnings are absent. Seven restored tests execute under the runner; production config code/API remain unchanged. `git diff --check` passes and user artifacts remain untouched.
+  commits: staging `d9579b2d5`; code `4630444e4`; owner completion `492a6bd97`; canonical merge `8053d5d6a`; completion record pending
 
 - id: code-health-91-mcp-tool-call-metadata-fixture-owner
   owner: /self/owner_dev
