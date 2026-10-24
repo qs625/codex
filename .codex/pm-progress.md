@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-98-tui-test-config-builder-import-owners
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-98-tui-test-config-builder-import-owners`
+  task_type: frontend_test_import_ownership_cleanup
+  depends_on: canonical `ab0981fca`; independent of code-health-71
+  files: the eight TUI test scopes currently warning on `crate::legacy_core::config::ConfigBuilder`: `tui/src/app/tests.rs`, `tui/src/app_server_session.rs`, `tui/src/chatwidget/tests.rs`, `tui/src/history_cell/tests.rs`, `tui/src/onboarding/auth.rs`, `tui/src/status/helpers.rs`, `tui/src/status/tests.rs`, and `tui/src/lib.rs`
+  base_commit: `ab0981fca`
+  status: staged_for_owner
+  design_intent: Remove stale explicit `ConfigBuilder` ownership from TUI test scopes whose fixtures now obtain configuration through other builders/helpers, while preserving all test setup and TUI behavior.
+  current_problem_model: Workspace all-target passes but reports eight unused imports of the same legacy-core `ConfigBuilder` path across TUI test modules or inline test scopes. They may share migration residue, but each scope must be checked for cfg-gated, macro-expanded or qualified uses before deletion.
+  invariants: All TUI test fixtures, config defaults/overrides, onboarding/session/status/chat/history behavior and production imports remain unchanged; only imports with no real consumer are removed.
+  prohibited_paths: No `cargo fix`, warning suppression, dummy use, production refactor, fixture/assertion rewrite, broad import sorting, mass formatting, or bundling `padded_emoji`/CLI doctor warnings.
+  expected_shape: Audit exact/qualified uses and introduction history per scope, delete only proven zero-consumer imports, and preserve any import that has conditional ownership with focused evidence.
+  regression_matrix: Eight-scope ownership inventory; codex-tui all-target; focused tests for each affected module family with nonzero execution; full codex-tui tests if feasible, otherwise explicit baseline isolation; workspace all-target proving all eight target warnings absent; target rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner creates the named branch, audits and removes only proven stale imports, validates, commits and reports. Test-only cleanup requires no Capsule unless production scope unexpectedly changes.
+  validation: pending
+  commit: pending
+
 - id: code-health-97-agent-role-session-layer-ownership
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
