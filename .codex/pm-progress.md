@@ -33,16 +33,19 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `1ebbd27ad`; independent of code-health-71
   files: `codex-rs/agent-runtime/src/control_plan.rs` and directly affected list-agents plan tests only
   base_commit: `1ebbd27ad`
-  status: owner_deving
+  status: pending_canonical_merge
   design_intent: Remove or restore purpose to the unused root-path fixture in the global `/root` prefix isolation test while preserving the exact global namespace contract.
   current_problem_model: Canonical workspace all-target passes but warns that `let root = AgentPath::root()` is unused in `list_agents_plan_root_prefix_does_not_match_project_root_paths`; the test invokes planning from `/project` with absolute `/root`, so the variable may be stale setup or evidence of a lost assertion/case.
   invariants: Absolute `/root` prefix matching, project-root isolation, include_root semantics, candidate ordering and global path behavior remain unchanged.
   prohibited_paths: No underscore rename or dummy read, no weakening/removing assertions, no production path behavior change, no broad agent path refactor, and no bundling unrelated warnings.
   expected_shape: Audit the test's history and neighboring root-prefix cases. Delete the stale variable if its former role is already represented by explicit paths/assertions; otherwise restore the narrowly missing case/assertion that gives it semantic ownership.
   regression_matrix: Agent-runtime all-target check and full tests; focused list_agents_plan tests; exact root-prefix case inventory; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner is auditing the root-prefix fixture's history, neighboring cases and production planning contract before the narrow cleanup.
-  validation: Canonical workspace all-target is green and reports the single unused `root` local at control_plan.rs:688. The test otherwise uses explicit `/root/worker`, `/project`, an absolute `/root` prefix and assertions for include_root/candidate isolation.
-  commit: pending
+  history_and_ownership: `c28bbaa2d06` introduced the local together with the root-prefix isolation test, but never used it in an input or assertion. The test's real inputs are current `/project`, absolute prefix `/root`, and candidates `/project` plus `/root/worker`; its assertions own virtual-root inclusion and project-root isolation. Neighboring cases own descendant prefix filtering/sorting, global absolute project prefixes, missing-path fallback and root-current no-prefix inclusion. Production computes the virtual root with its own `AgentPath::root()` and never models root as a live metadata candidate.
+  implementation: Deleted only the stale test-local `let root = AgentPath::root();`; no assertion, fixture input, production path behavior, ordering or API changed.
+  independent_review: Fixed reviewer `/self/owner_dev/reviewer` Pass with no blocking findings; reviewer confirmed the local was unused from introduction and existing cases fully retain the contract.
+  validation: Agent-runtime all-target locked check Pass with the target warning absent; focused `list_agents_plan` filter Pass (5 tests, including the target); workspace all-target locked check Pass with only unrelated state/memories/TUI/CLI warnings; target rustfmt and `git diff --check` Pass; exact neighboring-case inventory retained. Full agent-runtime suite runs 97 tests: all five list-agents tests pass, but two unrelated existing lifecycle assertions fail (`agent_thread_activity_uses_runtime_facts_in_order`: missing thread expected inactive; `normalized_thread_lifecycle_projects_runtime_facts`: expected Interrupted but got EventSubscription waiting). Both failures reproduce individually and are independent of the one-line fixture deletion, so they were not modified or bundled.
+  next_action: PM may merge the three owner commits into canonical; track the independent lifecycle-test drift separately. This test-only cleanup does not require a Runtime Capsule.
+  commits: staging/progress `608115278`; code `f13630806`; final progress is recorded by the commit containing this status transition
 
 - id: code-health-92-config-precedence-test-module-owner
   owner: /self/owner_dev
