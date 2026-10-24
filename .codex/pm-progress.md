@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-158-turn-local-hotspot-followup
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: code-health-144 and 157 canonical ownership fixes through `8393b74ca`
+  files: `codex-rs/thread-service/src/session/turn.rs` normal-turn local CPU/allocation paths only
+  base_commit: 9668947b5
+  status: discovery_in_progress
+  objective: Identify at most one remaining measurable repeated local CPU/allocation hotspot on the normal-turn path with a narrow semantics-preserving owner, or return NO-GO.
+  constraints: Read-only discovery; exclude app-mention text borrowing, deterministic input projection reuse, LocalImage timing, compact/recovery, provider/tool side effects and public API/state changes.
+  go_gate: Candidate must have proven per-turn frequency and payload scale, eliminate rather than relocate work, preserve exact ordering/content/error/cancellation and admit stable focused evidence. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs a bounded follow-up audit and reports one candidate or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-155-plugin-service-source-reachability
   owner: /self/owner_main
   reviewer: not required (discovery-only NO-GO)
