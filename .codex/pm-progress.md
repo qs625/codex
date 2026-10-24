@@ -49,14 +49,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_performance_semantics_discovery
-  depends_on: code-health-143 identified duplicate normal-turn projection but excluded it from the prior local-only scope
+  depends_on: code-health-143 identified duplicate normal-turn projection but excluded it from the prior local-only scope; canonical main `0b33055d1`
   files: `codex-rs/thread-service/src/session/turn.rs` and direct pre-turn compaction/tool-input helpers only
   base_commit: 39c6314ff
-  status: queued
+  status: discovery_in_progress
   objective: Determine whether one pure user-input projection can safely serve both authoritative pre-turn compaction tool assembly and later initial tool input without changing ownership or compact/model-visible semantics, or return NO-GO.
   constraints: Read-only discovery; no compact threshold/recovery/state-machine change, no prompt/history content change, no cache or cross-turn state and no external side-effect reorder.
   go_gate: The two projections must be provably identical and shareable within one synchronous ownership boundary; marker/order/error/cancellation behavior must remain exact and a narrow regression can prove one conversion. Otherwise NO-GO.
-  next_action: Commit the 155 decision, then dispatch a focused call-chain/ownership audit.
+  next_action: Fixed canonical owner performs the focused call-chain and ownership audit.
   validation: pending
   commit: none
 
