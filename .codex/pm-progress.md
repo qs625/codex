@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `1fcbea911`; independent of code-health-71
   files: `codex-rs/app-server/src/mcp_refresh.rs`, directly affected MCP refresh tests, and only if necessary the existing config loader seam in `config_manager.rs`
   base_commit: `1fcbea911`
-  status: staged_for_owner
+  status: owner_validation_in_progress
   design_intent: Within one MCP refresh operation, rebuild and plan an identical `LiveThreadConfigRefreshSnapshot` once rather than once per live thread, while retaining per-thread snapshot reads and all strict/best-effort semantics.
   current_problem_model: Both strict and best-effort refresh list live thread ids and read each thread's typed refresh snapshot. `plan_refreshes` then unconditionally calls `load_latest_config_for_thread_refresh_snapshot` and MCP planning for every successful thread, so N threads with equal cwd/session layers repeat the same config discovery, file I/O and server planning N times. `LiveThreadConfigRefreshSnapshot` already has typed equality; no runtime/schema change is needed.
   measurement_contract: Before optimization, add or use an injected loader/planner call counter proving two or more equal snapshots perform duplicate rebuilds. After optimization the same snapshots perform one rebuild/plan, distinct snapshots perform one each. Report the measured call-count before/after; do not claim wall-clock gains without a stable benchmark.
@@ -41,8 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   prohibited_paths: No cross-call cache, watcher, global state, shared API/schema change, Hash requirement added to shared snapshot types, removal of strict preflight without separate proof, broad MCP/config refactor, behavior change for failures, restart/Launcher/UI/Windows changes.
   expected_shape: Add the smallest per-call resolved-plan grouping/cache inside existing app-server planning. Prefer a bounded linear group keyed by snapshot equality if shared types are not Hash. Reuse one built `McpServerRefreshConfig` for equal snapshots and clone the small typed result into per-thread queue items. Keep thread-specific facts and commands separate.
   regression_matrix: Existing strict/best-effort MCP refresh tests; equal snapshot loader/planner call count; distinct snapshots; one snapshot-group failure isolation in best effort; strict planning failure queues nothing; ThreadNotFound tolerance; queue order and one command per eligible thread; app-server debug build/all-target compile; rustfmt/diff check; fixed reviewer Pass.
-  next_action: Owner establishes the call-count baseline, applies one per-call dedup optimization, obtains fixed-reviewer Pass, validates and reports. No release build/restart in dev.
-  validation: pending
+  measurement: Existing injected `CountingThreadConfigLoader` proves two equal snapshots previously caused two config loads/plans; the 100-equal-snapshot path previously caused 100 loads/plans beyond strict preflight. After the change, two equal snapshots still perform two live snapshot reads but only one loader and one planner call. The distinct-snapshot regression expects 100 reads, 100 loads and 100 plans, plus the separate strict preflight load.
+  implementation_progress: `plan_refreshes` now has a bounded two-stage per-call plan: read every typed snapshot with buffered concurrency, linearly group equal snapshots using `PartialEq`, build/plan unique groups with buffered concurrency, then clone the small typed refresh config and expand results back by original thread index. Strict preserves default-config preflight, all-planning-before-queue, first input error and zero queue on failure. Best effort builds a failed equal group once but emits per-thread failures/warnings while other groups continue. Original ordering, ThreadNotFound handling and one command per eligible thread remain.
+  independent_review: Fixed reviewer returned static Pass, confirming strict atomicity, best-effort isolation, original ordering, hot-config visibility, linear grouping and the absence of cross-call state or unrelated churn.
+  next_action: Owner is running MCP refresh tests, app-server all-target compile, debug build and final diff checks, then will commit and report.
+  validation: target-file rustfmt passes; remaining validation in progress.
   commit: pending
 
 - id: code-health-104-agent-role-loader-single-owner
