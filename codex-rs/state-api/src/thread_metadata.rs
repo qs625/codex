@@ -249,6 +249,14 @@ impl ThreadMetadataBuilder {
 }
 
 impl ThreadMetadata {
+    /// Return the durable user-facing title when it has been initialized.
+    pub fn initialized_title(&self) -> Option<String> {
+        self.title_initialized
+            .then(|| self.title.trim())
+            .filter(|title| !title.is_empty())
+            .map(str::to_owned)
+    }
+
     /// Preserve identity fields that may exist only in current-state metadata when an older
     /// rollout does not carry them.
     pub fn prefer_existing_identity(&mut self, existing: &Self) {

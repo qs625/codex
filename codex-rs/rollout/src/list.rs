@@ -55,6 +55,8 @@ pub struct ThreadItem {
     pub first_user_message: Option<String>,
     /// Best available user-facing preview for discovery and list display.
     pub preview: Option<String>,
+    /// Durable user-facing title from state metadata, when initialized.
+    pub title: Option<String>,
     /// Working directory from session metadata.
     pub cwd: Option<PathBuf>,
     /// Git branch from session metadata.
@@ -937,6 +939,7 @@ fn thread_item_from_summary(
         thread_id,
         first_user_message,
         preview,
+        title: None,
         cwd,
         git_branch,
         git_sha,
