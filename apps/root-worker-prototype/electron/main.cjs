@@ -1685,7 +1685,7 @@ if (payloadLaunchClaim.ok) {
                 appServerClient,
                 evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
                 fs,
-                listThreads: () => listThreads(defaultWorkspace),
+                listThreads,
                 subscribeThread,
               }),
             recoverPayloadFailure: () =>
@@ -3926,7 +3926,7 @@ function getBootstrapRuntimeRecovery() {
       });
     };
     bootstrapRuntimeRecovery = createBootstrapRuntimeRecovery({
-      listThreads: () => listThreads(defaultWorkspace),
+      listThreads,
       recoverPending: () => getRuntimeRestartController().recoverPending(),
       shouldRunRecovery,
       runRecoveryFanout: runFanout,
@@ -4120,7 +4120,7 @@ async function sendAutoResumeInput(thread, text) {
   });
 }
 
-async function listThreads(cwd) {
+async function listThreads() {
   const threads = await listAllThreads(appServerClient, normalizeThread);
   const project = await ensureSelfProjectForCurrentApp();
   if (!project) {
