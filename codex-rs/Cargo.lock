@@ -10026,10 +10026,12 @@ dependencies = [
  "codex-config-permissions",
  "codex-utils-absolute-path",
  "multimap",
+ "pretty_assertions",
  "protocol",
  "serde",
  "serde_json",
  "shlex",
+ "tempfile",
  "thiserror 2.0.18",
 ]
 
