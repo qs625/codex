@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `e217cd56e`; independent of code-health-71
   files: `codex-rs/app-server/src/request_processors/apps_processor.rs`, only if type inference requires it `message_processor.rs`, and existing apps-list tests
   base_commit: `e217cd56e`
-  status: owner_completed_pending_pm_merge
+  status: canonical_merged_pending_capsule_delivery
   design_intent: Delete the single-getter `AppsRuntime` facade and store the stable shared plugin runtime directly, while preserving the independent provider-neutral live-thread inspection boundary and all apps-list behavior.
   current_problem_model: `AppsRuntime` has one `plugin_runtime()` method, one `ThreadService` implementation and no fake or alternative consumer. The sole processor construction passes one `Arc<ThreadService>` for both this facade and `LiveThreadInspectionRuntime`; the getter only clones the stable `state.plugin_runtime` Arc, while live inspection has real thread-scoped semantics and must remain.
   invariants: Preserve feature/auth/workspace gates, thread-scoped Apps feature lookup and ThreadNotFound error, spawn timing, plugin runtime object identity/lifetime, auth snapshot, force-refetch, accessibility/directory join, notification order, pagination and cache fallback.
@@ -42,9 +42,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   regression_matrix: Exact removed-symbol and constructor wiring inventory; core apps-list behavior suite including policy/auth/thread feature, projection, ordering, wait/interim/pagination/force-refetch/cache preservation; experimental Apps enablement refresh; app-server all-target no-run and debug build; target rustfmt/diff; fixed reviewer Pass.
   implementation: Deleted the `AppsRuntime` trait, sole `ThreadService` impl, dyn field/bound/coercion and request-time getter. `AppsRequestProcessor` now clones the stable `SharedPluginRuntime` once at construction and retains the same `Arc<ThreadService>` only through the independent `LiveThreadInspectionRuntime` coercion. One file changed, +8/-22, with no replacement abstraction.
   independent_review: Fixed reviewer returned final Pass in one round, confirming stable Arc equivalence, retained inspection boundary, unchanged gates/spawn timing and zero old-symbol residue.
-  next_action: PM merges the owner commit into canonical main, reruns canonical apps-list focused validation and records pending Capsule delivery.
-  validation: Owner: apps-list integration filter 12/12 passes including experimental Apps enablement refresh; app-server all-target no-run and debug binary build pass; target rustfmt and diff check pass; exact removed symbols are zero.
-  commit: owner `3ae3ebdc6e193ef377684169df2bd2c9824cfb15`; canonical pending
+  next_action: Low-risk facade cleanup is merged and validated; batch with the next suitable complete Runtime Capsule delivery. Current installed release is `sha256:b7e8d276988555107b8453eef5c1e94053034195b25c9431bacd3e94292e365d`.
+  validation: Owner: apps-list integration filter 12/12 passes including experimental Apps enablement refresh; app-server all-target no-run and debug binary build pass; target rustfmt and diff check pass; exact removed symbols are zero. Canonical main reran the same apps-list integration filter 12/12 successfully and confirmed zero old-symbol residue.
+  delivery: `pending_capsule_delivery` from canonical merge `951e629e007419c30297dd11082dcc8ca312b0a6`; no immediate restart for this isolated low-risk internal facade deletion.
+  commit: owner `3ae3ebdc6e193ef377684169df2bd2c9824cfb15`; canonical merge `951e629e007419c30297dd11082dcc8ca312b0a6`
 
 - id: code-health-108-effective-plugin-change-single-owner
   owner: /self/owner_dev
