@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-128-memory-startup-claim-batching-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_state_claim_write_audit
+  depends_on: code-health-127 canonical merged; independent of its usage-update method
+  files: `codex-rs/state/src/runtime/memories.rs::claim_stage1_jobs_for_startup`, `try_claim_stage1_job` and direct claim tests/callers only
+  base_commit: pending sync to current canonical
+  status: audit_in_progress
+  objective: Determine whether startup memory claim selection performs one claim transaction/query per scanned thread and whether selection plus claims can be narrowed or batched without weakening lease, concurrency-cap or first-winner semantics.
+  constraints: Read-only audit first; no schema/index/state-machine change, no overclaim beyond max_claimed/max_running_jobs, no weakened compare-and-set/lease ownership, no changed ordering/filtering and no broad memory pipeline rewrite.
+  go_gate: Map selection and per-candidate claim SQL/transactions, concurrent claimant races and return ordering; quantify scan_limit/max_claimed queries before/after; identify a single SQL or existing transaction boundary that preserves atomic claim semantics and focused tests. Otherwise return NO-GO.
+  next_action: Fixed owner performs the bounded audit and returns a complete implementation brief or NO-GO. No product-code change is authorized yet.
+  validation: pending
+  commit: pending
+
 - id: code-health-127-memory-usage-batch-update-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,7 +50,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical current main; independent of recent thread/subscription paths
   files: `codex-rs/state/src/runtime/memories.rs::record_stage1_output_usage`, direct state-api bridge/callers and focused usage/ranking tests only
   base_commit: pending sync to current canonical
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether N serial UPDATE statements inside one transaction can be replaced by one existing QueryBuilder/CTE update while preserving duplicate-ID increment multiplicity, missing-row behavior, shared timestamp and rows-affected contract.
   constraints: Read-only audit first; no schema/index/cache/state, no change to citation detection or ranking semantics, no dedup that loses multiplicity, no SQL business-schema duplication and no broad memory-pipeline rewrite.
   go_gate: Prove SQLite/SQLx-supported one-statement shape for empty/single/duplicate/missing IDs and parameter limits; quantify statements/round trips before/after; preserve exact updated-row return semantics and transaction/error atomicity with focused tests. Otherwise return NO-GO.
@@ -43,9 +60,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Duplicate IDs increment and count once per occurrence; missing rows are ignored; NULL usage starts at zero; every updated row receives the same timestamp; any chunk failure rolls back earlier chunks; no citation parser, ranking, state API, schema or index change.
   implementation: Two files, +143/-12. A BTreeMap aggregates stable owned ID/count pairs; each 400-entry chunk builds one 801-bind-or-fewer VALUES CTE UPDATE…RETURNING inside a shared transaction and timestamp. Returned existing IDs are binary-searched in the sorted chunk and contribute their original multiplicity. No API/schema/caller change.
   independent_review: Fixed reviewer found only trailing whitespace in round one; the owner removed it and added an explicit cross-chunk equal-timestamp assertion. Final Pass confirmed SQL/bind order and lifetimes, multiplicity, missing/NULL behavior, chunk boundary and transaction rollback structure.
-  next_action: PM accepted the bounded state-only implementation. Merge by Git into canonical main and rerun focused usage tests plus state check.
-  validation: Owner passed three focused record-stage1-usage tests and state check, targeted package rustfmt and diff check. Cargo.lock and unrelated runtime import-order noise were restored.
-  commit: owner `c58ca1e627d14c23ffafaa0b620cfb3be3d16b92`; canonical merge pending
+  next_action: Low-risk state write batching is merged; include in the next complete Runtime Capsule.
+  validation: Owner passed three focused record-stage1-usage tests and state check, targeted package rustfmt and diff check. Canonical main reran all three focused tests and state check successfully. Cargo.lock and unrelated runtime import-order noise were restored.
+  delivery: `pending_capsule_delivery` from canonical merge `6690a9feb`; current installed release is `sha256:b980df7001fa52197cfc15ff7bbae4ad490b75044719b6baaf49a41b36666784` from source `945834e7684cb09766b07b4ad0cbace79bcd4d85`.
+  commit: owner `c58ca1e627d14c23ffafaa0b620cfb3be3d16b92`; canonical merge `6690a9feb`
 
 - id: code-health-126-outgoing-connection-fanout-audit
   owner: /self/owner_dev
