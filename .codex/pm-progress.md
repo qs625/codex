@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-163 retained the internal metadata-only list helper after deleting its renderer bridge
   files: Root Worker main internal `listThreads` wrapper, its bootstrap/recovery callers and `threadList.cjs` API only
   base_commit: 6ca0fa293
-  status: cleanup_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Determine whether the internal `cwd` parameter is semantically dead and can be removed from the wrapper/callers to make metadata-only global listing ownership explicit.
   constraints: Read-only. Exclude changing project filtering, thread/list protocol params, bootstrap/recovery behavior or the reusable `threadList.cjs` API unless proven necessary.
   go_gate: GO requires all call sites, wrapper body and tests to prove the argument is ignored and no dynamic caller depends on arity/forwarding. Otherwise return NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   history_evidence: The initial implementation forwarded cwd to `thread/list`; `ab036ef439` removed that filtering for global listing but left the parameter. Later global pagination and `useStateDbOnly: true` migrations made the ownership explicit.
   before_after_ownership: Before, a global metadata-only wrapper advertises a misleading local-workspace argument through two closures. After, the wrapper is zero-argument and both DI sites pass the function directly; `threadList.cjs`, protocol params, `/self` materialization and global listing behavior remain unchanged.
   forbidden_path: Do not change the reusable `threadList.cjs` signature, add project filtering, change DI consumer APIs or touch renderer/protocol code.
-  next_action: Fixed canonical owner applies the single-file signature/caller cleanup, obtains fixed-reviewer approval and runs syntax plus thread-list/bootstrap/recovery focused tests.
-  validation: Read-only call graph, body, DI, test-fake, reflection and Git-history audit completed; implementation validation pending.
-  commit: none
+  implementation: Changed the main wrapper to zero arguments and replaced both default-workspace closures with direct `listThreads` references. The wrapper body, reusable paginator and `/self` materialization are unchanged.
+  independent_review: Fixed reviewer Pass with no P0/P1/P2; confirmed all callers, direct-reference `this`/arity/identity safety, hoisting, DI and global listing semantics.
+  next_action: Include `12b32a114bf898fb9906d6db47e465e087b98a31` in the next complete Runtime Capsule with 163–166 and the existing pending low-risk batch.
+  validation: Owner passed main syntax, thread-list 4/4, bootstrap recovery 12/12, runtime launch state 12/12 and Root Worker build (412 modules). PM independently inspected the single-file three-point diff and reran the three focused suites (28/28).
+  commit: 12b32a114bf898fb9906d6db47e465e087b98a31
 
 - id: code-health-168-preload-type-runtime-parity-audit
   owner: /self/owner_main
