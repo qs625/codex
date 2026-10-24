@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-125-resume-state-metadata-reread-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_resume_metadata_projection_audit
+  depends_on: installed-effective code-health-118/121/122; independent of paused code-health-123/124
+  files: `app-server` persisted native thread resume loader, `thread-store::read_thread(include_history=true)` output projection, and direct state metadata callers/tests only
+  base_commit: pending sync to current canonical
+  status: audit_in_progress
+  objective: Determine whether persisted resume performs a second state-DB `get_thread` after `thread_store.read_thread(include_history=true)` has already loaded and overlaid the same authoritative metadata, and whether one projection owner can be removed or narrowed.
+  constraints: Read-only audit first; preserve agent path/role/root identity, config cwd/provider/environment, archive/history and DB-unavailable semantics; no StoredThread catch-all DTO growth, schema/cache/state or unrelated resume rewrite.
+  go_gate: Map exact reads and field provenance for cold/live/already-loaded and DB-unavailable paths; prove which state fields are duplicated versus missing from StoredThread; quantify per-resume point reads and identify a minimal existing projection boundary with a complete regression matrix. Otherwise return NO-GO.
+  next_action: Fixed owner performs the audit and returns a full implementation brief or NO-GO. No product-code change is authorized yet.
+  validation: pending
+  commit: pending
+
 - id: code-health-124-subscription-resume-task-fanout-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,13 +50,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-122 merged pending delivery; independent of canonical Capsule production
   files: file-subscription lifecycle contributor resume hook, `restore_thread_subscriptions` and direct registry/tracker/runtime calls/tests only
   base_commit: pending sync to current canonical
-  status: audit_in_progress
+  status: no_go_complete
   objective: Determine whether one detached subscription-restore task per resumed thread creates an unbounded startup fan-out and whether ownership can be narrowed to an existing bounded lifecycle worker or semaphore without changing resume latency, registration semantics or failure isolation.
   constraints: Read-only audit first; no readiness barrier, no change to code-health-122 loader bound, no global executor/state machine, no dropped restore attempts, no cross-thread ordering promise, and no schema/protocol changes.
   go_gate: Map the exact spawn owner, task lifetime and maximum fan-out; quantify per-thread/per-subscription work and shared resources; identify an existing bounded primitive whose ownership survives task lifetime and shutdown; prove error/cancellation/reload semantics and a deterministic regression matrix. Otherwise return NO-GO.
-  next_action: Fixed owner audits in parallel with the canonical code-health-122 Capsule build and returns a full implementation brief or NO-GO. No product-code change is authorized yet.
-  validation: pending
-  commit: pending
+  audit_decision: NO-GO. Each successful materialization invokes a synchronous lifecycle hook once, but the subscription contributor spawns and detaches a restore task with no JoinHandle, TaskTracker, semaphore, queue, Drop or shutdown/drain owner. Code-health-122 bounds loader arrival to eight, not restore lifetime; slow detached restores can outlive permits and accumulate toward S.
+  before_after_ownership: Current restore concurrency at time t is all detached tasks whose arrival has occurred and duration has not elapsed, with upper bound S and ΣP subscription registrations. A semaphore acquired inside each spawned task would bound active bodies but still create S unowned waiter tasks and preserve runtime-drop loss. A real Q-bound requires a contributor-owned queue/worker plus task observation and shutdown semantics, which is a new lifecycle subsystem rather than a narrow owner deletion.
+  evidence: Resume emits the contributor hook only after true materialization; already-live and same-ID concurrent materialization paths avoid another hook. Restore and stop/cancel both detach tasks, have no ordering barrier, and can race into stop-after-restore resurrection. Existing app-server TaskTracker and thread-service semaphores do not cover extension lifecycle ownership.
+  next_action: Pause this region. Any future work must be a separately designed extension lifecycle async-task owner with bounded admission, duplicate policy, panic observation, restore-vs-stop ordering and shutdown drain/cancel contract; do not ship a semaphore-only wrapper.
+  validation: Read-only lifecycle/spawn/registry inspection; no product change or tests.
+  commit: none
 
 - id: code-health-123-subscription-state-boolean-projection-audit
   owner: /self/owner_dev
@@ -70,7 +90,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `dce439165`; code-health-121 enumeration contract; independent of the canonical 119/120/121 Capsule build
   files: `codex-rs/app-server/src/request_processors/thread_processor/start.rs::restore_active_event_subscription_threads_on_startup_inner`, its direct loader/runtime calls and focused startup tests only
   base_commit: `dce439165`
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Determine whether startup restoration of S active subscription threads serially owns independent per-thread loads and can use an existing bounded-concurrency pattern or narrower skip boundary without changing startup, failure or lifecycle semantics.
   constraints: Read-only audit first; no change to the code-health-121 enumeration/store contract, no unbounded fan-out, no startup completion redefinition, no swallowed failures beyond the existing warn-and-continue contract, no schema/cache/state, and no app-wide executor abstraction.
   go_gate: Prove exact caller frequency, per-ID call chain and shared-resource/ordering dependencies; quantify serial versus bounded-concurrent critical path and load count; identify an existing concurrency primitive/pattern and a deterministic regression matrix. Otherwise return NO-GO.
@@ -80,9 +100,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Already-loaded IDs still run the full ensure path because it repairs persisted live metadata. List failure remains warn-and-return; per-ID failure remains warn-and-continue; cancellation still drops the outer bounded stream; no duplicate-ID dedup or per-key scheduler is added because production stores already return unique IDs.
   implementation: One production/test file, +138/-7. A file-private concurrency constant and bounded unordered consumer wrap exactly the per-ID ensure attempt; every completion retains its thread ID and original info/warn handling. No per-ID task is detached, the outer future consumes all results, and no loader, enumeration, readiness, trait or subscription-contributor code changed.
   independent_review: Fixed reviewer returned first-round Pass, confirming boundedness, wait-all, all-attempt/error continuation, unchanged logging semantics, no detached loader and deterministic semaphore coverage.
-  next_action: Low-risk startup performance change is merged; include in the next complete Runtime Capsule after the newly installed 119/120/121 batch.
+  next_action: Complete; merged and installed effective.
   validation: Owner passed the new bounded-concurrency test, existing startup restore integration test, app-server no-run compilation and debug build, targeted rustfmt and diff check. Canonical main reran the bounded-concurrency test, existing startup restore integration test and app-server debug build successfully.
-  delivery: `pending_capsule_delivery` from canonical merge `1c5a78be5`; current installed release is `sha256:ea01b79e556c440272a144609d0ccb059b303fa9b98d183b916db87984940994` from source `7fdc45d39b923f178fa4d493fa5cede962e03302`.
+  delivery: `canonical_merged_installed_effective` in schema-v2/293-entry Runtime Capsule `sha256:b980df7001fa52197cfc15ff7bbae4ad490b75044719b6baaf49a41b36666784` from canonical source `945834e7684cb09766b07b4ad0cbace79bcd4d85`. Deep strict codesign passed with ad-hoc identifier `com.openai.root-worker-prototype.runtime.dev`. Exact restart request `call_f0307b1a41384dee90f1d8c38d677110`, activation `c0e1dfd1-3763-4809-bb1d-a334716b7987`, source/new launch `32758-1792868749553` -> `32758-1792869551235`, commit/current control revision `340572` / `340586`, payload PID/PGID `13554`, app-server descendant PID `13650`; prepare was `prepared`/sealed and authoritative outcome `completed`/`committed_active`. Selected, committed, external-current and active launch all identify the new release; external-previous is `sha256:ea01b79e556c440272a144609d0ccb059b303fa9b98d183b916db87984940994`; pending selection and last failure are null.
   commit: owner `851bcd903220bf98cea27b0f1c278461ca374652`; canonical merge `1c5a78be5`
 
 - id: code-health-121-active-file-subscription-enumeration-audit
