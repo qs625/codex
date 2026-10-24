@@ -28,17 +28,21 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; fresh branch only after PM GO)
+  branch: `perf/code-health-118-rollout-single-snapshot-projection`
   task_type: bounded_cross_crate_performance_architecture_audit
   depends_on: canonical `19b010e93`, code-health-116, and code-health-117 evidence; independent of code-health-71
   files: `codex-rs/rollout/src/list.rs` summary projection/load APIs and `codex-rs/thread-store/src/local/{read_thread,metadata}.rs`, plus exact tests/callers
   base_commit: `19b010e93`
-  status: owner_audit_dispatched
+  status: owner_implementation_dispatched
   objective: Test whether rollout can expose one minimal canonical projection from an already fully parsed item snapshot (or one combined full-load result) so thread-store history reads reuse exactly the existing summary semantics and reduce selected-rollout opens from explicit/fallback 3→1 and live 4→1 without copying rules.
   design_constraint: A small rollout crate API change is allowed only if it exposes existing canonical facts rather than a thread-store policy abstraction. The existing bounded summary path remains for include-history false. Prefer an internal-looking typed result/function with no cache/state and one implementation of preview/head-tail semantics.
   go_gate: Prove exact API shape, all callers, before/after ownership and operation counts; show how existing private `HeadTailSummary`/preview rules become reusable without duplicating or changing semantics; preserve identity, title, SQLite overlay, archive/path/error and snapshot race behavior; quantify diff/test scope and external compatibility risk. Otherwise NO-GO.
-  next_action: Owner returns a design-level GO/NO-GO packet; no code until PM issues a complete cross-crate implementation brief.
-  validation: pending read-only audit
+  audit_decision: GO. A post-parse `project(&[RolloutItem])` is insufficient because full items discard invalid/nonempty-line positions and outer `RolloutLine.timestamp`, both required by the canonical 10/conditional-210 summary budget and created-at fallback. The minimal viable seam is a rollout-owned single-pass full loader that feeds the same private summary accumulator used by the bounded reader and returns items plus canonical `ThreadItem` and leading-significant SessionMeta facts.
+  before_after_ownership: Before, rollout's private bounded reader owns canonical summary while thread-store history paths separately own summary prefix, SessionMeta prefix, full history parse, and live overlay ancestry prefix (explicit/fallback 3 opens; live 4). After, rollout retains one summary algorithm/accumulator and one full snapshot loader; thread-store history paths consume that snapshot once, while non-history paths retain bounded reads and zero full parses.
+  implementation_shape: Add a narrow additive non-exhaustive rollout snapshot result and loader, preserve old `load_rollout_items` by delegation, mechanically extract one accumulator without changing preview/line-budget/ghost rules, and add a thread-store snapshot projection path. Do not move title/archive/SQLite/path policy into rollout. Production scope is rollout `list.rs`, `recorder.rs`, `lib.rs` and thread-store `read_thread.rs`; `metadata.rs` only if a proven <10-line visibility/naming adjustment is necessary.
+  overdesign_gate: Expected production diff is roughly 210–390 lines due to mechanical extraction. If implementation adds generic callbacks/traits/facades, duplicates summary rules, grows beyond the named files, changes DTO/schema/state, or cannot demonstrate a single algorithm owner and 3/4→1 structural calls, stop and return for PM redesign rather than expanding.
+  next_action: Owner implements, fixed reviewer reviews accumulator parity/API minimality/thread-store overlay semantics, focused rollout+thread-store validation runs after Pass, and owner commits in dev only.
+  validation: Design audit completed at exact `d1a9459d2`; implementation/review/tests pending.
   commit: none
 
 - id: code-health-117-thread-store-live-history-read-audit
