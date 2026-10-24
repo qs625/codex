@@ -436,34 +436,15 @@ fn agent_status_output_schema() -> Value {
 }
 
 fn lifecycle_status_output_schema() -> Value {
-    lifecycle_status_output_schema_with_completed_message(true)
-}
-
-fn lightweight_lifecycle_status_output_schema() -> Value {
-    lifecycle_status_output_schema_with_completed_message(false)
-}
-
-fn lifecycle_status_output_schema_with_completed_message(include_completed_message: bool) -> Value {
-    let completed_schema = if include_completed_message {
-        json!({
-            "type": "object",
-            "properties": {
-                "type": { "type": "string", "enum": ["completed"] },
-                "last_agent_message": { "type": ["string", "null"] }
-            },
-            "required": ["type"],
-            "additionalProperties": false
-        })
-    } else {
-        json!({
-            "type": "object",
-            "properties": {
-                "type": { "type": "string", "enum": ["completed"] }
-            },
-            "required": ["type"],
-            "additionalProperties": false
-        })
-    };
+    let completed_schema = json!({
+        "type": "object",
+        "properties": {
+            "type": { "type": "string", "enum": ["completed"] },
+            "last_agent_message": { "type": ["string", "null"] }
+        },
+        "required": ["type"],
+        "additionalProperties": false
+    });
 
     json!({
         "oneOf": [
@@ -616,7 +597,7 @@ fn list_agents_output_schema() -> Value {
                         },
                         "lifecycleStatus": {
                             "description": "Last known lifecycle status of the agent thread.",
-                            "allOf": [lightweight_lifecycle_status_output_schema()]
+                            "allOf": [lifecycle_status_output_schema()]
                         }
                     },
                     "required": ["agentName", "agentNickname", "agentRole", "lifecycleStatus"],

@@ -33,7 +33,6 @@ pub use control_plan::build_thread_spawn_children_by_parent;
 pub use control_plan::current_agent_path_for_session;
 pub use control_plan::default_agent_nickname_list;
 pub use control_plan::direct_subagent_paths_from_children;
-pub use control_plan::lightweight_lifecycle_status;
 pub use control_plan::list_agents_plan;
 pub use control_plan::live_agent_shutdown_action;
 pub use control_plan::normalized_thread_lifecycle_from_inputs;
