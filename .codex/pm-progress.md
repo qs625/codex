@@ -43,8 +43,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: CAS false still commits and returns false without clearing; empty success only clears; missing/stale inputs remain unmarked; duplicate and multiple timestamps for one thread cannot mark a newer/current snapshot incorrectly; any chunk error rolls back job completion, clear and prior marks.
   implementation: Two files, +308/-10. The owner added a private 400-row chunk bound and VALUES-CTE UPDATEs with 800 binds per full chunk. Both EXISTS and marker-source subquery match thread ID plus source timestamp; CAS helper, clear, transaction, commit, bool and watermark logic remain unchanged.
   independent_review: Fixed reviewer completed full review, rustfmt delta review and two test-fix reviews. Final Pass confirmed explicit imports and comparing the real pre-failure `Some(0)` watermark baseline strengthen the rollback proof without changing production scope.
-  next_action: Rerun the full focused phase2-selection tests and state check on the combined canonical HEAD after code-health-132 merges, then keep the low-risk batch pending Capsule delivery.
-  validation: Owner passed all 20 focused phase2-selection tests, `cargo check -p state`, targeted rustfmt and diff checks. Coverage includes 401 exact rows, duplicate across chunks, missing/stale inputs with a newer stored snapshot, precise clear/re-mark timestamps and a second-chunk trigger proving job CAS, prior clear and first-chunk marks all roll back. The first test run exposed missing explicit imports; a later 19/20 run exposed an incorrect hardcoded NULL watermark assertion, which was corrected to compare the real `Some(0)` pre-state before the final 20/20 pass.
+  next_action: Low-risk state write batching is canonical committed and combined-validated; include `368b5a8fa` in the next complete Runtime Capsule.
+  validation: Owner passed all 20 focused phase2-selection tests, `cargo check -p state`, targeted rustfmt and diff checks. Canonical main reran all 20 tests and state check successfully after code-health-132 merged. Coverage includes 401 exact rows, duplicate across chunks, missing/stale inputs with a newer stored snapshot, precise clear/re-mark timestamps and a second-chunk trigger proving job CAS, prior clear and first-chunk marks all roll back. The first test run exposed missing explicit imports; a later 19/20 run exposed an incorrect hardcoded NULL watermark assertion, which was corrected to compare the real `Some(0)` pre-state before the final 20/20 pass.
+  delivery: `pending_capsule_delivery` from canonical commit `368b5a8fa`; current installed release remains `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from source `aae168a059e81df32985497572b4571bf811a2ee`.
   commit: canonical `368b5a8fa`
 
 - id: code-health-132-agent-deletion-state-write-batching-audit
@@ -56,7 +57,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `588dbfff6`; same file as code-health-130 but a distinct deletion-state hotspot
   files: `codex-rs/state/src/runtime/threads.rs` agent-deletion admission/state writers, direct callers and focused deletion tests only
   base_commit: 588dbfff6
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether repeated per-thread `agent_deletion_states` INSERT/upsert statements can be safely narrowed to conservative multi-row writes without changing subtree admission, claimed-vs-expanded handling, partial durability, timestamps or concurrent deletion ownership.
   constraints: Read-only audit first; no schema/index/API/state-machine change, no batching of thread/edge DELETEs by assumption, no weakened conflict/update predicate and no changed partial-error boundary.
   go_gate: Map every relevant loop separately, transaction boundaries, conflict clauses, claimed/expanded subsets, ordering, rows-affected use, failure durability and concurrent admissions; identify one smallest safe owner with before/after statements and focused tests. Otherwise return NO-GO.
@@ -67,9 +68,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   no_change_evidence: `begin_agent_subtree_deletion` and `extend_agent_subtree_deletion` are semantically batchable only with stronger concurrency/duplicate matrices, while `delete_thread_subtree` shares actual delete ordering and `clear_agent_subtree_deletion` is a DELETE loop. They are not part of this tranche.
   implementation: One file, +136/-9. The owner added a private 100-row chunk bound, prebuilt owned IDs and emitted exact targeted multi-row upserts with at most 300 binds in the original transaction and timestamp scope. Admission, extend, tombstone/delete and clear paths are unchanged.
   independent_review: Fixed reviewer returned final Pass with no blocking or non-blocking finding and confirmed SQL/bind order and lifetimes, duplicate equivalence, timestamp ownership and second-chunk rollback coverage.
-  next_action: PM accepted the bounded implementation and review evidence; merge after the independent canonical code-health-133 owner completes its in-flight memories changes.
-  validation: Owner passed two focused state-setter tests and `cargo check -p state`; targeted rustfmt and diff check passed. Coverage proves empty, single/multi, Deleting-to-Blocked-to-Deleted updates, duplicate IDs, 101 rows, one timestamp per call and a test-local second-chunk trigger rolling all 101 rows back to their prior Deleting state.
-  commit: owner `9bdd2bdfbe9c966da8a26f2d2697b729a0442633`
+  next_action: Low-risk state write batching is merged and combined-validated; include canonical merge `9d95a6955` in the next complete Runtime Capsule.
+  validation: Owner passed two focused state-setter tests and `cargo check -p state`; targeted rustfmt and diff check passed. Canonical main reran both focused tests and state check successfully alongside code-health-133, restored Cargo.lock ordering noise and passed diff check. Coverage proves empty, single/multi, Deleting-to-Blocked-to-Deleted updates, duplicate IDs, 101 rows, one timestamp per call and a test-local second-chunk trigger rolling all 101 rows back to their prior Deleting state.
+  delivery: `pending_capsule_delivery` from canonical merge `9d95a6955`; current installed release remains `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from source `aae168a059e81df32985497572b4571bf811a2ee`.
+  commit: owner `9bdd2bdfbe9c966da8a26f2d2697b729a0442633`; canonical merge `9d95a6955`
 
 - id: code-health-131-agent-job-items-batch-insert-audit
   owner: /self/owner_main
