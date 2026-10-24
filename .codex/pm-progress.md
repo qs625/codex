@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-169-internal-thread-list-parameter-audit
+  owner: /self/owner_main
+  reviewer: pending only if a cleanup is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_internal_api_audit
+  depends_on: code-health-163 retained the internal metadata-only list helper after deleting its renderer bridge
+  files: Root Worker main internal `listThreads` wrapper, its bootstrap/recovery callers and `threadList.cjs` API only
+  base_commit: 6ca0fa293
+  status: discovery_in_progress
+  objective: Determine whether the internal `cwd` parameter is semantically dead and can be removed from the wrapper/callers to make metadata-only global listing ownership explicit.
+  constraints: Read-only. Exclude changing project filtering, thread/list protocol params, bootstrap/recovery behavior or the reusable `threadList.cjs` API unless proven necessary.
+  go_gate: GO requires all call sites, wrapper body and tests to prove the argument is ignored and no dynamic caller depends on arity/forwarding. Otherwise return NO-GO.
+  next_action: Fixed canonical owner traces exact callers and parameter flow, then reports one minimal cleanup or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-168-preload-type-runtime-parity-audit
   owner: /self/owner_main
   reviewer: pending only if a repair is approved
