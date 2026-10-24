@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-99-tui-padded-emoji-conditional-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-99-tui-padded-emoji-conditional-owner`
+  task_type: frontend_conditional_ownership_cleanup
+  depends_on: canonical `39e112cd2`; independent of code-health-71
+  files: `codex-rs/tui/src/history_cell/session.rs`, `codex-rs/tui/src/history_cell/notices.rs`, `codex-rs/tui/src/history_cell/mod.rs`, `codex-rs/tui/src/update_prompt.rs`, and directly affected rendering tests only
+  base_commit: `39e112cd2`
+  status: staged_for_owner
+  design_intent: Give `padded_emoji` an accurate conditional owner that reflects its real release/update-notice use without retaining an apparently dead debug helper or duplicating formatting logic.
+  current_problem_model: Debug workspace all-target reports `history_cell/session.rs::padded_emoji` dead. Exact search finds calls from `history_cell/notices.rs::UpdateAvailableHistoryCell` and `update_prompt.rs`; the latter module is `cfg(not(debug_assertions))`, while the former type/impl are allowed dead under debug. The lint therefore reflects conditional reachability, not an obvious zero-consumer helper.
+  invariants: Release update prompt and update-history notice continue rendering the emoji plus U+200A hair space exactly; debug/release module availability, notice behavior and public crate surface remain unchanged except for a narrower truthful internal ownership boundary.
+  prohibited_paths: No deletion of release behavior, dummy debug call/test solely to mark use, blanket warning suppression, changing whitespace/emoji rendering, duplicating the helper, broad history-cell reorganization, or bundling CLI doctor.
+  expected_shape: Audit cfg expansion and history for both consumers. Prefer moving/narrowing the helper to the smallest module/boundary shared by real consumers or aligning conditional compilation of owner and consumers; use a narrow cfg-aware lint allowance only if structural ownership cannot express the existing contract, with evidence.
+  regression_matrix: Debug and release codex-tui all-target checks; focused update notice/prompt rendering tests or exact snapshot/string coverage; workspace all-target target-warning disappearance; full relevant history/update tests subject to known stack-overflow baseline; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner creates the named branch, proves conditional ownership, implements the smallest behavior-preserving boundary cleanup, validates and reports. Production/release code movement requires canonical delivery decision after merge.
+  validation: pending
+  commit: pending
+
 - id: code-health-98-tui-test-config-builder-import-owners
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
