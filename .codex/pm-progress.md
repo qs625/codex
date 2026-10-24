@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-82-rmcp-client-remote-exec-test-dependency-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-82-rmcp-client-remote-exec-test-dependency-owner`
+  task_type: backend_integration_test_dependency_contract_fix
+  depends_on: canonical `ad2ed0e00`; independent of code-health-71
+  files: `codex-rs/rmcp-client/tests/streamable_http_test_support.rs`, `codex-rs/rmcp-client/Cargo.toml`, and only the current owner of the three remote exec test types if ownership moved
+  base_commit: `ad2ed0e00`
+  status: staging
+  design_intent: Restore rmcp-client remote streamable-HTTP integration test compilation by aligning its three exec-server types with their current crate/dependency owner, without adding an unnecessary production dependency or weakening remote test coverage.
+  current_problem_model: Three integration test targets share `streamable_http_test_support.rs`, which imports `Environment`, `ExecServerClient` and `RemoteExecServerConnectArgs` from unresolved crate `codex_exec_server`. Owner must determine whether the dev-dependency was dropped or the types moved to another authoritative crate.
+  invariants: Remote MCP test topology, exec-server launch/connect behavior, production rmcp-client dependencies/API and test scenarios remain unchanged.
+  prohibited_paths: No production dependency for test-only use, no local duplicate/fake types, no disabling/gating tests to compile, no broad dependency changes, no warning suppression, and no bundling analytics/skill-service/protocol failures.
+  expected_shape: Audit current type declarations, Cargo workspace dependencies and history; either restore the exact test-only dev-dependency or update imports/dependency to the current owner, choosing the smallest evidence-backed contract.
+  regression_matrix: rmcp-client all-target check and full tests; exact three integration targets compile/run as environment permits; dependency graph/search proves test-only ownership; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit staging, sync/branch dev and dispatch owner.
+  validation: Canonical rmcp-client all-target check fails with three E0432 imports in `tests/streamable_http_test_support.rs:21-23`; the shared support file breaks `streamable_http_test_support`, `streamable_http_remote` and `streamable_http_recovery` test targets.
+  commit: Pending.
+
 - id: code-health-81-state-memory-stage1-run-config-projection
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
