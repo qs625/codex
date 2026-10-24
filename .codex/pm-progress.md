@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-84-analytics-thread-test-fixture-ownership
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-84-analytics-thread-test-fixture-ownership`
+  task_type: backend_test_fixture_schema_contract_fix
+  depends_on: canonical `eca6629e8`; completes runtime validation for code-health-83; independent of code-health-71
+  files: `codex-rs/analytics/src/client_tests.rs` and `codex-rs/analytics/src/analytics_client_tests.rs` two `Thread` fixtures only
+  base_commit: `eca6629e8`
+  status: staging
+  design_intent: Update two analytics `Thread` fixtures to the current authoritative DTO schema with scenario-correct explicit values, preserving their analytics meaning and future schema-drift visibility.
+  current_problem_model: Analytics tests now compile past all assertion-macro errors but two explicit `app_server_protocol::Thread` fixtures omit required fields `model`, `reasoning_effort` and `stats`.
+  invariants: Analytics scenario semantics, emitted payloads, DTO schema/defaults, production code and assertions remain unchanged.
+  prohibited_paths: No wildcard/default update without fixture-specific evidence, no DTO/schema change, no changing expected payloads, no production helper modification, no warning suppression, and no bundling skill-service/computer-use failures.
+  expected_shape: Audit field meanings/defaults, current builders and field-introduction history; add explicit neutral or scenario-derived values to exactly the two fixtures.
+  regression_matrix: Analytics all-target and full tests; focused analytics-client tests proving code-health-83; exact two-fixture inventory; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit staging, sync/branch dev and dispatch owner.
+  validation: Canonical analytics all-target reports exactly two E0063 errors at `client_tests.rs:122` and `analytics_client_tests.rs:164`, each missing `Thread.model`, `reasoning_effort` and `stats`.
+  commit: Pending.
+
 - id: code-health-83-analytics-test-assertion-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,16 +53,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `34269711c`; independent of code-health-71
   files: `codex-rs/analytics/src/analytics_client_tests.rs` and its four assertion-owning leaf modules only
   base_commit: `15384a514`
-  status: pending_canonical_merge
+  status: canonical_merged_pending_dependent_validation
   design_intent: Restore analytics test compilation by assigning the intended assertion macro to the actual assertion-owning leaf modules, removing accidental glob-import ownership without changing analytics behavior or expectations.
   current_problem_model: Split commit `dbb995ef03` moved assertions into four leaf modules but left `pretty_assertions::assert_eq` at parent module scope. Each leaf's `use super::*` then imported that macro alongside the standard prelude macro, creating E0659 across every leaf assertion.
   invariants: Analytics payloads, event lifecycle semantics, production API/visibility, test bodies and expectations remain unchanged.
   prohibited_paths: No per-assertion qualification churn without module-level evidence, no replacing/removing assertions, no warning suppression, no production import/re-export change, no mass formatting, and no bundling skill-service/protocol/computer-use failures.
   expected_shape: Remove an unused/leaking shared assertion import if the parent owns no assertions and explicitly import the intended macro at each actual assertion-owning leaf; otherwise choose the narrowest equivalent module boundary proven by inventory.
   regression_matrix: Analytics all-target check and full tests; exact affected leaf/assertion counts; focused analytics-client tests nonzero; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: PM merge owner commits into canonical main. This changes test import scope only and requires no Runtime Capsule delivery. The newly exposed analytics `Thread` fixture E0063 errors are the next independent code-health candidate.
+  next_action: Code is canonical at `eca6629e8`; code-health-84 will remove the two independent fixture blockers and complete runtime validation. No Runtime Capsule delivery is required.
   validation: Owner fully inventoried the parent and four split leaves. Before the fix, the parent owned one `assert_eq!` use plus a module-scope pretty macro import that leaked through each leaf's glob import; the leaves contained exactly 140 assertions in `lifecycle_and_reviews`, 21 in `path_and_lines`, 98 in `subagents_skills_plugins` and 22 in `turn_metrics` (281 total). The fix removes the parent module-scope import, places it inside the sole parent helper that asserts, and adds one explicit pretty macro import to each of the four leaves. No assertion body, expectation or production code changed. Fixed reviewer returned Pass and confirmed all five ownership scopes and counts. Analytics all-target and both focused/full test commands now contain no E0659 and advance to two independent E0063 fixture-schema errors: `analytics/src/client_tests.rs:122` and `analytics/src/analytics_client_tests.rs:164` omit new `Thread` fields `model`, `reasoning_effort` and `stats`; per scope these were not bundled, so no tests execute yet. Workspace all-target reports those same analytics fixture errors plus an independent skill-service `SkillConfigLayerEntry` lookup error. Four modified leaf files pass direct rustfmt check. Package fmt check remains independently blocked by pre-existing import ordering and blank-line drift in the parent and untouched `client_tests.rs`; mass formatting was not bundled. Exact assertion/import inventory and `git diff --check` pass. Existing user artifacts remain untouched.
-  commit: owner `7c6cde0e5`; owner progress recorded by the following commit; canonical merge pending; no Runtime Capsule required.
+  commit: owner `7c6cde0e5`; owner progress and canonical merge `eca6629e8`; no Runtime Capsule required.
 
 - id: code-health-82-rmcp-client-remote-exec-test-dependency-owner
   owner: /self/owner_dev
