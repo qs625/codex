@@ -43,8 +43,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Parent and every item remain atomically created; empty jobs remain valid; item IDs/content/status/order facts and returned job are equivalent; duplicate/constraint errors propagate; any later-chunk failure leaves neither parent nor partial items.
   implementation: One file, +206/-15. The owner added a private 64-row chunk bound and ordinary QueryBuilder multi-row INSERTs with 512 binds per full chunk while retaining transaction acquisition, parent INSERT, commit and post-commit readback. JSON remains serialized in transaction and input/chunk order.
   independent_review: Fixed reviewer completed the initial review and a targeted-rustfmt delta review; both final Pass with no blocking finding and no added test gap.
-  next_action: Rerun the focused agent-job tests and state check on the combined canonical HEAD after code-health-130 merges, then keep the low-risk batch pending Capsule delivery.
-  validation: Owner passed six focused `runtime::agent_jobs::tests`, `cargo check -p state`, targeted rustfmt and diff checks. Coverage includes empty/single/multi creation, returned job/progress fields, 65 rows across two chunks, same-chunk duplicate atomic failure and a duplicate at the first row of chunk two proving parent plus prior items roll back.
+  next_action: Low-risk state write batching is canonical committed and combined-validated; include `08479c302` in the next complete Runtime Capsule.
+  validation: Owner passed six focused `runtime::agent_jobs::tests`, `cargo check -p state`, targeted rustfmt and diff checks. Canonical main reran all six tests and state check successfully after code-health-130 merged. Coverage includes empty/single/multi creation, returned job/progress fields, 65 rows across two chunks, same-chunk duplicate atomic failure and a duplicate at the first row of chunk two proving parent plus prior items roll back.
+  delivery: `pending_capsule_delivery` from canonical commit `08479c302`; current installed release remains `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from source `aae168a059e81df32985497572b4571bf811a2ee`.
   commit: canonical `08479c302`
 
 - id: code-health-130-thread-skills-batch-insert-audit
@@ -56,7 +57,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `cfb662234`; semantically adjacent to code-health-129 but independently proved replace-all behavior
   files: `codex-rs/state/src/runtime/threads.rs::persist_thread_skills`, direct callers and focused persistence tests only
   base_commit: cfb662234
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether the DELETE plus N serial thread-skill INSERT statements in one transaction can be replaced by conservative QueryBuilder chunked multi-row inserts while preserving replace-all, order, duplicate/error and rollback semantics.
   constraints: Read-only audit first; no schema/index/API change, no skill lifecycle rewrite, no weakening of DELETE-plus-insert atomicity, no silent duplicate handling and no mechanical assumption that code-health-129 semantics apply.
   go_gate: Map exact keys/order/error behavior, bind limits, empty replacement, duplicate inputs and rollback after DELETE or a later chunk failure; quantify N statements to bounded chunks and identify focused tests. Otherwise return NO-GO.
@@ -66,9 +67,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Replacement is atomic; order and all fields roundtrip; duplicate content remains legal; any constraint failure remains an error and restores the prior complete set; concurrent writers can only leave one complete replacement, never a mixed set.
   implementation: One file, +167/-21. The owner added a private 100-row chunk bound, pre-serialized every kind before the transaction, preserved DELETE and global positions, and emitted ordinary QueryBuilder multi-row inserts with at most 500 binds per chunk.
   independent_review: Fixed reviewer found one P2 in round one: an unused `let Some(skills)` binding remained after DELETE. The owner removed it and unified None/empty through DELETE plus zero chunks plus commit. Round two final Pass reported no remaining findings.
-  next_action: PM accepted the implementation and review evidence; merge after the independent canonical code-health-131 owner finishes its in-flight `agent_jobs.rs` commit.
-  validation: Owner passed two focused `persist_thread_skills` tests and `cargo check -p state`; targeted rustfmt and diff check passed. Coverage proves None/empty clear, ordered replacement, duplicate content, all three skill kinds, 101 rows across two chunks, and a test-local second-chunk trigger failure restoring the complete prior set.
-  commit: owner `e3cccb627b60ea51957e70d490f5b8a04d6b75df`
+  next_action: Low-risk state write batching is merged and combined-validated; include canonical merge `cdee3db3c` in the next complete Runtime Capsule.
+  validation: Owner passed two focused `persist_thread_skills` tests and `cargo check -p state`; targeted rustfmt and diff check passed. Canonical main reran both focused tests and state check successfully alongside code-health-131, restored Cargo.lock ordering noise and passed diff check. Coverage proves None/empty clear, ordered replacement, duplicate content, all three skill kinds, 101 rows across two chunks, and a test-local second-chunk trigger failure restoring the complete prior set.
+  delivery: `pending_capsule_delivery` from canonical merge `cdee3db3c`; current installed release remains `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from source `aae168a059e81df32985497572b4571bf811a2ee`.
+  commit: owner `e3cccb627b60ea51957e70d490f5b8a04d6b75df`; canonical merge `cdee3db3c`
 
 - id: code-health-129-dynamic-tools-batch-insert-audit
   owner: /self/owner_dev
