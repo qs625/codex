@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-168-preload-type-runtime-parity-audit
+  owner: /self/owner_main
+  reviewer: pending only if a repair is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_bridge_contract_audit
+  depends_on: code-health-163 through 166 removed four proven dead renderer surfaces
+  files: Root Worker preload `codexDesktop` exposure and `src/electron.d.ts` ambient interface only
+  base_commit: abc331674
+  status: discovery_in_progress
+  objective: Find at most one exact runtime/type parity mismatch that leaves a stale ambient method or an untyped production preload method, with a narrow ownership repair.
+  constraints: Read-only. Exclude semantic type-quality improvements, event payload redesign, browser/terminal internal preloads, generated artifacts and broad interface regeneration.
+  go_gate: GO requires exact method-name evidence after accounting for spread groups, aliases, subscription helpers and platform-conditional exposure, plus a real production/test consequence. Otherwise return NO-GO.
+  next_action: Fixed canonical owner computes and manually validates the exposure/declaration sets, then reports one ranked mismatch or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-167-package-startup-contract-test-diagnosis
   owner: /self/owner_main
   reviewer: pending only if a fix is approved
