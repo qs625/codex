@@ -2443,6 +2443,7 @@ mod tests {
                 dynamic_tools: None,
                 subscriptions: None,
                 memory_mode: Some("polluted".to_string()),
+                external_reconnect: None,
             },
             git: None,
         })];
@@ -2504,6 +2505,7 @@ mod tests {
                 dynamic_tools: None,
                 subscriptions: None,
                 memory_mode: None,
+                external_reconnect: None,
             },
             git: Some(GitInfo {
                 commit_hash: Some(codex_git_info::GitSha::new("rollout-sha")),
