@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-166-renderer-health-bridge-reachability
+  owner: /self/owner_main
+  reviewer: pending only if a deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_diagnostic_bridge_audit
+  depends_on: code-health-164 identified `health` as unused but excluded it pending readiness/diagnostic contract analysis
+  files: Root Worker renderer/preload/main health IPC surface, readiness callers and documented automation/diagnostic entrypoints only
+  base_commit: 4b4702a81
+  status: discovery_in_progress
+  objective: Determine whether renderer-facing `health` is a dead bridge or a supported readiness/diagnostic contract that must remain.
+  constraints: Read-only. Exclude changing app-server readiness, bootstrap, mobile health, Launcher probes, automation setup or internal status computation.
+  go_gate: GO only if no production, test, documented automation or operational entry invokes the bridge and all readiness paths have independent owners. Any supported diagnostic use makes this NO-GO.
+  next_action: Fixed canonical owner traces the exact handler, preload/type exposure, readiness/automation consumers and documentation before deciding.
+  validation: pending
+  commit: none
+
 - id: code-health-165-renderer-relaunch-bridge-reachability
   owner: /self/owner_main
   reviewer: pending only if a deletion is approved
