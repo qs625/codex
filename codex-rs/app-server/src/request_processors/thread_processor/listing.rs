@@ -388,11 +388,6 @@ impl ThreadRequestProcessor {
         .await;
 
         let mut projected_threads = Vec::with_capacity(threads.len());
-        let agent_directory_entries = self
-            .thread_directory_metadata_by_thread_id(
-                threads.iter().map(|(thread_id, _, _)| *thread_id).collect(),
-            )
-            .await;
         let projections = collect_bounded_ordered(
             threads,
             THREAD_LIST_READ_CONCURRENCY,
@@ -415,6 +410,19 @@ impl ThreadRequestProcessor {
             },
         )
         .await;
+        let live_metadata_thread_ids =
+            select_live_metadata_thread_ids(projections.iter().map(|projection| {
+                (
+                    projection.thread_id,
+                    projection.lifecycle_overlay.has_live_metadata_evidence,
+                )
+            }));
+        let agent_directory_entries = if live_metadata_thread_ids.is_empty() {
+            HashMap::new()
+        } else {
+            self.thread_directory_metadata_by_thread_id(live_metadata_thread_ids)
+                .await
+        };
 
         // Preserve the store row order and keep all writes and notifications
         // serialized. Only the read-only live facts above are collected
@@ -1145,6 +1153,16 @@ where
         .await
 }
 
+fn select_live_metadata_thread_ids(
+    rows: impl IntoIterator<Item = (ThreadId, bool)>,
+) -> Vec<ThreadId> {
+    rows.into_iter()
+        .filter_map(|(thread_id, has_live_metadata_evidence)| {
+            has_live_metadata_evidence.then_some(thread_id)
+        })
+        .collect()
+}
+
 fn live_thread_lifecycle_overlay_from_facts(
     stored_status: ThreadLifecycleStatus,
     watch_status: ThreadLifecycleStatus,
@@ -1354,6 +1372,29 @@ mod tests {
         .await;
 
         assert_eq!(rows, vec![Ok(0), Ok(1), Err("unavailable"), Ok(3)]);
+    }
+
+    #[test]
+    fn live_metadata_thread_ids_skip_cold_rows_and_preserve_evidence_order() {
+        let first_cold = ThreadId::new();
+        let first_live = ThreadId::new();
+        let settled_live = ThreadId::new();
+        let second_live = ThreadId::new();
+
+        assert!(select_live_metadata_thread_ids(Vec::new()).is_empty());
+        assert!(
+            select_live_metadata_thread_ids([(first_cold, false), (settled_live, false),])
+                .is_empty()
+        );
+        assert_eq!(
+            select_live_metadata_thread_ids([
+                (first_cold, false),
+                (first_live, true),
+                (settled_live, false),
+                (second_live, true),
+            ]),
+            vec![first_live, second_live]
+        );
     }
 
     #[tokio::test]
