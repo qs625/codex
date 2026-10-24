@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-102-runtime-restart-auto-execution
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-102-runtime-restart-auto-execution`
+  task_type: launcher_runtime_handoff_bugfix
+  depends_on: canonical `635e96b75`; independent of code-health-71
+  files: `codex-rs/tool-service/src/domains/host_lifecycle.rs`, host lifecycle runtime implementations, `apps/root-worker-prototype/electron/` restart/Launcher handoff code, and directly affected recovery/progress tests
+  base_commit: `635e96b75`
+  status: staged_for_owner
+  design_intent: Make an accepted exact-`/self` `request_runtime_restart` reliably execute one complete Runtime Capsule restart without requiring the user to manually restart the app, while preserving durable intent, Launcher commit proof and requester recovery.
+  current_problem_model: For code-health-101, PM built candidate `sha256:42ff393b...ad8ed99` and called `request_runtime_restart` (`call_d327bec0a74e4796b5afa328c0fd28e0`). The tool terminated the model turn as accepted, but automatic activation did not complete; only after the user manually restarted did Launcher report `committed_active` and run the expected release. Current tool semantics allow `accepted=true` with `restarting=false` and immediately return `FinishTurn`, so a delivered intent may have no execution owner that actually drives the host/Launcher handoff.
+  invariants: There is still exactly one complete Capsule restart semantic; no hot/in-place swap; intent and expected activation/release identities are durable before old generation exit; old-generation cooperative shutdown and Launcher selection/commit proof remain authoritative; requester/participant recovery remains idempotent; source workspace absence returns typed unsupported; exact `/self` authorization remains.
+  prohibited_paths: No requiring user click/manual restart, no claiming success from accepted delivery alone, no restarting only app-server/renderer, no mutating signed app bundle, no bypassing Launcher verification, no sleep/poll loop inside the model tool, no disabling FinishTurn before a durable handoff exists, and no weakening cleanup/identity/fallback gates.
+  expected_shape: Trace tool-service `HostLifecycleToolRuntime` through app-server host runtime, Electron request listener, durable restart-intent store, candidate staging, app exit and Launcher bootstrap. Identify the missing execution owner or lost signal and make accepted mean a durable handoff with an automatic executor. Preserve the terminal tool turn and recovery prompt only after that barrier. Add fault-injection tests for accepted-but-not-yet-executing, listener delivery, executor failure, duplicate requests and recovery proof.
+  regression_matrix: Host lifecycle tool accepted/unsupported/failed; exact `/self` auth; Electron restart request-to-exit path; durable intent before exit; candidate identity and Launcher committed receipt; duplicate/idempotent request; failure/fallback/recovery; existing bootstrapRuntimeRecovery/threadAutoResume/runtimeRestartProgress suites; app-server debug build; renderer/Electron tests; workspace all-target; full Capsule build; one real unattended `request_runtime_restart` proving old/new launch IDs and release commit without user action; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner creates the named branch, gathers exact request timeline/log evidence, fixes the narrow execution ownership gap, validates and reports. PM will merge, build a new complete Capsule and perform a real unattended restart acceptance test.
+  validation: pending
+  commit: pending
+
 - id: code-health-101-tree-resume-completed-message-projection
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
