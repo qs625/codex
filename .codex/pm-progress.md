@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-121-active-file-subscription-enumeration-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_subscription_enumeration_performance_audit
+  depends_on: canonical `354e8219e`; independent of pending-delivery code-health-119/120 and blocked code-health-71
+  files: `codex-rs/thread-store/src/local/list_threads.rs::list_thread_ids_with_active_subscriptions`, the corresponding state-api/runtime and state SQL owners, directly connected subscription metadata tests, and the sole app-server start caller context
+  base_commit: `354e8219e`
+  status: audit_in_progress
+  objective: Determine whether active file-subscription enumeration unnecessarily performs a full thread listing plus per-row subscription point reads after the state DB has already provided active IDs, and identify at most one existing-boundary narrowing that preserves legacy rollout fallback.
+  constraints: Read-only audit first; no schema/index/cache/state, no deletion of legacy fallback without proof, no change to active-only semantics, dedup/order, archived scope, state-DB unavailable/error behavior, or app-server startup/refresh behavior. Do not revisit code-health-119/120 listing owners.
+  go_gate: Establish the production call frequency and lifecycle, the exact authority of the state DB active-ID query versus `get_thread_subscriptions` values (`Some(nonempty)`, `Some(empty)`, `None`), the rollout fallback population and archive scope, and quantified before/after work for T threads and S active IDs. A GO must remove or narrow a complete recurring owner using an existing boundary and include a bounded regression matrix; otherwise return NO-GO.
+  next_action: Fixed owner performs a bounded audit and returns evidence plus either a complete implementation brief or NO-GO. No production change is authorized by this audit dispatch.
+  validation: pending
+  commit: pending
+
 - id: code-health-120-app-server-listing-live-overlay-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
