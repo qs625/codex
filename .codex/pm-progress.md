@@ -54,7 +54,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `588dbfff6`; same file as code-health-130 but a distinct deletion-state hotspot
   files: `codex-rs/state/src/runtime/threads.rs` agent-deletion admission/state writers, direct callers and focused deletion tests only
   base_commit: 588dbfff6
-  status: bounded_go_implementation_in_progress
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether repeated per-thread `agent_deletion_states` INSERT/upsert statements can be safely narrowed to conservative multi-row writes without changing subtree admission, claimed-vs-expanded handling, partial durability, timestamps or concurrent deletion ownership.
   constraints: Read-only audit first; no schema/index/API/state-machine change, no batching of thread/edge DELETEs by assumption, no weakened conflict/update predicate and no changed partial-error boundary.
   go_gate: Map every relevant loop separately, transaction boundaries, conflict clauses, claimed/expanded subsets, ordering, rows-affected use, failure durability and concurrent admissions; identify one smallest safe owner with before/after statements and focused tests. Otherwise return NO-GO.
@@ -63,9 +63,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Prebuild owned thread-id strings for builder lifetimes, then use a file-private 100-row chunk bound and exact `ON CONFLICT(thread_id) DO UPDATE SET state=excluded.state, updated_at_ms=excluded.updated_at_ms`. Do not touch admission, extend, tombstone, thread/edge DELETE or clear paths.
   invariants: Empty/single/multi results, existing-row update, repeated IDs, caller-visible state and one timestamp per call remain unchanged; any later-chunk error restores the prior complete set. Admission winner, claimed/expanded filtering and deletion ordering are outside and remain byte-for-byte unchanged.
   no_change_evidence: `begin_agent_subtree_deletion` and `extend_agent_subtree_deletion` are semantically batchable only with stronger concurrency/duplicate matrices, while `delete_thread_subtree` shares actual delete ordering and `clear_agent_subtree_deletion` is a DELETE loop. They are not part of this tranche.
-  next_action: Fixed owner implements only the selected state setter, adds focused cross-chunk rollback coverage, obtains fixed-reviewer approval and submits one commit.
-  validation: Planned coverage: empty, single/multi transitions, existing update, duplicate ID, 101 rows, one timestamp per call and a test-local second-chunk trigger proving complete rollback; existing admission/deletion tests guard unchanged paths.
-  commit: pending
+  implementation: One file, +136/-9. The owner added a private 100-row chunk bound, prebuilt owned IDs and emitted exact targeted multi-row upserts with at most 300 binds in the original transaction and timestamp scope. Admission, extend, tombstone/delete and clear paths are unchanged.
+  independent_review: Fixed reviewer returned final Pass with no blocking or non-blocking finding and confirmed SQL/bind order and lifetimes, duplicate equivalence, timestamp ownership and second-chunk rollback coverage.
+  next_action: PM accepted the bounded implementation and review evidence; merge after the independent canonical code-health-133 owner completes its in-flight memories changes.
+  validation: Owner passed two focused state-setter tests and `cargo check -p state`; targeted rustfmt and diff check passed. Coverage proves empty, single/multi, Deleting-to-Blocked-to-Deleted updates, duplicate IDs, 101 rows, one timestamp per call and a test-local second-chunk trigger rolling all 101 rows back to their prior Deleting state.
+  commit: owner `9bdd2bdfbe9c966da8a26f2d2697b729a0442633`
 
 - id: code-health-131-agent-job-items-batch-insert-audit
   owner: /self/owner_main
