@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-171-tui-loaded-subagent-backfill-read-audit
+  owner: /self/owner_main
+  reviewer: pending only if an optimization is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_caller_substitution_audit
+  depends_on: code-health-162 proved `thread/read(includeTurns=false)` remains O(history) and identified TUI loaded-subagent backfill as a looped caller
+  files: TUI session lifecycle loaded-subagent backfill/liveness callers and existing lightweight thread loaded/list/status metadata APIs only
+  base_commit: 03d4a2b9b
+  status: discovery_in_progress
+  objective: Determine whether the TUI can replace repeated heavy `thread/read(includeTurns=false)` calls with existing loaded/status/list metadata without changing agent identity, lifecycle or display behavior.
+  constraints: Read-only. Exclude server API/schema changes, thread-read semantics, initial session hydration and renderer clients.
+  go_gate: GO requires a precise field-by-field equivalence for the caller's actual needs and a bounded caller-only change with focused tests; otherwise return NO-GO.
+  next_action: Fixed canonical owner traces the TUI callers, consumed response fields and available lightweight API shapes, then reports one substitution candidate or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-170-main-helper-dead-parameter-audit
   owner: /self/owner_main
   reviewer: pending only if a cleanup is approved
