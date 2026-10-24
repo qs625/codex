@@ -33,12 +33,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-163 established the fixed private renderer/preload entry graph
   files: Root Worker main/preload/renderer invoke-method registry and ambient bridge types only
   base_commit: 6c6d55813
-  status: discovery_in_progress
+  status: deletion_approved
   objective: Compare fixed preload invoke exposure against production renderer consumers and main registrations to find at most one additional provably dead bridge surface with a complete deletion boundary.
   constraints: Read-only. Exclude event subscriptions, browser/terminal view channels, dynamic tool/server requests, documented external/mobile contracts and any method with computed/indirect production use.
   go_gate: GO only when method, exact IPC registration and ambient type are all production-unreachable while the underlying internal behavior has another confirmed owner or is itself dead. Otherwise return NO-GO.
-  next_action: Fixed canonical owner builds the exact exposure/consumer/registration evidence and reports one ranked deletion or NO-GO.
-  validation: pending
+  audit_decision: GO for the renderer bridge `writeConfigValue` surface only. Preload exposes it, main forwards it to `config/value/write` and the ambient type declares it, but workspace production/tests/docs contain no consumer. Settings has used `batchWriteConfig` since its introduction.
+  before_after_ownership: Before, Root Worker exposes unused single-value and used batch config writes. After, renderer config mutation is owned only by the used batch bridge; app-server protocol/tests/TUI continue to own and use the native single-value `config/value/write` contract.
+  deletion_scope: Remove the preload token, main forwarding registration and ambient method declaration. Extend the existing VM registry test to prove the method and literal channel are absent.
+  invariants: Settings batch writes/readback, app-server `config/value/write`, TUI use, config schemas and all recovery/diagnostic surfaces remain unchanged.
+  forbidden_path: Do not delete or change app-server single-value write, batch write, config read, `health`, `relaunchApp` or any other bridge surface.
+  next_action: Fixed canonical owner performs the three-surface deletion, obtains fixed-reviewer approval and runs focused bridge/config tests plus the Root Worker build.
+  validation: Read-only 53-method exposure/registration/consumer/type audit and Git-history check established the dead bridge; implementation validation pending.
   commit: none
 
 - id: code-health-163-root-worker-navigation-legacy-reachability
