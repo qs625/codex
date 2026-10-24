@@ -26,19 +26,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-148-skill-service-residual-source-audit
   owner: /self/owner_main
-  reviewer: pending only if deletion is approved
+  reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_dead_code_discovery
   depends_on: code-health-146/147 canonical deletions through `8ab3cf736`
   files: remaining tracked `codex-rs/skill-service/src/*.rs` files only
   base_commit: 59a46567a
-  status: discovery_in_progress
+  status: deletion_approved
   objective: Audit the remaining flat source files against the current module/test graph and identify at most one further coherent group of unreachable split-era residuals, or return NO-GO.
   constraints: Read-only discovery; do not re-audit deleted files, recurse into other crates, propose behavioral refactors or treat reachable `#[path]` tests as dead.
   go_gate: Every candidate must lack Rust and non-Rust consumers and have a clear canonical owner or no intended owner; any dormant unique coverage or ambiguous generated/script use forces NO-GO for that file.
-  next_action: Fixed canonical owner performs a complete flat-file reachability inventory and reports one deletion group or NO-GO.
-  validation: pending
+  audit_decision: GO for the single remaining residual group: `config_layers.rs`, `config_rules.rs`, `env_var_dependencies.rs` and `model.rs` (534 lines). The other seven flat files are reachable through the lib root, active parent test modules or the `remote-http` feature and are explicitly retained.
+  before_after_ownership: Before, four split-era uncompiled copies coexist with API owners and the model/config-layer copies have drifted. After, only `skill-service-api` owns those contracts; skill-service retains its seven compiled production/test files.
+  coverage_boundary: `config_rules` and `env_var_dependencies` are identical blobs; API model is a superset. The only extra in stale `config_layers` is an unreachable cfg-test conversion, while reachable loader code already implements and tests the same layer projection. No dormant test case requires migration.
+  implementation_shape: Delete exactly the four approved files. Do not change or delete lib/loader/loader_tests/manager/manager_tests/remote/system, Cargo, BUILD or API files.
+  next_action: Owner deletes the four files, obtains fixed-reviewer approval and runs both complete crate suites/checks, reference scans and non-release app-server build.
+  validation: Complete 11-file module/feature/test inventory, Cargo target, content/blob, symbol, path/script/Bazel and split-history inspection.
   commit: none
 
 - id: code-health-147-remove-orphaned-skill-service-tests
