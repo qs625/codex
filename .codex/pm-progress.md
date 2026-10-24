@@ -28,19 +28,19 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-77-config-requirements-network-permission-test-owner`
   task_type: backend_test_compile_contract_fix
-  depends_on: canonical `2733502ad`; independent of pending code-health-71 Windows-only branch
-  files: `codex-rs/config-requirements/src/config_requirements.rs` test-only network permission type references and only directly required import/module ownership surface
-  base_commit: `2733502ad`
-  status: staging
+  depends_on: canonical code base `2733502ad`; staged from `2f46091465be4dd076370433675b7debc8960fc9`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/config-requirements/src/config_requirements.rs` five test-only direct owner imports
+  base_commit: `2f46091465be4dd076370433675b7debc8960fc9`
+  status: pending_canonical_merge
   design_intent: Restore config-requirements all-target compilation by making network permission tests reference the current owning types through the narrowest valid test import, without widening the production API or restoring obsolete ownership.
-  current_problem_model: Canonical workspace all-target check now advances beyond memory-service and fails with seven E0422 errors in `config_requirements.rs` tests because `NetworkDomainPermissionsToml` and `NetworkUnixSocketPermissionsToml` are not in scope. Owner must identify the current type owner and the history that left these test references stale before editing.
+  current_problem_model: The split-core migration moved filesystem/network permission TOML types to `codex_config_permissions` while these tests continued relying on the former parent-module scope through `use super::*`. Initial diagnostics exposed the two container DTOs; the first post-fix all-target check then exposed the complete stale test-scope set: `FilesystemDenyReadPattern`, both network permission enums and both container DTOs.
   invariants: Network permission parsing, requirement enforcement, serialized config shape, production imports/API/visibility and test expectations remain unchanged.
   prohibited_paths: No new compatibility re-export solely for tests, no production visibility expansion, no schema/type duplication, no changing test expectations, no warning suppression, and no bundling later state-test or warning failures.
-  expected_shape: Audit the type declarations, module imports and relevant history; then add or qualify only the narrowest test-scoped references required by the seven existing constructions, or stop if the errors reveal a real production contract gap.
+  expected_shape: Import the five moved types directly from their current `codex_config_permissions` owner inside `#[cfg(test)] mod tests`; leave production imports, existing crate-root re-exports, visibility, schema, constructions and expectations unchanged.
   regression_matrix: Config-requirements all-target check and full tests; exact missing-type/reference search; workspace all-target progress beyond this crate with next independent failure recorded; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Commit this staging record, sync/branch the fixed dev checkout and dispatch the owner.
-  validation: Canonical `cargo check --manifest-path codex-rs/Cargo.toml --workspace --all-targets` fails first at lines 2220-2402 with seven E0422 missing-type errors for the two network permission TOML types.
-  commit: Pending.
+  next_action: PM may merge owner code commit and this progress commit into canonical. This test-only compile-contract fix requires no Runtime Capsule delivery.
+  validation: Ownership/history audit confirmed all five missing symbols are declared by `codex_config_permissions`; `config-requirements` already deliberately re-exports the four public network permission types, so no production contract change was needed. Fixed reviewer returned Pass after the complete compiler diagnostic corrected the first-round assumption that enum imports were unnecessary. `cargo check --manifest-path codex-rs/Cargo.toml -p codex-config-requirements --all-targets` passed. `cargo test --manifest-path codex-rs/Cargo.toml -p codex-config-requirements` passed all 49 tests. Exact import/reference search confirmed five direct test-owner imports and unchanged uses; `git diff --check` passed. Target-file rustfmt check remains nonzero only for pre-existing unrelated whole-file ordering/blank-line differences, so no bulk formatting churn was introduced. Workspace `cargo check --quiet --manifest-path codex-rs/Cargo.toml --workspace --all-targets` advanced beyond config-requirements, retained the independent app-server-protocol `ExperimentalApi` unused-import warning, then failed in independently scoped state tests on missing `StateRuntime` imports and ambiguous `assert_eq` macros; those failures were not bundled. No explorer was needed for the bounded single-module ownership/history audit. Existing untracked `apps/root-worker-prototype/artifacts/` remained untouched.
+  commit: owner `2c0864e2b`; owner progress pending.
 
 - id: code-health-76-memory-service-local-test-backend-owner
   owner: /self/owner_dev
