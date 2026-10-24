@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-146 canonical `bb4afd454`; parent modules deleted after proof of unreachability
   files: `codex-rs/skill-service/src/injection_tests.rs`, `codex-rs/skill-service/src/invocation_utils_tests.rs`
   base_commit: 80bf28528
-  status: deletion_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Prove the two residual test files are unreachable orphaned copies whose active equivalents live in `skill-service-api`, then delete them; otherwise return NO-GO.
   constraints: Discovery first; no deletion of API tests, no production/Cargo/BUILD/module changes and no unrelated cleanup.
   go_gate: Both files must lack any reachable parent/path/include consumer, their active test coverage must be mapped to API equivalents, and deletion must preserve both crate test inventories. Otherwise NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   coverage_equivalence: Each orphan is byte-identical to its active `skill-service-api` counterpart: injection tests share blob `1d4191de...` with 22 tests, and invocation utility tests share blob `ec7f7cc8...` with 10 tests. There is no unique dormant coverage to migrate.
   before_after_ownership: Before, 597 lines of unreachable duplicate tests misleadingly coexist beside active API tests. After, only the compiled API parent modules and their canonical test files own the 32 cases.
   implementation_shape: Delete exactly the two orphan files; no API test, Cargo, BUILD, lib root or production edit.
-  next_action: Owner deletes the two files, obtains fixed-reviewer approval, runs both complete crate test suites/checks, reference scans and the non-release app-server build.
-  validation: Read-only module/target/path/script/Bazel/history inspection plus identical blob and test-name/content comparison.
-  commit: none
+  implementation: Deleted exactly the two orphaned copies (597 lines); active API parent modules and canonical test files remain unchanged.
+  independent_review: Fixed reviewer Pass confirmed the exact deletion diff, absent consumers, retained API path attachments and identical pre-delete blobs with all 22+10 cases preserved.
+  next_action: Pure dead-test deletion is canonical committed; include `8ab3cf736` in the next complete Runtime Capsule.
+  validation: Owner passed both complete crate suites (61/61 and 52/52), checks, reference scans and non-release app-server build, including focused API injection 22/22 and invocation 10/10. Canonical PM reran those focused suites at 22/22 and 10/10. Bazel retains the code-health-146 external BuildBuddy API-key gap and was not redundantly retried.
+  commit: 8ab3cf736
 
 - id: code-health-145-skill-render-hotspot-discovery
   owner: /self/owner_main
