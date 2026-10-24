@@ -231,31 +231,6 @@ impl UnifiedExecManagerHandle {
     }
 }
 
-#[allow(dead_code)]
-pub(crate) struct ProcessExitSubscription {
-    process: Arc<UnifiedExecProcess>,
-    cancellation_token: tokio_util::sync::CancellationToken,
-    transcript: Arc<Mutex<HeadTailBuffer>>,
-}
-
-impl ProcessExitSubscription {
-    #[allow(dead_code)]
-    pub(crate) async fn wait(&self) -> Option<i32> {
-        self.cancellation_token.cancelled().await;
-        self.process.exit_code()
-    }
-
-    #[allow(dead_code)]
-    pub(crate) async fn wait_with_retained_output(&self) -> (Option<i32>, String) {
-        self.cancellation_token.cancelled().await;
-        let output = {
-            let guard = self.transcript.lock().await;
-            String::from_utf8_lossy(&guard.to_bytes()).to_string()
-        };
-        (self.process.exit_code(), output)
-    }
-}
-
 impl UnifiedExecProcessManager {
     pub(crate) fn new(max_write_stdin_yield_time_ms: u64) -> Self {
         Self {
@@ -283,8 +258,6 @@ struct ProcessEntry {
     network_approval: Option<Arc<dyn ToolRuntimeNetworkApprovalHandle>>,
     session: Weak<dyn ThreadContextCapability>,
     last_used: tokio::time::Instant,
-    #[allow(dead_code)]
-    transcript: Arc<Mutex<HeadTailBuffer>>,
     notification_state: Arc<CommandNotificationState>,
     last_consumed_notification: CommandNotificationSnapshot,
     command_wait_initial_timeout: std::time::Duration,
