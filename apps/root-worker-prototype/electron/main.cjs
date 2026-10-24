@@ -797,10 +797,6 @@ ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
   showSystemNotification(payload, { Notification }),
 );
 
-ipcMain.handle("codex:relaunchApp", async (_event, payload = {}) => {
-  return requestClientRelaunch(payload?.reason ?? "renderer");
-});
-
 ipcMain.handle("codex:reportRendererContext", async (event, payload = {}) => {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window || window.isDestroyed()) {

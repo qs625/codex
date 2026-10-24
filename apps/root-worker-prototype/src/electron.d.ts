@@ -114,12 +114,6 @@ declare global {
         title: string;
         body?: string | null;
       }) => Promise<{ ok: boolean; reason?: string }>;
-      relaunchApp: (payload?: { reason?: string | null }) => Promise<{
-        ok: boolean;
-        relaunching: boolean;
-        alreadyRequested?: boolean;
-        reason?: string | null;
-      }>;
       reportRendererContext: (payload: {
         threadId: string | null;
       }) => Promise<{ ok: boolean }>;
