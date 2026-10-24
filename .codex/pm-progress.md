@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-94-agent-lifecycle-contract-drift
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-94-agent-lifecycle-contract-drift`
+  task_type: runtime_lifecycle_contract_diagnosis
+  depends_on: canonical `0a7fc4334`; independent of code-health-71
+  files: `codex-rs/agent-runtime/src/control_plan.rs`, `codex-rs/agent-runtime/src/status.rs`, and directly affected lifecycle contract tests/callers
+  base_commit: `0a7fc4334`
+  status: staged_for_owner
+  design_intent: Reconcile two failing lifecycle projection assertions with the current durable liveness model, preserving the authoritative ordering of manager availability, persisted finals, live status, event subscriptions, active turns and thread presence.
+  current_problem_model: Full agent-runtime tests reproducibly fail because a contradictory input (`thread_found=false`, live `Running`) projects active while the test expects inactive, and because live `Interrupted` plus an event subscription projects Waiting while the test expects Final Interrupted. `is_final` intentionally treats Interrupted as non-final, so stale tests are plausible; however changing expectations without caller/state-machine evidence could mask a real regression.
+  invariants: Retryable/interrupted work remains recoverable and observable; persisted final status remains authoritative where defined; event subscriptions keep eligible threads waiting; genuinely missing threads do not become active from stale facts; no tool-name/provider special cases are introduced.
+  prohibited_paths: No blind assertion updates, no blanket change making Interrupted terminal, no ad hoc test-only branches, no changes based solely on one fixture, no weakening lifecycle coverage, and no bundling unrelated warnings.
+  expected_shape: Trace production callers that assemble both input structs, audit lifecycle history and status semantics, classify each failing tuple as reachable or contradictory, then either correct stale tests/fixtures or minimally repair projection ordering. Add/retain an explicit table of the relevant state combinations.
+  regression_matrix: The two exact failures; full agent-runtime tests; focused lifecycle/activity matrix; affected caller tests in thread/app-server surfaces if production changes; workspace all-target; target rustfmt; `git diff --check`; fixed reviewer Pass. Production runtime changes require app-server debug build and pending/complete Runtime Capsule delivery decision after canonical merge.
+  next_action: Sync owner_dev to canonical, create the task branch, diagnose caller reachability and authoritative lifecycle semantics, implement the smallest evidence-backed alignment, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  validation: On canonical main, agent-runtime all-target and list-agents focused tests pass, while the full suite reproducibly fails only `agent_thread_activity_uses_runtime_facts_in_order` and `normalized_thread_lifecycle_projects_runtime_facts`. Current implementation treats Interrupted as non-final and checks subscriptions before the final match fallback.
+  commit: pending
+
 - id: code-health-93-agent-runtime-root-prefix-fixture-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,7 +53,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `1ebbd27ad`; independent of code-health-71
   files: `codex-rs/agent-runtime/src/control_plan.rs` and directly affected list-agents plan tests only
   base_commit: `1ebbd27ad`
-  status: pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Remove or restore purpose to the unused root-path fixture in the global `/root` prefix isolation test while preserving the exact global namespace contract.
   current_problem_model: Canonical workspace all-target passes but warns that `let root = AgentPath::root()` is unused in `list_agents_plan_root_prefix_does_not_match_project_root_paths`; the test invokes planning from `/project` with absolute `/root`, so the variable may be stale setup or evidence of a lost assertion/case.
   invariants: Absolute `/root` prefix matching, project-root isolation, include_root semantics, candidate ordering and global path behavior remain unchanged.
@@ -44,8 +64,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation: Deleted only the stale test-local `let root = AgentPath::root();`; no assertion, fixture input, production path behavior, ordering or API changed.
   independent_review: Fixed reviewer `/self/owner_dev/reviewer` Pass with no blocking findings; reviewer confirmed the local was unused from introduction and existing cases fully retain the contract.
   validation: Agent-runtime all-target locked check Pass with the target warning absent; focused `list_agents_plan` filter Pass (5 tests, including the target); workspace all-target locked check Pass with only unrelated state/memories/TUI/CLI warnings; target rustfmt and `git diff --check` Pass; exact neighboring-case inventory retained. Full agent-runtime suite runs 97 tests: all five list-agents tests pass, but two unrelated existing lifecycle assertions fail (`agent_thread_activity_uses_runtime_facts_in_order`: missing thread expected inactive; `normalized_thread_lifecycle_projects_runtime_facts`: expected Interrupted but got EventSubscription waiting). Both failures reproduce individually and are independent of the one-line fixture deletion, so they were not modified or bundled.
-  next_action: PM may merge the three owner commits into canonical; track the independent lifecycle-test drift separately. This test-only cleanup does not require a Runtime Capsule.
-  commits: staging/progress `608115278`; code `f13630806`; final progress is recorded by the commit containing this status transition
+  next_action: Complete. Canonical merge and canonical validation are finished; lifecycle-test drift is tracked separately as code-health-94. This test-only cleanup does not require a Runtime Capsule.
+  canonical_validation: On canonical main, agent-runtime all-target passes, focused list_agents_plan tests pass 5/5, workspace all-target passes, and the stale-root warning is absent. The two independent lifecycle assertions remain isolated under code-health-94. `git diff --check` passes and user artifacts remain untouched.
+  commits: staging `608115278`; code `f13630806`; owner completion `8b4db3f00`; canonical merge `0a7fc4334`; completion record pending
 
 - id: code-health-92-config-precedence-test-module-owner
   owner: /self/owner_dev
