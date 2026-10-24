@@ -30,17 +30,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-89-skill-service-test-layer-entry-owner`
   task_type: backend_test_type_ownership_fix
-  depends_on: canonical `a0a677659`; independent of code-health-71
+  depends_on: canonical `f8ee0e700`; independent of code-health-71
   files: `codex-rs/skill-service/src/loader.rs` and only directly affected test ownership
-  base_commit: `a0a677659`
-  status: staged_for_owner
+  base_commit: `f8ee0e700`
+  status: owner_deving
   design_intent: Restore the test-only layer conversion helper's explicit ownership of `SkillConfigLayerEntry` at the current API boundary without duplicating the type or broadening production imports.
   current_problem_model: After code-health-88, canonical workspace all-target fails in `skill-service/src/loader.rs:1786` because a cfg(test) helper constructs `SkillConfigLayerEntry` while loader.rs imports only `SkillConfigLayerStack` and `SkillConfigLayerStackOrdering` from skill-service-api.
   invariants: Skill layer ordering, disabled-layer inclusion, config-folder projection, production imports/API and test behavior remain unchanged.
   prohibited_paths: No duplicate type, no new compatibility re-export, no production behavior change, no helper rewrite merely to avoid the import, no warning suppression, and no bundling unrelated warnings/failures.
   expected_shape: Audit the type's authoritative declaration/re-export and split history, then add the narrowest explicit test ownership import at the correct scope; remove a stale reference instead only if history and coverage prove the helper obsolete.
   regression_matrix: Skill-service all-target check and full tests; focused layer-stack conversion coverage nonzero; workspace all-target progression; target rustfmt; exact ownership search; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner_dev to canonical, create the task branch, implement the minimal ownership repair, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  next_action: Owner is auditing the authoritative type export, cfg(test) helper scope and split history before the narrow import repair and fixed-reviewer review.
   validation: Canonical workspace all-target passes permissions-service-api and fails with E0433 at loader.rs:1786. Current source shows `SkillConfigLayerEntry` is publicly owned by skill-service-api and used only in a cfg(test) helper in loader.rs, while sibling stack types are already imported from that owner.
   commit: pending
 
