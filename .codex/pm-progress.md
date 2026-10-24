@@ -49,14 +49,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_cross_repo_duplicate_discovery
-  depends_on: skill-service cleanup pattern plus command/agent/context/tool NO-GO evidence
+  depends_on: skill-service cleanup pattern plus command/agent/context/tool NO-GO evidence; canonical main `f8acc725b`
   files: Rust source files directly under sibling `codex-rs/*-service/src` and `codex-rs/*-service-api/src` pairs only
   base_commit: c6bf6b556
-  status: queued
+  status: discovery_in_progress
   objective: Use exact content/blob and basename evidence to identify at most one further coherent group of duplicate service/API sources, then prove the non-API copies unreachable; otherwise return NO-GO.
   constraints: Read-only discovery; exact sibling pairs only, no semantic similarity guessing, no compiled implementation deletion, no behavior/API refactor and no previously closed crates.
   go_gate: Candidate copies must be exact blobs or byte-identical, the service-side copies must lack module/non-Rust consumers, and API owners must be active. Otherwise NO-GO.
-  next_action: Commit the 152 decision, then dispatch a bounded exact-duplicate scan.
+  next_action: Fixed canonical owner performs the bounded exact-duplicate and reachability scan.
   validation: pending
   commit: none
 
