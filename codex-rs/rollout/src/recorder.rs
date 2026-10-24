@@ -33,6 +33,7 @@ use super::ARCHIVED_SESSIONS_SUBDIR;
 use super::SESSIONS_SUBDIR;
 use super::layout;
 use super::list::Cursor;
+use super::list::HeadSummaryAccumulator;
 use super::list::SortDirection;
 use super::list::ThreadItem;
 use super::list::ThreadListConfig;
@@ -75,6 +76,16 @@ pub struct RolloutRecorder {
     tx: Sender<RolloutCmd>,
     writer_task: Arc<RolloutWriterTask>,
     current_rollout_path: Arc<Mutex<PathBuf>>,
+}
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct RolloutSnapshot {
+    pub items: Vec<RolloutItem>,
+    pub thread_id: Option<ThreadId>,
+    pub parse_errors: usize,
+    pub thread_item: Option<ThreadItem>,
+    pub session_meta_line: Option<SessionMetaLine>,
 }
 
 #[derive(Clone)]
@@ -849,6 +860,11 @@ impl RolloutRecorder {
     pub async fn load_rollout_items(
         path: &Path,
     ) -> std::io::Result<(Vec<RolloutItem>, Option<ThreadId>, usize)> {
+        let snapshot = Self::load_rollout_snapshot(path).await?;
+        Ok((snapshot.items, snapshot.thread_id, snapshot.parse_errors))
+    }
+
+    pub async fn load_rollout_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
         let path = if path.is_dir() {
             resolve_current_segment_path(path).await?
         } else {
@@ -864,25 +880,55 @@ impl RolloutRecorder {
         let mut items: Vec<RolloutItem> = Vec::new();
         let mut thread_id: Option<ThreadId> = None;
         let mut parse_errors = 0usize;
+        let mut summary = HeadSummaryAccumulator::default();
+        let mut leading_significant_seen = false;
+        let mut session_meta_line = None;
         for line in text.lines() {
-            if line.trim().is_empty() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
                 continue;
             }
-            let mut v: Value = match serde_json::from_str(line) {
+            let mut v: Value = match serde_json::from_str(trimmed) {
                 Ok(v) => v,
                 Err(e) => {
+                    summary.observe_nonempty_line(None);
                     warn!("failed to parse line as JSON: {line:?}, error: {e}");
                     parse_errors = parse_errors.saturating_add(1);
                     continue;
                 }
             };
+            let is_compacted = v.get("type").and_then(Value::as_str) == Some("compacted");
+            let rollout_line = serde_json::from_value::<RolloutLine>(v.clone());
+            summary.observe_nonempty_line(rollout_line.as_ref().ok());
+            if !leading_significant_seen {
+                match rollout_line.as_ref().ok().map(|line| &line.item) {
+                    Some(RolloutItem::SessionMeta(meta_line)) => {
+                        leading_significant_seen = true;
+                        session_meta_line = Some(meta_line.clone());
+                    }
+                    Some(RolloutItem::ResponseItem(_)) => {
+                        leading_significant_seen = true;
+                    }
+                    Some(
+                        RolloutItem::Compacted(_)
+                        | RolloutItem::TurnContext(_)
+                        | RolloutItem::EventMsg(_),
+                    )
+                    | None => {}
+                }
+            }
             if strip_legacy_ghost_snapshot_rollout_line(&mut v) {
                 trace!("skipping legacy ghost_snapshot rollout line");
                 continue;
             }
 
             // Parse the rollout line structure
-            match serde_json::from_value::<RolloutLine>(v.clone()) {
+            let rollout_line = if is_compacted {
+                serde_json::from_value::<RolloutLine>(v)
+            } else {
+                rollout_line
+            };
+            match rollout_line {
                 Ok(rollout_line) => match rollout_line.item {
                     RolloutItem::SessionMeta(session_meta_line) => {
                         // Use the FIRST SessionMeta encountered in the file as the canonical
@@ -918,7 +964,14 @@ impl RolloutRecorder {
             thread_id,
             parse_errors,
         );
-        Ok((items, thread_id, parse_errors))
+        let thread_item = summary.into_thread_item(path.to_path_buf(), /*updated_at*/ None);
+        Ok(RolloutSnapshot {
+            items,
+            thread_id,
+            parse_errors,
+            thread_item,
+            session_meta_line,
+        })
     }
 
     pub async fn get_rollout_history(path: &Path) -> std::io::Result<InitialHistory> {

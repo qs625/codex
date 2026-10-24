@@ -62,6 +62,7 @@ pub use policy::should_persist_response_item_for_memories;
 pub use protocol::protocol::SessionMeta;
 pub use recorder::RolloutRecorder;
 pub use recorder::RolloutRecorderParams;
+pub use recorder::RolloutSnapshot;
 pub use recorder::append_rollout_item_to_path;
 pub use recorder::resolve_current_segment_path;
 pub use recorder::segment_manifest_path_for_rollout;

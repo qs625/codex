@@ -96,13 +96,16 @@ pub(super) async fn read_thread(
             message: format!("no rollout found for thread id {thread_id}"),
         })?;
 
-    let mut thread = read_thread_from_rollout_path(store, path).await?;
+    let thread = if params.include_history {
+        read_thread_with_history_from_rollout_path(store, path).await?
+    } else {
+        read_thread_from_rollout_path(store, path).await?
+    };
     if !params.include_archived && thread.archived_at.is_some() {
         return Err(ThreadStoreError::InvalidRequest {
             message: format!("thread {} is archived", thread.thread_id),
         });
     }
-    attach_history_if_requested(&mut thread, params.include_history).await?;
     Ok(thread)
 }
 
@@ -113,9 +116,13 @@ async fn overlay_sqlite_metadata_on_live_history(
     let Some(metadata) = read_sqlite_metadata(store, live_thread.thread_id).await else {
         return live_thread;
     };
-    let mut thread = stored_thread_from_sqlite_metadata(store, metadata).await;
+    let mut thread = stored_thread_from_sqlite_metadata_with_forked_from_id(
+        store,
+        metadata,
+        live_thread.forked_from_id,
+    )
+    .await;
     thread.rollout_path = live_thread.rollout_path;
-    thread.forked_from_id = live_thread.forked_from_id.or(thread.forked_from_id);
     thread.archived_at = live_thread.archived_at.or(thread.archived_at);
     thread.history = live_thread.history;
     thread
@@ -138,26 +145,13 @@ async fn load_verified_sqlite_history(
     // thread before trusting it as the source replay. This mirrors
     // read_session_meta_line by ignoring non-significant and invalid records:
     // the first SessionMeta/ResponseItem must be the matching SessionMeta.
-    let (items, _, _) = RolloutRecorder::load_rollout_items(path).await.ok()?;
-    let leading_significant_item = items.iter().find(|item| {
-        matches!(
-            item,
-            RolloutItem::SessionMeta(_) | RolloutItem::ResponseItem(_)
-        )
-    });
-    match leading_significant_item {
-        Some(RolloutItem::SessionMeta(meta_line)) if meta_line.meta.id == thread_id => {
-            Some(VerifiedSqliteHistory {
-                forked_from_id: meta_line.meta.forked_from_id,
-                items,
-            })
-        }
-        Some(RolloutItem::SessionMeta(_))
-        | Some(RolloutItem::ResponseItem(_))
-        | Some(RolloutItem::Compacted(_))
-        | Some(RolloutItem::TurnContext(_))
-        | Some(RolloutItem::EventMsg(_))
-        | None => None,
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path).await.ok()?;
+    match snapshot.session_meta_line {
+        Some(meta_line) if meta_line.meta.id == thread_id => Some(VerifiedSqliteHistory {
+            forked_from_id: meta_line.meta.forked_from_id,
+            items: snapshot.items,
+        }),
+        Some(_) | None => None,
     }
 }
 
@@ -173,7 +167,11 @@ pub(super) async fn read_thread_by_rollout_path(
         .map_err(|err| ThreadStoreError::InvalidRequest {
             message: format!("failed to resolve rollout path `{}`: {err}", path.display()),
         })?;
-    let mut thread = read_thread_from_rollout_path(store, path).await?;
+    let mut thread = if include_history {
+        read_thread_with_history_from_rollout_path(store, path).await?
+    } else {
+        read_thread_from_rollout_path(store, path).await?
+    };
     if !include_archived && thread.archived_at.is_some() {
         return Err(ThreadStoreError::InvalidRequest {
             message: format!("thread {} is archived", thread.thread_id),
@@ -182,7 +180,6 @@ pub(super) async fn read_thread_by_rollout_path(
     if let Some(metadata) = read_sqlite_metadata(store, thread.thread_id).await {
         apply_sqlite_metadata_overlay_to_rollout_thread(&mut thread, metadata);
     }
-    attach_history_if_requested(&mut thread, include_history).await?;
     Ok(thread)
 }
 
@@ -198,24 +195,6 @@ fn resolve_requested_rollout_path(
     std::fs::canonicalize(&path).map_err(|err| ThreadStoreError::InvalidRequest {
         message: format!("failed to resolve rollout path `{}`: {err}", path.display()),
     })
-}
-
-async fn attach_history_if_requested(
-    thread: &mut StoredThread,
-    include_history: bool,
-) -> ThreadStoreResult<()> {
-    if !include_history {
-        return Ok(());
-    }
-    let thread_id = thread.thread_id;
-    let Some(path) = thread.rollout_path.clone() else {
-        return Err(ThreadStoreError::Internal {
-            message: format!("failed to load thread history for thread {thread_id}"),
-        });
-    };
-    let items = load_history_items(&path).await?;
-    thread.history = Some(StoredThreadHistory { thread_id, items });
-    Ok(())
 }
 
 async fn resolve_rollout_path(
@@ -324,6 +303,64 @@ async fn read_thread_from_rollout_path(
     Ok(thread)
 }
 
+async fn read_thread_with_history_from_rollout_path(
+    store: &LocalThreadStore,
+    path: std::path::PathBuf,
+) -> ThreadStoreResult<StoredThread> {
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path())
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to load thread history {}: {err}", path.display()),
+        })?;
+    let archived = rollout_path_is_archived(store.config.codex_home.as_path(), path.as_path());
+    let mut thread =
+        match snapshot.thread_item {
+            Some(item) => stored_thread_from_rollout_item(
+                item,
+                archived,
+                store.config.default_model_provider_id.as_str(),
+            )
+            .ok_or_else(|| ThreadStoreError::Internal {
+                message: format!("failed to read thread id from {}", path.display()),
+            })?,
+            None => {
+                let meta_line = snapshot.session_meta_line.clone().ok_or_else(|| {
+                    ThreadStoreError::Internal {
+                        message: format!("failed to read thread {}", path.display()),
+                    }
+                })?;
+                stored_thread_from_meta_line_with_skills(
+                    store,
+                    meta_line,
+                    path.clone(),
+                    archived,
+                    thread_skills_from_items(&snapshot.items),
+                )
+            }
+        };
+    if let Some(meta_line) = snapshot.session_meta_line {
+        thread.forked_from_id = meta_line.meta.forked_from_id;
+        if let Some(model_provider) = meta_line
+            .meta
+            .model_provider
+            .filter(|provider| !provider.is_empty())
+        {
+            thread.model_provider = model_provider;
+        }
+    }
+    if let Ok(Some(title)) =
+        find_thread_name_by_id(store.config.codex_home.as_path(), &thread.thread_id).await
+    {
+        set_thread_name_from_title(&mut thread, title);
+    }
+    let thread_id = thread.thread_id;
+    thread.history = Some(StoredThreadHistory {
+        thread_id,
+        items: snapshot.items,
+    });
+    Ok(thread)
+}
+
 async fn load_history_items(
     path: &std::path::Path,
 ) -> ThreadStoreResult<Vec<protocol::protocol::RolloutItem>> {
@@ -390,6 +427,19 @@ async fn stored_thread_from_meta_line(
     path: std::path::PathBuf,
     archived: bool,
 ) -> StoredThread {
+    let skills = load_thread_skills_from_rollout(path.as_path())
+        .await
+        .unwrap_or_default();
+    stored_thread_from_meta_line_with_skills(store, meta_line, path, archived, skills)
+}
+
+fn stored_thread_from_meta_line_with_skills(
+    store: &LocalThreadStore,
+    meta_line: SessionMetaLine,
+    path: std::path::PathBuf,
+    archived: bool,
+    skills: Vec<ThreadSkill>,
+) -> StoredThread {
     let created_at = parse_rfc3339_non_optional(&meta_line.meta.timestamp).unwrap_or_else(Utc::now);
     let updated_at = std::fs::metadata(path.as_path())
         .ok()
@@ -426,9 +476,7 @@ async fn stored_thread_from_meta_line(
         token_usage: None,
         first_user_message: None,
         thread_status: None,
-        skills: load_thread_skills_from_rollout(path.as_path())
-            .await
-            .unwrap_or_default(),
+        skills,
         history: None,
     }
 }
@@ -441,7 +489,11 @@ async fn load_thread_skills_from_rollout(
         .map_err(|err| ThreadStoreError::Internal {
             message: format!("failed to load thread history {}: {err}", path.display()),
         })?;
-    Ok(items
+    Ok(thread_skills_from_items(&items))
+}
+
+fn thread_skills_from_items(items: &[RolloutItem]) -> Vec<ThreadSkill> {
+    items
         .iter()
         .rev()
         .find_map(|item| match item {
@@ -454,7 +506,7 @@ async fn load_thread_skills_from_rollout(
             | protocol::protocol::RolloutItem::Compacted(_)
             | protocol::protocol::RolloutItem::EventMsg(_) => None,
         })
-        .unwrap_or_default())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -589,6 +641,92 @@ mod tests {
                 .await
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn history_snapshot_uses_leading_meta_when_bounded_summary_exhausts() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let uuid = Uuid::from_u128(205);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let day_dir = home.path().join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day_dir).expect("sessions dir");
+        let rollout_path = day_dir.join(format!("rollout-2025-01-03T12-00-00-{uuid}.jsonl"));
+        let mut file = std::fs::File::create(&rollout_path).expect("session file");
+        for _ in 0..10 {
+            writeln!(file, "invalid json").expect("write invalid line");
+        }
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:00Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "user_message",
+                    "message": "outside bounded summary",
+                    "kind": "plain"
+                }
+            })
+        )
+        .expect("write event");
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:00Z",
+                "type": "session_meta",
+                "payload": {
+                    "id": uuid,
+                    "timestamp": "2025-01-03T12:00:00Z",
+                    "cwd": home.path(),
+                    "originator": "test_originator",
+                    "cli_version": "test_version",
+                    "source": "cli",
+                    "model_provider": "test-provider"
+                }
+            })
+        )
+        .expect("write session meta");
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:00Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "thread_skills_updated",
+                    "skills": [{
+                        "name": "snapshot-skill",
+                        "path": "/tmp/snapshot-skill/SKILL.md",
+                        "kind": "all"
+                    }]
+                }
+            })
+        )
+        .expect("write skills");
+        drop(file);
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: true,
+            })
+            .await
+            .expect("read thread history");
+
+        assert_eq!(thread.thread_id, thread_id);
+        assert_eq!(thread.preview, "");
+        assert_eq!(thread.skills.len(), 1);
+        assert_eq!(thread.skills[0].name, "snapshot-skill");
+        assert!(thread.history.expect("history").items.iter().any(|item| {
+            matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::UserMessage(event))
+                    if event.message == "outside bounded summary"
+            )
+        }));
     }
 
     #[tokio::test]

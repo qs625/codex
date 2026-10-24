@@ -117,6 +117,97 @@ struct HeadTailSummary {
     updated_at: Option<String>,
 }
 
+#[derive(Default)]
+pub(crate) struct HeadSummaryAccumulator {
+    summary: HeadTailSummary,
+    lines_scanned: usize,
+}
+
+impl HeadSummaryAccumulator {
+    pub(crate) fn wants_more(&self) -> bool {
+        if self.summary.saw_session_meta
+            && self.summary.preview.is_some()
+            && self.summary.first_user_message.is_some()
+        {
+            return false;
+        }
+        self.lines_scanned < HEAD_RECORD_LIMIT
+            || (self.summary.saw_session_meta
+                && (self.summary.preview.is_none() || self.summary.first_user_message.is_none())
+                && self.lines_scanned < HEAD_RECORD_LIMIT + USER_EVENT_SCAN_LIMIT)
+    }
+
+    pub(crate) fn observe_nonempty_line(&mut self, rollout_line: Option<&RolloutLine>) {
+        if !self.wants_more() {
+            return;
+        }
+        self.lines_scanned = self.lines_scanned.saturating_add(1);
+        let Some(rollout_line) = rollout_line else {
+            return;
+        };
+        match &rollout_line.item {
+            RolloutItem::SessionMeta(session_meta_line) => {
+                if !self.summary.saw_session_meta {
+                    self.summary.source = Some(session_meta_line.meta.source.clone());
+                    self.summary.thread_source = session_meta_line.meta.thread_source;
+                    self.summary.root_thread_mode = session_meta_line.meta.root_thread_mode;
+                    self.summary.agent_nickname = session_meta_line.meta.agent_nickname.clone();
+                    self.summary.agent_role = session_meta_line.meta.agent_role.clone();
+                    self.summary.agent_path = session_meta_line.meta.agent_path.clone();
+                    self.summary.model_provider = session_meta_line.meta.model_provider.clone();
+                    self.summary.thread_id = Some(session_meta_line.meta.id);
+                    self.summary.cwd = Some(session_meta_line.meta.cwd.clone());
+                    self.summary.git_branch = session_meta_line
+                        .git
+                        .as_ref()
+                        .and_then(|git| git.branch.clone());
+                    self.summary.git_sha = session_meta_line
+                        .git
+                        .as_ref()
+                        .and_then(|git| git.commit_hash.as_ref().map(|sha| sha.0.clone()));
+                    self.summary.git_origin_url = session_meta_line
+                        .git
+                        .as_ref()
+                        .and_then(|git| git.repository_url.clone());
+                    self.summary.cli_version = Some(session_meta_line.meta.cli_version.clone());
+                    self.summary.created_at = Some(session_meta_line.meta.timestamp.clone());
+                    self.summary.saw_session_meta = true;
+                }
+            }
+            RolloutItem::ResponseItem(_) => {
+                if self.summary.created_at.is_none() {
+                    self.summary.created_at = Some(rollout_line.timestamp.clone());
+                }
+            }
+            RolloutItem::TurnContext(_) | RolloutItem::Compacted(_) => {}
+            RolloutItem::EventMsg(event) => {
+                if let Some(preview) = event_msg_preview(event) {
+                    if self.summary.preview.is_none() {
+                        self.summary.preview = Some(preview.clone());
+                    }
+                    if matches!(event, EventMsg::UserMessage(_))
+                        && self.summary.first_user_message.is_none()
+                    {
+                        self.summary.first_user_message = Some(preview);
+                    }
+                }
+            }
+        }
+    }
+
+    fn into_summary(self) -> HeadTailSummary {
+        self.summary
+    }
+
+    pub(crate) fn into_thread_item(
+        self,
+        path: PathBuf,
+        updated_at: Option<String>,
+    ) -> Option<ThreadItem> {
+        thread_item_from_summary(path, self.summary, updated_at)
+    }
+}
+
 /// Hard cap to bound worst‑case work per request.
 const MAX_SCAN_FILES: usize = 10000;
 const HEAD_RECORD_LIMIT: usize = 10;
@@ -784,9 +875,7 @@ async fn build_thread_item(
 ) -> Option<ThreadItem> {
     // Read head and detect preview-bearing events; goal previews can appear before
     // the first normal user message.
-    let summary = read_head_summary(&path, HEAD_RECORD_LIMIT)
-        .await
-        .unwrap_or_default();
+    let summary = read_head_summary(&path).await.unwrap_or_default();
     if !allowed_sources.is_empty()
         && !summary
             .source
@@ -809,54 +898,61 @@ async fn build_thread_item(
     {
         return None;
     }
-    // Apply filters: the rollout must at least contain session metadata.
-    if summary.saw_session_meta {
-        let HeadTailSummary {
-            thread_id,
-            first_user_message,
-            preview,
-            cwd,
-            git_branch,
-            git_sha,
-            git_origin_url,
-            source,
-            thread_source,
-            root_thread_mode,
-            agent_nickname,
-            agent_role,
-            agent_path,
-            model_provider,
-            cli_version,
-            created_at,
-            updated_at: mut summary_updated_at,
-            ..
-        } = summary;
-        if summary_updated_at.is_none() {
-            summary_updated_at = updated_at.or_else(|| created_at.clone());
-        }
-        return Some(ThreadItem {
-            path,
-            thread_id,
-            first_user_message,
-            preview,
-            cwd,
-            git_branch,
-            git_sha,
-            git_origin_url,
-            source,
-            thread_source,
-            root_thread_mode,
-            agent_nickname,
-            agent_role,
-            agent_path,
-            thread_status: None,
-            model_provider,
-            cli_version,
-            created_at,
-            updated_at: summary_updated_at,
-        });
+    thread_item_from_summary(path, summary, updated_at)
+}
+
+fn thread_item_from_summary(
+    path: PathBuf,
+    summary: HeadTailSummary,
+    updated_at: Option<String>,
+) -> Option<ThreadItem> {
+    if !summary.saw_session_meta {
+        return None;
     }
-    None
+    let HeadTailSummary {
+        thread_id,
+        first_user_message,
+        preview,
+        cwd,
+        git_branch,
+        git_sha,
+        git_origin_url,
+        source,
+        thread_source,
+        root_thread_mode,
+        agent_nickname,
+        agent_role,
+        agent_path,
+        model_provider,
+        cli_version,
+        created_at,
+        updated_at: mut summary_updated_at,
+        ..
+    } = summary;
+    if summary_updated_at.is_none() {
+        summary_updated_at = updated_at.or_else(|| created_at.clone());
+    }
+    Some(ThreadItem {
+        path,
+        thread_id,
+        first_user_message,
+        preview,
+        cwd,
+        git_branch,
+        git_sha,
+        git_origin_url,
+        source,
+        thread_source,
+        root_thread_mode,
+        agent_nickname,
+        agent_role,
+        agent_path,
+        thread_status: None,
+        model_provider,
+        cli_version,
+        created_at,
+        updated_at: summary_updated_at,
+    })
 }
 
 /// Read a single rollout file into the same summary item shape used by thread listing.
@@ -1160,95 +1256,26 @@ impl<'a> ProviderMatcher<'a> {
     }
 }
 
-async fn read_head_summary(path: &Path, head_limit: usize) -> io::Result<HeadTailSummary> {
+async fn read_head_summary(path: &Path) -> io::Result<HeadTailSummary> {
     use tokio::io::AsyncBufReadExt;
 
     let file = tokio::fs::File::open(path).await?;
     let reader = tokio::io::BufReader::new(file);
     let mut lines = reader.lines();
-    let mut summary = HeadTailSummary::default();
-    let mut lines_scanned = 0usize;
+    let mut accumulator = HeadSummaryAccumulator::default();
 
-    while lines_scanned < head_limit
-        || (summary.saw_session_meta
-            && (summary.preview.is_none() || summary.first_user_message.is_none())
-            && lines_scanned < head_limit + USER_EVENT_SCAN_LIMIT)
-    {
+    while accumulator.wants_more() {
         let line_opt = lines.next_line().await?;
         let Some(line) = line_opt else { break };
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        lines_scanned += 1;
-
-        let parsed: Result<RolloutLine, _> = serde_json::from_str(trimmed);
-        let Ok(rollout_line) = parsed else { continue };
-
-        match rollout_line.item {
-            RolloutItem::SessionMeta(session_meta_line) => {
-                if !summary.saw_session_meta {
-                    summary.source = Some(session_meta_line.meta.source.clone());
-                    summary.thread_source = session_meta_line.meta.thread_source;
-                    summary.root_thread_mode = session_meta_line.meta.root_thread_mode;
-                    summary.agent_nickname = session_meta_line.meta.agent_nickname.clone();
-                    summary.agent_role = session_meta_line.meta.agent_role.clone();
-                    summary.agent_path = session_meta_line.meta.agent_path.clone();
-                    summary.model_provider = session_meta_line.meta.model_provider.clone();
-                    summary.thread_id = Some(session_meta_line.meta.id);
-                    summary.cwd = Some(session_meta_line.meta.cwd.clone());
-                    summary.git_branch = session_meta_line
-                        .git
-                        .as_ref()
-                        .and_then(|git| git.branch.clone());
-                    summary.git_sha = session_meta_line
-                        .git
-                        .as_ref()
-                        .and_then(|git| git.commit_hash.as_ref().map(|sha| sha.0.clone()));
-                    summary.git_origin_url = session_meta_line
-                        .git
-                        .as_ref()
-                        .and_then(|git| git.repository_url.clone());
-                    summary.cli_version = Some(session_meta_line.meta.cli_version);
-                    summary.created_at = Some(session_meta_line.meta.timestamp.clone());
-                    summary.saw_session_meta = true;
-                }
-            }
-            RolloutItem::ResponseItem(_) => {
-                summary.created_at = summary
-                    .created_at
-                    .clone()
-                    .or_else(|| Some(rollout_line.timestamp.clone()));
-            }
-            RolloutItem::TurnContext(_) => {
-                // Not included in `head`; skip.
-            }
-            RolloutItem::Compacted(_) => {
-                // Not included in `head`; skip.
-            }
-            RolloutItem::EventMsg(ev) => {
-                if let Some(preview) = event_msg_preview(&ev) {
-                    if summary.preview.is_none() {
-                        summary.preview = Some(preview.clone());
-                    }
-                    if let EventMsg::UserMessage(_) = ev
-                        && summary.first_user_message.is_none()
-                    {
-                        summary.first_user_message = Some(preview);
-                    }
-                }
-            }
-        }
-
-        if summary.saw_session_meta
-            && summary.preview.is_some()
-            && summary.first_user_message.is_some()
-        {
-            break;
-        }
+        let rollout_line = serde_json::from_str::<RolloutLine>(trimmed).ok();
+        accumulator.observe_nonempty_line(rollout_line.as_ref());
     }
 
-    Ok(summary)
+    Ok(accumulator.into_summary())
 }
 
 /// Read up to `HEAD_RECORD_LIMIT` records from the start of the rollout file at `path`.
