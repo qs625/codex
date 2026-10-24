@@ -33,12 +33,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-160 proved bootstrap/navigation uses the metadata-only listing path
   files: Root Worker Electron main/preload/renderer navigation and bootstrap thread-list wrappers plus their focused tests only
   base_commit: 284dcf2cf
-  status: discovery_in_progress
+  status: deletion_approved
   objective: Find at most one provably unreachable legacy project/thread listing or eager-hydration path left behind by the metadata-only bootstrap/navigation migration, with an exact deletion boundary.
   constraints: Read-only. Exclude selected-thread hydration, durable restart reconciliation, `/self` materialization, UI redesign and protocol changes.
   go_gate: GO requires registration/export/call-site and test evidence that production cannot reach the candidate, plus a deletion that does not merely move compatibility behavior. Otherwise return NO-GO.
-  next_action: Fixed canonical owner audits exact IPC exposure and JS/TS call graph, then reports one deletion candidate or evidence-backed NO-GO.
-  validation: pending
+  audit_decision: GO. The renderer-facing `codex:listThreads` IPC handler, preload `listThreads` token and ambient `Window.codexDesktop.listThreads` declaration form one legacy surface with no production renderer consumer. The fixed renderer entry uses `bootstrap()` for navigation inventory, while BrowserWindow isolation prevents an alternate raw IPC route.
+  before_after_ownership: Before, renderer exposure includes both bootstrap and an unused direct listThreads surface. After, bootstrap uniquely owns renderer navigation inventory; the internal main `listThreads` helper and thread-list implementation remain reachable and continue serving bootstrap and durable restart recovery.
+  deletion_scope: Remove only `ipcMain.handle("codex:listThreads", ...)`, the preload invoke token and the ambient renderer type. Add focused registry/source evidence that bootstrap remains exposed and listThreads is absent.
+  invariants: Metadata-only pagination, bootstrap payload shape, sidebar grouping/selection, `/self` materialization, restart recovery and selected-thread hydration remain unchanged.
+  forbidden_path: Do not delete or rename the shared main/threadList helpers, change bootstrap/recovery, add an alias, touch generated dist artifacts or treat the private bridge as a public compatibility contract.
+  next_action: Fixed canonical owner applies the three-surface deletion, obtains fixed-reviewer approval and runs focused Electron/renderer tests plus the Root Worker build.
+  validation: Read-only entry graph, IPC registration, preload bridge, renderer consumer and packaging audit established the deletion boundary; implementation validation pending.
   commit: none
 
 - id: code-health-162-thread-read-without-turns-audit
