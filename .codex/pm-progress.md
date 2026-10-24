@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `4c7472dd6`; independent of code-health-130 file and contract
   files: `codex-rs/state/src/runtime/agent_jobs.rs::create_agent_job`, direct callers and focused agent-job state tests only
   base_commit: 4c7472dd6
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_committed_pending_capsule_delivery
   objective: Determine whether agent-job creation's one parent INSERT plus N serial item INSERT statements can use conservative QueryBuilder chunked multi-row item inserts without changing atomic creation, item order/identity, duplicate/error or empty-job behavior.
   constraints: Read-only audit first; no schema/index/API/status-machine change, no ID generation change, no silent conflict handling and no job execution/cancellation rewrite.
   go_gate: Prove parent-plus-items transaction ownership, item key/order and bind limits, empty input contract, duplicate identifiers, later-chunk rollback and exact returned job semantics; quantify before/after statements and focused tests. Otherwise return NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before: one parent INSERT plus N item INSERT executions/awaits with eight binds per item, then commit and `get_agent_job` readback. After: the same parent statement plus `ceil(N/chunk)` item INSERT executions in the same transaction, with commit/readback unchanged.
   implementation_shape: Add only a file-private conservative chunk bound and QueryBuilder multi-row ordinary INSERT in `agent_jobs.rs`. Keep JSON serialization in the transaction and in input/chunk order; do not add conflict handling or alter ID generation.
   invariants: Parent and every item remain atomically created; empty jobs remain valid; item IDs/content/status/order facts and returned job are equivalent; duplicate/constraint errors propagate; any later-chunk failure leaves neither parent nor partial items.
-  next_action: Fixed canonical owner implements the one-file batching, proves cross-chunk duplicate rollback without a production hook, obtains fixed-reviewer approval and commits on main.
-  validation: Planned coverage: empty/single/multi creation, ordered IDs/content, more than one chunk, duplicate `(job_id,item_id)` in a later chunk with parent/items absent afterward, existing readback/progress behavior; then focused tests, `cargo check -p state`, targeted rustfmt and diff check.
-  commit: pending
+  implementation: One file, +206/-15. The owner added a private 64-row chunk bound and ordinary QueryBuilder multi-row INSERTs with 512 binds per full chunk while retaining transaction acquisition, parent INSERT, commit and post-commit readback. JSON remains serialized in transaction and input/chunk order.
+  independent_review: Fixed reviewer completed the initial review and a targeted-rustfmt delta review; both final Pass with no blocking finding and no added test gap.
+  next_action: Rerun the focused agent-job tests and state check on the combined canonical HEAD after code-health-130 merges, then keep the low-risk batch pending Capsule delivery.
+  validation: Owner passed six focused `runtime::agent_jobs::tests`, `cargo check -p state`, targeted rustfmt and diff checks. Coverage includes empty/single/multi creation, returned job/progress fields, 65 rows across two chunks, same-chunk duplicate atomic failure and a duplicate at the first row of chunk two proving parent plus prior items roll back.
+  commit: canonical `08479c302`
 
 - id: code-health-130-thread-skills-batch-insert-audit
   owner: /self/owner_dev
@@ -54,7 +56,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `cfb662234`; semantically adjacent to code-health-129 but independently proved replace-all behavior
   files: `codex-rs/state/src/runtime/threads.rs::persist_thread_skills`, direct callers and focused persistence tests only
   base_commit: cfb662234
-  status: go_implementation_in_progress
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether the DELETE plus N serial thread-skill INSERT statements in one transaction can be replaced by conservative QueryBuilder chunked multi-row inserts while preserving replace-all, order, duplicate/error and rollback semantics.
   constraints: Read-only audit first; no schema/index/API change, no skill lifecycle rewrite, no weakening of DELETE-plus-insert atomicity, no silent duplicate handling and no mechanical assumption that code-health-129 semantics apply.
   go_gate: Map exact keys/order/error behavior, bind limits, empty replacement, duplicate inputs and rollback after DELETE or a later chunk failure; quantify N statements to bounded chunks and identify focused tests. Otherwise return NO-GO.
