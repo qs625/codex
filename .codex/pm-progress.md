@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-78-sandboxing-api-shell-escalation-test-module-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-78-sandboxing-api-shell-escalation-test-module-owner`
+  task_type: backend_test_module_compile_contract_fix
+  depends_on: canonical `6cf7d3159`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/sandboxing-api/src/shell_escalation.rs`, the referenced/moved shell escalation test module if it exists, and only directly affected test ownership declarations
+  base_commit: `6cf7d3159`
+  status: staging
+  design_intent: Restore sandboxing-api all-target compilation by reconciling the shell escalation test module declaration with the current test owner, preserving real contract coverage rather than blindly deleting or recreating a stale path.
+  current_problem_model: Canonical workspace all-target now advances beyond config-requirements and fails because `shell_escalation.rs:433` declares a tests module whose resolved file `sandboxing-api/src/policy_engine_tests.rs` does not exist. Owner must determine whether tests moved, were intentionally removed, or the module path/name became stale.
+  invariants: Shell escalation policy behavior, public API, production module layout and existing meaningful test coverage remain unchanged.
+  prohibited_paths: No empty placeholder file, no deleting the test declaration merely to compile without proving coverage ownership, no production behavior/API change, no broad test move, no warning suppression, and no bundling protocol/state/MCP failures.
+  expected_shape: Audit the declaration, repository/history and any current equivalent tests; then point the test module at its true existing owner or remove only a proven orphaned declaration while preserving equivalent coverage. Stop and report if restoring missing coverage requires a larger behavioral tranche.
+  regression_matrix: Sandboxing-api all-target check and full tests; exact missing-path/declaration search; relevant shell escalation tests nonzero if present; workspace all-target progress beyond this crate with next independent failure recorded; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit this staging record, sync/branch the fixed dev checkout and dispatch the owner.
+  validation: Canonical workspace all-target fails first with `couldn't read sandboxing-api/src/policy_engine_tests.rs` from `shell_escalation.rs:433 mod tests`; the independent app-server-protocol warning remains excluded.
+  commit: Pending.
+
 - id: code-health-77-config-requirements-network-permission-test-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
