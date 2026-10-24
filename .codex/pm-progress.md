@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-115-config-state-runtime-ownership-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; create a fresh branch only after PM GO)
+  task_type: bounded_read_only_code_health_audit
+  depends_on: canonical `217d5ea06`; independent of code-health-71 and completed code-health-114
+  files: `codex-rs/config-state/src/**`, plus only directly connected `codex-rs/state-api/src/runtime.rs` / `codex-rs/state/src/runtime.rs` ownership evidence
+  base_commit: `217d5ea06`
+  status: owner_audit_dispatched
+  objective: Find at most one high-leverage, fully bounded ownership cleanup or repeated-work reduction with an explicit removable/narrowable old path. Compare config-state parse/merge/diagnostic/fingerprint ownership against state runtime forwarding or projection seams; prefer complete owner deletion over API churn.
+  constraints: Read-only audit first. Do not modify files, create abstractions/schema/cache/state, weaken config diagnostics/origin/order semantics, merge state-api DTOs into persistence models, or revisit prior NO-GO candidates. Public APIs require workspace call evidence and external-compatibility caution.
+  go_gate: Quantify before/after calls, allocations, I/O, clones, layers or lines; enumerate all callers and exact files; state invariants, regression matrix and why the candidate is stronger than the environment TOML one-I/O micro-optimization. If no candidate clears this gate, return NO-GO.
+  next_action: Owner returns a concise GO/NO-GO evidence packet; PM decides whether to issue an implementation brief.
+  validation: pending read-only audit
+  commit: none
+
 - id: code-health-114-environment-exec-server-bounded-audit
   owner: /self
   checkout: /Users/bytedance/.morpheus/source_workspace
