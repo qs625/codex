@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-120-app-server-listing-live-overlay-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; fresh branch only after PM GO)
+  task_type: bounded_read_only_listing_projection_audit
+  depends_on: canonical `8cd4c9361` and pending-delivery code-health-119; independent of code-health-71
+  files: `codex-rs/app-server/src/request_processors/thread_processor/listing.rs` projection/reconciliation helpers and only directly connected live runtime/state/git/directory APIs
+  base_commit: `8cd4c9361`
+  status: owner_audit_dispatched
+  objective: Find at most one remaining N-per-row or duplicate live fact read/write owner in `project_listed_threads`, especially lifecycle overlay, persisted reconciliation or live git projection, that can be batched, skipped or narrowed without changing lifecycle authority or notification ordering.
+  constraints: Read-only; no protocol/schema/cache/state, no change to metadata-only/history contract, no lifecycle inference rewrite, no loss of stale-status reconciliation, no special casing tool/provider/UI names, and no revisiting code-health-119's store-layer N+1.
+  go_gate: Quantify exact per-row operations for cold/live/mixed pages, prove one owner is redundant or batchable using an existing narrow runtime/state boundary, preserve store order and serialized mutations/notifications, and provide a bounded regression matrix. Otherwise NO-GO.
+  next_action: Owner returns GO/NO-GO evidence; PM decides whether an implementation tranche is justified.
+  validation: pending read-only audit
+  commit: none
+
 - id: code-health-119-rollout-listing-state-db-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
