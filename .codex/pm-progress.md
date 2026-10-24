@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-109-apps-runtime-single-getter-facade
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-109-apps-runtime-single-getter-facade`
+  task_type: app_server_zero_value_facade_removal
+  depends_on: canonical `dd2b99d21`; independent of code-health-71
+  files: `codex-rs/app-server/src/request_processors/apps_processor.rs`, only if type inference requires it `message_processor.rs`, and existing apps-list tests
+  base_commit: `dd2b99d21`
+  status: staged_for_owner
+  design_intent: Delete the single-getter `AppsRuntime` facade and store the stable shared plugin runtime directly, while preserving the independent provider-neutral live-thread inspection boundary and all apps-list behavior.
+  current_problem_model: `AppsRuntime` has one `plugin_runtime()` method, one `ThreadService` implementation and no fake or alternative consumer. The sole processor construction passes one `Arc<ThreadService>` for both this facade and `LiveThreadInspectionRuntime`; the getter only clones the stable `state.plugin_runtime` Arc, while live inspection has real thread-scoped semantics and must remain.
+  invariants: Preserve feature/auth/workspace gates, thread-scoped Apps feature lookup and ThreadNotFound error, spawn timing, plugin runtime object identity/lifetime, auth snapshot, force-refetch, accessibility/directory join, notification order, pagination and cache fallback.
+  prohibited_paths: No change to ConfigRuntime, MCP refresh, plugin-service API, ThreadService public API, apps caching/behavior, protocol/schema/UI/Windows; no new or combined facade; no performance claim.
+  expected_shape: Delete `AppsRuntime`, its impl, dyn field/bound/coercion and sole getter call. Constructor accepts the same concrete `Arc<ThreadService>`, clones its stable `SharedPluginRuntime` once into an explicit field and coerces the same service only to the retained `LiveThreadInspectionRuntime`. Do not store a new broad ThreadService field.
+  regression_matrix: Exact removed-symbol and constructor wiring inventory; core apps-list behavior suite including policy/auth/thread feature, projection, ordering, wait/interim/pagination/force-refetch/cache preservation; experimental Apps enablement refresh; app-server all-target no-run and debug build; target rustfmt/diff; fixed reviewer Pass.
+  next_action: Owner implements the one-facade removal, validates, obtains reviewer Pass and reports. No release build/restart in dev.
+  validation: pending
+  commit: pending
+
 - id: code-health-108-effective-plugin-change-single-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
