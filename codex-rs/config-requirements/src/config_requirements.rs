@@ -777,6 +777,11 @@ impl TryFrom<ConfigRequirementsWithSources> for ConfigRequirements {
 mod tests {
     use super::*;
     use anyhow::Result;
+    use codex_config_permissions::FilesystemDenyReadPattern;
+    use codex_config_permissions::NetworkDomainPermissionToml;
+    use codex_config_permissions::NetworkDomainPermissionsToml;
+    use codex_config_permissions::NetworkUnixSocketPermissionToml;
+    use codex_config_permissions::NetworkUnixSocketPermissionsToml;
     use codex_config_types::HookEventsToml;
     use permissions_service_api::Decision;
     use permissions_service_api::Evaluation;
