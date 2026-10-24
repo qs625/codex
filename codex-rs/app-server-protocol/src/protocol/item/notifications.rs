@@ -4,8 +4,6 @@ use super::GuardianApprovalReview;
 use super::GuardianApprovalReviewAction;
 use super::ThreadItem;
 #[cfg(feature = "schema-export")]
-use codex_experimental_api_macros::ExperimentalApi;
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
