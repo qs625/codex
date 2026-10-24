@@ -925,9 +925,7 @@ async fn no_subagent_notification(parent_thread: &Arc<CodexThread>) -> bool {
 }
 
 async fn persist_thread_for_tree_resume(thread: &Arc<CodexThread>, message: &str) {
-    thread
-        .inject_user_message_without_turn(message.to_string())
-        .await;
+    crate::thread::inject_user_message_without_turn_for_test(thread, message.to_string()).await;
     thread.codex.session.ensure_rollout_materialized().await;
     thread
         .codex
@@ -7075,9 +7073,11 @@ async fn spawn_agent_can_fork_parent_thread_history_with_sanitized_items() {
         .expect("start parent thread");
     let parent_thread_id = new_thread.thread_id;
     let parent_thread = new_thread.thread;
-    parent_thread
-        .inject_user_message_without_turn("parent seed context".to_string())
-        .await;
+    crate::thread::inject_user_message_without_turn_for_test(
+        &parent_thread,
+        "parent seed context".to_string(),
+    )
+    .await;
     let turn_context = parent_thread.codex.session.new_default_turn().await;
     let parent_spawn_call_id = "spawn-call-history".to_string();
     let trigger_message = InterAgentCommunication::new(
@@ -7281,9 +7281,11 @@ async fn spawn_agent_fork_last_n_turns_keeps_only_recent_turns() {
     let harness = AgentControlHarness::new().await;
     let (parent_thread_id, parent_thread) = harness.start_thread().await;
 
-    parent_thread
-        .inject_user_message_without_turn("old parent context".to_string())
-        .await;
+    crate::thread::inject_user_message_without_turn_for_test(
+        &parent_thread,
+        "old parent context".to_string(),
+    )
+    .await;
     let queued_communication = InterAgentCommunication::new(
         AgentPath::root(),
         AgentPath::try_from("/root/worker").expect("agent path"),
@@ -7324,9 +7326,11 @@ async fn spawn_agent_fork_last_n_turns_keeps_only_recent_turns() {
             }],
         )
         .await;
-    parent_thread
-        .inject_user_message_without_turn("current parent task".to_string())
-        .await;
+    crate::thread::inject_user_message_without_turn_for_test(
+        &parent_thread,
+        "current parent task".to_string(),
+    )
+    .await;
     let spawn_turn_context = parent_thread.codex.session.new_default_turn().await;
     let parent_spawn_call_id = "spawn-call-last-n".to_string();
     parent_thread

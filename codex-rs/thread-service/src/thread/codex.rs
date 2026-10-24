@@ -14,9 +14,9 @@ use protocol::error::CodexErr;
 use protocol::error::Result as CodexResult;
 use protocol::mcp::CallToolResult;
 use protocol::mcp::ReadResourceRequestParams;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 use protocol::models::ContentItem;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::Event;
@@ -70,6 +70,40 @@ pub struct CodexThread {
     rollout_path: Option<PathBuf>,
     out_of_band_elicitation_count: Mutex<u64>,
     client_recovery_lock: Mutex<()>,
+}
+
+/// Records a user-role session-prefix message without creating a new user turn boundary.
+#[cfg(test)]
+pub(crate) async fn inject_user_message_without_turn_for_test(
+    thread: &CodexThread,
+    message: String,
+) {
+    let content = vec![ContentItem::InputText { text: message }];
+    let message = ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: content.clone(),
+        phase: None,
+    };
+    let pending_item = ResponseInputItem::Message {
+        role: "user".to_string(),
+        content,
+        phase: None,
+    };
+    if thread
+        .codex
+        .session
+        .inject_hook_inspectable_items(vec![pending_item])
+        .await
+        .is_err()
+    {
+        let turn_context = thread.codex.session.new_default_turn().await;
+        thread
+            .codex
+            .session
+            .record_conversation_items(turn_context.as_ref(), &[message])
+            .await;
+    }
 }
 
 /// Conduit for the bidirectional stream of messages that compose a thread
@@ -406,37 +440,6 @@ impl CodexThread {
 
     pub async fn presentation_name(&self) -> Option<String> {
         self.codex.session.presentation_name().await
-    }
-
-    /// Records a user-role session-prefix message without creating a new user turn boundary.
-    #[cfg(any(test, feature = "test-support"))]
-    #[allow(dead_code)]
-    pub(crate) async fn inject_user_message_without_turn(&self, message: String) {
-        let content = vec![ContentItem::InputText { text: message }];
-        let message = ResponseItem::Message {
-            id: None,
-            role: "user".to_string(),
-            content: content.clone(),
-            phase: None,
-        };
-        let pending_item = ResponseInputItem::Message {
-            role: "user".to_string(),
-            content,
-            phase: None,
-        };
-        if self
-            .codex
-            .session
-            .inject_hook_inspectable_items(vec![pending_item])
-            .await
-            .is_err()
-        {
-            let turn_context = self.codex.session.new_default_turn().await;
-            self.codex
-                .session
-                .record_conversation_items(turn_context.as_ref(), &[message])
-                .await;
-        }
     }
 
     /// Append a prebuilt message to the thread history without treating it as a user turn.
