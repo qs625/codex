@@ -30,19 +30,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-98-tui-test-config-builder-import-owners`
   task_type: frontend_test_import_ownership_cleanup
-  depends_on: canonical `ab0981fca`; independent of code-health-71
+  depends_on: canonical `eddf765e4`; independent of code-health-71
   files: the eight TUI test scopes currently warning on `crate::legacy_core::config::ConfigBuilder`: `tui/src/app/tests.rs`, `tui/src/app_server_session.rs`, `tui/src/chatwidget/tests.rs`, `tui/src/history_cell/tests.rs`, `tui/src/onboarding/auth.rs`, `tui/src/status/helpers.rs`, `tui/src/status/tests.rs`, and `tui/src/lib.rs`
-  base_commit: `ab0981fca`
-  status: staged_for_owner
+  base_commit: `eddf765e4409f18f6f4bf26e6fcb068cbe8eac99`
+  status: owner_complete_pending_canonical_merge
   design_intent: Remove stale explicit `ConfigBuilder` ownership from TUI test scopes whose fixtures now obtain configuration through other builders/helpers, while preserving all test setup and TUI behavior.
   current_problem_model: Workspace all-target passes but reports eight unused imports of the same legacy-core `ConfigBuilder` path across TUI test modules or inline test scopes. They may share migration residue, but each scope must be checked for cfg-gated, macro-expanded or qualified uses before deletion.
   invariants: All TUI test fixtures, config defaults/overrides, onboarding/session/status/chat/history behavior and production imports remain unchanged; only imports with no real consumer are removed.
   prohibited_paths: No `cargo fix`, warning suppression, dummy use, production refactor, fixture/assertion rewrite, broad import sorting, mass formatting, or bundling `padded_emoji`/CLI doctor warnings.
   expected_shape: Audit exact/qualified uses and introduction history per scope, delete only proven zero-consumer imports, and preserve any import that has conditional ownership with focused evidence.
   regression_matrix: Eight-scope ownership inventory; codex-tui all-target; focused tests for each affected module family with nonzero execution; full codex-tui tests if feasible, otherwise explicit baseline isolation; workspace all-target proving all eight target warnings absent; target rustfmt/diff check; fixed reviewer Pass.
-  next_action: Owner creates the named branch, audits and removes only proven stale imports, validates, commits and reports. Test-only cleanup requires no Capsule unless production scope unexpectedly changes.
-  validation: pending
-  commit: pending
+  history_and_ownership: All eight imports originated before the current fixture path (the split/move history includes `66e13efd9c`, `2af4f15479`, and `e6a7368810`). Commit `0a9d202907` migrated affected config construction from `ConfigBuilder::default()` to the crate-owned `config_builder()` helper but left the test-scope imports behind. Exact symbol scans found no direct, qualified, cfg-gated, included, or macro-expanded `ConfigBuilder` consumer in any of the eight scopes. `app_server_session`, `history_cell`, `onboarding/auth`, `status/helpers`, and `status/tests` call `crate::config_builder()`; `lib.rs` tests call the parent helper through `use super::*`; `app/tests` and `chatwidget/tests` retain no builder consumer. The production `lib.rs` import remains the sole owner of the helper's return type and `ConfigBuilder::default()` implementation.
+  implementation: Removed only the eight stale test-scope `crate::legacy_core::config::ConfigBuilder` imports. No fixture, assertion, cfg, macro, production import, import ordering, or behavior changed.
+  independent_review: Fixed reviewer `/self/owner_dev/reviewer` returned Pass with no findings. Review explicitly checked chatwidget child modules for hidden `pub(super)` re-export consumers, cfg/include/macro paths, preservation of the production `lib.rs` owner, and progress evidence accuracy.
+  next_action: PM may merge the owner commit into canonical. Test-only cleanup requires no Runtime Capsule.
+  validation: Focused module families passed: app-server-session 19/19, chatwidget 586/586, history-cell 92/92, onboarding auth 11/11, status helpers 4/4, status 41/41, and a direct `lib.rs` test 1/1. The app family selected 132 tests and ran at least 50 successfully before the existing `app::tests::interrupt_without_active_turn_is_treated_as_handled` stack-overflowed; the exact test reproduces alone with SIGABRT, so full codex-tui is isolated as baseline-infeasible rather than attributed to this import-only diff. `cargo check -p codex-tui --all-targets --locked` and workspace `cargo check --workspace --all-targets --locked` pass; the latter reports only the explicitly out-of-scope `padded_emoji` and CLI doctor warnings, proving all eight target warnings are gone. Target package rustfmt check is blocked by pre-existing import-order diffs in unchanged TUI files (and `status/tests.rs` ordering outside the deleted line); no mass formatting was applied. `git diff --check` passes.
+  commit: code `4e990d52e`
 
 - id: code-health-97-agent-role-session-layer-ownership
   owner: /self/owner_dev
