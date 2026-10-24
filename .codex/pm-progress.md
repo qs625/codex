@@ -45,18 +45,36 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-141-core-local-hotspot-discovery
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: code-health-140 NO-GO; canonical main `971f04cfa`
   files: `codex-rs/core/src` production code, excluding provider transport/retry, model-context compaction/recovery state machines, tool execution side effects and prior code-health owners
   base_commit: 541c69617
-  status: discovery_in_progress
+  status: discovery_complete_no_go_scope_absent
   objective: Identify at most one measurable local CPU/allocation or repeated-read hotspot on a bounded request/turn path with a narrow existing owner, or return NO-GO.
   constraints: Read-only discovery; no product edits, protocol/schema/API/cache/state-machine changes, provider/network concurrency, recovery semantic changes or speculative abstraction.
   go_gate: Candidate must show real repeated work or allocation scaling with an identified input, preserve exact ordering/error/model-visible context semantics, fit one narrow owner and admit focused regression or benchmark evidence. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO.
+  audit_decision: NO-GO because the specified `codex-rs/core/src` scope does not exist at either the product baseline or current HEAD. Historical commit `8a298e0e1b` split and deleted the old core crate; its responsibilities now span several narrow crates. Expanding the task implicitly would violate the bounded single-owner scope and collide with explicit provider, recovery and tool-execution exclusions.
+  next_action: Closed without implementation; select one current narrow crate as a new tranche.
+  validation: Filesystem, tree and history existence checks only; no product files changed and no tests or builds run.
+  commit: progress-only
+
+- id: code-health-142-thread-history-local-hotspot-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: code-health-141 scope correction; canonical main after its progress commit
+  files: `codex-rs/thread-history/src` production code only
+  base_commit: 21d11d413
+  status: queued
+  objective: Identify at most one measurable repeated local CPU/allocation/read hotspot on a history projection or persistence-boundary preparation path with a narrow existing owner, or return NO-GO.
+  constraints: Read-only discovery; no product edits, storage schema/API/cache changes, model-context or compact semantics, loaded/live history authority changes, external side effects or speculative indexes.
+  go_gate: Candidate must show real repeated work scaling with an identified input, preserve exact item ordering/content/error/snapshot semantics, fit the existing crate boundary and admit focused non-wall-clock evidence. Otherwise NO-GO.
+  next_action: Commit the 141 decision, then dispatch the fixed canonical owner.
   validation: pending
   commit: none
 
