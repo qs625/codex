@@ -33,16 +33,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `9f7da01d3`; independent of code-health-71
   files: `codex-rs/config-types/Cargo.toml`, `codex-rs/config-types/src/memories.rs`, and the exact lockfile edge only if required
   base_commit: `9f7da01d3`
-  status: owner_deving
+  status: pending_canonical_merge
   design_intent: Restore the narrow test-only dependency ownership needed by config-types memory tests without expanding the production dependency graph or changing test semantics.
   current_problem_model: Canonical workspace all-target check fails at `config-types/src/memories.rs:261` because the lib-test target calls `tempfile::tempdir()` while `codex-config-types` does not declare `tempfile`; current `[dev-dependencies]` contains only `pretty_assertions`.
   invariants: Production dependencies, public API, memory config behavior, test assertions and unrelated crates remain unchanged.
   prohibited_paths: No production dependency, no replacement ad-hoc temporary-directory implementation, no test deletion/ignore, no warning suppression, no bundling permissions-service-api, skill-service or unrelated warnings.
   expected_shape: Audit declaration ownership and split history, then add or restore only the directly required test dependency under `[dev-dependencies]`; update the lockfile only if Cargo requires an exact package edge.
   regression_matrix: Config-types all-target check and full tests; exact dependency graph inspection; workspace all-target progression to the next independent failure; target formatting if source changes; `git diff --check`; fixed reviewer Pass.
-  next_action: Owner is auditing direct use, split history and dependency ownership before the minimal dev-dependency repair and fixed-reviewer review.
-  validation: Canonical `cargo check --manifest-path codex-rs/Cargo.toml --workspace --all-targets --locked` currently reaches config-types and fails with unresolved `tempfile` at `src/memories.rs:261`; app-server-protocol and state warnings are independent and excluded.
-  commit: pending
+  next_action: PM merge the owner commits to canonical. This test-only dependency repair requires no Runtime Capsule.
+  validation: History shows `config-types` was split out by `428b278d3f`; later commit `3a1f1da713` added the compact replacement-file contract test with its direct `tempfile::tempdir()` call but did not add a config-types manifest or lockfile edge. Current inventory confirms this is config-types' only direct tempfile use and that the real temporary directory is required to construct a platform-correct absolute path; no narrower existing helper owns it. The fix adds exactly `tempfile = { workspace = true }` under config-types `[dev-dependencies]` plus the matching `codex-config-types` lockfile package edge; `memories.rs`, production dependencies/API and assertions are unchanged. Fixed reviewer returned Pass with no blocking finding. `cargo check --manifest-path codex-rs/Cargo.toml -p codex-config-types --all-targets --locked` passes; full config-types tests pass 26/26. Cargo tree proves tempfile is absent from the normal graph and present only in the direct dev graph. Workspace all-target advances beyond config-types and next fails independently in permissions-service-api tests on missing `pretty_assertions`/`tempfile` and skill-service tests on missing `SkillConfigLayerEntry`; none were bundled. No source changed, so rustfmt was not run. `git diff --check` passes and existing user artifacts remain untouched.
+  commit: owner staging `bcafb8a3f`; owner code `a9fda6ccf`; progress commit pending.
 
 - id: code-health-86-model-provider-info-test-module-owner
   owner: /self/owner_dev
