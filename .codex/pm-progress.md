@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-150-agent-runtime-flat-source-audit
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_code_discovery
+  depends_on: independent of command-service NO-GO; canonical main `24387d0d4`
+  files: tracked `codex-rs/agent-runtime/src/*.rs` flat files only
+  base_commit: 24387d0d4
+  status: discovery_in_progress
+  objective: Inventory the agent-runtime flat module/test graph and identify at most one coherent group of unreachable split-era source or test copies, or return NO-GO.
+  constraints: Read-only discovery; no goal lifecycle/state, role, registry, status or tool-session behavior changes; no cross-crate refactor proposal.
+  go_gate: Candidates must lack Rust/non-Rust consumers, have clear canonical ownership and preserve any unique dormant tests; cfg/test/path modules require explicit proof. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs a complete fifteen-file reachability inventory.
+  validation: pending
+  commit: none
+
 - id: code-health-149-command-service-flat-source-audit
   owner: /self/owner_main
   reviewer: not required (discovery-only NO-GO)
