@@ -534,6 +534,108 @@ async fn record_stage1_output_usage_updates_usage_metadata() {
 }
 
 #[tokio::test]
+async fn record_stage1_output_usage_handles_empty_and_missing_inputs() {
+    let codex_home = unique_temp_dir();
+    let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+    let missing = ThreadId::from_string(&Uuid::new_v4().to_string()).expect("missing id");
+
+    assert_eq!(
+        runtime
+            .record_stage1_output_usage(&[])
+            .await
+            .expect("record empty usage"),
+        0
+    );
+    assert_eq!(
+        runtime
+            .record_stage1_output_usage(&[missing])
+            .await
+            .expect("record missing usage"),
+        0
+    );
+
+    let _ = tokio::fs::remove_dir_all(codex_home).await;
+}
+
+#[tokio::test]
+async fn record_stage1_output_usage_chunks_distinct_ids_and_preserves_multiplicity() {
+    let codex_home = unique_temp_dir();
+    let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+    let thread_ids = (1..=401_u128)
+        .map(|value| {
+            ThreadId::from_string(&Uuid::from_u128(value).to_string()).expect("stable thread id")
+        })
+        .collect::<Vec<_>>();
+    let existing = [thread_ids[0], thread_ids[400]];
+
+    for (index, thread_id) in existing.into_iter().enumerate() {
+        runtime
+            .upsert_thread(&test_thread_metadata(
+                &codex_home,
+                thread_id,
+                codex_home.join(format!("workspace-{index}")),
+            ))
+            .await
+            .expect("upsert existing thread");
+        sqlx::query(
+            r#"
+INSERT INTO stage1_outputs (
+    thread_id,
+    source_updated_at,
+    raw_memory,
+    rollout_summary,
+    generated_at,
+    usage_count
+) VALUES (?, ?, ?, ?, ?, NULL)
+            "#,
+        )
+        .bind(thread_id.to_string())
+        .bind(100_i64 + index as i64)
+        .bind("raw memory")
+        .bind("summary")
+        .bind(100_i64 + index as i64)
+        .execute(runtime.pool.as_ref())
+        .await
+        .expect("insert stage1 output");
+    }
+
+    let mut requested = thread_ids;
+    requested.extend(existing);
+    let updated_rows = runtime
+        .record_stage1_output_usage(&requested)
+        .await
+        .expect("record chunked stage1 usage");
+    assert_eq!(updated_rows, 4);
+
+    let mut last_usage = None;
+    for thread_id in existing {
+        let row =
+            sqlx::query("SELECT usage_count, last_usage FROM stage1_outputs WHERE thread_id = ?")
+                .bind(thread_id.to_string())
+                .fetch_one(runtime.pool.as_ref())
+                .await
+                .expect("load updated stage1 output");
+        assert_eq!(
+            row.try_get::<i64, _>("usage_count").expect("usage_count"),
+            2
+        );
+        let current_last_usage = row.try_get::<i64, _>("last_usage").expect("last_usage");
+        assert!(current_last_usage > 0);
+        if let Some(last_usage) = last_usage {
+            assert_eq!(current_last_usage, last_usage);
+        } else {
+            last_usage = Some(current_last_usage);
+        }
+    }
+
+    let _ = tokio::fs::remove_dir_all(codex_home).await;
+}
+
+#[tokio::test]
 async fn get_phase2_input_selection_prioritizes_usage_count_then_recent_usage() {
     let codex_home = unique_temp_dir();
     let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())

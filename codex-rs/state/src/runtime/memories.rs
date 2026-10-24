@@ -15,12 +15,14 @@ use chrono::Duration;
 use sqlx::Executor;
 use sqlx::QueryBuilder;
 use sqlx::Sqlite;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 const JOB_KIND_MEMORY_STAGE1: &str = "memory_stage1";
 const JOB_KIND_MEMORY_CONSOLIDATE_GLOBAL: &str = "memory_consolidate_global";
 const MEMORY_CONSOLIDATION_JOB_KEY: &str = "global";
 const PHASE2_SUCCESS_COOLDOWN_SECONDS: i64 = 6 * 60 * 60;
+const STAGE1_USAGE_UPDATE_CHUNK_SIZE: usize = 400;
 
 const DEFAULT_RETRY_REMAINING: i64 = 3;
 
@@ -69,24 +71,51 @@ WHERE kind = ? OR kind = ?
         }
 
         let now = Utc::now().timestamp();
+        let mut usage_increments = BTreeMap::<String, usize>::new();
+        for thread_id in thread_ids {
+            *usage_increments.entry(thread_id.to_string()).or_default() += 1;
+        }
+
         let mut tx = self.pool.begin().await?;
         let mut updated_rows = 0;
 
-        for thread_id in thread_ids {
-            updated_rows += sqlx::query(
-                r#"
+        let usage_increments = usage_increments.into_iter().collect::<Vec<_>>();
+        for chunk in usage_increments.chunks(STAGE1_USAGE_UPDATE_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new("WITH input(thread_id, increment) AS (");
+            builder.push_values(chunk, |mut row, (thread_id, increment)| {
+                row.push_bind(thread_id).push_bind(*increment as i64);
+            });
+            builder.push(
+                r#")
 UPDATE stage1_outputs
 SET
-    usage_count = COALESCE(usage_count, 0) + 1,
-    last_usage = ?
-WHERE thread_id = ?
+    usage_count = COALESCE(usage_count, 0) + (
+        SELECT increment
+        FROM input
+        WHERE input.thread_id = stage1_outputs.thread_id
+    ),
+    last_usage =
                 "#,
-            )
-            .bind(now)
-            .bind(thread_id.to_string())
-            .execute(&mut *tx)
-            .await?
-            .rows_affected() as usize;
+            );
+            builder.push_bind(now);
+            builder.push(
+                r#"
+WHERE thread_id IN (SELECT thread_id FROM input)
+RETURNING thread_id
+                "#,
+            );
+
+            for row in builder.build().fetch_all(&mut *tx).await? {
+                let thread_id = row.try_get::<String, _>("thread_id")?;
+                let increment_index = chunk
+                    .binary_search_by(|(candidate, _)| candidate.cmp(&thread_id))
+                    .map_err(|_| {
+                        anyhow::anyhow!(
+                            "stage1 usage update returned an unexpected thread id: {thread_id}"
+                        )
+                    })?;
+                updated_rows += chunk[increment_index].1;
+            }
         }
 
         tx.commit().await?;
