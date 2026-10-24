@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-147-remove-orphaned-skill-service-tests
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_test_discovery
+  depends_on: code-health-146 canonical `bb4afd454`; parent modules deleted after proof of unreachability
+  files: `codex-rs/skill-service/src/injection_tests.rs`, `codex-rs/skill-service/src/invocation_utils_tests.rs`
+  base_commit: 80bf28528
+  status: discovery_in_progress
+  objective: Prove the two residual test files are unreachable orphaned copies whose active equivalents live in `skill-service-api`, then delete them; otherwise return NO-GO.
+  constraints: Discovery first; no deletion of API tests, no production/Cargo/BUILD/module changes and no unrelated cleanup.
+  go_gate: Both files must lack any reachable parent/path/include consumer, their active test coverage must be mapped to API equivalents, and deletion must preserve both crate test inventories. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs bounded reachability and coverage-equivalence discovery.
+  validation: pending
+  commit: none
+
 - id: code-health-145-skill-render-hotspot-discovery
   owner: /self/owner_main
   reviewer: not required (discovery-only NO-GO)
