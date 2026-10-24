@@ -31,18 +31,18 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   branch: `fix/code-health-85-tool-types-discovery-test-owner`
   task_type: backend_unit_test_dependency_contract_fix
   depends_on: canonical `38b336f68`; independent of code-health-71
-  files: `codex-rs/tool-types/src/tool_discovery_tests.rs`, `codex-rs/tool-types/Cargo.toml`, lockfile only if dependency ownership requires it
-  base_commit: `38b336f68`
-  status: staging
+  files: `codex-rs/tool-types/src/tool_discovery_tests.rs` only
+  base_commit: `1f56211cb`
+  status: pending_canonical_merge
   design_intent: Restore tool-types discovery test compilation by aligning four tool schema/type references with their current owner through the narrowest test-only boundary, without creating a production dependency cycle or duplicate DTOs.
-  current_problem_model: `tool_discovery_tests.rs` imports `JsonSchema`, `ResponsesApiTool`, `ToolSpec` and qualifies `LoadableToolSpec` through unresolved crate `tool_service_api`. Owner must determine whether these types moved, are re-exported by tool-types, or require a missing dev-dependency.
+  current_problem_model: Split commit `84780e92c0` changed tool-types' own discovery tests to reference the upper-layer `tool_service_api`, even though all four contracts are declared by tool-types and the service API only depends on and re-exports them. The stale references no longer resolve and adding the reverse dependency would create a package cycle.
   invariants: Tool discovery schema/output behavior, production dependency direction, public types and test expectations remain unchanged.
   prohibited_paths: No production dependency without graph evidence, no local type duplication, no changing test fixtures/assertions, no circular dependency, no warning suppression, and no bundling skill-service/config-types failures.
   expected_shape: Audit declarations/re-exports/dependency graph/history; prefer current-owner imports already available to tests, otherwise add only an evidence-backed dev-dependency if acyclic and truly test-owned.
   regression_matrix: Tool-types all-target and full tests; focused tool-discovery tests nonzero; cargo tree proves dependency scope and no cycle; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Commit staging, sync/branch dev and dispatch owner.
-  validation: Canonical tool-types all-target fails with three E0432 imports and one E0433 qualified `LoadableToolSpec` reference in `tool_discovery_tests.rs`.
-  commit: Pending.
+  next_action: PM merge owner commits into canonical main. This changes unit-test imports only and requires no Runtime Capsule delivery.
+  validation: Owner read the complete discovery test, crate exports/manifests and type declarations, and audited dependency history/graph. `JsonSchema`, `ResponsesApiTool`, `ToolSpec` and `LoadableToolSpec` are declared and exported by tool-types; codex-tool-service-api has the one-way production dependency on tool-types and merely re-exports them. Adding a reverse dev edge would create `tool-types -> codex-tool-service-api -> tool-types`, so the fix adds no dependency. It removes all four stale `tool_service_api` references: `JsonSchema` and `ResponsesApiTool` now import explicitly from the owner crate root, while `ToolSpec` and `LoadableToolSpec` remain available through the parent `tool_discovery` module and `use super::*`. Fixed reviewer first caught the child-module scope distinction, then returned Pass after the two explicit owner imports were added. `cargo check -p tool-types --all-targets --locked` passes; focused discovery tests run 3/3 and full tool-types tests run 18/18. Cargo tree shows tool-types has no service API normal or dev edge, while codex-tool-service-api retains its one-way normal edge to tool-types. Workspace all-target advances beyond tool-types and next fails independently because model-service-api references a missing test file, skill-service lacks `SkillConfigLayerEntry`, and config-types tests lack `tempfile`; none were bundled. Target rustfmt and `git diff --check` pass. Existing user artifacts remain untouched.
+  commit: owner `c0268a285`; owner progress recorded by the following commit; canonical merge pending; no Runtime Capsule required.
 
 - id: code-health-84-analytics-thread-test-fixture-ownership
   owner: /self/owner_dev
