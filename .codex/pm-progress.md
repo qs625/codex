@@ -50,7 +50,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `dce439165`; code-health-121 enumeration contract; independent of the canonical 119/120/121 Capsule build
   files: `codex-rs/app-server/src/request_processors/thread_processor/start.rs::restore_active_event_subscription_threads_on_startup_inner`, its direct loader/runtime calls and focused startup tests only
   base_commit: `dce439165`
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether startup restoration of S active subscription threads serially owns independent per-thread loads and can use an existing bounded-concurrency pattern or narrower skip boundary without changing startup, failure or lifecycle semantics.
   constraints: Read-only audit first; no change to the code-health-121 enumeration/store contract, no unbounded fan-out, no startup completion redefinition, no swallowed failures beyond the existing warn-and-continue contract, no schema/cache/state, and no app-wide executor abstraction.
   go_gate: Prove exact caller frequency, per-ID call chain and shared-resource/ordering dependencies; quantify serial versus bounded-concurrent critical path and load count; identify an existing concurrency primitive/pattern and a deterministic regression matrix. Otherwise return NO-GO.
@@ -60,9 +60,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Already-loaded IDs still run the full ensure path because it repairs persisted live metadata. List failure remains warn-and-return; per-ID failure remains warn-and-continue; cancellation still drops the outer bounded stream; no duplicate-ID dedup or per-key scheduler is added because production stores already return unique IDs.
   implementation: One production/test file, +138/-7. A file-private concurrency constant and bounded unordered consumer wrap exactly the per-ID ensure attempt; every completion retains its thread ID and original info/warn handling. No per-ID task is detached, the outer future consumes all results, and no loader, enumeration, readiness, trait or subscription-contributor code changed.
   independent_review: Fixed reviewer returned first-round Pass, confirming boundedness, wait-all, all-attempt/error continuation, unchanged logging semantics, no detached loader and deterministic semaphore coverage.
-  next_action: PM accepted the single-file implementation and boundary. Merge by Git into canonical main and rerun the concurrency test, existing startup restore integration test and app-server debug build.
-  validation: Owner passed the new bounded-concurrency test, existing startup restore integration test, app-server no-run compilation and debug build, targeted rustfmt and diff check.
-  commit: owner `851bcd903220bf98cea27b0f1c278461ca374652`; canonical merge pending
+  next_action: Low-risk startup performance change is merged; include in the next complete Runtime Capsule after the newly installed 119/120/121 batch.
+  validation: Owner passed the new bounded-concurrency test, existing startup restore integration test, app-server no-run compilation and debug build, targeted rustfmt and diff check. Canonical main reran the bounded-concurrency test, existing startup restore integration test and app-server debug build successfully.
+  delivery: `pending_capsule_delivery` from canonical merge `1c5a78be5`; current installed release is `sha256:ea01b79e556c440272a144609d0ccb059b303fa9b98d183b916db87984940994` from source `7fdc45d39b923f178fa4d493fa5cede962e03302`.
+  commit: owner `851bcd903220bf98cea27b0f1c278461ca374652`; canonical merge `1c5a78be5`
 
 - id: code-health-121-active-file-subscription-enumeration-audit
   owner: /self/owner_dev
