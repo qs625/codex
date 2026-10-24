@@ -11,6 +11,8 @@ use plugin_service_api::plugin_namespace_for_skill_path;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;
 use serde::Deserialize;
+#[cfg(test)]
+use skill_service_api::SkillConfigLayerEntry;
 use skill_service_api::SkillConfigLayerStack;
 use skill_service_api::SkillConfigLayerStackOrdering;
 use skill_service_api::model::SkillDependencies;
