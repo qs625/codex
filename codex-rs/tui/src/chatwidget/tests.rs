@@ -20,7 +20,6 @@ pub(super) use crate::chatwidget::realtime::RealtimeConversationPhase;
 pub(super) use crate::diff_model::FileChange;
 pub(super) use crate::history_cell::UserHistoryCell;
 pub(super) use crate::legacy_core::config::Config;
-pub(super) use crate::legacy_core::config::ConfigBuilder;
 pub(super) use crate::legacy_core::config::Constrained;
 pub(super) use crate::legacy_core::config::ConstraintError;
 pub(super) use crate::model_catalog::ModelCatalog;

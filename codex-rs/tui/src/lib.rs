@@ -1842,7 +1842,6 @@ fn should_show_login_screen(login_status: LoginStatus, config: &Config) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy_core::config::ConfigBuilder;
     use crate::legacy_core::config::ConfigOverrides;
     use crate::legacy_core::config::ProjectConfig;
     use app_server_protocol::AskForApproval;
