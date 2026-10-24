@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-80-state-dto-test-fixture-ownership
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-80-state-dto-test-fixture-ownership`
+  task_type: backend_test_fixture_schema_contract_fix
+  depends_on: canonical `eeadf1f17`; completes the validation blocker for code-health-79; independent of code-health-71
+  files: `codex-rs/state/src/extract.rs`, `codex-rs/state/src/model/thread_metadata.rs`, `codex-rs/state/src/runtime/threads.rs` test fixtures only
+  base_commit: `eeadf1f17`
+  status: staging
+  design_intent: Bring five state test fixtures up to the current authoritative DTO schema with semantically correct neutral values, without weakening explicit fixture intent or changing production behavior.
+  current_problem_model: State all-target compilation now has exactly five E0063 errors: four `SessionMeta` fixtures omit `external_reconnect`, and one `ThreadMetadata` fixture omits `root_thread_mode`. These fields were added to authoritative DTOs after the fixtures were written.
+  invariants: Fixture scenarios, persisted/extracted values under test, production DTO defaults, serialization and runtime behavior remain unchanged.
+  prohibited_paths: No wildcard/default update that hides future required fields without justification, no DTO/schema change, no changing asserted scenario semantics, no warning suppression, no bundling rmcp/protocol warnings or failures.
+  expected_shape: Audit each field's type/default/meaning and relevant fixture scenario/history; add the explicit neutral value appropriate to each existing test, preserving intentionally explicit fixture construction.
+  regression_matrix: State all-target check and full state tests; nonzero focused log-db and memory tests completing code-health-79 validation; exact five-fixture inventory; workspace all-target progression with next independent failure recorded; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit staging, sync/branch the dev checkout and dispatch owner.
+  validation: Canonical state all-target now reports only four missing `SessionMeta.external_reconnect` fields (`extract.rs:381,522`, `runtime/threads.rs:2428,2489`) and one missing `ThreadMetadata.root_thread_mode` (`model/thread_metadata.rs:253`).
+  commit: Pending.
+
 - id: code-health-79-state-test-scope-ownership
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -31,16 +51,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical code base `504377457`; staged from `cca62e34f`; independent of pending code-health-71 Windows-only branch
   files: six test-only files: `state/src/log_db.rs`, shared `runtime/memories/tests.rs`, and four memory test leaves with assertions
   base_commit: `cca62e34f`
-  status: pending_canonical_merge
+  status: canonical_merged_pending_dependent_validation
   design_intent: Restore state all-target compilation by making tests import their current runtime/type and assertion-macro owners explicitly, eliminating accidental glob-import ownership without changing state behavior or test expectations.
   current_problem_model: The split module tree left log-db tests relying on `StateRuntime` from an implicit parent scope. Memory `tests.rs` imported `pretty_assertions::assert_eq` despite containing no assertions, and four leaf modules inherited that macro through one or two `use super::*` layers, making all 97 leaf assertions ambiguous with the standard prelude macro.
   invariants: State runtime/database behavior, memory selection semantics, production API/visibility, test bodies and expectations remain unchanged.
   prohibited_paths: No production re-export solely for tests, no broad visibility change, no replacing/removing assertions, no blanket warning allow, no mass formatting, and no bundling protocol/MCP warnings or unrelated test failures.
   expected_shape: Import `crate::StateRuntime` inside log-db tests; remove the unused/leaking macro import from shared memory `tests.rs`; import `pretty_assertions::assert_eq` directly in each of the four assertion-owning leaf modules without changing assertion bodies.
   regression_matrix: State all-target check and full state tests; exact error/reference inventory; focused log-db and memory test subsets nonzero; workspace all-target progression with next independent failure recorded; targeted rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: PM may merge owner code and progress commits into canonical, then schedule the independent five state DTO-fixture `E0063` errors as the next tranche. This test-only scope fix requires no Runtime Capsule delivery.
+  next_action: Code is canonical at `eeadf1f17`; after code-health-80 fixes the five independent DTO fixture errors, rerun full state checks/tests and nonzero focused subsets to close this tranche. This test-only scope fix requires no Runtime Capsule delivery.
   validation: Initial `cargo check --manifest-path codex-rs/Cargo.toml -p state --all-targets --message-format short` produced 107 errors: five missing `StateRuntime` references, 97 ambiguous `assert_eq` uses across four leaves (31/21/15/30), and five independent DTO fixture `E0063` errors. History traced the memory layout and leaking shared macro import to split-core commit `dbb995ef036`; log-db tests lost their implicit runtime owner during the broader split. Owner changed only six test files (five additions, one deletion): one explicit `crate::StateRuntime`, removal of the unused shared macro import, and four explicit leaf `pretty_assertions::assert_eq` imports. Fixed reviewer returned Pass and confirmed all 97 assertions are covered with no missed leaf or production scope change. Post-fix state all-target and full state test commands report none of the 102 target errors and stop only at the five pre-existing independent DTO fixture `E0063` errors (`SessionMeta.external_reconnect` in `extract.rs`/`runtime/threads.rs`, `ThreadMetadata.root_thread_mode` in `model/thread_metadata.rs`), so the test binary cannot be produced and the six log-db/38 memory tests cannot execute in this tranche; static source inventory proves those focused subsets remain nonzero. Workspace all-target progressed beyond state compilation scheduling and failed independently in `codex-rmcp-client` tests on three unresolved `codex_exec_server` imports, while retaining unrelated warnings; none were bundled. Target rustfmt passed for all six files (stable-channel unstable-option warnings only); exact owner/reference inventory and `git diff --check` passed. Existing user artifacts remained untouched.
-  commit: owner `b4b1b836b`; owner progress pending.
+  commit: owner `b4b1b836b`; owner progress `eeadf1f17`; canonical merge `eeadf1f17`.
 
 - id: code-health-78-sandboxing-api-shell-escalation-test-module-owner
   owner: /self/owner_dev
