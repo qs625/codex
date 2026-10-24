@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-129-dynamic-tools-batch-insert-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_state_write_batching_audit
+  depends_on: canonical current main; independent of code-health-127 and claim state machine
+  files: `codex-rs/state/src/runtime/threads.rs::persist_dynamic_tools`, direct callers and focused persistence tests only
+  base_commit: pending sync to current canonical
+  status: audit_in_progress
+  objective: Determine whether N serial dynamic-tool INSERT…ON CONFLICT DO NOTHING statements in one transaction can be replaced by QueryBuilder chunked multi-row inserts while preserving first-write/position/partial-existing/error semantics.
+  constraints: Read-only audit first; no schema/index/API change, no replacement semantics, no tool reordering, no weakened JSON serialization errors and no dynamic-tool lifecycle rewrite.
+  go_gate: Prove multi-row conflict behavior for empty/full/partial-existing positions, bind limits and transaction rollback; quantify N statements to bounded chunks and provide focused tests. Otherwise return NO-GO.
+  next_action: Fixed owner audits in parallel with the canonical code-health-127 Capsule build and returns a full implementation brief or NO-GO. No product-code change is authorized yet.
+  validation: pending
+  commit: pending
+
 - id: code-health-128-memory-startup-claim-batching-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,13 +50,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-127 canonical merged; independent of its usage-update method
   files: `codex-rs/state/src/runtime/memories.rs::claim_stage1_jobs_for_startup`, `try_claim_stage1_job` and direct claim tests/callers only
   base_commit: pending sync to current canonical
-  status: audit_in_progress
+  status: no_go_complete
   objective: Determine whether startup memory claim selection performs one claim transaction/query per scanned thread and whether selection plus claims can be narrowed or batched without weakening lease, concurrency-cap or first-winner semantics.
   constraints: Read-only audit first; no schema/index/state-machine change, no overclaim beyond max_claimed/max_running_jobs, no weakened compare-and-set/lease ownership, no changed ordering/filtering and no broad memory pipeline rewrite.
   go_gate: Map selection and per-candidate claim SQL/transactions, concurrent claimant races and return ordering; quantify scan_limit/max_claimed queries before/after; identify a single SQL or existing transaction boundary that preserves atomic claim semantics and focused tests. Otherwise return NO-GO.
-  next_action: Fixed owner performs the bounded audit and returns a complete implementation brief or NO-GO. No product-code change is authorized yet.
-  validation: pending
-  commit: pending
+  audit_decision: NO-GO. Each candidate claim's independent BEGIN IMMEDIATE/commit is part of the concurrent lease contract: it lets workers interleave at candidate boundaries, serializes global running-cap checks and preserves first-winner/token ownership. Candidate k failure rolls back only k while earlier successful claims remain durable.
+  before_after_ownership: Current cost is one selection query plus C independent claim transactions with 1–4 statements each. A shared transaction saves begin/commit pairs but monopolizes the writer lock, changes worker fairness/slot allocation and changes partial-error durability. A single statement would duplicate the full watermark/lease/retry/backoff/running-cap state machine and cannot prove updated-desc processing/RETURNING order. Exact chunk size preserving semantics is therefore one.
+  evidence: Selection returns up to 5000 ordered candidates; default max_claimed is two but unreachable/backoff candidates can force many attempts. Existing two-runtime tests prove same-thread first winner and different-thread global cap under SQLite single-writer serialization.
+  next_action: Pause batching. A future optimization may conservatively reduce C through measured selection prefiltering while retaining per-candidate CAS transactions, but must not duplicate claim eligibility rules without a shared owner.
+  validation: Read-only selection/claim/state-machine/concurrency audit; no product change or tests.
+  commit: none
 
 - id: code-health-127-memory-usage-batch-update-audit
   owner: /self/owner_dev
