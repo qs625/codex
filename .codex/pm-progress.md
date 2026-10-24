@@ -24,6 +24,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-167-package-startup-contract-test-diagnosis
+  owner: /self/owner_main
+  reviewer: pending only if a fix is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_baseline_test_diagnosis
+  depends_on: code-health-166 validation exposed one package-mac-app source-regex failure that reproduces on its base
+  files: `apps/root-worker-prototype/scripts/package-mac-app.test.cjs` startup contract assertion and the exact main startup block it inspects
+  base_commit: 17193b241
+  status: diagnosis_in_progress
+  objective: Determine whether the failing assertion represents a real payload readiness ordering regression, a stale brittle source assertion or an unsupported packaging expectation, then identify the correct test owner.
+  constraints: Read-only. No product/test edits, packaging execution, Runtime Capsule build or changes to startup/recovery ordering.
+  next_action: Fixed canonical owner reproduces the exact test, compares the assertion with current and introducing commits, and traces behavior-level tests for the same contract.
+  validation: pending
+  commit: none
+
 - id: code-health-166-renderer-health-bridge-reachability
   owner: /self/owner_main
   reviewer: pending only if a deletion is approved
