@@ -24,6 +24,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-159-spawn-agent-schema-fixture-diagnosis
+  owner: /self/owner_main
+  reviewer: pending only if a fix is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_test_failure_diagnosis
+  depends_on: code-health-158 observed an existing focused fixture failure after a signature-only None adaptation
+  files: `thread-service` built-tools spawn-agent schema test and its tool exposure/config fixture path
+  base_commit: 591591ebe
+  status: diagnosis_in_progress
+  objective: Reproduce and determine whether the missing spawn_agent schema description is a baseline test-fixture defect, a real product regression or environment/config drift, without implementing a fix.
+  constraints: Read-only diagnosis; no product/test edits, no tool exposure behavior changes and no broad suite execution.
+  next_action: Fixed canonical owner reproduces the exact test, traces schema construction and compares the signature-only 158 delta against its parent.
+  validation: pending
+  commit: none
+
 - id: code-health-158-turn-local-hotspot-followup
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
