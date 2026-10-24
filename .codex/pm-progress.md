@@ -33,16 +33,18 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `8cd4c9361` and pending-delivery code-health-119; independent of code-health-71
   files: `codex-rs/app-server/src/request_processors/thread_processor/listing.rs` projection/reconciliation helpers and only directly connected live runtime/state/git/directory APIs
   base_commit: `8cd4c9361`
-  status: owner_implementation_dispatched
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Find at most one remaining N-per-row or duplicate live fact read/write owner in `project_listed_threads`, especially lifecycle overlay, persisted reconciliation or live git projection, that can be batched, skipped or narrowed without changing lifecycle authority or notification ordering.
   constraints: Read-only; no protocol/schema/cache/state, no change to metadata-only/history contract, no lifecycle inference rewrite, no loss of stale-status reconciliation, no special casing tool/provider/UI names, and no revisiting code-health-119's store-layer N+1.
   go_gate: Quantify exact per-row operations for cold/live/mixed pages, prove one owner is redundant or batchable using an existing narrow runtime/state boundary, preserve store order and serialized mutations/notifications, and provide a bounded regression matrix. Otherwise NO-GO.
   audit_decision: GO. `project_listed_threads` currently requests directory metadata for all N rows before lifecycle evidence exists, but `apply_live_thread_metadata_overlay` discards it immediately unless `has_live_metadata_evidence` is true. The directory batch itself performs one unavailable-agent query plus per-memory-miss state metadata and possible spawn-root/tree reads, so cold/evidence-false rows create recurring discarded work.
   before_after_ownership: Before, app-server declares directory ownership for N page rows. After, existing bounded lifecycle/git projection first determines evidence; app-server requests the same exact-ID directory API only for E evidence-positive rows in store order, with E≤loaded≤N. E=0 performs zero directory API/query/point reads; lifecycle, git and serialized reconciliation owners remain unchanged.
   implementation_shape: Production only `listing.rs`: collect evidence-positive IDs from completed projections, fetch directory metadata once before the serialized mutation loop, and apply existing overlay unchanged. Prefer a local pure ID-selection helper/test; no runtime/state API or lifecycle-definition change.
-  next_action: Owner implements, fixed reviewer checks evidence gating/order/race and unchanged serialized writes, then focused app-server tests/build and dev commit.
-  validation: Audit completed at exact base `8cd4c9361`; implementation/review/tests pending.
-  commit: none
+  implementation: Single production/test file, +46/-5. Bounded lifecycle/git projection runs first; a pure selector preserves store order and returns only evidence-positive IDs. Empty selection creates an empty map without calling directory runtime; non-empty selection calls the existing exact-ID batch once. The serialized status/reconciliation/notification/metadata loop is unchanged.
+  independent_review: Fixed reviewer returned first-round Pass, confirming direct evidence gating, 0/1 directory call structure, preserved ID/store order, unchanged mutation/notification sequencing and metadata precedence.
+  next_action: PM accepts and merges owner commit, runs canonical focused test/build, and batches delivery with pending code-health-119.
+  validation: Owner selector test, state-DB-only live-running integration test and loaded runtime activity/outcome matrix pass; app-server debug build and diff check pass.
+  commit: owner `e3c00a70f5fb874b0bb59b914d2535d4d3cc1f3e`
 
 - id: code-health-119-rollout-listing-state-db-audit
   owner: /self/owner_dev
