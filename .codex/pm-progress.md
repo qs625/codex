@@ -26,18 +26,37 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-152-tool-service-source-audit
   owner: /self/owner_main
-  reviewer: pending only if deletion is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_dead_code_discovery
   depends_on: context-manager deletion audit closed NO-GO; canonical main `00668aced`
   files: tracked `codex-rs/tool-service/src/*.rs` flat files only
   base_commit: 00668aced
-  status: discovery_in_progress
+  status: discovery_complete_no_go
   objective: Inventory the tool-service five-file module graph and identify at most one coherent unreachable source group, or return NO-GO.
   constraints: Read-only discovery; no tool dispatch, event, output, session or context behavior changes and no cross-crate refactor proposal.
   go_gate: Candidates must lack Rust/non-Rust consumers with explicit cfg/include/generated evidence and clear ownership. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs a complete five-file reachability inventory.
+  audit_decision: NO-GO. All five files are unconditionally in the sole lib target's production graph: context, event support, concrete outputs and apply-patch support each have direct live callers, while the API sibling owns only contracts/DTOs rather than duplicate implementations.
+  rejected_path: Do not equate private implementation modules with dead code or treat contract/implementation splitting as duplicate ownership.
+  next_action: Closed without implementation.
+  validation: Complete module/caller, cfg/include, Cargo/build, API ownership and history inspection; no files changed or tests/builds run.
+  commit: progress-only
+
+- id: code-health-153-sibling-service-duplicate-scan
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_cross_repo_duplicate_discovery
+  depends_on: skill-service cleanup pattern plus command/agent/context/tool NO-GO evidence
+  files: Rust source files directly under sibling `codex-rs/*-service/src` and `codex-rs/*-service-api/src` pairs only
+  base_commit: c6bf6b556
+  status: queued
+  objective: Use exact content/blob and basename evidence to identify at most one further coherent group of duplicate service/API sources, then prove the non-API copies unreachable; otherwise return NO-GO.
+  constraints: Read-only discovery; exact sibling pairs only, no semantic similarity guessing, no compiled implementation deletion, no behavior/API refactor and no previously closed crates.
+  go_gate: Candidate copies must be exact blobs or byte-identical, the service-side copies must lack module/non-Rust consumers, and API owners must be active. Otherwise NO-GO.
+  next_action: Commit the 152 decision, then dispatch a bounded exact-duplicate scan.
   validation: pending
   commit: none
 
