@@ -33,12 +33,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: none
   files: app-server `thread/read` / `thread/turns/list` processors and provider-neutral live history runtime boundary only
   base_commit: 025e4b756
-  status: discovery_in_progress
+  status: implementation_approved_turns_list_source_selection
   objective: Determine whether loaded/running thread reads still combine persisted history with separately sampled live fields, or route through storage despite an available live runtime, instead of returning one ordered live-runtime snapshot.
   constraints: Read-only audit. Exclude cold/unloaded restore, thread/list navigation metadata, UI projection and runtime behavior changes.
   go_gate: GO only for a reachable loaded/running path with concrete split-read or storage fallback evidence, a narrow provider-neutral ownership target and a regression seam proving one-snapshot ordering/active-state consistency. Otherwise return NO-GO.
-  next_action: Fixed canonical owner traces read/turn-list request routing and live history runtime implementations, then reports one bounded GO candidate or an evidence-backed NO-GO.
-  validation: pending
+  audit_decision: GO. `thread/read` currently composes live metadata, display snapshot, lifecycle and active facts through separately sampled runtime surfaces, and loaded `includeTurns` still reads persisted history for restart facts. Independently, `thread/turns/list` chooses live-or-store history, then performs a second loaded check to choose projection semantics, creating a concrete load/unload TOCTOU and allowing a single response to mix source and reconstruction mode.
+  approved_slice: First implement only `thread/turns/list` source consistency: return a typed `Live` or `Cold` result from the one source-selection operation and use that result for reconstruction/pagination, deleting the later `is_live_thread_loaded` decision. Preserve current live lookup error mapping and cold fallback semantics unless evidence requires a typed error distinction.
+  before_after_ownership: Before, history loading selects a source and response construction independently samples loaded state. After, the history loader owns source selection and carries that fact with the items; response construction is a pure projection of the selected source and cannot mix modes within one request.
+  deferred_scope: `thread/read(includeTurns)` persisted restart-history I/O and a fully atomic copied snapshot containing lifecycle/runtime/active facts require separate design across native/external owners and multi-lock ordering; they are not part of this implementation.
+  forbidden_path: No broad registry/facade, Session handle exposure, schema/UI change, cold-store refactor, thread/read change or speculative multi-lock snapshot.
+  next_action: Fixed canonical owner implements the bounded turns-list source slice, obtains fixed-reviewer approval and runs focused source-selection, ordering/pagination and cold-path tests.
+  validation: Read-only audit established both split-read paths and provider-neutral live history routing; implementation validation pending.
   commit: none
 
 - id: code-health-160-navigation-metadata-only-audit
