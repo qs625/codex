@@ -150,11 +150,13 @@ test("packaged preload exposes bootstrap without the legacy thread-list bridge",
   });
 
   assert.equal(typeof exposedApi.bootstrap, "function");
+  assert.equal(exposedApi.health, undefined);
   assert.equal(exposedApi.listThreads, undefined);
   assert.equal(exposedApi.relaunchApp, undefined);
   await exposedApi.bootstrap();
 
   assert.deepEqual(invocations, [{ channel: "codex:bootstrap", args: [] }]);
+  assert.doesNotMatch(mainSource, /["']codex:health["']/);
   assert.doesNotMatch(mainSource, /codex:listThreads/);
   assert.doesNotMatch(mainSource, /["']codex:relaunchApp["']/);
 });

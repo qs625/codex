@@ -783,16 +783,6 @@ function registerIpcHandler(channel, handler) {
   ipcMain.handle(channel, async (_event, ...args) => handler(...args));
 }
 
-ipcMain.handle("codex:health", async () => {
-  await ensureDefaultWorkspace();
-  await appServerClient.ready();
-  return {
-    ok: true,
-    appServer: appServerClient.status,
-    workspace: defaultWorkspace,
-  };
-});
-
 ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
   showSystemNotification(payload, { Notification }),
 );

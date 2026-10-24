@@ -101,15 +101,6 @@ type TerminalPanelEvent =
 declare global {
   interface Window {
     codexDesktop: {
-      health: () => Promise<{
-        ok: boolean;
-        appServer: {
-          connected: boolean;
-          pid: number | null;
-          mobileConnection?: AndroidConnectionInfo;
-        };
-        workspace: string;
-      }>;
       showSystemNotification: (payload: {
         title: string;
         body?: string | null;

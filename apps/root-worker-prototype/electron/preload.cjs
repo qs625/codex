@@ -50,7 +50,7 @@ const invokeChannels = {
   ...invokeChannelGroup(
     "codex:",
     `
-      health showSystemNotification bootstrap listModels
+      showSystemNotification bootstrap listModels
       readConfig batchWriteConfig readAccount
       getAndroidConnectionInfo:androidConnectionInfo startAccountLogin
       cancelAccountLogin listAgentTypes listThreadProviders selectProjectDirectory
