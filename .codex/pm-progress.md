@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-96-memories-extension-tool-name-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-96-memories-extension-tool-name-owner`
+  task_type: backend_test_contract_ownership_audit
+  depends_on: canonical `e95d304ba`; independent of code-health-71
+  files: `codex-rs/ext/memories/src/tests.rs` and directly affected memories-extension tool registration/name tests only
+  base_commit: `e95d304ba`
+  status: staged_for_owner
+  design_intent: Reconcile the unused `memory_service::memory_extension_tool_name` test import with the current memory-extension registration contract: restore a narrowly missing name assertion if this test module is its intended owner, otherwise delete a proven stale import.
+  current_problem_model: Workspace all-target passes but warns that `memory_extension_tool_name` is unused in `ext/memories/src/tests.rs`; the file uses `memory_extension_tools`. The unused symbol may be residue after helper replacement, or evidence that exact tool-name coverage was silently lost.
+  invariants: Registered memory tool names, schemas, handlers, ordering, public API and production behavior remain unchanged unless a real current regression is first demonstrated and split for separate handling.
+  prohibited_paths: No warning suppression, dummy read, assertion weakening, production behavior change to satisfy a stale test, speculative abstraction, broad memories refactor, or bundling TUI/CLI/agent-runtime warnings.
+  expected_shape: Audit declaration/call sites, test history, neighboring registration/schema/name coverage and generated/provider-visible contract. Prefer deleting the import if exact-name ownership already exists elsewhere; add only the smallest faithful assertion if history proves this module lost that ownership.
+  regression_matrix: Exact symbol/history/coverage inventory; focused memories-extension tests including any affected name/schema cases; crate all-target and full tests; workspace all-target proving the target warning absent; target rustfmt; `git diff --check`; fixed reviewer `/self/owner_dev/reviewer` Pass.
+  next_action: Owner creates the named branch, performs the audit and minimal evidence-backed change, validates, commits and reports merge-ready evidence.
+  validation: pending
+  commit: pending
+
 - id: code-health-95-state-phase2-duplicate-parent-import
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
