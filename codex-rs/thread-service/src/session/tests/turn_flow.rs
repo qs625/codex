@@ -9,6 +9,7 @@ use protocol::protocol::ErrorEvent;
 use protocol::protocol::Event;
 use protocol::user_input::UserInput;
 use serial_test::serial;
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::AtomicBool;
@@ -18,6 +19,170 @@ use std::sync::atomic::Ordering as AtomicOrdering;
 const OLD_CONTEXT_WINDOW_FATAL_PREFIX: &str = "Codex ran out of room in the model's context window";
 const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
     "Start a new thread or clear earlier history before retrying";
+
+fn counted_user_input_projection(input: Vec<UserInput>, count: &Cell<usize>) -> ResponseItem {
+    count.set(count.get() + 1);
+    let item: ResponseInputItem = codex_model_input::response_input_item_from_user_input(input);
+    item.into()
+}
+
+fn input_text_ptr(item: &ResponseItem) -> *const u8 {
+    let ResponseItem::Message { content, .. } = item else {
+        panic!("expected user message response item");
+    };
+    let Some(ContentItem::InputText { text }) = content.first() else {
+        panic!("expected first content item to be input text");
+    };
+    text.as_ptr()
+}
+
+#[test]
+fn deterministic_user_input_projection_is_reused_once() {
+    let text = "x".repeat(protocol::user_input::MAX_USER_INPUT_TEXT_CHARS);
+    let deterministic_inputs = vec![
+        vec![UserInput::Text {
+            text,
+            text_elements: Vec::new(),
+        }],
+        vec![UserInput::Image {
+            image_url: "data:image/png;base64,AA==".to_string(),
+            attachment_id: Some("remote-image".to_string()),
+        }],
+        vec![UserInput::Skill {
+            name: "skill".to_string(),
+            path: "/tmp/SKILL.md".into(),
+        }],
+        vec![UserInput::Mention {
+            name: "app".to_string(),
+            path: "app://connector".to_string(),
+        }],
+        vec![UserInput::BrowserAnnotation {
+            annotation_session_id: "annotation-session".to_string(),
+            browser_tab_id: "tab".to_string(),
+            page_url: "https://example.com".to_string(),
+            page_title: "Example".to_string(),
+            destination_thread_id: "thread".to_string(),
+            comment: "comment".to_string(),
+            selections: Vec::new(),
+        }],
+        vec![
+            UserInput::Text {
+                text: "mixed".to_string(),
+                text_elements: Vec::new(),
+            },
+            UserInput::Image {
+                image_url: "data:image/png;base64,AA==".to_string(),
+                attachment_id: Some("mixed-remote-image".to_string()),
+            },
+            UserInput::Skill {
+                name: "skill".to_string(),
+                path: "/tmp/SKILL.md".into(),
+            },
+            UserInput::Mention {
+                name: "app".to_string(),
+                path: "app://connector".to_string(),
+            },
+            UserInput::BrowserAnnotation {
+                annotation_session_id: "annotation-session".to_string(),
+                browser_tab_id: "tab".to_string(),
+                page_url: "https://example.com".to_string(),
+                page_title: "Example".to_string(),
+                destination_thread_id: "thread".to_string(),
+                comment: "comment".to_string(),
+                selections: Vec::new(),
+            },
+        ],
+    ];
+
+    for input in deterministic_inputs {
+        let count = Cell::new(0);
+        let initial = counted_user_input_projection(input.clone(), &count);
+        let expected = initial.clone();
+        let selected =
+            crate::session::turn::select_user_input_response_item(&input, vec![initial], |input| {
+                counted_user_input_projection(input, &count)
+            });
+
+        assert_eq!(count.get(), 1);
+        assert_eq!(selected, expected);
+    }
+}
+
+#[test]
+fn one_megabyte_text_projection_is_moved_without_deep_clone() {
+    let input = vec![UserInput::Text {
+        text: "x".repeat(protocol::user_input::MAX_USER_INPUT_TEXT_CHARS),
+        text_elements: Vec::new(),
+    }];
+    let count = Cell::new(0);
+    let initial = counted_user_input_projection(input.clone(), &count);
+    let initial_text_ptr = input_text_ptr(&initial);
+
+    let selected =
+        crate::session::turn::select_user_input_response_item(&input, vec![initial], |input| {
+            counted_user_input_projection(input, &count)
+        });
+
+    assert_eq!(count.get(), 1);
+    assert_eq!(input_text_ptr(&selected), initial_text_ptr);
+}
+
+#[test]
+fn local_image_projection_is_repeated_at_the_later_selection_point() {
+    let temp_dir = tempfile::tempdir().expect("create temp dir");
+    let image_path = temp_dir.path().join("image.png");
+    let local_image = UserInput::LocalImage {
+        path: image_path.clone(),
+        attachment_id: Some("local-image".to_string()),
+    };
+
+    for input in [
+        vec![local_image.clone()],
+        vec![
+            UserInput::Text {
+                text: "mixed".to_string(),
+                text_elements: Vec::new(),
+            },
+            local_image.clone(),
+        ],
+    ] {
+        let count = Cell::new(0);
+        let initial = counted_user_input_projection(input.clone(), &count);
+        image::RgbImage::from_pixel(1, 1, image::Rgb([255, 0, 0]))
+            .save(&image_path)
+            .expect("write valid image after the first projection");
+
+        let selected = crate::session::turn::select_user_input_response_item(
+            &input,
+            vec![initial.clone()],
+            |input| counted_user_input_projection(input, &count),
+        );
+
+        assert_eq!(count.get(), 2);
+        assert_ne!(selected, initial);
+        let ResponseItem::Message { content, .. } = selected else {
+            panic!("expected user message response item");
+        };
+        assert!(
+            content
+                .iter()
+                .any(|item| matches!(item, ContentItem::InputImage { .. }))
+        );
+
+        std::fs::remove_file(&image_path).expect("remove image before next first projection");
+    }
+}
+
+#[test]
+fn empty_and_local_image_inputs_are_not_reuse_eligible() {
+    assert!(!crate::session::turn::can_reuse_initial_user_input_projection(&[]));
+    assert!(
+        !crate::session::turn::can_reuse_initial_user_input_projection(&[UserInput::LocalImage {
+            path: "/tmp/image.png".into(),
+            attachment_id: Some("local-image".to_string()),
+        },])
+    );
+}
 
 #[derive(Clone, Copy)]
 enum RetractionPersistenceFailure {

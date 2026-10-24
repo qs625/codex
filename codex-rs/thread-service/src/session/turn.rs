@@ -143,6 +143,42 @@ const MAX_MODEL_CONTEXT_QUARANTINES_PER_TURN: usize = 2;
 pub(crate) type ModelContextQuarantineState =
     Arc<tokio::sync::Mutex<HashSet<ModelInputItemReference>>>;
 
+pub(super) fn can_reuse_initial_user_input_projection(input: &[UserInput]) -> bool {
+    !input.is_empty()
+        && input.iter().all(|item| match item {
+            UserInput::Text { .. }
+            | UserInput::Image { .. }
+            | UserInput::Skill { .. }
+            | UserInput::Mention { .. }
+            | UserInput::BrowserAnnotation { .. } => true,
+            UserInput::LocalImage { .. } => false,
+            _ => false,
+        })
+}
+
+pub(super) fn select_user_input_response_item<F>(
+    input: &[UserInput],
+    initial_tool_input: Vec<ResponseItem>,
+    reproject: F,
+) -> ResponseItem
+where
+    F: FnOnce(Vec<UserInput>) -> ResponseItem,
+{
+    if can_reuse_initial_user_input_projection(input) {
+        assert_eq!(
+            initial_tool_input.len(),
+            1,
+            "nonempty user input must have exactly one initial tool input item"
+        );
+        initial_tool_input
+            .into_iter()
+            .next()
+            .expect("initial tool input length was checked")
+    } else {
+        reproject(input.to_vec())
+    }
+}
+
 #[cfg(test)]
 type AutoCompactTestHook = Arc<
     dyn Fn(&Session, &TurnContext, CompactionReason, CompactionPhase) -> Option<CodexResult<bool>>
@@ -523,9 +559,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     let additional_contexts = if input.is_empty() {
         Vec::new()
     } else {
-        let initial_input_for_turn: ResponseInputItem =
-            codex_model_input::response_input_item_from_user_input(input.clone());
-        let response_item: ResponseItem = initial_input_for_turn.clone().into();
+        let response_item = select_user_input_response_item(&input, initial_tool_input, |input| {
+            let initial_input_for_turn: ResponseInputItem =
+                codex_model_input::response_input_item_from_user_input(input);
+            initial_input_for_turn.clone().into()
+        });
         let user_prompt_submit_outcome = run_user_prompt_submit_hooks(
             sess.as_ref(),
             turn_context.as_ref(),
