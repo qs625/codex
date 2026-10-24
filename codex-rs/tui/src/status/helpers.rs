@@ -187,7 +187,6 @@ mod tests {
     use super::*;
     use crate::legacy_core::DEFAULT_AGENTS_MD_FILENAME;
     use crate::legacy_core::LOCAL_AGENTS_MD_FILENAME;
-    use crate::legacy_core::config::ConfigBuilder;
     use codex_utils_absolute_path::test_support::PathBufExt;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;

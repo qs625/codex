@@ -1030,7 +1030,6 @@ pub(super) fn maybe_open_auth_url_in_browser(request_handle: &AppServerRequestHa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy_core::config::ConfigBuilder;
     use app_server_client::AppServerRequestHandle;
     use app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
     use app_server_client::InProcessAppServerClient;

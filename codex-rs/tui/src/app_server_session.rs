@@ -1572,7 +1572,6 @@ pub(crate) fn app_server_rate_limit_snapshots(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy_core::config::ConfigBuilder;
     use crate::legacy_core::config::ConfigOverrides;
     use app_server_protocol::FileSystemAccessMode;
     use app_server_protocol::FileSystemPath;

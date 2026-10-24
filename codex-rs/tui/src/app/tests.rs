@@ -26,7 +26,6 @@ use assert_matches::assert_matches;
 
 use crate::app_command::AppCommand as Op;
 use crate::diff_model::FileChange;
-use crate::legacy_core::config::ConfigBuilder;
 use crate::legacy_core::config::ConfigOverrides;
 use crate::legacy_core::config::TerminalResizeReflowMaxRows;
 use app_server_protocol::AdditionalFileSystemPermissions;
