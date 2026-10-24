@@ -1,4 +1,5 @@
 use super::*;
+use pretty_assertions::assert_eq;
 
 #[tokio::test]
 async fn prune_stage1_outputs_for_retention_prunes_stale_unselected_rows_only() {

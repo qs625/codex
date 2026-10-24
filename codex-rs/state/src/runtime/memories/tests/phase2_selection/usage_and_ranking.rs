@@ -1,4 +1,5 @@
 use super::*;
+use pretty_assertions::assert_eq;
 
 #[tokio::test]
 async fn get_phase2_input_selection_uses_current_ranking_after_refreshes() {

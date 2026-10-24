@@ -10,7 +10,6 @@ use crate::model::Stage1JobClaimOutcome;
 use crate::model::Stage1StartupClaimParams;
 use chrono::Duration;
 use chrono::Utc;
-use pretty_assertions::assert_eq;
 use protocol::ThreadId;
 use sqlx::Row;
 use std::sync::Arc;

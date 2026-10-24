@@ -454,6 +454,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::Mutex;
 
+    use crate::StateRuntime;
     use pretty_assertions::assert_eq;
     use tracing_subscriber::filter::Targets;
     use tracing_subscriber::fmt::writer::MakeWriter;
