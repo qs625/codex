@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-137-thread-subtree-delete-batching-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_transactional_delete_audit
+  depends_on: canonical main `b5374c8f9`; follows code-health-136 but owns only the preceding edge/thread DELETE loops
+  files: `codex-rs/state/src/runtime/threads.rs::delete_thread_subtree`, direct callers and focused deletion tests only
+  base_commit: b5374c8f9
+  status: audit_pending_dispatch
+  objective: Determine whether the two ordered N-statement edge/thread DELETE loops can be narrowed to conservative set-based or chunked deletes while preserving edge coverage, duplicate/missing input, returned count, FK/cascade interactions, rollback and the now-batched tombstone phase.
+  constraints: Read-only audit first; no change to final tombstone upserts, transaction mode, schema/API/state machine, caller ordering or other deletion paths.
+  go_gate: Prove internal/external spawn-edge deletion, duplicate IDs across chunks, unique actual-thread count, missing IDs, parameter limits, FK/cascade behavior and failure rollback before and between delete phases. Otherwise return NO-GO.
+  next_action: Fixed owner audits edge and thread DELETE ownership separately from the synced canonical baseline and reports GO/NO-GO before implementation.
+  validation: pending
+  commit: pending
+
 - id: code-health-136-deleted-tombstone-upsert-batching-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
