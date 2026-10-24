@@ -178,8 +178,10 @@ impl ToolServiceApi for ToolService {
             });
         }
         let domain = domains::classify_tool_name(&tool_request, &request.call.tool_name);
-        let code_mode_nested_tool_specs = if matches!(domain, domains::ToolDomain::CodeMode) {
-            Some(domains::model_visible_specs(self, tool_request.clone()))
+        let code_mode_nested_tool_specs = if matches!(domain, domains::ToolDomain::CodeMode)
+            && domains::code_mode::requires_nested_tool_specs(&request.call)
+        {
+            Some(domains::model_visible_nested_specs(&tool_request))
         } else {
             None
         };

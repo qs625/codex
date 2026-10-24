@@ -72,6 +72,12 @@ pub(crate) fn supports_parallel(_request: &TypedToolSpecRequest<'_>, _call: &Too
     false
 }
 
+pub(crate) fn requires_nested_tool_specs(call: &ToolCall) -> bool {
+    call.tool_name.namespace.is_none()
+        && call.tool_name.name.as_str() == codex_code_mode_api::PUBLIC_TOOL_NAME
+        && matches!(call.payload, ToolPayload::Custom { .. })
+}
+
 pub(crate) async fn dispatch(
     session: Arc<dyn ThreadContextCapability>,
     turn: Arc<dyn ThreadRuntimeCapability>,
@@ -335,5 +341,61 @@ fn code_mode_image_detail_into_protocol(
         CodeModeImageDetail::Low => protocol::models::ImageDetail::Low,
         CodeModeImageDetail::High => protocol::models::ImageDetail::High,
         CodeModeImageDetail::Original => protocol::models::ImageDetail::Original,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool_call(tool_name: &str, payload: ToolPayload) -> ToolCall {
+        ToolCall {
+            call_id: "call-1".to_string(),
+            tool_name: ToolName::plain(tool_name),
+            payload,
+        }
+    }
+
+    #[test]
+    fn execute_call_requires_nested_tool_specs() {
+        let call = tool_call(
+            codex_code_mode_api::PUBLIC_TOOL_NAME,
+            ToolPayload::Custom {
+                input: "text(true)".to_string(),
+            },
+        );
+
+        assert!(requires_nested_tool_specs(&call));
+    }
+
+    #[test]
+    fn wait_call_does_not_require_nested_tool_specs() {
+        let call = tool_call(
+            codex_code_mode_api::WAIT_TOOL_NAME,
+            ToolPayload::Function {
+                arguments: r#"{"cell_id":"cell-1"}"#.to_string(),
+            },
+        );
+
+        assert!(!requires_nested_tool_specs(&call));
+    }
+
+    #[test]
+    fn unsupported_code_mode_payloads_do_not_require_nested_tool_specs() {
+        let invalid_execute = tool_call(
+            codex_code_mode_api::PUBLIC_TOOL_NAME,
+            ToolPayload::Function {
+                arguments: "{}".to_string(),
+            },
+        );
+        let invalid_wait = tool_call(
+            codex_code_mode_api::WAIT_TOOL_NAME,
+            ToolPayload::Custom {
+                input: "text(true)".to_string(),
+            },
+        );
+
+        assert!(!requires_nested_tool_specs(&invalid_execute));
+        assert!(!requires_nested_tool_specs(&invalid_wait));
     }
 }

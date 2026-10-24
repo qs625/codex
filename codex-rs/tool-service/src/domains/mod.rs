@@ -109,26 +109,30 @@ pub(crate) fn model_visible_specs(
     _service: &ToolService,
     request: TypedToolSpecRequest<'_>,
 ) -> Vec<ToolSpec> {
-    let mut specs = Vec::new();
-    specs.extend(agent::specs(&request));
-    specs.extend(artifact::specs(&request));
-    specs.extend(apply_patch::specs(&request));
-    specs.extend(command_interaction::specs(&request));
-    specs.extend(discovery::specs(&request));
-    specs.extend(exec_command::specs(&request));
-    specs.extend(runtime_state::specs(&request));
-    specs.extend(extension::specs(&request));
-    specs.extend(function::specs(&request));
-    specs.extend(goal::specs(&request));
-    specs.extend(host_lifecycle::specs(&request));
-    specs.extend(image_generation::specs(&request));
-    specs.extend(mcp::specs(&request));
-    specs.extend(workflow::specs());
-
-    let mut merged_specs = merge_tool_specs_into_namespaces(specs);
+    let mut merged_specs = model_visible_nested_specs(&request);
     let code_mode_specs = code_mode::specs(&request, &merged_specs);
     merged_specs.extend(code_mode_specs);
     merged_specs
+}
+
+pub(crate) fn model_visible_nested_specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
+    let mut specs = Vec::new();
+    specs.extend(agent::specs(request));
+    specs.extend(artifact::specs(request));
+    specs.extend(apply_patch::specs(request));
+    specs.extend(command_interaction::specs(request));
+    specs.extend(discovery::specs(request));
+    specs.extend(exec_command::specs(request));
+    specs.extend(runtime_state::specs(request));
+    specs.extend(extension::specs(request));
+    specs.extend(function::specs(request));
+    specs.extend(goal::specs(request));
+    specs.extend(host_lifecycle::specs(request));
+    specs.extend(image_generation::specs(request));
+    specs.extend(mcp::specs(request));
+    specs.extend(workflow::specs());
+
+    merge_tool_specs_into_namespaces(specs)
 }
 
 pub(crate) fn create_diff_consumer(
