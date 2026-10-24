@@ -22,6 +22,26 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 ## Active Work
 
+- id: code-health-79-state-test-scope-ownership
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-79-state-test-scope-ownership`
+  task_type: backend_test_scope_compile_contract_fix
+  depends_on: canonical `504377457`; independent of pending code-health-71 Windows-only branch
+  files: `codex-rs/state/src/log_db.rs` test module and `codex-rs/state/src/runtime/memories/tests/**` macro scope only
+  base_commit: `504377457`
+  status: staging
+  design_intent: Restore state all-target compilation by making tests import their current runtime/type and assertion-macro owners explicitly, eliminating accidental glob-import ownership without changing state behavior or test expectations.
+  current_problem_model: Canonical state all-target check fails first because `log_db.rs` tests reference `StateRuntime` after it left their implicit parent scope, and memory test submodules see an ambiguous `assert_eq` from `use super::*` versus the standard prelude. Owner must inventory the full error set and identify the single authoritative macro/type imports before editing.
+  invariants: State runtime/database behavior, memory selection semantics, production API/visibility, test bodies and expectations remain unchanged.
+  prohibited_paths: No production re-export solely for tests, no broad visibility change, no replacing/removing assertions, no blanket warning allow, no mass formatting, and no bundling protocol/MCP warnings or unrelated test failures.
+  expected_shape: Add the narrowest test-scoped `StateRuntime` import and centralize or qualify the intended assertion macro at the closest shared tests owner so child glob imports are no longer ambiguous; avoid repetitive per-assertion rewrites unless the module structure proves that necessary.
+  regression_matrix: State all-target check and full state tests; exact error/reference inventory; focused log-db and memory test subsets nonzero; workspace all-target progression with next independent failure recorded; targeted rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit staging, sync/branch fixed dev checkout and dispatch owner.
+  validation: Canonical `cargo check -p state --all-targets` reports missing `StateRuntime` at `log_db.rs:469,547,605,636,685` and widespread ambiguous `assert_eq` in memory test submodules due to `use super::*`; exact full inventory remains owner work.
+  commit: Pending.
+
 - id: code-health-78-sandboxing-api-shell-escalation-test-module-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
