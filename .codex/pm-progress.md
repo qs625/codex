@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-174-app-mention-repeat-scan-audit
+  owner: /self/owner_main
+  reviewer: pending only if an optimization is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_normal_turn_performance_audit
+  depends_on: code-health-144 changed app-mention scanner inputs to borrowed text without changing parsing ownership
+  files: thread-service normal-turn app mention detection/resolution and `skill-service-api::app_mentions` scanner callers only
+  base_commit: 068136e19
+  status: discovery_in_progress
+  objective: Determine whether the same immutable user text is fully scanned more than once for app mentions during one normal turn and whether one result can be reused without changing conflict, ordering or validation semantics.
+  constraints: Read-only. Exclude skill mention counts, connector/tool rebuilds, compact/recovery, LocalImage projection and public APIs.
+  go_gate: GO requires exact same-input/same-config repeated scans on the reachable normal-turn path, eliminated work rather than relocated work, and focused equivalence evidence. Otherwise return NO-GO.
+  next_action: Fixed canonical owner traces scanner call sites and input/config provenance, then reports one bounded reuse candidate or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-173-preload-subscription-surface-reachability
   owner: /self/owner_main
   reviewer: pending only if a deletion is approved
