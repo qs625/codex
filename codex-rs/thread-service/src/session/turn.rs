@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -495,6 +496,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         &initial_tool_input,
         &explicitly_enabled_connectors,
         skills_outcome,
+        Some(&skill_name_counts_lower),
         &cancellation_token,
     )
     .await
@@ -772,6 +774,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 &sampling_request_input,
                 &explicitly_enabled_connectors,
                 skills_outcome,
+                Some(&skill_name_counts_lower),
                 &cancellation_token,
             )
             .await
@@ -1798,6 +1801,7 @@ async fn run_sampling_request_inner(
                 &input,
                 explicitly_enabled_connectors,
                 skills_outcome,
+                None,
                 &cancellation_token,
             )
             .await?,
@@ -1978,6 +1982,7 @@ pub(crate) async fn built_tools(
     input: &[ResponseItem],
     explicitly_enabled_connectors: &HashSet<String>,
     skills_outcome: Option<&SkillLoadOutcome>,
+    precomputed_skill_name_counts_lower: Option<&HashMap<String, usize>>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<TurnToolInputs> {
     let mcp_connection_manager = sess.services.mcp_connection_manager.read().await;
@@ -2042,16 +2047,19 @@ pub(crate) async fn built_tools(
     };
 
     let explicitly_enabled = if let Some(connectors) = connectors.as_ref() {
-        let skill_name_counts_lower = skills_outcome.map_or_else(HashMap::new, |outcome| {
-            build_skill_name_counts(&outcome.skills, &outcome.disabled_paths).1
-        });
+        let skill_name_counts_lower =
+            borrow_or_build_skill_name_counts_lower(precomputed_skill_name_counts_lower, || {
+                skills_outcome.map_or_else(HashMap::new, |outcome| {
+                    build_skill_name_counts(&outcome.skills, &outcome.disabled_paths).1
+                })
+            });
 
         let user_messages = collect_user_messages(input);
         filter_connectors_for_user_messages(
             connectors,
             &user_messages,
             &effective_explicitly_enabled_connectors,
-            &skill_name_counts_lower,
+            skill_name_counts_lower.as_ref(),
         )
     } else {
         Vec::new()
@@ -2075,6 +2083,13 @@ pub(crate) async fn built_tools(
         default_agent_type_description,
         expose_model_visible_tools: true,
     })
+}
+
+fn borrow_or_build_skill_name_counts_lower(
+    precomputed: Option<&HashMap<String, usize>>,
+    build: impl FnOnce() -> HashMap<String, usize>,
+) -> Cow<'_, HashMap<String, usize>> {
+    precomputed.map_or_else(|| Cow::Owned(build()), Cow::Borrowed)
 }
 
 pub(crate) struct TurnToolInputs {

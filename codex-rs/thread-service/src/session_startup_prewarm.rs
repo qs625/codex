@@ -246,6 +246,7 @@ pub(crate) async fn schedule_startup_prewarm_inner(
         &[],
         &HashSet::new(),
         /*skills_outcome*/ None,
+        /*precomputed_skill_name_counts_lower*/ None,
         &startup_cancellation_token,
     )
     .await?;

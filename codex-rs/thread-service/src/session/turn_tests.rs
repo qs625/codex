@@ -6,11 +6,42 @@ use pretty_assertions::assert_eq;
 use protocol::items::AgentMessageContent;
 use protocol::models::ContentItem;
 use protocol::models::FunctionCallOutputPayload;
+use std::cell::Cell;
 use std::sync::Arc;
 
 use crate::stream_events_utils::InFlightToolResult;
 
 struct RewriteAgentMessageContributor;
+
+#[test]
+fn skill_name_counts_lower_borrows_precomputed_without_building() {
+    let precomputed = HashMap::from([("skill".to_string(), 2)]);
+    let build_count = Cell::new(0);
+
+    let counts = borrow_or_build_skill_name_counts_lower(Some(&precomputed), || {
+        build_count.set(build_count.get() + 1);
+        HashMap::new()
+    });
+
+    assert_eq!(build_count.get(), 0);
+    assert!(matches!(&counts, Cow::Borrowed(_)));
+    assert_eq!(counts.as_ref(), &precomputed);
+}
+
+#[test]
+fn skill_name_counts_lower_builds_fallback_once() {
+    let expected = HashMap::from([("skill".to_string(), 2)]);
+    let build_count = Cell::new(0);
+
+    let counts = borrow_or_build_skill_name_counts_lower(None, || {
+        build_count.set(build_count.get() + 1);
+        expected.clone()
+    });
+
+    assert_eq!(build_count.get(), 1);
+    assert!(matches!(&counts, Cow::Owned(_)));
+    assert_eq!(counts.as_ref(), &expected);
+}
 
 impl TurnItemContributor for RewriteAgentMessageContributor {
     fn contribute<'a>(

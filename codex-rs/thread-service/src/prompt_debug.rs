@@ -107,6 +107,7 @@ pub(crate) async fn build_prompt_input_from_session(
         &prompt_input,
         &HashSet::new(),
         Some(turn_context.turn_skills.outcome.as_ref()),
+        None,
         &CancellationToken::new(),
     )
     .await?;

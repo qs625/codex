@@ -4189,6 +4189,7 @@ async fn built_tools_include_custom_agent_roles_in_spawn_agent_schema() {
         &[],
         &std::collections::HashSet::new(),
         None,
+        None,
         &CancellationToken::new(),
     )
     .await
@@ -4230,6 +4231,7 @@ async fn tool_service_request_carries_current_agent_path() {
         &[],
         &std::collections::HashSet::new(),
         None,
+        None,
         &CancellationToken::new(),
     )
     .await
@@ -4259,6 +4261,7 @@ async fn compact_turn_hides_model_visible_tools_without_affecting_regular_turns(
         Arc::downgrade(&session_capability),
         &[],
         &std::collections::HashSet::new(),
+        None,
         None,
         &CancellationToken::new(),
     )

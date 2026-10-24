@@ -127,6 +127,7 @@ impl SessionTask for CompactTask {
             &tool_input,
             &HashSet::new(),
             Some(ctx.turn_skills.outcome.as_ref()),
+            None,
             &cancellation_token,
         )
         .await
