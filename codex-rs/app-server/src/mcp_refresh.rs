@@ -47,6 +47,11 @@ struct McpRefreshQueueItem {
     config: McpServerRefreshConfig,
 }
 
+struct McpRefreshSnapshotGroup {
+    snapshot: LiveThreadConfigRefreshSnapshot,
+    threads: Vec<(usize, ThreadId)>,
+}
+
 enum McpRefreshPlanningFailureKind {
     Snapshot,
     Config,
@@ -130,38 +135,88 @@ async fn plan_refreshes<R>(
 where
     R: McpRefreshRuntime + LiveThreadInspectionRuntime + ?Sized,
 {
-    stream::iter(thread_ids.into_iter().map(|thread_id| async move {
-        let refresh_snapshot = live_thread_config_refresh_snapshot(runtime, thread_id)
-            .await
-            .map_err(|error| McpRefreshPlanningFailure {
-                thread_id,
-                kind: McpRefreshPlanningFailureKind::Snapshot,
-                error,
-            })?;
-        build_refresh_queue_item(runtime, config_manager, thread_id, &refresh_snapshot)
-            .await
-            .map_err(|error| McpRefreshPlanningFailure {
-                thread_id,
-                kind: McpRefreshPlanningFailureKind::Config,
-                error,
-            })
+    // Snapshot reads remain per thread because they are live runtime facts.
+    let snapshots = stream::iter(thread_ids.into_iter().map(|thread_id| async move {
+        (
+            thread_id,
+            live_thread_config_refresh_snapshot(runtime, thread_id).await,
+        )
     }))
     .buffered(MCP_REFRESH_PLANNING_CONCURRENCY)
-    .collect()
-    .await
-}
+    .collect::<Vec<_>>()
+    .await;
 
-async fn build_refresh_queue_item<R>(
-    runtime: &R,
-    config_manager: &ConfigManager,
-    thread_id: ThreadId,
-    refresh_snapshot: &LiveThreadConfigRefreshSnapshot,
-) -> io::Result<McpRefreshQueueItem>
-where
-    R: McpRefreshRuntime + ?Sized,
-{
-    let config = build_refresh_config(runtime, config_manager, &refresh_snapshot).await?;
-    Ok(McpRefreshQueueItem { thread_id, config })
+    let mut results = std::iter::repeat_with(|| None)
+        .take(snapshots.len())
+        .collect::<Vec<_>>();
+    // Config rebuild and MCP planning depend only on the typed snapshot, so equal snapshots can
+    // share one per-call plan while retaining their original thread positions.
+    let mut groups: Vec<McpRefreshSnapshotGroup> = Vec::new();
+    for (index, (thread_id, snapshot)) in snapshots.into_iter().enumerate() {
+        match snapshot {
+            Ok(snapshot) => {
+                if let Some(group) = groups.iter_mut().find(|group| group.snapshot == snapshot) {
+                    group.threads.push((index, thread_id));
+                } else {
+                    groups.push(McpRefreshSnapshotGroup {
+                        snapshot,
+                        threads: vec![(index, thread_id)],
+                    });
+                }
+            }
+            Err(error) => {
+                results[index] = Some(Err(McpRefreshPlanningFailure {
+                    thread_id,
+                    kind: McpRefreshPlanningFailureKind::Snapshot,
+                    error,
+                }));
+            }
+        }
+    }
+
+    let planned_groups = stream::iter(groups.into_iter().map(|group| async move {
+        let config = build_refresh_config(runtime, config_manager, &group.snapshot).await;
+        (group.threads, config)
+    }))
+    .buffered(MCP_REFRESH_PLANNING_CONCURRENCY)
+    .collect::<Vec<_>>()
+    .await;
+    for (threads, config) in planned_groups {
+        match config {
+            Ok(config) => {
+                for (index, thread_id) in threads {
+                    results[index] = Some(Ok(McpRefreshQueueItem {
+                        thread_id,
+                        config: config.clone(),
+                    }));
+                }
+            }
+            Err(error) => {
+                let error_kind = error.kind();
+                let error_message = error.to_string();
+                let mut threads = threads.into_iter();
+                if let Some((index, thread_id)) = threads.next() {
+                    results[index] = Some(Err(McpRefreshPlanningFailure {
+                        thread_id,
+                        kind: McpRefreshPlanningFailureKind::Config,
+                        error,
+                    }));
+                }
+                for (index, thread_id) in threads {
+                    results[index] = Some(Err(McpRefreshPlanningFailure {
+                        thread_id,
+                        kind: McpRefreshPlanningFailureKind::Config,
+                        error: io::Error::new(error_kind, error_message.clone()),
+                    }));
+                }
+            }
+        }
+    }
+
+    results
+        .into_iter()
+        .map(|result| result.expect("every MCP refresh input should produce a plan result"))
+        .collect()
 }
 
 async fn live_thread_config_refresh_snapshot(
@@ -246,7 +301,6 @@ mod tests {
     use tempfile::TempDir;
     use thread_service::config::ConfigOverrides;
     use tokio::time::Duration;
-    use tokio::time::Instant;
 
     #[tokio::test]
     async fn strict_refresh_reports_thread_planning_failures() -> anyhow::Result<()> {
@@ -291,7 +345,7 @@ mod tests {
             /*strict_config*/ false,
             CloudRequirementsLoader::default(),
             Arg0DispatchPaths::default(),
-            loader,
+            loader.clone(),
         );
         let native_thread_id = ThreadId::new();
         let external_thread_id = ThreadId::new();
@@ -307,10 +361,15 @@ mod tests {
             ]),
             rejected_thread_id: external_thread_id,
             submitted_thread_ids: Mutex::new(Vec::new()),
+            snapshot_reads: AtomicUsize::new(0),
+            planning_calls: AtomicUsize::new(0),
         };
 
         queue_strict_refresh(&runtime, &config_manager).await?;
 
+        assert_eq!(runtime.snapshot_reads.load(Ordering::Relaxed), 2);
+        assert_eq!(loader.good_loads.load(Ordering::Relaxed), 1);
+        assert_eq!(runtime.planning_calls.load(Ordering::Relaxed), 1);
         assert_eq!(runtime.submitted_thread_ids(), vec![native_thread_id]);
         Ok(())
     }
@@ -359,6 +418,8 @@ mod tests {
             ]),
             rejected_thread_id: ThreadId::new(),
             submitted_thread_ids: Mutex::new(Vec::new()),
+            snapshot_reads: AtomicUsize::new(0),
+            planning_calls: AtomicUsize::new(0),
         };
 
         let err = queue_strict_refresh(&runtime, &config_manager)
@@ -377,8 +438,6 @@ mod tests {
         const LOAD_DELAY: Duration = Duration::from_millis(5);
 
         let temp_dir = TempDir::new()?;
-        let refresh_cwd = temp_dir.path().join("refresh");
-        std::fs::create_dir_all(&refresh_cwd)?;
         let loader = Arc::new(DelayedThreadConfigLoader {
             delay: LOAD_DELAY,
             current_loads: AtomicUsize::new(0),
@@ -397,45 +456,39 @@ mod tests {
         let thread_ids = (0..THREAD_COUNT)
             .map(|_| ThreadId::new())
             .collect::<Vec<_>>();
-        let refresh_snapshot = LiveThreadConfigRefreshSnapshot {
-            cwd: AbsolutePathBuf::try_from(refresh_cwd)?,
-            session_layers: Vec::new(),
-        };
+        let refresh_snapshots = thread_ids
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, thread_id)| {
+                let refresh_cwd = temp_dir.path().join(format!("refresh-{index}"));
+                std::fs::create_dir_all(&refresh_cwd)?;
+                Ok((
+                    thread_id,
+                    LiveThreadConfigRefreshSnapshot {
+                        cwd: AbsolutePathBuf::try_from(refresh_cwd)?,
+                        session_layers: Vec::new(),
+                    },
+                ))
+            })
+            .collect::<anyhow::Result<HashMap<_, _>>>()?;
         let runtime = FakeRefreshRuntime {
             live_thread_ids: thread_ids.clone(),
-            refresh_snapshots: thread_ids
-                .iter()
-                .copied()
-                .map(|thread_id| (thread_id, refresh_snapshot.clone()))
-                .collect(),
+            refresh_snapshots,
             rejected_thread_id: ThreadId::new(),
             submitted_thread_ids: Mutex::new(Vec::new()),
+            snapshot_reads: AtomicUsize::new(0),
+            planning_calls: AtomicUsize::new(0),
         };
 
-        let serial_start = Instant::now();
-        for thread_id in thread_ids.iter().copied() {
-            build_refresh_queue_item(&runtime, &config_manager, thread_id, &refresh_snapshot)
-                .await?;
-        }
-        let serial_elapsed = serial_start.elapsed();
-        loader.reset();
-
-        let concurrent_start = Instant::now();
         queue_strict_refresh(&runtime, &config_manager).await?;
-        let concurrent_elapsed = concurrent_start.elapsed();
 
         assert_eq!(runtime.submitted_thread_ids(), thread_ids);
+        assert_eq!(runtime.snapshot_reads.load(Ordering::SeqCst), THREAD_COUNT);
         assert_eq!(loader.total_loads.load(Ordering::SeqCst), THREAD_COUNT + 1);
+        assert_eq!(runtime.planning_calls.load(Ordering::SeqCst), THREAD_COUNT);
         assert!(loader.max_loads.load(Ordering::SeqCst) > 1);
         assert!(loader.max_loads.load(Ordering::SeqCst) <= MCP_REFRESH_PLANNING_CONCURRENCY);
-        assert!(
-            concurrent_elapsed < serial_elapsed,
-            "expected bounded concurrent planning ({concurrent_elapsed:?}) to beat serial planning ({serial_elapsed:?})"
-        );
-        eprintln!(
-            "100-thread MCP refresh planning: serial={serial_elapsed:?}, bounded={concurrent_elapsed:?}, max_concurrency={}",
-            loader.max_loads.load(Ordering::SeqCst)
-        );
         Ok(())
     }
 
@@ -464,6 +517,8 @@ mod tests {
             refresh_snapshots: HashMap::new(),
             rejected_thread_id: ThreadId::new(),
             submitted_thread_ids: Mutex::new(Vec::new()),
+            snapshot_reads: AtomicUsize::new(0),
+            planning_calls: AtomicUsize::new(0),
         };
 
         queue_strict_refresh(&runtime, &config_manager).await?;
@@ -508,38 +563,43 @@ mod tests {
         );
         let missing_thread_id = ThreadId::new();
         let first_good_thread_id = ThreadId::new();
-        let bad_thread_id = ThreadId::new();
+        let first_bad_thread_id = ThreadId::new();
+        let second_bad_thread_id = ThreadId::new();
         let second_good_thread_id = ThreadId::new();
         let good_snapshot = LiveThreadConfigRefreshSnapshot {
             cwd: AbsolutePathBuf::try_from(good_cwd)?,
+            session_layers: Vec::new(),
+        };
+        let bad_snapshot = LiveThreadConfigRefreshSnapshot {
+            cwd: AbsolutePathBuf::try_from(bad_cwd)?,
             session_layers: Vec::new(),
         };
         let runtime = FakeRefreshRuntime {
             live_thread_ids: vec![
                 missing_thread_id,
                 first_good_thread_id,
-                bad_thread_id,
+                first_bad_thread_id,
+                second_bad_thread_id,
                 second_good_thread_id,
             ],
             refresh_snapshots: HashMap::from([
                 (first_good_thread_id, good_snapshot.clone()),
-                (
-                    bad_thread_id,
-                    LiveThreadConfigRefreshSnapshot {
-                        cwd: AbsolutePathBuf::try_from(bad_cwd)?,
-                        session_layers: Vec::new(),
-                    },
-                ),
+                (first_bad_thread_id, bad_snapshot.clone()),
+                (second_bad_thread_id, bad_snapshot),
                 (second_good_thread_id, good_snapshot),
             ]),
             rejected_thread_id: ThreadId::new(),
             submitted_thread_ids: Mutex::new(Vec::new()),
+            snapshot_reads: AtomicUsize::new(0),
+            planning_calls: AtomicUsize::new(0),
         };
 
         queue_best_effort_refresh(&runtime, &config_manager).await;
 
-        assert_eq!(loader.good_loads.load(Ordering::Relaxed), 2);
+        assert_eq!(runtime.snapshot_reads.load(Ordering::Relaxed), 5);
+        assert_eq!(loader.good_loads.load(Ordering::Relaxed), 1);
         assert_eq!(loader.bad_loads.load(Ordering::Relaxed), 1);
+        assert_eq!(runtime.planning_calls.load(Ordering::Relaxed), 1);
         assert_eq!(
             runtime.submitted_thread_ids(),
             vec![first_good_thread_id, second_good_thread_id]
@@ -551,6 +611,8 @@ mod tests {
             refresh_snapshots: HashMap::new(),
             rejected_thread_id: ThreadId::new(),
             submitted_thread_ids: Mutex::new(Vec::new()),
+            snapshot_reads: AtomicUsize::new(0),
+            planning_calls: AtomicUsize::new(0),
         };
         let error = queue_strict_refresh(&strict_runtime, &config_manager)
             .await
@@ -741,14 +803,6 @@ mod tests {
         total_loads: AtomicUsize,
     }
 
-    impl DelayedThreadConfigLoader {
-        fn reset(&self) {
-            self.current_loads.store(0, Ordering::SeqCst);
-            self.max_loads.store(0, Ordering::SeqCst);
-            self.total_loads.store(0, Ordering::SeqCst);
-        }
-    }
-
     impl ThreadConfigLoader for DelayedThreadConfigLoader {
         fn load(
             &self,
@@ -776,6 +830,8 @@ mod tests {
         refresh_snapshots: HashMap<ThreadId, LiveThreadConfigRefreshSnapshot>,
         rejected_thread_id: ThreadId,
         submitted_thread_ids: Mutex<Vec<ThreadId>>,
+        snapshot_reads: AtomicUsize,
+        planning_calls: AtomicUsize,
     }
 
     impl FakeRefreshRuntime {
@@ -792,6 +848,7 @@ mod tests {
             &'a self,
             _config: &'a Config,
         ) -> BoxFuture<'a, HashMap<String, McpServerConfig>> {
+            self.planning_calls.fetch_add(1, Ordering::Relaxed);
             Box::pin(async { HashMap::new() })
         }
     }
@@ -830,6 +887,7 @@ mod tests {
             &self,
             thread_id: ThreadId,
         ) -> BoxFuture<'_, CodexResult<LiveThreadConfigRefreshSnapshot>> {
+            self.snapshot_reads.fetch_add(1, Ordering::Relaxed);
             Box::pin(async move {
                 self.refresh_snapshots
                     .get(&thread_id)
