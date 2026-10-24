@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `93642492d`; independent of code-health-71
   files: `codex-rs/tool-service/src/lib.rs`, `src/domains/mod.rs`, and only if required for a pure payload predicate/test `src/domains/code_mode.rs`
   base_commit: `93642492d`
-  status: owner_in_progress
+  status: owner_completed_pending_pm_merge
   design_intent: Stop CodeMode dispatch from building the complete provider-facing tool surface when the current payload only needs wait handling or execution definitions, while leaving normal model-visible specs and exec security filtering unchanged.
   current_problem_model: Dispatch currently calls full `domains::model_visible_specs` for every CodeMode request before payload discrimination. That plans 14 base domains, merges namespaces, scans/projects/sorts prompt definitions and builds top-level exec/wait specs. Wait consumes none of it; exec separately rescans the nested specs into filtered augmented execution definitions and does not consume the prompt-only CodeMode plan.
   measurement_contract: Per wait or unsupported CodeMode payload, full model-visible planning goes 1→0. Per valid exec, full model-visible planning and prompt-plan scan go 1→0 while required base/nested planning and execution-definition filtering remain 1. Prove this structurally or with a narrow call-count seam; do not claim wall-clock improvement.
@@ -41,9 +41,12 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   prohibited_paths: No cross-turn cache/state/facade; no ToolServiceApi/protocol/schema/runtime execution changes; no allowlist or approval weakening; no MCP/restart/Launcher/UI/Windows changes; do not reuse prompt definitions as execution definitions or branch to a new error in `lib.rs`.
   expected_shape: Split the 14-domain base/namespace planner into a nested-spec helper. Normal `model_visible_specs` appends unchanged `code_mode::specs`. Dispatch constructs nested specs only for the exact valid exec+Custom payload; wait and unsupported payload pass no nested specs and retain CodeMode's own validation/error. Prefer a pure payload predicate test seam over runtime counters.
   regression_matrix: Predicate matrix for valid exec, valid wait and both unsupported payloads; unchanged model-visible plan shape/snapshots; exec enabled-tool filter/augment/sort/dedup; wait yielded/terminated/invalid args and unsupported payload error; tool-service crate tests; app-server all-target no-run and debug build; target rustfmt/diff; fixed reviewer Pass.
-  next_action: Fixed owner is implementing from synchronized base `93642492d`, records before/after call-count evidence, validates and obtains fixed-reviewer Pass. No release build/restart in dev.
-  validation: pending
-  commit: pending
+  measurement: Wait and unsupported payloads reduce full model-visible planning from 1 to 0. Valid exec keeps base/nested planning and execution-definition scan at 1 each, while full model-visible planning, prompt-only CodeMode planning and both top-level spec constructions go 1 to 0.
+  implementation: Extracted the original 14-domain/namespace merge as `model_visible_nested_specs`; normal model-visible planning appends unchanged CodeMode specs. A pure predicate matching the existing plain exec + Custom branch controls dispatch-time nested planning; wait/unsupported pass no planned specs and retain the original CodeMode dispatch/error path. Three target files changed, +87/-19; no cache, state, facade, API or schema.
+  independent_review: Fixed reviewer returned final Pass in one round, confirming predicate/dispatch equivalence, unchanged normal spec shape/order, retained execution security transforms and async accounting, and sufficient 1/0/0/0 structural coverage.
+  next_action: PM merges the owner commit into canonical main, reruns tool-service focused validation and records pending Capsule delivery.
+  validation: Owner: codex-tool-service 113/113 passes; app-server all-target no-run and debug build pass; target rustfmt and diff check pass. An extra thread-service trace test hits the known `DisabledToolServiceForTests` get_goal fixture failure before the changed production path and remains outside scope.
+  commit: owner `eec8bec7e9e1153ebc9c356604a739507bb4baa4`; canonical pending
 
 - id: code-health-110-config-reload-runtime-narrowing
   owner: /self/owner_dev
