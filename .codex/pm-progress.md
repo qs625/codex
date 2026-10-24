@@ -24,6 +24,21 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-114-environment-exec-server-bounded-audit
+  owner: /self
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: `main`
+  task_type: bounded_read_only_code_health_audit
+  depends_on: canonical `2a45850c5`; independent of code-health-71
+  files: read-only audit of `codex-rs/exec-server/src/environment_toml.rs`, `environment.rs`, RPC/client ownership, and workspace `try_exists` sites
+  base_commit: `2a45850c5`
+  status: audit_completed_no_go
+  decision: NO-GO. Replacing the environment TOML `try_exists` + read sequence could reduce the present-file startup path from two filesystem operations to one and remove a small TOCTOU window, but this runs once at startup and does not justify a tranche. The sampled exec-server manager, RPC and client methods have real production or focused-test consumers; no obsolete facade or compatibility owner can be deleted end-to-end.
+  prohibited_followup: Do not repackage the environment TOML micro-optimization, `pending_request_count` test seam, live environment upsert path, or client session cleanup as a high-leverage tranche without new measured evidence or a larger complete ownership deletion.
+  validation: Workspace-wide symbol counts and targeted source inspection only; no files changed and no build/restart required.
+  next_action: Complete; choose a different bounded ownership boundary for code-health-115.
+  commit: documentation pending
+
 - id: code-health-113-command-wait-compatibility-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
