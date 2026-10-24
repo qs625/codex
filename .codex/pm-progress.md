@@ -49,14 +49,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_cross_crate_api_performance_discovery
-  depends_on: code-health-143 NO-GO; canonical main after its progress commit
+  depends_on: code-health-143 NO-GO; canonical main `dd20c71b2`
   files: `skill-service-api` explicit app-id collection contract and all production callers, especially `thread-service/src/session/turn.rs`
   base_commit: 09d16ffae
-  status: queued
+  status: discovery_in_progress
   objective: Determine whether the app-mention scanner can accept borrowed text without cloning every `UserInput::Text`, with a complete caller inventory and no semantic or public-contract regression, or return NO-GO.
   constraints: Read-only discovery; no product edits, unrelated skill API redesign, input parsing changes, cache/state changes or model-context/compaction work.
   go_gate: All callers and implementations must be enumerable; a borrowed slice/iterator contract must be simpler than existing ownership, eliminate real O(total text bytes) cloning, preserve ordering/duplicates/errors and admit narrow focused tests. Otherwise NO-GO.
-  next_action: Commit the 143 decision, then dispatch the fixed canonical owner.
+  next_action: Fixed canonical owner inventories the complete API boundary and reports GO or NO-GO.
   validation: pending
   commit: none
 
