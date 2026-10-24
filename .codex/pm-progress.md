@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-91-mcp-tool-call-metadata-fixture-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-91-mcp-tool-call-metadata-fixture-owner`
+  task_type: backend_test_fixture_ownership_cleanup
+  depends_on: canonical `f16ddcc05`; independent of code-health-71
+  files: `codex-rs/mcp-service/src/tool_call_flow.rs` and directly affected MCP metadata-flow tests only
+  base_commit: `f16ddcc05`
+  status: staged_for_owner
+  design_intent: Reconcile the fake host's unused metadata state with the production metadata lookup contract: remove genuinely stale fixture state, or wire and assert it only if the current top-level tests are intended to own metadata propagation coverage.
+  current_problem_model: Canonical workspace all-target passes but warns that `FakeTopLevelHost.metadata` is never read. Production `handle_mcp_tool_call` obtains metadata through `McpToolMetadataLookupHost`, then uses it for app policy, approval, connector metrics and approved execution; the fake currently returns empty lookup inputs and ignores metadata parameters.
+  invariants: Production metadata lookup/approval/metrics/execution behavior, MCP event ordering, public traits and existing test semantics remain unchanged unless a real missing contract test is added.
+  prohibited_paths: No `allow(dead_code)`, no reading the field solely to silence the warning, no production behavior change, no mock-only branch in production, no speculative broad metadata framework, and no bundling other warnings.
+  expected_shape: Audit history, the lookup helper, fake trait implementation and existing metadata coverage across mcp-service. If coverage already lives elsewhere, delete the stale fake field; if this fixture is the intended owner, implement the minimal faithful fake lookup and add focused assertions that exercise real production propagation.
+  regression_matrix: MCP-service all-target check and full tests; focused top-level tool-call and metadata-flow tests; exact metadata coverage inventory; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Sync owner_dev to canonical, create the task branch, audit metadata coverage ownership, implement the simplest correct reconciliation, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  validation: Canonical workspace all-target is green and warns only that the test fake's metadata field is unread. Current source shows production metadata is retrieved via `lookup_mcp_tool_metadata`, while this fake's lookup host returns empty tool/connectors and both policy/approval callbacks ignore received metadata.
+  commit: pending
+
 - id: code-health-90-app-server-notification-experimental-import-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,7 +53,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `c12c78e0b`; independent of code-health-71
   files: `codex-rs/app-server-protocol/src/protocol/item/notifications.rs` and directly affected schema/protocol tests only
   base_commit: `c12c78e0b`
-  status: pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Remove or correctly restore ownership of the stale `ExperimentalApi` macro import without changing notification wire/schema stability or experimental gating semantics.
   current_problem_model: Canonical workspace all-target passes but warns that `codex_experimental_api_macros::ExperimentalApi` is unused in item/notifications.rs, including the schema-export build path; unlike sibling request/protocol modules, no notification type in this file visibly derives the macro.
   invariants: Notification serde/TS/JSON schema shapes, stable-versus-experimental classification, public API and generated bindings remain unchanged unless history proves an omitted derive is the actual regression.
@@ -45,8 +65,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   independent_review: Fixed reviewer `/self/owner_dev/reviewer` Pass; no blocking findings and no re-review required.
   validation: `cargo check --manifest-path codex-rs/Cargo.toml -p app-server-protocol --all-targets --locked` Pass; same command with `--features schema-export` Pass and the target warning is absent; `cargo check --manifest-path codex-rs/Cargo.toml --workspace --all-targets --locked` Pass with unrelated pre-existing warnings only; target `rustfmt --edition 2024 --check` Pass (stable rustfmt reports only the repository's nightly imports_granularity warning); exact inventory confirms zero ExperimentalApi use in notifications.rs and preserves the real requests.rs owner; `git diff --check` Pass.
   schema_and_tests: A temporary-root `write_schema_fixtures` run succeeded. All 15 notification/ServerNotification TypeScript artifacts match tracked fixtures byte-for-byte; 12/15 JSON artifacts match byte-for-byte. The only JSON differences are ItemStartedNotification, ItemCompletedNotification and ServerNotification transitively gaining the already-known BrowserAnnotationSelection/browserAnnotation fixture drift; no tracked schema file changed. The authoritative schema fixture test compiled but its 2 assertions fail on that unrelated existing drift. Protocol lib tests are 241/242; the only failure is the unrelated existing `serialize_client_response` thread fixture missing `model` and `reasoningEffort`.
-  next_action: PM may merge the two owner commits into canonical; this code-health-only cleanup does not require an independent Runtime Capsule.
-  commits: staging/progress `0b65228d0`; code `6329a01da`; final progress is recorded by the commit containing this status transition
+  next_action: Complete. Canonical merge and canonical validation are finished; this code-health-only cleanup does not require an independent Runtime Capsule.
+  canonical_validation: On canonical main, app-server-protocol default all-target and schema-export all-target checks pass; workspace all-target passes and no longer reports the notifications.rs ExperimentalApi warning. Existing warnings remain independent. `git diff --check` passes and user artifacts remain untouched.
+  commits: staging `0b65228d0`; code `6329a01da`; owner completion `f00da13a5`; canonical merge `f16ddcc05`; completion record pending
 
 - id: code-health-89-skill-service-test-layer-entry-owner
   owner: /self/owner_dev
