@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-148-skill-service-residual-source-audit
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_code_discovery
+  depends_on: code-health-146/147 canonical deletions through `8ab3cf736`
+  files: remaining tracked `codex-rs/skill-service/src/*.rs` files only
+  base_commit: 59a46567a
+  status: discovery_in_progress
+  objective: Audit the remaining flat source files against the current module/test graph and identify at most one further coherent group of unreachable split-era residuals, or return NO-GO.
+  constraints: Read-only discovery; do not re-audit deleted files, recurse into other crates, propose behavioral refactors or treat reachable `#[path]` tests as dead.
+  go_gate: Every candidate must lack Rust and non-Rust consumers and have a clear canonical owner or no intended owner; any dormant unique coverage or ambiguous generated/script use forces NO-GO for that file.
+  next_action: Fixed canonical owner performs a complete flat-file reachability inventory and reports one deletion group or NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-147-remove-orphaned-skill-service-tests
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
