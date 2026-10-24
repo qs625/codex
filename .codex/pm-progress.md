@@ -67,14 +67,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
-  depends_on: code-health-141 scope correction; canonical main after its progress commit
+  depends_on: code-health-141 scope correction; canonical main `10aad8976`
   files: `codex-rs/thread-history/src` production code only
   base_commit: 21d11d413
-  status: queued
+  status: discovery_in_progress
   objective: Identify at most one measurable repeated local CPU/allocation/read hotspot on a history projection or persistence-boundary preparation path with a narrow existing owner, or return NO-GO.
   constraints: Read-only discovery; no product edits, storage schema/API/cache changes, model-context or compact semantics, loaded/live history authority changes, external side effects or speculative indexes.
   go_gate: Candidate must show real repeated work scaling with an identified input, preserve exact item ordering/content/error/snapshot semantics, fit the existing crate boundary and admit focused non-wall-clock evidence. Otherwise NO-GO.
-  next_action: Commit the 141 decision, then dispatch the fixed canonical owner.
+  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO.
   validation: pending
   commit: none
 
