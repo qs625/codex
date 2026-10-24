@@ -31,16 +31,16 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
   depends_on: canonical `c65e0bddc`; follows code-health-80 and is independent of code-health-71
   files: state memory stage1 claim SQL/row projection owner and only directly affected tests
   base_commit: `c65e0bddc`
-  status: staging
+  status: pending_canonical_merge
   design_intent: Restore the stage1 claim query/row decoding contract so every selected `ThreadRow` field, including `run_config`, is projected by the authoritative SQL path rather than patched in tests.
-  current_problem_model: Five stage1 claim tests now compile and execute but fail at row decoding with `no column found for name: run_config`; nine sibling stage1 tests pass. The shared claim projection appears stale relative to the current row DTO.
+  current_problem_model: The production stage1 startup claim query maintained a stale hand-written `ThreadRow` projection. It omitted `run_config`, `title_initialized`, `subscriptions` and `thread_status`; decoding stopped at the first missing field, so five claim tests failed with `no column found for name: run_config`.
   invariants: Candidate filtering, ordering, claim caps, memory-mode behavior, watermarks, persistence schema and production result semantics remain unchanged.
   prohibited_paths: No test-only fake column, no decoder fallback/default that hides missing production projection, no schema migration without evidence, no changing test expectations, no broad query rewrite, no warning suppression, and no bundling the duplicate import warning or rmcp-client failure.
   expected_shape: Audit the five call paths, shared SQL builder/projection, `ThreadRow` decoder and field-introduction history; update the single authoritative production projection if all failures share it, and add/strengthen a focused contract assertion only if needed to prevent future DTO/projection drift.
   regression_matrix: Five failing stage1 tests plus full 14-test stage1 subset; state all-target and full 138-test suite; relevant query/row contract test; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Commit staging, sync/branch dev and dispatch owner.
-  validation: Canonical stage1 subset runs 14 tests: nine pass and exactly five claim tests fail at row decode because `run_config` is absent (`filters_by_age...`, `prefilters...`, `skips_disabled...`, `enforces_global_running_cap`, `processes_two_full_batches...`).
-  commit: Pending.
+  next_action: PM merge owner commits into canonical main, then include this production runtime fix in the next complete Runtime Capsule delivery; until then it is `pending_capsule_delivery`.
+  validation: Owner traced the real production chain from `memory-service/src/write/phase1.rs` through `MemoryStateRuntime` and `StateRuntime::claim_stage1_jobs_for_startup` to the SQL row and strict `ThreadRow::try_from_row` decoder. History identified `5e11bef8cb` as adding `run_config` to the DTO and canonical thread projections while missing this independent memory query. The fix removes the stale 27-line column copy and reuses authoritative `push_thread_select_columns`; FROM, joins, filters, ordering, caps and claim loop are unchanged. Fixed reviewer returned Pass with no blocking finding and confirmed SQL composition plus complete decoder-field coverage; no new contract test was required because existing stage1 tests execute the production query/decoder chain. The exact five regressions passed 5/5; the full stage1 subset passed 14/14; `cargo check -p state --all-targets`, full state tests 138/138 and `cargo check -p memory-service` passed. Workspace all-target progressed to independent existing failures led by unresolved `codex_exec_server` imports in `codex-rmcp-client` tests, with additional unrelated analytics/skill-service test-target errors; none were bundled. Target rustfmt and `git diff --check` passed. Existing user artifacts remained untouched.
+  commit: owner `85e5b89e6`; owner progress recorded by this commit; canonical merge pending; runtime delivery `pending_capsule_delivery`.
 
 - id: code-health-80-state-dto-test-fixture-ownership
   owner: /self/owner_dev
