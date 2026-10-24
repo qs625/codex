@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-132-agent-deletion-state-write-batching-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_state_machine_write_audit
+  depends_on: canonical main `588dbfff6`; same file as code-health-130 but a distinct deletion-state hotspot
+  files: `codex-rs/state/src/runtime/threads.rs` agent-deletion admission/state writers, direct callers and focused deletion tests only
+  base_commit: 588dbfff6
+  status: audit_pending_dispatch
+  objective: Determine whether repeated per-thread `agent_deletion_states` INSERT/upsert statements can be safely narrowed to conservative multi-row writes without changing subtree admission, claimed-vs-expanded handling, partial durability, timestamps or concurrent deletion ownership.
+  constraints: Read-only audit first; no schema/index/API/state-machine change, no batching of thread/edge DELETEs by assumption, no weakened conflict/update predicate and no changed partial-error boundary.
+  go_gate: Map every relevant loop separately, transaction boundaries, conflict clauses, claimed/expanded subsets, ordering, rows-affected use, failure durability and concurrent admissions; identify one smallest safe owner with before/after statements and focused tests. Otherwise return NO-GO.
+  next_action: Fixed owner audits the deletion-state write paths from the synced canonical baseline and reports GO/NO-GO before any implementation.
+  validation: pending
+  commit: pending
+
 - id: code-health-131-agent-job-items-batch-insert-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
