@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `825cd8817`; independent of code-health-71
   files: `codex-rs/cli/src/doctor.rs`, `codex-rs/cli/src/doctor_parts/report_types.rs`, and directly affected doctor tests only
   base_commit: `825cd8817ab1c7c245720a82aab249d94dd476fe`
-  status: owner_complete_pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Attach the diagnostic-report options documentation to the type it describes after the doctor module split, or remove it only if the real type already owns equivalent documentation.
   current_problem_model: Workspace all-target reports an unused doc comment at `doctor.rs:130`; the comment describes local diagnostic report options but now precedes `include!("doctor_parts/report_types.rs")`, and rustdoc does not attach documentation to items expanded by this macro position. Blame shows the comment predates split `dbb995ef036`.
   invariants: Doctor CLI flags, summary/detail defaults, report schema, clap help, JSON/human output and module inclusion order remain unchanged.
@@ -43,9 +43,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   history_and_ownership: `9798eb377a4` introduced the wording directly on `DoctorCommand`, the exact Clap options type controlling JSON, summary/detail, list expansion, color and ASCII rendering. Split `dbb995ef036` moved that type into `doctor_parts/report_types.rs` but left its leading documentation before the new `include!`, where rustdoc cannot attach it to the expanded item. `report_types.rs` contains field docs and report/schema docs but no equivalent type-level options contract, so the text is not duplicate.
   implementation: Moved the four original doc-comment lines unchanged from the orphaned include position to immediately precede `DoctorCommand`. Because Clap derives command metadata from type docs, explicitly set `about = None` and `long_about = None` to preserve the pre-change metadata, with a focused regression test asserting both remain absent. No field, flag/help text, default, schema or include order changed.
   independent_review: Fixed reviewer first found that a direct doc move would implicitly populate Clap `about`/`long_about` and violate help/schema stability. Owner added explicit metadata resets and the focused regression; the same reviewer re-reviewed Pass with no remaining findings, confirming nested doctor help remains owned by the enum variant and field flags/help/defaults are unchanged.
-  next_action: PM may merge the owner commits into canonical. Documentation-only cleanup requires no Capsule.
-  validation: Exact Clap metadata test passes 1/1. Focused human report/summary tests pass 8/8 and the JSON report test passes 1/1. Full doctor family passes 58/58. `codex-cli --all-targets` and workspace all-target checks pass; workspace emits no project warnings and only the allowed dependency future-incompatibility notice. Changed-file rustfmt and `git diff --check` pass.
-  commit: code `18b8da152`
+  next_action: Complete. Canonical merge and validation are finished; documentation/metadata-guard cleanup requires no Capsule.
+  validation: Owner checkout: exact Clap metadata test passes 1/1; focused human report/summary tests pass 8/8, JSON report 1/1, and full doctor family 58/58. `codex-cli --all-targets` and workspace all-target checks pass. Canonical main: exact metadata, codex-cli all-target and workspace all-target pass; workspace emits zero project warnings and only the dependency future-incompatibility notice. Changed-file rustfmt and `git diff --check` pass.
+  commit: code `18b8da152`; owner completion `4f213498a`; canonical merge `288ac71bd`; completion record pending
 
 - id: code-health-99-tui-padded-emoji-conditional-owner
   owner: /self/owner_dev
