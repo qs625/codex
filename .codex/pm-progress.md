@@ -28,17 +28,21 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: pending owner audit branch
+  branch: perf/code-health-134-agent-deletion-admission-insert-batching-audit
   task_type: bounded_read_only_concurrent_state_write_audit
   depends_on: canonical main `f1c12e2e1`; follows code-health-132 audit but owns only admission's post-validation INSERT loop
   files: `codex-rs/state/src/runtime/threads.rs::begin_agent_subtree_deletion`, direct callers and focused admission/concurrency tests only
   base_commit: f1c12e2e1
-  status: audit_pending_dispatch
+  status: go_implementation_in_progress
   objective: Determine whether the already-validated N ordinary admission INSERTs can be conservatively chunked without changing BEGIN IMMEDIATE first-winner semantics, all-absent gate, duplicate-input failure or rollback.
   constraints: Read-only audit first; no change to per-ID validation SELECTs, transaction mode, admission result enum, state schema, extend/set/delete/clear paths or actual deletion.
   go_gate: Prove concurrent winner behavior, duplicate input failure, existing Deleting/Blocked/Deleted outcomes, empty input, global timestamp, bind limits and later-chunk rollback with focused tests. Otherwise return NO-GO.
-  next_action: Fixed owner audits only the post-validation admission insert owner from the synced canonical baseline and reports GO/NO-GO before implementation.
-  validation: pending
+  audit_decision: GO. Non-empty admission acquires `BEGIN IMMEDIATE` before ordered per-ID validation. All Deleted returns AlreadyDeleted, any other existing row returns Conflict, and only an all-absent snapshot reaches ordinary Deleting INSERTs. Chunking after that gate cannot change lock acquisition, validation or the serialized first winner.
+  before_after_ownership: Before: N ordinary INSERT executions with three binds after N unchanged validation SELECTs. After: `ceil(N/100)` ordinary multi-row INSERT executions with at most 300 binds, still after the same validation and inside the same immediate transaction and one timestamp.
+  implementation_shape: Preserve empty error, transaction mode and every validation query/order. Prebuild owned ID strings only after the all-absent gate, then issue 100-row ordinary QueryBuilder INSERT chunks with no conflict clause.
+  invariants: Same/overlap-set concurrent runtimes yield one Started winner and a Conflict loser; duplicate input remains an SQL error with zero rows even across chunks; all Deleted/Deleting/Blocked results, one timestamp, caller mappings and rollback remain exact.
+  next_action: Fixed owner implements only the post-validation INSERT loop, adds the full concurrency/duplicate/failure matrix, obtains fixed-reviewer approval and submits one commit.
+  validation: Planned coverage: empty error; single/multi Started; all Deleted AlreadyDeleted; Deleting/Blocked Conflict; same- and cross-chunk duplicates; 101 rows and one timestamp; second-chunk trigger failure; two-runtime same-set and overlap-set first winner; existing caller mapping coverage.
   commit: pending
 
 - id: code-health-133-phase2-selection-mark-batching-audit
