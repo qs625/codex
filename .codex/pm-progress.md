@@ -33,12 +33,15 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `a4083e0d0`; excludes code-health-129 through 137 owners
   files: remaining `codex-rs/state/src/runtime` production modules excluding recently changed `threads.rs`, `memories.rs`, `agent_jobs.rs` and already set-based `logs.rs`
   base_commit: a4083e0d0
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Identify at most one remaining high-leverage serial database/serialization hotspot with a narrow existing owner, measurable before/after cost and preservable contract, or return NO-GO for this bounded scope.
   constraints: Read-only discovery only; no product edits, no broad refactor, no schema/index/API/cache/state-machine proposal and no reuse of previously rejected code-health-123 through 128 directions.
   go_gate: Candidate must show a real N-dependent production cost, a single narrow owner, exact semantic and rollback/concurrency invariants, a simplest sufficient implementation shape and focused regression matrix. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs bounded discovery and reports one ranked candidate or NO-GO; PM decides any separate implementation tranche.
-  validation: read-only production/caller/test/history inspection
+  audit_decision: NO-GO. The remaining allowed modules contain no independent N-dependent production database owner: backfill is singleton state with one or two awaits; remote control is one enrollment key; goals are per-thread point operations with constant readback; api is a typed facade whose O(N) conversions each feed one set-based call owned by excluded thread/memory/log modules.
+  closest_candidate: `api.rs::mark_global_phase2_job_succeeded` clones/collects N outputs before one database await, but changing it would cross the freshly modified memory DTO/API boundary for an allocation-only gain. `insert_logs` conversion similarly belongs to the already set-based logs owner. Neither satisfies the leverage or boundary gate.
+  before_after_ownership: No legal narrow owner exists in this bounded scope; any proposal would be an O(N) allocation micro-optimization, cross-layer DTO redesign or repetition of an excluded direction.
+  next_action: Close this discovery with no implementation, review or tests; move capacity to a different runtime boundary.
+  validation: Read-only inspection of production functions, callers and tests in `api.rs`, `backfill.rs`, `goals.rs` and `remote_control.rs`; no file changes or commands requiring validation.
   commit: none
 
 - id: code-health-137-thread-subtree-delete-batching-audit
