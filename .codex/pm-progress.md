@@ -26,20 +26,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-139-app-server-request-hotspot-discovery
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `cf4c3b459`; independent of state batching tranche
   files: remaining `codex-rs/app-server/src/request_processors` production paths excluding start/resume active-subscription work and previously rejected outgoing fan-out
   base_commit: cf4c3b459
-  status: discovery_in_progress
+  status: go_implementation_in_progress
   objective: Identify at most one high-leverage N-dependent serial runtime/state/network hotspot with a narrow request-owner boundary and measurable safe before/after, or return NO-GO.
   constraints: Read-only discovery; no product edits, no provider/protocol/schema/state-machine change, no detached-task semaphore-only proposal, no removal of the second resume state read and no outgoing fan-out batching.
   go_gate: Candidate must have real production N-dependent awaits or repeated heavy work, exact ordering/error/partial-effect contract, a simplest sufficient existing-boundary fix and focused regression matrix. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO; PM decides a separate implementation tranche.
-  validation: read-only production/caller/test/history inspection
-  commit: none
+  audit_decision: GO for `FeedbackRequestProcessor::feedback_attachment_paths`. Feedback upload fixes the root-plus-descendant ID order, then resolves each rollout path serially through live-first and optional cold-state fallback before one final network upload. Subtrees have no hard bound and history records hundreds of descendants.
+  before_after_ownership: Before: one subtree await and one set-based log query, then N..2N strictly serial rollout runtime/state awaits. After: the same calls issued as ordered `buffered(8)` waves; each item retains serial live-then-state fallback, and attachment building plus the single upload remain after all resolutions.
+  implementation_shape: Single-file change in `feedback_processor.rs`: add a private concurrency bound and ordered futures stream, collect `Vec<Option<PathBuf>>`, then feed the existing builder in original thread order. Do not change runtime/state APIs, subtree selection, caps, guardian/extra ordering or upload.
+  invariants: `include_logs=false` performs zero subtree lookups; live hit skips state; live None/Err falls back once; per-item errors stay best-effort; output and first-seen dedupe follow input order; subtree then guardian then extra priority remains exact; only read-only lookups overlap and network upload stays single and last.
+  forbidden_paths: Do not restore an attachment-count cap, use unordered collection, parallelize guardian/upload/external side effects, change thread archive/deletion/connection listener paths or revisit code-health-124 through 126.
+  next_action: Fixed canonical owner implements ordered bounded resolution, adds max-in-flight/order/fallback/error/dedupe/include-logs regression coverage, obtains fixed-reviewer approval and commits on main.
+  validation: Planned focused `feedback_` app-server tests, targeted rustfmt, `cargo check -p app-server` and non-release app-server debug build, plus diff check.
+  commit: pending
 
 - id: code-health-138-remaining-state-runtime-hotspot-discovery
   owner: /self/owner_main
