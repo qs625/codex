@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-106-raw-history-test-support-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-106-raw-history-test-support-owner`
+  task_type: thread_service_test_ownership_cleanup
+  depends_on: canonical `35b12b5e7`; independent of code-health-71 and code-health-105 delivery
+  files: `codex-rs/thread-service/src/session/events_history.rs`, `state/session.rs`, existing thread-service test-support helpers, and only tests currently calling raw `replace_history`
+  base_commit: `35b12b5e7`
+  status: staged_for_owner
+  design_intent: Remove raw full-history replacement from production `Session`/`SessionState` ownership when every real consumer is test setup, and give that mutation an explicit narrow test-support owner without changing production compact/reconstruction semantics.
+  current_problem_model: `Session::replace_history` and `SessionState::replace_history` are production-visible methods hidden by `allow(dead_code)`, yet exact inventory found roughly 27 consumers exclusively in test modules. They replace full model history and reference context and reset compact-window start, behavior used to construct tests rather than a runtime contract. Production compaction uses distinct `replace_compacted_history` and `replace_history_with_compact_window_start` paths that must remain.
+  invariants: Preserve exact test fixture semantics, locking/order, reference context and `compact_window_start = None`; preserve production compact/reconstruction methods and behavior; retain any workspace `test-support` feature consumers explicitly required by policy; do not touch known turn-reconstruction failure assertions beyond mechanical setup migration.
+  prohibited_paths: No production history behavior change, no deletion of production compact APIs, no direct private-state mutation that bypasses existing lock/invariants, no broad Session test harness rewrite, no schema/persistence/context change, no bundling fixes for existing wide-test failures, no restart/UI/Windows changes.
+  expected_shape: First prove all exact consumers and decide the existing test-support feature policy. Move the raw mutation behind the narrowest existing `cfg(test)` or explicit test-support extension/helper, implemented by the canonical locked history replacement primitive. Migrate callers mechanically, delete both production-visible wrappers and dead-code allowances, and avoid a new general-purpose production API.
+  regression_matrix: State session raw replacement semantics; focused stream events, guardian, permissions/tools, context/history, runtime features and turn-flow callers; compact-window reset and reference-context assertions; thread-service test-support/all-target compile; relevant focused compact/history tests; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner inventories exact consumers and test-support policy, implements the narrow migration, obtains reviewer Pass, validates and reports. No release build/restart in dev.
+  validation: pending
+  commit: pending
+
 - id: code-health-105-mcp-refresh-snapshot-plan-dedup
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
