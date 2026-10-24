@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-140-app-server-core-hotspot-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `5a209b46b`; excludes request-processor and prior code-health owners
+  files: `codex-rs/app-server/src` production modules outside `request_processors`, excluding listener/connection delivery, thread archive/deletion teardown and external side-effect orchestration
+  base_commit: 5a209b46b
+  status: discovery_in_progress
+  objective: Identify at most one high-leverage serial read-only/runtime-state hotspot with a narrow existing owner and safe measurable reduction, or return NO-GO.
+  constraints: Read-only discovery; no product edits, no protocol/schema/API/cache/state-machine change, no parallel external side effects, listener delivery or teardown work.
+  go_gate: Candidate must have real N-dependent awaits or repeated heavy work, explicit input bound/source, preservable order/error/snapshot contract, simplest sufficient existing-boundary implementation and focused tests. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO.
+  validation: read-only production/caller/test/history inspection
+  commit: none
+
 - id: code-health-139-app-server-request-hotspot-discovery
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
