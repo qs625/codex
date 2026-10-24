@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-162-thread-read-without-turns-audit
+  owner: /self/owner_main
+  reviewer: pending only if an implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_audit
+  depends_on: code-health-161 confirmed loaded history ownership is complex and must not be partially redesigned
+  files: app-server `thread/read(includeTurns=false)` request path and live/cold read helpers only
+  base_commit: a4b2c3a6c
+  status: discovery_in_progress
+  objective: Determine whether a thread read that explicitly excludes turns still materializes, clones, normalizes or reads complete live/persisted conversation history that is discarded before response serialization.
+  constraints: Read-only. Exclude `includeTurns=true`, turns pagination, lifecycle/source-selection redesign, UI changes and new API/schema.
+  go_gate: GO only for a reachable caller/path with `includeTurns=false`, proven avoidable history work, existing metadata ownership sufficient for an equivalent response and a narrow regression seam. Otherwise return NO-GO.
+  next_action: Fixed canonical owner traces request branching before all history reads and reports one bounded GO candidate or evidence-backed NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-161-loaded-thread-read-single-snapshot-audit
   owner: /self/owner_main
   reviewer: pending only if an implementation is approved
