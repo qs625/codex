@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-95-state-phase2-duplicate-parent-import
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-95-state-phase2-duplicate-parent-import`
+  task_type: backend_test_scope_ownership_cleanup
+  depends_on: canonical `6740bca68`; independent of code-health-71
+  files: `codex-rs/state/src/runtime/memories/tests/phase2_selection/locks_and_snapshots.rs` only, plus `.codex/pm-progress.md` owner completion evidence
+  base_commit: `6740bca68`
+  status: staged_for_owner
+  design_intent: Give the phase2 lock/snapshot leaf test module one explicit parent-scope ownership import by deleting the exact duplicate, without changing memory selection, locking, snapshot, cooldown, or test behavior.
+  current_problem_model: The file begins with `use super::*;`, then `use pretty_assertions::assert_eq;`, then repeats `use super::*;`. Workspace all-target reports the second parent glob import as unused. The first import appears to own the parent helpers/types used throughout the leaf; history must confirm that the duplicate is split residue rather than evidence of a missing narrower boundary.
+  invariants: All phase2 global-lock, success-cooldown, snapshot, selection and persistence assertions execute unchanged; parent helper/type resolution remains unchanged; production memory behavior and APIs remain untouched.
+  prohibited_paths: No warning suppression, underscore/dummy use, assertion or fixture rewrite, production change, broad import cleanup, mass formatting, or bundling the independent memories-extension/TUI/CLI warnings.
+  expected_shape: Audit the leaf and parent scope plus introduction history, retain the single parent import that owns real helpers/types, and delete only the exact duplicate if confirmed.
+  regression_matrix: Exact import/use/history inventory; focused locks/snapshots tests; state crate all-target and full tests; workspace all-target proving the target warning is absent; target rustfmt; `git diff --check`; fixed reviewer `/self/owner_dev/reviewer` Pass.
+  next_action: Owner creates the named branch from `6740bca68`, performs the bounded audit/edit, reuses the fixed reviewer, validates, commits, and reports merge-ready evidence.
+  validation: pending
+  commit: pending
+
 - id: code-health-94-agent-lifecycle-contract-drift
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
