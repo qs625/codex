@@ -211,7 +211,7 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     payloadMain,
-    /if \(payloadLaunchClaim\.ok\) \{\s*app\.whenReady\(\)/,
+    /if \(payloadLaunchClaim\.ok\) \{\s*app\s*\.whenReady\(\)/,
   );
   assert.match(
     payloadMain,
