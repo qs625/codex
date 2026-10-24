@@ -33,12 +33,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-161 confirmed loaded history ownership is complex and must not be partially redesigned
   files: app-server `thread/read(includeTurns=false)` request path and live/cold read helpers only
   base_commit: a4b2c3a6c
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Determine whether a thread read that explicitly excludes turns still materializes, clones, normalizes or reads complete live/persisted conversation history that is discarded before response serialization.
   constraints: Read-only. Exclude `includeTurns=true`, turns pagination, lifecycle/source-selection redesign, UI changes and new API/schema.
   go_gate: GO only for a reachable caller/path with `includeTurns=false`, proven avoidable history work, existing metadata ownership sufficient for an equivalent response and a narrow regression seam. Otherwise return NO-GO.
-  next_action: Fixed canonical owner traces request branching before all history reads and reports one bounded GO candidate or evidence-backed NO-GO.
-  validation: pending
+  audit_decision: NO-GO. Reachable callers explicitly pass false, including Root Worker subscription, TUI liveness/session lookup and loaded-subagent backfill. However the response contract still depends on history/display items before turns are omitted: history-first run config, cold usage/context/stats and terminal lifecycle repair, loaded presentation/stats/activity/usage, active subscription/command projection and unknown-role restart facts. Cold native ensure may also materialize/resume the thread before any live check.
+  ownership_gap: There is no current metadata-only snapshot/store read carrying all required fields and auto-resume/repair semantics. Skipping persisted history, live display snapshot or ensure would change contract and cross into the deferred lifecycle/source redesign. Avoiding only final turn construction would leave the dominant history I/O/cloning/scans intact and does not satisfy the GO gate.
+  next_action: Closed. Any future optimization requires a separately designed equivalent metadata snapshot/index plus explicit cold materialization and lifecycle ownership; do not treat `includeTurns=false` as a metadata-only contract today.
+  validation: Read-only loaded native/external and cold path audit completed; existing focused seams were inventoried, but no code or tests changed.
   commit: none
 
 - id: code-health-161-loaded-thread-read-single-snapshot-audit
