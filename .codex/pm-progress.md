@@ -24,6 +24,27 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-113-command-wait-compatibility-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-113-command-wait-compatibility-owner`
+  task_type: command_service_dead_compatibility_cleanup
+  depends_on: canonical `75c37b500`; independent of code-health-71
+  files: `codex-rs/command-service/src/unified_exec/mod.rs`, `process_manager.rs`, and only directly affected existing command-service tests
+  base_commit: `75c37b500`
+  status: staged_for_owner
+  design_intent: Delete the zero-consumer per-process exit subscription and one-shot wait compatibility owners, and stop retaining an unused transcript Arc in every registry entry, without changing the real streaming/exit-watcher or typed begin/finish wait paths.
+  current_problem_model: `ProcessExitSubscription` and its wait methods are produced only by `subscribe_process_exit`, which has zero workspace callers. `wait_for_command_notification` is a zero-caller wrapper around the real begin/finish command-wait state machine. `ProcessEntry.transcript` is read only by the dead subscription path and otherwise just stores an extra clone; active streaming and exit watcher each retain their own local Arc.
+  measurement_contract: This is primarily dead-owner deletion, not wall-clock optimization. Each stored background process's registry-held transcript Arc goes 1→0; stream/output/exit watcher transcript allocation and processing remain unchanged. All deleted callable paths have zero current consumers.
+  invariants: Preserve process lifetime, output streaming and HeadTailBuffer contents, exit cancellation/output-drained order, ExecCommandEnd aggregation, notification filtering, network approval cleanup, registry removal/id reuse, and begin/finish wait pending/completed/timeout semantics.
+  prohibited_paths: Do not delete or merge `UnifiedExecManagerHandle`; no poll_event/command notification, lifecycle, buffer, network approval, sandbox/Windows, API/protocol/schema changes; do not remove transcript ownership from actual streaming or exit watchers.
+  expected_shape: Purely delete `ProcessExitSubscription`, producer/methods, zero-caller wait wrapper, `ProcessEntry.transcript`, its initialization clone/imports and dead-code allowances. No replacement abstraction.
+  regression_matrix: Exact old symbols and registry transcript field zero; unified exec foreground/background/exit aggregation; begin+finish notification pending/completed/timeout; async watcher output-drained/manager removal; pruning/id reuse/network approval cleanup; command-service full tests; thread-service affected compile/focused tool dispatch; app-server all-target no-run/debug build; rustfmt/diff; fixed reviewer Pass.
+  next_action: Owner implements the deletion-only cleanup, validates and obtains fixed-reviewer Pass. No release build/restart in dev.
+  validation: pending
+  commit: pending
+
 - id: code-health-112-code-mode-lazy-dispatch-planning
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
