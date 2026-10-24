@@ -24,19 +24,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
-- id: code-health-next-tranche-audit
+- id: code-health-103-app-server-conversation-summary-test-island
   owner: /self/owner_dev
-  reviewer: none (read-only candidate audit)
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: `fix/code-health-102-runtime-restart-auto-execution`
-  task_type: bounded_architecture_audit
-  depends_on: canonical `9ed5da37c`; independent of code-health-71
-  files: read-only inventory outside the just-modified Launcher/restart and shared protocol/schema hotspots
-  base_commit: `9ed5da37c`
-  status: owner_in_progress
-  next_action: Owner will return two or three concrete cleanup candidates with before/after ownership, deletable or narrowable old paths, risks and minimum validation, and recommend one simplest sufficient tranche. No implementation is authorized in this audit.
+  branch: `refactor/code-health-103-app-server-conversation-summary-test-island`
+  task_type: app_server_test_only_legacy_projection_cleanup
+  depends_on: canonical `a2c38548b`; independent of code-health-71
+  files: `codex-rs/app-server/src/request_processors.rs`, `request_processors/thread_summary.rs`, `request_processors/thread_summary_tests.rs`, `request_processors/thread_processor/support.rs`, `request_processors/thread_processor_tests.rs`, and only directly affected current-owner tests
+  base_commit: `a2c38548b`
+  status: staged_for_owner
+  design_intent: Delete the app-server-local `ConversationSummary` intermediate projection that production stopped using after list/read ownership moved to `StoredThread`/`ThreadStore` and the current protocol `Thread` projection, while preserving valuable metadata assertions at their real current owner.
+  current_problem_model: `ConversationGitInfo`, `ConversationSummary`, rollout-summary readers/converters and three legacy StoredThread/state-DB/metadata builders are now compiled only under `cfg(test)` and call one another as a self-contained test island. Production listing/read paths use current `StoredThread` and `thread_from_stored_thread` ownership. The old island survived the obsolete thread-read surface removal and now tests a retired ownership layer rather than production behavior.
+  invariants: Current list/read/resume behavior, updated-at precision, git metadata, fallback provider, agent identity/path projection and spawn-agent metadata behavior remain unchanged. Production `with_thread_spawn_agent_metadata` and thread-started notification helpers remain.
+  prohibited_paths: No deleting contract assertions without proving equivalent current-owner coverage, no broad ThreadStore/list/read refactor, no protocol/schema change, no changing persisted data or runtime semantics, no touching restart/Launcher, UI, Windows or unrelated generated drift.
+  expected_shape: Remove the legacy DTO, builders, rollout reader/converter, test-only re-export and tests that only validate that retired intermediate. Move any missing high-value assertions directly onto `thread_from_stored_thread` or existing current listing/resume integration tests. Keep the diff deletion-heavy and avoid replacement abstractions.
+  regression_matrix: Exact current projection tests for updated-at/git/provider/agent identity and path; retained `with_thread_spawn_agent_metadata` tests; `request_processors::thread_processor_tests`; app-server `thread_metadata_update` integration family; app-server debug build; app-server all-target or workspace all-target as practical; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner creates the named branch, implements the deletion-heavy cleanup, obtains fixed-reviewer Pass and reports.
   validation: pending
-  commit: none
+  commit: pending
 
 - id: code-health-102-runtime-restart-auto-execution
   owner: /self/owner_dev
