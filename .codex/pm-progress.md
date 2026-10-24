@@ -33,12 +33,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-164 audited invoke surfaces but explicitly excluded event subscriptions
   files: Root Worker main event senders, preload `codexDesktop` subscription helpers, ambient declarations and production renderer consumers only
   base_commit: 3813aff8d
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Find at most one event subscription surface with no production sender or no production consumer whose complete sender/bridge/type path can be removed.
   constraints: Read-only. Exclude browser-page/terminal preloads, app-server server-request dispatch, dynamic event channels and any subscription with restart/recovery or approval semantics.
   go_gate: GO requires exact sender→bridge→consumer/type evidence and preserved unsubscribe behavior for remaining surfaces. Otherwise return NO-GO.
-  next_action: Fixed canonical owner enumerates subscription methods and matching senders/consumers, then reports one deletion candidate or NO-GO.
-  validation: pending
+  audit_decision: NO-GO. All four main-window subscription methods have production senders/triggers, renderer consumers, cleanup and ambient types: generic app-server request/notification/status, browser state, browser annotation and terminal state. Sender-only, consumer-only and test-only difference sets are empty.
+  exclusions_confirmed: The generic app-server subscription is a supported raw event entry and cannot be removed by subtype search. Browser-page/terminal internals and dynamic approval/restart channels remain outside this audit.
+  next_action: Closed. Do not repeat without a concrete sender or consumer removal.
+  validation: Read-only sender→bridge→consumer→cleanup/type audit completed; no files or tests changed.
   commit: none
 
 - id: performance-172-bootstrap-thread-normalization-audit
