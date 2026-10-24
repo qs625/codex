@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical current main; independent of recent thread/subscription paths
   files: `codex-rs/state/src/runtime/memories.rs::record_stage1_output_usage`, direct state-api bridge/callers and focused usage/ranking tests only
   base_commit: pending sync to current canonical
-  status: implementation_in_progress
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether N serial UPDATE statements inside one transaction can be replaced by one existing QueryBuilder/CTE update while preserving duplicate-ID increment multiplicity, missing-row behavior, shared timestamp and rows-affected contract.
   constraints: Read-only audit first; no schema/index/cache/state, no change to citation detection or ranking semantics, no dedup that loses multiplicity, no SQL business-schema duplication and no broad memory-pipeline rewrite.
   go_gate: Prove SQLite/SQLx-supported one-statement shape for empty/single/duplicate/missing IDs and parameter limits; quantify statements/round trips before/after; preserve exact updated-row return semantics and transaction/error atomicity with focused tests. Otherwise return NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before: begin + N UPDATE executions/awaits + commit, 2N binds, with each existing occurrence contributing one to usage and the returned count. After: aggregate D distinct IDs with multiplicities, then begin + `ceil(D/400)` CTE UPDATE…RETURNING executions + commit, 2D+Q timestamp binds. Each returned existing ID contributes its original multiplicity in Rust, preserving `Σ m(x)` while missing IDs contribute zero.
   implementation_shape: In `memories.rs`, add a local 400-distinct-ID chunk constant, aggregate to owned ID/count pairs, and build `WITH input(thread_id, increment) AS (VALUES...) UPDATE stage1_outputs ... RETURNING thread_id` using QueryBuilder. Use one timestamp and one transaction across all chunks. Do not use `rows_affected()` for the public return value. Extend focused usage/ranking tests for empty, missing, duplicates, NULL usage and the 400/401 boundary; add rollback coverage only with existing test-local SQLite mechanisms, not a production hook.
   invariants: Duplicate IDs increment and count once per occurrence; missing rows are ignored; NULL usage starts at zero; every updated row receives the same timestamp; any chunk failure rolls back earlier chunks; no citation parser, ranking, state API, schema or index change.
-  next_action: Fixed owner implements the bounded state-only change, obtains fixed-reviewer approval, runs focused state tests/check/build and submits one commit.
-  validation: pending
-  commit: pending
+  implementation: Two files, +143/-12. A BTreeMap aggregates stable owned ID/count pairs; each 400-entry chunk builds one 801-bind-or-fewer VALUES CTE UPDATE…RETURNING inside a shared transaction and timestamp. Returned existing IDs are binary-searched in the sorted chunk and contribute their original multiplicity. No API/schema/caller change.
+  independent_review: Fixed reviewer found only trailing whitespace in round one; the owner removed it and added an explicit cross-chunk equal-timestamp assertion. Final Pass confirmed SQL/bind order and lifetimes, multiplicity, missing/NULL behavior, chunk boundary and transaction rollback structure.
+  next_action: PM accepted the bounded state-only implementation. Merge by Git into canonical main and rerun focused usage tests plus state check.
+  validation: Owner passed three focused record-stage1-usage tests and state check, targeted package rustfmt and diff check. Cargo.lock and unrelated runtime import-order noise were restored.
+  commit: owner `c58ca1e627d14c23ffafaa0b620cfb3be3d16b92`; canonical merge pending
 
 - id: code-health-126-outgoing-connection-fanout-audit
   owner: /self/owner_dev
