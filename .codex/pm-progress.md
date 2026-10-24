@@ -28,16 +28,21 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: pending owner audit branch
+  branch: `perf/code-health-121-active-subscription-enumeration-audit`
   task_type: bounded_read_only_subscription_enumeration_performance_audit
   depends_on: canonical `354e8219e`; independent of pending-delivery code-health-119/120 and blocked code-health-71
   files: `codex-rs/thread-store/src/local/list_threads.rs::list_thread_ids_with_active_subscriptions`, the corresponding state-api/runtime and state SQL owners, directly connected subscription metadata tests, and the sole app-server start caller context
   base_commit: `354e8219e`
-  status: audit_in_progress
+  status: implementation_in_progress
   objective: Determine whether active file-subscription enumeration unnecessarily performs a full thread listing plus per-row subscription point reads after the state DB has already provided active IDs, and identify at most one existing-boundary narrowing that preserves legacy rollout fallback.
   constraints: Read-only audit first; no schema/index/cache/state, no deletion of legacy fallback without proof, no change to active-only semantics, dedup/order, archived scope, state-DB unavailable/error behavior, or app-server startup/refresh behavior. Do not revisit code-health-119/120 listing owners.
   go_gate: Establish the production call frequency and lifecycle, the exact authority of the state DB active-ID query versus `get_thread_subscriptions` values (`Some(nonempty)`, `Some(empty)`, `None`), the rollout fallback population and archive scope, and quantified before/after work for T threads and S active IDs. A GO must remove or narrow a complete recurring owner using an existing boundary and include a bounded regression matrix; otherwise return NO-GO.
-  next_action: Fixed owner performs a bounded audit and returns evidence plus either a complete implementation brief or NO-GO. No production change is authorized by this audit dispatch.
+  audit_decision: GO. The sole production caller runs once per app-server/MessageProcessor startup. The state active-ID query currently returns only non-archived nonempty snapshots, after which thread-store lists all non-archived threads and performs a subscription point read for every row not already active. `Some(empty)` is authoritative cleared state and must suppress fallback, while row absence or `subscriptions IS NULL` permits legacy rollout fallback.
+  before_after_ownership: Let T be eligible listed threads, S state-active rows, A all authoritative state snapshots including empty, and L state-missing/NULL candidates with rollout paths. Before: one active-ID query, K listing pages, T-S serial subscription point reads and L rollout loads. After: one authoritative state enumeration, K unchanged listing pages, zero subscription point reads and the same L rollout loads. DB-unavailable behavior remains listing plus rollout fallback.
+  implementation_shape: Replace the state-level active-only ID query with one non-archived authoritative-subscription-state enumeration returning thread ID plus active flag; thread-store builds both ordered active output and an authoritative-known set, skips all known active/empty IDs during the existing full listing, deletes the per-row subscription read owner, and retains rollout fallback only for state-missing/NULL candidates. Public ThreadStore active-ID API and app-server caller remain unchanged.
+  invariants: Preserve active-only output, current local ordering and dedup, non-archived scope, authoritative empty suppression, state-missing/NULL legacy discovery, DB unavailable/query and rollout-load error behavior, and the one-shot startup restore caller semantics. Do not add tie-breakers, DTO fields to ordinary listing, schema/index/cache/state or migration markers.
+  regression_matrix: State active; state empty despite older active rollout; state missing/NULL with legacy active/empty/none; archived state/rollout; DB unavailable; enumeration query/malformed JSON failure; rollout load failure; mixed ordering/dedup; app-server restore list/per-ID failure behavior.
+  next_action: Fixed owner implements the bounded four-file state/runtime/thread-store change, adds focused SQL and thread-store tests, obtains independent review from the fixed reviewer, and runs focused tests plus required app-server debug build before committing.
   validation: pending
   commit: pending
 
