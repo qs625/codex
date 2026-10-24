@@ -45,18 +45,38 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-156-turn-input-projection-reuse-discovery
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_performance_semantics_discovery
   depends_on: code-health-143 identified duplicate normal-turn projection but excluded it from the prior local-only scope; canonical main `0b33055d1`
   files: `codex-rs/thread-service/src/session/turn.rs` and direct pre-turn compaction/tool-input helpers only
   base_commit: 39c6314ff
-  status: discovery_in_progress
+  status: discovery_complete_no_go
   objective: Determine whether one pure user-input projection can safely serve both authoritative pre-turn compaction tool assembly and later initial tool input without changing ownership or compact/model-visible semantics, or return NO-GO.
   constraints: Read-only discovery; no compact threshold/recovery/state-machine change, no prompt/history content change, no cache or cross-turn state and no external side-effect reorder.
   go_gate: The two projections must be provably identical and shareable within one synchronous ownership boundary; marker/order/error/cancellation behavior must remain exact and a narrow regression can prove one conversion. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs the focused call-chain and ownership audit.
+  audit_decision: NO-GO for universal single projection. `response_input_item_from_user_input` reads, decodes and data-URL encodes each `LocalImage`; the two current calls are separated by tool discovery, pre-turn compact and hooks. Files can appear, disappear or change between calls, so the later persisted/model-visible projection is not structurally guaranteed to equal the earlier tool-assembly projection.
+  ownership_finding: For Text, remote Image, Skill, Mention and BrowserAnnotation inputs, the raw input is unchanged and an owned first projection could safely survive awaits and later move into persistence. The blocker is specifically mixed input containing LocalImage.
+  forbidden_path: Do not snapshot local files earlier, freeze the first LocalImage result, move projection timing, or change compact/history/prompt semantics. Those are product-contract changes.
+  next_action: Closed for universal reuse; a separate tranche may evaluate deterministic-variant-only reuse while preserving LocalImage's current two-read behavior.
+  validation: Read-only call-chain, ownership, variant conversion and compact/hook/error/cancellation inspection; no files changed or tests/builds run.
+  commit: progress-only
+
+- id: code-health-157-deterministic-turn-input-projection-reuse
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_performance_semantics_discovery
+  depends_on: code-health-156 isolated `LocalImage` as the sole nondeterministic projection variant
+  files: `codex-rs/thread-service/src/session/turn.rs` and model-input variant semantics/tests
+  base_commit: 5c316a2f5
+  status: queued
+  objective: Determine whether turns without `LocalImage` can reuse the first owned projection while turns containing any `LocalImage` retain the exact existing second projection timing, or return NO-GO.
+  constraints: Read-only discovery; no local-image behavior change, no compact/hook/history/order change, no projection API/cache/state extension and no heuristic beyond exact variant presence.
+  go_gate: One simple branch must preserve every variant/path exactly, remove the second conversion for all deterministic inputs, retain it for mixed LocalImage input and admit stable path-count plus structural tests. Otherwise NO-GO.
+  next_action: Commit the 156 decision, then audit the conditional ownership/control-flow shape.
   validation: pending
   commit: none
 
