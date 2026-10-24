@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-89-skill-service-test-layer-entry-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-89-skill-service-test-layer-entry-owner`
+  task_type: backend_test_type_ownership_fix
+  depends_on: canonical `a0a677659`; independent of code-health-71
+  files: `codex-rs/skill-service/src/loader.rs` and only directly affected test ownership
+  base_commit: `a0a677659`
+  status: staged_for_owner
+  design_intent: Restore the test-only layer conversion helper's explicit ownership of `SkillConfigLayerEntry` at the current API boundary without duplicating the type or broadening production imports.
+  current_problem_model: After code-health-88, canonical workspace all-target fails in `skill-service/src/loader.rs:1786` because a cfg(test) helper constructs `SkillConfigLayerEntry` while loader.rs imports only `SkillConfigLayerStack` and `SkillConfigLayerStackOrdering` from skill-service-api.
+  invariants: Skill layer ordering, disabled-layer inclusion, config-folder projection, production imports/API and test behavior remain unchanged.
+  prohibited_paths: No duplicate type, no new compatibility re-export, no production behavior change, no helper rewrite merely to avoid the import, no warning suppression, and no bundling unrelated warnings/failures.
+  expected_shape: Audit the type's authoritative declaration/re-export and split history, then add the narrowest explicit test ownership import at the correct scope; remove a stale reference instead only if history and coverage prove the helper obsolete.
+  regression_matrix: Skill-service all-target check and full tests; focused layer-stack conversion coverage nonzero; workspace all-target progression; target rustfmt; exact ownership search; `git diff --check`; fixed reviewer Pass.
+  next_action: Sync owner_dev to canonical, create the task branch, implement the minimal ownership repair, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  validation: Canonical workspace all-target passes permissions-service-api and fails with E0433 at loader.rs:1786. Current source shows `SkillConfigLayerEntry` is publicly owned by skill-service-api and used only in a cfg(test) helper in loader.rs, while sibling stack types are already imported from that owner.
+  commit: pending
+
 - id: code-health-88-permissions-service-api-test-dependency-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,16 +53,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `b43acb16c`; independent of code-health-71 and skill-service
   files: `codex-rs/permissions-service-api/Cargo.toml`, `codex-rs/permissions-service-api/src/amend.rs`, and the exact lockfile edges only if required
   base_commit: `b43acb16c`
-  status: pending_canonical_merge
+  status: canonical_merged_complete
   design_intent: Restore the permissions-service-api amend tests' direct test dependency ownership while keeping both dependencies out of the production graph and preserving the existing filesystem contract tests.
   current_problem_model: After code-health-87, canonical workspace all-target reaches `permissions-service-api/src/amend.rs` and fails because its test module imports `pretty_assertions::assert_eq` and `tempfile::tempdir` without manifest declarations.
   invariants: Production dependencies, public API, permission amendment behavior, filesystem assertions and unrelated crates remain unchanged.
   prohibited_paths: No production dependency, no replacement ad-hoc temporary directory, no downgrade to standard assertions without ownership/history evidence, no test deletion/ignore, no warning suppression, and no bundling skill-service or unrelated warnings.
   expected_shape: Audit split history and current direct uses, then declare only the directly required test dependencies under `[dev-dependencies]`; update only exact lockfile package edges required by Cargo.
   regression_matrix: Permissions-service-api all-target check and full tests; normal/dev dependency graph inspection; workspace all-target progression; target formatting only if source changes; `git diff --check`; fixed reviewer Pass.
-  next_action: PM merge the owner commits to canonical. This test-only dependency repair requires no Runtime Capsule.
-  validation: History proves an exact migration omission. `428b278d3f` created `codex-execpolicy-api` with `pretty_assertions` and `tempfile` in both its dev manifest and lock package entry. `84780e92c0` then renamed `amend.rs` 100% into permissions-service-api, preserving its six filesystem contract tests, but dropped both dev edges from the new manifest and lock entry. Current inventory confirms the test module directly imports both crates; its six real temp directories cover file creation, append/newline, network rule and combined-rule behavior, while pretty assertions retain exact file/error diagnostics. The fix restores only the two workspace dev-dependencies plus the matching permissions-service-api lock package edges; `amend.rs`, production dependencies/API, assertions and test count are unchanged. Fixed reviewer returned Pass with no blocking finding. `cargo check --manifest-path codex-rs/Cargo.toml -p permissions-service-api --all-targets --locked` passes and full package tests pass 6/6. Cargo tree proves both crates are absent from the normal graph and direct in the dev graph. Workspace all-target advances beyond permissions-service-api and next fails independently in skill-service tests because `SkillConfigLayerEntry` is missing; not bundled. No source changed, so rustfmt was not run. `git diff --check` passes and existing user artifacts remain untouched.
-  commit: owner staging `46c8902e7`; owner code `c33f1fd5e`; progress commit pending.
+  next_action: Complete. Canonical merge and canonical validation are finished; this test-only dependency repair requires no Runtime Capsule.
+  validation: History proves an exact migration omission. `428b278d3f` created `codex-execpolicy-api` with `pretty_assertions` and `tempfile` in both its dev manifest and lock package entry. `84780e92c0` then renamed `amend.rs` 100% into permissions-service-api, preserving its six filesystem contract tests, but dropped both dev edges from the new manifest and lock entry. Current inventory confirms the test module directly imports both crates; its six real temp directories cover file creation, append/newline, network rule and combined-rule behavior, while pretty assertions retain exact file/error diagnostics. The fix restores only the two workspace dev-dependencies plus the matching permissions-service-api lock package edges; `amend.rs`, production dependencies/API, assertions and test count are unchanged. Fixed reviewer returned Pass with no blocking finding. On canonical main, `cargo check --manifest-path codex-rs/Cargo.toml -p permissions-service-api --all-targets --locked` passes and full package tests pass 6/6. Cargo tree proves both crates are absent from the normal graph and direct in the dev graph. Canonical workspace all-target advances beyond permissions-service-api and next fails independently in skill-service tests because `SkillConfigLayerEntry` is missing; not bundled. No source changed, so rustfmt was not run. `git diff --check` passes and existing user artifacts remain untouched.
+  commit: owner staging `46c8902e7`; owner code `c33f1fd5e`; owner progress `a964fde09`; canonical merge `a0a677659`; completion record pending.
 
 - id: code-health-87-config-types-test-tempfile-owner
   owner: /self/owner_dev
