@@ -49,14 +49,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_dead_code_discovery
-  depends_on: code-health-145 stale-scope finding; canonical main after its progress commit
+  depends_on: code-health-145 stale-scope finding; canonical main `cb0442504`
   files: `codex-rs/skill-service/src/{render,injection,invocation_utils,mention_counts}.rs`
   base_commit: 29969c4da
-  status: queued
+  status: discovery_in_progress
   objective: Prove the four post-split source files are unreachable from builds, tests, scripts and generated/include paths, then delete exactly those proven-dead files; otherwise return NO-GO.
   constraints: Discovery first; no API or replacement implementation changes, no deletion of tests still compiled, no Cargo/module reshaping and no unrelated cleanup.
   go_gate: Each file must lack module/include/path references and its production symbols must be owned by `skill-service-api`; deletion must leave workspace check/tests unchanged. Otherwise NO-GO.
-  next_action: Commit the 145 decision, then dispatch fixed canonical owner for deletion proof.
+  next_action: Fixed canonical owner proves build/reference unreachability and reports deletion GO or NO-GO.
   validation: pending
   commit: none
 
