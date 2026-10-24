@@ -13,6 +13,7 @@ use std::sync::atomic::Ordering;
 
 const DYNAMIC_TOOLS_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE: usize = 100;
+const AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE: usize = 100;
 const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
 
@@ -1489,19 +1490,22 @@ ON CONFLICT(thread_id) DO UPDATE SET
                 return Ok(AgentDeletionAdmission::Conflict);
             }
         }
+        let unclaimed_thread_ids = expanded_thread_ids
+            .iter()
+            .filter(|thread_id| !claimed_thread_ids.contains(thread_id))
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
         let updated_at_ms = Utc::now().timestamp_millis();
-        for thread_id in expanded_thread_ids {
-            if claimed_thread_ids.contains(thread_id) {
-                continue;
-            }
-            sqlx::query(
-                "INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms) VALUES (?, ?, ?)",
-            )
-            .bind(thread_id.to_string())
-            .bind(AgentDeletionState::Deleting.as_ref())
-            .bind(updated_at_ms)
-            .execute(&mut *transaction)
-            .await?;
+        for chunk in unclaimed_thread_ids.chunks(AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
+                "INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms) ",
+            );
+            builder.push_values(chunk, |mut row, thread_id| {
+                row.push_bind(thread_id.as_str())
+                    .push_bind(AgentDeletionState::Deleting.as_ref())
+                    .push_bind(updated_at_ms);
+            });
+            builder.build().execute(&mut *transaction).await?;
         }
         transaction.commit().await?;
         Ok(AgentDeletionAdmission::Started)
@@ -2403,6 +2407,322 @@ END
                 .get_agent_deletion_state(loser_only_id)
                 .await
                 .expect("loser deletion state should load"),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn extend_agent_subtree_deletion_preserves_validation_and_projection() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let claimed_id = ThreadId::new();
+        assert!(
+            runtime
+                .extend_agent_subtree_deletion(&[], &[claimed_id])
+                .await
+                .expect_err("empty claimed set should fail")
+                .to_string()
+                .contains("must not be empty")
+        );
+        assert!(
+            runtime
+                .extend_agent_subtree_deletion(&[claimed_id], &[])
+                .await
+                .expect_err("empty expanded set should fail")
+                .to_string()
+                .contains("must not be empty")
+        );
+        assert_eq!(
+            runtime
+                .extend_agent_subtree_deletion(&[claimed_id], &[ThreadId::new()])
+                .await
+                .expect("claimed-not-expanded admission should resolve"),
+            AgentDeletionAdmission::Conflict
+        );
+        assert_eq!(
+            runtime
+                .extend_agent_subtree_deletion(&[claimed_id], &[claimed_id])
+                .await
+                .expect("missing claimed admission should resolve"),
+            AgentDeletionAdmission::Conflict
+        );
+
+        let blocked_id = ThreadId::new();
+        let deleted_id = ThreadId::new();
+        runtime
+            .set_agent_subtree_deletion_state(&[blocked_id], AgentDeletionState::Blocked)
+            .await
+            .expect("blocked state should persist");
+        runtime
+            .set_agent_subtree_deletion_state(&[deleted_id], AgentDeletionState::Deleted)
+            .await
+            .expect("deleted state should persist");
+        for thread_id in [blocked_id, deleted_id] {
+            assert_eq!(
+                runtime
+                    .extend_agent_subtree_deletion(&[thread_id], &[thread_id])
+                    .await
+                    .expect("non-deleting claimed admission should resolve"),
+                AgentDeletionAdmission::Conflict
+            );
+        }
+
+        runtime
+            .begin_agent_subtree_deletion(&[claimed_id])
+            .await
+            .expect("claimed state should persist");
+        assert_eq!(
+            runtime
+                .extend_agent_subtree_deletion(
+                    &[claimed_id, claimed_id],
+                    &[claimed_id, claimed_id],
+                )
+                .await
+                .expect("all-claimed extension should succeed"),
+            AgentDeletionAdmission::Started
+        );
+        let existing_unclaimed_id = ThreadId::new();
+        runtime
+            .set_agent_subtree_deletion_state(&[existing_unclaimed_id], AgentDeletionState::Blocked)
+            .await
+            .expect("existing unclaimed state should persist");
+        assert_eq!(
+            runtime
+                .extend_agent_subtree_deletion(&[claimed_id], &[claimed_id, existing_unclaimed_id],)
+                .await
+                .expect("existing unclaimed admission should resolve"),
+            AgentDeletionAdmission::Conflict
+        );
+
+        let new_ids = [ThreadId::new(), ThreadId::new()];
+        assert_eq!(
+            runtime
+                .extend_agent_subtree_deletion(
+                    &[claimed_id],
+                    &[claimed_id, new_ids[0], new_ids[1]],
+                )
+                .await
+                .expect("mixed extension should succeed"),
+            AgentDeletionAdmission::Started
+        );
+        for thread_id in new_ids {
+            assert_eq!(
+                runtime
+                    .get_agent_deletion_state(thread_id)
+                    .await
+                    .expect("new extension state should load"),
+                Some(AgentDeletionState::Deleting)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn extend_agent_subtree_deletion_duplicate_unclaimed_errors_without_new_rows() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let claimed_id = ThreadId::new();
+        runtime
+            .begin_agent_subtree_deletion(&[claimed_id])
+            .await
+            .expect("claimed state should persist");
+
+        let same_chunk_duplicate_id = ThreadId::new();
+        runtime
+            .extend_agent_subtree_deletion(
+                &[claimed_id],
+                &[claimed_id, same_chunk_duplicate_id, same_chunk_duplicate_id],
+            )
+            .await
+            .expect_err("same-chunk duplicate unclaimed input should fail");
+        let row_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_deletion_states")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("same-chunk extension rows should count");
+        assert_eq!(row_count, 1);
+
+        let duplicate_id = ThreadId::new();
+        let mut expanded_thread_ids = vec![claimed_id, duplicate_id];
+        expanded_thread_ids
+            .extend((1..AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE).map(|_| ThreadId::new()));
+        expanded_thread_ids.push(duplicate_id);
+        runtime
+            .extend_agent_subtree_deletion(&[claimed_id], &expanded_thread_ids)
+            .await
+            .expect_err("cross-chunk duplicate unclaimed input should fail");
+        let row_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_deletion_states")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("cross-chunk extension rows should count");
+        assert_eq!(row_count, 1);
+    }
+
+    #[tokio::test]
+    async fn extend_agent_subtree_deletion_batches_with_one_timestamp_and_rolls_back_failures() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let claimed_id = ThreadId::new();
+        runtime
+            .begin_agent_subtree_deletion(&[claimed_id])
+            .await
+            .expect("claimed state should persist");
+        let new_ids = (0..=AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        let failing_thread_id = new_ids[AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE];
+        let trigger = format!(
+            r#"
+CREATE TRIGGER fail_agent_deletion_extension_insert
+BEFORE INSERT ON agent_deletion_states
+WHEN NEW.thread_id = '{failing_thread_id}'
+BEGIN
+    SELECT RAISE(ABORT, 'forced agent deletion extension failure');
+END
+            "#,
+        );
+        sqlx::query(trigger.as_str())
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("failure trigger should install");
+        let expanded_thread_ids = std::iter::once(claimed_id)
+            .chain(new_ids.iter().copied())
+            .collect::<Vec<_>>();
+
+        runtime
+            .extend_agent_subtree_deletion(&[claimed_id], &expanded_thread_ids)
+            .await
+            .expect_err("second extension chunk should fail");
+        let row_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_deletion_states")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("failed extension rows should count");
+        assert_eq!(row_count, 1);
+
+        sqlx::query("DROP TRIGGER fail_agent_deletion_extension_insert")
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("failure trigger should be removed");
+        assert_eq!(
+            runtime
+                .extend_agent_subtree_deletion(&[claimed_id], &expanded_thread_ids)
+                .await
+                .expect("multi-chunk extension should succeed"),
+            AgentDeletionAdmission::Started
+        );
+        let (new_count, distinct_timestamps) = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT COUNT(*), COUNT(DISTINCT updated_at_ms) FROM agent_deletion_states WHERE thread_id != ?",
+        )
+        .bind(claimed_id.to_string())
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("new extension rows should summarize");
+        assert_eq!(new_count, new_ids.len() as i64);
+        assert_eq!(distinct_timestamps, 1);
+    }
+
+    #[tokio::test]
+    async fn extend_agent_subtree_deletion_concurrent_sets_have_one_complete_winner() {
+        let codex_home = unique_temp_dir();
+        let first_runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("first state db should initialize");
+        let second_runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("second state db should initialize");
+        let claimed_id = ThreadId::new();
+        first_runtime
+            .begin_agent_subtree_deletion(&[claimed_id])
+            .await
+            .expect("claimed state should persist");
+        let claimed_set = [claimed_id];
+        let same_new_ids = [ThreadId::new(), ThreadId::new()];
+        let same_set = [claimed_id, same_new_ids[0], same_new_ids[1]];
+
+        let (first_result, second_result) = tokio::join!(
+            first_runtime.extend_agent_subtree_deletion(&claimed_set, &same_set),
+            second_runtime.extend_agent_subtree_deletion(&claimed_set, &same_set),
+        );
+        let results = [
+            first_result.expect("first same-set extension should resolve"),
+            second_result.expect("second same-set extension should resolve"),
+        ];
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| **result == AgentDeletionAdmission::Started)
+                .count(),
+            1
+        );
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| **result == AgentDeletionAdmission::Conflict)
+                .count(),
+            1
+        );
+        for thread_id in same_new_ids {
+            assert_eq!(
+                first_runtime
+                    .get_agent_deletion_state(thread_id)
+                    .await
+                    .expect("same-set extension state should load"),
+                Some(AgentDeletionState::Deleting)
+            );
+        }
+
+        let shared_id = ThreadId::new();
+        let first_only_id = ThreadId::new();
+        let second_only_id = ThreadId::new();
+        let first_set = [claimed_id, shared_id, first_only_id];
+        let second_set = [claimed_id, shared_id, second_only_id];
+        let (first_result, second_result) = tokio::join!(
+            first_runtime.extend_agent_subtree_deletion(&claimed_set, &first_set),
+            second_runtime.extend_agent_subtree_deletion(&claimed_set, &second_set),
+        );
+        let first_result = first_result.expect("first overlap extension should resolve");
+        let second_result = second_result.expect("second overlap extension should resolve");
+        assert!(
+            matches!(
+                (first_result, second_result),
+                (
+                    AgentDeletionAdmission::Started,
+                    AgentDeletionAdmission::Conflict
+                ) | (
+                    AgentDeletionAdmission::Conflict,
+                    AgentDeletionAdmission::Started
+                )
+            ),
+            "unexpected overlap results: {first_result:?}, {second_result:?}"
+        );
+        let winner_only_id = if first_result == AgentDeletionAdmission::Started {
+            first_only_id
+        } else {
+            second_only_id
+        };
+        let loser_only_id = if first_result == AgentDeletionAdmission::Started {
+            second_only_id
+        } else {
+            first_only_id
+        };
+        for thread_id in [shared_id, winner_only_id] {
+            assert_eq!(
+                first_runtime
+                    .get_agent_deletion_state(thread_id)
+                    .await
+                    .expect("winner extension state should load"),
+                Some(AgentDeletionState::Deleting)
+            );
+        }
+        assert_eq!(
+            first_runtime
+                .get_agent_deletion_state(loser_only_id)
+                .await
+                .expect("loser extension state should load"),
             None
         );
     }
