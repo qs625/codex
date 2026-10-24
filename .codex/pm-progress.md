@@ -70,7 +70,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-141 scope correction; canonical main `10aad8976`
   files: `codex-rs/thread-history/src` production code only
   base_commit: 21d11d413
-  status: implementation_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Identify at most one measurable repeated local CPU/allocation/read hotspot on a history projection or persistence-boundary preparation path with a narrow existing owner, or return NO-GO.
   constraints: Read-only discovery; no product edits, storage schema/API/cache changes, model-context or compact semantics, loaded/live history authority changes, external side effects or speculative indexes.
   go_gate: Candidate must show real repeated work scaling with an identified input, preserve exact item ordering/content/error/snapshot semantics, fit the existing crate boundary and admit focused non-wall-clock evidence. Otherwise NO-GO.
@@ -80,9 +80,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Usage markers remain attributed to the turn active immediately before processing the marker; explicit id and position fallback semantics remain exact; history item content/order/duplicates/errors, display/model visibility, cold/live authority and reducer behavior do not change.
   forbidden_paths: Do not remove or alter the existing full snapshot API, cache identity, index turn items, change compact/quarantine/recovery, persistence/schema/protocol or loaded/live history routing, or expand into unrelated scans.
   minimum_regression: Thread-history empty/current/finished identity states; app-server explicit-id and generated-id position fallback; repeated markers with a large turn payload; N=0/1/large item counts; structural output equality and marker-before-mutation ownership.
-  next_action: Owner implements the two-file narrow change, obtains fixed-reviewer approval, runs focused tests, checks both crates and performs the required non-release app-server build.
-  validation: Discovery traced both token/context replay callers and established O(active-turn payload) clone cost per matching marker versus O(turn-id bytes).
-  commit: none
+  implementation: `ThreadHistoryBuilder::active_turn_identity()` returns a borrowed id and atomic position for pending or last-finished turns. Usage attribution samples it before reducer mutation and owns only the id; `active_turn_position()` reuses the accessor while the full snapshot API remains unchanged.
+  independent_review: Fixed reviewer passed the production change and a follow-up nonzero pending-position test. A non-blocking P2 notes behavior tests cannot mechanically detect future reintroduction of the deep clone; no brittle source scan, benchmark dependency or production instrumentation was added.
+  next_action: Low-risk performance change is canonical committed; include `578458c42` in the next complete Runtime Capsule.
+  validation: Owner passed 1 thread-history identity test, 3 context attribution tests, 2 token attribution tests, related crate checks, targeted formatting and a non-release app-server build. Canonical PM reran the identity test (1/1) and all replay attribution tests (5/5). Existing linker `__eh_frame` and proc-macro future-incompat warnings remain; Cargo.lock ordering noise was restored.
+  commit: 578458c42
 
 - id: code-health-139-app-server-request-hotspot-discovery
   owner: /self/owner_main
