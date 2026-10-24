@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-151-context-manager-source-audit
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_code_discovery
+  depends_on: agent-runtime deletion audit closed NO-GO; canonical main `3d6d85215`
+  files: tracked `codex-rs/context-manager/src/*.rs` flat files only
+  base_commit: 3d6d85215
+  status: discovery_in_progress
+  objective: Inventory the context-manager nine-file module/test graph and identify at most one coherent unreachable source/test group, or return NO-GO.
+  constraints: Read-only discovery; no compact, normalization, history, model-visible context or update semantics changes and no performance proposal.
+  go_gate: Candidates must lack Rust/non-Rust consumers with explicit test/path/generated evidence; any reachable compact/history test asset is retained. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs a complete nine-file reachability inventory.
+  validation: pending
+  commit: none
+
 - id: code-health-150-agent-runtime-flat-source-audit
   owner: /self/owner_main
   reviewer: not required (discovery-only NO-GO)
