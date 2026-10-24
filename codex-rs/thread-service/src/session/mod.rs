@@ -232,6 +232,8 @@ mod codex_runtime;
 mod config_lock;
 mod events_history;
 mod handlers;
+#[cfg(test)]
+pub(crate) mod history_test_support;
 mod multi_agents;
 mod pending_input;
 mod review;

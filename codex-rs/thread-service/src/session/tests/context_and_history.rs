@@ -1739,7 +1739,7 @@ async fn record_context_updates_and_set_reference_context_item_recovers_cleared_
         state.set_reference_context_item(/*item*/ None);
     }
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![compacted_summary.clone()],
             /*reference_context_item*/ None,
         )

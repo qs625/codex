@@ -6,6 +6,7 @@ use super::handle_output_item_done;
 use super::image_generation_artifact_path;
 use super::save_image_generation_result;
 use super::scoped_model_stream_item_id;
+use crate::session::history_test_support::SessionHistoryTestSupport;
 use crate::session::tests::make_session_and_context;
 use crate::session::tests::test_tool_inputs;
 use codex_extension_api::ExtensionData;
@@ -342,7 +343,7 @@ async fn malformed_tool_search_with_duplicate_call_id_only_excludes_current_item
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 ResponseItem::ToolSearchCall {
                     id: None,

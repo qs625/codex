@@ -328,7 +328,7 @@ async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
         call_id: call_id.to_string(),
     };
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 ResponseItem::FunctionCall {
                     id: None,
@@ -429,7 +429,7 @@ async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
                 .state
                 .try_lock()
                 .expect("session state should be available")
-                .replace_history(vec![test_user_message("compacted clean history")], None);
+                .replace_history_for_test(vec![test_user_message("compacted clean history")], None);
             Some(Ok(true))
         },
     ));
@@ -560,7 +560,7 @@ async fn invalid_model_input_quarantine_cap_is_shared_across_compact_and_samplin
         }
     });
     session
-        .replace_history(
+        .replace_history_for_test(
             targets
                 .iter()
                 .flat_map(|target| {
@@ -658,7 +658,7 @@ async fn invalid_model_input_quarantine_cap_is_shared_across_compact_and_samplin
                 .state
                 .try_lock()
                 .expect("session state should be available")
-                .replace_history(retained, None);
+                .replace_history_for_test(retained, None);
             Some(Ok(true))
         },
     ));
@@ -717,7 +717,7 @@ async fn regular_continuation_respects_existing_quarantine_cap() {
         call_id: "continuation-poison".to_string(),
     };
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 ResponseItem::FunctionCall {
                     id: None,
@@ -1016,7 +1016,7 @@ async fn suffix_compact_quarantines_invalid_model_input_and_retries_same_plan() 
         call_id: "suffix-poison".to_string(),
     };
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 ResponseItem::FunctionCall {
                     id: None,
@@ -1096,7 +1096,7 @@ async fn suffix_compact_quarantines_invalid_model_input_and_retries_same_plan() 
                 .state
                 .try_lock()
                 .expect("session state should be available")
-                .replace_history(vec![test_user_message("compacted clean prefix")], None);
+                .replace_history_for_test(vec![test_user_message("compacted clean prefix")], None);
             Some(Ok(true))
         },
     ));
@@ -1607,7 +1607,7 @@ async fn provider_context_window_compacts_prefix_with_one_item_suffix_then_retri
         .reference_context_item_for_turn(turn_context.as_ref())
         .await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 test_user_message("prefix before compact"),
                 test_user_message("tail before current"),
@@ -1654,7 +1654,7 @@ async fn provider_context_window_compacts_prefix_with_one_item_suffix_then_retri
                     .state
                     .try_lock()
                     .expect("session state should be available")
-                    .replace_history(vec![test_user_message("compacted prefix")], None);
+                    .replace_history_for_test(vec![test_user_message("compacted prefix")], None);
                 Some(Ok(true))
             } else {
                 Some(Ok(false))
@@ -1717,7 +1717,7 @@ async fn provider_context_window_compact_cancellation_does_not_emit_terminal_err
         .reference_context_item_for_turn(turn_context.as_ref())
         .await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 test_user_message("prefix before compact"),
                 test_user_message("tail before current"),
@@ -1785,7 +1785,7 @@ async fn provider_context_window_trims_suffix_when_compact_attempt_overflows() {
         .reference_context_item_for_turn(turn_context.as_ref())
         .await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 test_user_message("prefix before compact"),
                 test_user_message("tail before current"),
@@ -1839,7 +1839,10 @@ async fn provider_context_window_trims_suffix_when_compact_attempt_overflows() {
                         .state
                         .try_lock()
                         .expect("session state should be available")
-                        .replace_history(vec![test_user_message("compacted prefix")], None);
+                        .replace_history_for_test(
+                            vec![test_user_message("compacted prefix")],
+                            None,
+                        );
                     Some(Ok(true))
                 }
             } else {
@@ -1909,7 +1912,7 @@ async fn provider_context_window_trims_suffix_tail_until_compact_succeeds() {
         .reference_context_item_for_turn(turn_context.as_ref())
         .await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 test_user_message("prefix before compact"),
                 test_user_message("suffix oldest"),
@@ -1949,7 +1952,10 @@ async fn provider_context_window_trims_suffix_tail_until_compact_succeeds() {
                         .state
                         .try_lock()
                         .expect("session state should be available")
-                        .replace_history(vec![test_user_message("compacted prefix")], None);
+                        .replace_history_for_test(
+                            vec![test_user_message("compacted prefix")],
+                            None,
+                        );
                     Some(Ok(true))
                 }
             } else {
@@ -2006,7 +2012,7 @@ async fn staged_compact_reuses_owning_client_and_streams_canonical_summary() -> 
         .reference_context_item_for_turn(turn_context.as_ref())
         .await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 test_user_message("prefix before compact"),
                 test_user_message("tail before current"),
@@ -2322,7 +2328,7 @@ async fn provider_context_window_recovery_trims_retained_suffix_after_second_ove
         .reference_context_item_for_turn(turn_context.as_ref())
         .await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 test_user_message("prefix before compact"),
                 test_user_message("tail before current"),
@@ -2371,7 +2377,7 @@ async fn provider_context_window_recovery_trims_retained_suffix_after_second_ove
                     .state
                     .try_lock()
                     .expect("session state should be available")
-                    .replace_history(replacement, None);
+                    .replace_history_for_test(replacement, None);
                 Some(Ok(true))
             } else {
                 Some(Ok(false))
@@ -2447,7 +2453,7 @@ async fn provider_context_window_full_compact_failure_emits_one_controlled_error
         .reference_context_item_for_turn(turn_context.as_ref())
         .await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 test_user_message("prefix before compact"),
                 test_user_message("tail before current"),
@@ -2528,7 +2534,7 @@ async fn provider_context_window_bounded_recovery_failure_emits_controlled_error
         .reference_context_item_for_turn(turn_context.as_ref())
         .await;
     session
-        .replace_history(
+        .replace_history_for_test(
             vec![
                 test_user_message("prefix before compact"),
                 test_user_message("tail before current"),
@@ -2633,7 +2639,7 @@ async fn auto_compact_replays_turn_scoped_injections() {
     };
 
     session
-        .replace_history(Vec::new(), /*reference_context_item*/ None)
+        .replace_history_for_test(Vec::new(), /*reference_context_item*/ None)
         .await;
     crate::session::turn::replay_turn_scoped_injections_after_auto_compact(
         session.as_ref(),
