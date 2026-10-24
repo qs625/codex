@@ -30,19 +30,19 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-89-skill-service-test-layer-entry-owner`
   task_type: backend_test_type_ownership_fix
-  depends_on: canonical `a0a677659`; independent of code-health-71
+  depends_on: canonical `f8ee0e700`; independent of code-health-71
   files: `codex-rs/skill-service/src/loader.rs` and only directly affected test ownership
-  base_commit: `a0a677659`
-  status: staged_for_owner
+  base_commit: `f8ee0e700`
+  status: pending_canonical_merge
   design_intent: Restore the test-only layer conversion helper's explicit ownership of `SkillConfigLayerEntry` at the current API boundary without duplicating the type or broadening production imports.
   current_problem_model: After code-health-88, canonical workspace all-target fails in `skill-service/src/loader.rs:1786` because a cfg(test) helper constructs `SkillConfigLayerEntry` while loader.rs imports only `SkillConfigLayerStack` and `SkillConfigLayerStackOrdering` from skill-service-api.
   invariants: Skill layer ordering, disabled-layer inclusion, config-folder projection, production imports/API and test behavior remain unchanged.
   prohibited_paths: No duplicate type, no new compatibility re-export, no production behavior change, no helper rewrite merely to avoid the import, no warning suppression, and no bundling unrelated warnings/failures.
   expected_shape: Audit the type's authoritative declaration/re-export and split history, then add the narrowest explicit test ownership import at the correct scope; remove a stale reference instead only if history and coverage prove the helper obsolete.
   regression_matrix: Skill-service all-target check and full tests; focused layer-stack conversion coverage nonzero; workspace all-target progression; target rustfmt; exact ownership search; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner_dev to canonical, create the task branch, implement the minimal ownership repair, obtain fixed reviewer Pass, and return commit plus validation evidence.
-  validation: Canonical workspace all-target passes permissions-service-api and fails with E0433 at loader.rs:1786. Current source shows `SkillConfigLayerEntry` is publicly owned by skill-service-api and used only in a cfg(test) helper in loader.rs, while sibling stack types are already imported from that owner.
-  commit: pending
+  next_action: PM merge the owner commits to canonical. This test-only ownership repair requires no Runtime Capsule.
+  validation: `SkillConfigLayerEntry` is authoritatively declared in `skill-service-api/src/config_layers.rs` and publicly exported by that API crate. History shows `0a9d202907` introduced the config-layer conversion helper together with an explicit Entry import from the then-current API owner; split commit `84780e92c0` retained the helper and migrated Stack/Ordering imports to skill-service-api but omitted Entry. The type has one loader use, inside a cfg(test) helper, so the fix adds an explicit `#[cfg(test)] use skill_service_api::SkillConfigLayerEntry` next to the sibling owner imports. The helper's LowestPrecedenceFirst ordering, `include_disabled = true`, config/config-folder/disabled projection, production imports/API and behavior remain unchanged. Fixed reviewer returned Pass with no blocking finding. `cargo check --manifest-path codex-rs/Cargo.toml -p skill-service --all-targets --locked` passes; full skill-service tests pass with 52 tests; focused `skill_roots_from_layer_stack` coverage passes 3/3. Workspace all-target now passes completely; existing app-server-protocol/config/state/mcp/tui and other warnings remain independent and were not bundled. Direct target rustfmt, exact declaration/export/import/use inventory and `git diff --check` pass. Existing user artifacts remain untouched.
+  commit: owner staging `7b0c35b05`; owner code `b7096c6de`; progress commit pending.
 
 - id: code-health-88-permissions-service-api-test-dependency-owner
   owner: /self/owner_dev
