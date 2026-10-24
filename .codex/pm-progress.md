@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `71a581a45` with code-health-116/118 installed effective; independent of code-health-71
   files: `codex-rs/rollout/src/list.rs`, rollout/thread-store listing entrypoints, and direct state-DB/filesystem fallback callers/tests
   base_commit: `71a581a45`
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Find at most one repeated scan/read/projection owner in thread listing where state-DB candidates and filesystem fallback duplicate work, especially metadata-only navigation paths. The candidate must remove or narrow a complete owner and preserve repair/fallback semantics.
   constraints: Read-only; no index/schema/cache/state, no change to `useStateDbOnly` contract, no eager history, no weakening stale/wrong-path repair, archive/source/provider/sort/cursor filters, or current-segment identity. Treat the two known listing/search test failures as baseline evidence, not permission to fix unrelated behavior.
   go_gate: Map exact production entrypoints and DB-only vs fallback paths; quantify scans/stats/prefix parses/sorts; identify a deletable/narrowable owner with stronger recurring benefit than one cold I/O; prove output/order/repair/error equivalence and a bounded regression matrix. Otherwise NO-GO.
@@ -43,9 +43,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   compatibility_gate: `ThreadItem` is public, so the additive field can break external exhaustive struct literals/destructuring. Keep the field optional and additive, document the source-compatibility risk, and do not alter other fields or expose policy. If implementation needs a broader DTO/facade or app-server changes, stop for PM review.
   implementation: Seven target files, +125/-15. State-api owns initialized-title validation; rollout adds one optional title fact and projects it from DB metadata; thread-store projects it to `StoredThread.name`, skips per-row `get_thread` only for DB-only listing, and asks the legacy index only for missing names. ScanAndRepair code and app-server production are unchanged.
   independent_review: Fixed reviewer required two rounds. Round one found and blocked an incorrect `ThreadItem.title` initialization; owner fixed all constructors/projections. Final full review Pass, with the only residual gap being no direct call counter because adding a production seam solely for measurement was rejected.
-  next_action: PM accepts and merges owner commit, runs canonical focused validation, then records a low-risk pending Capsule delivery boundary.
-  validation: Owner state-api 13/13, rollout metadata-fill focused, and thread-store durable-title active/archived projection tests pass; rollout+thread-store no-run and app-server debug build pass; rustfmt/diff pass.
-  commit: owner `ef265de6135ece7a4fdf11243246e10749444b79`
+  next_action: Low-risk listing optimization is merged; batch into the next suitable complete Runtime Capsule delivery.
+  validation: Owner state-api 13/13, rollout metadata-fill focused, and thread-store durable-title active/archived projection tests pass; rollout+thread-store no-run and app-server debug build pass; rustfmt/diff pass. Canonical main reran state-api 13/13 and the durable-title DB-only active/archived projection test successfully.
+  delivery: `pending_capsule_delivery` from canonical merge `bc8c2569a`; current installed release remains `sha256:9ce6ee3502329ef38c8e178d71558d244a3dda7eae221dd47753f627b9845b76`.
+  commit: owner `ef265de6135ece7a4fdf11243246e10749444b79`; canonical merge `bc8c2569a`
 
 - id: code-health-118-rollout-single-snapshot-projection-audit
   owner: /self/owner_dev
