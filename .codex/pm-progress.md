@@ -31,18 +31,18 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   branch: `fix/code-health-82-rmcp-client-remote-exec-test-dependency-owner`
   task_type: backend_integration_test_dependency_contract_fix
   depends_on: canonical `ad2ed0e00`; independent of code-health-71
-  files: `codex-rs/rmcp-client/tests/streamable_http_test_support.rs`, `codex-rs/rmcp-client/Cargo.toml`, and only the current owner of the three remote exec test types if ownership moved
-  base_commit: `ad2ed0e00`
-  status: staging
+  files: `codex-rs/rmcp-client/Cargo.toml` and its `codex-rs/Cargo.lock` dependency edge only
+  base_commit: `8b4de8c9f`
+  status: pending_canonical_merge
   design_intent: Restore rmcp-client remote streamable-HTTP integration test compilation by aligning its three exec-server types with their current crate/dependency owner, without adding an unnecessary production dependency or weakening remote test coverage.
-  current_problem_model: Three integration test targets share `streamable_http_test_support.rs`, which imports `Environment`, `ExecServerClient` and `RemoteExecServerConnectArgs` from unresolved crate `codex_exec_server`. Owner must determine whether the dev-dependency was dropped or the types moved to another authoritative crate.
+  current_problem_model: Three integration test targets share `streamable_http_test_support.rs`, which still correctly imports `Environment`, `ExecServerClient` and `RemoteExecServerConnectArgs` from their authoritative `codex_exec_server` owner, but the split-core dependency rewrite removed that crate without preserving the integration tests' test-only edge.
   invariants: Remote MCP test topology, exec-server launch/connect behavior, production rmcp-client dependencies/API and test scenarios remain unchanged.
   prohibited_paths: No production dependency for test-only use, no local duplicate/fake types, no disabling/gating tests to compile, no broad dependency changes, no warning suppression, and no bundling analytics/skill-service/protocol failures.
   expected_shape: Audit current type declarations, Cargo workspace dependencies and history; either restore the exact test-only dev-dependency or update imports/dependency to the current owner, choosing the smallest evidence-backed contract.
   regression_matrix: rmcp-client all-target check and full tests; exact three integration targets compile/run as environment permits; dependency graph/search proves test-only ownership; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Commit staging, sync/branch dev and dispatch owner.
-  validation: Canonical rmcp-client all-target check fails with three E0432 imports in `tests/streamable_http_test_support.rs:21-23`; the shared support file breaks `streamable_http_test_support`, `streamable_http_remote` and `streamable_http_recovery` test targets.
-  commit: Pending.
+  next_action: PM merge owner commits into canonical main. This is a test-only dependency correction with no production runtime change, so no Runtime Capsule delivery is required.
+  validation: Owner read the complete shared support and remote/recovery targets, audited all three type declarations/exports, workspace dependencies and history. `Environment`, `ExecServerClient` and `RemoteExecServerConnectArgs` remain declared and publicly exported by the concrete `codex-exec-server` crate; API/protocol crates do not own them. Commit `0e78ce80ee` introduced the remote tests while `codex-exec-server` was a production dependency; split-core commit `428b278d3f` replaced that production edge with API/protocol crates but omitted the still-required integration-test edge. The fix adds `codex-exec-server` only under rmcp-client dev-dependencies plus the matching single lockfile edge. Fixed reviewer first found the missing lock edge, then returned Pass after the two-line manifest/lock repair. All three exact targets compile under `--locked --no-run`; the support target runs 0/0 and recovery runs 4/4. The remote target starts its local MCP HTTP server but is typed blocked at runtime because `codex-utils-cargo-bin` cannot locate the external `codex` binary (`CARGO_BIN_EXE_codex` unset and no target/debug/codex); compilation itself passes. `cargo check -p codex-rmcp-client --all-targets --locked` passes. Full crate tests compile and library tests pass 49/49, then the independent existing `computer_use_helper` target fails two assertions because actual tool count is 8 versus expected 6; not bundled. `cargo tree` proves `codex-exec-server` appears as a direct dev edge and is absent from normal edges. Workspace all-target advances past rmcp-client and next fails independently on analytics ambiguous `assert_eq!` test imports; not bundled. Package rustfmt check and `git diff --check` pass. Existing user artifacts remain untouched.
+  commit: owner `d97b61f64`; owner progress recorded by the following commit; canonical merge pending; no Runtime Capsule required.
 
 - id: code-health-81-state-memory-stage1-run-config-projection
   owner: /self/owner_dev
