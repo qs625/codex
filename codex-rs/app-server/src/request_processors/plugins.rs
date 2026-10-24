@@ -15,47 +15,66 @@ use plugin_service::RemotePluginAuth;
 use plugin_service::is_valid_remote_plugin_id;
 use plugin_service::validate_remote_plugin_id;
 use plugin_service_api::PluginRuntime;
-use protocol::protocol::Product;
 use skill_service_api::SharedSkillServiceApi;
 use skill_service_api::SkillMetadata;
+use std::future::Future;
 
-pub(crate) trait PluginProcessorRuntime: Send + Sync {
-    fn spawn_effective_plugins_changed_task(
-        self: Arc<Self>,
-        plugins_manager: Arc<PluginsManager>,
-        config_manager: ConfigManager,
-        skill_service: SharedSkillServiceApi,
-    );
-
-    fn restriction_product(&self) -> Option<Product>;
+pub(super) fn spawn_effective_plugins_changed_task(
+    thread_service: Arc<ThreadService>,
+    plugins_manager: Arc<PluginsManager>,
+    config_manager: ConfigManager,
+    skill_service: SharedSkillServiceApi,
+) {
+    tokio::spawn(async move {
+        let list_thread_service = Arc::clone(&thread_service);
+        apply_effective_plugins_changed(
+            move || plugins_manager.clear_cache(),
+            move || skill_service.clear_cache(),
+            move || async move { !list_thread_service.list_thread_ids().await.is_empty() },
+            move || async move {
+                crate::mcp_refresh::queue_best_effort_refresh(
+                    thread_service.as_ref(),
+                    &config_manager,
+                )
+                .await;
+            },
+        )
+        .await;
+    });
 }
 
-impl PluginProcessorRuntime for ThreadService {
-    fn spawn_effective_plugins_changed_task(
-        self: Arc<Self>,
-        plugins_manager: Arc<PluginsManager>,
-        config_manager: ConfigManager,
-        skill_service: SharedSkillServiceApi,
-    ) {
-        tokio::spawn(async move {
-            plugins_manager.clear_cache();
-            skill_service.clear_cache();
-            if self.list_thread_ids().await.is_empty() {
-                return;
-            }
-            crate::mcp_refresh::queue_best_effort_refresh(self.as_ref(), &config_manager).await;
-        });
+async fn apply_effective_plugins_changed<
+    ClearPlugins,
+    ClearSkills,
+    HasLiveThreads,
+    HasLiveThreadsFuture,
+    QueueRefresh,
+    QueueRefreshFuture,
+>(
+    clear_plugins: ClearPlugins,
+    clear_skills: ClearSkills,
+    has_live_threads: HasLiveThreads,
+    queue_refresh: QueueRefresh,
+) where
+    ClearPlugins: FnOnce(),
+    ClearSkills: FnOnce(),
+    HasLiveThreads: FnOnce() -> HasLiveThreadsFuture,
+    HasLiveThreadsFuture: Future<Output = bool>,
+    QueueRefresh: FnOnce() -> QueueRefreshFuture,
+    QueueRefreshFuture: Future<Output = ()>,
+{
+    clear_plugins();
+    clear_skills();
+    if !has_live_threads().await {
+        return;
     }
-
-    fn restriction_product(&self) -> Option<Product> {
-        self.session_source().restriction_product()
-    }
+    queue_refresh().await;
 }
 
 #[derive(Clone)]
 pub(crate) struct PluginRequestProcessor {
     auth_manager: Arc<AuthManager>,
-    runtime: Arc<dyn PluginProcessorRuntime>,
+    thread_service: Arc<ThreadService>,
     model_service: SharedModelServiceApi,
     skill_service: SharedSkillServiceApi,
     plugins_manager: Arc<PluginsManager>,
@@ -285,9 +304,9 @@ fn plugin_share_principal_from_remote(
 
 impl PluginRequestProcessor {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new<R>(
+    pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
-        runtime: Arc<R>,
+        thread_service: Arc<ThreadService>,
         model_service: SharedModelServiceApi,
         skill_service: SharedSkillServiceApi,
         plugins_manager: Arc<PluginsManager>,
@@ -296,14 +315,10 @@ impl PluginRequestProcessor {
         config_manager: ConfigManager,
         environment_manager: Arc<EnvironmentManager>,
         workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
-    ) -> Self
-    where
-        R: PluginProcessorRuntime + 'static,
-    {
-        let runtime: Arc<dyn PluginProcessorRuntime> = runtime;
+    ) -> Self {
         Self {
             auth_manager,
-            runtime,
+            thread_service,
             model_service,
             skill_service,
             plugins_manager,
@@ -406,12 +421,13 @@ impl PluginRequestProcessor {
     }
 
     pub(crate) fn effective_plugins_changed_callback(&self) -> Arc<dyn Fn() + Send + Sync> {
-        let runtime = Arc::clone(&self.runtime);
+        let thread_service = Arc::clone(&self.thread_service);
         let skill_service = Arc::clone(&self.skill_service);
         let plugins_manager = Arc::clone(&self.plugins_manager);
         let config_manager = self.config_manager.clone();
         Arc::new(move || {
-            Arc::clone(&runtime).spawn_effective_plugins_changed_task(
+            spawn_effective_plugins_changed_task(
+                Arc::clone(&thread_service),
                 Arc::clone(&plugins_manager),
                 config_manager.clone(),
                 Arc::clone(&skill_service),
@@ -420,7 +436,8 @@ impl PluginRequestProcessor {
     }
 
     fn on_effective_plugins_changed(&self) {
-        Arc::clone(&self.runtime).spawn_effective_plugins_changed_task(
+        spawn_effective_plugins_changed_task(
+            Arc::clone(&self.thread_service),
             Arc::clone(&self.plugins_manager),
             self.config_manager.clone(),
             Arc::clone(&self.skill_service),
@@ -786,7 +803,7 @@ impl PluginRequestProcessor {
                     .iter()
                     .filter(|skill| {
                         skill.matches_product_restriction_for_product(
-                            self.runtime.restriction_product(),
+                            self.thread_service.session_source().restriction_product(),
                         )
                     })
                     .cloned()
@@ -1702,6 +1719,95 @@ async fn load_plugin_app_summaries(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod effective_plugins_changed_tests {
+    use super::apply_effective_plugins_changed;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+
+    #[derive(Default)]
+    struct CallCounts {
+        plugin_cache_clears: AtomicUsize,
+        skill_cache_clears: AtomicUsize,
+        live_thread_reads: AtomicUsize,
+        refresh_queues: AtomicUsize,
+    }
+
+    async fn apply_with_counts(counts: Arc<CallCounts>, has_live_threads: bool) {
+        let plugin_counts = Arc::clone(&counts);
+        let skill_counts = Arc::clone(&counts);
+        let live_counts = Arc::clone(&counts);
+        let queue_counts = Arc::clone(&counts);
+        apply_effective_plugins_changed(
+            move || {
+                plugin_counts
+                    .plugin_cache_clears
+                    .fetch_add(1, Ordering::Relaxed);
+            },
+            move || {
+                skill_counts
+                    .skill_cache_clears
+                    .fetch_add(1, Ordering::Relaxed);
+            },
+            move || async move {
+                live_counts
+                    .live_thread_reads
+                    .fetch_add(1, Ordering::Relaxed);
+                has_live_threads
+            },
+            move || async move {
+                queue_counts.refresh_queues.fetch_add(1, Ordering::Relaxed);
+            },
+        )
+        .await;
+    }
+
+    fn assert_counts(
+        counts: &CallCounts,
+        plugin_cache_clears: usize,
+        skill_cache_clears: usize,
+        live_thread_reads: usize,
+        refresh_queues: usize,
+    ) {
+        assert_eq!(
+            counts.plugin_cache_clears.load(Ordering::Relaxed),
+            plugin_cache_clears
+        );
+        assert_eq!(
+            counts.skill_cache_clears.load(Ordering::Relaxed),
+            skill_cache_clears
+        );
+        assert_eq!(
+            counts.live_thread_reads.load(Ordering::Relaxed),
+            live_thread_reads
+        );
+        assert_eq!(
+            counts.refresh_queues.load(Ordering::Relaxed),
+            refresh_queues
+        );
+    }
+
+    #[tokio::test]
+    async fn effective_plugins_changed_skips_refresh_without_live_threads() {
+        let counts = Arc::new(CallCounts::default());
+
+        apply_with_counts(Arc::clone(&counts), false).await;
+
+        assert_counts(&counts, 1, 1, 1, 0);
+    }
+
+    #[tokio::test]
+    async fn effective_plugins_changed_dispatches_each_live_callback_once() {
+        let counts = Arc::new(CallCounts::default());
+
+        apply_with_counts(Arc::clone(&counts), true).await;
+        apply_with_counts(Arc::clone(&counts), true).await;
+
+        assert_counts(&counts, 2, 2, 2, 2);
+    }
 }
 
 fn plugin_apps_needing_auth(

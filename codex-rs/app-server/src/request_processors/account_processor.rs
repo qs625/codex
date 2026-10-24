@@ -92,80 +92,45 @@ fn remote_plugin_auth_from_codex_auth(auth: Option<CodexAuth>) -> Option<RemoteP
     })
 }
 
-pub(crate) trait AccountRuntime: Send + Sync {
-    fn maybe_refresh_remote_installed_plugins_cache_for_current_config(
-        self: Arc<Self>,
-        model_service: SharedModelServiceApi,
-        config_manager: ConfigManager,
-        plugins_manager: Arc<PluginsManager>,
-        auth: Option<CodexAuth>,
-        skill_service: SharedSkillServiceApi,
-    ) -> BoxFuture<'static, ()>;
-
-    fn spawn_effective_plugins_changed_task(
-        self: Arc<Self>,
-        plugins_manager: Arc<PluginsManager>,
-        config_manager: ConfigManager,
-        skill_service: SharedSkillServiceApi,
-    );
-}
-
-impl AccountRuntime for ThreadService {
-    fn maybe_refresh_remote_installed_plugins_cache_for_current_config(
-        self: Arc<Self>,
-        model_service: SharedModelServiceApi,
-        config_manager: ConfigManager,
-        plugins_manager: Arc<PluginsManager>,
-        auth: Option<CodexAuth>,
-        skill_service: SharedSkillServiceApi,
-    ) -> BoxFuture<'static, ()> {
-        Box::pin(async move {
-            match config_manager
-                .load_latest_config(/*fallback_cwd*/ None)
-                .await
-            {
-                Ok(config) => {
-                    let refresh_runtime = Arc::clone(&self);
-                    let refresh_plugins_manager = Arc::clone(&plugins_manager);
-                    let refresh_config_manager = config_manager.clone();
-                    plugin_service::maybe_start_remote_installed_plugins_cache_refresh(
-                        Arc::clone(&plugins_manager),
-                        model_service,
-                        &config.plugins_config_input(),
-                        remote_plugin_auth_from_codex_auth(auth),
-                        Some(Arc::new(move || {
-                            Arc::clone(&refresh_runtime).spawn_effective_plugins_changed_task(
-                                Arc::clone(&refresh_plugins_manager),
-                                refresh_config_manager.clone(),
-                                Arc::clone(&skill_service),
-                            );
-                        })),
-                    );
-                }
-                Err(err) => {
-                    warn!(
-                        "failed to reload config after account changed, skipping remote installed plugins cache refresh: {err}"
-                    );
-                }
+fn maybe_refresh_remote_installed_plugins_cache_for_current_config(
+    thread_service: Arc<ThreadService>,
+    model_service: SharedModelServiceApi,
+    config_manager: ConfigManager,
+    plugins_manager: Arc<PluginsManager>,
+    auth: Option<CodexAuth>,
+    skill_service: SharedSkillServiceApi,
+) -> BoxFuture<'static, ()> {
+    Box::pin(async move {
+        match config_manager
+            .load_latest_config(/*fallback_cwd*/ None)
+            .await
+        {
+            Ok(config) => {
+                let refresh_thread_service = Arc::clone(&thread_service);
+                let refresh_plugins_manager = Arc::clone(&plugins_manager);
+                let refresh_config_manager = config_manager.clone();
+                plugin_service::maybe_start_remote_installed_plugins_cache_refresh(
+                    Arc::clone(&plugins_manager),
+                    model_service,
+                    &config.plugins_config_input(),
+                    remote_plugin_auth_from_codex_auth(auth),
+                    Some(Arc::new(move || {
+                        super::plugins::spawn_effective_plugins_changed_task(
+                            Arc::clone(&refresh_thread_service),
+                            Arc::clone(&refresh_plugins_manager),
+                            refresh_config_manager.clone(),
+                            Arc::clone(&skill_service),
+                        );
+                    })),
+                );
             }
-        })
-    }
-
-    fn spawn_effective_plugins_changed_task(
-        self: Arc<Self>,
-        plugins_manager: Arc<PluginsManager>,
-        config_manager: ConfigManager,
-        skill_service: SharedSkillServiceApi,
-    ) {
-        tokio::spawn(async move {
-            plugins_manager.clear_cache();
-            skill_service.clear_cache();
-            if self.list_thread_ids().await.is_empty() {
-                return;
+            Err(err) => {
+                warn!(
+                    "failed to reload config after account changed, skipping remote installed plugins cache refresh: {err}"
+                );
             }
-            crate::mcp_refresh::queue_best_effort_refresh(self.as_ref(), &config_manager).await;
-        });
-    }
+        }
+    })
 }
 
 impl Drop for ActiveLogin {
@@ -177,7 +142,7 @@ impl Drop for ActiveLogin {
 #[derive(Clone)]
 pub(crate) struct AccountRequestProcessor {
     auth_manager: Arc<AuthManager>,
-    account_runtime: Arc<dyn AccountRuntime>,
+    thread_service: Arc<ThreadService>,
     model_service: SharedModelServiceApi,
     skill_service: SharedSkillServiceApi,
     plugins_manager: Arc<PluginsManager>,
@@ -189,23 +154,19 @@ pub(crate) struct AccountRequestProcessor {
 
 impl AccountRequestProcessor {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new<R>(
+    pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
-        account_runtime: Arc<R>,
+        thread_service: Arc<ThreadService>,
         model_service: SharedModelServiceApi,
         skill_service: SharedSkillServiceApi,
         plugins_manager: Arc<PluginsManager>,
         outgoing: Arc<OutgoingMessageSender>,
         config: Arc<Config>,
         config_manager: ConfigManager,
-    ) -> Self
-    where
-        R: AccountRuntime + 'static,
-    {
-        let account_runtime: Arc<dyn AccountRuntime> = account_runtime;
+    ) -> Self {
         Self {
             auth_manager,
-            account_runtime,
+            thread_service,
             model_service,
             skill_service,
             plugins_manager,
@@ -462,7 +423,7 @@ impl AccountRequestProcessor {
 
         let outgoing_clone = self.outgoing.clone();
         let config_manager = self.config_manager.clone();
-        let account_runtime = Arc::clone(&self.account_runtime);
+        let thread_service = Arc::clone(&self.thread_service);
         let model_service = Arc::clone(&self.model_service);
         let skill_service = Arc::clone(&self.skill_service);
         let plugins_manager = Arc::clone(&self.plugins_manager);
@@ -488,7 +449,7 @@ impl AccountRequestProcessor {
             Self::send_chatgpt_login_completion_notifications(
                 &outgoing_clone,
                 config_manager,
-                account_runtime,
+                thread_service,
                 model_service,
                 skill_service,
                 plugins_manager,
@@ -546,7 +507,7 @@ impl AccountRequestProcessor {
 
         let outgoing_clone = self.outgoing.clone();
         let config_manager = self.config_manager.clone();
-        let account_runtime = Arc::clone(&self.account_runtime);
+        let thread_service = Arc::clone(&self.thread_service);
         let model_service = Arc::clone(&self.model_service);
         let skill_service = Arc::clone(&self.skill_service);
         let plugins_manager = Arc::clone(&self.plugins_manager);
@@ -569,7 +530,7 @@ impl AccountRequestProcessor {
             Self::send_chatgpt_login_completion_notifications(
                 &outgoing_clone,
                 config_manager,
-                account_runtime,
+                thread_service,
                 model_service,
                 skill_service,
                 plugins_manager,
@@ -693,15 +654,15 @@ impl AccountRequestProcessor {
     }
 
     async fn send_login_success_notifications(&self, login_id: Option<Uuid>) {
-        Arc::clone(&self.account_runtime)
-            .maybe_refresh_remote_installed_plugins_cache_for_current_config(
-                Arc::clone(&self.model_service),
-                self.config_manager.clone(),
-                Arc::clone(&self.plugins_manager),
-                self.auth_manager.auth_cached(),
-                Arc::clone(&self.skill_service),
-            )
-            .await;
+        maybe_refresh_remote_installed_plugins_cache_for_current_config(
+            Arc::clone(&self.thread_service),
+            Arc::clone(&self.model_service),
+            self.config_manager.clone(),
+            Arc::clone(&self.plugins_manager),
+            self.auth_manager.auth_cached(),
+            Arc::clone(&self.skill_service),
+        )
+        .await;
 
         let payload_login_completed = AccountLoginCompletedNotification {
             login_id: login_id.map(|id| id.to_string()),
@@ -725,7 +686,7 @@ impl AccountRequestProcessor {
     async fn send_chatgpt_login_completion_notifications(
         outgoing: &OutgoingMessageSender,
         config_manager: ConfigManager,
-        account_runtime: Arc<dyn AccountRuntime>,
+        thread_service: Arc<ThreadService>,
         model_service: SharedModelServiceApi,
         skill_service: SharedSkillServiceApi,
         plugins_manager: Arc<PluginsManager>,
@@ -753,15 +714,15 @@ impl AccountRequestProcessor {
                 .await;
 
             let auth = auth_manager.auth_cached();
-            account_runtime
-                .maybe_refresh_remote_installed_plugins_cache_for_current_config(
-                    model_service,
-                    config_manager.clone(),
-                    Arc::clone(&plugins_manager),
-                    auth.clone(),
-                    skill_service,
-                )
-                .await;
+            maybe_refresh_remote_installed_plugins_cache_for_current_config(
+                thread_service,
+                model_service,
+                config_manager.clone(),
+                Arc::clone(&plugins_manager),
+                auth.clone(),
+                skill_service,
+            )
+            .await;
             let payload_v2 = AccountUpdatedNotification {
                 auth_mode: auth.as_ref().map(CodexAuth::api_auth_mode),
                 plan_type: auth.as_ref().and_then(CodexAuth::account_plan_type),
@@ -788,15 +749,15 @@ impl AccountRequestProcessor {
             }
         }
 
-        Arc::clone(&self.account_runtime)
-            .maybe_refresh_remote_installed_plugins_cache_for_current_config(
-                Arc::clone(&self.model_service),
-                self.config_manager.clone(),
-                Arc::clone(&self.plugins_manager),
-                self.auth_manager.auth_cached(),
-                Arc::clone(&self.skill_service),
-            )
-            .await;
+        maybe_refresh_remote_installed_plugins_cache_for_current_config(
+            Arc::clone(&self.thread_service),
+            Arc::clone(&self.model_service),
+            self.config_manager.clone(),
+            Arc::clone(&self.plugins_manager),
+            self.auth_manager.auth_cached(),
+            Arc::clone(&self.skill_service),
+        )
+        .await;
 
         // Reflect the current auth method after logout (likely None).
         Ok(self
