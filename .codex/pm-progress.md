@@ -30,17 +30,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-91-mcp-tool-call-metadata-fixture-owner`
   task_type: backend_test_fixture_ownership_cleanup
-  depends_on: canonical `f16ddcc05`; independent of code-health-71
+  depends_on: canonical `f7112ae5d`; independent of code-health-71
   files: `codex-rs/mcp-service/src/tool_call_flow.rs` and directly affected MCP metadata-flow tests only
-  base_commit: `f16ddcc05`
-  status: staged_for_owner
+  base_commit: `f7112ae5d`
+  status: owner_deving
   design_intent: Reconcile the fake host's unused metadata state with the production metadata lookup contract: remove genuinely stale fixture state, or wire and assert it only if the current top-level tests are intended to own metadata propagation coverage.
   current_problem_model: Canonical workspace all-target passes but warns that `FakeTopLevelHost.metadata` is never read. Production `handle_mcp_tool_call` obtains metadata through `McpToolMetadataLookupHost`, then uses it for app policy, approval, connector metrics and approved execution; the fake currently returns empty lookup inputs and ignores metadata parameters.
   invariants: Production metadata lookup/approval/metrics/execution behavior, MCP event ordering, public traits and existing test semantics remain unchanged unless a real missing contract test is added.
   prohibited_paths: No `allow(dead_code)`, no reading the field solely to silence the warning, no production behavior change, no mock-only branch in production, no speculative broad metadata framework, and no bundling other warnings.
   expected_shape: Audit history, the lookup helper, fake trait implementation and existing metadata coverage across mcp-service. If coverage already lives elsewhere, delete the stale fake field; if this fixture is the intended owner, implement the minimal faithful fake lookup and add focused assertions that exercise real production propagation.
   regression_matrix: MCP-service all-target check and full tests; focused top-level tool-call and metadata-flow tests; exact metadata coverage inventory; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner_dev to canonical, create the task branch, audit metadata coverage ownership, implement the simplest correct reconciliation, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  next_action: Owner is auditing metadata lookup/propagation coverage and history before choosing deletion of stale fixture state or a faithful focused propagation test.
   validation: Canonical workspace all-target is green and warns only that the test fake's metadata field is unread. Current source shows production metadata is retrieved via `lookup_mcp_tool_metadata`, while this fake's lookup host returns empty tool/connectors and both policy/approval callbacks ignore received metadata.
   commit: pending
 
