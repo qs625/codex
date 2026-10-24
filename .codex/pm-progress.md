@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-124-subscription-resume-task-fanout-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_lifecycle_task_fanout_audit
+  depends_on: code-health-122 merged pending delivery; independent of canonical Capsule production
+  files: file-subscription lifecycle contributor resume hook, `restore_thread_subscriptions` and direct registry/tracker/runtime calls/tests only
+  base_commit: pending sync to current canonical
+  status: audit_in_progress
+  objective: Determine whether one detached subscription-restore task per resumed thread creates an unbounded startup fan-out and whether ownership can be narrowed to an existing bounded lifecycle worker or semaphore without changing resume latency, registration semantics or failure isolation.
+  constraints: Read-only audit first; no readiness barrier, no change to code-health-122 loader bound, no global executor/state machine, no dropped restore attempts, no cross-thread ordering promise, and no schema/protocol changes.
+  go_gate: Map the exact spawn owner, task lifetime and maximum fan-out; quantify per-thread/per-subscription work and shared resources; identify an existing bounded primitive whose ownership survives task lifetime and shutdown; prove error/cancellation/reload semantics and a deterministic regression matrix. Otherwise return NO-GO.
+  next_action: Fixed owner audits in parallel with the canonical code-health-122 Capsule build and returns a full implementation brief or NO-GO. No product-code change is authorized yet.
+  validation: pending
+  commit: pending
+
 - id: code-health-123-subscription-state-boolean-projection-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,13 +50,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: installed-effective code-health-121 contract; independent of code-health-122 `start.rs`
   files: `codex-rs/state/src/runtime/threads.rs::list_thread_subscription_states`, its state-api shape and focused SQL tests only
   base_commit: pending sync to current canonical
-  status: audit_in_progress
+  status: no_go_complete
   objective: Determine whether the authoritative subscription-state enumeration can preserve strict invalid/non-array failure semantics while projecting only thread ID and active boolean in SQLite/Rust, rather than transferring and fully deserializing every subscription JSON payload.
   constraints: Read-only audit first; preserve code-health-121 empty-vs-missing authority, archived filter, updated-desc order and fail-closed semantics; no schema/index/cache/state, no change to ThreadStore or startup restoration, and no weakening of JSON validation.
   go_gate: Quantify rows and bytes/allocations/deserializations before/after; prove SQLite JSON functions and the Rust row decoder distinguish malformed, non-array, empty and nonempty snapshots with the same error boundary; identify one complete removable owner and focused tests. Otherwise return NO-GO.
-  next_action: Dev-2 could not safely fast-forward because preserved untracked UI assets collide with main paths; fixed dev owner performs the bounded audit after a safe fast-forward, in parallel with code-health-122 canonical validation. No product-code change is authorized yet.
-  validation: pending
-  commit: pending
+  audit_decision: NO-GO. The current typed `Vec<PersistedSubscription>` parse is the only owner that validates not only JSON syntax and the outer array but every variant tag, required field, field type and nested schedule schema. SQLite JSON1 can preserve malformed/non-array rejection but cannot reject structurally valid `[{}]`, unknown variants or invalid nested payloads without duplicating the full business schema in SQL.
+  before_after_ownership: An ideal SQL boolean projection would reduce A-row/J-byte DB transfer and Rust typed allocation to O(A), but it is not semantically equivalent. The only equivalent narrow change is borrowing the SQLx row string instead of allocating an owned String; it still transfers J bytes and performs A typed parses/O(J) allocations, so it removes no complete recurring owner and is insufficient for a tranche.
+  evidence: Local SQLite 3.51 experiments covered malformed, object/null/scalar, empty/nonempty arrays, malformed elements and unknown variants; protocol subscription tests passed 4/4. JSON1 exposes structural functions only. Current state writers serialize typed values, while readers consistently retain fail-closed validation for corruption and future-incompatible data.
+  next_action: Pause this region unless a future canonical DB-enforced/versioned subscription schema exists. Do not replace typed validation with outer-JSON-only SQL projection or add a custom SQL validator/serde visitor for this micro-optimization.
+  validation: Read-only SQLite JSON1 experiments, source inspection and protocol subscription tests 4/4; no product change.
+  commit: none
 
 - id: code-health-122-startup-subscription-restore-fanout-audit
   owner: /self/owner_dev
