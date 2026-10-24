@@ -30,17 +30,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-93-agent-runtime-root-prefix-fixture-owner`
   task_type: backend_test_fixture_ownership_cleanup
-  depends_on: canonical `8053d5d6a`; independent of code-health-71
+  depends_on: canonical `1ebbd27ad`; independent of code-health-71
   files: `codex-rs/agent-runtime/src/control_plan.rs` and directly affected list-agents plan tests only
-  base_commit: `8053d5d6a`
-  status: staged_for_owner
+  base_commit: `1ebbd27ad`
+  status: owner_deving
   design_intent: Remove or restore purpose to the unused root-path fixture in the global `/root` prefix isolation test while preserving the exact global namespace contract.
   current_problem_model: Canonical workspace all-target passes but warns that `let root = AgentPath::root()` is unused in `list_agents_plan_root_prefix_does_not_match_project_root_paths`; the test invokes planning from `/project` with absolute `/root`, so the variable may be stale setup or evidence of a lost assertion/case.
   invariants: Absolute `/root` prefix matching, project-root isolation, include_root semantics, candidate ordering and global path behavior remain unchanged.
   prohibited_paths: No underscore rename or dummy read, no weakening/removing assertions, no production path behavior change, no broad agent path refactor, and no bundling unrelated warnings.
   expected_shape: Audit the test's history and neighboring root-prefix cases. Delete the stale variable if its former role is already represented by explicit paths/assertions; otherwise restore the narrowly missing case/assertion that gives it semantic ownership.
   regression_matrix: Agent-runtime all-target check and full tests; focused list_agents_plan tests; exact root-prefix case inventory; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner_dev to canonical, create the task branch, audit fixture history/coverage, implement the narrowest correct cleanup, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  next_action: Owner is auditing the root-prefix fixture's history, neighboring cases and production planning contract before the narrow cleanup.
   validation: Canonical workspace all-target is green and reports the single unused `root` local at control_plan.rs:688. The test otherwise uses explicit `/root/worker`, `/project`, an absolute `/root` prefix and assertions for include_root/candidate isolation.
   commit: pending
 
