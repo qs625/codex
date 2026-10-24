@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `19b010e93`, code-health-116, and code-health-117 evidence; independent of code-health-71
   files: `codex-rs/rollout/src/list.rs` summary projection/load APIs and `codex-rs/thread-store/src/local/{read_thread,metadata}.rs`, plus exact tests/callers
   base_commit: `19b010e93`
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Test whether rollout can expose one minimal canonical projection from an already fully parsed item snapshot (or one combined full-load result) so thread-store history reads reuse exactly the existing summary semantics and reduce selected-rollout opens from explicit/fallback 3→1 and live 4→1 without copying rules.
   design_constraint: A small rollout crate API change is allowed only if it exposes existing canonical facts rather than a thread-store policy abstraction. The existing bounded summary path remains for include-history false. Prefer an internal-looking typed result/function with no cache/state and one implementation of preview/head-tail semantics.
   go_gate: Prove exact API shape, all callers, before/after ownership and operation counts; show how existing private `HeadTailSummary`/preview rules become reusable without duplicating or changing semantics; preserve identity, title, SQLite overlay, archive/path/error and snapshot race behavior; quantify diff/test scope and external compatibility risk. Otherwise NO-GO.
@@ -43,9 +43,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   overdesign_gate: Expected production diff is roughly 210–390 lines due to mechanical extraction. If implementation adds generic callbacks/traits/facades, duplicates summary rules, grows beyond the named files, changes DTO/schema/state, or cannot demonstrate a single algorithm owner and 3/4→1 structural calls, stop and return for PM redesign rather than expanding.
   implementation: Four production files plus one rollout test file. Rollout now has additive non-exhaustive `RolloutSnapshot` and `load_rollout_snapshot`; one private `HeadSummaryAccumulator` is shared by bounded and full readers, while the old items loader delegates unchanged. Thread-store history reads use one snapshot for summary/meta/fork/skills/history and live SQLite overlay; non-history reads retain the bounded path. Production mechanical extraction is roughly +397/-178, core net growth about 219 lines, with no new trait/facade/cache/state or policy movement.
   independent_review: Fixed reviewer returned Pass, specifically confirming invalid nonempty-line budgets, outer timestamp fallback, legacy ghost ordering, additive API compatibility, history/non-history split and live SQLite precedence. Reviewer requested one focused skills assertion for the rare summary-none/meta-valid path; owner added it and final incremental review passed.
-  next_action: PM accepts and merges owner commit, reruns canonical rollout/thread-store focused validation, then decides whether 116+118 justify immediate batched Capsule delivery.
-  validation: Owner rustfmt/check and diff check pass. Rollout snapshot 3/3; thread-store history-snapshot 1/1, read-thread 26/26, verified-SQLite 2/2, live-writer history 3/3 and resume 1/1 pass; both crates no-run pass. Rollout full suite 87/88 with stable unrelated stale-state-db repair failure; thread-store 103/104 with the same unrelated metadata-title failure recorded under 116.
-  commit: owner `44aface132944c554febe9f44432367774db556c`
+  next_action: Build and install one complete Runtime Capsule batching code-health-116 and 118, then verify installed release/Launcher/payload/app-server state.
+  validation: Owner rustfmt/check and diff check pass. Rollout snapshot 3/3; thread-store history-snapshot 1/1, read-thread 26/26, verified-SQLite 2/2, live-writer history 3/3 and resume 1/1 pass; both crates no-run pass. Rollout full suite 87/88 with stable unrelated stale-state-db repair failure; thread-store 103/104 with the same unrelated metadata-title failure recorded under 116. Canonical main reran rollout snapshot 3/3 and thread-store `read_thread_` 26/26 successfully; diff check passes.
+  delivery: `pending_capsule_delivery`; batched with code-health-116 from canonical merge `407e81319`.
+  commit: owner `44aface132944c554febe9f44432367774db556c`; canonical merge `407e81319`
 
 - id: code-health-117-thread-store-live-history-read-audit
   owner: /self/owner_dev
