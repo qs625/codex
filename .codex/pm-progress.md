@@ -45,17 +45,21 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
-  branch: pending owner audit branch
+  branch: perf/code-health-130-thread-skills-batch-insert-audit
   task_type: bounded_read_only_state_write_batching_audit
-  depends_on: canonical main `d82909913`; semantically adjacent to code-health-129 but must independently prove replace-all behavior
+  depends_on: canonical main `cfb662234`; semantically adjacent to code-health-129 but independently proved replace-all behavior
   files: `codex-rs/state/src/runtime/threads.rs::persist_thread_skills`, direct callers and focused persistence tests only
-  base_commit: d82909913
-  status: audit_pending_dispatch
+  base_commit: cfb662234
+  status: go_implementation_in_progress
   objective: Determine whether the DELETE plus N serial thread-skill INSERT statements in one transaction can be replaced by conservative QueryBuilder chunked multi-row inserts while preserving replace-all, order, duplicate/error and rollback semantics.
   constraints: Read-only audit first; no schema/index/API change, no skill lifecycle rewrite, no weakening of DELETE-plus-insert atomicity, no silent duplicate handling and no mechanical assumption that code-health-129 semantics apply.
   go_gate: Map exact keys/order/error behavior, bind limits, empty replacement, duplicate inputs and rollback after DELETE or a later chunk failure; quantify N statements to bounded chunks and identify focused tests. Otherwise return NO-GO.
-  next_action: Fixed owner performs the audit from the synced canonical baseline, reports GO/NO-GO evidence, and only implements after a proven GO using the fixed reviewer.
-  validation: pending
+  audit_decision: GO. `thread_skills` is replace-all state keyed only by `(thread_id, position)`; duplicate content is legal and position defines read order. The existing single transaction performs DELETE then globally enumerated ordinary INSERTs, so chunking the same ordinary INSERTs preserves constraint errors and SQLite writer serialization while any error rolls back the DELETE and prior chunks.
+  before_after_ownership: Before: begin + one DELETE with one bind + N INSERT executions with five binds each + commit. After: pre-serialize each kind with its original global position, then begin + the same DELETE + `ceil(N/100)` multi-row INSERT executions with at most 500 binds each + commit. None and empty still commit the DELETE and therefore clear the set.
+  implementation_shape: Keep the DELETE and shared transaction, pre-serialize kinds before opening it, and use a file-private 100-row QueryBuilder chunk bound with ordinary INSERT and no conflict clause. Retain global positions, column/bind order and existing caller Result/warn mapping.
+  invariants: Replacement is atomic; order and all fields roundtrip; duplicate content remains legal; any constraint failure remains an error and restores the prior complete set; concurrent writers can only leave one complete replacement, never a mixed set.
+  next_action: Fixed owner implements the one-file state batching, adds the focused failure/rollback matrix, obtains fixed-reviewer approval and submits one commit.
+  validation: Planned coverage: None/empty clear; single/multi ordered roundtrip; duplicate content; 101 rows across two chunks; test-local second-chunk trigger failure proving the old set survives. Then focused tests, `cargo check -p state`, targeted rustfmt and diff check.
   commit: pending
 
 - id: code-health-129-dynamic-tools-batch-insert-audit
