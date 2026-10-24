@@ -286,17 +286,22 @@ pub fn normalized_thread_lifecycle_from_inputs(
             .clone()
             .unwrap_or(AgentStatus::PendingInit),
         Some(status) => status,
-        None => {
-            if let Some(status) = inputs.persisted_final_agent_status {
-                return thread_lifecycle_from_final_agent_status(status);
+        None => match inputs.persisted_final_agent_status {
+            Some(status) => status,
+            None if inputs.active_event_subscription_count > 0 => {
+                return ThreadLifecycleStatus::Waiting {
+                    reason: ThreadLifecycleWaitReason::EventSubscription,
+                };
             }
-            if !inputs.thread_found {
-                return ThreadLifecycleStatus::NotLoaded;
+            None => {
+                if !inputs.thread_found {
+                    return ThreadLifecycleStatus::NotLoaded;
+                }
+                return ThreadLifecycleStatus::Active {
+                    active_flags: Vec::new(),
+                };
             }
-            return ThreadLifecycleStatus::Active {
-                active_flags: Vec::new(),
-            };
-        }
+        },
     };
 
     if crate::is_final(&agent_status) {
@@ -1090,19 +1095,11 @@ mod tests {
                 ..AgentThreadActivityInputs::default()
             }
         ));
-        assert!(!agent_thread_is_active_from_inputs(
+        assert!(agent_thread_is_active_from_inputs(
             AgentThreadActivityInputs {
                 manager_available: true,
                 thread_found: false,
                 active_event_subscription_count: 1,
-                ..AgentThreadActivityInputs::default()
-            }
-        ));
-        assert!(!agent_thread_is_active_from_inputs(
-            AgentThreadActivityInputs {
-                manager_available: true,
-                thread_found: false,
-                status: Some(AgentStatus::Running),
                 ..AgentThreadActivityInputs::default()
             }
         ));
@@ -1144,85 +1141,180 @@ mod tests {
 
     #[test]
     fn normalized_thread_lifecycle_projects_runtime_facts() {
-        let lifecycle = normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
-            manager_available: true,
-            thread_found: true,
-            live_agent_status: Some(AgentStatus::PendingInit),
-            ..ThreadLifecycleInputs::default()
-        });
-        assert_eq!(lifecycle, ThreadLifecycleStatus::Initializing);
-        assert!(thread_lifecycle_is_active(&lifecycle));
+        let waiting = || ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::EventSubscription,
+        };
+        let active = || ThreadLifecycleStatus::Active {
+            active_flags: Vec::new(),
+        };
+        let interrupted = || ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::Interrupted,
+        };
+        let shutdown = || ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::Shutdown,
+        };
+        let assert_projection =
+            |name: &str, inputs: ThreadLifecycleInputs, expected: ThreadLifecycleStatus| {
+                let lifecycle = normalized_thread_lifecycle_from_inputs(inputs);
+                assert_eq!(lifecycle, expected, "{name}");
+                assert_eq!(
+                    thread_lifecycle_is_active(&lifecycle),
+                    thread_lifecycle_is_active(&expected),
+                    "{name} activity"
+                );
+            };
 
-        let lifecycle = normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
-            manager_available: true,
-            thread_found: true,
-            live_agent_status: Some(AgentStatus::PendingInit),
-            persisted_final_agent_status: Some(AgentStatus::Completed(Some("done".to_string()))),
-            ..ThreadLifecycleInputs::default()
-        });
-        assert_eq!(
-            lifecycle,
-            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        assert_projection(
+            "manager unavailable overrides subscription",
+            ThreadLifecycleInputs {
+                active_event_subscription_count: 1,
+                ..ThreadLifecycleInputs::default()
+            },
+            ThreadLifecycleStatus::system_error(Some("thread manager unavailable".to_string())),
         );
-        assert!(!thread_lifecycle_is_active(&lifecycle));
+        assert_projection(
+            "missing thread without live facts",
+            ThreadLifecycleInputs {
+                manager_available: true,
+                ..ThreadLifecycleInputs::default()
+            },
+            ThreadLifecycleStatus::NotLoaded,
+        );
+        assert_projection(
+            "missing thread with subscription",
+            ThreadLifecycleInputs {
+                manager_available: true,
+                active_event_subscription_count: 1,
+                ..ThreadLifecycleInputs::default()
+            },
+            waiting(),
+        );
+        assert_projection(
+            "missing thread with persisted final and subscription",
+            ThreadLifecycleInputs {
+                manager_available: true,
+                active_event_subscription_count: 1,
+                persisted_final_agent_status: Some(AgentStatus::Shutdown),
+                ..ThreadLifecycleInputs::default()
+            },
+            shutdown(),
+        );
+        assert_projection(
+            "missing thread with persisted interruption and subscription",
+            ThreadLifecycleInputs {
+                manager_available: true,
+                active_event_subscription_count: 1,
+                persisted_final_agent_status: Some(AgentStatus::Interrupted),
+                ..ThreadLifecycleInputs::default()
+            },
+            waiting(),
+        );
+        assert_projection(
+            "pending init with persisted final and subscription",
+            ThreadLifecycleInputs {
+                manager_available: true,
+                thread_found: true,
+                active_event_subscription_count: 1,
+                live_agent_status: Some(AgentStatus::PendingInit),
+                persisted_final_agent_status: Some(AgentStatus::Completed(Some(
+                    "done".to_string(),
+                ))),
+                ..ThreadLifecycleInputs::default()
+            },
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
+        );
+        assert_projection(
+            "pending init without persisted final",
+            ThreadLifecycleInputs {
+                manager_available: true,
+                thread_found: true,
+                live_agent_status: Some(AgentStatus::PendingInit),
+                ..ThreadLifecycleInputs::default()
+            },
+            ThreadLifecycleStatus::Initializing,
+        );
 
-        let lifecycle = normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
-            manager_available: true,
-            persisted_final_agent_status: Some(AgentStatus::Shutdown),
-            ..ThreadLifecycleInputs::default()
-        });
-        assert_eq!(
-            lifecycle,
-            ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Shutdown
-            }
-        );
-        assert!(!thread_lifecycle_is_active(&lifecycle));
+        for (name, status, expected) in [
+            (
+                "live completed overrides subscription",
+                AgentStatus::Completed(Some("done".to_string())),
+                ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ),
+            (
+                "live errored overrides subscription",
+                AgentStatus::Errored("failed".to_string()),
+                ThreadLifecycleStatus::errored(Some("failed".to_string())),
+            ),
+            (
+                "live shutdown overrides subscription",
+                AgentStatus::Shutdown,
+                shutdown(),
+            ),
+        ] {
+            assert_projection(
+                name,
+                ThreadLifecycleInputs {
+                    manager_available: true,
+                    thread_found: true,
+                    active_event_subscription_count: 1,
+                    live_agent_status: Some(status),
+                    ..ThreadLifecycleInputs::default()
+                },
+                expected,
+            );
+        }
 
-        let lifecycle = normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
-            manager_available: true,
-            thread_found: true,
-            active_event_subscription_count: 1,
-            has_active_turn: true,
-            live_agent_status: Some(AgentStatus::Interrupted),
-            ..ThreadLifecycleInputs::default()
-        });
-        assert_eq!(
-            lifecycle,
-            ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Interrupted
-            }
-        );
-        assert!(!thread_lifecycle_is_active(&lifecycle));
-
-        let lifecycle = normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
-            manager_available: true,
-            thread_found: true,
-            active_event_subscription_count: 1,
-            live_agent_status: Some(AgentStatus::Running),
-            ..ThreadLifecycleInputs::default()
-        });
-        assert_eq!(
-            lifecycle,
-            ThreadLifecycleStatus::Waiting {
-                reason: ThreadLifecycleWaitReason::EventSubscription
-            }
-        );
-        assert!(thread_lifecycle_is_active(&lifecycle));
-
-        let lifecycle = normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
-            manager_available: false,
-            thread_found: true,
-            live_agent_status: Some(AgentStatus::Running),
-            ..ThreadLifecycleInputs::default()
-        });
-        assert_eq!(
-            lifecycle,
-            ThreadLifecycleStatus::SystemError {
-                message: Some("thread manager unavailable".to_string())
-            }
-        );
-        assert!(!thread_lifecycle_is_active(&lifecycle));
+        for (name, status, subscription_count, has_active_turn, expected) in [
+            (
+                "interrupted subscription",
+                AgentStatus::Interrupted,
+                1,
+                true,
+                waiting(),
+            ),
+            (
+                "interrupted active turn",
+                AgentStatus::Interrupted,
+                0,
+                true,
+                active(),
+            ),
+            (
+                "interrupted idle fallback",
+                AgentStatus::Interrupted,
+                0,
+                false,
+                interrupted(),
+            ),
+            (
+                "running subscription",
+                AgentStatus::Running,
+                1,
+                true,
+                waiting(),
+            ),
+            (
+                "running active turn",
+                AgentStatus::Running,
+                0,
+                true,
+                active(),
+            ),
+            ("running idle", AgentStatus::Running, 0, false, active()),
+        ] {
+            assert_projection(
+                name,
+                ThreadLifecycleInputs {
+                    manager_available: true,
+                    thread_found: true,
+                    active_event_subscription_count: subscription_count,
+                    has_active_turn,
+                    live_agent_status: Some(status),
+                    ..ThreadLifecycleInputs::default()
+                },
+                expected,
+            );
+        }
     }
 
     #[test]
