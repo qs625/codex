@@ -80,6 +80,18 @@ pub(super) async fn stored_thread_from_sqlite_metadata(
     store: &LocalThreadStore,
     metadata: ThreadMetadata,
 ) -> StoredThread {
+    let forked_from_id = read_session_meta_line(metadata.rollout_path.as_path())
+        .await
+        .ok()
+        .and_then(|meta_line| meta_line.meta.forked_from_id);
+    stored_thread_from_sqlite_metadata_with_forked_from_id(store, metadata, forked_from_id).await
+}
+
+pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
+    store: &LocalThreadStore,
+    metadata: ThreadMetadata,
+    forked_from_id: Option<ThreadId>,
+) -> StoredThread {
     let name = match distinct_thread_metadata_title(&metadata) {
         Some(title) => Some(title),
         None => find_thread_name_by_id(store.config.codex_home.as_path(), &metadata.id)
@@ -88,11 +100,6 @@ pub(super) async fn stored_thread_from_sqlite_metadata(
             .flatten()
             .filter(|title| !title.trim().is_empty()),
     };
-    let session_meta = read_session_meta_line(metadata.rollout_path.as_path())
-        .await
-        .ok()
-        .map(|meta_line| meta_line.meta);
-    let forked_from_id = session_meta.as_ref().and_then(|meta| meta.forked_from_id);
     let preview = metadata
         .preview
         .clone()

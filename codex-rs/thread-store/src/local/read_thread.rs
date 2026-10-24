@@ -25,6 +25,7 @@ use super::metadata::parse_rfc3339_non_optional;
 use super::metadata::prefer_rollout_summary_with_sqlite_metadata;
 use super::metadata::read_sqlite_metadata;
 use super::metadata::stored_thread_from_sqlite_metadata;
+use super::metadata::stored_thread_from_sqlite_metadata_with_forked_from_id;
 use crate::ReadThreadParams;
 use crate::StoredThread;
 use crate::StoredThreadHistory;
@@ -52,22 +53,41 @@ pub(super) async fn read_thread(
                     metadata.rollout_path.as_path(),
                 )))
         && let Ok(head_path) = resolve_current_segment_path(metadata.rollout_path.as_path()).await
-        && (!params.include_history
-            || sqlite_rollout_path_can_load_history_for_thread(&head_path, thread_id).await)
     {
-        metadata.rollout_path = head_path;
-        let mut thread = stored_thread_from_sqlite_metadata(store, metadata).await;
-        if !params.include_history
-            && let Some(rollout_path) = thread.rollout_path.clone()
-            && let Ok(rollout_thread) = read_thread_from_rollout_path(store, rollout_path).await
-            && rollout_thread.thread_id == thread_id
-            && (params.include_archived || rollout_thread.archived_at.is_none())
-            && !rollout_thread.preview.is_empty()
-        {
-            thread = prefer_rollout_summary_with_sqlite_metadata(thread, rollout_thread);
+        let history = if params.include_history {
+            load_verified_sqlite_history(&head_path, thread_id).await
+        } else {
+            None
+        };
+        if !params.include_history || history.is_some() {
+            metadata.rollout_path = head_path;
+            let mut thread = if let Some(history) = history.as_ref() {
+                stored_thread_from_sqlite_metadata_with_forked_from_id(
+                    store,
+                    metadata,
+                    history.forked_from_id,
+                )
+                .await
+            } else {
+                stored_thread_from_sqlite_metadata(store, metadata).await
+            };
+            if !params.include_history
+                && let Some(rollout_path) = thread.rollout_path.clone()
+                && let Ok(rollout_thread) = read_thread_from_rollout_path(store, rollout_path).await
+                && rollout_thread.thread_id == thread_id
+                && (params.include_archived || rollout_thread.archived_at.is_none())
+                && !rollout_thread.preview.is_empty()
+            {
+                thread = prefer_rollout_summary_with_sqlite_metadata(thread, rollout_thread);
+            }
+            if let Some(history) = history {
+                thread.history = Some(StoredThreadHistory {
+                    thread_id,
+                    items: history.items,
+                });
+            }
+            return Ok(thread);
         }
-        attach_history_if_requested(&mut thread, params.include_history).await?;
-        return Ok(thread);
     }
 
     let path = resolve_rollout_path(store, thread_id, params.include_archived)
@@ -101,22 +121,44 @@ async fn overlay_sqlite_metadata_on_live_history(
     thread
 }
 
-async fn sqlite_rollout_path_can_load_history_for_thread(
+struct VerifiedSqliteHistory {
+    items: Vec<RolloutItem>,
+    forked_from_id: Option<protocol::ThreadId>,
+}
+
+async fn load_verified_sqlite_history(
     path: &std::path::Path,
     thread_id: protocol::ThreadId,
-) -> bool {
-    if !tokio::fs::try_exists(path).await.unwrap_or(false) {
-        return false;
+) -> Option<VerifiedSqliteHistory> {
+    if matching_rollout_file_name(path, thread_id, path).is_err() {
+        return None;
     }
     // SQLite metadata can outlive a moved/recreated rollout path. When history is
-    // requested, verify the materialized file still belongs to the requested
-    // thread before trusting it as the source replay. SessionMeta-only external
-    // root rollouts are valid history sources before the first user message, so
-    // this check must not require preview-bearing replay.
-    matching_rollout_file_name(path, thread_id, path).is_ok()
-        && read_session_meta_line(path)
-            .await
-            .is_ok_and(|meta_line| meta_line.meta.id == thread_id)
+    // requested, load one snapshot and verify it still belongs to the requested
+    // thread before trusting it as the source replay. This mirrors
+    // read_session_meta_line by ignoring non-significant and invalid records:
+    // the first SessionMeta/ResponseItem must be the matching SessionMeta.
+    let (items, _, _) = RolloutRecorder::load_rollout_items(path).await.ok()?;
+    let leading_significant_item = items.iter().find(|item| {
+        matches!(
+            item,
+            RolloutItem::SessionMeta(_) | RolloutItem::ResponseItem(_)
+        )
+    });
+    match leading_significant_item {
+        Some(RolloutItem::SessionMeta(meta_line)) if meta_line.meta.id == thread_id => {
+            Some(VerifiedSqliteHistory {
+                forked_from_id: meta_line.meta.forked_from_id,
+                items,
+            })
+        }
+        Some(RolloutItem::SessionMeta(_))
+        | Some(RolloutItem::ResponseItem(_))
+        | Some(RolloutItem::Compacted(_))
+        | Some(RolloutItem::TurnContext(_))
+        | Some(RolloutItem::EventMsg(_))
+        | None => None,
+    }
 }
 
 pub(super) async fn read_thread_by_rollout_path(
@@ -439,6 +481,115 @@ mod tests {
     use crate::local::test_support::write_directory_session_file;
     use crate::local::test_support::write_session_file;
     use crate::local::test_support::write_session_file_with_fork;
+
+    #[tokio::test]
+    async fn verified_sqlite_history_uses_leading_significant_session_meta() {
+        let home = TempDir::new().expect("temp dir");
+        let uuid = Uuid::from_u128(203);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let parent_uuid = Uuid::from_u128(202);
+        let parent_thread_id =
+            ThreadId::from_string(&parent_uuid.to_string()).expect("valid parent thread id");
+        let rollout_path = home
+            .path()
+            .join(format!("rollout-2025-01-03T12-00-00-{uuid}.jsonl"));
+        let mut file = std::fs::File::create(&rollout_path).expect("session file");
+        writeln!(file, "invalid json").expect("write invalid line");
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:00Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "user_message",
+                    "message": "before metadata",
+                    "kind": "plain"
+                }
+            })
+        )
+        .expect("write event");
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:00Z",
+                "type": "session_meta",
+                "payload": {
+                    "id": uuid,
+                    "timestamp": "2025-01-03T12:00:00Z",
+                    "cwd": home.path(),
+                    "originator": "test_originator",
+                    "cli_version": "test_version",
+                    "source": "cli",
+                    "model_provider": "test-provider",
+                    "forked_from_id": parent_uuid
+                }
+            })
+        )
+        .expect("write session meta");
+
+        let history = load_verified_sqlite_history(&rollout_path, thread_id)
+            .await
+            .expect("history should validate");
+
+        assert_eq!(history.items.len(), 2);
+        assert_eq!(history.forked_from_id, Some(parent_thread_id));
+        assert!(matches!(history.items[0], RolloutItem::EventMsg(_)));
+        assert!(matches!(history.items[1], RolloutItem::SessionMeta(_)));
+    }
+
+    #[tokio::test]
+    async fn verified_sqlite_history_rejects_response_before_session_meta() {
+        let home = TempDir::new().expect("temp dir");
+        let uuid = Uuid::from_u128(204);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let rollout_path = home
+            .path()
+            .join(format!("rollout-2025-01-03T12-00-00-{uuid}.jsonl"));
+        let mut file = std::fs::File::create(&rollout_path).expect("session file");
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:00Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{
+                        "type": "output_text",
+                        "text": "before metadata"
+                    }]
+                }
+            })
+        )
+        .expect("write response");
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:00Z",
+                "type": "session_meta",
+                "payload": {
+                    "id": uuid,
+                    "timestamp": "2025-01-03T12:00:00Z",
+                    "cwd": home.path(),
+                    "originator": "test_originator",
+                    "cli_version": "test_version",
+                    "source": "cli",
+                    "model_provider": "test-provider"
+                }
+            })
+        )
+        .expect("write session meta");
+
+        assert!(
+            load_verified_sqlite_history(&rollout_path, thread_id)
+                .await
+                .is_none()
+        );
+    }
 
     #[tokio::test]
     async fn read_thread_returns_active_rollout_summary() {
