@@ -33,11 +33,15 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical current main; independent of recent thread/subscription paths
   files: `codex-rs/state/src/runtime/memories.rs::record_stage1_output_usage`, direct state-api bridge/callers and focused usage/ranking tests only
   base_commit: pending sync to current canonical
-  status: audit_in_progress
+  status: implementation_in_progress
   objective: Determine whether N serial UPDATE statements inside one transaction can be replaced by one existing QueryBuilder/CTE update while preserving duplicate-ID increment multiplicity, missing-row behavior, shared timestamp and rows-affected contract.
   constraints: Read-only audit first; no schema/index/cache/state, no change to citation detection or ranking semantics, no dedup that loses multiplicity, no SQL business-schema duplication and no broad memory-pipeline rewrite.
   go_gate: Prove SQLite/SQLx-supported one-statement shape for empty/single/duplicate/missing IDs and parameter limits; quantify statements/round trips before/after; preserve exact updated-row return semantics and transaction/error atomicity with focused tests. Otherwise return NO-GO.
-  next_action: Fixed owner performs the bounded audit and returns a full implementation brief or NO-GO. No product-code change is authorized yet.
+  audit_decision: GO. Production citation parsing normally deduplicates IDs, but the state API and existing tests intentionally preserve duplicate multiplicity. The current method executes N UPDATE statements in one transaction. Existing state code already uses SQLx QueryBuilder and SQLite RETURNING, so distinct IDs can be aggregated in Rust and updated in conservative 400-ID chunks without new schema/API.
+  before_after_ownership: Before: begin + N UPDATE executions/awaits + commit, 2N binds, with each existing occurrence contributing one to usage and the returned count. After: aggregate D distinct IDs with multiplicities, then begin + `ceil(D/400)` CTE UPDATE…RETURNING executions + commit, 2D+Q timestamp binds. Each returned existing ID contributes its original multiplicity in Rust, preserving `Σ m(x)` while missing IDs contribute zero.
+  implementation_shape: In `memories.rs`, add a local 400-distinct-ID chunk constant, aggregate to owned ID/count pairs, and build `WITH input(thread_id, increment) AS (VALUES...) UPDATE stage1_outputs ... RETURNING thread_id` using QueryBuilder. Use one timestamp and one transaction across all chunks. Do not use `rows_affected()` for the public return value. Extend focused usage/ranking tests for empty, missing, duplicates, NULL usage and the 400/401 boundary; add rollback coverage only with existing test-local SQLite mechanisms, not a production hook.
+  invariants: Duplicate IDs increment and count once per occurrence; missing rows are ignored; NULL usage starts at zero; every updated row receives the same timestamp; any chunk failure rolls back earlier chunks; no citation parser, ranking, state API, schema or index change.
+  next_action: Fixed owner implements the bounded state-only change, obtains fixed-reviewer approval, runs focused state tests/check/build and submits one commit.
   validation: pending
   commit: pending
 
