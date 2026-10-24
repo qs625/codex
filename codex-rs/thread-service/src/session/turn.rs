@@ -413,10 +413,10 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     let user_messages = input
         .iter()
         .filter_map(|item| match item {
-            UserInput::Text { text, .. } => Some(text.clone()),
+            UserInput::Text { text, .. } => Some(text.as_str()),
             _ => None,
         })
-        .collect::<Vec<String>>();
+        .collect::<Vec<&str>>();
     let mut explicitly_enabled_connectors = collect_explicit_app_ids_from_messages(
         &user_messages,
         &available_connectors,

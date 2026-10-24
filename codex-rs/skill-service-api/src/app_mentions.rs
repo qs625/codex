@@ -26,6 +26,13 @@ pub fn collect_tool_mentions_from_messages_with_sigil(
     messages: &[String],
     sigil: char,
 ) -> CollectedToolMentions {
+    collect_tool_mentions_from_message_refs(messages.iter().map(String::as_str), sigil)
+}
+
+fn collect_tool_mentions_from_message_refs<'a>(
+    messages: impl IntoIterator<Item = &'a str>,
+    sigil: char,
+) -> CollectedToolMentions {
     let mut plain_names = HashSet::new();
     let mut paths = HashSet::new();
     for message in messages {
@@ -59,13 +66,13 @@ pub fn collect_explicit_app_ids_from_skill_items(
         .filter_map(|item| match item {
             ResponseItem::Message { content, .. } => {
                 content.iter().find_map(|content_item| match content_item {
-                    ContentItem::InputText { text } => Some(text.clone()),
+                    ContentItem::InputText { text } => Some(text.as_str()),
                     _ => None,
                 })
             }
             _ => None,
         })
-        .collect::<Vec<String>>();
+        .collect::<Vec<&str>>();
     if skill_messages.is_empty() {
         return HashSet::new();
     }
@@ -74,11 +81,12 @@ pub fn collect_explicit_app_ids_from_skill_items(
 }
 
 pub fn collect_explicit_app_ids_from_messages(
-    messages: &[String],
+    messages: &[&str],
     connectors: &[AppInfo],
     skill_name_counts_lower: &HashMap<String, usize>,
 ) -> HashSet<String> {
-    let mentions = collect_tool_mentions_from_messages(messages);
+    let mentions =
+        collect_tool_mentions_from_message_refs(messages.iter().copied(), TOOL_MENTION_SIGIL);
     let mention_names_lower = mentions
         .plain_names
         .iter()
@@ -209,6 +217,88 @@ mod tests {
             }],
             phase: None,
         }
+    }
+
+    #[test]
+    fn collect_explicit_app_ids_from_borrowed_messages_handles_empty_inputs() {
+        let connectors = vec![make_connector("calendar", "Calendar")];
+
+        assert_eq!(
+            collect_explicit_app_ids_from_messages(&[], &connectors, &HashMap::new()),
+            HashSet::new()
+        );
+        assert_eq!(
+            collect_explicit_app_ids_from_messages(&["use $calendar"], &[], &HashMap::new()),
+            HashSet::new()
+        );
+    }
+
+    #[test]
+    fn collect_explicit_app_ids_from_borrowed_messages_handles_plain_and_linked_mentions() {
+        let connectors = vec![
+            make_connector("calendar", "Calendar"),
+            make_connector("todoist", "Todoist"),
+        ];
+
+        let connector_ids = collect_explicit_app_ids_from_messages(
+            &["use $calendar", "then [$todoist](app://todoist)"],
+            &connectors,
+            &HashMap::new(),
+        );
+
+        assert_eq!(
+            connector_ids,
+            HashSet::from(["calendar".to_string(), "todoist".to_string()])
+        );
+    }
+
+    #[test]
+    fn collect_explicit_app_ids_from_borrowed_messages_handles_large_repeated_inputs() {
+        let connectors = vec![make_connector("calendar", "Calendar")];
+        let mention = " use $calendar";
+        let large_message = format!("{}{mention}", "x".repeat((1 << 20) - mention.len()));
+        let reversed = [&large_message[..], "again $calendar"];
+
+        let connector_ids =
+            collect_explicit_app_ids_from_messages(&reversed, &connectors, &HashMap::new());
+        let reordered = collect_explicit_app_ids_from_messages(
+            &["again $calendar", &large_message],
+            &connectors,
+            &HashMap::new(),
+        );
+
+        assert_eq!(connector_ids, HashSet::from(["calendar".to_string()]));
+        assert_eq!(reordered, connector_ids);
+    }
+
+    #[test]
+    fn collect_explicit_app_ids_from_borrowed_messages_preserves_unknown_app_paths() {
+        let connectors = vec![make_connector("calendar", "Calendar")];
+
+        let connector_ids = collect_explicit_app_ids_from_messages(
+            &[
+                "use [$unknown](app://unknown)",
+                "use [@calendar](plugin://calendar@openai-curated)",
+            ],
+            &connectors,
+            &HashMap::new(),
+        );
+
+        assert_eq!(connector_ids, HashSet::from(["unknown".to_string()]));
+    }
+
+    #[test]
+    fn collect_explicit_app_ids_from_borrowed_messages_respects_skill_conflicts() {
+        let connectors = vec![make_connector("calendar", "Calendar")];
+        let skill_name_counts_lower = HashMap::from([("calendar".to_string(), 1)]);
+
+        let connector_ids = collect_explicit_app_ids_from_messages(
+            &["use $calendar"],
+            &connectors,
+            &skill_name_counts_lower,
+        );
+
+        assert_eq!(connector_ids, HashSet::new());
     }
 
     #[test]
