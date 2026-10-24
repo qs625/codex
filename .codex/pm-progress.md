@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-118-rollout-single-snapshot-projection-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; fresh branch only after PM GO)
+  task_type: bounded_cross_crate_performance_architecture_audit
+  depends_on: canonical `19b010e93`, code-health-116, and code-health-117 evidence; independent of code-health-71
+  files: `codex-rs/rollout/src/list.rs` summary projection/load APIs and `codex-rs/thread-store/src/local/{read_thread,metadata}.rs`, plus exact tests/callers
+  base_commit: `19b010e93`
+  status: owner_audit_dispatched
+  objective: Test whether rollout can expose one minimal canonical projection from an already fully parsed item snapshot (or one combined full-load result) so thread-store history reads reuse exactly the existing summary semantics and reduce selected-rollout opens from explicit/fallback 3→1 and live 4→1 without copying rules.
+  design_constraint: A small rollout crate API change is allowed only if it exposes existing canonical facts rather than a thread-store policy abstraction. The existing bounded summary path remains for include-history false. Prefer an internal-looking typed result/function with no cache/state and one implementation of preview/head-tail semantics.
+  go_gate: Prove exact API shape, all callers, before/after ownership and operation counts; show how existing private `HeadTailSummary`/preview rules become reusable without duplicating or changing semantics; preserve identity, title, SQLite overlay, archive/path/error and snapshot race behavior; quantify diff/test scope and external compatibility risk. Otherwise NO-GO.
+  next_action: Owner returns a design-level GO/NO-GO packet; no code until PM issues a complete cross-crate implementation brief.
+  validation: pending read-only audit
+  commit: none
+
 - id: code-health-117-thread-store-live-history-read-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,12 +50,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `97ff48313` including code-health-116; independent of code-health-71
   files: `codex-rs/thread-store/src/local/read_thread.rs`, direct summary/history helpers, and only caller/test evidence necessary to distinguish live/read-by-path/fallback paths
   base_commit: `97ff48313`
-  status: owner_audit_dispatched
+  status: audit_completed_no_go
   objective: Determine whether include-history live-writer or explicit rollout-path reads still open/parse the same rollout separately for summary/SessionMeta and full history, and whether one summary-read owner can be removed while deriving exactly equivalent metadata from the single full snapshot.
   constraints: Read-only. Do not modify code; do not extend code-health-116 opportunistically; no cache/index/schema/state, public rollout API change, live/persisted authority change, broad metadata projection rewrite, or weakened title/preview/git/archive/path semantics.
   go_gate: Enumerate exact call chains and repeated operation counts by path, identify the removable old owner, prove all summary fields and fallback/error semantics can be derived from one snapshot, and show a bounded regression matrix. NO-GO if it merely trades a bounded prefix read for unconditional full parsing where history is not already requested, duplicates rollout parsing logic, or needs new retained state.
-  next_action: Owner returns GO/NO-GO evidence; PM decides whether a distinct tranche is justified.
-  validation: pending read-only audit
+  decision: NO-GO under the tranche constraints. History reads repeatedly open the selected rollout—explicit/fallback paths perform two bounded prefix reads plus one full read (3 opens), while the live path adds a SQLite metadata fork-ancestry prefix read (4 opens). However, exact summary projection is privately owned by rollout `HeadTailSummary`/`read_head_summary`/preview rules; thread-store cannot derive the same fields from full items without duplicating complex bounded semantics, and the tranche prohibited a rollout API change.
+  ownership_evidence: `read_thread_from_rollout_path` owns summary + SessionMeta prefix enrichment, `attach_history_if_requested` separately owns full loading, and live SQLite projection owns another SessionMeta prefix. Include-history false must retain bounded reads and zero full parses. A local 3/4→1 implementation would copy first-meta/preview/image/goal/timestamp/10+210 scan rules and drift from rollout; a 3/4→2 partial change does not satisfy the stated single-snapshot gate.
+  next_action: Complete; move the cross-crate canonical projection option into code-health-118 with an explicitly permitted minimal rollout-owned API/refactor.
+  validation: Owner completed exact call-chain, operation-count, field-ownership and regression-matrix audit at base `97ff48313`; tracked clean and no build required.
   commit: none
 
 - id: code-health-116-thread-store-rollout-read-ownership-audit
