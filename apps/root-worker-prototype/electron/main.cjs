@@ -890,11 +890,6 @@ ipcMain.handle("codex:bootstrap", async () => {
   };
 });
 
-ipcMain.handle("codex:listThreads", async (_event, cwd = defaultWorkspace) => {
-  await ensureDefaultWorkspace();
-  return { data: (await listThreads(cwd)).threads };
-});
-
 [
   ["codex:listModels", "model/list", () => ({ includeHidden: false })],
   [

@@ -183,7 +183,6 @@ declare global {
           mobileConnection?: AndroidConnectionInfo;
         };
       }>;
-      listThreads: (cwd?: string) => Promise<{ data: unknown[] }>;
       listModels: () => Promise<unknown>;
       readConfig: (payload?: {
         includeLayers?: boolean;

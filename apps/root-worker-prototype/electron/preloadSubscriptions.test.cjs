@@ -122,3 +122,37 @@ test("packaged preload invokes the exact registered browser annotation channels"
     },
   ]);
 });
+
+test("packaged preload exposes bootstrap without the legacy thread-list bridge", async () => {
+  const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
+  const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  const invocations = [];
+  let exposedApi = null;
+  const ipcRenderer = new EventEmitter();
+  ipcRenderer.invoke = async (channel, ...args) => {
+    invocations.push({ channel, args });
+    return { threads: [] };
+  };
+
+  vm.runInNewContext(preloadSource, {
+    require(specifier) {
+      assert.equal(specifier, "electron");
+      return {
+        contextBridge: {
+          exposeInMainWorld(name, api) {
+            assert.equal(name, "codexDesktop");
+            exposedApi = api;
+          },
+        },
+        ipcRenderer,
+      };
+    },
+  });
+
+  assert.equal(typeof exposedApi.bootstrap, "function");
+  assert.equal(exposedApi.listThreads, undefined);
+  await exposedApi.bootstrap();
+
+  assert.deepEqual(invocations, [{ channel: "codex:bootstrap", args: [] }]);
+  assert.doesNotMatch(mainSource, /codex:listThreads/);
+});
