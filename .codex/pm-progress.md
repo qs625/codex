@@ -24,25 +24,27 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
-- id: code-health-159-spawn-agent-schema-fixture-diagnosis
+- id: code-health-159-spawn-agent-schema-fixture-repair
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
-  task_type: bounded_read_only_test_failure_diagnosis
+  task_type: bounded_test_ownership_repair
   depends_on: code-health-158 observed an existing focused fixture failure after a signature-only None adaptation
   files: `thread-service` built-tools spawn-agent schema test and its tool exposure/config fixture path
   base_commit: 591591ebe
-  status: test_fix_approved
-  objective: Reproduce and determine whether the missing spawn_agent schema description is a baseline test-fixture defect, a real product regression or environment/config drift, without implementing a fix.
-  constraints: Read-only diagnosis; no product/test edits, no tool exposure behavior changes and no broad suite execution.
+  status: canonical_complete_test_only
+  objective: Diagnose the missing spawn_agent schema description and repair the born-broken test at the layer that owns the asserted contract.
+  constraints: Test-only; no product, shared fixture or tool exposure/config changes.
   diagnosis: Baseline fixture defect, not product regression or environment drift. The shared thread-service fixture installs `DisabledToolServiceForTests`, whose `model_visible_specs` always returns an empty vector, so the test can never find spawn_agent. The exact test fails identically on code-health-158 parent `586d13d8d`; 158 changed only the added None argument.
   production_evidence: `built_tools` populates `TurnToolInputs.default_agent_type_description`, request wiring forwards it, real tool-service always builds agent specs when visible, and the exact tool-service unit test verifying role help in `agent_type.description` passes.
   implementation_shape: Test-only: rename/narrow the thread-service test to assert custom role text in `TurnToolInputs.default_agent_type_description`; retain the downstream tool-service schema test as the contract owner. Do not instantiate a real tool service or modify the disabled fixture.
   forbidden_path: No product, tool exposure/config, fixture-wide service or assertion-weakening changes.
-  next_action: Owner applies the one-test repair, obtains fixed-reviewer approval and reruns the repaired thread-service test plus the existing tool-service schema test.
-  validation: Current and detached-parent exact test both fail at the same expect; call-chain inspection plus passing downstream tool-service test proves the ownership split. Temporary worktree was removed.
-  commit: none
+  implementation: Renamed the thread-service test to identify its owned boundary, removed the impossible disabled-service schema lookup and asserted the exact `custom: {\nCustom agent role.\n}` block in `TurnToolInputs.default_agent_type_description`. The downstream tool-service test remains the schema-injection contract owner.
+  independent_review: Fixed reviewer Pass with no P0/P1/P2; confirmed ownership, naming, exact-block assertion strength and strict single-file test-only scope.
+  next_action: Complete. Pure test repair requires no Runtime Capsule delivery.
+  validation: Diagnosis reproduced the same failure on current and parent commits. Owner and PM each ran the repaired exact thread-service test and downstream exact tool-service schema test (1/1 each, both pass). Targeted rustfmt and diff checks pass; Cargo.lock unchanged.
+  commit: 5dd162505ffe34bf9f284fd824ef4c8d0328bf99
 
 - id: code-health-158-turn-local-hotspot-followup
   owner: /self/owner_main
