@@ -30,17 +30,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `fix/code-health-94-agent-lifecycle-contract-drift`
   task_type: runtime_lifecycle_contract_diagnosis
-  depends_on: canonical `0a7fc4334`; independent of code-health-71
+  depends_on: canonical `513b85fae`; independent of code-health-71
   files: `codex-rs/agent-runtime/src/control_plan.rs`, `codex-rs/agent-runtime/src/status.rs`, and directly affected lifecycle contract tests/callers
-  base_commit: `0a7fc4334`
-  status: staged_for_owner
+  base_commit: `513b85fae`
+  status: owner_deving
   design_intent: Reconcile two failing lifecycle projection assertions with the current durable liveness model, preserving the authoritative ordering of manager availability, persisted finals, live status, event subscriptions, active turns and thread presence.
   current_problem_model: Full agent-runtime tests reproducibly fail because a contradictory input (`thread_found=false`, live `Running`) projects active while the test expects inactive, and because live `Interrupted` plus an event subscription projects Waiting while the test expects Final Interrupted. `is_final` intentionally treats Interrupted as non-final, so stale tests are plausible; however changing expectations without caller/state-machine evidence could mask a real regression.
   invariants: Retryable/interrupted work remains recoverable and observable; persisted final status remains authoritative where defined; event subscriptions keep eligible threads waiting; genuinely missing threads do not become active from stale facts; no tool-name/provider special cases are introduced.
   prohibited_paths: No blind assertion updates, no blanket change making Interrupted terminal, no ad hoc test-only branches, no changes based solely on one fixture, no weakening lifecycle coverage, and no bundling unrelated warnings.
   expected_shape: Trace production callers that assemble both input structs, audit lifecycle history and status semantics, classify each failing tuple as reachable or contradictory, then either correct stale tests/fixtures or minimally repair projection ordering. Add/retain an explicit table of the relevant state combinations.
   regression_matrix: The two exact failures; full agent-runtime tests; focused lifecycle/activity matrix; affected caller tests in thread/app-server surfaces if production changes; workspace all-target; target rustfmt; `git diff --check`; fixed reviewer Pass. Production runtime changes require app-server debug build and pending/complete Runtime Capsule delivery decision after canonical merge.
-  next_action: Sync owner_dev to canonical, create the task branch, diagnose caller reachability and authoritative lifecycle semantics, implement the smallest evidence-backed alignment, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  next_action: Owner is tracing production input assemblers and lifecycle history to classify both failing tuples before proposing any implementation or assertion change.
   validation: On canonical main, agent-runtime all-target and list-agents focused tests pass, while the full suite reproducibly fails only `agent_thread_activity_uses_runtime_facts_in_order` and `normalized_thread_lifecycle_projects_runtime_facts`. Current implementation treats Interrupted as non-final and checks subscriptions before the final match fallback.
   commit: pending
 
