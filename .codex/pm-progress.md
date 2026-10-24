@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-138-remaining-state-runtime-hotspot-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `a4083e0d0`; excludes code-health-129 through 137 owners
+  files: remaining `codex-rs/state/src/runtime` production modules excluding recently changed `threads.rs`, `memories.rs`, `agent_jobs.rs` and already set-based `logs.rs`
+  base_commit: a4083e0d0
+  status: discovery_in_progress
+  objective: Identify at most one remaining high-leverage serial database/serialization hotspot with a narrow existing owner, measurable before/after cost and preservable contract, or return NO-GO for this bounded scope.
+  constraints: Read-only discovery only; no product edits, no broad refactor, no schema/index/API/cache/state-machine proposal and no reuse of previously rejected code-health-123 through 128 directions.
+  go_gate: Candidate must show a real N-dependent production cost, a single narrow owner, exact semantic and rollback/concurrency invariants, a simplest sufficient implementation shape and focused regression matrix. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs bounded discovery and reports one ranked candidate or NO-GO; PM decides any separate implementation tranche.
+  validation: read-only production/caller/test/history inspection
+  commit: none
+
 - id: code-health-137-thread-subtree-delete-batching-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
