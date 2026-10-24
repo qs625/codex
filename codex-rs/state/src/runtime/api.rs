@@ -163,8 +163,8 @@ impl ThreadStateRuntime for StateRuntime {
         Box::pin(async move { StateRuntime::get_thread_subscriptions(self, thread_id).await })
     }
 
-    fn list_thread_ids_with_active_subscriptions(&self) -> StateApiFuture<'_, Vec<ThreadId>> {
-        Box::pin(async move { StateRuntime::list_thread_ids_with_active_subscriptions(self).await })
+    fn list_thread_subscription_states(&self) -> StateApiFuture<'_, Vec<(ThreadId, bool)>> {
+        Box::pin(async move { StateRuntime::list_thread_subscription_states(self).await })
     }
 
     fn mark_thread_memory_mode_polluted(&self, thread_id: ThreadId) -> StateApiFuture<'_, ()> {

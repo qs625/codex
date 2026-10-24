@@ -81,14 +81,13 @@ WHERE threads.id = ?
             .transpose()
     }
 
-    pub async fn list_thread_ids_with_active_subscriptions(&self) -> anyhow::Result<Vec<ThreadId>> {
+    pub async fn list_thread_subscription_states(&self) -> anyhow::Result<Vec<(ThreadId, bool)>> {
         let rows = sqlx::query(
             r#"
-SELECT id
+SELECT id, subscriptions
 FROM threads
 WHERE archived = 0
   AND subscriptions IS NOT NULL
-  AND json_array_length(subscriptions) > 0
 ORDER BY updated_at_ms DESC
             "#,
         )
@@ -97,7 +96,10 @@ ORDER BY updated_at_ms DESC
         rows.into_iter()
             .map(|row| {
                 let id: String = row.try_get("id")?;
-                Ok(ThreadId::try_from(id)?)
+                let subscriptions: String = row.try_get("subscriptions")?;
+                let subscriptions: Vec<PersistedSubscription> =
+                    serde_json::from_str(&subscriptions)?;
+                Ok((ThreadId::try_from(id)?, !subscriptions.is_empty()))
             })
             .collect()
     }
@@ -2035,7 +2037,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upsert_thread_persists_subscription_current_state() {
+    async fn list_thread_subscription_states_preserves_active_empty_and_archive_authority() {
         let codex_home = unique_temp_dir();
         let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
             .await
@@ -2044,6 +2046,10 @@ mod tests {
             ThreadId::from_string("00000000-0000-0000-0000-000000000124").expect("valid thread id");
         let cleared_id =
             ThreadId::from_string("00000000-0000-0000-0000-000000000125").expect("valid thread id");
+        let missing_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000126").expect("valid thread id");
+        let archived_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000127").expect("valid thread id");
         let subscriptions = vec![PersistedSubscription::Schedule {
             subscription_id: "sub_schedule".to_string(),
             schedule: ScheduleSpec::EveryInterval {
@@ -2064,6 +2070,18 @@ mod tests {
             .upsert_thread(&cleared)
             .await
             .expect("cleared thread insert should succeed");
+        let missing = test_thread_metadata(&codex_home, missing_id, codex_home.clone());
+        runtime
+            .upsert_thread(&missing)
+            .await
+            .expect("missing snapshot thread insert should succeed");
+        let mut archived = test_thread_metadata(&codex_home, archived_id, codex_home.clone());
+        archived.subscriptions = Some(subscriptions.clone());
+        archived.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&archived)
+            .await
+            .expect("archived thread insert should succeed");
 
         assert_eq!(
             runtime
@@ -2079,13 +2097,46 @@ mod tests {
                 .expect("cleared subscriptions should load"),
             Some(Vec::new())
         );
-        assert_eq!(
-            runtime
-                .list_thread_ids_with_active_subscriptions()
-                .await
-                .expect("active subscription thread ids should list"),
-            vec![active_id]
+        let states = runtime
+            .list_thread_subscription_states()
+            .await
+            .expect("subscription states should list");
+        assert_eq!(states.len(), 2);
+        assert!(states.contains(&(active_id, true)));
+        assert!(states.contains(&(cleared_id, false)));
+        assert!(
+            !states
+                .iter()
+                .any(|(thread_id, _)| { *thread_id == missing_id || *thread_id == archived_id })
         );
+    }
+
+    #[tokio::test]
+    async fn list_thread_subscription_states_fails_on_invalid_subscription_snapshots() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000128").expect("valid thread id");
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread insert should succeed");
+        for invalid_snapshot in ["not-json", "{}", "null", "\"text\""] {
+            sqlx::query("UPDATE threads SET subscriptions = ? WHERE id = ?")
+                .bind(invalid_snapshot)
+                .bind(thread_id.to_string())
+                .execute(runtime.pool.as_ref())
+                .await
+                .expect("invalid subscription fixture should persist");
+
+            assert!(
+                runtime.list_thread_subscription_states().await.is_err(),
+                "snapshot should fail closed: {invalid_snapshot}"
+            );
+        }
     }
 
     #[tokio::test]

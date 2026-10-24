@@ -142,16 +142,18 @@ pub(super) async fn list_thread_ids_with_active_subscriptions(
 ) -> ThreadStoreResult<Vec<ThreadId>> {
     let mut thread_ids = Vec::new();
     let mut seen = HashSet::<ThreadId>::new();
+    let mut authoritative_subscription_ids = HashSet::<ThreadId>::new();
     let state_db_ctx = store.state_db().await;
     if let Some(state_db_ctx) = state_db_ctx.as_ref() {
-        let state_thread_ids = state_db_ctx
-            .list_thread_ids_with_active_subscriptions()
+        let subscription_states = state_db_ctx
+            .list_thread_subscription_states()
             .await
             .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to list active subscription threads from state db: {err}"),
+                message: format!("failed to list thread subscription states from state db: {err}"),
             })?;
-        for thread_id in state_thread_ids {
-            if seen.insert(thread_id) {
+        for (thread_id, has_active_subscriptions) in subscription_states {
+            authoritative_subscription_ids.insert(thread_id);
+            if has_active_subscriptions && seen.insert(thread_id) {
                 thread_ids.push(thread_id);
             }
         }
@@ -177,25 +179,8 @@ pub(super) async fn list_thread_ids_with_active_subscriptions(
         .await?;
 
         for thread in page.items {
-            if seen.contains(&thread.thread_id) {
+            if authoritative_subscription_ids.contains(&thread.thread_id) {
                 continue;
-            }
-            if let Some(state_db_ctx) = state_db_ctx.as_ref() {
-                let subscriptions = state_db_ctx
-                    .get_thread_subscriptions(thread.thread_id)
-                    .await
-                    .map_err(|err| ThreadStoreError::Internal {
-                        message: format!(
-                            "failed to read active subscription state for {}: {err}",
-                            thread.thread_id
-                        ),
-                    })?;
-                if let Some(subscriptions) = subscriptions {
-                    if !subscriptions.is_empty() && seen.insert(thread.thread_id) {
-                        thread_ids.push(thread.thread_id);
-                    }
-                    continue;
-                }
             }
             let Some(rollout_path) = thread.rollout_path.as_deref() else {
                 continue;

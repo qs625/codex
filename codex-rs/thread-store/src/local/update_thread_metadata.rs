@@ -985,12 +985,30 @@ mod tests {
             .get_thread_subscriptions(thread_id)
             .await
             .expect("subscriptions state should be readable");
-        assert_eq!(state_subscriptions, Some(subscriptions));
+        assert_eq!(state_subscriptions, Some(subscriptions.clone()));
         let active_subscription_threads = store
             .list_thread_ids_with_active_subscriptions()
             .await
             .expect("active subscription threads should be listed");
         assert_eq!(active_subscription_threads, vec![thread_id]);
+
+        let legacy_uuid = Uuid::from_u128(321);
+        let legacy_id =
+            ThreadId::from_string(&legacy_uuid.to_string()).expect("valid legacy thread id");
+        let legacy_path = write_session_file(home.path(), "2025-01-03T19-25-00", legacy_uuid)
+            .expect("legacy session file");
+        apply_thread_subscriptions_to_rollout(
+            legacy_path.as_path(),
+            legacy_id,
+            subscriptions.as_slice(),
+        )
+        .await
+        .expect("legacy active snapshot should be written");
+        let mixed_subscription_threads = store
+            .list_thread_ids_with_active_subscriptions()
+            .await
+            .expect("mixed subscription threads should be listed");
+        assert_eq!(mixed_subscription_threads, vec![thread_id, legacy_id]);
     }
 
     #[tokio::test]
@@ -1102,6 +1120,130 @@ mod tests {
             .await
             .expect("active subscription threads should be listed from fallback");
         assert_eq!(active_subscription_threads, vec![thread_id]);
+    }
+
+    #[tokio::test]
+    async fn active_subscription_listing_does_not_revive_cleared_state_from_legacy_rollout() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(316);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let path =
+            write_session_file(home.path(), "2025-01-03T19-00-00", uuid).expect("session file");
+        let subscriptions = vec![PersistedSubscription::Schedule {
+            subscription_id: "legacy_active".to_string(),
+            schedule: ScheduleSpec::EveryInterval {
+                interval_ms: 60_000,
+            },
+            label: None,
+            message: None,
+        }];
+        apply_thread_subscriptions_to_rollout(path.as_path(), thread_id, subscriptions.as_slice())
+            .await
+            .expect("legacy active snapshot should be written");
+
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.subscriptions = Some(Vec::new());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("cleared state snapshot should persist");
+        let store = LocalThreadStore::new(config, Some(runtime));
+
+        assert_eq!(
+            store
+                .list_thread_ids_with_active_subscriptions()
+                .await
+                .expect("active subscription threads should list"),
+            Vec::new()
+        );
+    }
+
+    #[tokio::test]
+    async fn active_subscription_listing_ignores_missing_legacy_empty_and_none_snapshots() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let empty_uuid = Uuid::from_u128(317);
+        let empty_id = ThreadId::from_string(&empty_uuid.to_string()).expect("valid thread id");
+        let empty_path = write_session_file(home.path(), "2025-01-03T19-05-00", empty_uuid)
+            .expect("empty session file");
+        apply_thread_subscriptions_to_rollout(empty_path.as_path(), empty_id, &[])
+            .await
+            .expect("legacy empty snapshot should be written");
+        write_session_file(home.path(), "2025-01-03T19-10-00", Uuid::from_u128(318))
+            .expect("missing snapshot session file");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime));
+
+        assert_eq!(
+            store
+                .list_thread_ids_with_active_subscriptions()
+                .await
+                .expect("active subscription threads should list"),
+            Vec::new()
+        );
+    }
+
+    #[tokio::test]
+    async fn active_subscription_listing_without_state_uses_only_non_archived_legacy_rollouts() {
+        let home = TempDir::new().expect("temp dir");
+        let active_uuid = Uuid::from_u128(319);
+        let active_id = ThreadId::from_string(&active_uuid.to_string()).expect("valid thread id");
+        let active_path = write_session_file(home.path(), "2025-01-03T19-15-00", active_uuid)
+            .expect("active session file");
+        let archived_uuid = Uuid::from_u128(320);
+        let archived_id =
+            ThreadId::from_string(&archived_uuid.to_string()).expect("valid thread id");
+        let archived_path =
+            write_archived_session_file(home.path(), "2025-01-03T19-20-00", archived_uuid)
+                .expect("archived session file");
+        let subscriptions = vec![PersistedSubscription::Schedule {
+            subscription_id: "legacy_active".to_string(),
+            schedule: ScheduleSpec::EveryInterval {
+                interval_ms: 60_000,
+            },
+            label: None,
+            message: None,
+        }];
+        apply_thread_subscriptions_to_rollout(
+            active_path.as_path(),
+            active_id,
+            subscriptions.as_slice(),
+        )
+        .await
+        .expect("active legacy snapshot should be written");
+        apply_thread_subscriptions_to_rollout(
+            archived_path.as_path(),
+            archived_id,
+            subscriptions.as_slice(),
+        )
+        .await
+        .expect("archived legacy snapshot should be written");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+
+        assert_eq!(
+            store
+                .list_thread_ids_with_active_subscriptions()
+                .await
+                .expect("active subscription threads should list"),
+            vec![active_id]
+        );
     }
 
     #[tokio::test]
