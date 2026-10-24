@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-127-memory-usage-batch-update-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_state_write_batching_audit
+  depends_on: canonical current main; independent of recent thread/subscription paths
+  files: `codex-rs/state/src/runtime/memories.rs::record_stage1_output_usage`, direct state-api bridge/callers and focused usage/ranking tests only
+  base_commit: pending sync to current canonical
+  status: audit_in_progress
+  objective: Determine whether N serial UPDATE statements inside one transaction can be replaced by one existing QueryBuilder/CTE update while preserving duplicate-ID increment multiplicity, missing-row behavior, shared timestamp and rows-affected contract.
+  constraints: Read-only audit first; no schema/index/cache/state, no change to citation detection or ranking semantics, no dedup that loses multiplicity, no SQL business-schema duplication and no broad memory-pipeline rewrite.
+  go_gate: Prove SQLite/SQLx-supported one-statement shape for empty/single/duplicate/missing IDs and parameter limits; quantify statements/round trips before/after; preserve exact updated-row return semantics and transaction/error atomicity with focused tests. Otherwise return NO-GO.
+  next_action: Fixed owner performs the bounded audit and returns a full implementation brief or NO-GO. No product-code change is authorized yet.
+  validation: pending
+  commit: pending
+
 - id: code-health-126-outgoing-connection-fanout-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -33,13 +50,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical current main; independent of thread-store/subscription audits
   files: `codex-rs/app-server/src/outgoing_message.rs` multi-connection send loops, channel ownership and focused tests only
   base_commit: pending sync to current canonical
-  status: audit_in_progress
+  status: no_go_complete
   objective: Determine whether repeated serial `sender.send(...).await` loops for connection fan-out duplicate enqueue/backpressure ownership and can be consolidated or narrowed using an existing ordered bounded-channel primitive without changing per-connection delivery/order/error semantics.
   constraints: Read-only audit first; no unbounded task fan-out, no channel capacity change, no dropped messages, no cross-message/per-connection reorder, no protocol change and no generic messaging framework.
   go_gate: Map all fan-out loops and call frequency, channel capacity/consumer ordering and failure behavior; quantify N sends/awaits/clones before/after; identify one existing helper or reservation primitive that preserves bounded backpressure and deterministic order with a focused regression matrix. Otherwise return NO-GO.
-  next_action: Fixed owner performs the bounded audit and returns a complete implementation brief or NO-GO. No product-code change is authorized yet.
-  validation: pending
-  commit: pending
+  audit_decision: NO-GO. The three loops have distinct contracts: request fan-out stops on the first send error with one warning and pending cleanup; notification fan-out continues with per-item warnings; replay sends different requests in sorted order and continues. Empty-target semantics also differ because one notification entrypoint maps an empty slice to Broadcast.
+  before_after_ownership: Current loops use N bounded-channel sends/awaits/envelopes and preserve slot-level fairness and partial prefixes. `reserve_many(N)` reduces awaits only for N≤128 but atomically reserves the batch, changes concurrent-producer interleaving and close-time partial delivery, and fails above channel capacity. Chunking retains those semantic changes; per-item permits retain N awaits.
+  evidence: The channel is bounded at 128 with a single FIFO router consumer. Tokio reservations share a fairness queue; batch reservation changes head-of-line behavior. Existing single-send write-complete ownership is separate and cannot be merged. A generic helper would encode incompatible error policies without removing clones, awaits or envelopes.
+  next_action: Pause this region. Revisit only if product contracts explicitly permit changed global interleaving/partial failure and a chunked reservation design is justified; do not abstract the loops merely for line-count reduction.
+  validation: Read-only loop/channel/consumer/Tokio primitive audit; no product change or tests.
+  commit: none
 
 - id: code-health-125-resume-state-metadata-reread-audit
   owner: /self/owner_dev
