@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 const DYNAMIC_TOOLS_INSERT_CHUNK_SIZE: usize = 100;
+const AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE: usize = 100;
 const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
 
 impl StateRuntime {
@@ -1505,23 +1506,31 @@ ON CONFLICT(thread_id) DO UPDATE SET
         thread_ids: &[ThreadId],
         state: AgentDeletionState,
     ) -> anyhow::Result<()> {
+        let thread_ids = thread_ids
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
         let mut transaction = self.pool.begin().await?;
         let updated_at_ms = Utc::now().timestamp_millis();
-        for thread_id in thread_ids {
-            sqlx::query(
+        for chunk in thread_ids.chunks(AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
                 r#"
 INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms)
-VALUES (?, ?, ?)
+                "#,
+            );
+            builder.push_values(chunk, |mut row, thread_id| {
+                row.push_bind(thread_id.as_str())
+                    .push_bind(state.as_ref())
+                    .push_bind(updated_at_ms);
+            });
+            builder.push(
+                r#"
 ON CONFLICT(thread_id) DO UPDATE SET
     state = excluded.state,
     updated_at_ms = excluded.updated_at_ms
                 "#,
-            )
-            .bind(thread_id.to_string())
-            .bind(state.as_ref())
-            .bind(updated_at_ms)
-            .execute(&mut *transaction)
-            .await?;
+            );
+            builder.build().execute(&mut *transaction).await?;
         }
         transaction.commit().await?;
         Ok(())
@@ -2012,6 +2021,124 @@ END
                 .expect("replacement thread skills should load"),
             Some(replacement)
         );
+    }
+
+    #[tokio::test]
+    async fn set_agent_subtree_deletion_state_updates_empty_single_multi_and_duplicate_inputs() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        runtime
+            .set_agent_subtree_deletion_state(&[], AgentDeletionState::Deleting)
+            .await
+            .expect("empty deletion state update should succeed");
+
+        let thread_ids = [ThreadId::new(), ThreadId::new(), ThreadId::new()];
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids[..1], AgentDeletionState::Deleting)
+            .await
+            .expect("single deletion state should persist");
+        runtime
+            .set_agent_subtree_deletion_state(
+                &[thread_ids[0], thread_ids[1], thread_ids[1], thread_ids[2]],
+                AgentDeletionState::Blocked,
+            )
+            .await
+            .expect("duplicate deletion state inputs should update");
+
+        for thread_id in thread_ids {
+            assert_eq!(
+                runtime
+                    .get_agent_deletion_state(thread_id)
+                    .await
+                    .expect("deletion state should load"),
+                Some(AgentDeletionState::Blocked)
+            );
+        }
+        let distinct_timestamps = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(DISTINCT updated_at_ms) FROM agent_deletion_states",
+        )
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("deletion state timestamps should load");
+        assert_eq!(distinct_timestamps, 1);
+
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids[..1], AgentDeletionState::Deleted)
+            .await
+            .expect("existing deletion state should update");
+        assert_eq!(
+            runtime
+                .get_agent_deletion_state(thread_ids[0])
+                .await
+                .expect("updated deletion state should load"),
+            Some(AgentDeletionState::Deleted)
+        );
+    }
+
+    #[tokio::test]
+    async fn set_agent_subtree_deletion_state_rolls_back_prior_chunks_on_later_failure() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_ids = (0..=AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Deleting)
+            .await
+            .expect("initial deletion states should persist");
+        let failing_thread_id = thread_ids[AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE];
+        let trigger = format!(
+            r#"
+CREATE TRIGGER fail_agent_deletion_state_update
+BEFORE UPDATE ON agent_deletion_states
+WHEN NEW.thread_id = '{failing_thread_id}' AND NEW.state = 'blocked'
+BEGIN
+    SELECT RAISE(ABORT, 'forced agent deletion state update failure');
+END
+            "#,
+        );
+        sqlx::query(trigger.as_str())
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("failure trigger should install");
+
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Blocked)
+            .await
+            .expect_err("second chunk should fail");
+
+        let deleting_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM agent_deletion_states WHERE state = 'deleting'",
+        )
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("deleting states should count");
+        assert_eq!(deleting_count, thread_ids.len() as i64);
+
+        sqlx::query("DROP TRIGGER fail_agent_deletion_state_update")
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("failure trigger should be removed");
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Blocked)
+            .await
+            .expect("all deletion state chunks should update");
+        let (blocked_count, distinct_timestamps) = sqlx::query_as::<_, (i64, i64)>(
+            r#"
+SELECT COUNT(*), COUNT(DISTINCT updated_at_ms)
+FROM agent_deletion_states
+WHERE state = 'blocked'
+            "#,
+        )
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("blocked states should summarize");
+        assert_eq!(blocked_count, thread_ids.len() as i64);
+        assert_eq!(distinct_timestamps, 1);
     }
 
     #[tokio::test]
