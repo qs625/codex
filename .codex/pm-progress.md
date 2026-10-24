@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `4c7472dd6`; independent of code-health-130 file and contract
   files: `codex-rs/state/src/runtime/agent_jobs.rs::create_agent_job`, direct callers and focused agent-job state tests only
   base_commit: 4c7472dd6
-  status: go_implementation_in_progress
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether agent-job creation's one parent INSERT plus N serial item INSERT statements can use conservative QueryBuilder chunked multi-row item inserts without changing atomic creation, item order/identity, duplicate/error or empty-job behavior.
   constraints: Read-only audit first; no schema/index/API/status-machine change, no ID generation change, no silent conflict handling and no job execution/cancellation rewrite.
   go_gate: Prove parent-plus-items transaction ownership, item key/order and bind limits, empty input contract, duplicate identifiers, later-chunk rollback and exact returned job semantics; quantify before/after statements and focused tests. Otherwise return NO-GO.
@@ -62,9 +62,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before: begin + one DELETE with one bind + N INSERT executions with five binds each + commit. After: pre-serialize each kind with its original global position, then begin + the same DELETE + `ceil(N/100)` multi-row INSERT executions with at most 500 binds each + commit. None and empty still commit the DELETE and therefore clear the set.
   implementation_shape: Keep the DELETE and shared transaction, pre-serialize kinds before opening it, and use a file-private 100-row QueryBuilder chunk bound with ordinary INSERT and no conflict clause. Retain global positions, column/bind order and existing caller Result/warn mapping.
   invariants: Replacement is atomic; order and all fields roundtrip; duplicate content remains legal; any constraint failure remains an error and restores the prior complete set; concurrent writers can only leave one complete replacement, never a mixed set.
-  next_action: Fixed owner implements the one-file state batching, adds the focused failure/rollback matrix, obtains fixed-reviewer approval and submits one commit.
-  validation: Planned coverage: None/empty clear; single/multi ordered roundtrip; duplicate content; 101 rows across two chunks; test-local second-chunk trigger failure proving the old set survives. Then focused tests, `cargo check -p state`, targeted rustfmt and diff check.
-  commit: pending
+  implementation: One file, +167/-21. The owner added a private 100-row chunk bound, pre-serialized every kind before the transaction, preserved DELETE and global positions, and emitted ordinary QueryBuilder multi-row inserts with at most 500 binds per chunk.
+  independent_review: Fixed reviewer found one P2 in round one: an unused `let Some(skills)` binding remained after DELETE. The owner removed it and unified None/empty through DELETE plus zero chunks plus commit. Round two final Pass reported no remaining findings.
+  next_action: PM accepted the implementation and review evidence; merge after the independent canonical code-health-131 owner finishes its in-flight `agent_jobs.rs` commit.
+  validation: Owner passed two focused `persist_thread_skills` tests and `cargo check -p state`; targeted rustfmt and diff check passed. Coverage proves None/empty clear, ordered replacement, duplicate content, all three skill kinds, 101 rows across two chunks, and a test-local second-chunk trigger failure restoring the complete prior set.
+  commit: owner `e3cccb627b60ea51957e70d490f5b8a04d6b75df`
 
 - id: code-health-129-dynamic-tools-batch-insert-audit
   owner: /self/owner_dev
