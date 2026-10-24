@@ -15,6 +15,7 @@ const DYNAMIC_TOOLS_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE: usize = 100;
+const DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE: usize = 100;
 const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
 
 impl StateRuntime {
@@ -1356,22 +1357,30 @@ INSERT INTO thread_skills (
                 .await?
                 .rows_affected();
         }
+        let thread_ids = thread_ids
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
         let updated_at_ms = Utc::now().timestamp_millis();
-        for thread_id in thread_ids {
-            sqlx::query(
+        for chunk in thread_ids.chunks(DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
                 r#"
 INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms)
-VALUES (?, ?, ?)
+                "#,
+            );
+            builder.push_values(chunk, |mut row, thread_id| {
+                row.push_bind(thread_id.as_str())
+                    .push_bind(AgentDeletionState::Deleted.as_ref())
+                    .push_bind(updated_at_ms);
+            });
+            builder.push(
+                r#"
 ON CONFLICT(thread_id) DO UPDATE SET
     state = excluded.state,
     updated_at_ms = excluded.updated_at_ms
                 "#,
-            )
-            .bind(thread_id.to_string())
-            .bind(AgentDeletionState::Deleted.as_ref())
-            .bind(updated_at_ms)
-            .execute(&mut *transaction)
-            .await?;
+            );
+            builder.build().execute(&mut *transaction).await?;
         }
         transaction.commit().await?;
         Ok(deleted_threads)
@@ -2725,6 +2734,219 @@ END
                 .expect("loser extension state should load"),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn delete_thread_subtree_preserves_count_duplicates_missing_and_tombstone_updates() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        assert_eq!(
+            runtime
+                .delete_thread_subtree(&[])
+                .await
+                .expect("empty subtree deletion should succeed"),
+            0
+        );
+
+        let single_id = ThreadId::new();
+        let single_metadata =
+            test_thread_metadata(&codex_home, single_id, codex_home.join("single"));
+        runtime
+            .upsert_thread(&single_metadata)
+            .await
+            .expect("single thread should persist");
+        assert_eq!(
+            runtime
+                .delete_thread_subtree(&[single_id])
+                .await
+                .expect("single subtree deletion should succeed"),
+            1
+        );
+        assert_eq!(
+            runtime
+                .get_agent_deletion_state(single_id)
+                .await
+                .expect("single tombstone should load"),
+            Some(AgentDeletionState::Deleted)
+        );
+
+        let thread_ids = [ThreadId::new(), ThreadId::new(), ThreadId::new()];
+        for (position, thread_id) in thread_ids.iter().copied().enumerate() {
+            let metadata = test_thread_metadata(
+                &codex_home,
+                thread_id,
+                codex_home.join(format!("multi-{position}")),
+            );
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("multi thread should persist");
+        }
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids[..1], AgentDeletionState::Deleting)
+            .await
+            .expect("deleting state should persist");
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids[1..2], AgentDeletionState::Blocked)
+            .await
+            .expect("blocked state should persist");
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids[2..], AgentDeletionState::Deleted)
+            .await
+            .expect("deleted state should persist");
+        let missing_id = ThreadId::new();
+        let input = [
+            thread_ids[0],
+            thread_ids[1],
+            thread_ids[0],
+            missing_id,
+            missing_id,
+            thread_ids[2],
+        ];
+
+        assert_eq!(
+            runtime
+                .delete_thread_subtree(&input)
+                .await
+                .expect("multi subtree deletion should succeed"),
+            3
+        );
+        let mut timestamps = HashSet::new();
+        for thread_id in [thread_ids[0], thread_ids[1], thread_ids[2], missing_id] {
+            assert_eq!(
+                runtime
+                    .get_agent_deletion_state(thread_id)
+                    .await
+                    .expect("deleted tombstone should load"),
+                Some(AgentDeletionState::Deleted)
+            );
+            let timestamp = sqlx::query_scalar::<_, i64>(
+                "SELECT updated_at_ms FROM agent_deletion_states WHERE thread_id = ?",
+            )
+            .bind(thread_id.to_string())
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("tombstone timestamp should load");
+            timestamps.insert(timestamp);
+        }
+        assert_eq!(timestamps.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn delete_thread_subtree_rolls_back_deletes_and_tombstones_on_later_failure() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_ids = (0..=DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        for (position, thread_id) in thread_ids.iter().copied().enumerate() {
+            let metadata = test_thread_metadata(
+                &codex_home,
+                thread_id,
+                codex_home.join(format!("rollback-{position}")),
+            );
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("rollback thread should persist");
+        }
+        for (range, state) in [
+            (0..34, AgentDeletionState::Deleting),
+            (34..68, AgentDeletionState::Blocked),
+            (68..thread_ids.len(), AgentDeletionState::Deleted),
+        ] {
+            runtime
+                .set_agent_subtree_deletion_state(&thread_ids[range], state)
+                .await
+                .expect("original deletion states should persist");
+        }
+        for (parent, child) in [
+            (thread_ids[0], thread_ids[1]),
+            (
+                thread_ids[DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE - 1],
+                thread_ids[DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE],
+            ),
+        ] {
+            runtime
+                .upsert_thread_spawn_edge(parent, child, DirectionalThreadSpawnEdgeStatus::Closed)
+                .await
+                .expect("spawn edge should persist");
+        }
+        let failing_thread_id = thread_ids[DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE];
+        let trigger = format!(
+            r#"
+CREATE TRIGGER fail_deleted_tombstone_update
+BEFORE UPDATE ON agent_deletion_states
+WHEN NEW.thread_id = '{failing_thread_id}' AND NEW.state = 'deleted'
+BEGIN
+    SELECT RAISE(ABORT, 'forced deleted tombstone failure');
+END
+            "#,
+        );
+        sqlx::query(trigger.as_str())
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("failure trigger should install");
+
+        runtime
+            .delete_thread_subtree(&thread_ids)
+            .await
+            .expect_err("second tombstone chunk should fail");
+
+        let thread_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM threads")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("threads should count");
+        assert_eq!(thread_count, thread_ids.len() as i64);
+        let edge_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM thread_spawn_edges")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("spawn edges should count");
+        assert_eq!(edge_count, 2);
+        for (state, expected) in [("deleting", 34_i64), ("blocked", 34), ("deleted", 33)] {
+            let count = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM agent_deletion_states WHERE state = ?",
+            )
+            .bind(state)
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("original deletion states should count");
+            assert_eq!(count, expected);
+        }
+
+        sqlx::query("DROP TRIGGER fail_deleted_tombstone_update")
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("failure trigger should be removed");
+        assert_eq!(
+            runtime
+                .delete_thread_subtree(&thread_ids)
+                .await
+                .expect("multi-chunk subtree deletion should succeed"),
+            thread_ids.len() as u64
+        );
+        let thread_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM threads")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("deleted threads should count");
+        assert_eq!(thread_count, 0);
+        let edge_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM thread_spawn_edges")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("deleted spawn edges should count");
+        assert_eq!(edge_count, 0);
+        let (deleted_count, distinct_timestamps) = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT COUNT(*), COUNT(DISTINCT updated_at_ms) FROM agent_deletion_states WHERE state = 'deleted'",
+        )
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("deleted tombstones should summarize");
+        assert_eq!(deleted_count, thread_ids.len() as i64);
+        assert_eq!(distinct_timestamps, 1);
     }
 
     #[tokio::test]
