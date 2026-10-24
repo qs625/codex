@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-173-preload-subscription-surface-reachability
+  owner: /self/owner_main
+  reviewer: pending only if a deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_event_bridge_audit
+  depends_on: code-health-164 audited invoke surfaces but explicitly excluded event subscriptions
+  files: Root Worker main event senders, preload `codexDesktop` subscription helpers, ambient declarations and production renderer consumers only
+  base_commit: 3813aff8d
+  status: discovery_in_progress
+  objective: Find at most one event subscription surface with no production sender or no production consumer whose complete sender/bridge/type path can be removed.
+  constraints: Read-only. Exclude browser-page/terminal preloads, app-server server-request dispatch, dynamic event channels and any subscription with restart/recovery or approval semantics.
+  go_gate: GO requires exact sender→bridge→consumer/type evidence and preserved unsubscribe behavior for remaining surfaces. Otherwise return NO-GO.
+  next_action: Fixed canonical owner enumerates subscription methods and matching senders/consumers, then reports one deletion candidate or NO-GO.
+  validation: pending
+  commit: none
+
 - id: performance-172-bootstrap-thread-normalization-audit
   owner: /self/owner_main
   reviewer: pending only if an optimization is approved
