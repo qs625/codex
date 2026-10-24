@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `354e8219e`; independent of pending-delivery code-health-119/120 and blocked code-health-71
   files: `codex-rs/thread-store/src/local/list_threads.rs::list_thread_ids_with_active_subscriptions`, the corresponding state-api/runtime and state SQL owners, directly connected subscription metadata tests, and the sole app-server start caller context
   base_commit: `354e8219e`
-  status: implementation_in_progress
+  status: owner_complete_review_pass_pending_canonical_merge
   objective: Determine whether active file-subscription enumeration unnecessarily performs a full thread listing plus per-row subscription point reads after the state DB has already provided active IDs, and identify at most one existing-boundary narrowing that preserves legacy rollout fallback.
   constraints: Read-only audit first; no schema/index/cache/state, no deletion of legacy fallback without proof, no change to active-only semantics, dedup/order, archived scope, state-DB unavailable/error behavior, or app-server startup/refresh behavior. Do not revisit code-health-119/120 listing owners.
   go_gate: Establish the production call frequency and lifecycle, the exact authority of the state DB active-ID query versus `get_thread_subscriptions` values (`Some(nonempty)`, `Some(empty)`, `None`), the rollout fallback population and archive scope, and quantified before/after work for T threads and S active IDs. A GO must remove or narrow a complete recurring owner using an existing boundary and include a bounded regression matrix; otherwise return NO-GO.
@@ -42,9 +42,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Replace the state-level active-only ID query with one non-archived authoritative-subscription-state enumeration returning thread ID plus active flag; thread-store builds both ordered active output and an authoritative-known set, skips all known active/empty IDs during the existing full listing, deletes the per-row subscription read owner, and retains rollout fallback only for state-missing/NULL candidates. Public ThreadStore active-ID API and app-server caller remain unchanged.
   invariants: Preserve active-only output, current local ordering and dedup, non-archived scope, authoritative empty suppression, state-missing/NULL legacy discovery, DB unavailable/query and rollout-load error behavior, and the one-shot startup restore caller semantics. Do not add tie-breakers, DTO fields to ordinary listing, schema/index/cache/state or migration markers.
   regression_matrix: State active; state empty despite older active rollout; state missing/NULL with legacy active/empty/none; archived state/rollout; DB unavailable; enumeration query/malformed JSON failure; rollout load failure; mixed ordering/dedup; app-server restore list/per-ID failure behavior.
-  next_action: Fixed owner implements the bounded four-file state/runtime/thread-store change, adds focused SQL and thread-store tests, obtains independent review from the fixed reviewer, and runs focused tests plus required app-server debug build before committing.
-  validation: pending
-  commit: pending
+  implementation: Five specified files, +216/-38. The state runtime now strictly deserializes every non-null subscription snapshot into `Vec<PersistedSubscription>` and returns `(ThreadId, active)` rows; non-array or invalid JSON fails closed. Thread-store builds the authoritative-known set and ordered active output in one pass, skips known active/empty rows during the unchanged full non-archived listing, removes per-row subscription reads, and preserves rollout fallback for missing/NULL candidates.
+  independent_review: Fixed reviewer required three rounds. The first review caught valid non-array JSON being misclassified as authoritative empty; the owner replaced length projection with strict typed deserialization. Later rounds closed a test ownership issue and removed Cargo.lock churn; final Pass.
+  next_action: PM accepted the implementation shape and invariants. Merge owner commit through Git into canonical main, rerun focused canonical validation, then mark pending Capsule delivery for batching with code-health-119/120.
+  validation: Owner passed two focused state tests, six focused thread-store tests, state+thread-store no-run compilation, app-server debug build, targeted rustfmt and diff check.
+  commit: owner `01a89ac68b0c342fc8699c049be5aad36085445a`; canonical merge pending
 
 - id: code-health-120-app-server-listing-live-overlay-audit
   owner: /self/owner_dev
