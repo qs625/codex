@@ -135,18 +135,23 @@ impl ThreadHistoryBuilder {
             .or_else(|| self.turns.last().cloned())
     }
 
+    /// Returns the active turn id and its position without cloning the turn payload.
+    pub fn active_turn_identity(&self) -> Option<(&str, usize)> {
+        if let Some(turn) = self.current_turn.as_ref() {
+            Some((turn.id.as_str(), self.turns.len()))
+        } else {
+            self.turns
+                .last()
+                .map(|turn| (turn.id.as_str(), self.turns.len() - 1))
+        }
+    }
+
     /// Returns the index of the active turn snapshot within the finished turn list.
     ///
     /// When a turn is still open, this is the index it will occupy after
     /// `finish`. When no turn is open, it is the index of the last finished turn.
     pub fn active_turn_position(&self) -> Option<usize> {
-        if self.current_turn.is_some() {
-            Some(self.turns.len())
-        } else if self.turns.is_empty() {
-            None
-        } else {
-            Some(self.turns.len() - 1)
-        }
+        self.active_turn_identity().map(|(_, position)| position)
     }
 
     pub fn has_active_turn(&self) -> bool {

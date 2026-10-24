@@ -125,10 +125,12 @@ pub(super) fn latest_usage_turn_id_from_rollout_items(
 
     for item in rollout_items {
         if matches!(item, RolloutItem::EventMsg(event) if is_usage_event(event)) {
-            turn_owner = builder.active_turn_snapshot().map(|turn| UsageTurnOwner {
-                id: turn.id,
-                position: builder.active_turn_position(),
-            });
+            turn_owner = builder
+                .active_turn_identity()
+                .map(|(id, position)| UsageTurnOwner {
+                    id: id.to_owned(),
+                    position: Some(position),
+                });
         }
         builder.handle_rollout_item(item);
     }
@@ -517,6 +519,65 @@ mod tests {
                 turns.as_slice()
             ),
             Some(turns[0].id.clone())
+        );
+    }
+
+    #[test]
+    fn replay_attribution_uses_latest_marker_before_following_mutation() {
+        let large_payload = "large payload".repeat(10_000);
+        let mut rollout_items = context_usage_history();
+        rollout_items.push(RolloutItem::EventMsg(EventMsg::UserMessage(
+            UserMessageEvent {
+                message: large_payload,
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            },
+        )));
+        rollout_items.push(context_usage_event(456));
+        rollout_items.push(RolloutItem::EventMsg(EventMsg::UserMessage(
+            UserMessageEvent {
+                message: "following turn".to_string(),
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            },
+        )));
+        let mut turns = build_turns_from_rollout_items(rollout_items.as_slice());
+        let expected_turn_id = turns[1].id.clone();
+        turns[1].id = "rebuilt-latest-turn".to_string();
+
+        assert_eq!(
+            latest_context_usage_turn_id_from_rollout_items(
+                rollout_items.as_slice(),
+                turns.as_slice()
+            ),
+            Some("rebuilt-latest-turn".to_string())
+        );
+        assert_ne!(expected_turn_id, turns[1].id);
+    }
+
+    #[test]
+    fn replay_attribution_without_usage_marker_returns_none() {
+        let rollout_items = vec![RolloutItem::EventMsg(EventMsg::UserMessage(
+            UserMessageEvent {
+                message: "no usage marker".to_string(),
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            },
+        ))];
+        let turns = build_turns_from_rollout_items(rollout_items.as_slice());
+
+        assert_eq!(
+            latest_context_usage_turn_id_from_rollout_items(
+                rollout_items.as_slice(),
+                turns.as_slice()
+            ),
+            None
         );
     }
 
