@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 const DYNAMIC_TOOLS_INSERT_CHUNK_SIZE: usize = 100;
+const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
 
 impl StateRuntime {
     pub async fn get_thread(&self, id: ThreadId) -> anyhow::Result<Option<crate::ThreadMetadata>> {
@@ -1164,19 +1165,29 @@ INSERT INTO thread_dynamic_tools (
         thread_id: ThreadId,
         skills: Option<&[ThreadSkill]>,
     ) -> anyhow::Result<()> {
+        let serialized_skills = skills
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(idx, skill)| {
+                Ok((
+                    i64::try_from(idx).unwrap_or(i64::MAX),
+                    skill,
+                    serde_json::to_value(skill.kind)?
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                ))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
         let thread_id = thread_id.to_string();
         let mut tx = self.pool.begin().await?;
         sqlx::query("DELETE FROM thread_skills WHERE thread_id = ?")
             .bind(thread_id.as_str())
             .execute(&mut *tx)
             .await?;
-        let Some(skills) = skills else {
-            tx.commit().await?;
-            return Ok(());
-        };
-        for (idx, skill) in skills.iter().enumerate() {
-            let position = i64::try_from(idx).unwrap_or(i64::MAX);
-            sqlx::query(
+        for chunk in serialized_skills.chunks(THREAD_SKILLS_INSERT_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
                 r#"
 INSERT INTO thread_skills (
     thread_id,
@@ -1184,20 +1195,16 @@ INSERT INTO thread_skills (
     name,
     path,
     kind
-) VALUES (?, ?, ?, ?, ?)
-                "#,
-            )
-            .bind(thread_id.as_str())
-            .bind(position)
-            .bind(skill.name.as_str())
-            .bind(skill.path.as_str())
-            .bind(
-                serde_json::to_value(skill.kind)?
-                    .as_str()
-                    .unwrap_or_default(),
-            )
-            .execute(&mut *tx)
-            .await?;
+) "#,
+            );
+            builder.push_values(chunk, |mut row, (position, skill, kind)| {
+                row.push_bind(thread_id.as_str())
+                    .push_bind(*position)
+                    .push_bind(skill.name.as_str())
+                    .push_bind(skill.path.as_str())
+                    .push_bind(kind.as_str());
+            });
+            builder.build().execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -1845,6 +1852,7 @@ mod tests {
     use protocol::protocol::SessionMetaLine;
     use protocol::protocol::SessionSource;
     use protocol::protocol::ThreadRunConfig;
+    use protocol::protocol::ThreadSkillKind;
     use protocol::subscriptions::PersistedSubscription;
     use protocol::subscriptions::ScheduleSpec;
     use serde_json::json;
@@ -1866,6 +1874,144 @@ mod tests {
             }),
             defer_loading: position % 2 == 0,
         }
+    }
+
+    fn thread_skill(position: usize) -> ThreadSkill {
+        ThreadSkill {
+            name: format!("skill-{position}"),
+            path: format!("/skills/{position}/SKILL.md"),
+            kind: match position % 3 {
+                0 => ThreadSkillKind::Explicit,
+                1 => ThreadSkillKind::Implicit,
+                _ => ThreadSkillKind::All,
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn persist_thread_skills_replaces_and_clears_the_ordered_collection() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread metadata should persist");
+        let initial = vec![thread_skill(0)];
+        runtime
+            .persist_thread_skills(thread_id, Some(&initial))
+            .await
+            .expect("initial thread skill should persist");
+
+        runtime
+            .persist_thread_skills(thread_id, None)
+            .await
+            .expect("missing thread skills should clear the collection");
+        assert_eq!(
+            runtime
+                .get_thread_skills(thread_id)
+                .await
+                .expect("thread skills should load"),
+            None
+        );
+
+        runtime
+            .persist_thread_skills(thread_id, Some(&initial))
+            .await
+            .expect("initial thread skill should persist again");
+        runtime
+            .persist_thread_skills(thread_id, Some(&[]))
+            .await
+            .expect("empty thread skills should clear the collection");
+        assert_eq!(
+            runtime
+                .get_thread_skills(thread_id)
+                .await
+                .expect("thread skills should load"),
+            None
+        );
+
+        let duplicate = thread_skill(1);
+        let replacement = vec![duplicate.clone(), duplicate, thread_skill(2)];
+        runtime
+            .persist_thread_skills(thread_id, Some(&replacement))
+            .await
+            .expect("duplicate thread skill contents should persist at distinct positions");
+        assert_eq!(
+            runtime
+                .get_thread_skills(thread_id)
+                .await
+                .expect("thread skills should load"),
+            Some(replacement)
+        );
+    }
+
+    #[tokio::test]
+    async fn persist_thread_skills_rolls_back_delete_and_prior_chunks_on_later_failure() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread metadata should persist");
+        let original = vec![thread_skill(999)];
+        runtime
+            .persist_thread_skills(thread_id, Some(&original))
+            .await
+            .expect("original thread skill should persist");
+        sqlx::query(
+            r#"
+CREATE TRIGGER fail_thread_skill_insert
+BEFORE INSERT ON thread_skills
+WHEN NEW.name = 'fail-second-chunk'
+BEGIN
+    SELECT RAISE(ABORT, 'forced thread skill insert failure');
+END
+            "#,
+        )
+        .execute(runtime.pool.as_ref())
+        .await
+        .expect("failure trigger should install");
+        let mut replacement = (0..=THREAD_SKILLS_INSERT_CHUNK_SIZE)
+            .map(thread_skill)
+            .collect::<Vec<_>>();
+        replacement[THREAD_SKILLS_INSERT_CHUNK_SIZE].name = "fail-second-chunk".to_string();
+
+        runtime
+            .persist_thread_skills(thread_id, Some(&replacement))
+            .await
+            .expect_err("second chunk should fail");
+
+        assert_eq!(
+            runtime
+                .get_thread_skills(thread_id)
+                .await
+                .expect("original thread skills should load"),
+            Some(original)
+        );
+
+        sqlx::query("DROP TRIGGER fail_thread_skill_insert")
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("failure trigger should be removed");
+        runtime
+            .persist_thread_skills(thread_id, Some(&replacement))
+            .await
+            .expect("all thread skill chunks should persist");
+        assert_eq!(
+            runtime
+                .get_thread_skills(thread_id)
+                .await
+                .expect("replacement thread skills should load"),
+            Some(replacement)
+        );
     }
 
     #[tokio::test]
