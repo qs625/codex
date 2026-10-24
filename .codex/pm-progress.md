@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `8cd4c9361` and pending-delivery code-health-119; independent of code-health-71
   files: `codex-rs/app-server/src/request_processors/thread_processor/listing.rs` projection/reconciliation helpers and only directly connected live runtime/state/git/directory APIs
   base_commit: `8cd4c9361`
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Find at most one remaining N-per-row or duplicate live fact read/write owner in `project_listed_threads`, especially lifecycle overlay, persisted reconciliation or live git projection, that can be batched, skipped or narrowed without changing lifecycle authority or notification ordering.
   constraints: Read-only; no protocol/schema/cache/state, no change to metadata-only/history contract, no lifecycle inference rewrite, no loss of stale-status reconciliation, no special casing tool/provider/UI names, and no revisiting code-health-119's store-layer N+1.
   go_gate: Quantify exact per-row operations for cold/live/mixed pages, prove one owner is redundant or batchable using an existing narrow runtime/state boundary, preserve store order and serialized mutations/notifications, and provide a bounded regression matrix. Otherwise NO-GO.
@@ -42,9 +42,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Production only `listing.rs`: collect evidence-positive IDs from completed projections, fetch directory metadata once before the serialized mutation loop, and apply existing overlay unchanged. Prefer a local pure ID-selection helper/test; no runtime/state API or lifecycle-definition change.
   implementation: Single production/test file, +46/-5. Bounded lifecycle/git projection runs first; a pure selector preserves store order and returns only evidence-positive IDs. Empty selection creates an empty map without calling directory runtime; non-empty selection calls the existing exact-ID batch once. The serialized status/reconciliation/notification/metadata loop is unchanged.
   independent_review: Fixed reviewer returned first-round Pass, confirming direct evidence gating, 0/1 directory call structure, preserved ID/store order, unchanged mutation/notification sequencing and metadata precedence.
-  next_action: PM accepts and merges owner commit, runs canonical focused test/build, and batches delivery with pending code-health-119.
-  validation: Owner selector test, state-DB-only live-running integration test and loaded runtime activity/outcome matrix pass; app-server debug build and diff check pass.
-  commit: owner `e3c00a70f5fb874b0bb59b914d2535d4d3cc1f3e`
+  next_action: Low-risk listing optimization is merged; batch with pending code-health-119 in the next suitable complete Runtime Capsule.
+  validation: Owner selector test, state-DB-only live-running integration test and loaded runtime activity/outcome matrix pass; app-server debug build and diff check pass. Canonical main reran the selector test and app-server debug build successfully.
+  delivery: `pending_capsule_delivery`; batch with code-health-119 from canonical merge `494c692b2`. Current installed release remains `sha256:9ce6ee3502329ef38c8e178d71558d244a3dda7eae221dd47753f627b9845b76`.
+  commit: owner `e3c00a70f5fb874b0bb59b914d2535d4d3cc1f3e`; canonical merge `494c692b2`
 
 - id: code-health-119-rollout-listing-state-db-audit
   owner: /self/owner_dev
