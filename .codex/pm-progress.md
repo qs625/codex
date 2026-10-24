@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-134-agent-deletion-admission-insert-batching-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: pending owner audit branch
+  task_type: bounded_read_only_concurrent_state_write_audit
+  depends_on: canonical main `f1c12e2e1`; follows code-health-132 audit but owns only admission's post-validation INSERT loop
+  files: `codex-rs/state/src/runtime/threads.rs::begin_agent_subtree_deletion`, direct callers and focused admission/concurrency tests only
+  base_commit: f1c12e2e1
+  status: audit_pending_dispatch
+  objective: Determine whether the already-validated N ordinary admission INSERTs can be conservatively chunked without changing BEGIN IMMEDIATE first-winner semantics, all-absent gate, duplicate-input failure or rollback.
+  constraints: Read-only audit first; no change to per-ID validation SELECTs, transaction mode, admission result enum, state schema, extend/set/delete/clear paths or actual deletion.
+  go_gate: Prove concurrent winner behavior, duplicate input failure, existing Deleting/Blocked/Deleted outcomes, empty input, global timestamp, bind limits and later-chunk rollback with focused tests. Otherwise return NO-GO.
+  next_action: Fixed owner audits only the post-validation admission insert owner from the synced canonical baseline and reports GO/NO-GO before implementation.
+  validation: pending
+  commit: pending
+
 - id: code-health-133-phase2-selection-mark-batching-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
