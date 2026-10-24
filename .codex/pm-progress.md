@@ -26,19 +26,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-158-turn-local-hotspot-followup
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: code-health-144 and 157 canonical ownership fixes through `8393b74ca`
   files: `codex-rs/thread-service/src/session/turn.rs` normal-turn local CPU/allocation paths only
   base_commit: 9668947b5
-  status: discovery_in_progress
+  status: implementation_approved
   objective: Identify at most one remaining measurable repeated local CPU/allocation hotspot on the normal-turn path with a narrow semantics-preserving owner, or return NO-GO.
   constraints: Read-only discovery; exclude app-mention text borrowing, deterministic input projection reuse, LocalImage timing, compact/recovery, provider/tool side effects and public API/state changes.
   go_gate: Candidate must have proven per-turn frequency and payload scale, eliminate rather than relocate work, preserve exact ordering/content/error/cancellation and admit stable focused evidence. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs a bounded follow-up audit and reports one candidate or NO-GO.
-  validation: pending
+  audit_decision: GO for duplicate skill-name count construction. Normal turn setup builds lowercase counts from the immutable `turn_context.turn_skills.outcome`, while initial and later normal-loop `built_tools` calls rebuild both exact and lowercase maps from the same outcome and discard the exact map.
+  before_after_ownership: Before, each applicable `built_tools` rebuild performs another O(S) scan with up to two key-string allocations/hash inserts per enabled skill. After, run-turn-owned lowercase counts are borrowed by initial and normal-loop tool rebuilds; isolated/direct sampling callers retain the existing local fallback.
+  implementation_shape: Add an internal optional borrowed lowercase-count argument to `built_tools`. Resolve borrowed-or-owned storage locally without cache/state; wire only the two run-turn calls whose source outcome is identical, while fallback/direct callers and tests pass None.
+  invariants: Connector lists, user messages, tool inputs and complete tool assembly are still rebuilt at the same times; only the stable skill-name fact is reused. Skill/app ambiguity, disabled paths, ordering, errors, cancellation, hooks, history and side effects remain exact.
+  forbidden_path: Do not reuse connector/tool/user-input state, change `build_skill_name_counts` API, cache across turns or broaden public contracts.
+  minimum_regression: Stable helper test proving Some skips builder and None builds once with identical contents; connector/skill conflict behavior and all direct built-tools call sites compile on fallback; normal initial and loop paths pass only the exact same outcome-derived map.
+  next_action: Owner implements the narrow borrowed input, obtains fixed-reviewer approval and runs focused turn-flow tests, thread-service/app-server checks and non-release app-server build.
+  validation: Discovery traced all six `built_tools` callers and proved the two normal-run calls share the exact immutable skill outcome while the remaining production/direct-test callers require fallback.
   commit: none
 
 - id: code-health-155-plugin-service-source-reachability
