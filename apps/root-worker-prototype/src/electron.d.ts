@@ -188,13 +188,6 @@ declare global {
         includeLayers?: boolean;
         cwd?: string | null;
       }) => Promise<unknown>;
-      writeConfigValue: (payload: {
-        keyPath: string;
-        value: unknown;
-        mergeStrategy: "replace" | "upsert";
-        filePath?: string | null;
-        expectedVersion?: string | null;
-      }) => Promise<unknown>;
       batchWriteConfig: (payload: {
         edits: Array<{
           keyPath: string;

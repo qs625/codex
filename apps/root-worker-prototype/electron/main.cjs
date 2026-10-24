@@ -900,7 +900,6 @@ ipcMain.handle("codex:bootstrap", async () => {
       cwd: payload?.cwd ?? null,
     }),
   ],
-  ["codex:writeConfigValue", "config/value/write", (payload) => payload],
   ["codex:batchWriteConfig", "config/batchWrite", (payload) => payload],
   [
     "codex:listWorkflows",

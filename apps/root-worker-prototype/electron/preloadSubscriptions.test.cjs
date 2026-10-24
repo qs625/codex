@@ -156,3 +156,47 @@ test("packaged preload exposes bootstrap without the legacy thread-list bridge",
   assert.deepEqual(invocations, [{ channel: "codex:bootstrap", args: [] }]);
   assert.doesNotMatch(mainSource, /codex:listThreads/);
 });
+
+test("packaged preload only exposes the used batch config write bridge", async () => {
+  const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
+  const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  const invocations = [];
+  let exposedApi = null;
+  const ipcRenderer = new EventEmitter();
+  ipcRenderer.invoke = async (channel, ...args) => {
+    invocations.push({ channel, args });
+    return { ok: true };
+  };
+
+  vm.runInNewContext(preloadSource, {
+    require(specifier) {
+      assert.equal(specifier, "electron");
+      return {
+        contextBridge: {
+          exposeInMainWorld(name, api) {
+            assert.equal(name, "codexDesktop");
+            exposedApi = api;
+          },
+        },
+        ipcRenderer,
+      };
+    },
+  });
+
+  const payload = {
+    edits: [
+      {
+        keyPath: "desktop.theme",
+        value: "dark",
+        mergeStrategy: "upsert",
+      },
+    ],
+  };
+  assert.equal(exposedApi.writeConfigValue, undefined);
+  await exposedApi.batchWriteConfig(payload);
+
+  assert.deepEqual(invocations, [
+    { channel: "codex:batchWriteConfig", args: [payload] },
+  ]);
+  assert.doesNotMatch(mainSource, /["']codex:writeConfigValue["']/);
+});
