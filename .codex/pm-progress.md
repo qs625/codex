@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-131-agent-job-items-batch-insert-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_state_write_batching_audit
+  depends_on: canonical main `cfb662234`; independent of code-health-130 file and contract
+  files: `codex-rs/state/src/runtime/agent_jobs.rs::create_agent_job`, direct callers and focused agent-job state tests only
+  base_commit: cfb662234
+  status: audit_pending_dispatch
+  objective: Determine whether agent-job creation's one parent INSERT plus N serial item INSERT statements can use conservative QueryBuilder chunked multi-row item inserts without changing atomic creation, item order/identity, duplicate/error or empty-job behavior.
+  constraints: Read-only audit first; no schema/index/API/status-machine change, no ID generation change, no silent conflict handling and no job execution/cancellation rewrite.
+  go_gate: Prove parent-plus-items transaction ownership, item key/order and bind limits, empty input contract, duplicate identifiers, later-chunk rollback and exact returned job semantics; quantify before/after statements and focused tests. Otherwise return NO-GO.
+  next_action: Fixed canonical owner performs the audit independently of code-health-130, reports GO/NO-GO evidence, and only implements after a proven GO using its fixed reviewer.
+  validation: pending
+  commit: pending
+
 - id: code-health-130-thread-skills-batch-insert-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
