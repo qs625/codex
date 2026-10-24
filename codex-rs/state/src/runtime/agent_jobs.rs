@@ -1,6 +1,8 @@
 use super::*;
 use crate::model::AgentJobItemRow;
 
+const AGENT_JOB_ITEMS_INSERT_CHUNK_SIZE: usize = 64;
+
 impl StateRuntime {
     pub async fn create_agent_job(
         &self,
@@ -56,9 +58,12 @@ INSERT INTO agent_jobs (
         .execute(&mut *tx)
         .await?;
 
-        for item in items {
-            let row_json = serde_json::to_string(&item.row_json)?;
-            sqlx::query(
+        for chunk in items.chunks(AGENT_JOB_ITEMS_INSERT_CHUNK_SIZE) {
+            let serialized_items = chunk
+                .iter()
+                .map(|item| Ok((item, serde_json::to_string(&item.row_json)?)))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            let mut builder = QueryBuilder::<Sqlite>::new(
                 r#"
 INSERT INTO agent_job_items (
     job_id,
@@ -75,19 +80,21 @@ INSERT INTO agent_job_items (
     updated_at,
     completed_at,
     reported_at
-) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, ?, ?, NULL, NULL)
+)
                 "#,
-            )
-            .bind(params.id.as_str())
-            .bind(item.item_id.as_str())
-            .bind(item.row_index)
-            .bind(item.source_id.as_deref())
-            .bind(row_json)
-            .bind(AgentJobItemStatus::Pending.as_str())
-            .bind(now)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
+            );
+            builder.push_values(&serialized_items, |mut row, (item, row_json)| {
+                row.push_bind(params.id.as_str())
+                    .push_bind(item.item_id.as_str())
+                    .push_bind(item.row_index)
+                    .push_bind(item.source_id.as_deref())
+                    .push_bind(row_json.as_str())
+                    .push_bind(AgentJobItemStatus::Pending.as_str());
+                row.push(" NULL, 0, NULL, NULL");
+                row.push_bind(now).push_bind(now);
+                row.push(" NULL, NULL");
+            });
+            builder.build().execute(&mut *tx).await?;
         }
 
         tx.commit().await?;
@@ -572,6 +579,190 @@ mod tests {
     use crate::runtime::test_support::unique_temp_dir;
     use pretty_assertions::assert_eq;
     use serde_json::json;
+
+    fn create_params(job_id: &str) -> AgentJobCreateParams {
+        AgentJobCreateParams {
+            id: job_id.to_string(),
+            name: format!("name-{job_id}"),
+            instruction: "Process each row".to_string(),
+            auto_export: true,
+            max_runtime_seconds: Some(300),
+            output_schema_json: Some(json!({"type": "object"})),
+            input_headers: vec!["value".to_string()],
+            input_csv_path: format!("/tmp/{job_id}-in.csv"),
+            output_csv_path: format!("/tmp/{job_id}-out.csv"),
+        }
+    }
+
+    fn create_item(index: usize) -> AgentJobItemCreateParams {
+        AgentJobItemCreateParams {
+            item_id: format!("item-{index}"),
+            row_index: index as i64,
+            source_id: (index % 2 == 0).then(|| format!("source-{index}")),
+            row_json: json!({"value": index}),
+        }
+    }
+
+    #[tokio::test]
+    async fn create_agent_job_preserves_empty_single_and_multi_item_contracts() -> anyhow::Result<()>
+    {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string()).await?;
+
+        let empty_params = create_params("empty-job");
+        let empty_job = runtime.create_agent_job(&empty_params, &[]).await?;
+        assert_eq!(empty_job.id, empty_params.id);
+        assert_eq!(empty_job.name, empty_params.name);
+        assert_eq!(empty_job.status, AgentJobStatus::Pending);
+        assert_eq!(empty_job.instruction, empty_params.instruction);
+        assert_eq!(empty_job.auto_export, empty_params.auto_export);
+        assert_eq!(
+            empty_job.max_runtime_seconds,
+            empty_params.max_runtime_seconds
+        );
+        assert_eq!(
+            empty_job.output_schema_json,
+            empty_params.output_schema_json
+        );
+        assert_eq!(empty_job.input_headers, empty_params.input_headers);
+        assert_eq!(empty_job.input_csv_path, empty_params.input_csv_path);
+        assert_eq!(empty_job.output_csv_path, empty_params.output_csv_path);
+        assert_eq!(
+            runtime.get_agent_job_progress("empty-job").await?,
+            AgentJobProgress {
+                total_items: 0,
+                pending_items: 0,
+                running_items: 0,
+                completed_items: 0,
+                failed_items: 0,
+            }
+        );
+
+        let single = vec![create_item(0)];
+        runtime
+            .create_agent_job(&create_params("single-job"), &single)
+            .await?;
+        let single_items = runtime
+            .list_agent_job_items("single-job", None, None)
+            .await?;
+        assert_eq!(single_items.len(), 1);
+        assert_eq!(single_items[0].item_id, single[0].item_id);
+        assert_eq!(single_items[0].row_index, single[0].row_index);
+        assert_eq!(single_items[0].source_id, single[0].source_id);
+        assert_eq!(single_items[0].row_json, single[0].row_json);
+        assert_eq!(single_items[0].status, AgentJobItemStatus::Pending);
+        assert_eq!(single_items[0].attempt_count, 0);
+
+        let multiple = (0..3).map(create_item).collect::<Vec<_>>();
+        runtime
+            .create_agent_job(&create_params("multi-job"), &multiple)
+            .await?;
+        let multiple_items = runtime
+            .list_agent_job_items("multi-job", None, None)
+            .await?;
+        assert_eq!(
+            multiple_items
+                .iter()
+                .map(|item| item.item_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["item-0", "item-1", "item-2"]
+        );
+        assert_eq!(
+            multiple_items
+                .iter()
+                .map(|item| item.row_index)
+                .collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        assert_eq!(
+            runtime.get_agent_job_progress("multi-job").await?,
+            AgentJobProgress {
+                total_items: 3,
+                pending_items: 3,
+                running_items: 0,
+                completed_items: 0,
+                failed_items: 0,
+            }
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn create_agent_job_inserts_more_than_one_chunk_in_order() -> anyhow::Result<()> {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string()).await?;
+        let items = (0..=AGENT_JOB_ITEMS_INSERT_CHUNK_SIZE)
+            .map(create_item)
+            .collect::<Vec<_>>();
+
+        runtime
+            .create_agent_job(&create_params("chunked-job"), &items)
+            .await?;
+
+        let stored = runtime
+            .list_agent_job_items("chunked-job", None, None)
+            .await?;
+        assert_eq!(stored.len(), items.len());
+        for (stored, expected) in stored.iter().zip(&items) {
+            assert_eq!(stored.item_id, expected.item_id);
+            assert_eq!(stored.row_index, expected.row_index);
+            assert_eq!(stored.source_id, expected.source_id);
+            assert_eq!(stored.row_json, expected.row_json);
+            assert_eq!(stored.status, AgentJobItemStatus::Pending);
+            assert_eq!(stored.attempt_count, 0);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn create_agent_job_rejects_duplicate_item_ids_atomically() -> anyhow::Result<()> {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string()).await?;
+        let mut duplicate = create_item(1);
+        duplicate.item_id = "item-0".to_string();
+
+        let result = runtime
+            .create_agent_job(
+                &create_params("duplicate-job"),
+                &[create_item(0), duplicate],
+            )
+            .await;
+
+        assert!(result.is_err());
+        assert_eq!(runtime.get_agent_job("duplicate-job").await?, None);
+        assert!(
+            runtime
+                .list_agent_job_items("duplicate-job", None, None)
+                .await?
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn create_agent_job_rolls_back_parent_and_prior_chunks_on_later_chunk_failure()
+    -> anyhow::Result<()> {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string()).await?;
+        let mut items = (0..=AGENT_JOB_ITEMS_INSERT_CHUNK_SIZE)
+            .map(create_item)
+            .collect::<Vec<_>>();
+        items[AGENT_JOB_ITEMS_INSERT_CHUNK_SIZE].item_id = items[0].item_id.clone();
+
+        let result = runtime
+            .create_agent_job(&create_params("later-chunk-failure"), &items)
+            .await;
+
+        assert!(result.is_err());
+        assert_eq!(runtime.get_agent_job("later-chunk-failure").await?, None);
+        assert!(
+            runtime
+                .list_agent_job_items("later-chunk-failure", None, None)
+                .await?
+                .is_empty()
+        );
+        Ok(())
+    }
 
     async fn create_running_single_item_job(
         runtime: &StateRuntime,
