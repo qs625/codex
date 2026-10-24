@@ -64,7 +64,7 @@ pub trait ThreadStateRuntime: Send + Sync {
         thread_id: ThreadId,
     ) -> StateApiFuture<'_, Option<Vec<PersistedSubscription>>>;
 
-    fn list_thread_ids_with_active_subscriptions(&self) -> StateApiFuture<'_, Vec<ThreadId>>;
+    fn list_thread_subscription_states(&self) -> StateApiFuture<'_, Vec<(ThreadId, bool)>>;
 
     fn mark_thread_memory_mode_polluted(&self, thread_id: ThreadId) -> StateApiFuture<'_, ()>;
 
