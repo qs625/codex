@@ -49,14 +49,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
-  depends_on: code-health-140 NO-GO; canonical main after its progress commit
+  depends_on: code-health-140 NO-GO; canonical main `971f04cfa`
   files: `codex-rs/core/src` production code, excluding provider transport/retry, model-context compaction/recovery state machines, tool execution side effects and prior code-health owners
   base_commit: 541c69617
-  status: queued
+  status: discovery_in_progress
   objective: Identify at most one measurable local CPU/allocation or repeated-read hotspot on a bounded request/turn path with a narrow existing owner, or return NO-GO.
   constraints: Read-only discovery; no product edits, protocol/schema/API/cache/state-machine changes, provider/network concurrency, recovery semantic changes or speculative abstraction.
   go_gate: Candidate must show real repeated work or allocation scaling with an identified input, preserve exact ordering/error/model-visible context semantics, fit one narrow owner and admit focused regression or benchmark evidence. Otherwise NO-GO.
-  next_action: Commit the 140 decision, then dispatch the fixed canonical owner.
+  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO.
   validation: pending
   commit: none
 
