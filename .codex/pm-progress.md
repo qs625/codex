@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-119-rollout-listing-state-db-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-113-command-wait-compatibility-owner` (read-only audit; fresh branch only after PM GO)
+  task_type: bounded_read_only_listing_performance_audit
+  depends_on: canonical `71a581a45` with code-health-116/118 installed effective; independent of code-health-71
+  files: `codex-rs/rollout/src/list.rs`, rollout/thread-store listing entrypoints, and direct state-DB/filesystem fallback callers/tests
+  base_commit: `71a581a45`
+  status: owner_audit_dispatched
+  objective: Find at most one repeated scan/read/projection owner in thread listing where state-DB candidates and filesystem fallback duplicate work, especially metadata-only navigation paths. The candidate must remove or narrow a complete owner and preserve repair/fallback semantics.
+  constraints: Read-only; no index/schema/cache/state, no change to `useStateDbOnly` contract, no eager history, no weakening stale/wrong-path repair, archive/source/provider/sort/cursor filters, or current-segment identity. Treat the two known listing/search test failures as baseline evidence, not permission to fix unrelated behavior.
+  go_gate: Map exact production entrypoints and DB-only vs fallback paths; quantify scans/stats/prefix parses/sorts; identify a deletable/narrowable owner with stronger recurring benefit than one cold I/O; prove output/order/repair/error equivalence and a bounded regression matrix. Otherwise NO-GO.
+  next_action: Owner returns a GO/NO-GO evidence packet; PM decides whether to issue an implementation brief.
+  validation: pending read-only audit
+  commit: none
+
 - id: code-health-118-rollout-single-snapshot-projection-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
