@@ -30,19 +30,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-95-state-phase2-duplicate-parent-import`
   task_type: backend_test_scope_ownership_cleanup
-  depends_on: canonical `6740bca68`; independent of code-health-71
+  depends_on: canonical/staging `9b21c56e9` (code baseline `6740bca68`); independent of code-health-71
   files: `codex-rs/state/src/runtime/memories/tests/phase2_selection/locks_and_snapshots.rs` only, plus `.codex/pm-progress.md` owner completion evidence
-  base_commit: `6740bca68`
-  status: staged_for_owner
+  base_commit: `9b21c56e9`
+  status: owner_complete_pending_canonical_merge
   design_intent: Give the phase2 lock/snapshot leaf test module one explicit parent-scope ownership import by deleting the exact duplicate, without changing memory selection, locking, snapshot, cooldown, or test behavior.
-  current_problem_model: The file begins with `use super::*;`, then `use pretty_assertions::assert_eq;`, then repeats `use super::*;`. Workspace all-target reports the second parent glob import as unused. The first import appears to own the parent helpers/types used throughout the leaf; history must confirm that the duplicate is split residue rather than evidence of a missing narrower boundary.
+  current_problem_model: The file began with `use super::*;`, then `use pretty_assertions::assert_eq;`, then repeated `use super::*;`. Workspace all-target reported duplicate parent ownership. Both globs were the same lexical import; either one fully exposed the parent helpers/types used throughout the leaf.
   invariants: All phase2 global-lock, success-cooldown, snapshot, selection and persistence assertions execute unchanged; parent helper/type resolution remains unchanged; production memory behavior and APIs remain untouched.
   prohibited_paths: No warning suppression, underscore/dummy use, assertion or fixture rewrite, production change, broad import cleanup, mass formatting, or bundling the independent memories-extension/TUI/CLI warnings.
   expected_shape: Audit the leaf and parent scope plus introduction history, retain the single parent import that owns real helpers/types, and delete only the exact duplicate if confirmed.
   regression_matrix: Exact import/use/history inventory; focused locks/snapshots tests; state crate all-target and full tests; workspace all-target proving the target warning is absent; target rustfmt; `git diff --check`; fixed reviewer `/self/owner_dev/reviewer` Pass.
-  next_action: Owner creates the named branch from `6740bca68`, performs the bounded audit/edit, reuses the fixed reviewer, validates, commits, and reports merge-ready evidence.
-  validation: pending
-  commit: pending
+  history_and_ownership: Split commit `dbb995ef03` created this leaf with both identical `use super::*` declarations in the same scope. `b4b1b836b8` later inserted only `pretty_assertions::assert_eq` between them and did not give the first glob an independent owner. Parent `phase2_selection/mod.rs` has one parent glob; the retained leaf glob continues to import `StateRuntime`, claim enums, `ThreadId`/`Uuid`, and shared helpers.
+  implementation: Deleted only the first exact duplicate `use super::*`; retained the identical leaf parent import adjacent to the test body. No assertion, fixture, test behavior, production code, API, or other import changed.
+  independent_review: Fixed reviewer `/self/owner_dev/reviewer` returned Pass with no blocking findings, confirming exact same-scope duplication, no cfg/alias/macro boundary, complete retained ownership, and no unrelated churn.
+  next_action: Complete in owner checkout; ready for canonical merge. This test-scope-only cleanup requires no Runtime Capsule.
+  validation: Focused `phase2_selection::locks_and_snapshots` tests pass 9/9; state all-target locked check passes; full state tests pass 138/138; workspace all-target locked check passes and the target duplicate-import warning is absent. Only independent existing memories-extension, TUI, CLI and other out-of-scope warnings remain. Target rustfmt check and `git diff --check` pass. User artifacts remain untouched.
+  commit: code `e972db8d9`; owner completion pending
 
 - id: code-health-94-agent-lifecycle-contract-drift
   owner: /self/owner_dev
