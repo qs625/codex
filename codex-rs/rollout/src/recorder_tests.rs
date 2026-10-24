@@ -300,18 +300,198 @@ async fn load_rollout_items_skips_legacy_ghost_snapshot_lines() -> std::io::Resu
         })
     )?;
 
-    let (items, loaded_thread_id, parse_errors) =
-        RolloutRecorder::load_rollout_items(&rollout_path).await?;
+    let snapshot = RolloutRecorder::load_rollout_snapshot(&rollout_path).await?;
 
-    assert_eq!(loaded_thread_id, Some(thread_id));
-    assert_eq!(parse_errors, 0);
-    assert_eq!(items.len(), 2);
-    assert!(matches!(items[0], RolloutItem::SessionMeta(_)));
+    assert_eq!(snapshot.thread_id, Some(thread_id));
+    assert_eq!(snapshot.parse_errors, 0);
+    assert_eq!(
+        snapshot
+            .thread_item
+            .as_ref()
+            .and_then(|item| item.thread_id),
+        Some(thread_id)
+    );
+    assert_eq!(
+        snapshot.session_meta_line.as_ref().map(|line| line.meta.id),
+        Some(thread_id)
+    );
+    assert_eq!(snapshot.items.len(), 2);
+    assert!(matches!(snapshot.items[0], RolloutItem::SessionMeta(_)));
     assert!(matches!(
-        items[1],
+        snapshot.items[1],
         RolloutItem::ResponseItem(ResponseItem::Message { .. })
     ));
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn rollout_snapshot_preserves_summary_budget_and_leading_meta_rules() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("rollout.jsonl");
+    let mut file = File::create(&rollout_path)?;
+    let thread_id = ThreadId::new();
+    let ts = "2025-01-03T12:00:00Z";
+    let head_record_limit = 10;
+
+    for _ in 0..head_record_limit {
+        writeln!(file, "invalid json")?;
+    }
+    writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "timestamp": ts,
+            "type": "event_msg",
+            "payload": {
+                "type": "user_message",
+                "message": "ignored by bounded summary",
+                "kind": "plain",
+            },
+        })
+    )?;
+    writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "timestamp": ts,
+            "type": "session_meta",
+            "payload": {
+                "id": thread_id,
+                "timestamp": ts,
+                "cwd": ".",
+                "originator": "test_originator",
+                "cli_version": "test_version",
+                "source": "cli",
+                "model_provider": "test-provider",
+            },
+        })
+    )?;
+
+    let snapshot = RolloutRecorder::load_rollout_snapshot(&rollout_path).await?;
+
+    assert_eq!(snapshot.parse_errors, head_record_limit);
+    assert_eq!(snapshot.thread_id, Some(thread_id));
+    assert!(snapshot.thread_item.is_none());
+    assert_eq!(
+        snapshot.session_meta_line.as_ref().map(|line| line.meta.id),
+        Some(thread_id)
+    );
+    assert_eq!(snapshot.items.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn rollout_snapshot_preserves_conditional_user_event_scan_limit() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("rollout.jsonl");
+    let mut file = File::create(&rollout_path)?;
+    let thread_id = ThreadId::new();
+    let ts = "2025-01-03T12:00:00Z";
+
+    writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "timestamp": ts,
+            "type": "session_meta",
+            "payload": {
+                "id": thread_id,
+                "timestamp": ts,
+                "cwd": ".",
+                "originator": "test_originator",
+                "cli_version": "test_version",
+                "source": "cli",
+                "model_provider": "test-provider",
+            },
+        })
+    )?;
+    for _ in 1..210 {
+        writeln!(file, "invalid json")?;
+    }
+    writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "timestamp": ts,
+            "type": "event_msg",
+            "payload": {
+                "type": "user_message",
+                "message": "outside bounded summary",
+                "kind": "plain",
+            },
+        })
+    )?;
+
+    let snapshot = RolloutRecorder::load_rollout_snapshot(&rollout_path).await?;
+    let item = snapshot.thread_item.expect("session meta summary");
+
+    assert_eq!(item.thread_id, Some(thread_id));
+    assert_eq!(item.preview, None);
+    assert_eq!(item.first_user_message, None);
+    assert!(snapshot.items.iter().any(|item| {
+        matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::UserMessage(event))
+                if event.message == "outside bounded summary"
+        )
+    }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn rollout_snapshot_rejects_response_before_session_meta() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("rollout.jsonl");
+    let mut file = File::create(&rollout_path)?;
+    let thread_id = ThreadId::new();
+    let ts = "2025-01-03T12:00:00Z";
+
+    writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "timestamp": ts,
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "assistant",
+                "content": [{
+                    "type": "output_text",
+                    "text": "before metadata",
+                }],
+            },
+        })
+    )?;
+    writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "timestamp": ts,
+            "type": "session_meta",
+            "payload": {
+                "id": thread_id,
+                "timestamp": ts,
+                "cwd": ".",
+                "originator": "test_originator",
+                "cli_version": "test_version",
+                "source": "cli",
+                "model_provider": "test-provider",
+            },
+        })
+    )?;
+
+    let snapshot = RolloutRecorder::load_rollout_snapshot(&rollout_path).await?;
+
+    assert_eq!(snapshot.thread_id, Some(thread_id));
+    assert_eq!(
+        snapshot
+            .thread_item
+            .as_ref()
+            .and_then(|item| item.thread_id),
+        Some(thread_id)
+    );
+    assert!(snapshot.session_meta_line.is_none());
     Ok(())
 }
 
