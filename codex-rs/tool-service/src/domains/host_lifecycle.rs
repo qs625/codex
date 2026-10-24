@@ -185,11 +185,11 @@ fn request_runtime_restart_output_schema() -> Value {
             },
             "accepted": {
                 "type": "boolean",
-                "description": "Whether the request was delivered to the registered Host as a terminal control action."
+                "description": "Whether the registered Host durably recorded the expected Runtime Capsule candidate and assigned executor ownership."
             },
             "restarting": {
                 "type": "boolean",
-                "description": "Whether the host has already confirmed that the Runtime Capsule restart is in progress. A delivered request can still report false while restart execution is pending."
+                "description": "Whether the accepted Host executor is completing the supervised Runtime Capsule restart."
             },
             "message": {
                 "type": "string",

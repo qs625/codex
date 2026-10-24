@@ -85,9 +85,36 @@ function isClientRelaunchNotification(notification) {
   return action === "relaunch" || action === "restart";
 }
 
+function createClientRelaunchRequestHandler({
+  getController,
+  respond,
+  reject,
+} = {}) {
+  return async function handleClientRelaunchRequest(request) {
+    try {
+      const admission = await getController().handle(request);
+      const handoff = await (admission.handoff ?? admission);
+      await respond(request.id, {
+        accepted: handoff?.ok === true,
+        restarting: handoff?.ok === true && handoff?.restarting === true,
+        unsupported: handoff?.unsupported === true,
+        message:
+          handoff?.ok === true
+            ? "Runtime Capsule restart handoff is durably owned by the Host executor."
+            : (handoff?.reason ?? "Runtime Capsule restart handoff failed."),
+      });
+    } catch (error) {
+      await reject(
+        request.id,
+        error instanceof Error ? error.message : String(error),
+        -32603,
+      );
+    }
+  };
+}
+
 function createClientRelaunchNotificationHandler({
   installedArtifactUpdate,
-  fullRelaunch,
 } = {}) {
   let inFlight = null;
   return function handleClientRelaunchNotification(notification) {
@@ -127,7 +154,6 @@ function createClientRelaunchNotificationHandler({
       }));
     }
     inFlight = runClientRelaunchNotification({
-      fullRelaunch,
       installedArtifactUpdate,
       reason,
       requestId,
@@ -147,7 +173,6 @@ function createClientRelaunchNotificationHandler({
 }
 
 async function runClientRelaunchNotification({
-  fullRelaunch,
   installedArtifactUpdate,
   markExpectedRestartHandoffReady,
   markRuntimeRestartPrepared,
@@ -163,27 +188,18 @@ async function runClientRelaunchNotification({
       requestId,
       { markExpectedRestartHandoffReady, markRuntimeRestartPrepared },
     );
-    if (!result?.unsupported || result?.disabled) {
-      return result;
-    }
+    return result;
   }
-  const relaunch =
-    fullRelaunch && typeof fullRelaunch.requestRelaunch === "function"
-      ? await fullRelaunch.requestRelaunch(reason)
-      : {
-          ok: false,
-          relaunching: false,
-          reason: "Application relaunch adapter is unavailable",
-        };
   return {
-    ok: Boolean(relaunch.ok),
+    ok: false,
+    unsupported: true,
     inPlace: false,
-    relaunching: Boolean(relaunch.relaunching),
+    relaunching: false,
     reloaded: false,
     updated: false,
     ...requestIdFields(requestId),
-    relaunch,
-    reason: relaunch.reason ?? reason,
+    reason:
+      "Runtime Capsule candidate production is unavailable in this environment",
   };
 }
 
@@ -1252,6 +1268,7 @@ module.exports = {
   CAPSULE_SWITCH_EXIT_CODE,
   createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
+  createClientRelaunchRequestHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
   createRendererRecoveryBudget,
   createRendererCrashRecoveryController,

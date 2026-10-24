@@ -46,7 +46,8 @@ export type { ClientLifecycleRegisterResponse } from "./ClientLifecycleRegisterR
 export type { ClientLifecycleShutdownParams } from "./ClientLifecycleShutdownParams";
 export type { ClientLifecycleShutdownResponse } from "./ClientLifecycleShutdownResponse";
 export type { ClientNotification } from "./ClientNotification";
-export type { ClientRelaunchRequestedNotification } from "./ClientRelaunchRequestedNotification";
+export type { ClientRelaunchRequestParams } from "./ClientRelaunchRequestParams";
+export type { ClientRelaunchRequestResponse } from "./ClientRelaunchRequestResponse";
 export type { ClientRequest } from "./ClientRequest";
 export type { CodexErrorInfo } from "./CodexErrorInfo";
 export type { CollabAgentOperation } from "./CollabAgentOperation";

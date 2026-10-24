@@ -116,6 +116,37 @@
         }
       ]
     },
+    "ClientRelaunchRequestParams": {
+      "properties": {
+        "reason": {
+          "description": "Optional human-readable reason supplied by the runtime tool caller.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requestId": {
+          "description": "Correlation identifier for this lifecycle operation.",
+          "type": "string"
+        },
+        "requestedByThreadId": {
+          "description": "Thread that requested the client relaunch, when the request originated from a thread turn.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resumeStrategy": {
+          "description": "Reminder that post-relaunch continuation is handled by client bootstrap autoresume.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "requestId",
+        "resumeStrategy"
+      ],
+      "type": "object"
+    },
     "CommandAction": {
       "oneOf": [
         {
@@ -1444,7 +1475,32 @@
   "description": "Request initiated from the server and sent to the client.",
   "oneOf": [
     {
-      "description": "NEW APIs Sent when approval is requested for a specific command execution. This request is used for Turns started via turn/start.",
+      "description": "NEW APIs Ask the trusted Electron Host to durably own a complete Runtime Capsule restart.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "client/relaunch/requested"
+          ],
+          "title": "Client/relaunch/requestedRequestMethod",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ClientRelaunchRequestParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "title": "Client/relaunch/requestedRequest",
+      "type": "object"
+    },
+    {
+      "description": "Sent when approval is requested for a specific command execution. This request is used for Turns started via turn/start.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"

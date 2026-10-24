@@ -622,26 +622,6 @@ impl OutgoingMessageSender {
         }
     }
 
-    pub(crate) async fn send_server_notification_to_connection(
-        &self,
-        connection_id: ConnectionId,
-        notification: ServerNotification,
-    ) -> std::result::Result<(), String> {
-        tracing::trace!("app-server event: {notification}");
-        let outgoing_message = OutgoingMessage::AppServerNotification(notification.clone());
-        self.sender
-            .send(OutgoingEnvelope::ToConnection {
-                connection_id,
-                message: outgoing_message,
-                write_complete_tx: None,
-            })
-            .await
-            .map_err(|error| {
-                warn!("failed to send server notification to client: {error:?}");
-                error.to_string()
-            })
-    }
-
     pub(crate) async fn send_server_notification_to_connection_and_wait(
         &self,
         connection_id: ConnectionId,
@@ -749,7 +729,6 @@ mod tests {
     use app_server_protocol::AccountLoginCompletedNotification;
     use app_server_protocol::AccountRateLimitsUpdatedNotification;
     use app_server_protocol::AccountUpdatedNotification;
-    use app_server_protocol::ClientRelaunchRequestedNotification;
     use app_server_protocol::CommandExecutionApprovalDecision;
     use app_server_protocol::CommandExecutionRequestApprovalParams;
     use app_server_protocol::ConfigWarningNotification;
@@ -934,33 +913,6 @@ mod tests {
             serde_json::to_value(jsonrpc_notification)
                 .expect("ensure the notification serializes correctly"),
             "ensure the notification serializes correctly"
-        );
-    }
-
-    #[test]
-    fn verify_client_relaunch_requested_notification_serialization() {
-        let notification =
-            ServerNotification::ClientRelaunchRequested(ClientRelaunchRequestedNotification {
-                request_id: "restart-call".to_string(),
-                reason: Some("runtime update".to_string()),
-                requested_by_thread_id: Some("thread-1".to_string()),
-                resume_strategy: "client_bootstrap_autoresume".to_string(),
-            });
-
-        let jsonrpc_notification = OutgoingMessage::AppServerNotification(notification);
-        assert_eq!(
-            json!({
-                "method": "client/relaunch/requested",
-                "params": {
-                    "requestId": "restart-call",
-                    "reason": "runtime update",
-                    "requestedByThreadId": "thread-1",
-                    "resumeStrategy": "client_bootstrap_autoresume",
-                },
-            }),
-            serde_json::to_value(jsonrpc_notification)
-                .expect("ensure the notification serializes correctly"),
-            "ensure the client relaunch notification serializes correctly"
         );
     }
 

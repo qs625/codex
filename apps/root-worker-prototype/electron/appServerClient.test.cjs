@@ -1379,20 +1379,22 @@ test("app-server client stop rejects pending requests and terminates owned child
   assert.match(rejectedPending.message, /app-server stopping: application quit/);
 });
 
-test("app-server client graceful shutdown waits for the owned child to exit", async () => {
+test("app-server client graceful shutdown stops the owned child after sealing", async () => {
   const child = new EventEmitter();
   child.pid = 11;
   child.exitCode = null;
-  child.kill = () => {
-    throw new Error("graceful shutdown should not signal the child");
+  const signals = [];
+  child.kill = (signal = "SIGTERM") => {
+    signals.push(signal);
+    child.exitCode = 0;
+    queueMicrotask(() => child.emit("exit", 0, signal));
+    return true;
   };
   const requests = [];
   const client = new AppServerClient({ autoStart: false });
   client.child = child;
   client.request = async (method, params) => {
     requests.push([method, params]);
-    child.exitCode = 0;
-    queueMicrotask(() => child.emit("exit", 0, null));
     return { shutdown: true };
   };
 
@@ -1402,6 +1404,7 @@ test("app-server client graceful shutdown waits for the owned child to exit", as
   assert.deepEqual(requests, [
     ["client/lifecycle/shutdown", { reason: "capsule switch" }],
   ]);
+  assert.deepEqual(signals, ["SIGTERM"]);
   assert.equal(client.child, null);
 });
 
