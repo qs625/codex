@@ -52,7 +52,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-145 stale-scope finding; canonical main `cb0442504`
   files: `codex-rs/skill-service/src/{render,injection,invocation_utils,mention_counts}.rs`
   base_commit: 29969c4da
-  status: deletion_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Prove the four post-split source files are unreachable from builds, tests, scripts and generated/include paths, then delete exactly those proven-dead files; otherwise return NO-GO.
   constraints: Discovery first; no API or replacement implementation changes, no deletion of tests still compiled, no Cargo/module reshaping and no unrelated cleanup.
   go_gate: Each file must lack module/include/path references and its production symbols must be owned by `skill-service-api`; deletion must leave workspace check/tests unchanged. Otherwise NO-GO.
@@ -60,9 +60,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before, four tracked post-split implementation copies exist outside the compiled module graph and have begun to drift. After, only the compiled `skill-service-api` implementations own render, injection, invocation utilities and mention counts.
   bazel_boundary: A broad `src/**/*.rs`/`compile_data` glob mechanically declares the files as inputs but has no path- or content-specific consumer; deletion only shrinks the glob. No BUILD edit is required.
   implementation_shape: Delete exactly the four approved files. Do not delete the similarly unreachable `skill-service/src/injection_tests.rs` or `invocation_utils_tests.rs` in this tranche, and do not change Cargo, BUILD, modules or APIs.
-  next_action: Owner deletes the four files, obtains fixed-reviewer reachability approval, runs both crate checks/tests, reference scans and the required non-release app-server build.
-  validation: Read-only module graph, cargo metadata, repository reference/include/path/script/Bazel and history inspection.
-  commit: none
+  implementation: Deleted exactly the four approved files, removing 2,255 lines. Cargo, BUILD, lib roots, canonical API implementations and adjacent residual test files remain unchanged.
+  independent_review: Fixed reviewer Pass independently confirmed the unreachable module graph, lack of exact non-Rust consumers, canonical API ownership and exact deletion-only diff.
+  next_action: Pure dead-code deletion is canonical committed; include `bb4afd454` in the next complete Runtime Capsule.
+  validation: Owner passed both crate checks, 61 skill-service-api tests, 52 skill-service tests, reference scans and non-release app-server build. Canonical PM rechecked the exact deletion set and passed both crate checks with `--locked`. Bazel 9 started but external `v8+` repository resolution failed before target analysis because BuildBuddy lacked an API key; this is recorded as an external validation gap, not a pass.
+  commit: bb4afd454
 
 - id: code-health-143-thread-session-local-hotspot-discovery
   owner: /self/owner_main
