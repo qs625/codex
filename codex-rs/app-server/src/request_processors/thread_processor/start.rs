@@ -3,7 +3,33 @@ use super::*;
 use crate::request_processors::thread_processor::ops::ThreadStartAgent;
 use crate::request_processors::thread_processor::ops::parse_thread_start_agent;
 use codex_agent_runtime::AgentMetadata;
+use futures::StreamExt;
 use protocol::AgentPath;
+use std::future::Future;
+
+const STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY: usize = 8;
+
+async fn consume_bounded_unordered<I, F, Fut, T, H>(
+    items: I,
+    limit: usize,
+    attempt: F,
+    mut consume: H,
+) where
+    I: IntoIterator,
+    F: FnMut(I::Item) -> Fut,
+    Fut: Future<Output = T>,
+    H: FnMut(T),
+{
+    debug_assert!(limit > 0);
+    futures::stream::iter(items)
+        .map(attempt)
+        .buffer_unordered(limit)
+        .for_each(|output| {
+            consume(output);
+            std::future::ready(())
+        })
+        .await;
+}
 
 fn resolve_root_thread_provider(
     catalog_runtime: &dyn thread_service_api::ThreadProviderCatalogRuntime,
@@ -1586,11 +1612,16 @@ impl ThreadRequestProcessor {
             }
         };
 
-        for thread_id in thread_ids {
-            match self
-                .ensure_persisted_native_thread_loaded(thread_id, /*parent_trace*/ None)
-                .await
-            {
+        consume_bounded_unordered(
+            thread_ids,
+            STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY,
+            |thread_id| async move {
+                let result = self
+                    .ensure_persisted_native_thread_loaded(thread_id, /*parent_trace*/ None)
+                    .await;
+                (thread_id, result)
+            },
+            |(thread_id, result)| match result {
                 Ok(_) => {
                     tracing::info!(
                         thread_id = %thread_id,
@@ -1603,8 +1634,9 @@ impl ThreadRequestProcessor {
                         "failed to restore persisted event subscriptions on app-server startup: {err:?}"
                     );
                 }
-            }
-        }
+            },
+        )
+        .await;
     }
 
     async fn loaded_thread_initial_lifecycle_status(
@@ -2251,4 +2283,103 @@ fn stored_thread_history_has_active_subscriptions(stored_thread: &StoredThread) 
             })
         })
         .is_some_and(|subscriptions| !subscriptions.is_empty())
+}
+
+#[cfg(test)]
+mod startup_subscription_restore_tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use tokio::sync::Semaphore;
+    use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn bounded_restore_attempts_wait_for_all_and_continue_after_error() {
+        let total = STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY * 2;
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let attempted = Arc::new(Mutex::new(Vec::new()));
+        let consumed = Arc::new(Mutex::new(Vec::new()));
+        let permits = Arc::new(Semaphore::new(0));
+        let (entered_tx, mut entered_rx) = mpsc::unbounded_channel();
+
+        let task = {
+            let active = Arc::clone(&active);
+            let max_active = Arc::clone(&max_active);
+            let attempted = Arc::clone(&attempted);
+            let consumed = Arc::clone(&consumed);
+            let permits = Arc::clone(&permits);
+            tokio::spawn(async move {
+                consume_bounded_unordered(
+                    0..total,
+                    STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY,
+                    |id| {
+                        let active = Arc::clone(&active);
+                        let max_active = Arc::clone(&max_active);
+                        let attempted = Arc::clone(&attempted);
+                        let permits = Arc::clone(&permits);
+                        let entered_tx = entered_tx.clone();
+                        async move {
+                            attempted.lock().expect("attempted lock").push(id);
+                            let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                            max_active.fetch_max(current, Ordering::SeqCst);
+                            entered_tx.send(id).expect("entry observer should remain");
+                            let permit = permits.acquire().await.expect("semaphore open");
+                            permit.forget();
+                            active.fetch_sub(1, Ordering::SeqCst);
+                            (id, (id != 2).then_some(()).ok_or("injected failure"))
+                        }
+                    },
+                    |result| consumed.lock().expect("consumed lock").push(result),
+                )
+                .await;
+            })
+        };
+
+        for _ in 0..STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY {
+            entered_rx
+                .recv()
+                .await
+                .expect("initial attempt should enter");
+        }
+        assert_eq!(
+            active.load(Ordering::SeqCst),
+            STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY
+        );
+        assert_eq!(
+            max_active.load(Ordering::SeqCst),
+            STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY
+        );
+        assert!(!task.is_finished());
+
+        permits.add_permits(total - 1);
+        for _ in STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY..total {
+            entered_rx
+                .recv()
+                .await
+                .expect("remaining attempt should enter");
+        }
+        tokio::task::yield_now().await;
+        assert!(!task.is_finished());
+
+        permits.add_permits(1);
+        task.await.expect("bounded restore task should complete");
+
+        let mut attempted = attempted.lock().expect("attempted lock").clone();
+        attempted.sort_unstable();
+        assert_eq!(attempted, (0..total).collect::<Vec<_>>());
+        assert!(max_active.load(Ordering::SeqCst) <= STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY);
+
+        let consumed = consumed.lock().expect("consumed lock");
+        assert_eq!(consumed.len(), total);
+        assert_eq!(
+            consumed
+                .iter()
+                .filter(|(_, result)| result.is_err())
+                .count(),
+            1
+        );
+    }
 }
