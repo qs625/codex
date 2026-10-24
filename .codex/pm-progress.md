@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-160-navigation-metadata-only-audit
+  owner: /self/owner_main
+  reviewer: pending only if an implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_cross_layer_performance_audit
+  depends_on: none
+  files: Root Worker restart/navigation project-list callers and app-server `thread/list` `useStateDbOnly` request/processor path only
+  base_commit: f53bc1c71
+  status: discovery_in_progress
+  objective: Determine whether project/sidebar/restart navigation still triggers eager `thread/read(include_history=true)`, rollout loading or per-thread history fallback instead of the metadata-only `thread/list(useStateDbOnly: true)` path.
+  constraints: Read-only audit. Trace only navigation/restart list construction and the corresponding app-server request semantics; exclude conversation opening, selected-thread hydration and redesign.
+  go_gate: GO only for a concrete reachable navigation path whose required output is already present in state-db metadata and which performs avoidable history/rollout work. Candidate must admit a narrow ownership change with exact behavioral equivalence and focused regression evidence; otherwise return NO-GO.
+  next_action: Fixed canonical owner traces all relevant callers and reports one ranked GO candidate or an evidence-backed NO-GO.
+  validation: pending
+  commit: none
+
 - id: code-health-159-spawn-agent-schema-fixture-repair
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
