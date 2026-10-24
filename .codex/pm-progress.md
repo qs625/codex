@@ -33,18 +33,20 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: none
   files: app-server `thread/read` / `thread/turns/list` processors and provider-neutral live history runtime boundary only
   base_commit: 025e4b756
-  status: implementation_approved_turns_list_source_selection
+  status: selector_only_implementation_no_go_reverted
   objective: Determine whether loaded/running thread reads still combine persisted history with separately sampled live fields, or route through storage despite an available live runtime, instead of returning one ordered live-runtime snapshot.
   constraints: Read-only audit. Exclude cold/unloaded restore, thread/list navigation metadata, UI projection and runtime behavior changes.
   go_gate: GO only for a reachable loaded/running path with concrete split-read or storage fallback evidence, a narrow provider-neutral ownership target and a regression seam proving one-snapshot ordering/active-state consistency. Otherwise return NO-GO.
   audit_decision: GO. `thread/read` currently composes live metadata, display snapshot, lifecycle and active facts through separately sampled runtime surfaces, and loaded `includeTurns` still reads persisted history for restart facts. Independently, `thread/turns/list` chooses live-or-store history, then performs a second loaded check to choose projection semantics, creating a concrete load/unload TOCTOU and allowing a single response to mix source and reconstruction mode.
-  approved_slice: First implement only `thread/turns/list` source consistency: return a typed `Live` or `Cold` result from the one source-selection operation and use that result for reconstruction/pagination, deleting the later `is_live_thread_loaded` decision. Preserve current live lookup error mapping and cold fallback semantics unless evidence requires a typed error distinction.
+  attempted_slice: Attempted to make `thread/turns/list` source consistency explicit by returning a typed source-selection result and removing response-layer loaded resampling. Review exposed the real transitional `loaded but live display snapshot unavailable` state, so the attempt expanded only as far as a three-state private result and bounded live retry.
   before_after_ownership: Before, history loading selects a source and response construction independently samples loaded state. After, the history loader owns source selection and carries that fact with the items; response construction is a pure projection of the selected source and cannot mix modes within one request.
-  deferred_scope: `thread/read(includeTurns)` persisted restart-history I/O and a fully atomic copied snapshot containing lifecycle/runtime/active facts require separate design across native/external owners and multi-lock ordering; they are not part of this implementation.
+  no_go_reason: The required existing `thread_turns_list_omits_initial_context_for_fresh_loaded_thread` integration test remained deterministically failing after both two-state and three-state selector designs. Freshly loaded registration/display readiness cannot be modeled safely inside this narrow selector without restoring later resampling, adding waits/checks or changing lifecycle ownership. Continuing would exceed the approved slice.
+  deferred_scope: A safe fix must be designed with the complete live snapshot/registration/lifecycle boundary. `thread/read(includeTurns)` persisted restart-history I/O and fully atomic copied lifecycle/runtime/active facts remain part of that separate design.
   forbidden_path: No broad registry/facade, Session handle exposure, schema/UI change, cold-store refactor, thread/read change or speculative multi-lock snapshot.
-  next_action: Fixed canonical owner implements the bounded turns-list source slice, obtains fixed-reviewer approval and runs focused source-selection, ordering/pagination and cold-path tests.
-  validation: Read-only audit established both split-read paths and provider-neutral live history routing; implementation validation pending.
-  commit: none
+  recovery: The prematurely created two-state commit `a4c2ade74` was explicitly reverted by `4b996e63249e6fafdbcdb45f9aca273d4cba2a99`. The uncommitted three-state attempt is preserved as `stash@{0}` / `873bcdd328d26f800681c510d1ced8395b5a7fa1` and was not dropped. Tracked worktree and Cargo.lock are clean.
+  next_action: Closed as NO-GO for selector-only implementation. Do not reuse the stash as a patch without a new full-boundary design and fresh review.
+  validation: Source-selection unit tests and build passed during the attempt, but the mandatory fresh-loaded integration test failed; therefore no implementation is accepted and no Runtime Capsule delivery applies.
+  commit: 4b996e63249e6fafdbcdb45f9aca273d4cba2a99
 
 - id: code-health-160-navigation-metadata-only-audit
   owner: /self/owner_main
