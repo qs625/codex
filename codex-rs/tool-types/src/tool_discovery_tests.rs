@@ -1,10 +1,9 @@
 use super::*;
+use crate::JsonSchema;
+use crate::ResponsesApiTool;
 use codex_connectors_api::AppInfo;
 use pretty_assertions::assert_eq;
 use serde_json::json;
-use tool_service_api::JsonSchema;
-use tool_service_api::ResponsesApiTool;
-use tool_service_api::ToolSpec;
 
 #[test]
 fn discoverable_tool_enums_use_expected_wire_names() {
@@ -49,7 +48,7 @@ fn tool_search_info_from_spec_converts_function_to_loadable_output() {
 
     assert_eq!(info.entry.search_text, "create calendar event");
     assert_eq!(info.source_info, Some(source_info));
-    let tool_service_api::LoadableToolSpec::Function(tool) = info.entry.output else {
+    let LoadableToolSpec::Function(tool) = info.entry.output else {
         panic!("expected function output");
     };
     assert_eq!(tool.name, "create_event");
