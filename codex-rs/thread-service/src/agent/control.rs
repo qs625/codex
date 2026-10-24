@@ -61,7 +61,6 @@ use codex_agent_runtime::build_thread_spawn_children_by_parent;
 use codex_agent_runtime::current_agent_path_for_session;
 use codex_agent_runtime::direct_subagent_paths_from_children;
 use codex_agent_runtime::is_final;
-use codex_agent_runtime::lightweight_lifecycle_status;
 use codex_agent_runtime::list_agents_plan;
 use codex_agent_runtime::normalized_thread_lifecycle_from_inputs;
 use codex_agent_runtime::prepare_thread_spawn_plan;
@@ -4621,7 +4620,7 @@ impl AgentControl {
                     agent_name: entry.agent_path?,
                     agent_nickname: entry.agent_nickname,
                     agent_role: entry.agent_role,
-                    lifecycle_status: lightweight_lifecycle_status(entry.lifecycle_status),
+                    lifecycle_status: entry.lifecycle_status,
                 })
             })
             .collect())

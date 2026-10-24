@@ -649,11 +649,10 @@ fn list_agents_tool_includes_path_prefix_and_agent_fields() {
         schema["properties"]["agents"]["items"]["properties"]["lastTaskMessage"].is_null(),
         "list_agents should not expose lastTaskMessage"
     );
-    assert!(
-        schema["properties"]["agents"]["items"]["properties"]["lifecycleStatus"]["allOf"][0]
-            ["oneOf"][4]["properties"]["result"]["oneOf"][0]["properties"]["last_agent_message"]
-            .is_null(),
-        "list_agents completed lifecycle should not expose last_agent_message"
+    assert_eq!(
+        schema["properties"]["agents"]["items"]["properties"]["lifecycleStatus"]["allOf"][0]["oneOf"]
+            [4]["properties"]["result"]["oneOf"][0]["properties"]["last_agent_message"]["type"],
+        json!(["string", "null"])
     );
 }
 

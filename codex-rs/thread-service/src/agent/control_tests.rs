@@ -1228,7 +1228,7 @@ async fn list_agents_includes_external_runs_with_prefix_filter() {
     assert_eq!(agents[0].agent_role.as_deref(), Some("codex_cli"));
     assert_eq!(
         agents[0].lifecycle_status,
-        ThreadLifecycleStatus::completed(None)
+        ThreadLifecycleStatus::completed(Some("done".to_string()))
     );
     let details = harness
         .control
@@ -12567,8 +12567,8 @@ async fn persisted_final_agent_path_rejects_sequential_spawn_after_restart() {
     assert_eq!(matching_agents.len(), 1);
     assert_eq!(
         matching_agents[0].lifecycle_status,
-        ThreadLifecycleStatus::completed(None),
-        "the persisted final owner should remain authoritative in the lightweight listing",
+        ThreadLifecycleStatus::completed(Some("old done".to_string())),
+        "the persisted final owner should remain authoritative in the listing",
     );
 
     let direct_paths = restarted_control

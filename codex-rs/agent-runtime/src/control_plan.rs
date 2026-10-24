@@ -69,19 +69,6 @@ pub struct ListAgentsPlan {
     pub candidates: Vec<ListedAgentCandidate>,
 }
 
-pub fn lightweight_lifecycle_status(status: ThreadLifecycleStatus) -> ThreadLifecycleStatus {
-    match status {
-        ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::Completed { .. },
-        } => ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::Completed {
-                last_agent_message: None,
-            },
-        },
-        other => other,
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThreadSpawnChild {
     pub parent_thread_id: ThreadId,
@@ -837,14 +824,22 @@ mod tests {
     #[test]
     fn agent_tool_results_serialize_camel_case_detail_fields() {
         let list_json = serde_json::to_value(crate::ListAgentsToolResult {
-            agents: vec![ListedAgent {
-                agent_name: "/root/worker".to_string(),
-                agent_nickname: Some("Worker".to_string()),
-                agent_role: Some("worker".to_string()),
-                lifecycle_status: lightweight_lifecycle_status(ThreadLifecycleStatus::completed(
-                    Some("long final answer".to_string()),
-                )),
-            }],
+            agents: vec![
+                ListedAgent {
+                    agent_name: "/root/worker".to_string(),
+                    agent_nickname: Some("Worker".to_string()),
+                    agent_role: Some("worker".to_string()),
+                    lifecycle_status: ThreadLifecycleStatus::completed(Some(
+                        "long final answer".to_string(),
+                    )),
+                },
+                ListedAgent {
+                    agent_name: "/root/quiet-worker".to_string(),
+                    agent_nickname: None,
+                    agent_role: Some("worker".to_string()),
+                    lifecycle_status: ThreadLifecycleStatus::completed(None),
+                },
+            ],
         })
         .expect("serialize list");
 
@@ -853,7 +848,13 @@ mod tests {
         assert_eq!(listed["agentNickname"], "Worker");
         assert_eq!(listed["agentRole"], "worker");
         assert!(listed["lastTaskMessage"].is_null());
-        assert!(listed["lifecycleStatus"]["result"]["last_agent_message"].is_null());
+        assert_eq!(
+            listed["lifecycleStatus"]["result"]["last_agent_message"],
+            "long final answer"
+        );
+        assert!(
+            list_json["agents"][1]["lifecycleStatus"]["result"]["last_agent_message"].is_null()
+        );
 
         let read_json = serde_json::to_value(crate::ReadAgentToolResult {
             agent: AgentDetails {
