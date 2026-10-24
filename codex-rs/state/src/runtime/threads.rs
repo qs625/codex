@@ -16,6 +16,7 @@ const AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE: usize = 100;
 const DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE: usize = 100;
+const THREAD_SUBTREE_DELETE_CHUNK_SIZE: usize = 100;
 const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
 
 impl StateRuntime {
@@ -1340,19 +1341,38 @@ INSERT INTO thread_skills (
     /// Atomically delete persisted thread metadata and spawn edges, then commit deleted tombstones.
     pub async fn delete_thread_subtree(&self, thread_ids: &[ThreadId]) -> anyhow::Result<u64> {
         let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        for thread_id in thread_ids {
-            sqlx::query(
-                "DELETE FROM thread_spawn_edges WHERE child_thread_id = ? OR parent_thread_id = ?",
-            )
-            .bind(thread_id.to_string())
-            .bind(thread_id.to_string())
-            .execute(&mut *transaction)
-            .await?;
+        for chunk in thread_ids.chunks(THREAD_SUBTREE_DELETE_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
+                "DELETE FROM thread_spawn_edges WHERE child_thread_id IN (",
+            );
+            {
+                let mut separated = builder.separated(", ");
+                for thread_id in chunk {
+                    separated.push_bind(thread_id.to_string());
+                }
+            }
+            builder.push(") OR parent_thread_id IN (");
+            {
+                let mut separated = builder.separated(", ");
+                for thread_id in chunk {
+                    separated.push_bind(thread_id.to_string());
+                }
+            }
+            builder.push(")");
+            builder.build().execute(&mut *transaction).await?;
         }
         let mut deleted_threads = 0;
-        for thread_id in thread_ids {
-            deleted_threads += sqlx::query("DELETE FROM threads WHERE id = ?")
-                .bind(thread_id.to_string())
+        for chunk in thread_ids.chunks(THREAD_SUBTREE_DELETE_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new("DELETE FROM threads WHERE id IN (");
+            {
+                let mut separated = builder.separated(", ");
+                for thread_id in chunk {
+                    separated.push_bind(thread_id.to_string());
+                }
+            }
+            builder.push(")");
+            deleted_threads += builder
+                .build()
                 .execute(&mut *transaction)
                 .await?
                 .rows_affected();
@@ -2947,6 +2967,229 @@ END
         .expect("deleted tombstones should summarize");
         assert_eq!(deleted_count, thread_ids.len() as i64);
         assert_eq!(distinct_timestamps, 1);
+    }
+
+    #[tokio::test]
+    async fn delete_thread_subtree_chunked_deletes_preserve_edge_coverage_and_count() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_ids = (0..=THREAD_SUBTREE_DELETE_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        for (position, thread_id) in thread_ids.iter().copied().enumerate() {
+            let metadata = test_thread_metadata(
+                &codex_home,
+                thread_id,
+                codex_home.join(format!("chunked-delete-{position}")),
+            );
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("target thread should persist");
+        }
+        let outgoing_external_id = ThreadId::new();
+        let incoming_external_id = ThreadId::new();
+        let unrelated_parent_id = ThreadId::new();
+        let unrelated_child_id = ThreadId::new();
+        for (parent, child) in [
+            (thread_ids[0], thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE]),
+            (thread_ids[1], outgoing_external_id),
+            (incoming_external_id, thread_ids[2]),
+            (unrelated_parent_id, unrelated_child_id),
+        ] {
+            runtime
+                .upsert_thread_spawn_edge(parent, child, DirectionalThreadSpawnEdgeStatus::Closed)
+                .await
+                .expect("coverage edge should persist");
+        }
+        let missing_id = ThreadId::new();
+        let mut input = vec![thread_ids[0], thread_ids[0]];
+        input.extend(thread_ids.iter().copied().skip(1));
+        input.extend([missing_id, missing_id, thread_ids[0]]);
+
+        assert_eq!(
+            runtime
+                .delete_thread_subtree(&input)
+                .await
+                .expect("chunked subtree deletion should succeed"),
+            thread_ids.len() as u64
+        );
+        let thread_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM threads")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("remaining threads should count");
+        assert_eq!(thread_count, 0);
+        let remaining_edges = sqlx::query_as::<_, (String, String)>(
+            "SELECT parent_thread_id, child_thread_id FROM thread_spawn_edges",
+        )
+        .fetch_all(runtime.pool.as_ref())
+        .await
+        .expect("remaining edges should load");
+        assert_eq!(
+            remaining_edges,
+            vec![(
+                unrelated_parent_id.to_string(),
+                unrelated_child_id.to_string(),
+            )]
+        );
+        assert_eq!(
+            runtime
+                .get_agent_deletion_state(missing_id)
+                .await
+                .expect("missing tombstone should load"),
+            Some(AgentDeletionState::Deleted)
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_thread_subtree_rolls_back_when_later_edge_chunk_fails() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_ids = (0..=THREAD_SUBTREE_DELETE_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        for (position, thread_id) in thread_ids.iter().copied().enumerate() {
+            let metadata = test_thread_metadata(
+                &codex_home,
+                thread_id,
+                codex_home.join(format!("edge-rollback-{position}")),
+            );
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("edge rollback thread should persist");
+            sqlx::query(
+                "INSERT INTO thread_spawn_edges (parent_thread_id, child_thread_id, status) VALUES (?, ?, ?)",
+            )
+            .bind(ThreadId::new().to_string())
+            .bind(thread_id.to_string())
+            .bind(DirectionalThreadSpawnEdgeStatus::Closed.as_ref())
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("edge rollback edge should persist");
+        }
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Blocked)
+            .await
+            .expect("original blocked states should persist");
+        let failing_thread_id = thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE];
+        let trigger = format!(
+            r#"
+CREATE TRIGGER fail_later_edge_delete_chunk
+BEFORE DELETE ON thread_spawn_edges
+WHEN OLD.child_thread_id = '{failing_thread_id}'
+BEGIN
+    SELECT RAISE(ABORT, 'forced edge delete failure');
+END
+            "#,
+        );
+        sqlx::query(trigger.as_str())
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("edge failure trigger should install");
+
+        runtime
+            .delete_thread_subtree(&thread_ids)
+            .await
+            .expect_err("second edge chunk should fail");
+
+        let thread_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM threads")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("rolled back threads should count");
+        assert_eq!(thread_count, thread_ids.len() as i64);
+        let edge_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM thread_spawn_edges")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("rolled back edges should count");
+        assert_eq!(edge_count, thread_ids.len() as i64);
+        let blocked_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM agent_deletion_states WHERE state = 'blocked'",
+        )
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("rolled back blocked states should count");
+        assert_eq!(blocked_count, thread_ids.len() as i64);
+    }
+
+    #[tokio::test]
+    async fn delete_thread_subtree_rolls_back_when_later_thread_chunk_fails() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_ids = (0..=THREAD_SUBTREE_DELETE_CHUNK_SIZE)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+        for (position, thread_id) in thread_ids.iter().copied().enumerate() {
+            let metadata = test_thread_metadata(
+                &codex_home,
+                thread_id,
+                codex_home.join(format!("thread-rollback-{position}")),
+            );
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("thread rollback thread should persist");
+        }
+        for (parent, child) in [
+            (thread_ids[0], thread_ids[1]),
+            (
+                thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE - 1],
+                thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE],
+            ),
+        ] {
+            runtime
+                .upsert_thread_spawn_edge(parent, child, DirectionalThreadSpawnEdgeStatus::Closed)
+                .await
+                .expect("thread rollback edge should persist");
+        }
+        runtime
+            .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Blocked)
+            .await
+            .expect("original blocked states should persist");
+        let failing_thread_id = thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE];
+        let trigger = format!(
+            r#"
+CREATE TRIGGER fail_later_thread_delete_chunk
+BEFORE DELETE ON threads
+WHEN OLD.id = '{failing_thread_id}'
+BEGIN
+    SELECT RAISE(ABORT, 'forced thread delete failure');
+END
+            "#,
+        );
+        sqlx::query(trigger.as_str())
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("thread failure trigger should install");
+
+        runtime
+            .delete_thread_subtree(&thread_ids)
+            .await
+            .expect_err("second thread chunk should fail");
+
+        let thread_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM threads")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("rolled back threads should count");
+        assert_eq!(thread_count, thread_ids.len() as i64);
+        let edge_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM thread_spawn_edges")
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .expect("rolled back edges should count");
+        assert_eq!(edge_count, 2);
+        let blocked_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM agent_deletion_states WHERE state = 'blocked'",
+        )
+        .fetch_one(runtime.pool.as_ref())
+        .await
+        .expect("rolled back blocked states should count");
+        assert_eq!(blocked_count, thread_ids.len() as i64);
     }
 
     #[tokio::test]
