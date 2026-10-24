@@ -325,37 +325,10 @@ impl Session {
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role.clone())?
         };
-        let role =
-            codex_agent_roles::resolve_role_config(&turn_context.config.agent_roles, &role_name)?;
-        let role_file = role
-            .source_path
-            .as_deref()
-            .or(role.config_file.as_deref())?;
-        let is_built_in = !turn_context.config.agent_roles.contains_key(&role_name);
-        let role_contents = if is_built_in {
-            codex_agent_roles::built_in_config_file_contents(role_file)?.to_string()
-        } else {
-            tokio::fs::read_to_string(role_file).await.ok()?
-        };
-        let role_base_dir = if is_built_in {
-            turn_context.config.codex_home.as_path()
-        } else {
-            role_file.parent()?
-        };
-        let parsed = codex_agent_roles::parse_agent_role_file_contents(
-            &role_contents,
-            role_file,
-            role_base_dir,
-            Some(&role_name),
-        )
-        .ok()?;
-        parsed
-            .config
-            .as_table()
-            .and_then(|table| table.get("developer_instructions"))
-            .and_then(toml::Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
+        codex_agent_runtime::load_agent_role_layer(&turn_context.config, &role_name)
+            .await
+            .ok()??
+            .developer_instructions()
             .map(|instructions| AgentRoleDeveloperInstructions {
                 role_name,
                 instructions: instructions.to_string(),

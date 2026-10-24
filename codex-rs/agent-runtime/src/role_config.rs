@@ -24,10 +24,69 @@ use config_service::ConfigLayerStack;
 use config_service::ConfigLayerStackOrdering;
 use config_service::ConfigOverrides;
 use serde::Serialize;
-use std::path::Path;
 use toml::Value as TomlValue;
 
 pub const AGENT_TYPE_UNAVAILABLE_ERROR: &str = "agent type is currently not available";
+
+#[derive(Debug, Clone)]
+pub struct AgentRoleLayer {
+    config: TomlValue,
+}
+
+impl AgentRoleLayer {
+    pub fn developer_instructions(&self) -> Option<&str> {
+        self.config
+            .as_table()
+            .and_then(|table| table.get("developer_instructions"))
+            .and_then(TomlValue::as_str)
+            .map(str::trim)
+            .filter(|instructions| !instructions.is_empty())
+    }
+
+    fn into_config(self) -> TomlValue {
+        self.config
+    }
+}
+
+/// Loads and validates the effective config layer for a named agent role.
+///
+/// Custom role files are read on every call so edits become visible to subsequent turns. Built-in
+/// relative paths are based at `codex_home`; custom relative paths are based at the role file's
+/// parent directory.
+pub async fn load_agent_role_layer(
+    config: &Config,
+    role_name: &str,
+) -> anyhow::Result<Option<AgentRoleLayer>> {
+    let role = resolve_role_config(&config.agent_roles, role_name)
+        .ok_or_else(|| anyhow!("unknown agent_type '{role_name}'"))?;
+    let Some(role_file) = role.source_path.as_deref().or(role.config_file.as_deref()) else {
+        return Ok(None);
+    };
+    let is_built_in = !config.agent_roles.contains_key(role_name);
+    let (role_config_toml, role_config_base) = if is_built_in {
+        let role_config_contents = built_in_config_file_contents(role_file)
+            .ok_or_else(|| anyhow!("No corresponding config content"))?;
+        let role_config_toml: TomlValue = toml::from_str(role_config_contents)?;
+        (role_config_toml, config.codex_home.as_path())
+    } else {
+        let role_config_contents = tokio::fs::read_to_string(role_file).await?;
+        let role_config_base = role_file
+            .parent()
+            .ok_or_else(|| anyhow!("No corresponding config content"))?;
+        let role_config_toml = parse_agent_role_file_contents(
+            &role_config_contents,
+            role_file,
+            role_config_base,
+            Some(role_name),
+        )?
+        .config;
+        (role_config_toml, role_config_base)
+    };
+
+    deserialize_config_toml_with_base(role_config_toml.clone(), role_config_base)?;
+    let config = resolve_relative_paths_in_config_toml(role_config_toml, role_config_base)?;
+    Ok(Some(AgentRoleLayer { config }))
+}
 
 /// Applies a named role layer to `config` while preserving caller-owned model selection.
 ///
@@ -60,11 +119,10 @@ async fn apply_role_to_config_inner(
     role_name: &str,
     role: &AgentRoleConfig,
 ) -> anyhow::Result<()> {
-    let is_built_in = !config.agent_roles.contains_key(role_name);
-    let Some(config_file) = role.config_file.as_ref() else {
+    let Some(role_layer) = load_agent_role_layer(config, role_name).await? else {
         return Ok(());
     };
-    let role_layer_toml = load_role_layer_toml(config, config_file, is_built_in, role_name).await?;
+    let role_layer_toml = role_layer.into_config();
     if role_layer_toml
         .as_table()
         .is_some_and(toml::map::Map::is_empty)
@@ -191,40 +249,6 @@ fn resolve_allowlist_patterns(
         AgentCapabilityAllowlist::All => None,
         AgentCapabilityAllowlist::Patterns(patterns) => Some(patterns.clone()),
     }
-}
-
-async fn load_role_layer_toml(
-    config: &Config,
-    config_file: &Path,
-    is_built_in: bool,
-    role_name: &str,
-) -> anyhow::Result<TomlValue> {
-    let (role_config_toml, role_config_base) = if is_built_in {
-        let role_config_contents = built_in_config_file_contents(config_file)
-            .map(str::to_owned)
-            .ok_or(anyhow!("No corresponding config content"))?;
-        let role_config_toml: TomlValue = toml::from_str(&role_config_contents)?;
-        (role_config_toml, config.codex_home.as_path())
-    } else {
-        let role_config_contents = tokio::fs::read_to_string(config_file).await?;
-        let role_config_base = config_file
-            .parent()
-            .ok_or(anyhow!("No corresponding config content"))?;
-        let role_config_toml = parse_agent_role_file_contents(
-            &role_config_contents,
-            config_file,
-            role_config_base,
-            Some(role_name),
-        )?
-        .config;
-        (role_config_toml, role_config_base)
-    };
-
-    deserialize_config_toml_with_base(role_config_toml.clone(), role_config_base)?;
-    Ok(resolve_relative_paths_in_config_toml(
-        role_config_toml,
-        role_config_base,
-    )?)
 }
 
 fn preservation_policy(config: &Config, role_layer_toml: &TomlValue) -> (bool, bool) {

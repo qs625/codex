@@ -1,5 +1,6 @@
 use crate::AGENT_TYPE_UNAVAILABLE_ERROR;
 use crate::apply_role_to_config;
+use crate::load_agent_role_layer;
 use codex_agent_roles::AgentCapabilityAllowlist;
 use codex_agent_roles::AgentRoleConfig;
 use codex_config_types::ConfigLayerSource;
@@ -72,6 +73,93 @@ async fn apply_role_returns_error_for_unknown_role() {
         .expect_err("unknown role should fail");
 
     assert_eq!(err, "unknown agent_type 'missing-role'");
+}
+
+#[tokio::test]
+async fn role_layer_prefers_source_path_and_reloads_it_on_each_call() {
+    let (home, mut config) = test_config_with_cli_overrides(Vec::new()).await;
+    let config_path = write_role_config(
+        &home,
+        "declared.toml",
+        "developer_instructions = \"config file\"",
+    )
+    .await;
+    let source_path = write_role_config(
+        &home,
+        "source.toml",
+        "developer_instructions = \"first source\"",
+    )
+    .await;
+    config.agent_roles.insert(
+        "custom".to_string(),
+        AgentRoleConfig {
+            config_file: Some(config_path),
+            source_path: Some(source_path.clone()),
+            ..Default::default()
+        },
+    );
+
+    let first = load_agent_role_layer(&config, "custom")
+        .await
+        .expect("source role should load")
+        .expect("source role should have a layer");
+    assert_eq!(first.developer_instructions(), Some("first source"));
+
+    tokio::fs::write(source_path, "developer_instructions = \"second source\"")
+        .await
+        .expect("rewrite source role");
+    let second = load_agent_role_layer(&config, "custom")
+        .await
+        .expect("updated source role should load")
+        .expect("updated source role should have a layer");
+    assert_eq!(second.developer_instructions(), Some("second source"));
+}
+
+#[tokio::test]
+async fn apply_role_resolves_relative_paths_from_custom_role_parent() {
+    let (home, mut config) = test_config_with_cli_overrides(Vec::new()).await;
+    let role_dir = home.path().join("roles").join("custom");
+    tokio::fs::create_dir_all(&role_dir)
+        .await
+        .expect("create nested role directory");
+    let role_path = role_dir.join("relative.toml");
+    tokio::fs::write(
+        &role_path,
+        "developer_instructions = \"Stay focused\"\nmodel_instructions_file = \"prompt.md\"",
+    )
+    .await
+    .expect("write nested role config");
+    tokio::fs::write(role_dir.join("prompt.md"), "Role model instructions")
+        .await
+        .expect("write role model instructions");
+    config.agent_roles.insert(
+        "custom".to_string(),
+        AgentRoleConfig {
+            config_file: Some(role_path),
+            ..Default::default()
+        },
+    );
+
+    apply_role_to_config(&mut config, Some("custom"))
+        .await
+        .expect("custom role should apply");
+
+    let role_layer = config
+        .config_layer_stack
+        .get_layers(
+            ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ true,
+        )
+        .into_iter()
+        .filter(|layer| layer.name == ConfigLayerSource::SessionFlags)
+        .last()
+        .expect("role session layer");
+    assert_eq!(
+        role_layer.config.get("model_instructions_file"),
+        Some(&TomlValue::String(
+            role_dir.join("prompt.md").to_string_lossy().into_owned()
+        ))
+    );
 }
 
 #[tokio::test]
