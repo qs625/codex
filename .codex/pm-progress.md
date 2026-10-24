@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-85-tool-types-discovery-test-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-85-tool-types-discovery-test-owner`
+  task_type: backend_unit_test_dependency_contract_fix
+  depends_on: canonical `38b336f68`; independent of code-health-71
+  files: `codex-rs/tool-types/src/tool_discovery_tests.rs`, `codex-rs/tool-types/Cargo.toml`, lockfile only if dependency ownership requires it
+  base_commit: `38b336f68`
+  status: staging
+  design_intent: Restore tool-types discovery test compilation by aligning four tool schema/type references with their current owner through the narrowest test-only boundary, without creating a production dependency cycle or duplicate DTOs.
+  current_problem_model: `tool_discovery_tests.rs` imports `JsonSchema`, `ResponsesApiTool`, `ToolSpec` and qualifies `LoadableToolSpec` through unresolved crate `tool_service_api`. Owner must determine whether these types moved, are re-exported by tool-types, or require a missing dev-dependency.
+  invariants: Tool discovery schema/output behavior, production dependency direction, public types and test expectations remain unchanged.
+  prohibited_paths: No production dependency without graph evidence, no local type duplication, no changing test fixtures/assertions, no circular dependency, no warning suppression, and no bundling skill-service/config-types failures.
+  expected_shape: Audit declarations/re-exports/dependency graph/history; prefer current-owner imports already available to tests, otherwise add only an evidence-backed dev-dependency if acyclic and truly test-owned.
+  regression_matrix: Tool-types all-target and full tests; focused tool-discovery tests nonzero; cargo tree proves dependency scope and no cycle; workspace all-target progression; target rustfmt; `git diff --check`; fixed reviewer Pass.
+  next_action: Commit staging, sync/branch dev and dispatch owner.
+  validation: Canonical tool-types all-target fails with three E0432 imports and one E0433 qualified `LoadableToolSpec` reference in `tool_discovery_tests.rs`.
+  commit: Pending.
+
 - id: code-health-84-analytics-thread-test-fixture-ownership
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
