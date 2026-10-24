@@ -33,12 +33,14 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-144 changed app-mention scanner inputs to borrowed text without changing parsing ownership
   files: thread-service normal-turn app mention detection/resolution and `skill-service-api::app_mentions` scanner callers only
   base_commit: 068136e19
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Determine whether the same immutable user text is fully scanned more than once for app mentions during one normal turn and whether one result can be reused without changing conflict, ordering or validation semantics.
   constraints: Read-only. Exclude skill mention counts, connector/tool rebuilds, compact/recovery, LocalImage projection and public APIs.
   go_gate: GO requires exact same-input/same-config repeated scans on the reachable normal-turn path, eliminated work rather than relocated work, and focused equivalence evidence. Otherwise return NO-GO.
-  next_action: Fixed canonical owner traces scanner call sites and input/config provenance, then reports one bounded reuse candidate or NO-GO.
-  validation: pending
+  audit_decision: NO-GO. Repeated scans are reachable: setup, initial built-tools and each normal sampling loop can scan byte-identical text on tool-only follow-ups. However every built-tools call intentionally refreshes MCP tools, connector selection and plugin-aware available connectors before resolving mentions.
+  alternatives_rejected: Reusing final connector ids would freeze refresh-sensitive enablement/conflict semantics. Reusing lexical mentions requires splitting the current scan+resolve API or a keyed text cache with extra ownership/hash work, neither of which is a simple result move/borrow under this tranche.
+  next_action: Closed. A future candidate may separately split lexical scanning from resolution with explicit refresh tests; do not cache resolved connector state across builds.
+  validation: Read-only phase/input/config/cost audit completed; no files or tests changed.
   commit: none
 
 - id: code-health-173-preload-subscription-surface-reachability
