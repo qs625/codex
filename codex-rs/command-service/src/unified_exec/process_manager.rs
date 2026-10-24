@@ -33,7 +33,6 @@ use crate::unified_exec::ExecServerSpawnRequest;
 use crate::unified_exec::HeadTailBuffer;
 use crate::unified_exec::MAX_UNIFIED_EXEC_PROCESSES;
 use crate::unified_exec::ProcessEntry;
-use crate::unified_exec::ProcessExitSubscription;
 use crate::unified_exec::ProcessStore;
 use crate::unified_exec::SpawnLifecycleHandle;
 use crate::unified_exec::UnifiedExecContext;
@@ -830,22 +829,6 @@ impl UnifiedExecProcessManager {
         })
     }
 
-    #[allow(dead_code)]
-    pub async fn subscribe_process_exit(&self, process_id: i32) -> Option<ProcessExitSubscription> {
-        let (process, transcript) = {
-            let mut store = self.process_store.lock().await;
-            let entry = store.processes.get_mut(&process_id)?;
-            entry.last_used = Instant::now();
-            (Arc::clone(&entry.process), Arc::clone(&entry.transcript))
-        };
-
-        Some(ProcessExitSubscription {
-            cancellation_token: process.cancellation_token(),
-            process,
-            transcript,
-        })
-    }
-
     pub(crate) async fn allocate_process_id(&self) -> i32 {
         let mut store = self.process_store.lock().await;
         store
@@ -1271,7 +1254,6 @@ impl UnifiedExecProcessManager {
             network_approval,
             session: Arc::downgrade(&context.session),
             last_used: started_at,
-            transcript: Arc::clone(&transcript),
             notification_state: Arc::clone(&notification_state),
             last_consumed_notification: CommandNotificationSnapshot::default(),
             command_wait_initial_timeout: Duration::from_millis(initial_wait_ms),
@@ -1305,15 +1287,6 @@ impl UnifiedExecProcessManager {
             notify_on,
             UnifiedExecManagerHandle::new(Arc::downgrade(self)),
         );
-    }
-
-    #[allow(dead_code)]
-    pub(crate) async fn wait_for_command_notification(
-        &self,
-        request: CommandWaitRequest,
-    ) -> Result<CommandWaitOutput, UnifiedExecError> {
-        let wait = self.begin_command_wait(request).await?;
-        self.finish_command_wait(&wait).await
     }
 
     pub(crate) async fn finish_command_wait(
