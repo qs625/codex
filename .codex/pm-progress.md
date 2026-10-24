@@ -24,6 +24,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-149-command-service-flat-source-audit
+  owner: /self/owner_main
+  reviewer: pending only if deletion is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_dead_code_discovery
+  depends_on: skill-service cleanup closed at `a7615605a`; independent command-service boundary
+  files: tracked `codex-rs/command-service/src/*.rs` flat files only
+  base_commit: 23bfdc14a
+  status: discovery_in_progress
+  objective: Inventory the command-service flat module graph and identify at most one coherent group of unreachable split-era source copies, or return NO-GO.
+  constraints: Read-only discovery; no command execution, permission, process lifecycle or public API behavior changes; no cross-crate performance proposals.
+  go_gate: Every candidate must lack Rust/non-Rust consumers and have a clear canonical owner; feature/platform conditional modules and generated/include paths must be proven before deletion. Otherwise NO-GO.
+  next_action: Fixed canonical owner performs a complete ten-file reachability inventory.
+  validation: pending
+  commit: none
+
 - id: code-health-148-skill-service-residual-source-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
