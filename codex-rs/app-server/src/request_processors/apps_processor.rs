@@ -1,20 +1,10 @@
 use super::*;
 use thread_service_api::LiveThreadInspectionRuntime;
 
-pub(crate) trait AppsRuntime: Send + Sync {
-    fn plugin_runtime(&self) -> plugin_service_api::SharedPluginRuntime;
-}
-
-impl AppsRuntime for ThreadService {
-    fn plugin_runtime(&self) -> plugin_service_api::SharedPluginRuntime {
-        ThreadService::plugin_runtime(self)
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct AppsRequestProcessor {
     auth_manager: Arc<AuthManager>,
-    apps_runtime: Arc<dyn AppsRuntime>,
+    plugin_runtime: plugin_service_api::SharedPluginRuntime,
     live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     outgoing: Arc<OutgoingMessageSender>,
     config_manager: ConfigManager,
@@ -23,23 +13,19 @@ pub(crate) struct AppsRequestProcessor {
 }
 
 impl AppsRequestProcessor {
-    pub(crate) fn new<R>(
+    pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
-        apps_runtime: Arc<R>,
+        thread_service: Arc<ThreadService>,
         outgoing: Arc<OutgoingMessageSender>,
         config_manager: ConfigManager,
         environment_manager: Arc<EnvironmentManager>,
         workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
-    ) -> Self
-    where
-        R: AppsRuntime + LiveThreadInspectionRuntime + 'static,
-    {
-        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> =
-            apps_runtime.clone();
-        let apps_runtime: Arc<dyn AppsRuntime> = apps_runtime;
+    ) -> Self {
+        let plugin_runtime = thread_service.plugin_runtime();
+        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> = thread_service;
         Self {
             auth_manager,
-            apps_runtime,
+            plugin_runtime,
             live_thread_inspection,
             outgoing,
             config_manager,
@@ -103,7 +89,7 @@ impl AppsRequestProcessor {
         let request = request_id.clone();
         let outgoing = Arc::clone(&self.outgoing);
         let environment_manager = Arc::clone(&self.environment_manager);
-        let plugin_runtime = self.apps_runtime.plugin_runtime();
+        let plugin_runtime = Arc::clone(&self.plugin_runtime);
         tokio::spawn(async move {
             Self::apps_list_task(
                 outgoing,
