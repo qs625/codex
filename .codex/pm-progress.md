@@ -33,15 +33,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: code-health-166 validation exposed one package-mac-app source-regex failure that reproduces on its base
   files: `apps/root-worker-prototype/scripts/package-mac-app.test.cjs` startup contract assertion and the exact main startup block it inspects
   base_commit: 17193b241
-  status: test_fix_approved
+  status: canonical_complete_test_only
   objective: Determine whether the failing assertion represents a real payload readiness ordering regression, a stale brittle source assertion or an unsupported packaging expectation, then identify the correct test owner.
   constraints: Read-only. No product/test edits, packaging execution, Runtime Capsule build or changes to startup/recovery ordering.
   diagnosis: Stale formatting-sensitive source assertion, not a product ordering regression. The original guard/test arrived together in `b8c07b048`; `05f015e329` later reformatted the unchanged `app.whenReady()` member chain across lines, after which the regex requiring adjacent `app.` failed.
   contract_evidence: Current startup still claims the managed payload before regular UI lifecycle, settles Computer Use overlay startup before app-server start, awaits Electron ready and AppServerClient Host lifecycle readiness, runs startup recovery, activates the payload window and only then resolves payload ready. Existing payload-launch/app-server tests cover the underlying owners.
   implementation_shape: Test-only one-pattern repair from `app\.whenReady()` to `app\s*\.whenReady()`. This permits only member-chain formatting whitespace while still requiring the call to be the first statement in the claim-ok block; do not use a broad cross-statement wildcard or move production code.
-  next_action: Fixed canonical owner applies the one-line test repair, obtains fixed-reviewer approval and reruns package, payload-launch and app-server client focused tests.
-  validation: Exact package test is 7/8 with the single regex failure; Git history proves the failure begins at the semantics-preserving formatting commit. Implementation validation pending.
-  commit: none
+  implementation: Changed only the test regex from `app\.whenReady` to `app\s*\.whenReady`. The surrounding `{\s*app` still requires `app.whenReady()` to be the first non-whitespace statement in the claim-ok block; no production or packaging code changed.
+  independent_review: Fixed reviewer Pass with no P0/P1/P2; confirmed the one-line test-only scope and preserved semantic constraint.
+  next_action: Complete. Pure test repair requires no Runtime Capsule delivery.
+  validation: Owner passed package 8/8, payload-launch 6/6, app-server client 61/61 and diff checks. PM independently inspected the one-line diff and reran package plus payload-launch tests (14/14). Existing untracked dist-seed-capsule was untouched.
+  commit: f203a67cad382dbf0161f5a573b0946188fde0cc
 
 - id: code-health-166-renderer-health-bridge-reachability
   owner: /self/owner_main
