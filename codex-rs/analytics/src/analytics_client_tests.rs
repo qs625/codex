@@ -131,7 +131,6 @@ use plugin_service_api::AppConnectorId;
 use plugin_service_api::PluginCapabilitySummary;
 use plugin_service_api::PluginId;
 use plugin_service_api::PluginTelemetryMetadata;
-use pretty_assertions::assert_eq;
 use protocol::approvals::NetworkApprovalProtocol;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::ModeKind;
@@ -475,6 +474,8 @@ async fn ingest_rejected_turn_steer(
     error: JSONRPCErrorError,
     error_type: Option<AnalyticsJsonRpcError>,
 ) -> serde_json::Value {
+    use pretty_assertions::assert_eq;
+
     ingest_turn_prerequisites(
         reducer, out, /*include_initialize*/ true, /*include_resolved_config*/ false,
         /*include_started*/ false, /*include_token_usage*/ false,

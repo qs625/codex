@@ -1,4 +1,5 @@
 use super::*;
+use pretty_assertions::assert_eq;
 
 #[test]
 fn normalize_path_for_skill_id_repo_scoped_uses_relative_path() {
