@@ -24,6 +24,27 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-108-effective-plugin-change-single-owner
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `refactor/code-health-108-effective-plugin-change-single-owner`
+  task_type: app_server_production_ownership_dedup
+  depends_on: canonical `ca494b9d1`; independent of code-health-71; must reuse but not modify code-health-105 MCP refresh ownership
+  files: `codex-rs/app-server/src/request_processors/plugins.rs`, `account_processor.rs`, only necessary constructor wiring in `message_processor.rs`, and directly affected existing tests
+  base_commit: `ca494b9d1`
+  status: staged_for_owner
+  design_intent: Give the effective-plugin-change side effect one app-server-local concrete owner and delete two single-implementation processor facades, without changing plugin/account event timing or MCP refresh behavior.
+  current_problem_model: `PluginProcessorRuntime` and `AccountRuntime` each have only `ThreadService` implementations and no fake/provider alternative. Both implementations duplicate the same spawned sequence: clear plugin cache, clear skill cache, list live thread ids, return when empty, otherwise queue one best-effort MCP refresh. Plugin and account constructors receive the same `Arc<ThreadService>`, so the duplicated dyn ownership has no current polymorphic value.
+  invariants: Preserve `tokio::spawn` fire-and-forget behavior, plugin-before-skill cache clearing, clearing before the empty-live-thread gate, one live-id read, zero MCP queue for no live threads, one best-effort queue for nonempty live threads, callback `Send + Sync + 'static` capture behavior, account config-load failure handling and login/logout notification ordering, plugin install/uninstall/startup callback timing, `restriction_product` semantics, and uninstall reload-failure cache-only fallback.
+  prohibited_paths: No new facade/trait/cache/schema/state; no change to `mcp_refresh.rs`, plugin-service API, protocol or provider runtime; no claim of performance improvement from code duplication alone; do not fold uninstall reload-failure cache-only behavior into the shared spawned path.
+  expected_shape: Add the narrowest app-server-local concrete free function owning the spawned effective-change sequence. Delete both single-impl runtime traits and their duplicate `ThreadService` impls; processors hold/use `Arc<ThreadService>` directly. Keep account remote-installed-cache orchestration local via a private/free helper, and read restriction product directly from ThreadService. If facade deletion creates unexpectedly broad churn, stop and report rather than declaring a forwarding-only partial cleanup complete.
+  measurement_contract: This is ownership dedup, not a wall-clock optimization. Behavior evidence must prove each callback invocation clears each cache once, reads live ids once, queues zero refreshes when empty and one best-effort refresh when nonempty; two callback invocations dispatch independently once each.
+  regression_matrix: Shared effective-change zero/nonzero-live-thread and repeated-callback behavior; existing MCP best-effort family; plugin startup remote sync; local/remote install/uninstall including reload-failure cache-only; remote cache callback; account login/device completion/logout smoke; app-server all-target no-run and debug build; target rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner implements from synchronized base, obtains fixed-reviewer Pass, validates and reports. No release build/restart in dev.
+  validation: pending
+  commit: pending
+
 - id: code-health-107-thread-service-test-api-surface
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
