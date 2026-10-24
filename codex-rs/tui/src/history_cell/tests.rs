@@ -640,6 +640,14 @@ fn cyber_policy_error_event_snapshot() {
 }
 
 #[test]
+fn update_available_notice_keeps_hair_space_after_emoji() {
+    let cell = UpdateAvailableHistoryCell::new("9.9.9".to_string(), None);
+    let rendered = render_lines(&cell.display_lines(/*width*/ 80)).join("\n");
+
+    assert!(rendered.contains("✨\u{200A}Update available!"));
+}
+
+#[test]
 fn cyber_policy_error_event_narrow_snapshot() {
     let cell = new_cyber_policy_error_event();
     let rendered = render_lines(&cell.display_lines(/*width*/ 36)).join("\n");
