@@ -30,17 +30,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-90-app-server-notification-experimental-import-owner`
   task_type: protocol_import_ownership_cleanup
-  depends_on: canonical `8a3158be5`; independent of code-health-71
+  depends_on: canonical `c12c78e0b`; independent of code-health-71
   files: `codex-rs/app-server-protocol/src/protocol/item/notifications.rs` and directly affected schema/protocol tests only
-  base_commit: `8a3158be5`
-  status: staged_for_owner
+  base_commit: `c12c78e0b`
+  status: owner_deving
   design_intent: Remove or correctly restore ownership of the stale `ExperimentalApi` macro import without changing notification wire/schema stability or experimental gating semantics.
   current_problem_model: Canonical workspace all-target passes but warns that `codex_experimental_api_macros::ExperimentalApi` is unused in item/notifications.rs, including the schema-export build path; unlike sibling request/protocol modules, no notification type in this file visibly derives the macro.
   invariants: Notification serde/TS/JSON schema shapes, stable-versus-experimental classification, public API and generated bindings remain unchanged unless history proves an omitted derive is the actual regression.
   prohibited_paths: No warning suppression, no blanket import, no adding `ExperimentalApi` derives merely to consume the import, no wire/schema change without contract evidence, no mass formatting, and no bundling other warnings.
   expected_shape: Audit all derives/attributes, schema-export feature builds, generated artifacts and history. Prefer deleting the stale feature-gated import if no type owns it; restore a missing derive only with direct historical/protocol evidence and focused compatibility tests.
   regression_matrix: App-server-protocol default and schema-export all-target checks; focused protocol/schema tests relevant to item notifications; generated artifact diff or proof of no schema change; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner_dev to canonical, create the task branch, audit protocol/schema ownership, implement the narrowest correct cleanup, obtain fixed reviewer Pass, and return commit plus validation evidence.
+  next_action: Owner is auditing notification derives, ExperimentalApi ownership, history and schema-export artifacts before the narrow cleanup and fixed-reviewer review.
   validation: Canonical workspace all-target is green and reports this warning for both lib and lib-test. Current inventory finds the import only at notifications.rs:7 and no `ExperimentalApi` derive within that file; sibling request types do use the macro.
   commit: pending
 
