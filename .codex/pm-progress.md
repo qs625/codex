@@ -26,18 +26,37 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: code-health-143-thread-session-local-hotspot-discovery
   owner: /self/owner_main
-  reviewer: pending only if implementation is approved
+  reviewer: not required (discovery-only NO-GO)
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: code-health-142 canonical `578458c42`; exclude its usage replay identity owner
   files: `codex-rs/thread-service/src/session` production code, excluding provider requests, tool/command execution, model-context compact/recovery, event delivery fan-out and external side effects
   base_commit: 51ce6cd92
-  status: discovery_in_progress
+  status: discovery_complete_no_go
   objective: Identify at most one measurable repeated local CPU/allocation or copied-read hotspot on a normal turn/session path with a narrow existing owner, or return NO-GO.
   constraints: Read-only discovery; no product edits, protocol/schema/API/cache/state-machine changes, side-effect concurrency, recovery semantics or speculative abstraction.
   go_gate: Candidate must have a real repeated-work input and hot caller, preserve exact ordering/error/cancellation/model-visible semantics, fit one local owner and admit focused stable evidence. Otherwise NO-GO.
-  next_action: Fixed canonical owner performs bounded discovery and reports one candidate or NO-GO.
+  audit_decision: NO-GO. The closest normal-turn duplicate projection in `session/turn.rs` crosses the explicitly excluded authoritative pre-turn compaction boundary. App-mention scanning clones all text to satisfy a cross-crate owned-string API; removing it requires a separately scoped API/caller audit. Steer/queue clones preserve telemetry and realtime side-effect ordering, event clones serve fan-out, and remaining history clones are required owned snapshots or excluded recovery/compact paths.
+  rejected_path: Do not reuse the pre-compaction input projection across its ownership boundary, move steer/realtime side effects, alter event fan-out, or shift clones without eliminating ownership.
+  next_action: Closed as NO-GO; evaluate the app-mention string ownership boundary only as a separate explicit cross-crate discovery.
+  validation: Read-only production/caller/test/history inspection; no product files changed and no tests or builds run.
+  commit: progress-only
+
+- id: code-health-144-app-mention-borrowed-input-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_cross_crate_api_performance_discovery
+  depends_on: code-health-143 NO-GO; canonical main after its progress commit
+  files: `skill-service-api` explicit app-id collection contract and all production callers, especially `thread-service/src/session/turn.rs`
+  base_commit: 09d16ffae
+  status: queued
+  objective: Determine whether the app-mention scanner can accept borrowed text without cloning every `UserInput::Text`, with a complete caller inventory and no semantic or public-contract regression, or return NO-GO.
+  constraints: Read-only discovery; no product edits, unrelated skill API redesign, input parsing changes, cache/state changes or model-context/compaction work.
+  go_gate: All callers and implementations must be enumerable; a borrowed slice/iterator contract must be simpler than existing ownership, eliminate real O(total text bytes) cloning, preserve ordering/duplicates/errors and admit narrow focused tests. Otherwise NO-GO.
+  next_action: Commit the 143 decision, then dispatch the fixed canonical owner.
   validation: pending
   commit: none
 
