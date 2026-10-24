@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `1fcbea911`; independent of code-health-71
   files: `codex-rs/app-server/src/mcp_refresh.rs`, directly affected MCP refresh tests, and only if necessary the existing config loader seam in `config_manager.rs`
   base_commit: `1fcbea911`
-  status: owner_validation_in_progress
+  status: canonical_merged_pending_capsule_delivery
   design_intent: Within one MCP refresh operation, rebuild and plan an identical `LiveThreadConfigRefreshSnapshot` once rather than once per live thread, while retaining per-thread snapshot reads and all strict/best-effort semantics.
   current_problem_model: Both strict and best-effort refresh list live thread ids and read each thread's typed refresh snapshot. `plan_refreshes` then unconditionally calls `load_latest_config_for_thread_refresh_snapshot` and MCP planning for every successful thread, so N threads with equal cwd/session layers repeat the same config discovery, file I/O and server planning N times. `LiveThreadConfigRefreshSnapshot` already has typed equality; no runtime/schema change is needed.
   measurement_contract: Before optimization, add or use an injected loader/planner call counter proving two or more equal snapshots perform duplicate rebuilds. After optimization the same snapshots perform one rebuild/plan, distinct snapshots perform one each. Report the measured call-count before/after; do not claim wall-clock gains without a stable benchmark.
@@ -44,9 +44,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   measurement: Existing injected `CountingThreadConfigLoader` proves two equal snapshots previously caused two config loads/plans; the 100-equal-snapshot path previously caused 100 loads/plans beyond strict preflight. After the change, two equal snapshots still perform two live snapshot reads but only one loader and one planner call. The distinct-snapshot regression expects 100 reads, 100 loads and 100 plans, plus the separate strict preflight load.
   implementation_progress: `plan_refreshes` now has a bounded two-stage per-call plan: read every typed snapshot with buffered concurrency, linearly group equal snapshots using `PartialEq`, build/plan unique groups with buffered concurrency, then clone the small typed refresh config and expand results back by original thread index. Strict preserves default-config preflight, all-planning-before-queue, first input error and zero queue on failure. Best effort builds a failed equal group once but emits per-thread failures/warnings while other groups continue. Original ordering, ThreadNotFound handling and one command per eligible thread remain.
   independent_review: Fixed reviewer returned static Pass, confirming strict atomicity, best-effort isolation, original ordering, hot-config visibility, linear grouping and the absence of cross-call state or unrelated churn.
-  next_action: Owner is running MCP refresh tests, app-server all-target compile, debug build and final diff checks, then will commit and report.
-  validation: target-file rustfmt passes; remaining validation in progress.
-  commit: pending
+  implementation: `plan_refreshes` now separates per-thread snapshot reads from per-snapshot config rebuild/planning, linearly groups equal typed snapshots within the current call, plans unique groups with bounded concurrency, and expands cloned small refresh configs or per-thread failures back in original input order. The obsolete per-thread `build_refresh_queue_item` path is deleted. No cross-call cache, Hash/schema change, new state or broad config refactor was introduced.
+  next_action: Low-risk performance optimization is canonical merged and queued for a later batch Capsule delivery.
+  validation: Owner: MCP refresh tests 7/7 pass; app-server all-target no-run and debug build pass; target rustfmt and diff check pass. Canonical main reran the full MCP refresh family 7/7 successfully. Existing macOS linker and dependency future-incompat warnings remain unrelated.
+  pending_capsule_delivery: canonical `4ba3fb36d`; currently installed release `sha256:16294a1fce7e1dba715ec27f67dc091e09bed769fb9a34400e8939aa406d8b5f` from pre-optimization `d88c15557`.
+  commit: code `fb9b0f13b`; canonical merge `4ba3fb36d`; completion record pending
 
 - id: code-health-104-agent-role-loader-single-owner
   owner: /self/owner_dev
