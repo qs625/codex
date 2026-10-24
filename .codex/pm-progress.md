@@ -33,12 +33,17 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: performance-174 confirmed each built-tools pass allocates a full `Vec<String>` user-message projection before scanning
   files: thread-service `built_tools` user-message collection and connector filter/scanner input signatures only
   base_commit: c0b165cb1
-  status: discovery_in_progress
+  status: mixed_ownership_implementation_approved
   objective: Determine whether built-tools can borrow user-message text as `&str` instead of cloning every message into `String`, while retaining fresh mention resolution on every call.
   constraints: Read-only. Exclude scan-result caching, parser/resolver splitting, connector state reuse, history mutation and public API changes beyond private/internal borrowed inputs.
   go_gate: GO requires all message sources to outlive the scan/filter operation, no downstream ownership need, measurable allocation removal and focused large/repeated-input equivalence tests. Otherwise return NO-GO.
-  next_action: Fixed canonical owner traces lifetimes and consumers of `collect_user_messages`, then reports one borrowed-input change or NO-GO.
-  validation: pending
+  audit_decision: GO with a minimal `Cow<'a, str>` representation. A pure `Vec<&str>` is not equivalent because one user message can contain multiple retained `InputText` fragments that are currently concatenated without separators, and mentions may span fragment boundaries. Lifetimes are otherwise safe: all awaits precede collection and downstream scanning is synchronous/read-only.
+  before_after_ownership: Before, every retained user message allocates and copies its full text through `join("")`, including the common single-fragment case. After, a single retained fragment is borrowed; only multi-fragment messages allocate the same joined string. Downstream still receives the identical per-message text and performs fresh connector resolution on every call.
+  implementation_shape: Use `std::borrow::Cow<'a, str>` only at the private/internal collector/wrapper boundary, then create borrowed `&str` views for the existing scanner/filter. Do not change parsing/resolution or retain text past the synchronous operation.
+  invariants: Exact no-separator multi-fragment concatenation, message boundaries, contextual/summary/warning/image-marker filtering, BrowserAnnotation generated text, mention conflicts and connector exposure remain unchanged.
+  forbidden_path: No cache, streaming parser, fragment-wise scan, cross-turn state, connector reuse or broad public generic abstraction.
+  next_action: Fixed canonical owner implements the borrowed-single/owned-multi collector, obtains fixed-reviewer approval and runs pointer/no-copy, boundary-equivalence and existing connector tests plus app-server build.
+  validation: Read-only lifetime/caller/representation/allocation audit completed; implementation validation pending.
   commit: none
 
 - id: performance-174-app-mention-repeat-scan-audit
