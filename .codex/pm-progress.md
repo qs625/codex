@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical current main; independent of code-health-127 and claim state machine
   files: `codex-rs/state/src/runtime/threads.rs::persist_dynamic_tools`, direct callers and focused persistence tests only
   base_commit: aae168a059e81df32985497572b4571bf811a2ee
-  status: owner_complete_review_pass_pending_canonical_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether N serial dynamic-tool INSERT…ON CONFLICT DO NOTHING statements in one transaction can be replaced by QueryBuilder chunked multi-row inserts while preserving first-write/position/partial-existing/error semantics.
   constraints: Read-only audit first; no schema/index/API change, no replacement semantics, no tool reordering, no weakened JSON serialization errors and no dynamic-tool lifecycle rewrite.
   go_gate: Prove multi-row conflict behavior for empty/full/partial-existing positions, bind limits and transaction rollback; quantify N statements to bounded chunks and provide focused tests. Otherwise return NO-GO.
@@ -43,9 +43,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Full/partial existing positions retain first-written content; missing positions insert; get order remains position ascending; namespace/defer/schema roundtrip is unchanged; serialization or any chunk SQL error leaves zero newly committed rows; concurrent writers cannot produce a mixed committed set under the existing transaction-level writer lock.
   implementation: One file, +134/-17. The owner added a private 100-row chunk bound, pre-serialized every schema before opening the transaction, retained global positions, and executed each QueryBuilder multi-row insert with 700 binds inside the original shared transaction and targeted position conflict clause.
   independent_review: Fixed reviewer passed the implementation in the first round with no findings. Review confirmed bind order/lifetimes, first-write and partial-existing behavior, global ordering, None/empty handling and the 101-tool chunk boundary.
-  next_action: PM accepted the owner/reviewer evidence; commit is ready for canonical non-fast-forward merge and canonical validation.
-  validation: Owner passed two focused `persist_dynamic_tools` tests, `cargo check -p state`, rustfmt and diff check. Focused coverage includes None/empty, first-write plus partial-existing positions, namespace Some/None, defer values, nested schema roundtrip and 101 tools across two chunks. No injected second-chunk rollback test; the unchanged single-transaction structure provides the rollback boundary and reviewer judged this non-blocking.
-  commit: owner `da6a83886c7dcdd542bb21f0f41a0ad0dcfc4d70`
+  next_action: Low-risk state write batching is merged; include canonical merge `22f440c74` in the next complete Runtime Capsule.
+  validation: Owner passed two focused `persist_dynamic_tools` tests, `cargo check -p state`, rustfmt and diff check. Canonical main reran the two focused tests and `cargo check -p state` successfully, then restored Cargo.lock ordering noise and passed diff check. Focused coverage includes None/empty, first-write plus partial-existing positions, namespace Some/None, defer values, nested schema roundtrip and 101 tools across two chunks. No injected second-chunk rollback test; the unchanged single-transaction structure provides the rollback boundary and reviewer judged this non-blocking.
+  delivery: `pending_capsule_delivery` from canonical merge `22f440c74`; current installed release remains `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7` from source `aae168a059e81df32985497572b4571bf811a2ee`.
+  commit: owner `da6a83886c7dcdd542bb21f0f41a0ad0dcfc4d70`; canonical merge `22f440c74`
 
 - id: code-health-128-memory-startup-claim-batching-audit
   owner: /self/owner_dev
