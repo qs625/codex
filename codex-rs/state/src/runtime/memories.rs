@@ -1,6 +1,7 @@
 use super::threads::ThreadFilterOptions;
 use super::threads::push_thread_filters;
 use super::threads::push_thread_order_and_limit;
+use super::threads::push_thread_select_columns;
 use super::*;
 use crate::SortDirection;
 use crate::model::Phase2JobClaimOutcome;
@@ -129,34 +130,10 @@ WHERE thread_id = ?
         let idle_cutoff =
             (Utc::now() - Duration::hours(min_rollout_idle_hours.max(0))).timestamp_millis();
 
-        let mut builder = QueryBuilder::<Sqlite>::new(
+        let mut builder = QueryBuilder::<Sqlite>::new("");
+        push_thread_select_columns(&mut builder);
+        builder.push(
             r#"
-SELECT
-    threads.id,
-    threads.rollout_path,
-    threads.created_at_ms AS created_at,
-    threads.updated_at_ms AS updated_at,
-    threads.source,
-    threads.thread_source,
-    threads.root_thread_mode,
-    threads.agent_path,
-    threads.agent_nickname,
-    threads.agent_role,
-    threads.model_provider,
-    threads.model,
-    threads.reasoning_effort,
-    threads.cwd,
-    threads.cli_version,
-    threads.title,
-    threads.preview,
-    threads.sandbox_policy,
-    threads.approval_mode,
-    threads.tokens_used,
-    threads.first_user_message,
-    threads.archived_at,
-    threads.git_sha,
-    threads.git_branch,
-    threads.git_origin_url
 FROM threads
 LEFT JOIN stage1_outputs
     ON stage1_outputs.thread_id = threads.id
