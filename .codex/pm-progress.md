@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `10dd89645`; independent of code-health-132 file/state owner
   files: `codex-rs/state/src/runtime/memories.rs::mark_global_phase2_job_succeeded`, direct callers and focused phase2 selection tests only
   base_commit: 10dd89645
-  status: go_implementation_in_progress
+  status: canonical_committed_pending_capsule_delivery
   objective: Determine whether the post-clear N serial stage1 selection-mark UPDATEs can be replaced by one or conservatively chunked set-based update while preserving snapshot-match, missing/stale output, duplicate input, ownership and rollback semantics.
   constraints: Read-only audit first; no schema/index/API/job-state change, no altered clear-all baseline, no marking a newer snapshot by thread ID alone and no weakening of owned-running job CAS.
   go_gate: Prove exact `(thread_id, source_updated_at)` match semantics, duplicate and missing rows, selection timestamp values, bind limits, transaction rollback and public bool contract; quantify before/after statements with focused tests. Otherwise return NO-GO.
@@ -41,9 +41,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before: one job CAS + one clear + N three-bind UPDATE executions. After: the same CAS and clear + `ceil(N/400)` VALUES-CTE UPDATE executions with 800 binds per full chunk, all in the original transaction.
   implementation_shape: Use a file-private 400-row chunk bound. Each CTE carries `(thread_id, source_updated_at)` and the UPDATE must require both fields through EXISTS while setting the marker timestamp only from a matching input row. Do not match on thread ID alone or alter the CAS/clear helpers.
   invariants: CAS false still commits and returns false without clearing; empty success only clears; missing/stale inputs remain unmarked; duplicate and multiple timestamps for one thread cannot mark a newer/current snapshot incorrectly; any chunk error rolls back job completion, clear and prior marks.
-  next_action: Fixed canonical owner implements the one-file CTE batching, adds test-local later-chunk rollback coverage, obtains fixed-reviewer approval and commits on main.
-  validation: Planned coverage: CAS false, empty clear, single/multi, duplicate, missing, stale with newer database snapshot, cross-chunk boundary and second-chunk trigger failure rolling back job CAS, clear and first-chunk marks; then focused tests, state check, targeted rustfmt and diff check.
-  commit: pending
+  implementation: Two files, +308/-10. The owner added a private 400-row chunk bound and VALUES-CTE UPDATEs with 800 binds per full chunk. Both EXISTS and marker-source subquery match thread ID plus source timestamp; CAS helper, clear, transaction, commit, bool and watermark logic remain unchanged.
+  independent_review: Fixed reviewer completed full review, rustfmt delta review and two test-fix reviews. Final Pass confirmed explicit imports and comparing the real pre-failure `Some(0)` watermark baseline strengthen the rollback proof without changing production scope.
+  next_action: Rerun the full focused phase2-selection tests and state check on the combined canonical HEAD after code-health-132 merges, then keep the low-risk batch pending Capsule delivery.
+  validation: Owner passed all 20 focused phase2-selection tests, `cargo check -p state`, targeted rustfmt and diff checks. Coverage includes 401 exact rows, duplicate across chunks, missing/stale inputs with a newer stored snapshot, precise clear/re-mark timestamps and a second-chunk trigger proving job CAS, prior clear and first-chunk marks all roll back. The first test run exposed missing explicit imports; a later 19/20 run exposed an incorrect hardcoded NULL watermark assertion, which was corrected to compare the real `Some(0)` pre-state before the final 20/20 pass.
+  commit: canonical `368b5a8fa`
 
 - id: code-health-132-agent-deletion-state-write-batching-audit
   owner: /self/owner_dev
