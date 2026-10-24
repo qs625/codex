@@ -30,19 +30,23 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: `refactor/code-health-90-app-server-notification-experimental-import-owner`
   task_type: protocol_import_ownership_cleanup
-  depends_on: canonical `8a3158be5`; independent of code-health-71
+  depends_on: canonical `c12c78e0b`; independent of code-health-71
   files: `codex-rs/app-server-protocol/src/protocol/item/notifications.rs` and directly affected schema/protocol tests only
-  base_commit: `8a3158be5`
-  status: staged_for_owner
+  base_commit: `c12c78e0b`
+  status: pending_canonical_merge
   design_intent: Remove or correctly restore ownership of the stale `ExperimentalApi` macro import without changing notification wire/schema stability or experimental gating semantics.
   current_problem_model: Canonical workspace all-target passes but warns that `codex_experimental_api_macros::ExperimentalApi` is unused in item/notifications.rs, including the schema-export build path; unlike sibling request/protocol modules, no notification type in this file visibly derives the macro.
   invariants: Notification serde/TS/JSON schema shapes, stable-versus-experimental classification, public API and generated bindings remain unchanged unless history proves an omitted derive is the actual regression.
   prohibited_paths: No warning suppression, no blanket import, no adding `ExperimentalApi` derives merely to consume the import, no wire/schema change without contract evidence, no mass formatting, and no bundling other warnings.
   expected_shape: Audit all derives/attributes, schema-export feature builds, generated artifacts and history. Prefer deleting the stale feature-gated import if no type owns it; restore a missing derive only with direct historical/protocol evidence and focused compatibility tests.
   regression_matrix: App-server-protocol default and schema-export all-target checks; focused protocol/schema tests relevant to item notifications; generated artifact diff or proof of no schema change; workspace all-target warning disappearance; target rustfmt; `git diff --check`; fixed reviewer Pass.
-  next_action: Sync owner_dev to canonical, create the task branch, audit protocol/schema ownership, implement the narrowest correct cleanup, obtain fixed reviewer Pass, and return commit plus validation evidence.
-  validation: Canonical workspace all-target is green and reports this warning for both lib and lib-test. Current inventory finds the import only at notifications.rs:7 and no `ExperimentalApi` derive within that file; sibling request types do use the macro.
-  commit: pending
+  history_and_ownership: `dbb995ef03` created requests.rs and notifications.rs during the item protocol split and copied the feature-gated import into both. requests.rs has the real owner (`CommandExecutionRequestApprovalParams` derives `ExperimentalApi` and has two `#[experimental]` fields); notifications.rs has never contained a macro derive, attribute or invocation, so the import was stale rather than evidence of an omitted notification derive.
+  implementation: Removed only the feature-gated `ExperimentalApi` import from notifications.rs. No notification type, serde/TS/JSON schema attribute, export aggregation, stable/experimental classification or public API changed.
+  independent_review: Fixed reviewer `/self/owner_dev/reviewer` Pass; no blocking findings and no re-review required.
+  validation: `cargo check --manifest-path codex-rs/Cargo.toml -p app-server-protocol --all-targets --locked` Pass; same command with `--features schema-export` Pass and the target warning is absent; `cargo check --manifest-path codex-rs/Cargo.toml --workspace --all-targets --locked` Pass with unrelated pre-existing warnings only; target `rustfmt --edition 2024 --check` Pass (stable rustfmt reports only the repository's nightly imports_granularity warning); exact inventory confirms zero ExperimentalApi use in notifications.rs and preserves the real requests.rs owner; `git diff --check` Pass.
+  schema_and_tests: A temporary-root `write_schema_fixtures` run succeeded. All 15 notification/ServerNotification TypeScript artifacts match tracked fixtures byte-for-byte; 12/15 JSON artifacts match byte-for-byte. The only JSON differences are ItemStartedNotification, ItemCompletedNotification and ServerNotification transitively gaining the already-known BrowserAnnotationSelection/browserAnnotation fixture drift; no tracked schema file changed. The authoritative schema fixture test compiled but its 2 assertions fail on that unrelated existing drift. Protocol lib tests are 241/242; the only failure is the unrelated existing `serialize_client_response` thread fixture missing `model` and `reasoningEffort`.
+  next_action: PM may merge the two owner commits into canonical; this code-health-only cleanup does not require an independent Runtime Capsule.
+  commits: staging/progress `0b65228d0`; code `6329a01da`; final progress is recorded by the commit containing this status transition
 
 - id: code-health-89-skill-service-test-layer-entry-owner
   owner: /self/owner_dev
