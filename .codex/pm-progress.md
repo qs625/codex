@@ -33,11 +33,15 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `dce439165`; code-health-121 enumeration contract; independent of the canonical 119/120/121 Capsule build
   files: `codex-rs/app-server/src/request_processors/thread_processor/start.rs::restore_active_event_subscription_threads_on_startup_inner`, its direct loader/runtime calls and focused startup tests only
   base_commit: `dce439165`
-  status: audit_in_progress
+  status: implementation_in_progress
   objective: Determine whether startup restoration of S active subscription threads serially owns independent per-thread loads and can use an existing bounded-concurrency pattern or narrower skip boundary without changing startup, failure or lifecycle semantics.
   constraints: Read-only audit first; no change to the code-health-121 enumeration/store contract, no unbounded fan-out, no startup completion redefinition, no swallowed failures beyond the existing warn-and-continue contract, no schema/cache/state, and no app-wide executor abstraction.
   go_gate: Prove exact caller frequency, per-ID call chain and shared-resource/ordering dependencies; quantify serial versus bounded-concurrent critical path and load count; identify an existing concurrency primitive/pattern and a deterministic regression matrix. Otherwise return NO-GO.
-  next_action: Fixed owner performs the audit in parallel with canonical Capsule production and returns a complete implementation brief or NO-GO. No product-code change is authorized yet.
+  audit_decision: GO. The sole caller spawns one unawaited background restore task during MessageProcessor construction, so it does not gate server readiness. Each ID performs independent persisted read/config/materialization/live metadata/watch-state work; shared state is protected by short global or per-ID critical sections, and cross-ID input order has no API contract or notification effect.
+  before_after_ownership: For S active IDs with load durations Li, before critical path is `T_enum + ΣLi`. After a work-conserving bound B=8 it is `T_enum + C_B(L)`, with at most eight loader attempts and unchanged S total attempts. The outer restore function still consumes every result before completing; existing independently spawned subscription contributor tasks are unchanged.
+  implementation_shape: Production only `start.rs`: add a local `STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY = 8` and use a file-private bounded attempt helper or direct stream pipeline with `buffer_unordered(8)`. Preserve exact per-ID info/warn handling, do not spawn per ID, and do not modify the loader, code-health-121 enumeration, runtime traits or readiness. Deterministic tests must prove max in-flight ≤8, all IDs attempted exactly once, one error does not short-circuit, and completion waits for the last attempt.
+  invariants: Already-loaded IDs still run the full ensure path because it repairs persisted live metadata. List failure remains warn-and-return; per-ID failure remains warn-and-continue; cancellation still drops the outer bounded stream; no duplicate-ID dedup or per-key scheduler is added because production stores already return unique IDs.
+  next_action: Fixed owner implements the one-file bounded fan-out, obtains fixed-reviewer approval, runs focused tests and app-server debug build, and submits one commit.
   validation: pending
   commit: pending
 
@@ -50,7 +54,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `354e8219e`; independent of pending-delivery code-health-119/120 and blocked code-health-71
   files: `codex-rs/thread-store/src/local/list_threads.rs::list_thread_ids_with_active_subscriptions`, the corresponding state-api/runtime and state SQL owners, directly connected subscription metadata tests, and the sole app-server start caller context
   base_commit: `354e8219e`
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Determine whether active file-subscription enumeration unnecessarily performs a full thread listing plus per-row subscription point reads after the state DB has already provided active IDs, and identify at most one existing-boundary narrowing that preserves legacy rollout fallback.
   constraints: Read-only audit first; no schema/index/cache/state, no deletion of legacy fallback without proof, no change to active-only semantics, dedup/order, archived scope, state-DB unavailable/error behavior, or app-server startup/refresh behavior. Do not revisit code-health-119/120 listing owners.
   go_gate: Establish the production call frequency and lifecycle, the exact authority of the state DB active-ID query versus `get_thread_subscriptions` values (`Some(nonempty)`, `Some(empty)`, `None`), the rollout fallback population and archive scope, and quantified before/after work for T threads and S active IDs. A GO must remove or narrow a complete recurring owner using an existing boundary and include a bounded regression matrix; otherwise return NO-GO.
@@ -61,9 +65,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   regression_matrix: State active; state empty despite older active rollout; state missing/NULL with legacy active/empty/none; archived state/rollout; DB unavailable; enumeration query/malformed JSON failure; rollout load failure; mixed ordering/dedup; app-server restore list/per-ID failure behavior.
   implementation: Five specified files, +216/-38. The state runtime now strictly deserializes every non-null subscription snapshot into `Vec<PersistedSubscription>` and returns `(ThreadId, active)` rows; non-array or invalid JSON fails closed. Thread-store builds the authoritative-known set and ordered active output in one pass, skips known active/empty rows during the unchanged full non-archived listing, removes per-row subscription reads, and preserves rollout fallback for missing/NULL candidates.
   independent_review: Fixed reviewer required three rounds. The first review caught valid non-array JSON being misclassified as authoritative empty; the owner replaced length projection with strict typed deserialization. Later rounds closed a test ownership issue and removed Cargo.lock churn; final Pass.
-  next_action: Low-risk startup enumeration optimization is merged; batch with pending code-health-119/120 in the next complete Runtime Capsule.
+  next_action: Complete; merged and installed effective.
   validation: Owner passed two focused state tests, six focused thread-store tests, state+thread-store no-run compilation, app-server debug build, targeted rustfmt and diff check. Canonical main reran both state subscription-state tests, three active-subscription listing matrix tests, and the app-server debug build successfully.
-  delivery: `pending_capsule_delivery` from canonical merge `4104892a7`; current installed release remains `sha256:9ce6ee3502329ef38c8e178d71558d244a3dda7eae221dd47753f627b9845b76`.
+  delivery: `canonical_merged_installed_effective`; batched with code-health-119/120 in schema-v2/293-entry Runtime Capsule `sha256:ea01b79e556c440272a144609d0ccb059b303fa9b98d183b916db87984940994` from canonical source `7fdc45d39b923f178fa4d493fa5cede962e03302`. Deep strict codesign passed with ad-hoc identifier `com.openai.root-worker-prototype.runtime.dev`. Exact restart request `call_87eb8aa5efcc48c7bb75ede439b60790`, activation `47f42861-3e5c-4bc3-9c25-6acd954b2129`, source/new launch `32758-1792866218547` -> `32758-1792868749553`, commit/current control revision `340325` / `340336`, payload PID/PGID `10588`, app-server descendant PID `10667`; prepare was `prepared`/sealed and authoritative outcome `completed`/`committed_active`. Selected, committed, external-current and active launch all identify the new release; external-previous is `sha256:9ce6ee3502329ef38c8e178d71558d244a3dda7eae221dd47753f627b9845b76`; pending selection and last failure are null.
   commit: owner `01a89ac68b0c342fc8699c049be5aad36085445a`; canonical merge `4104892a7`
 
 - id: code-health-120-app-server-listing-live-overlay-audit
@@ -75,7 +79,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `8cd4c9361` and pending-delivery code-health-119; independent of code-health-71
   files: `codex-rs/app-server/src/request_processors/thread_processor/listing.rs` projection/reconciliation helpers and only directly connected live runtime/state/git/directory APIs
   base_commit: `8cd4c9361`
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Find at most one remaining N-per-row or duplicate live fact read/write owner in `project_listed_threads`, especially lifecycle overlay, persisted reconciliation or live git projection, that can be batched, skipped or narrowed without changing lifecycle authority or notification ordering.
   constraints: Read-only; no protocol/schema/cache/state, no change to metadata-only/history contract, no lifecycle inference rewrite, no loss of stale-status reconciliation, no special casing tool/provider/UI names, and no revisiting code-health-119's store-layer N+1.
   go_gate: Quantify exact per-row operations for cold/live/mixed pages, prove one owner is redundant or batchable using an existing narrow runtime/state boundary, preserve store order and serialized mutations/notifications, and provide a bounded regression matrix. Otherwise NO-GO.
@@ -84,9 +88,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Production only `listing.rs`: collect evidence-positive IDs from completed projections, fetch directory metadata once before the serialized mutation loop, and apply existing overlay unchanged. Prefer a local pure ID-selection helper/test; no runtime/state API or lifecycle-definition change.
   implementation: Single production/test file, +46/-5. Bounded lifecycle/git projection runs first; a pure selector preserves store order and returns only evidence-positive IDs. Empty selection creates an empty map without calling directory runtime; non-empty selection calls the existing exact-ID batch once. The serialized status/reconciliation/notification/metadata loop is unchanged.
   independent_review: Fixed reviewer returned first-round Pass, confirming direct evidence gating, 0/1 directory call structure, preserved ID/store order, unchanged mutation/notification sequencing and metadata precedence.
-  next_action: Low-risk listing optimization is merged; batch with pending code-health-119 in the next suitable complete Runtime Capsule.
+  next_action: Complete; merged and installed effective.
   validation: Owner selector test, state-DB-only live-running integration test and loaded runtime activity/outcome matrix pass; app-server debug build and diff check pass. Canonical main reran the selector test and app-server debug build successfully.
-  delivery: `pending_capsule_delivery`; batch with code-health-119 from canonical merge `494c692b2`. Current installed release remains `sha256:9ce6ee3502329ef38c8e178d71558d244a3dda7eae221dd47753f627b9845b76`.
+  delivery: `canonical_merged_installed_effective`; batched with code-health-119/121 in Runtime Capsule `sha256:ea01b79e556c440272a144609d0ccb059b303fa9b98d183b916db87984940994` from canonical `7fdc45d39b923f178fa4d493fa5cede962e03302`; unattended restart and installed-state evidence are recorded under code-health-121 above.
   commit: owner `e3c00a70f5fb874b0bb59b914d2535d4d3cc1f3e`; canonical merge `494c692b2`
 
 - id: code-health-119-rollout-listing-state-db-audit
@@ -98,7 +102,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `71a581a45` with code-health-116/118 installed effective; independent of code-health-71
   files: `codex-rs/rollout/src/list.rs`, rollout/thread-store listing entrypoints, and direct state-DB/filesystem fallback callers/tests
   base_commit: `71a581a45`
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Find at most one repeated scan/read/projection owner in thread listing where state-DB candidates and filesystem fallback duplicate work, especially metadata-only navigation paths. The candidate must remove or narrow a complete owner and preserve repair/fallback semantics.
   constraints: Read-only; no index/schema/cache/state, no change to `useStateDbOnly` contract, no eager history, no weakening stale/wrong-path repair, archive/source/provider/sort/cursor filters, or current-segment identity. Treat the two known listing/search test failures as baseline evidence, not permission to fix unrelated behavior.
   go_gate: Map exact production entrypoints and DB-only vs fallback paths; quantify scans/stats/prefix parses/sorts; identify a deletable/narrowable owner with stronger recurring benefit than one cold I/O; prove output/order/repair/error equivalence and a bounded regression matrix. Otherwise NO-GO.
@@ -108,9 +112,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   compatibility_gate: `ThreadItem` is public, so the additive field can break external exhaustive struct literals/destructuring. Keep the field optional and additive, document the source-compatibility risk, and do not alter other fields or expose policy. If implementation needs a broader DTO/facade or app-server changes, stop for PM review.
   implementation: Seven target files, +125/-15. State-api owns initialized-title validation; rollout adds one optional title fact and projects it from DB metadata; thread-store projects it to `StoredThread.name`, skips per-row `get_thread` only for DB-only listing, and asks the legacy index only for missing names. ScanAndRepair code and app-server production are unchanged.
   independent_review: Fixed reviewer required two rounds. Round one found and blocked an incorrect `ThreadItem.title` initialization; owner fixed all constructors/projections. Final full review Pass, with the only residual gap being no direct call counter because adding a production seam solely for measurement was rejected.
-  next_action: Low-risk listing optimization is merged; batch into the next suitable complete Runtime Capsule delivery.
+  next_action: Complete; merged and installed effective.
   validation: Owner state-api 13/13, rollout metadata-fill focused, and thread-store durable-title active/archived projection tests pass; rollout+thread-store no-run and app-server debug build pass; rustfmt/diff pass. Canonical main reran state-api 13/13 and the durable-title DB-only active/archived projection test successfully.
-  delivery: `pending_capsule_delivery` from canonical merge `bc8c2569a`; current installed release remains `sha256:9ce6ee3502329ef38c8e178d71558d244a3dda7eae221dd47753f627b9845b76`.
+  delivery: `canonical_merged_installed_effective`; batched with code-health-120/121 in Runtime Capsule `sha256:ea01b79e556c440272a144609d0ccb059b303fa9b98d183b916db87984940994` from canonical `7fdc45d39b923f178fa4d493fa5cede962e03302`; unattended restart and installed-state evidence are recorded under code-health-121 above.
   commit: owner `ef265de6135ece7a4fdf11243246e10749444b79`; canonical merge `bc8c2569a`
 
 - id: code-health-118-rollout-single-snapshot-projection-audit
