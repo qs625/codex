@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `635e96b75`; independent of code-health-71
   files: `codex-rs/tool-service/src/domains/host_lifecycle.rs`, host lifecycle runtime implementations, `apps/root-worker-prototype/electron/` restart/Launcher handoff code, and directly affected recovery/progress tests
   base_commit: `eaa1c6e932c8ec3ad469a058ad56bdde183e4f05`
-  status: owner_validated_ready_to_commit
+  status: owner_complete_ready_for_pm_merge
   design_intent: Make an accepted exact-`/self` `request_runtime_restart` reliably execute one complete Runtime Capsule restart without requiring the user to manually restart the app, while preserving durable intent, Launcher commit proof and requester recovery.
   current_problem_model: For code-health-101, PM built candidate `sha256:42ff393b...ad8ed99` and called `request_runtime_restart` (`call_d327bec0a74e4796b5afa328c0fd28e0`). The tool terminated the model turn as accepted, but automatic activation did not complete; only after the user manually restarted did Launcher report `committed_active` and run the expected release. Current tool semantics allow `accepted=true` with `restarting=false` and immediately return `FinishTurn`, so a delivered intent may have no execution owner that actually drives the host/Launcher handoff.
   invariants: There is still exactly one complete Capsule restart semantic; no hot/in-place swap; intent and expected activation/release identities are durable before old generation exit; old-generation cooperative shutdown and Launcher selection/commit proof remain authoritative; requester/participant recovery remains idempotent; source workspace absence returns typed unsupported; exact `/self` authorization remains.
@@ -45,7 +45,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   independent_review: Fixed reviewer `/self/owner_dev/reviewer` returned Pass on the source diff, a second Pass after duplicate/disconnect/schema coverage, and a final Pass after validating the typed JSON-RPC error projection, obsolete notification-helper deletion and mechanical exec/TUI unsupported exhaustive-match additions.
   next_action: Owner commits and reports. PM merges, builds a new complete Capsule and performs the required real unattended restart acceptance test.
   validation: Electron appLifecycle/appServerClient/runtimeRestartIntent suites pass. Focused app-server host lifecycle passes 12/12; focused tool-service host lifecycle passes 7/7; debug app-server build passes; workspace all-target check passes. Protocol fixture comparison remains baseline-blocked solely by pre-existing unvendored BrowserAnnotation/WebSearch generator drift deliberately excluded from this tranche; relaunch JSON/TypeScript/bundle fixtures were generated and independently reviewed for consistency. Changed-file rustfmt and `git diff --check` pass.
-  commit: pending
+  commit: code `87da4a96c`
 
 - id: code-health-101-tree-resume-completed-message-projection
   owner: /self/owner_dev
