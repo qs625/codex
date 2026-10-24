@@ -24,6 +24,26 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: code-health-97-agent-role-session-layer-ownership
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: `fix/code-health-97-agent-role-session-layer-ownership`
+  task_type: runtime_config_precedence_bugfix
+  depends_on: canonical `2eeefdba8`; independent of code-health-71
+  files: `codex-rs/agent-runtime/src/role_config.rs`, `codex-rs/agent-runtime/src/role_config_tests.rs`, and only directly affected config-layer helpers/tests
+  base_commit: `2eeefdba8`
+  status: staged_for_owner
+  design_intent: Restore one authoritative session-flag owner per effective key when applying a role at session precedence, while preserving the role's precedence over existing caller flags and the documented sticky profile/provider semantics.
+  current_problem_model: Full agent-runtime tests reproducibly fail `apply_role_takes_precedence_over_existing_session_flags_for_same_key` because the resulting session-flag layer count is 3 rather than expected 2. `apply_role_to_config_inner` rebuilds config with a role layer inserted at session precedence and separately preserves caller-owned runtime selections. The failure may represent a duplicate same-key session layer, a newly legitimate distinct layer that made a count assertion stale, or config-builder ownership drift; exact layer sources, values and history must decide.
+  invariants: Role values override pre-existing session flags for the same key; unrelated caller session flags remain effective; current profile/model provider remain sticky unless the role explicitly overrides the documented selectors; role application remains deterministic and does not mutate persisted project/user layers; empty roles remain no-ops.
+  prohibited_paths: No changing only the expected count without proving all effective layer owners; no flattening all session flags and losing source/precedence; no special-case by test name, role name or individual config key; no weakening value assertions; no broad config-stack redesign; no bundling lifecycle/list projection failures.
+  expected_shape: Inventory the before/after layer stack including each SessionFlags entry and effective values, audit builder/role history, then fix the narrowest ownership boundary. If three layers are semantically required, replace the brittle count with explicit source/value ownership assertions only with proof; if one layer is duplicate or stale, eliminate it at the generic role/config-layer assembly boundary.
+  regression_matrix: Exact failing test; repeated role application/idempotency where supported; same-key override and unrelated-key preservation; explicit profile/provider override and sticky fallback cases; empty role no-op; full agent-runtime tests; agent-runtime all-target; affected config-service tests if helper behavior changes; app-server debug build for production runtime changes; workspace all-target; rustfmt/diff check; fixed reviewer Pass.
+  next_action: Owner creates the named branch, diagnoses layer ownership from concrete stack evidence/history, implements the smallest contract-correct fix, validates and reports. Production change requires canonical delivery decision after merge.
+  validation: pending
+  commit: pending
+
 - id: code-health-96-memories-extension-tool-name-owner
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
