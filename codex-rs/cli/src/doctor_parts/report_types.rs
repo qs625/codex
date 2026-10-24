@@ -1,4 +1,9 @@
+/// Options for building a local Codex diagnostic report.
+///
+/// The command always runs the full bounded diagnostic set. Human output includes
+/// detailed diagnostics by default; --summary keeps the terminal output compact.
 #[derive(Debug, Parser)]
+#[command(about = None, long_about = None)]
 pub struct DoctorCommand {
     /// Emit a redacted machine-readable report.
     #[arg(long, default_value_t = false)]
@@ -19,6 +24,16 @@ pub struct DoctorCommand {
     /// Use ASCII status labels and separators in human output.
     #[arg(long, default_value_t = false)]
     ascii: bool,
+}
+
+#[cfg(test)]
+#[test]
+fn doctor_command_internal_docs_do_not_change_clap_help_metadata() {
+    use clap::CommandFactory;
+
+    let command = DoctorCommand::command();
+    assert!(command.get_about().is_none());
+    assert!(command.get_long_about().is_none());
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
