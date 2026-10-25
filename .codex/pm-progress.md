@@ -63,14 +63,14 @@ Performance tranches 254 and 255 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `e26f5b8f7`; independent of closed model/memory audits
   files: app-server `thread/list(useStateDbOnly=true)` state row projection, pagination/filter metadata and direct tests only
   base_commit: e26f5b8f7
-  status: discovery_in_progress
+  status: go_complete_pending_dev_implementation
   objective: Identify at most one duplicate traversal, deep clone, temporary collection or persisted/live merge residue in the metadata-only state DB list path; otherwise return NO-GO.
   design_intent: Materialize navigation metadata once without triggering history, rollout or live runtime reads.
   problem_model: DB rows, pagination/filtering, agent tree/lifecycle fields and project grouping inputs may require distinct representations. A candidate exists only when the same response metadata is copied or collected twice for the same sink and an existing move/iterator boundary suffices.
   invariants: Exact response/order/cursor/limit, archived/source filters, cwd/project grouping inputs, agent path/tree/lifecycle metadata, cold behavior, state-db-only guarantee and error/cancellation timing remain exact.
   forbidden_paths: No history/rollout/live reads, DB schema/query/index or wire/API/filter/order/pagination change, cross-request cache, unsafe/dependency/capacity hint, conflation of grouping and response ownership or wall-clock-only GO.
-  next_action: Owner_main closes request through DB rows, projection/filter/order/cursor and response; GO requires exact structural counts, simplest local design and fixed reviewer pre-edit PASS, otherwise evidence-backed NO-GO.
-  validation: Pending read-only discovery.
+  next_action: Owner_dev implements an explicit state-db-only single-stage ordered projection while preserving the ordinary two-stage history path, obtains fixed reviewer actual-diff PASS, and runs focused app-server thread/list tests plus debug app-server build.
+  validation: Complete closure found the state-db-only first phase clears attached history before conversion and performs no await or fallback I/O, yet wraps k stored rows in futures, `buffered`, and a collected `Vec<(ThreadId, Thread, Option<ThreadLifecycleStatus>)>` before a second ordered bounded live-lifecycle projection. The accepted change uses an explicit `use_state_db_only` branch that performs stored lifecycle `take`, `history = None`, `thread_from_stored_thread`, cold lifecycle initialization, live lifecycle overlay and `ListedThreadProjection` construction within one `collect_bounded_ordered`. It removes one O(k) full traversal, the k-element tuple Vec container, and k no-await futures/first-stage scheduling. It does not claim a duplicate Thread payload copy because Threads were moved. The ordinary false path must retain its two-stage history fallback and lifecycle phase barrier. Shared downstream git cwd dedupe, agent directory batch lookup, serialized lifecycle reconcile and final overlay remain exact, as do filters/order/cursor/limit and the state-db-only no-history/no-per-thread-read guarantee. Fixed reviewer pre-edit PASSed with no findings. Discovery made no edits and ran no commands.
   commit: none
 
 - id: performance-257-memory-stage-handoff-audit
