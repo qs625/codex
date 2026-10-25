@@ -1511,7 +1511,7 @@ impl Session {
                 "session has no persistence backend".to_string(),
             ));
         }
-        self.append_display_rollout_items(&rollout_items).await;
+        self.append_display_rollout_items_owned(rollout_items).await;
         self.record_into_history(items, turn_context).await;
         self.send_thread_context_usage_event(turn_context).await;
         Ok(())
@@ -2370,6 +2370,24 @@ impl Session {
         presentation.updated_at = Utc::now().timestamp();
     }
 
+    async fn append_display_rollout_items_owned(&self, items: Vec<RolloutItem>) {
+        let mut display_items = self.display_rollout_items.lock().await;
+        for item in &items {
+            if let RolloutItem::EventMsg(EventMsg::ItemRetracted(retraction)) = item {
+                display_items.retain(|existing| {
+                    !rollout_item_contains_retracted_preview(existing, retraction)
+                });
+            }
+        }
+        let mut presentation = self.display_presentation.lock().await;
+        crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
+            &mut presentation,
+            &items,
+        );
+        presentation.updated_at = Utc::now().timestamp();
+        display_items.extend(items);
+    }
+
     pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
         let mut state = self.state.lock().await;
         let mut display_items = self.display_rollout_items.lock().await;
@@ -2869,10 +2887,13 @@ fn canonical_path_within_root(
 #[cfg(test)]
 mod retraction_tests {
     use super::*;
+    use protocol::models::FunctionCallOutputBody;
+    use protocol::models::FunctionCallOutputPayload;
     use protocol::protocol::AgentReasoningSectionBreakEvent;
     use protocol::protocol::ImageGenerationBeginEvent;
     use protocol::protocol::PatchApplyUpdatedEvent;
     use protocol::protocol::ReasoningContentDeltaEvent;
+    use protocol::protocol::UserMessageEvent;
     use protocol::protocol::WebSearchBeginEvent;
 
     #[test]
@@ -2963,6 +2984,92 @@ mod retraction_tests {
             )
         }));
         assert!(!format!("{:?}", snapshot.items).contains("discard second"));
+    }
+
+    #[tokio::test]
+    async fn owned_display_append_moves_large_tool_output_payload() {
+        let (session, _) = crate::session::tests::make_session_and_context().await;
+        let output = "x".repeat(1024 * 1024);
+        let output_ptr = output.as_ptr();
+        let item = RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput {
+            call_id: "large-output".to_string(),
+            output: FunctionCallOutputPayload::from_text(output),
+        });
+
+        session.append_display_rollout_items_owned(vec![item]).await;
+
+        let display_items = session.display_rollout_items.lock().await;
+        let RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { output, .. }) =
+            display_items.last().expect("display item")
+        else {
+            panic!("expected function call output");
+        };
+        let FunctionCallOutputBody::Text(output) = &output.body else {
+            panic!("expected text output");
+        };
+        assert_eq!(output.len(), 1024 * 1024);
+        assert_eq!(output.as_ptr(), output_ptr);
+        assert!(output.bytes().all(|byte| byte == b'x'));
+    }
+
+    #[tokio::test]
+    async fn owned_display_append_matches_borrowed_retraction_and_presentation() {
+        let (borrowed_session, _) = crate::session::tests::make_session_and_context().await;
+        let (owned_session, _) = crate::session::tests::make_session_and_context().await;
+        let preview = |item_id: &str, delta: &str| {
+            RolloutItem::EventMsg(EventMsg::ReasoningContentDelta(
+                ReasoningContentDeltaEvent {
+                    thread_id: "thread-1".to_string(),
+                    turn_id: "turn-1".to_string(),
+                    item_id: item_id.to_string(),
+                    delta: delta.to_string(),
+                    summary_index: 0,
+                },
+            ))
+        };
+        let initial = [
+            preview("keep", "keep preview"),
+            preview("retract", "discard preview"),
+        ];
+        borrowed_session
+            .append_display_rollout_items(&initial)
+            .await;
+        owned_session.append_display_rollout_items(&initial).await;
+
+        let update = vec![
+            RolloutItem::EventMsg(EventMsg::ItemRetracted(
+                protocol::protocol::ItemRetractedEvent {
+                    thread_id: borrowed_session.conversation_id,
+                    turn_id: "turn-1".to_string(),
+                    item_ids: vec!["retract".to_string()],
+                },
+            )),
+            RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+                message: "updated preview".to_string(),
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            })),
+        ];
+        borrowed_session.append_display_rollout_items(&update).await;
+        owned_session
+            .append_display_rollout_items_owned(update)
+            .await;
+
+        let borrowed_items = borrowed_session.display_rollout_items.lock().await;
+        let owned_items = owned_session.display_rollout_items.lock().await;
+        assert_eq!(
+            serde_json::to_value(&*borrowed_items).expect("serialize borrowed display items"),
+            serde_json::to_value(&*owned_items).expect("serialize owned display items")
+        );
+        drop(borrowed_items);
+        drop(owned_items);
+        let borrowed_presentation = borrowed_session.display_presentation.lock().await;
+        let owned_presentation = owned_session.display_presentation.lock().await;
+        assert_eq!(borrowed_presentation.preview, owned_presentation.preview);
+        assert_eq!(borrowed_presentation.name, owned_presentation.name);
+        assert_eq!(borrowed_presentation.skills, owned_presentation.skills);
     }
 }
 
