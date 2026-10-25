@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `c1dec5a35`; independent of pending memory-service Capsule delivery
   files: `codex-rs/app-server` and immediate state-db/thread-service boundaries used by `thread/list` with `useStateDbOnly: true`
   base_commit: c1dec5a35
-  status: implementation_in_progress
+  status: merged_pending_capsule_delivery
   objective: Identify at most one reachable per-thread O(history) read/deserialize/projection or avoidable N+1 metadata operation on the metadata-only `thread/list` navigation path; otherwise return NO-GO.
   constraints: Read-only discovery. Trace the exact request flag through handler and storage/runtime boundaries. Exclude `thread/read`, loaded conversation snapshots, UI changes, schema changes, caching, pagination redesign and lifecycle/state-machine work.
   go_gate: GO requires a normal production caller, measured/structural repeated work proportional to history or thread count, exact ordering/filter/error evidence, a simplest sufficient existing-boundary fix and deterministic regression coverage.
@@ -47,9 +47,12 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   rejected: History fallback is already gated off; legacy thread-name lookup is one batch scan and required for wire compatibility; per-thread lifecycle reads represent distinct state and would require a broader runtime API.
   design: Preserve store and projection row order, lifecycle reads, pagination/cursors, overlay gate and wire fields. Plan distinct live cwd values in first-occurrence order, collect Git info once per cwd with the existing concurrency bound, then clone the result into matching live rows. No cache or runtime/schema change.
   review: Pre-design GO/PASS. Deduplicate only exact normalized/non-canonicalized `AbsolutePathBuf` values, cache both Some and None, retain bounded collection and original row application order, and never plan or overwrite cold-row Git metadata. A shared page-local snapshot for same-cwd live rows is the only intended observable change.
-  next_action: Owner implements the listing.rs-only plan, runs focused app-server tests/check/non-release build, obtains exact-diff/final review and commits in the dev checkout.
-  validation: discovery and pre-design review complete; implementation validation pending
-  commit: none
+  implementation: `project_listed_threads` now preserves per-thread lifecycle projection but plans Git metadata reads once per distinct exact live cwd, caches Some and None results, and applies them in original row order. Cold rows retain persisted Git metadata.
+  review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
+  next_action: Deliver together with performance-190 in the next complete Runtime Capsule.
+  validation: targeted dedupe test PASS; `cargo check -p app-server` PASS; non-release app-server binary build PASS; target rustfmt and diff check PASS. Full app-server compiled but retained two stable unrelated baseline failures in turn reconstruction injected-context/compaction tests.
+  commit: dev `25554fac50479be85177f019ffe28116bb4d3a2f`; canonical merge `bf5382277`
+  pending_capsule_delivery: canonical `bf5382277`; installed source remains `3a1a3d41aef480fbbfbb91c21617dd85a76d524e`
 
 - id: performance-190-memory-consolidation-input-hotspot-discovery
   owner: /self/owner_dev
