@@ -26,6 +26,25 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
 
 ## Active Work
 
+- id: code-health-189-curated-http-helper-duplication-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: canonical main `3dff915fa`; performance-186 already centralized only the owned-byte success/error finish boundary
+  files: `codex-rs/plugin-service/src/remote/curated_startup_sync.rs` GitHub/public text/bytes HTTP helpers and direct tests only
+  base_commit: 3dff915fa
+  status: discovery_in_progress
+  objective: Determine whether curated GitHub/public text and bytes helpers duplicate one coherent private HTTP execute/status/error boundary that can be shared while preserving their request construction and output decoding differences; return one GO candidate or NO-GO.
+  constraints: Read-only discovery. Exclude archive extraction, fallback orchestration, retry policy, manifest loading, public APIs, transport-client internals and the success-body move fixed by performance-186.
+  go_gate: GO requires materially duplicated production code, exact request/header/context/error equivalence, a private helper that deletes duplication without generics/callback complexity exceeding the removed code, and focused existing-path coverage.
+  invariants: GitHub auth/accept headers, public request headers, URL/context error text, status handling, bytes/text UTF-8 behavior, fallback order, cancellation and returned data remain exact.
+  forbidden_paths: No generic fetch framework, trait/public API change, boxed callbacks, behavior normalization between text and bytes, retry movement or speculative abstraction.
+  next_action: Owner reports one simplest-sufficient GO refactor with net complexity reduction or NO-GO with the real semantic differences preventing safe consolidation. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: code-health-188-transport-execute-stream-duplication-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
