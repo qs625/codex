@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-195-rollout-writer-serialization-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `e002c7447`; independent of pending loaded-read delivery
+  files: thread-store/live rollout writer append-items to flush path and its immediate serialization/index boundary only
+  base_commit: e002c7447
+  status: discovery_in_progress
+  objective: Identify at most one repeated O(batch-payload) JSON serialization, byte copy or full RolloutItem clone of the same append batch before durable flush; otherwise return NO-GO.
+  constraints: Read-only discovery. Trace one normal non-empty append batch and flush. Exclude durability policy, fsync/flush frequency, file format/schema, state-db indexing, compaction, recovery and cross-append buffering redesign.
+  go_gate: GO requires a reachable production append, identical payload work repeated without serving separate durable/index consumers, exact partial-write/error/retry evidence, a simplest sufficient local fix and structural coverage.
+  invariants: NDJSON bytes/order, append atomicity boundary, flush/durability semantics, file offsets, index updates, recovery behavior, errors and cancellation remain exact.
+  forbidden_paths: No buffering-policy change, delayed flush, mmap/unsafe/shared mutable bytes, schema/index change, cross-batch cache, lifecycle change or wall-clock-only evidence.
+  next_action: Owner reports one GO candidate with byte ownership/work counts and test seam, or NO-GO showing why each serialization/copy serves a distinct sink. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: performance-194-live-thread-read-snapshot-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
