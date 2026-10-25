@@ -30,6 +30,8 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
 
 Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6` from canonical `338431f5edab1a5b30ea1fde1108024ec40881dd`. The schema-v2 manifest and all 293 entries were recomputed and match; deep strict codesign verification passed. Restart `call_76987431ea2943ea9466dd8e13b71080` completed `committed_active`; control revision `348593` selects the release as external current and active running launch, with previous `sha256:d59727380b656cf0772caeb07f6078c927d6d51b6151610dcc086e84ff0f9848`, payload PID/PGID `69530`, app-server PID `69535`, and null `pendingSelection`/`lastFailure`.
 
+Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0` from canonical `f81c54c108294a876e247fb6308168e95feda3cd`. The schema-v2 manifest and all 293 entries were recomputed and match; the cooperative supervision contract and deep strict codesign passed. Restart `call_7fdc694dbb4f47c3bd24156a61bd38d3` completed `committed_active`; control revision `349056` selects the release as external current and active running launch, with previous `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6`, payload PID/PGID `74759`, app-server PID `74764`, and null `pendingSelection`/`lastFailure`.
+
 ## Active Work
 
 - id: code-health-220-live-activity-snapshot-adjacent-audit
@@ -41,15 +43,15 @@ Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `793e7c924`; follows code-health-219 but excludes its separate external/status failing test
   files: `LiveThreadActivitySnapshot` remaining four fields, sole producer, two agent/control consumers and direct tests
   base_commit: 793e7c924
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Delete the duplicate `LiveThreadActivitySnapshot::thread_found` fact while preserving the higher-level lifecycle input and state machine.
   design_intent: Map each field's producer variation and consumer decision role. GO only when removal avoids duplicate lookup/lock/await work and reduces production surface without moving complexity.
   invariants: Agent lifecycle normalization, thread-found semantics, active-turn/status reads, active event subscription liveness, native/external routing and async observation order remain exact.
   forbidden_paths: No agent-runtime state-machine change, helper/facade/schema/state addition, async-read reordering, presentation/display/history expansion, or repair of the separate external-without-manager status inconsistency.
-  next_action: Deliver together with code-health-219 in the next complete Runtime Capsule build and restart.
+  next_action: Complete. Remove from Active Work on the next progress refresh.
   validation: The sole producer always emits lookup failure as `status: None` and success as `status: Some(thread.agent_status().await)`, so `thread_found == status.is_some()` for every production snapshot. Both consumers already hold the same snapshot after external and weak-manager routing; the accepted diff derives the higher-level fact from status without adding lookup, lock or await. Remaining subscription count, active-turn flag, status and the aggregation method retain independent semantics. Fixed reviewer PASSed pre-edit, actual-diff and post-validation review. Target rustfmt, thread-service-api 6/6, two agent-runtime lifecycle tests, three focused thread-service lifecycle tests, `cargo check -p thread-service`, debug app-server build and diff check passed; Cargo.lock churn was restored. PM accepted the exact three-file +3/-5 diff and merged through Git.
   commit: owner `c759f2e2aa488d255f52cb9381387dcf46decf8b`; canonical merge `6e76a48c00`
-  pending_capsule_delivery: canonical `6e76a48c00`, batched with code-health-219; currently installed release remains `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6` from source `338431f5edab1a5b30ea1fde1108024ec40881dd`
+  delivery: Batched with code-health-219 in Runtime Capsule `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0` from canonical `f81c54c108294a876e247fb6308168e95feda3cd`; schema v2 / 293 entries, release identity, entry hashes, cooperative supervision contract and deep strict codesign passed. Restart `call_7fdc694dbb4f47c3bd24156a61bd38d3` completed `committed_active`; control revision `349056` reports running payload/app-server `74759`/`74764`, previous release `8775494b…04d6`, and null pending/failure.
 
 - id: code-health-219-narrow-live-runtime-candidate-selection
   owner: /self/owner_dev
@@ -60,15 +62,15 @@ Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `13ecd5229`; independent of dev-2/dev-3 unmerged work
   files: one not-yet-audited narrow `LiveThread*` runtime trait, its direct implementation, production callers and mocks/tests; exact target pending selection
   base_commit: 13ecd5229
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Remove the invariant `LiveThreadActivitySnapshot::manager_available` field while preserving the activity method and the agent-runtime lifecycle inputs/state machine.
   design_intent: Require an exact caller/implementation/mock matrix and favorable before/after complexity before any edit. Prefer a real production boundary reduction; do not manufacture a tranche by moving test helpers or spreading parameters across callers.
   invariants: Existing native/external routing, error propagation, ordering, async-input behavior, model-visible history and lifecycle semantics remain exact.
   forbidden_paths: No helper/facade/extension trait, schema or state addition; no mechanical rename, broad protocol/state-machine rewrite, test-only API shuffle, or reopening Inspection/Turn/Command/Goal/Usage/Feedback-session-source/Memory-token-usage conclusions.
-  next_action: Batch this low-risk internal boundary cleanup into the next complete Runtime Capsule delivery.
+  next_action: Complete. Remove from Active Work on the next progress refresh.
   validation: Pre-edit matrix found the sole `ThreadServiceState` implementation hard-coded the field true for both native found/missing snapshots. Both production callers first route external threads and require successful `Weak` manager upgrade; upgrade failure remains the authority for manager unavailable. The accepted three-file diff deletes the DTO field and two producer assignments, and maps the successful native caller directly to true; agent-runtime inputs/state machine, external routing and all other snapshot fields are untouched. Fixed reviewer PASSed pre-edit, actual-diff and post-validation review. Target rustfmt passed; thread-service-api 6/6, two focused agent-runtime lifecycle tests and three focused thread-service lifecycle tests passed; `cargo check -p thread-service`, debug app-server build and diff check passed. `get_status_returns_external_agent_status_without_manager` separately fails expected Running versus actual NotFound before reaching the snapshot path because manager upgrade failure returns unavailable; this pre-existing external/status inconsistency is explicitly outside this tranche. PM accepted the exact 3-file, +1/-4 diff and merged it through Git.
   commit: owner `2ff6a7cfac4bc7834cb108961930c6d1e56567f5`; canonical merge `694aecceb1`
-  pending_capsule_delivery: canonical `694aecceb1`; currently installed release remains `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6` from source `338431f5edab1a5b30ea1fde1108024ec40881dd`
+  delivery: Batched with code-health-220 in Runtime Capsule `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0` from canonical `f81c54c108294a876e247fb6308168e95feda3cd`; schema v2 / 293 entries, release identity, entry hashes, cooperative supervision contract and deep strict codesign passed. Restart `call_7fdc694dbb4f47c3bd24156a61bd38d3` completed `committed_active`; control revision `349056` reports running payload/app-server `74759`/`74764`, previous release `8775494b…04d6`, and null pending/failure.
 
 - id: code-health-218-live-command-submit-surface-discovery
   owner: /self/owner_dev
