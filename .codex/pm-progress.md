@@ -58,6 +58,25 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-262-sidebar-subtree-discovery-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_frontend_performance_discovery
+  depends_on: performance-260/261 installed effective; canonical main `9b8c8750b`
+  files: apps/root-worker-prototype/src/lib/thread.ts `buildSidebarRootTree`, `collectIndexedSubtreeIds`, `buildSidebarTreeNode`, descendant-count construction and direct tests only
+  base_commit: 9b8c8750b
+  status: discovery_in_progress
+  objective: Identify at most one redundant full-subtree discovery/build traversal, same-purpose visited representation or repeated descendant aggregation in sidebar root-tree construction; otherwise return NO-GO.
+  design_intent: Construct each visible sidebar root tree with the minimum necessary reachability/cycle evidence while preserving the exact indexed-tree contract.
+  problem_model: The current prepass may collect reachable subtree IDs before a second recursive build, but it may also encode duplicate-ID, orphan and cycle exclusion semantics that cannot be safely fused. A candidate exists only if one representation/traversal has no independent semantic or lifetime and a local recursion boundary suffices.
+  invariants: Exact root/child inclusion and order, duplicate IDs, missing parents, orphan/cycle hiding, canonical/duplicate project roots, labels, lifecycle fields, descendantCount, navigation membership, input immutability and output tree shape remain exact.
+  forbidden_paths: No grouping/root selection/sort/status/summary/navigation/API/UI change, cache, mutation of shared indices, iterative rewrite, unsafe/dependency/capacity hint, changed invalid-metadata behavior or wall-clock-only GO.
+  next_action: Owner_main performs a bounded read-only semantic and ownership closure, invokes the fixed reviewer only for a concrete GO candidate, and returns one evidence-backed GO or NO-GO without edits.
+  validation: Pending.
+  commit: none
+
 - id: performance-261-sidebar-project-tree-aggregation-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
