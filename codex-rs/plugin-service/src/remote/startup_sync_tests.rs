@@ -202,43 +202,164 @@ fn assert_curated_gmail_repo(repo_path: &Path) {
     );
 }
 
-#[test]
-fn finish_bytes_response_moves_success_body_without_reallocating() {
-    for body in [Vec::new(), vec![0x5a; 1024 * 1024]] {
-        let observed_ptr = Cell::new(std::ptr::null());
-        let returned = finish_bytes_response(
-            http::StatusCode::OK,
-            body,
-            "https://example.com/archive.zip",
-            "download archive",
-            |ptr| observed_ptr.set(ptr),
-        )
-        .expect("successful response should return its body");
+struct StubHttpClient {
+    result: Result<Response, model_service_api::ModelRequestError>,
+}
 
-        assert_eq!(returned.as_ptr(), observed_ptr.get());
+impl StubHttpClient {
+    fn response(status: http::StatusCode, body: Vec<u8>) -> Self {
+        Self {
+            result: Ok(Response {
+                status,
+                headers: http::HeaderMap::new(),
+                body: body.into(),
+                final_url: None,
+            }),
+        }
+    }
+
+    fn error(message: &str) -> Self {
+        Self {
+            result: Err(model_service_api::ModelRequestError::new(message)),
+        }
+    }
+}
+
+impl HttpClientApi for StubHttpClient {
+    fn execute(
+        &self,
+        _request: Request,
+    ) -> model_service_api::ModelFuture<'_, Result<Response, model_service_api::ModelRequestError>>
+    {
+        let result = self.result.clone();
+        Box::pin(async move { result })
     }
 }
 
 #[test]
-fn finish_bytes_response_preserves_error_body_decoding() {
-    for (body, expected_body) in [
-        (b"upstream unavailable".to_vec(), "upstream unavailable"),
-        (vec![b'i', b'n', b'v', b'a', b'l', b'i', b'd', 0xff], "invalid�"),
-    ] {
-        let err = finish_bytes_response(
-            http::StatusCode::BAD_GATEWAY,
-            body,
-            "https://example.com/archive.zip",
-            "download archive",
-            |_| panic!("error responses must not reach the success observer"),
-        )
-        .expect_err("non-success response should fail");
+fn request_constructors_preserve_headers_and_timeouts() {
+    let github = github_request("https://example.com/github");
+    assert_eq!(github.timeout, Some(CURATED_PLUGINS_HTTP_TIMEOUT));
+    assert_eq!(
+        github.headers.get(http::header::ACCEPT),
+        Some(&http::HeaderValue::from_static(GITHUB_API_ACCEPT_HEADER))
+    );
+    assert_eq!(
+        github.headers.get("x-github-api-version"),
+        Some(&http::HeaderValue::from_static(GITHUB_API_VERSION_HEADER))
+    );
 
+    let public = public_request("https://example.com/public");
+    assert_eq!(public.timeout, Some(CURATED_PLUGINS_BACKUP_ARCHIVE_TIMEOUT));
+    assert!(!public.headers.contains_key(http::header::ACCEPT));
+    assert!(!public.headers.contains_key("x-github-api-version"));
+}
+
+#[test]
+fn finish_success_bytes_moves_body_without_reallocating() {
+    for body in [Vec::new(), vec![0x00, 0xff, 0x5a], vec![0x5a; 1024 * 1024]] {
+        let observed_ptr = Cell::new(std::ptr::null());
+        let expected = body.clone();
+        let returned = finish_success_bytes(body, |ptr| observed_ptr.set(ptr));
+
+        assert_eq!(returned.as_ptr(), observed_ptr.get());
+        assert_eq!(returned, expected);
+    }
+}
+
+#[tokio::test]
+async fn text_and_bytes_fetches_preserve_success_decoding() {
+    let tmp = tempdir().expect("tempdir");
+    let server = MockServer::start().await;
+    for (path, body) in [
+        ("/text-valid", b"text".to_vec()),
+        ("/text-invalid", vec![b'i', 0xff]),
+        ("/bytes-empty", Vec::new()),
+        ("/bytes-binary", vec![0x00, 0xff, 0x5a]),
+        ("/bytes-large", vec![0x5a; 1024 * 1024]),
+    ] {
+        Mock::given(method("GET"))
+            .and(wiremock::matchers::path(path))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+            .mount(&server)
+            .await;
+    }
+    let http_client = build_test_model_service(
+        tmp.path(),
+        "https://chatgpt.com/backend-api/",
+        /*auth*/ None,
+    )
+    .http_client();
+
+    assert_eq!(
+        fetch_github_text(
+            http_client.as_ref(),
+            &format!("{}/text-valid", server.uri()),
+            "fetch valid text",
+        )
+        .await,
+        Ok("text".to_string())
+    );
+    assert_eq!(
+        fetch_public_text(
+            http_client.as_ref(),
+            &format!("{}/text-invalid", server.uri()),
+            "fetch invalid text",
+        )
+        .await,
+        Ok("i�".to_string())
+    );
+    for (path, expected) in [
+        ("/bytes-empty", Vec::new()),
+        ("/bytes-binary", vec![0x00, 0xff, 0x5a]),
+        ("/bytes-large", vec![0x5a; 1024 * 1024]),
+    ] {
+        assert_eq!(
+            fetch_public_bytes(
+                http_client.as_ref(),
+                &format!("{}{path}", server.uri()),
+                "fetch bytes",
+            )
+            .await,
+            Ok(expected)
+        );
+    }
+}
+
+#[tokio::test]
+async fn execute_fetch_response_preserves_exact_errors() {
+    for (constructor, label) in [
+        (github_request as fn(&str) -> Request, "github"),
+        (public_request as fn(&str) -> Request, "public"),
+    ] {
+        for (body, expected_body) in [
+            (b"upstream unavailable".to_vec(), "upstream unavailable"),
+            (
+                vec![b'i', b'n', b'v', b'a', b'l', b'i', b'd', 0xff],
+                "invalid�",
+            ),
+        ] {
+            let http_client = StubHttpClient::response(http::StatusCode::BAD_GATEWAY, body);
+            let url = format!("https://example.com/{label}");
+            let context = format!("fetch {label}");
+            let err = execute_fetch_response(&http_client, constructor(&url), &url, &context)
+                .await
+                .expect_err("non-success response should fail");
+            assert_eq!(
+                err,
+                format!("{context} from {url} failed with status 502 Bad Gateway: {expected_body}")
+            );
+        }
+
+        let http_client = StubHttpClient::error("transport unavailable");
+        let url = format!("https://example.com/{label}");
+        let context = format!("fetch {label}");
+        let err = execute_fetch_response(&http_client, constructor(&url), &url, &context)
+            .await
+            .expect_err("transport request should fail");
         assert_eq!(
             err,
-            format!(
-                "download archive from https://example.com/archive.zip failed with status 502 Bad Gateway: {expected_body}"
-            )
+            format!("failed to {context} from {url}: transport unavailable")
         );
     }
 }
