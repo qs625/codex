@@ -67,15 +67,16 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-272 installed effective in `sha256:1afeabc7b01e875907a082ffb6ad2d4af43f32aaac663f987248ec982c1ed21a`
   files: codex-rs/thread-store/src/live_thread.rs and only if needed existing direct tests in codex-rs/thread-store/src/local/mod.rs
   base_commit: 85a3ed670
-  status: implementation_in_progress
+  status: canonical_committed_pending_capsule_delivery
   objective: Delete LiveThread::resume's full ResumeThreadParams/history deep clone for caller-supplied cold native and external resume histories.
   design_intent: Derive the synchronous ThreadMetadataSync from borrowed supplied params before moving the exact owned params into ThreadStore; retain the existing None-history resume/load/discard path unchanged.
   problem_model: Every supplied-history cold resume currently deep-clones N rollout items and B nested payload bytes solely because the original params are scanned after awaiting store resume. The clone has no independent sink: store needs the exact owned params while LiveThread needs only the small derived metadata projection.
   invariants: Store receives byte-equivalent complete params, pending metadata/generation/defer facts remain exact, resume errors do not publish LiveThread, and None-history resume→load→discard/error→metadata ordering remains unchanged.
   forbidden_paths: Do not change ResumeThreadParams, ThreadStore/LiveThreadFactory APIs, pass empty sentinels, modify metadata sync/callers, merge display/persistence sinks, add cache/schema/state/trait/dependency/unsafe/capacity tweaks, or revisit performance-258–272.
-  next_action: Implement the Some-history move path with fixed reviewer actual-diff review, focused thread-store behavior/error tests and non-release app-server build, then report a commit for PM acceptance.
-  validation: Read-only closure proved two supplied-history production paths and that ThreadMetadataSync::for_resume is synchronous and side-effect free. The before path clones O(N+B) params for store then scans the original; the after path scans borrowed params then moves them to store, retaining O(N) scan and derived ownership but no payload clone. None-history must retain its cheap clone and exact load/discard sequence. Fixed reviewer explicitly marked performance-273 pre-edit PASS/GO.
-  commit: pending
+  next_action: Batch this low-risk runtime ownership optimization into the next compatible complete Runtime Capsule; current installed source remains `ffe37eba3165d27b936a94a37ce75b9f64df627d`.
+  validation: Read-only closure proved two supplied-history production paths and that ThreadMetadataSync::for_resume is synchronous and side-effect free. The implementation now projects metadata from borrowed supplied params and moves the exact owned params to store, retaining the None-history resume/load/discard/error path byte-for-byte in its branch. Fixed reviewer pre-edit and actual-diff reviews PASSed with no finding. Owner passed 1/1 supplied-history metadata regression, 3/3 live-thread resume tests, thread-store check, 2/2 thread-service stopped-thread rollout resume tests, non-release app-server build, target rustfmt and diff checks. PM verified the exact two-file diff and ordering.
+  delivery: Pending low-risk batch delivery after canonical commit `7368eac9b`; current installed Runtime Capsule remains `sha256:1afeabc7b01e875907a082ffb6ad2d4af43f32aaac663f987248ec982c1ed21a` from source `ffe37eba3165d27b936a94a37ce75b9f64df627d`.
+  commit: canonical `7368eac9b`
 
 - id: performance-code-health-272-bounded-boundary-audit
   owner: /self/owner_main
