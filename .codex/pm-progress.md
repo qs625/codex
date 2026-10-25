@@ -46,6 +46,26 @@ Performance tranches 239–242 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: performance-244-transport-error-body-ownership-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `1b48a741f`; independent of pending memory-service optimization
+  files: transport-client single HTTP error response aggregation, decode/truncation, retry/error mapping and direct tests only
+  base_commit: 1b48a741f
+  status: in_progress_read_only_discovery
+  objective: Identify at most one repeated full error-body clone, UTF-8/lossy conversion, truncation scan or byte-identical owned projection after one HTTP response body is final and before the typed transport error is returned; otherwise return NO-GO.
+  design_intent: Remove one O(error-body-size) cost at an existing error ownership boundary without weakening diagnostic content or retry classification.
+  problem_model: Raw bytes, bounded diagnostic text, telemetry/redaction and typed retry errors may intentionally require different representations. A candidate exists only when the same finalized body is copied or decoded more than once for the same encoding/consumer contract in one attempt.
+  invariants: Status/headers, exact bounded error message/body, UTF-8 replacement policy, truncation limits/markers, retryability/provider classification, telemetry/redaction, streaming versus buffered behavior, cancellation and error timing remain exact.
+  forbidden_paths: No success-body work, no streaming buffering, no retry/state-machine or schema/API change, no diagnostic removal, no truncation/encoding policy change, no cross-attempt cache, no shared mutable buffer across awaits and no wall-clock-only claim.
+  go_gate: GO requires complete response aggregation→status/error mapping→typed consumer closure, proof of final body point and identical repeated work, exact before/after clone/decode/scan/allocation counts, simplest existing-boundary move/borrow/reuse, fixed reviewer predesign PASS and focused valid/invalid UTF-8, empty/small/oversized, retryable/non-retryable status, redaction and cancellation coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-243-memory-consolidation-context-ownership-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
