@@ -67,16 +67,17 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-273/274 installed effective in Runtime Capsule `sha256:47e0df1400b5e8288531d47685fd3fd1299974f9258254b89456e59f6eeb17ca`
   files: codex-rs/workflow/src/service.rs production helper and existing direct tests only
   base_commit: de40b9aa1
-  status: implementation_authorized
+  status: canonical_committed_pending_capsule_delivery
   objective: Remove transient completion-content, selected-text and serialized-status ownership from successful `wf.Agent.wait()` result projection while preserving exact wire output.
   design_intent: Borrow completion status/content/text synchronously from the owned ThreadPollEvent until the final JSON projection becomes the sole allocation owner; no borrow crosses an await.
   problem_model: `workflow_agent_wait_result` owns the completion event, but `workflow_agent_completion_fields` clones communication content, serializes status into a transient owned Value and clones the selected completed/error/fallback text immediately before `json!` allocates the final owned wire Value. This adds O(Bc + Bt + Bs) transient allocation/copy per successful target wait.
   invariants: Preserve exact agentId/target/status/statusKind/text/message/content/event/events/sourceHint/timedOut keys and values; retain intentional text/message and event/events duplication; preserve Completed(Some), Completed(None), Errored, nonempty-content fallback and empty-to-None selection.
   forbidden_paths: Do not change runner_bridge, schemas/protocol/TypeScript API, event ordering, persistence, cache/state/trait/dependency/unsafe/capacity behavior, other wait paths, performance-258–274, UI/Windows or Launcher/Capsule code.
   implementation_shape: Change only the private completion-fields helper to return borrowed status/text/content plus static statusKind, and strengthen the existing stable-fields test to assert status, content, event and events equality.
-  next_action: Owner implements the single-file ownership narrowing, obtains fixed reviewer actual-diff PASS, runs focused workflow tests/check plus non-release app-server build, and reports a canonical commit.
-  validation: Read-only audit closed the successful target completion path and rejected command-service/multi-agent alternatives because their clones serve independent sinks. Fixed reviewer returned `275 pre-edit PASS`, confirming reachability, borrowed serde equivalence, no await-crossing borrow, exact compatibility duplication and single-file simplest sufficient scope. PM inspected the helper and caller and accepts the GO design.
-  commit: none
+  next_action: Batch this low-risk runtime ownership optimization into the next compatible complete Runtime Capsule.
+  validation: Read-only audit closed the successful target completion path and rejected command-service/multi-agent alternatives because their clones serve independent sinks. The implementation returns borrowed AgentStatus/text/content through the synchronous final JSON projection, preserves the command-notification fallback, and changes no schema or ordering. The direct matrix covers Completed(Some), Completed(None) with empty content, Errored, Running with nonempty fallback, Running empty-to-None, and CommandExecutionNotification, including exact status/content/event/events and compatibility duplication. Fixed reviewer pre-edit and actual-diff reviews PASSed with no findings. Owner passed focused workflow tests, workflow check, non-release app-server build, target rustfmt and diff checks. PM verified the exact single-file diff and accepted the borrowed lifetime and wire-equivalence evidence.
+  delivery: Pending low-risk batch delivery after canonical commit `c81ee8e9aa71e63ec4d7309acd11aa471c2edc56`; current installed Runtime Capsule remains `sha256:47e0df1400b5e8288531d47685fd3fd1299974f9258254b89456e59f6eeb17ca` from source `465bf93763ab4cd8ae694fb833fbb7a43cc64efc`.
+  commit: canonical `c81ee8e9aa71e63ec4d7309acd11aa471c2edc56`
 
 - id: performance-code-health-274-bounded-boundary-audit
   owner: /self/owner_main
