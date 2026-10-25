@@ -28,6 +28,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha256:d59727380b656cf0772caeb07f6078c927d6d51b6151610dcc086e84ff0f9848` from canonical `a5df980c56f464028fe4b7c966131ab5f05b68a2`. The schema-v2 manifest and all 293 entries were recomputed and match; deep strict codesign verification passed. Restart `call_4292acd47af84cb2a9b643bde3f34b0d` completed `committed_active`; control revision `348203` selects the release as external current and active running launch, with previous `sha256:e4cc649338f9a664d390492b78717b52553e0de58efd3a6dcc96f25e43786b6e`, payload PID/PGID `64871`, app-server PID `64880`, and null `pendingSelection`/`lastFailure`.
 
+Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6` from canonical `338431f5edab1a5b30ea1fde1108024ec40881dd`. The schema-v2 manifest and all 293 entries were recomputed and match; deep strict codesign verification passed. Restart `call_76987431ea2943ea9466dd8e13b71080` completed `committed_active`; control revision `348593` selects the release as external current and active running launch, with previous `sha256:d59727380b656cf0772caeb07f6078c927d6d51b6151610dcc086e84ff0f9848`, payload PID/PGID `69530`, app-server PID `69535`, and null `pendingSelection`/`lastFailure`.
+
 ## Active Work
 
 - id: code-health-217-live-turn-runtime-surface-discovery
@@ -39,7 +41,7 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `40329f472`; independent of code-health-216 pending Capsule delivery
   files: `LiveThreadTurnRuntime` three methods, their request-stage callers, native/external applicability, concrete adapters and direct tests only
   base_commit: 40329f472
-  status: canonical_merged_capsule_delivery_in_progress
+  status: canonical_merged_installed_effective
   objective: Identify at most one turn-runtime capability or input payload field that has no distinct production consumer, is duplicated by an existing pre-submit stage, or can be narrowed without changing turn acceptance or resume semantics; delete or narrow it, or return NO-GO.
   problem_model: Run-config update, override validation and persisted-resume metadata reapplication share a trait but may deliberately occur at different request stages with distinct failure-before-enqueue and resume-only ordering. Superficial overlap must not collapse those transitions.
   design_intent: Keep validation before user-input enqueue, keep atomic config persistence/application and resume metadata authority at their current owners. Prefer deletion or payload narrowing only when exact caller/state-stage evidence proves redundancy.
@@ -51,7 +53,8 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
   design: Remove the dead override DTO field and its three local definition/forward/construction sites. Preserve the same-named real `SessionSettingsUpdate` and enqueue `Op` field and all Windows sandbox behavior outside this unreachable override path.
   review: Fixed reviewer implementation-before-edit and final exact-diff reviews PASS. Reviewer confirmed the unique constructor/consumer chain, retained queued `Op` and `SessionSettingsUpdate` Windows field, unchanged native/external routing, and no hidden Windows-specific ingress. PM exact-diff acceptance PASS: the canonical merge contains only three planned files and five deletions; all real Windows sandbox paths remain.
   implementation: Removed only the dead override DTO field, its destructure/forward into settings validation, and the sole constant-`None` construction. All three turn-runtime methods and real Windows sandbox paths remain unchanged.
-  next_action: Complete Runtime Capsule production/restart from the final canonical delivery commit, batched with code-health-216. Current installed release before delivery is `sha256:d59727380b656cf0772caeb07f6078c927d6d51b6151610dcc086e84ff0f9848` from source `a5df980c56f464028fe4b7c966131ab5f05b68a2`.
+  delivery: Batched with code-health-216 in schema-v2/293-entry Runtime Capsule `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6`, built from canonical `338431f5edab1a5b30ea1fde1108024ec40881dd`. Restart `call_76987431ea2943ea9466dd8e13b71080` completed `committed_active`; manifest/release recomputation and deep strict codesign PASS; control revision `348593` shows running payload `69530`, app-server `69535`, previous release `d5972738…f9848`, and null pending/failure.
+  next_action: None; installed effective.
   validation: Target rustfmt check PASS with only the known stable/nightly option warning; thread-service-api tests 6/6 PASS; focused app-server pre-enqueue invalid-permission test exits successfully; debug app-server build and diff check PASS. Cargo.lock churn restored exactly.
   commit: owner `e17bf0e90`; canonical merge `5e4e54daa`
 
@@ -64,7 +67,7 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `8f64fdd4c`; independent of installed code-health-213/214 and completed goal-runtime NO-GO
   files: `LiveThreadInspectionRuntime` copied snapshot methods (`live_thread_info`, `live_thread_snapshot`, config/config-refresh snapshot and feature read), their concrete adapters and production callers; direct tests only
   base_commit: 8f64fdd4c
-  status: canonical_merged_capsule_delivery_in_progress
+  status: canonical_merged_installed_effective
   objective: Identify at most one inspection capability or payload field that has no distinct production consumer, is always overwritten before observation, or duplicates an existing narrower copied fact at the same authority/observation point; delete or narrow it without changing live inspection semantics, or return NO-GO.
   problem_model: The inspection runtime exposes several overlapping-looking copied snapshots, but callers may intentionally require different locks, freshness, partial-error surfaces or payload owners. The audit must distinguish superficial field overlap from a truly redundant capability.
   design_intent: Keep provider-neutral copied inspection facts narrow and owned by the live runtime. Prefer a local deletion or payload/signature narrowing with no replacement aggregate; do not reintroduce a broad registry or merge observation points.
@@ -76,7 +79,8 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
   design: Mechanically remove the unused copied DTO field and its producer/fixture initializers. Do not change the snapshot method, config owner, locks, observation timing, external-provider support or any source config/override field.
   review: Fixed reviewer implementation-before-edit design review PASS. Initial and incremental review confirmed the DTO-only scope and test-only accessor; reviewer caught Cargo.lock ordering churn, which was restored. Final exact-diff sanity review PASS with no findings or test gaps. PM exact-diff acceptance PASS: seven planned files only; seven inspection methods and all same-named real config/permission/override consumers remain.
   implementation: Removed the unused DTO field from `ThreadConfigSnapshot`, native/external producers and six fixtures. The now test-only `SessionConfiguration::profile_workspace_roots` accessor is gated with `#[cfg(test)]`; all real config, permission-profile and turn-override fields remain.
-  next_action: Complete Runtime Capsule production/restart from the final canonical delivery commit, batched with code-health-217. Current installed release before delivery is `sha256:d59727380b656cf0772caeb07f6078c927d6d51b6151610dcc086e84ff0f9848` from source `a5df980c56f464028fe4b7c966131ab5f05b68a2`.
+  delivery: Batched with code-health-217 in schema-v2/293-entry Runtime Capsule `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6`, built from canonical `338431f5edab1a5b30ea1fde1108024ec40881dd`. Restart `call_76987431ea2943ea9466dd8e13b71080` completed `committed_active`; manifest/release recomputation and deep strict codesign PASS; control revision `348593` shows running payload `69530`, app-server `69535`, previous release `d5972738…f9848`, and null pending/failure.
+  next_action: None; installed effective.
   validation: `thread-service-api` tests 6/6 PASS; focused external live-thread feature test 1/1 PASS; debug app-server build and diff check PASS. Broad package fmt check reports only existing repository-wide formatting drift/stable-toolchain warning and made no changes. Cargo.lock churn restored exactly.
   commit: owner `53c8be595`; canonical merge `60a0ebbc99`
 
