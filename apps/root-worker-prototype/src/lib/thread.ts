@@ -3787,35 +3787,44 @@ function buildSidebarRootTree(
   rootThread: Thread,
   mapRoot: (node: TreeNode) => TreeNode,
 ): TreeNode {
-  const subtreeIds = collectIndexedSubtreeIds(treeIndex, rootThread.id);
-  const rootIds = [
-    ...new Set([
-      ...[...subtreeIds].filter((threadId) =>
-        treeIndex.parentlessThreadOrder.has(threadId),
-      ),
-      rootThread.id,
-    ]),
-  ].sort((left, right) => compareSidebarRootIds(treeIndex, left, right));
+  const selectedRootId = selectIndexedSubtreeRootId(
+    treeIndex,
+    rootThread.id,
+  );
   return mapRoot(
-    buildSidebarTreeNode(treeIndex, rootIds[0] ?? rootThread.id),
+    buildSidebarTreeNode(treeIndex, selectedRootId),
   );
 }
 
-function collectIndexedSubtreeIds(
+function selectIndexedSubtreeRootId(
   treeIndex: SidebarTreeIndex,
   rootThreadId: string,
 ) {
-  const subtreeIds = new Set<string>();
+  const visited = new Set<string>();
   const pending = [rootThreadId];
+  let selectedRootId: string | null = null;
   while (pending.length > 0) {
     const threadId = pending.pop();
-    if (!threadId || subtreeIds.has(threadId)) {
+    if (!threadId || visited.has(threadId)) {
       continue;
     }
-    subtreeIds.add(threadId);
+    visited.add(threadId);
+    if (
+      treeIndex.parentlessThreadOrder.has(threadId) &&
+      (selectedRootId === null ||
+        compareSidebarRootIds(treeIndex, threadId, selectedRootId) < 0)
+    ) {
+      selectedRootId = threadId;
+    }
     pending.push(...(treeIndex.childIdsByParent.get(threadId) ?? []));
   }
-  return subtreeIds;
+  if (
+    selectedRootId === null ||
+    compareSidebarRootIds(treeIndex, rootThreadId, selectedRootId) < 0
+  ) {
+    selectedRootId = rootThreadId;
+  }
+  return selectedRootId;
 }
 
 function compareSidebarRootIds(

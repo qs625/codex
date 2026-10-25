@@ -1740,6 +1740,67 @@ test("buildProjectAgentSidebar preserves root selection for conflicting duplicat
   assert.equal(sidebar.chat.conversations[0]?.threadId, parentlessRecord.id);
 });
 
+test("buildProjectAgentSidebar keeps DFS-first root selection for invalid numeric ties", () => {
+  const root = makeSidebarThread({
+    id: "root",
+    cwd: "/work/project",
+    createdAt: 10,
+  });
+  const earlierReference = makeSubagentThread(
+    "earlier-reference",
+    root.id,
+    "/root/earlier",
+  );
+  const laterReference = makeSubagentThread(
+    "later-reference",
+    root.id,
+    "/root/later",
+  );
+  const earlierParentless = makeSidebarThread({
+    id: earlierReference.id,
+    cwd: "",
+    createdAt: Number.NaN,
+  });
+  const laterParentless = makeSidebarThread({
+    id: laterReference.id,
+    cwd: "",
+    createdAt: 1,
+  });
+  const threads = [
+    root,
+    earlierReference,
+    laterReference,
+    earlierParentless,
+    laterParentless,
+  ];
+
+  const sidebar = buildProjectAgentSidebar(threads);
+
+  assert.equal(sidebar.projects[0]?.tree.threadId, laterParentless.id);
+  assert.equal(sidebar.projects[0]?.tree.thread, laterParentless);
+  assert.deepEqual(threads, [
+    root,
+    earlierReference,
+    laterReference,
+    earlierParentless,
+    laterParentless,
+  ]);
+});
+
+test("buildProjectAgentSidebar retains an empty supplied root id", () => {
+  const emptyIdRoot = makeSidebarThread({
+    id: "",
+    cwd: "/work/project",
+    createdAt: 1,
+  });
+
+  const sidebar = buildProjectAgentSidebar([emptyIdRoot]);
+
+  assert.equal(sidebar.projects[0]?.tree.threadId, "");
+  assert.equal(sidebar.projects[0]?.tree.thread, emptyIdRoot);
+  assert.equal(sidebar.projects[0]?.descendantCount, 0);
+});
+
 test("buildProjectAgentSidebar keeps orphaned and cyclic metadata hidden", () => {
   const root = makeSidebarThread({
     id: "root",
