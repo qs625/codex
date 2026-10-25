@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-208-cold-thread-read-metadata-authority-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `4c11d7920`; independent of pending performance-207 delivery
+  files: cold/unloaded `thread/read(includeTurns=false)` authority acquisition through metadata-only `ThreadReadResponse`; minimum direct store/runtime helper and tests only
+  base_commit: 4c11d7920
+  status: discovery_in_progress
+  objective: Determine whether cold metadata-only thread/read performs an avoidable O(history payload) rollout load, parse, clone or turn reconstruction with no response/config/restart consumer; identify at most one local removal or return NO-GO.
+  constraints: Trace the exact cold/unloaded includeTurns=false path and every consumer of persisted items, run config, restart metadata, diagnostics and lifecycle overlay. Compare loaded metadata-only and cold includeTurns=true only to preserve authority semantics. Exclude loaded snapshot internals, thread/list, thread/turns/list, store schema/query redesign, protocol/schema and runtime architecture redesign.
+  go_gate: GO requires a reachable production request, proof that the skipped payload has no consumer or can be replaced by an existing metadata fact, quantified O(history) before/after work, exact fallback/error semantics and deterministic structural/integration coverage. Reviewer must approve design before edits.
+  invariants: Cold metadata fields, run config/restart history, lifecycle/status/usage overlay, source/provider/model/cwd/title/timestamps, agent metadata, errors/diagnostics and wire schema remain exact; includeTurns=true and loaded authority are unchanged.
+  forbidden_paths: No new cache/schema/index/persisted state, no loaded-to-persisted merge, no dropping run config or restart facts, no extra query per thread, no broad store/runtime API, no raw-marker inference, no unsafe or wall-clock-only evidence.
+  next_action: Owner performs read-only consumer trace and returns GO/NO-GO; GO requires fixed-reviewer design approval before implementation.
+  validation: Pending.
+  commit: pending
+
 - id: performance-207-thread-turns-list-response-ownership-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
