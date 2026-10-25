@@ -50,6 +50,26 @@ Performance tranches 249 and 250 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-252-prompt-format-collection-allocation-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `149d51923`; independent of closed public suffix API audit
+  files: model-service `Prompt::get_formatted_responses_input` formatted item/source tuple collection, final unzip handoff and direct tests only
+  base_commit: 149d51923
+  status: in_progress_read_only_discovery
+  objective: Determine whether prompt formatting builds an intermediate `(ResponseItem, ModelInputItemReference)` Vec solely to unzip it into final aligned item/source Vecs, and whether direct unzip or another local iterator handoff can deterministically remove that transient collection; otherwise return NO-GO.
+  design_intent: Remove one same-purpose intermediate representation from every request-formatting pass while preserving the original reusable Prompt and exact source-sidecar alignment.
+  problem_model: Formatting legitimately clones/transforms/drops borrowed prompt input because Prompt survives retries. A candidate exists only after those semantics, where the same formatted pair stream may be collected and immediately unzipped without another consumer.
+  invariants: Exact formatted provider-visible items/order, freeform apply-patch shell-output rewriting, filtering/drop policy, source-sidecar values/alignment, prompt reuse across retry/fallback, previous-response suffix behavior, ownership/drop/panic semantics and error timing remain exact.
+  forbidden_paths: No prompt/history/quarantine policy change, no move out of borrowed Prompt, no compatibility-pass work, no retry/fallback change, no reserve/capacity hint that can regress sparse output, no new type/API/dependency, no unsafe and no wall-clock-only claim.
+  go_gate: GO requires complete borrowed Prompt→formatted pair iterator→aligned output Vecs→prepared request closure, exact n/k traversal and logical-buffer counts, proof no other consumer observes the intermediate pairs, simplest direct iterator handoff, fixed reviewer pre-edit PASS and focused empty/keep/drop/transform/freeform/source-alignment/retry-reuse coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: code-health-251-legacy-finalized-suffix-api-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
