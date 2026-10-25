@@ -3568,7 +3568,8 @@ async fn thread_name_set_is_reflected_in_read_list_and_resume() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_read_include_turns_omits_initial_context_for_fresh_loaded_thread() -> Result<()> {
+async fn thread_read_include_turns_exposes_typed_initialization_tools_for_fresh_loaded_thread()
+-> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -3593,6 +3594,7 @@ async fn thread_read_include_turns_omits_initial_context_for_fresh_loaded_thread
         thread_path.exists(),
         "fresh thread rollout should be materialized at thread start"
     );
+    wait_for_initialization_tools_completed_for_thread_read(&mut mcp).await?;
 
     let read_id = mcp
         .send_thread_read_request(ThreadReadParams {
@@ -3607,10 +3609,7 @@ async fn thread_read_include_turns_omits_initial_context_for_fresh_loaded_thread
     .await??;
     let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
 
-    assert!(
-        thread.turns.is_empty(),
-        "fresh loaded thread/read should not expose init-only display turns"
-    );
+    assert_single_initialization_tools_item(&thread.turns);
 
     Ok(())
 }
@@ -3883,7 +3882,8 @@ instruction_files = [
 }
 
 #[tokio::test]
-async fn thread_turns_list_omits_initial_context_for_fresh_loaded_thread() -> Result<()> {
+async fn thread_turns_list_exposes_typed_initialization_tools_for_fresh_loaded_thread() -> Result<()>
+{
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -3908,6 +3908,7 @@ async fn thread_turns_list_omits_initial_context_for_fresh_loaded_thread() -> Re
         thread_path.exists(),
         "fresh thread rollout should be materialized at thread start"
     );
+    wait_for_initialization_tools_completed_for_thread_read(&mut mcp).await?;
 
     let read_id = mcp
         .send_thread_turns_list_request(ThreadTurnsListParams {
@@ -3915,7 +3916,7 @@ async fn thread_turns_list_omits_initial_context_for_fresh_loaded_thread() -> Re
             cursor: None,
             limit: None,
             sort_direction: None,
-            items_view: None,
+            items_view: Some(TurnItemsView::Full),
         })
         .await?;
     let read_resp: JSONRPCResponse = timeout(
@@ -3925,10 +3926,7 @@ async fn thread_turns_list_omits_initial_context_for_fresh_loaded_thread() -> Re
     .await??;
     let ThreadTurnsListResponse { data, .. } = to_response::<ThreadTurnsListResponse>(read_resp)?;
 
-    assert!(
-        data.is_empty(),
-        "fresh loaded thread/turns/list should not expose init-only display turns"
-    );
+    assert_single_initialization_tools_item(&data);
 
     Ok(())
 }
@@ -4708,6 +4706,68 @@ async fn wait_for_context_compaction_completed_for_thread_read(
             return Ok(completed);
         }
     }
+}
+
+async fn wait_for_initialization_tools_completed_for_thread_read(
+    mcp: &mut McpProcess,
+) -> Result<()> {
+    loop {
+        let notification: JSONRPCNotification = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_notification_message("item/completed"),
+        )
+        .await??;
+        let completed: ItemCompletedNotification = serde_json::from_value(
+            notification
+                .params
+                .ok_or_else(|| anyhow::anyhow!("item/completed params missing"))?,
+        )?;
+        if matches!(
+            completed.item,
+            ThreadItem::InjectedContext {
+                kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                ..
+            }
+        ) {
+            return Ok(());
+        }
+    }
+}
+
+fn assert_single_initialization_tools_item(turns: &[Turn]) {
+    let initialization_tools = turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::InjectedContext {
+                kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                title,
+                preview,
+                sections,
+                ..
+            } => Some((title, preview, sections)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        initialization_tools.len(),
+        1,
+        "expected exactly one typed InitializationTools item"
+    );
+    let (title, preview, sections) = initialization_tools[0];
+    assert_eq!(title, "Initialization Tools");
+    assert!(!preview.is_empty());
+    assert!(preview.contains("tool specifications captured at initialization"));
+    assert_eq!(sections.len(), 1);
+    assert_eq!(sections[0].label, "Tools");
+
+    let tools: Value =
+        serde_json::from_str(&sections[0].text).expect("Tools section should contain valid JSON");
+    let tools = tools
+        .as_array()
+        .expect("Tools section JSON should be an array");
+    assert!(!tools.is_empty(), "Tools section array should not be empty");
 }
 
 fn thread_visible_texts(thread: &app_server_protocol::Thread) -> Vec<String> {
