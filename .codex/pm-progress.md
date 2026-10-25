@@ -36,8 +36,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   task_type: bounded_read_only_boundary_discovery
   depends_on: canonical main after performance-212 NO-GO record; independent of installed thread read/history tranches
   files: `AppServerMemoryConsolidationThreadHandle` and its concrete adapter/callers for submit input, status, wait, token usage and shutdown; minimum direct tests only
-  base_commit: pending canonical documentation commit
-  status: pending_dispatch
+  base_commit: c5ed4cba1
+  status: discovery_in_progress
   objective: Identify at most one capability exposed by the memory-consolidation-specific live handle that has no production consumer, is duplicated by another retained capability, or can be replaced by an existing narrower copied fact; delete or narrow it without changing memory startup/shutdown behavior, or return NO-GO.
   constraints: Build an exact trait-method-to-production-caller matrix and distinguish test-only helpers. Exclude memory policy, prompts, persistence/schema, general ThreadProvider/runtime APIs, lifecycle state machines and feature behavior.
   go_gate: GO requires a real surface reduction, complete caller/impl/mock evidence, a local deletion or signature narrowing with no replacement abstraction, and focused compile/behavior coverage. Reviewer approval required before edits.
