@@ -94,16 +94,16 @@ async fn apply_listing_metadata_overlays(
     state_db: Option<&StateDbHandle>,
     use_state_db_only: bool,
 ) {
-    let thread_ids = items
-        .iter()
-        .map(|thread| thread.thread_id)
-        .collect::<HashSet<_>>();
-    if thread_ids.is_empty() {
+    if items.is_empty() {
         return;
     }
-    let mut metadata_overlays =
-        HashMap::<ThreadId, ThreadMetadataOverlay>::with_capacity(thread_ids.len());
+    let mut metadata_overlays = HashMap::<ThreadId, ThreadMetadataOverlay>::new();
     if !use_state_db_only {
+        let thread_ids = items
+            .iter()
+            .map(|thread| thread.thread_id)
+            .collect::<HashSet<_>>();
+        metadata_overlays.reserve(thread_ids.len());
         if let Some(state_db_ctx) = state_db {
             for &thread_id in &thread_ids {
                 let Ok(Some(metadata)) = state_db_ctx.get_thread(thread_id).await else {
