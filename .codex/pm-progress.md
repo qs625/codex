@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-204-thread-list-live-overlay-ownership-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `bc92d489d`; follows installed performance-201/203 and excludes their lifecycle/fallback-provider boundaries
+  files: post-projection accepted `thread/list` rows through live lifecycle/status reconciliation and final `Vec<Thread>` assembly
+  base_commit: bc92d489d
+  status: discovery_in_progress
+  objective: Identify at most one repeated O(accepted-page-payload) Thread or metadata clone/reconstruction in the post-projection live-overlay/reconciliation phase before final response assembly; otherwise return NO-GO.
+  constraints: Read-only ownership/call trace for cold-only, loaded/running and `useStateDbOnly` paths. Exclude stored-row source/lifecycle/fallback-provider work, generic projector, history/Git lookup, store/page/cursor, protocol/schema and runtime architecture redesign.
+  go_gate: GO requires a reachable production page, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact overlay/reconciliation ordering and deterministic structural coverage.
+  invariants: Lifecycle/status authority, stale-turn handling, agent tree/metadata, notification/reconciliation order, page order/cursors, normal/metadata-only behavior, errors and wire schema remain exact.
+  forbidden_paths: No cache, query/schema/store change, unsafe/shared mutable DTO, concurrency reduction, broad overlay API redesign or wall-clock-only evidence.
+  next_action: Owner performs read-only post-projection ownership trace and returns one GO candidate or NO-GO; no edits/tests/build/reviewer before PM decision.
+  validation: pending discovery
+  commit: none
+
 - id: performance-203-thread-list-fallback-provider-ownership-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
