@@ -37,13 +37,17 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `6a4808c84`; independent of code-health-213 pending Capsule delivery
   files: `LiveThreadFeedbackRuntime` / `AppServerLiveThreadFeedbackRuntime`, their copied metadata methods, concrete adapters and production callers; minimum direct tests only
   base_commit: 6a4808c84
-  status: discovery_in_progress
+  status: candidate_go_pending_predesign_review
   objective: Identify at most one feedback-only runtime capability or payload field that has no distinct production consumer, duplicates an existing retained copied fact, or can be narrowed at the existing observation point; delete or narrow it without changing feedback upload behavior, or return NO-GO.
   constraints: Build an exact trait-method-to-production-caller/implementation/mock matrix and distinguish test-only helpers. Exclude feedback policy/content, upload transport, persistence/schema, rollout mutation, general thread inspection, lifecycle state machines and public protocol changes.
   go_gate: GO requires a real surface or payload reduction, complete caller/impl/mock evidence, a local deletion or signature narrowing with no replacement abstraction, and focused compile/behavior coverage. Fixed reviewer approval required before edits.
   invariants: Feedback subtree selection, guardian rollout lookup, session source, live rollout path fallback/error semantics, upload ordering, redaction/content and all external APIs remain exact.
   forbidden_paths: No new facade, aggregate DTO, cache, compatibility shim, schema/state change, behavior rewrite or migration of unrelated inspection capabilities. If every method/field has a distinct production consumer, return NO-GO.
-  next_action: Owner is building the read-only matrix and will seek fixed-reviewer design approval before any edit if the GO gate is met.
+  discovery: Candidate GO. Subtree ids, live rollout path and guardian trunk rollout path each have distinct per-thread production consumers and are retained. `session_source` has one consumer in feedback upload, but is process-scoped immutable composition data rather than a live-thread fact; the same `MessageProcessorArgs.session_source` already seeds `ThreadService` at the shared composition root.
+  design: Remove only `session_source` from `LiveThreadFeedbackRuntime` and its State/Service forwarding implementations. Inject the existing immutable `SessionSource` directly into the private `FeedbackRequestProcessor` at its sole construction point and clone that field into upload options. No new trait, DTO, facade, cache, compatibility shim or schema/state.
+  before_after: Feedback runtime surface 4 methods -> 3 true feedback live-metadata methods. Delete two forwarding implementations and one indirect read; preserve the same copied value, owner lifetime and sole consumer.
+  review: Fixed reviewer implementation-before-edit design review in progress. Any finding that direct immutable injection changes authority/freshness/error semantics or constitutes a new cache forces NO-GO.
+  next_action: Await fixed-reviewer design verdict; no production edit before PASS.
   validation: Pending discovery.
   commit: pending
 
