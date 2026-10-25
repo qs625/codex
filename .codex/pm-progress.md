@@ -35,7 +35,7 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `beb52d84a`; performance-185 fixed request-body serialization without changing execute/stream response contracts
   files: `codex-rs/transport-client/src/transport.rs` execute/stream request dispatch and response metadata/error mapping only
   base_commit: beb52d84a
-  status: go_pending_predesign_review
+  status: predesign_pass_pending_implementation
   objective: Determine whether execute and stream duplicate one coherent request-dispatch or response-metadata/error-mapping boundary that can be shared without obscuring their buffered-versus-streaming distinction; return one GO candidate or NO-GO.
   constraints: Read-only discovery. Exclude request JSON preparation already optimized by performance-185, stream body buffering, retry ownership, protocol/schema changes, telemetry/redaction changes and public transport trait redesign.
   go_gate: GO requires materially duplicated production logic with identical ordering/error semantics, a private single-purpose helper that reduces drift and code without new state/abstraction layers, and focused execute/stream parity coverage.
@@ -45,8 +45,9 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   before_after_ownership: Before, each public method independently owns an identical 11-line Request-to-reqwest::Response dispatch block. After, both move Request into one private async `dispatch` helper that returns the untouched response plus original URL; each caller still exclusively owns and processes the response body using its existing distinct path.
   implementation_shape: Extract only a private single-purpose async dispatch helper. Keep status/header capture, final URL, buffered bytes, streaming chunks and non-success body decoding in the original public methods.
   rejected_scope: Do not combine response metadata or HTTP error mapping: execute captures final URL and uses buffered bytes/strict UTF-8 while stream uses response text and exposes a live bytes stream. Sharing those would require callbacks/enums and obscure real ownership differences.
-  next_action: Obtain fixed-reviewer pre-design approval, then implement only the dispatch helper with execute/stream parity and explicit body/error-difference coverage.
-  validation: Read-only production/caller/test inspection completed on clean checkout; no files changed and no commands beyond inspection were run.
+  predesign_review: PASS. Private async dispatch may own Request, create owned trace context before moving it, preserve exact TRACE-to-original-URL-to-build-to-send/map_error order and return the untouched owned response plus original URL. It must not read status, headers or body; the observer does not cross await and the send cancellation point remains unchanged.
+  next_action: Implement only the approved dispatch helper and focused body-variant/status/header/redirect/UTF-8/build-network-timeout/stream-chunk parity coverage; obtain final review, validate and commit.
+  validation: Read-only production/caller/test inspection completed on clean checkout; fixed reviewer pre-design PASS; no implementation files changed yet.
   commit: none
 
 - id: performance-187-curated-archive-extraction-hotspot-discovery
