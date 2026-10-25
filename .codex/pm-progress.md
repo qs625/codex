@@ -36,20 +36,20 @@ Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha
 
 - id: code-health-221-small-live-runtime-boundary-audit
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_boundary_discovery
   depends_on: canonical main `4465ca2d6`; independent of completed activity snapshot work
   files: `LiveThreadTerminalRuntime`, `LiveThreadPresentationRuntime`, `LiveThreadStateRuntimeSource`, their implementations, production callers and direct mocks/tests
   base_commit: 4465ca2d6
-  status: dispatched_read_only
-  objective: Select at most one real production deletion or narrowing candidate among three single-method live-runtime boundaries, or return NO-GO for all.
+  status: implementation_dispatched_after_pre_edit_review
+  objective: Delete the single-method `LiveThreadTerminalRuntime` trait and preserve its exact behavior as a `ThreadService` inherent async method.
   design_intent: Distinguish redundant forwarding from necessary narrow authority. GO must reduce API, clone or lookup complexity without exposing concrete thread/session/state ownership.
   invariants: Terminal update ordering/errors, live-name reads without persisted-history loading, and optional/disabled state-db capability semantics remain exact.
   forbidden_paths: No concrete `ThreadServiceState`/Session dependency at callers, helper/facade/extension trait/schema/state addition, authority merging, full display snapshot substitution for name lookup, or disabled-state-db panic.
-  next_action: Owner performs exact trait/caller/implementation/mock/complexity matrices and seeks fixed-reviewer approval before any edit.
-  validation: Pending discovery; dev was synchronized to canonical `4465ca2d6` and tracked clean except its existing untracked artifacts.
+  next_action: Owner performs the exact three-file implementation, fixed-reviewer actual-diff/final review, focused terminal/API validation and debug app-server build, then commits in dev.
+  validation: The terminal trait has one `ThreadServiceState` implementation, one pure `ThreadService` delegate, one production caller already holding `Arc<ThreadService>`, no mocks/generic/trait-object consumers, and one object-safety placeholder. The inherent method can preserve the same native lookup, preferred-size write and error ordering while removing more than 20 lines and one public trait. Fixed reviewer PASSed this GO gate. Presentation remains necessary for multiple trait-object consumers, mocks and external/native name authority; StateRuntimeSource remains necessary for roughly 27 optional state-db callers and disabled-None semantics.
   commit: pending
 
 - id: code-health-220-live-activity-snapshot-adjacent-audit
