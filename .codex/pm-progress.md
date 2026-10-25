@@ -40,6 +40,26 @@ Performance tranche 229 is installed effective in Runtime Capsule `sha256:816efe
 
 ## Active Work
 
+- id: performance-233-websocket-incremental-baseline-clone-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `547a28351`; follows merged performance-232 in the same private WebSocket incremental path
+  files: `codex-rs/model-service/src/client/websocket.rs` incremental baseline/prefix comparison and direct tests only
+  base_commit: 547a28351
+  status: dispatching
+  objective: Determine whether the reusable-WebSocket incremental path can eliminate the temporary owned concatenated baseline built by cloning `previous_request.input` and `last_response.items_added`, while preserving exact suffix/source behavior; otherwise return NO-GO.
+  design_intent: Compare the request prefix against the two existing borrowed baseline segments and derive the same suffix offset without allocating or copying the baseline.
+  problem_model: After non-input request properties match, the current path appears to clone the full previous input and clone/append all response-added items solely to call `starts_with` and obtain the combined length. The audit must prove these vectors are immutable and live long enough, and that no downstream owner consumes the concatenated baseline.
+  invariants: Full-versus-incremental selection, response item ordering/equality, empty-delta policy, exact suffix and aligned `input_sources`, mismatch traces, stale/closed/unauthorized retry, HTTP fallback, `previous_response_id`, and canonical `last_request` remain exact.
+  forbidden_paths: No mutation/consumption of stored request or last response, iterator collection into another buffer, source-sidecar change, request/schema/API change, generalized abstraction, cross-attempt cache, altered retry/session state or combining with another optimization.
+  go_gate: GO requires complete producer/lifetime/consumer closure, exact before/after item clone/allocation counts for matched and mismatched prefixes, a simplest sufficient borrowed segmented-prefix implementation, fixed reviewer pre-edit PASS and focused coverage across first-segment mismatch, second-segment mismatch, exact/empty delta, non-empty suffix and source alignment.
+  next_action: Owner obtains fixed reviewer GO/NO-GO before editing.
+  validation: pending
+  commit: none
+
 - id: performance-232-model-request-payload-ownership-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
