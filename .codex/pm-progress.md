@@ -50,6 +50,26 @@ Performance tranches 249 and 250 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-251-legacy-finalized-suffix-api-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_code_health_discovery
+  depends_on: canonical main `a4a2e9ebb`; follows installed performance-250 direct suffix construction
+  files: `model-service-api` legacy finalized input suffix type/helpers, all repository consumers/tests and public export surface only
+  base_commit: a4a2e9ebb
+  status: in_progress_read_only_discovery
+  objective: Determine whether `FinalizedResponsesInputSuffix`, `FinalizedResponsesApiRequest::input_suffix`, and `FinalizedResponsesWsRequest::set_previous_response` are now production-dead compatibility surface after direct suffix construction, and whether they plus their obsolete test can be deleted completely; otherwise return NO-GO.
+  design_intent: Remove the superseded raw-override-shaped API so future callers cannot reintroduce full-then-overwrite payload construction.
+  problem_model: Performance-250 moved production strict-prefix construction to a finalized API request constructor. The older suffix object and setter may now exist only for one direct unit test, but public crate exports or external workspace consumers could still make them contractual.
+  invariants: Current finalized full/suffix constructors, source alignment, previous-response selection, serialized bytes, all HTTP/WS runtime behavior and direct supported raw/finalized entrypoints remain exact.
+  forbidden_paths: No replacement abstraction, no API rename, no change to the new recoverable suffix constructor/error, no consumer behavior edit, no protocol/schema change, no unrelated test cleanup and no speculative downstream breakage.
+  go_gate: GO requires repository-wide consumer/export inventory proving the three symbols are unused outside their defining module and one obsolete test, evidence the crate is workspace-internal rather than a supported external SDK surface, exact deleted API/test lines, fixed reviewer pre-edit PASS and focused model-service-api plus WebSocket compile/test coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-250-websocket-incremental-request-clone-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
