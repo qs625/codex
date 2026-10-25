@@ -859,7 +859,7 @@ impl ThreadRequestProcessor {
         Ok(Some(project_thread_from_runtime_snapshots(
             thread_id,
             live_snapshot,
-            &display_snapshot,
+            display_snapshot,
             include_turns,
         )))
     }
@@ -1167,53 +1167,57 @@ fn runtime_restart_history(
 pub(crate) fn project_thread_from_runtime_snapshots(
     thread_id: ThreadId,
     live_snapshot: &thread_service_api::LiveThreadSnapshot,
-    display_snapshot: &thread_service_api::LiveThreadDisplaySnapshot,
+    display_snapshot: thread_service_api::LiveThreadDisplaySnapshot,
     include_turns: bool,
 ) -> Thread {
+    let thread_service_api::LiveThreadDisplaySnapshot {
+        items,
+        token_usage,
+        context_usage,
+        active_subscription_events_start,
+        presentation,
+    } = display_snapshot;
     let mut thread = build_thread_from_live_snapshot(thread_id, live_snapshot);
-    let presentation = &display_snapshot.presentation;
     thread.forked_from_id = presentation.forked_from_id.map(|id| id.to_string());
-    thread.preview.clone_from(&presentation.preview);
-    thread.name.clone_from(&presentation.name);
+    thread.preview = presentation.preview;
+    thread.name = presentation.name;
     thread.created_at = presentation.created_at;
     thread.updated_at = presentation.updated_at;
-    thread.cli_version.clone_from(&presentation.cli_version);
-    thread.git_info = presentation.git_info.clone().map(|info| ApiGitInfo {
+    thread.cli_version = presentation.cli_version;
+    thread.git_info = presentation.git_info.map(|info| ApiGitInfo {
         sha: info.commit_hash.map(|sha| sha.0),
         branch: info.branch,
         origin_url: info.repository_url,
     });
     thread.skills = presentation
         .skills
-        .iter()
-        .cloned()
+        .into_iter()
         .map(Into::into)
         .collect();
-    apply_thread_stats_from_rollout_items(&mut thread, &display_snapshot.items);
+    apply_thread_stats_from_rollout_items(&mut thread, &items);
     thread.active_command_items = None;
-    populate_projected_display_turns_from_rollout_items(&mut thread, &display_snapshot.items);
-    let active_subscriptions = display_snapshot
-        .active_subscription_events_start
+    let active_subscriptions = active_subscription_events_start
         .checked_sub(1)
-        .and_then(|index| display_snapshot.items.get(index))
+        .and_then(|index| items.get(index))
         .and_then(|item| match item {
             RolloutItem::SessionMeta(meta) => meta.meta.subscriptions.as_deref(),
             _ => None,
         })
         .unwrap_or_default();
-    let subscription_events = display_snapshot
-        .items
-        .get(display_snapshot.active_subscription_events_start..)
+    let subscription_events = items
+        .get(active_subscription_events_start..)
         .unwrap_or_default();
-    thread.active_subscription_items = Some(active_subscription_items_from_rollout_items(
+    let active_subscription_items = active_subscription_items_from_rollout_items(
         active_subscriptions,
         subscription_events,
-    ));
+    );
+    populate_projected_display_turns_from_owned_rollout_items(&mut thread, items);
+    thread.active_subscription_items = Some(active_subscription_items);
     apply_active_command_items_from_projected_thread(&mut thread);
-    if let Some(token_usage) = display_snapshot.token_usage.clone().map(Into::into) {
+    if let Some(token_usage) = token_usage.map(Into::into) {
         thread.token_usage = Some(token_usage);
     }
-    thread.context_usage = display_snapshot.context_usage.clone().map(Into::into);
+    thread.context_usage = context_usage.map(Into::into);
     if !include_turns {
         thread.turns.clear();
     }
@@ -1514,6 +1518,24 @@ mod tests {
         subscription_id: &str,
         unsubscribed: Option<bool>,
     ) -> RolloutItem {
+        completed_schedule_event_for_turn(
+            thread_id,
+            "turn-1",
+            id,
+            tool,
+            subscription_id,
+            unsubscribed,
+        )
+    }
+
+    fn completed_schedule_event_for_turn(
+        thread_id: ThreadId,
+        turn_id: &str,
+        id: &str,
+        tool: &str,
+        subscription_id: &str,
+        unsubscribed: Option<bool>,
+    ) -> RolloutItem {
         let output = match unsubscribed {
             Some(unsubscribed) => serde_json::json!({
                 "subscription_id": subscription_id,
@@ -1526,7 +1548,7 @@ mod tests {
         RolloutItem::EventMsg(EventMsg::BuiltinToolCallCompleted(
             protocol::protocol::BuiltinToolCallDisplayEvent {
                 thread_id,
-                turn_id: "turn-1".to_string(),
+                turn_id: turn_id.to_string(),
                 id: id.to_string(),
                 tool: tool.to_string(),
                 arguments: serde_json::json!({}),
@@ -1581,6 +1603,14 @@ mod tests {
     fn display_projection_uses_subscription_baseline_and_only_replays_suffix_events() {
         let thread_id = ThreadId::new();
         let items = vec![
+            completed_schedule_event_for_turn(
+                thread_id,
+                "active-subscriptions",
+                "stale-sidecar-subscribe",
+                "schedule_subscribe",
+                "stale",
+                None,
+            ),
             completed_schedule_event(
                 thread_id,
                 "old-unsubscribe",
@@ -1615,14 +1645,14 @@ mod tests {
         ];
         let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
             items,
-            active_subscription_events_start: 2,
+            active_subscription_events_start: 3,
             ..Default::default()
         };
 
         let thread = project_thread_from_runtime_snapshots(
             thread_id,
             &live_snapshot_for_projection(thread_id),
-            &display_snapshot,
+            display_snapshot,
             false,
         );
         let active_ids = thread
@@ -1660,7 +1690,7 @@ mod tests {
         let thread = project_thread_from_runtime_snapshots(
             thread_id,
             &live_snapshot_for_projection(thread_id),
-            &display_snapshot,
+            display_snapshot,
             false,
         );
 
@@ -1701,7 +1731,7 @@ mod tests {
         let thread = project_thread_from_runtime_snapshots(
             thread_id,
             &live_snapshot_for_projection(thread_id),
-            &display_snapshot,
+            display_snapshot,
             false,
         );
         let active_items = thread
@@ -1876,13 +1906,13 @@ mod tests {
         let with_turns = project_thread_from_runtime_snapshots(
             thread_id,
             &live_snapshot,
-            &display_snapshot,
+            display_snapshot.clone(),
             true,
         );
         let without_turns = project_thread_from_runtime_snapshots(
             thread_id,
             &live_snapshot,
-            &display_snapshot,
+            display_snapshot,
             false,
         );
         let mut expected_without_turns = with_turns.clone();

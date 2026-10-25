@@ -297,7 +297,7 @@ pub(super) async fn handle_thread_rollback_failed(
 pub(super) fn thread_rollback_response_from_live_snapshots(
     thread_id: ThreadId,
     live_snapshot: &thread_service_api::LiveThreadSnapshot,
-    display_snapshot: &thread_service_api::LiveThreadDisplaySnapshot,
+    display_snapshot: thread_service_api::LiveThreadDisplaySnapshot,
     loaded_status: ThreadLifecycleStatus,
 ) -> ThreadRollbackResponse {
     let mut thread = crate::request_processors::project_thread_from_runtime_snapshots(

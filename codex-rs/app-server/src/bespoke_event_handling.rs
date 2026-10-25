@@ -922,7 +922,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                     let response = thread_rollback_response_from_live_snapshots(
                         conversation_id,
                         &live_thread_snapshot,
-                        &display_snapshot,
+                        display_snapshot,
                         loaded_status,
                     );
 
