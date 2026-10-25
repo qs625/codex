@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-208 NO-GO record; evidence from its cold-history consumer map; independent of pending performance-207 delivery
   files: `thread_from_stored_thread` and the immediate rollout-item projection helpers for usage/context usage, stats and persisted lifecycle fallback; minimum direct tests only
   base_commit: 065cfc5b9
-  status: owner_complete_pending_pm_acceptance
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether the same cold rollout history is traversed or reconstructed more than once for usage/context usage, stats and lifecycle fallback, and whether at most one pass can be safely removed or fused using existing facts; otherwise return NO-GO.
   constraints: Trace exact iteration counts and shared derived facts for normal, missing-status fallback and includeTurns true/false paths. Exclude history load/parse, resume/restart diagnostics, final turns population, store/schema/query, protocol and broad projector/runtime redesign.
   go_gate: GO requires a reachable O(H) redundant pass or reconstruction, proof that existing outputs can be produced without changing authority/order, a local design with quantified before/after traversals and deterministic parity coverage. Reviewer must approve before edits.
@@ -47,7 +47,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   design: Extract narrow per-item token and tri-state context projectors, keep the public independent latest-value helpers delegating to them, and make only `apply_thread_usage_from_rollout_items` run one reverse loop with separate resolved flags. TokenCount(None) remains unresolved; zero ContextUsage and Compacted resolve context to none while token scanning may continue.
   before_after: Usage projection visits `Kt + Kc` items before, worst-case `2H`; after it visits `max(Kt,Kc)`, worst-case `H`, saving `min(Kt,Kc)` visits with no new collection, vector or turn reconstruction. Stats, lifecycle and final turn population are unchanged.
   review: Fixed reviewer approved the design before edits, gave final exact-diff PASS and confirmed the rustfmt-finalized diff; no findings or abstraction expansion.
-  next_action: PM exact-diff acceptance and canonical Git merge.
+  merge: canonical main merge commit `8ee800ca2`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `8ee800ca2`; installed Runtime Capsule remains `sha256:0a0efd2fb4518c7a92e5f0d3d0404ee9c7a8086f88e03a44b76e65362ed854f4` from source `201da4f2de7d55a51ff7248d39846e57cd30137f`.
+  next_action: Batch with pending performance-207 in the next complete Runtime Capsule.
   validation: Combined deterministic parity regression 1/1; token replay 3/3; context replay 10/10; persisted lifecycle 11/11; stored-thread projection 5/5; two exact cold includeTurns/summary integrations PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS. Cargo.lock ordering churn restored.
   commit: `582c62fd2`
 
