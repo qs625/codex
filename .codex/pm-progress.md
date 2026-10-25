@@ -34,20 +34,20 @@ Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha
 
 - id: code-health-219-narrow-live-runtime-candidate-selection
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_candidate_selection
   depends_on: canonical main `13ecd5229`; independent of dev-2/dev-3 unmerged work
   files: one not-yet-audited narrow `LiveThread*` runtime trait, its direct implementation, production callers and mocks/tests; exact target pending selection
   base_commit: 13ecd5229
-  status: dispatched_read_only
-  objective: Select at most one high-confidence production surface deletion or narrowing candidate from the remaining narrow live-thread runtime boundaries, or return NO-GO.
+  status: implementation_dispatched_after_pre_edit_review
+  objective: Remove the invariant `LiveThreadActivitySnapshot::manager_available` field while preserving the activity method and the agent-runtime lifecycle inputs/state machine.
   design_intent: Require an exact caller/implementation/mock matrix and favorable before/after complexity before any edit. Prefer a real production boundary reduction; do not manufacture a tranche by moving test helpers or spreading parameters across callers.
   invariants: Existing native/external routing, error propagation, ordering, async-input behavior, model-visible history and lifecycle semantics remain exact.
   forbidden_paths: No helper/facade/extension trait, schema or state addition; no mechanical rename, broad protocol/state-machine rewrite, test-only API shuffle, or reopening Inspection/Turn/Command/Goal/Usage/Feedback-session-source/Memory-token-usage conclusions.
-  next_action: Owner performs read-only candidate selection and sends any GO candidate through the fixed reviewer before edits.
-  validation: Pending discovery; tracked dev tree was clean at dispatch except the pre-existing untracked `apps/root-worker-prototype/artifacts/`.
+  next_action: Owner implements the exact three-file deletion, obtains fixed-reviewer final review, runs focused lifecycle/API checks plus debug app-server build, and commits in the dev checkout.
+  validation: Pre-edit matrix found the sole `ThreadServiceState` implementation hard-codes the field true for both native found/missing snapshots. Both production callers first route external threads and require successful `Weak` manager upgrade; upgrade failure already returns `ThreadLifecycleInputs::default()` to express manager unavailable. The second caller reads only `thread_found`. There are no other implementations, mocks or fixtures. Fixed reviewer PASSed the GO gate. Expected scope is `thread-service-api/src/lib.rs`, `thread-service/src/thread/manager.rs`, and `thread-service/src/agent/control.rs`; `agent-runtime` lifecycle inputs/state machine, external routing and all other snapshot fields remain untouched.
   commit: pending
 
 - id: code-health-218-live-command-submit-surface-discovery
