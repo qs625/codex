@@ -27,7 +27,6 @@ use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary;
-use protocol::config_types::WindowsSandboxLevel;
 use protocol::error::Result as CodexResult;
 use protocol::models::ActivePermissionProfile;
 use protocol::models::PermissionProfile;
@@ -134,7 +133,6 @@ pub struct CodexThreadTurnContextOverrides {
     pub sandbox_policy: Option<SandboxPolicy>,
     pub permission_profile: Option<PermissionProfile>,
     pub active_permission_profile: Option<ActivePermissionProfile>,
-    pub windows_sandbox_level: Option<WindowsSandboxLevel>,
     pub model_provider: Option<String>,
     pub model: Option<String>,
     pub effort: Option<Option<ReasoningEffort>>,

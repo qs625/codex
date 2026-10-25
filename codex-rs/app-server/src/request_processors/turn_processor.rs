@@ -854,7 +854,6 @@ impl TurnRequestProcessor {
                         permission_profile: permission_profile.clone(),
                         active_permission_profile: active_permission_profile.clone(),
                         profile_workspace_roots: profile_workspace_roots.clone(),
-                        windows_sandbox_level: None,
                         model_provider: model_provider.clone(),
                         model: model.clone(),
                         effort,
