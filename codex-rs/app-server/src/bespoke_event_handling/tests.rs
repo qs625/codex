@@ -114,7 +114,6 @@
                 active_permission_profile: None,
                 cwd: test_path_buf("/tmp").abs(),
                 workspace_roots: Vec::new(),
-                profile_workspace_roots: Vec::new(),
                 ephemeral: false,
                 reasoning_effort: None,
                 personality: None,

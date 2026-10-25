@@ -130,7 +130,6 @@ fn live_thread_snapshot_for_config(
             active_permission_profile: config.permissions.active_permission_profile(),
             cwd: config.cwd.clone(),
             workspace_roots: config.workspace_roots.clone(),
-            profile_workspace_roots: Vec::new(),
             ephemeral: config.ephemeral,
             reasoning_effort: config.model_reasoning_effort,
             personality: config.personality,
