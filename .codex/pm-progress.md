@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-194-live-thread-read-snapshot-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `34caaed6e`; follows installed display-ownership tranche but changes no shared contract
+  files: loaded/running `thread/read` and `thread/turns/list` live snapshot path across thread-service display runtime and immediate app-server projection only
+  base_commit: 34caaed6e
+  status: discovery_in_progress
+  objective: Identify at most one repeated full-display/history clone or O(items) projection of the same immutable live snapshot within one loaded-thread read request; otherwise return NO-GO.
+  constraints: Read-only discovery. Trace authoritative live snapshot acquisition and one projection to each wire response. Exclude cold/persisted restore, lifecycle routing changes, schema, pagination, UI, caching and thread-provider redesign.
+  go_gate: GO requires a reachable production request, identical payload-sized work repeated after one stable live snapshot, exact include-turns/active-item/usage/error evidence, a simplest sufficient existing-boundary fix and deterministic structural coverage.
+  invariants: Loaded-thread authority, snapshot consistency and ordering, turns/items/active command/subscription state, presentation, token/context usage, includeTurns behavior, errors and wire schema remain exact.
+  forbidden_paths: No borrowed response across await, shared mutable snapshot, cache, cold/live merge restoration, schema change, lifecycle/provider branch or wall-clock-only evidence.
+  next_action: Owner reports one GO candidate with ownership/projection counts and test seam, or NO-GO showing why each O(items) pass is semantically distinct. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: performance-193-tool-output-fanout-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
