@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `9947ecaf4`; follows performance-201 but excludes lifecycle/source ownership already optimized
   files: `project_listed_threads` fallback model-provider ownership and the immediate stored-thread projector call only
   base_commit: 9947ecaf4
-  status: pre_design_review_pass_implementation_pending
+  status: reviewer_pass_pending_merge
   objective: Determine whether `project_listed_threads` performs an avoidable fallback-provider String clone per accepted row, whether the value can be safely borrowed across the buffered futures, and whether row-local provider presence permits a still simpler conditional path; otherwise return NO-GO.
   constraints: Read-only ownership/lifetime trace for normal and `useStateDbOnly` list projection. Exclude stored-row source/lifecycle work, history/Git/live overlays, store query/page/cursor, protocol/schema and generic projector redesign.
   go_gate: GO requires a reachable O(accepted rows) allocation, proof that no future/consumer requires independent String ownership, a local lifetime-safe borrowing or conditional fix, exact fallback semantics and deterministic structural coverage.
@@ -49,9 +49,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   truth_table: Nonempty stored provider always wins regardless of fallback; empty stored provider uses the fallback, including preserving empty fallback as empty. Normal and `useStateDbOnly` share this exact path.
   risk: Borrow is valid only because futures remain inside the local buffered collect and do not require `'static`; any future spawn/escape would require re-evaluation. Keep concurrency and helper ownership unchanged.
   pre_design_review: PASS. Fixed reviewer confirmed `buffered(...).collect().await` has no `Send`/`'static` requirement, all captures remain shared borrows, `move` can explicitly copy the `&str` and `&self`, and the projector should remain the sole provider authority. Exact-empty triggers fallback; whitespace counts as present. A single helper-level four-case table is sufficient.
-  next_action: Owner removes the outer and per-row String clones using an explicit borrowed `&str` capture, adds one four-case projector truth-table test, runs focused tests/check/debug build, obtains fixed-reviewer exact-diff PASS and commits.
-  validation: Complete normal/metadata-only ownership and lifetime trace; tracked clean; no tests/build required for discovery.
-  commit: none
+  implementation: `project_listed_threads` now borrows the configured fallback provider as `&str` and explicitly captures the shared reference in the local async map, removing the outer and per-row owned String clones without changing buffering or projector authority. One direct four-case table locks stored-wins, whitespace, fallback and both-empty behavior.
+  review: Fixed reviewer exact-diff final PASS with no blocking findings; borrow lifetime, shared `self` access, iterator laziness/concurrency, wire/error/diagnostic semantics and the truth table match the approved design.
+  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  validation: Direct provider truth-table test, normal provider-filter integration and state-db-only integration PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS.
+  commit: `3029dc83042bc838a7e7dcac01861f5a7f9ed1dd`
 
 - id: code-health-202-failed-turn-auto-retry-fixture-diagnosis
   owner: /self/owner_dev
