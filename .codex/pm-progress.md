@@ -47,14 +47,14 @@ Code-health tranche 226 is installed effective in Runtime Capsule `sha256:e39cc8
   depends_on: canonical main `0cac3cfcc`; independent of installed code-health-226 and closed snapshot audits
   files: root-worker renderer entry/import graph, Vite production bundle evidence, at most one secondary-surface lazy boundary and direct tests
   base_commit: 0cac3cfcc
-  status: discovery_dispatched
+  status: implementation_dispatched_after_pre_edit_review
   objective: Identify at most one large module or subtree that is eagerly included in the initial renderer entry but only required after opening a secondary surface; otherwise return NO-GO.
   design_intent: Reduce initial renderer parse/download work through an existing product boundary, without changing visible behavior or inventing loading state.
   invariants: Initial conversation/sidebar availability, routing, RightPanel/Terminal/Browser behavior, keyboard shortcuts, errors, accessibility, preload/IPC security and production chunk loading remain exact.
   forbidden_paths: No arbitrary manualChunks reshuffle, dependency/version change, preload/main/IPC change, new loading UI/state machine, feature removal, duplicate component path, speculative micro-chunking, source-map-only estimate or wall-clock-only claim.
   go_gate: GO requires production bundle/import-graph evidence, a reachable secondary-only module, exact before/after initial-entry byte/module ownership, an existing Suspense/loading/error boundary or proof none is needed, and focused interaction plus production-build coverage. Fixed reviewer pre-edit PASS is required.
-  next_action: Owner builds/inspects the production bundle and import graph read-only, then obtains fixed reviewer GO/NO-GO before any source edit.
-  validation: pending
+  next_action: Owner implements the approved one-file `App.tsx` lazy boundary, completes fixed-reviewer actual-diff/post-validation review, focused frontend validation and production bundle comparison, then commits in dev.
+  validation: Baseline Vite 7.3.3 production build contains 412 modules: entry 737,652 raw / 223,662 gzip; CSS 124,082 / 21,740; existing dynamic RightPanel 95,347 / 27,800; xterm 329,310 / 82,710; addon-fit 1,214 / 510. The sole candidate chain is `index.html -> main.tsx -> App.tsx -> SettingsPanel.tsx -> qrcode + account/config/android helpers`; the panel and three helpers have no other production owner, default `isSettingsOpen` is false, and only the Sidebar Settings footer opens it. A source-neutral Vite comparison moved that subtree behind the existing lazy/Suspense product boundary: entry 676,591 raw / 203,638 gzip, reducing 61,061 raw / 20,024 gzip (8.28% / 8.95%), with a 60,948 / 19,835 Settings chunk and unchanged existing chunks/CSS. The approved edit is only `App.tsx`: replace the static named import with `React.lazy` named-to-default mapping and wrap the existing open gate in `Suspense fallback={null}`. Overlay gating remains immediate; close/unmount and reopen state semantics remain exact. Fixed reviewer pre-edit PASSed.
   commit: pending
 
 - id: performance-228-loaded-thread-projection-pass-audit
