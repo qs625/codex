@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: performance-198 NO-GO evidence; canonical main `e3f381ab2`
   files: `paginate_thread_turns` structural allocation/index selection and direct unit tests only
   base_commit: e3f381ab2
-  status: implementation_in_progress
+  status: reviewer_pass_pending_merge
   objective: Determine whether the current O(H) `Vec<(usize, Turn)>` allocation and H shallow Turn moves can be replaced by index/range selection plus consuming drain/iteration without changing any cursor or ordering behavior; otherwise return NO-GO.
   constraints: Read-only. This is a structural allocation optimization, not a payload clone claim. Cover empty/default/clamped limits, Asc/Desc, forward/backward cursors, anchor exclusion, last page and invalid anchors.
   go_gate: GO requires an exact algebraic mapping from existing filtering/reversal to source indices and output order, zero extra O(H) allocation, no extra full sort/reverse, and a direct exhaustive table-test seam.
@@ -47,9 +47,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   formulas: Asc start is 0/a/a+1 and selected `[s,min(s+L,n))`; next anchor is last selected when more remain, backwards is first selected. Desc exclusive end is n/a+1/a and selected `[e-min(e,L),e)` in reverse order; next anchor is the last output/source start when older items remain, backwards is first output/source e-1.
   before_after: Auxiliary allocations O(H) keyed Vec + O(P) page -> O(P) page only; shallow moves H+P -> P; Desc reverse H -> P. Payload clones/bytes remain 0 -> 0 and time remains O(H) due anchor scan/drop.
   pre_design_review: PASS. Formulas exactly match current Asc retain and Desc reverse+retain behavior. Preserve empty→parse→clamp→first-anchor validation order; compute cursor bytes from immutable source endpoints before consuming; use saturating/min arithmetic, explicit O(P) capacity and page-only reverse.
-  next_action: Owner replaces only the keyed allocation stage, adds direct exhaustive pagination table tests, runs focused app-server tests/check/debug build, then obtains fixed-reviewer exact-diff PASS before commit.
-  validation: complete state/ownership/algebra trace with n=5 sanity matrix; tracked clean; no tests/build required
-  commit: none
+  implementation: Pagination now computes source `[start,end)` and cursor endpoint indices before consuming the owned Turn Vec, allocates only an explicitly sized O(P) response Vec, moves selected Turns once, and reverses only Desc pages. Empty/error/anchor/limit ordering remains exact.
+  review: Fixed reviewer exact-diff PASS; Asc/Desc formulas, endpoint cursors, duplicate first-match and direct test scope have no blocking findings.
+  next_action: PM exact-diff acceptance and Git merge `8656e2a9605f8c49ff59ec55a5055acc06b7524e` into canonical main, then record low-risk Capsule boundary.
+  validation: Six direct pagination tests plus forward/backward, items-view and rollback invalid-anchor integrations PASS; `cargo check -p app-server`, debug app-server build, target rustfmt and diff check PASS.
+  commit: `8656e2a9605f8c49ff59ec55a5055acc06b7524e`
 
 - id: performance-198-thread-turns-page-ownership-hotspot-discovery
   owner: /self/owner_dev
