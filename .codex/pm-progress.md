@@ -36,8 +36,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main after performance-211 NO-GO record; follows installed performance-205 and excludes its dead metadata-only active-turn snapshot
   files: loaded/running `thread/read` after authoritative `ThreadReadView` acquisition through final live lifecycle/status/usage/active-turn overlay; immediate narrow runtime read methods and tests only
-  base_commit: pending canonical documentation commit
-  status: pending_dispatch
+  base_commit: 884437cc5
+  status: discovery_in_progress
   objective: Identify at most one pair of live facts fetched from the same underlying runtime state through redundant lock/snapshot/await round trips during one thread/read final overlay, and determine whether an existing narrow copied snapshot can serve both; otherwise return NO-GO.
   constraints: Count exact runtime calls, locks and copied payloads for loaded includeTurns true/false and active/inactive turns. Exclude authoritative history acquisition, persisted/cold projection, thread/list/turns-list, protocol/schema and broad runtime API redesign.
   go_gate: GO requires reachable duplicate synchronization/snapshot work, proof the facts share one authority and observation point, an existing or strictly narrower local copied read, quantified before/after calls/locks and deterministic parity coverage. Reviewer approval required before edits.
