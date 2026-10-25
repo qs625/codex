@@ -59,16 +59,36 @@ Performance tranches 249 and 250 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `7ae0b459d`; independent of closed public suffix API audit
   files: model-service `Prompt::get_formatted_responses_input` formatted item/source tuple collection, final unzip handoff and direct tests only
   base_commit: 7ae0b459d
-  status: owner_complete_pending_canonical_merge
+  status: merged_pending_capsule_delivery
   objective: Determine whether prompt formatting builds an intermediate `(ResponseItem, ModelInputItemReference)` Vec solely to unzip it into final aligned item/source Vecs, and whether direct unzip or another local iterator handoff can deterministically remove that transient collection; otherwise return NO-GO.
   design_intent: Remove one same-purpose intermediate representation from every request-formatting pass while preserving the original reusable Prompt and exact source-sidecar alignment.
   problem_model: Formatting legitimately clones/transforms/drops borrowed prompt input because Prompt survives retries. A candidate exists only after those semantics, where the same formatted pair stream may be collected and immediately unzipped without another consumer.
   invariants: Exact formatted provider-visible items/order, freeform apply-patch shell-output rewriting, filtering/drop policy, source-sidecar values/alignment, prompt reuse across retry/fallback, previous-response suffix behavior, ownership/drop/panic semantics and error timing remain exact.
   forbidden_paths: No prompt/history/quarantine policy change, no move out of borrowed Prompt, no compatibility-pass work, no retry/fallback change, no reserve/capacity hint that can regress sparse output, no new type/API/dependency, no unsafe and no wall-clock-only claim.
   go_gate: GO requires complete borrowed Prompt→formatted pair iterator→aligned output Vecs→prepared request closure, exact n/k traversal and logical-buffer counts, proof no other consumer observes the intermediate pairs, simplest direct iterator handoff, fixed reviewer pre-edit PASS and focused empty/keep/drop/transform/freeform/source-alignment/retry-reuse coverage.
-  next_action: Merge owner commit `d433da889290a6e75424c7aa354c96b92aedcfe9` into canonical main, independently rerun model-service lib tests, debug app-server build and diff check, restore any generated Cargo.lock ordering noise, then record pending Capsule delivery.
-  validation: Complete closure found `Prompt::get_formatted_responses_input` must borrow and clone the original n prompt items so the Prompt survives retry/fallback; each closure computes the source sidecar from the pre-format item, transforms/drops it, and yields k aligned pairs in order. The implementation terminal-unzips the unchanged iterator directly into mutable `items` and `sources`, preserves the freeform gate and its full post-format/filter timing by rewriting `items.iter_mut()`, and returns the two Vecs. For k>0 non-freeform, logical buffers fall 3→2 and element traversal falls n+k→n. With freeform enabled, the necessary k-item stateful rewrite remains, while the separate k-item unzip traversal and tuple buffer disappear. Empty/all-drop and large-sparse outputs receive no reserve/capacity hints. Source computation timing, transform/drop, order, sidecar alignment, rewrite semantics and Prompt reuse remain exact; compatibility, history/quarantine, retry/fallback, previous-response and transport are untouched. Fixed reviewer actual-diff PASSed with no findings. Owner validation passed 203 model-service lib tests, debug app-server build and diff check; generated Cargo.lock ordering noise was restored. No allocator, capacity or wall-clock claim is made.
-  commit: owner `d433da889290a6e75424c7aa354c96b92aedcfe9`; canonical merge pending
+  next_action: Batch this low-risk merge into the next Runtime Capsule delivery; current installed source remains `0ca72189ab7dd2009647a3ada3f9bbd2a2f00dcf`.
+  validation: Complete closure found `Prompt::get_formatted_responses_input` must borrow and clone the original n prompt items so the Prompt survives retry/fallback; each closure computes the source sidecar from the pre-format item, transforms/drops it, and yields k aligned pairs in order. The implementation terminal-unzips the unchanged iterator directly into mutable `items` and `sources`, preserves the freeform gate and its full post-format/filter timing by rewriting `items.iter_mut()`, and returns the two Vecs. For k>0 non-freeform, logical buffers fall 3→2 and element traversal falls n+k→n. With freeform enabled, the necessary k-item stateful rewrite remains, while the separate k-item unzip traversal and tuple buffer disappear. Empty/all-drop and large-sparse outputs receive no reserve/capacity hints. Source computation timing, transform/drop, order, sidecar alignment, rewrite semantics and Prompt reuse remain exact; compatibility, history/quarantine, retry/fallback, previous-response and transport are untouched. Fixed reviewer actual-diff PASSed with no findings. Owner and canonical independently passed 203 model-service lib tests, debug app-server build and diff check; generated Cargo.lock ordering noise was restored in both checkouts. No allocator, capacity or wall-clock claim is made.
+  delivery: Pending low-risk batch delivery after canonical merge `b2720c4b8`; current installed Runtime Capsule remains `sha256:346c04ad429279b8750364360996a55c4313083d6ff9d7349260fc3fff7d198d` from source `0ca72189ab7dd2009647a3ada3f9bbd2a2f00dcf`.
+  commit: owner `d433da889290a6e75424c7aa354c96b92aedcfe9`; canonical merge `b2720c4b8`
+
+- id: performance-253-prompt-transaction-kind-summary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: performance-252 canonical merge `b2720c4b8`; discovery began read-only from `7ae0b459d`
+  files: `model-service/src/client/prompt.rs` `unique_transaction_kinds`, its single prompt-formatting consumer and direct tests only
+  base_commit: 7ae0b459d
+  status: discovery_in_progress
+  objective: Determine whether transaction-kind summary construction and per-item lookup contain one removable full collection, repeated traversal or lookup cost while preserving exact typed transaction/source semantics; otherwise return NO-GO.
+  design_intent: Remove only an unnecessary temporary representation or duplicate operation from the existing prompt-formatting pass, without changing transaction classification.
+  problem_model: Prompt formatting first summarizes transaction kinds over the full borrowed input, then uses that summary while deriving source metadata before format/filter. A valid candidate must remain O(n), preserve all duplicate/missing/malformed behavior and compose with performance-252 direct unzip.
+  invariants: Exact provider-visible item/order, source values/alignment, transaction call/output matching, duplicate/missing/malformed handling, drop/transform, freeform rewrite timing, Prompt retry reuse and panic/error timing remain exact.
+  forbidden_paths: No history/quarantine/compatibility/protocol policy change, no move from borrowed Prompt, no cache/state/API/type/dependency/unsafe, no O(n²) replacement, no capacity hint and no duplicate performance-252 credit.
+  next_action: Owner_main completes the full producer-to-lookup closure and fixed reviewer pre-edit review for any GO; otherwise returns evidence-backed NO-GO without edits.
+  validation: Pending read-only discovery.
+  commit: none
 
 - id: code-health-251-legacy-finalized-suffix-api-audit
   owner: /self/owner_main
