@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ba02d5157`; independent of pending performance-196 delivery
   files: cold/unloaded `thread/turns/list` persisted history acquisition, compaction-aware page projection and direct tests only
   base_commit: ba02d5157
-  status: implementation_in_progress
+  status: reviewer_pass_pending_merge
   objective: Identify at most one repeated O(history-payload) full load, deep clone or complete projection of the same persisted history within one cold `thread/turns/list` request; otherwise return NO-GO.
   constraints: Read-only trace of one cold request, including cursor/page-size and compaction semantics. Exclude `thread/read`, loaded/live routing changes, protocol/schema, state-db freshness, rollout parser/recovery, caching and pagination redesign.
   go_gate: GO requires a reachable production request, identical payload work repeated without serving distinct page/compaction/error consumers, exact cursor and compact-boundary evidence, a simplest sufficient local fix and deterministic structural coverage.
@@ -48,9 +48,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   design: Add a shared owned Limited-normalization helper that stable-retains the existing predicate and performs identical legacy compact-summary synthesis. Preserve the borrowed builder for loaded/live and other callers by cloning then delegating. Add a cold-only owned turns-list reconstruction path and move items only after all awaits.
   before_after: Cold authoritative parse remains one; retained-item full-history deep clones 1 -> 0; extra full Vec allocation 1 -> 0; typed Turn projection remains one.
   pre_design_review: PASS. Keep borrowed and owned Limited filtering entrances separate so Full-only payloads are never needlessly cloned, but share one private legacy-compaction insertion helper. Add an owned display builder and make borrowed/owned turns-list reconstruction share the exact status-normalize, active-merge and latest-boundary prune tail. Move cold items only after lifecycle/status awaits.
-  next_action: Owner implements the shared normalization/tail boundaries and cold-only owned call, adds deterministic borrowed/owned equivalence coverage, runs focused app-server tests/check/debug build, then obtains fixed-reviewer exact-diff PASS before commit.
-  validation: production call/ownership/compaction/cursor trace complete; tracked clean; no tests/build required
-  commit: none
+  implementation: Cold turns-list now moves its owned rollout Vec into stable Limited filtering and one typed projection after all awaits. Borrowed and owned entrances share one legacy compact-summary insertion helper, while their reconstructions share the exact status-normalize, active-merge and latest-boundary prune tail. Loaded/live remains borrowed.
+  review: Fixed reviewer final PASS after production dead-code visibility and rustfmt checks; no blocking findings or contract changes.
+  next_action: PM exact-diff acceptance and Git merge `8e6c072157e755be778b099d51d1a868b5041f18` into canonical main, then batch with pending performance-196 for Capsule delivery.
+  validation: Owned/borrowed projection equality and focused compaction tests PASS; pagination, requested items view, cold store history and rollback cursor tests PASS; `cargo check -p app-server`, debug app-server build, target rustfmt and diff check PASS. Two unrelated pre-existing reconstruction assertions and one unchanged loaded initial-context fixture remain failing.
+  commit: `8e6c072157e755be778b099d51d1a868b5041f18`
 
 - id: performance-196-cold-thread-read-history-hotspot-discovery
   owner: /self/owner_dev
