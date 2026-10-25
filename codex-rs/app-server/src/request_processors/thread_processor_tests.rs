@@ -495,7 +495,14 @@ mod thread_processor_behavior_tests {
             /*has_live_running_thread*/ false,
             Some(active_turn.clone()),
         );
+        let owned_turns = reconstruct_thread_turns_for_turns_list_owned(
+            persisted_items,
+            ThreadLifecycleStatus::completed(None),
+            /*has_live_running_thread*/ false,
+            Some(active_turn.clone()),
+        );
 
+        assert_eq!(owned_turns, turns);
         assert_eq!(turns.last(), Some(&active_turn));
     }
 
@@ -1582,13 +1589,21 @@ mod thread_processor_behavior_tests {
 
     #[test]
     fn thread_turns_list_reconstruction_prunes_compact_prefix() {
+        let items = compacted_display_history_items();
         let turns = reconstruct_thread_turns_for_turns_list(
-            &compacted_display_history_items(),
+            &items,
+            ThreadLifecycleStatus::completed(None),
+            /*has_live_running_thread*/ false,
+            None,
+        );
+        let owned_turns = reconstruct_thread_turns_for_turns_list_owned(
+            items,
             ThreadLifecycleStatus::completed(None),
             /*has_live_running_thread*/ false,
             None,
         );
 
+        assert_eq!(owned_turns, turns);
         assert_eq!(
             turns
                 .iter()

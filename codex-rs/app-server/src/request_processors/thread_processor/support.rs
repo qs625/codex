@@ -145,8 +145,37 @@ pub(super) fn parse_thread_turns_cursor(
     serde_json::from_str(cursor).map_err(|_| invalid_request(format!("invalid cursor: {cursor}")))
 }
 
+#[cfg(test)]
 pub(super) fn reconstruct_thread_turns_for_turns_list(
     items: &[RolloutItem],
+    loaded_status: ThreadLifecycleStatus,
+    has_live_running_thread: bool,
+    active_turn: Option<Turn>,
+) -> Vec<Turn> {
+    finish_thread_turns_list_reconstruction(
+        build_display_turns_from_rollout_items(items),
+        loaded_status,
+        has_live_running_thread,
+        active_turn,
+    )
+}
+
+pub(super) fn reconstruct_thread_turns_for_turns_list_owned(
+    items: Vec<RolloutItem>,
+    loaded_status: ThreadLifecycleStatus,
+    has_live_running_thread: bool,
+    active_turn: Option<Turn>,
+) -> Vec<Turn> {
+    finish_thread_turns_list_reconstruction(
+        build_display_turns_from_owned_rollout_items(items),
+        loaded_status,
+        has_live_running_thread,
+        active_turn,
+    )
+}
+
+fn finish_thread_turns_list_reconstruction(
+    mut turns: Vec<Turn>,
     loaded_status: ThreadLifecycleStatus,
     has_live_running_thread: bool,
     active_turn: Option<Turn>,
@@ -155,7 +184,6 @@ pub(super) fn reconstruct_thread_turns_for_turns_list(
         || active_turn
             .as_ref()
             .is_some_and(|turn| matches!(turn.status, TurnStatus::InProgress));
-    let mut turns = build_display_turns_from_rollout_items(items);
     normalize_thread_turns_status(&mut turns, loaded_status, has_live_in_progress_turn);
     if let Some(active_turn) = active_turn {
         merge_turn_history_with_active_turn(&mut turns, active_turn);

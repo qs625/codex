@@ -905,11 +905,13 @@ impl ThreadRequestProcessor {
                 .live_thread_agent_status(thread_uuid)
                 .await
                 .ok();
-            reconstruct_thread_turns_for_turns_list(
-                &items,
-                self.thread_watch_manager
-                    .loaded_status_for_thread(&thread_uuid.to_string())
-                    .await,
+            let loaded_status = self
+                .thread_watch_manager
+                .loaded_status_for_thread(&thread_uuid.to_string())
+                .await;
+            reconstruct_thread_turns_for_turns_list_owned(
+                items,
+                loaded_status,
                 matches!(live_agent_status, Some(AgentStatus::Running)),
                 None,
             )

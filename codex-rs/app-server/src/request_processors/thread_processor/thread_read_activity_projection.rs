@@ -82,6 +82,13 @@ pub(crate) fn build_display_turns_from_rollout_items(rollout_items: &[RolloutIte
     thread_history::build_turns_from_rollout_items(&projection_items)
 }
 
+pub(crate) fn build_display_turns_from_owned_rollout_items(
+    rollout_items: Vec<RolloutItem>,
+) -> Vec<Turn> {
+    let projection_items = compact_display_projection_owned_rollout_items(rollout_items);
+    thread_history::build_turns_from_rollout_items(&projection_items)
+}
+
 pub(crate) fn populate_projected_display_turns_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],
@@ -102,11 +109,24 @@ fn compact_display_projection_rollout_items(rollout_items: &[RolloutItem]) -> Ve
         .filter(|item| is_persisted_rollout_item(item, EventPersistenceMode::Limited))
         .cloned()
         .collect::<Vec<_>>();
+    insert_legacy_compact_summary_if_needed(&mut limited_items);
+    limited_items
+}
+
+fn compact_display_projection_owned_rollout_items(
+    mut rollout_items: Vec<RolloutItem>,
+) -> Vec<RolloutItem> {
+    rollout_items.retain(|item| is_persisted_rollout_item(item, EventPersistenceMode::Limited));
+    insert_legacy_compact_summary_if_needed(&mut rollout_items);
+    rollout_items
+}
+
+fn insert_legacy_compact_summary_if_needed(limited_items: &mut Vec<RolloutItem>) {
     if limited_items
         .iter()
         .any(|item| matches!(item, RolloutItem::Compacted(_)))
     {
-        return limited_items;
+        return;
     }
 
     if let Some((insert_index, summary)) = compact_summary_from_response_item_prefix(&limited_items)
@@ -120,7 +140,6 @@ fn compact_display_projection_rollout_items(rollout_items: &[RolloutItem]) -> Ve
             }),
         );
     }
-    limited_items
 }
 
 fn compact_summary_from_response_item_prefix(items: &[RolloutItem]) -> Option<(usize, String)> {
@@ -824,7 +843,9 @@ mod restore_persisted_injected_context_turns_tests {
         ];
 
         let turns = build_display_turns_from_rollout_items(&rollout_items);
+        let owned_turns = build_display_turns_from_owned_rollout_items(rollout_items);
 
+        assert_eq!(owned_turns, turns);
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
@@ -1414,7 +1435,9 @@ mod restore_persisted_injected_context_turns_tests {
         ];
 
         let turns = build_display_turns_from_rollout_items(&rollout_items);
+        let owned_turns = build_display_turns_from_owned_rollout_items(rollout_items);
 
+        assert_eq!(owned_turns, turns);
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
@@ -1569,7 +1592,9 @@ mod restore_persisted_injected_context_turns_tests {
         ];
 
         let turns = build_display_turns_from_rollout_items(&rollout_items);
+        let owned_turns = build_display_turns_from_owned_rollout_items(rollout_items);
 
+        assert_eq!(owned_turns, turns);
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
@@ -1579,6 +1604,7 @@ mod restore_persisted_injected_context_turns_tests {
 
     #[test]
     fn build_display_turns_from_rollout_items_filters_extended_only_events() {
+        let retained_payload = format!("visible-{}", "a".repeat(1024 * 1024));
         let rollout_items = vec![
             RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
                 turn_id: "turn-1".to_string(),
@@ -1588,13 +1614,13 @@ mod restore_persisted_injected_context_turns_tests {
             })),
             RolloutItem::EventMsg(EventMsg::AgentMessage(
                 protocol::protocol::AgentMessageEvent {
-                    message: "visible assistant output".to_string(),
+                    message: retained_payload.clone(),
                     phase: None,
                     memory_citation: None,
                 },
             )),
             RolloutItem::EventMsg(EventMsg::Error(ErrorEvent {
-                message: "extended-only stream failure".to_string(),
+                message: format!("filtered-{}", "b".repeat(1024 * 1024)),
                 codex_error_info: None,
             })),
             RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
@@ -1607,13 +1633,15 @@ mod restore_persisted_injected_context_turns_tests {
         ];
 
         let turns = build_display_turns_from_rollout_items(&rollout_items);
+        let owned_turns = build_display_turns_from_owned_rollout_items(rollout_items);
 
+        assert_eq!(owned_turns, turns);
         assert_eq!(turns.len(), 1);
         assert_eq!(turns[0].status, TurnStatus::Completed);
         assert_eq!(turns[0].error, None);
         assert_eq!(
             turns[0].items,
-            vec![agent_message_item("item-1", "visible assistant output")]
+            vec![agent_message_item("item-1", &retained_payload)]
         );
     }
 
