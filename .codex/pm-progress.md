@@ -58,6 +58,43 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-267-rollback-unit-fixture-arc-ownership
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_test_fixture_health
+  depends_on: performance-266 canonical merge `bcb11fc26`; failure reproduced on canonical before target rollback logic
+  files: codex-rs/thread-service/src/session/tests/runtime_features.rs rollback fixture setup and directly required test helper only
+  base_commit: 87641226f
+  status: pending_dev_diagnosis
+  objective: Restore the exact `thread_rollback_drops_last_turn_from_history` unit test by fixing its stale unique-Arc fixture assumption without weakening assertions or changing production behavior.
+  design_intent: Make the fixture establish the ownership/config state the test actually requires using the smallest existing test-helper boundary.
+  problem_model: The test panics at `Arc::get_mut(...).expect("session should not have additional references")` before rollback logic because the constructed session now legitimately has additional references.
+  invariants: Production session/config/rollback behavior, test assertions, event/history ordering and runtime ownership contracts remain unchanged.
+  forbidden_paths: No production semantic change, unsafe, leaked reference, assertion removal/ignore, global serialization or broad fixture rewrite.
+  next_action: Owner_dev identifies the additional reference owner, applies the smallest test-only correction, obtains fixed reviewer PASS, and reruns the exact unit plus rollback integration and non-release app-server build if production files are touched.
+  validation: Canonical exact unit reproducibly fails before rollback logic at runtime_features.rs:313; performance-266 direct/retraction/app-server integration tests all pass.
+  commit: none
+
+- id: performance-268-next-payload-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: performance-266 merged pending Capsule; must be independent from rollback display and code-health-267 fixture
+  files: one precisely bounded, previously unaudited runtime/client ownership boundary and direct tests
+  base_commit: 87641226f
+  status: discovery_in_progress
+  objective: Find at most one payload-proportional or recurring structural optimization with a locally provable behavior contract; otherwise return NO-GO.
+  design_intent: Remove a redundant owned representation, deep clone or repeated traversal without expanding state or architecture.
+  invariants: Existing API/wire/UI/order/error timing/concurrency/lifecycle behavior remains exact.
+  forbidden_paths: No recent 258-266 hotspots, rollback fixture, cache, schema/state machine, dependency, unsafe, capacity hint, broad rewrite, speculative abstraction or wall-clock-only claim.
+  next_action: Owner_main completes bounded closure and fixed reviewer pre-edit review, then reports one GO/NO-GO candidate with quantified ownership/frequency evidence.
+  validation: Pending.
+  commit: none
+
 - id: performance-266-high-leverage-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
