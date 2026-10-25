@@ -446,6 +446,15 @@ impl ThreadService {
         Ok(())
     }
 
+    pub async fn append_live_thread_conversation_item(
+        &self,
+        thread_id: ThreadId,
+        item: ResponseItem,
+    ) -> CodexResult<String> {
+        let thread = self.state.get_thread(thread_id).await?;
+        thread.append_message(item).await
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: &Config,
@@ -3306,19 +3315,6 @@ impl thread_service_api::LiveThreadCommandRuntime for ThreadServiceState {
     }
 }
 
-impl thread_service_api::LiveThreadConversationRuntime for ThreadServiceState {
-    fn append_live_thread_conversation_item<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        item: ResponseItem,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
-        Box::pin(async move {
-            let thread = self.get_thread(thread_id).await?;
-            thread.append_message(item).await
-        })
-    }
-}
-
 impl thread_service_api::LiveThreadClientRecoveryRuntime for ThreadServiceState {
     fn record_live_thread_client_recovery<'a>(
         &'a self,
@@ -3858,15 +3854,6 @@ delegate_thread_service_state_runtime! {
             thread_id: ThreadId,
             info: thread_service_api::AppServerClientInfo,
         ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
-    }
-}
-
-delegate_thread_service_state_runtime! {
-    thread_service_api::LiveThreadConversationRuntime {
-        fn append_live_thread_conversation_item(
-            thread_id: ThreadId,
-            item: ResponseItem,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>>;
     }
 }
 
