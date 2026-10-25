@@ -149,6 +149,24 @@ impl Request {
     /// including compression and content headers. Calling this method does not
     /// mutate the request.
     pub fn prepare_body_for_send(&self) -> Result<PreparedRequestBody, String> {
+        self.prepare_body_for_send_observing_json(|_| {})
+    }
+
+    /// Convert the request body into the exact bytes that will be sent, while
+    /// synchronously observing serialized, uncompressed JSON bytes.
+    #[doc(hidden)]
+    pub fn prepare_body_for_send_observing_json(
+        &self,
+        observe_json: impl FnOnce(&[u8]),
+    ) -> Result<PreparedRequestBody, String> {
+        self.prepare_body_for_send_with(serde_json::to_vec, observe_json)
+    }
+
+    fn prepare_body_for_send_with(
+        &self,
+        serialize_json: impl FnOnce(&Value) -> Result<Vec<u8>, serde_json::Error>,
+        observe_json: impl FnOnce(&[u8]),
+    ) -> Result<PreparedRequestBody, String> {
         let mut headers = self.headers.clone();
         match self.body.as_ref() {
             Some(RequestBody::Raw(raw_body)) => {
@@ -161,7 +179,8 @@ impl Request {
                 })
             }
             Some(RequestBody::Json(body)) => {
-                let json = serde_json::to_vec(&body).map_err(|err| err.to_string())?;
+                let json = serialize_json(body).map_err(|err| err.to_string())?;
+                observe_json(&json);
                 let bytes = if self.compression != RequestCompression::None {
                     if headers.contains_key(http::header::CONTENT_ENCODING) {
                         return Err(
@@ -275,6 +294,8 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
     use serde_json::json;
+    use std::cell::Cell;
+    use std::cell::RefCell;
 
     #[test]
     fn prepare_body_for_send_serializes_json_and_sets_content_type() {
@@ -321,6 +342,110 @@ mod tests {
         assert_eq!(
             err,
             "request compression was requested but content-encoding is already set"
+        );
+    }
+
+    #[test]
+    fn json_observer_sees_exact_uncompressed_wire_bytes_once() {
+        let request = Request::new(Method::POST, "https://example.com".to_string())
+            .with_json(&json!({"unicode": "终", "escaped": "\"\\/\n\u{0001}"}));
+        let calls = Cell::new(0);
+        let observed = RefCell::new(Vec::new());
+
+        let prepared = request
+            .prepare_body_for_send_with(
+                |value| {
+                    calls.set(calls.get() + 1);
+                    serde_json::to_vec(value)
+                },
+                |bytes| observed.borrow_mut().extend_from_slice(bytes),
+            )
+            .expect("body should prepare");
+
+        assert_eq!(calls.get(), 1);
+        assert_eq!(prepared.body.as_deref(), Some(observed.borrow().as_slice()));
+        assert_eq!(
+            std::str::from_utf8(&observed.borrow()).expect("JSON is UTF-8"),
+            r#"{"escaped":"\"\\/\n\u0001","unicode":"终"}"#
+        );
+    }
+
+    #[test]
+    fn observer_runs_before_content_encoding_conflict() {
+        let mut request = Request::new(Method::POST, "https://example.com".to_string())
+            .with_json(&json!({"model": "test"}))
+            .with_compression(RequestCompression::Zstd);
+        request.headers.insert(
+            http::header::CONTENT_ENCODING,
+            HeaderValue::from_static("gzip"),
+        );
+        let observed = Cell::new(false);
+
+        let err = request
+            .prepare_body_for_send_observing_json(|_| observed.set(true))
+            .expect_err("conflicting content-encoding should fail");
+
+        assert!(observed.get());
+        assert_eq!(
+            err,
+            "request compression was requested but content-encoding is already set"
+        );
+    }
+
+    #[test]
+    fn raw_and_empty_bodies_do_not_call_json_observer() {
+        for request in [
+            Request::new(Method::POST, "https://example.com".to_string())
+                .with_raw_body(Bytes::from_static(b"raw")),
+            Request::new(Method::POST, "https://example.com".to_string()),
+        ] {
+            let observed = Cell::new(false);
+            request
+                .prepare_body_for_send_observing_json(|_| observed.set(true))
+                .expect("body should prepare");
+            assert!(!observed.get());
+        }
+    }
+
+    #[test]
+    fn serialization_error_does_not_call_json_observer() {
+        let request = Request::new(Method::POST, "https://example.com".to_string())
+            .with_json(&json!({"model": "test"}));
+        let observed = Cell::new(false);
+
+        let err = request
+            .prepare_body_for_send_with(
+                |_| serde_json::from_str::<Value>("{").map(|_| Vec::new()),
+                |_| observed.set(true),
+            )
+            .expect_err("serialization seam should fail");
+
+        assert!(!err.is_empty());
+        assert!(!observed.get());
+    }
+
+    #[cfg(feature = "body-compression")]
+    #[test]
+    fn compressed_body_decodes_to_observed_json_bytes() {
+        let request = Request::new(Method::POST, "https://example.com".to_string())
+            .with_json(&json!({"unicode": "终", "quoted": "\""}))
+            .with_compression(RequestCompression::Zstd);
+        let observed = RefCell::new(Vec::new());
+
+        let prepared = request
+            .prepare_body_for_send_observing_json(|bytes| {
+                observed.borrow_mut().extend_from_slice(bytes)
+            })
+            .expect("compressed body should prepare");
+        let decoded = zstd::stream::decode_all(std::io::Cursor::new(
+            prepared.body.expect("compressed body"),
+        ))
+        .expect("decode zstd");
+
+        assert_eq!(decoded, *observed.borrow());
+        assert_eq!(
+            prepared.headers.get(http::header::CONTENT_ENCODING),
+            Some(&HeaderValue::from_static("zstd"))
         );
     }
 }

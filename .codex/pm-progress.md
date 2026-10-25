@@ -29,11 +29,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_performance_discovery
-  depends_on: canonical main `f292b92a6`; independent of performance-180 through 183
+  task_type: bounded_performance_implementation
+  depends_on: canonical main `d42112b1c`; independent of performance-180 through 183
   files: transport-client normal HTTP/WS request body serialization, telemetry and send preparation only
-  base_commit: f292b92a6
-  status: predesign_pass_pending_implementation
+  base_commit: d42112b1c
+  status: completed_on_dev
   objective: Identify at most one repeated serialization or full request-body copy of the same immutable payload within one transport attempt, with a narrow transport owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude model-service prompt/request construction, provider compatibility transforms, protocol/schema changes, retries across attempts and telemetry/redaction behavior changes.
   go_gate: GO requires a reachable production send chain, byte-identical payload work repeated in one attempt, exact telemetry/redaction/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -43,11 +43,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before, TRACE JSON requests perform two complete serializations and hold roughly two full output buffers before send. After, request preparation serializes once, synchronously exposes the uncompressed bytes to TRACE, then moves the same buffer into raw send or Zstd compression. Serialization count falls from two to one and transient full JSON storage from roughly 2J to J.
   implementation_shape: Add a narrow synchronous JSON-bytes observer at the existing request body preparation boundary; preserve the existing preparation API as a no-op wrapper. Transport build supplies the TRACE observer only when enabled. Raw/None paths and PreparedRequestBody remain unchanged.
   invariants: Exact trace text and timing before compression/header errors, uncompressed wire bytes, Zstd output/headers, custom Content-Encoding conflict, telemetry/redaction, retries, streaming and cancellation remain exact.
-  blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-183 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
+  blocker_resolution: Discovery ran on owner_main. Owner_dev implemented on canonical base `d42112b1c` and reused fixed reviewer `/self/owner_dev/reviewer`.
   predesign_review: PASS. Serialize JSON once with `to_vec`, synchronously borrow those uncompressed bytes for the existing TRACE target before compression and Content-Encoding conflict checks, then move the same Vec into raw send or Zstd. The observer must not be async, retain/clone bytes, build a String or reserialize; each retry attempt still prepares independently.
-  next_action: Implement the narrow client-types observer/no-op wrapper and transport TRACE integration with TRACE on/off, escaping, raw/none, compression, conflict-before-error trace, serialization error, execute/stream/wire parity and injectable serializer count coverage; then run focused tests/checks, final review and commit.
-  validation: Read-only transport/client-types/serde ownership inspection completed; fixed reviewer pre-design PASS; no implementation files changed yet.
-  commit: none
+  next_action: Merge the single performance-185 dev commit to canonical main.
+  validation: Implementation review PASS. `rustfmt --edition 2024` on both changed files (stable-only imports_granularity warning); `cargo test -p transport-client-types --features body-compression` 7/7; `cargo test -p transport-client` 16/16; checks for both crates PASS; `git diff --check` PASS. Cargo.lock restored clean.
+  commit: single dev commit recorded in branch history
 
 - id: performance-184-agent-event-projection-hotspot-discovery
   owner: /self/owner_main
