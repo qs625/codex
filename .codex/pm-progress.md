@@ -41,14 +41,15 @@ Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `13ecd5229`; independent of dev-2/dev-3 unmerged work
   files: one not-yet-audited narrow `LiveThread*` runtime trait, its direct implementation, production callers and mocks/tests; exact target pending selection
   base_commit: 13ecd5229
-  status: implementation_dispatched_after_pre_edit_review
+  status: merged_pending_capsule_delivery
   objective: Remove the invariant `LiveThreadActivitySnapshot::manager_available` field while preserving the activity method and the agent-runtime lifecycle inputs/state machine.
   design_intent: Require an exact caller/implementation/mock matrix and favorable before/after complexity before any edit. Prefer a real production boundary reduction; do not manufacture a tranche by moving test helpers or spreading parameters across callers.
   invariants: Existing native/external routing, error propagation, ordering, async-input behavior, model-visible history and lifecycle semantics remain exact.
   forbidden_paths: No helper/facade/extension trait, schema or state addition; no mechanical rename, broad protocol/state-machine rewrite, test-only API shuffle, or reopening Inspection/Turn/Command/Goal/Usage/Feedback-session-source/Memory-token-usage conclusions.
-  next_action: Owner implements the exact three-file deletion, obtains fixed-reviewer final review, runs focused lifecycle/API checks plus debug app-server build, and commits in the dev checkout.
-  validation: Pre-edit matrix found the sole `ThreadServiceState` implementation hard-codes the field true for both native found/missing snapshots. Both production callers first route external threads and require successful `Weak` manager upgrade; upgrade failure already returns `ThreadLifecycleInputs::default()` to express manager unavailable. The second caller reads only `thread_found`. There are no other implementations, mocks or fixtures. Fixed reviewer PASSed the GO gate. Expected scope is `thread-service-api/src/lib.rs`, `thread-service/src/thread/manager.rs`, and `thread-service/src/agent/control.rs`; `agent-runtime` lifecycle inputs/state machine, external routing and all other snapshot fields remain untouched.
-  commit: pending
+  next_action: Batch this low-risk internal boundary cleanup into the next complete Runtime Capsule delivery.
+  validation: Pre-edit matrix found the sole `ThreadServiceState` implementation hard-coded the field true for both native found/missing snapshots. Both production callers first route external threads and require successful `Weak` manager upgrade; upgrade failure remains the authority for manager unavailable. The accepted three-file diff deletes the DTO field and two producer assignments, and maps the successful native caller directly to true; agent-runtime inputs/state machine, external routing and all other snapshot fields are untouched. Fixed reviewer PASSed pre-edit, actual-diff and post-validation review. Target rustfmt passed; thread-service-api 6/6, two focused agent-runtime lifecycle tests and three focused thread-service lifecycle tests passed; `cargo check -p thread-service`, debug app-server build and diff check passed. `get_status_returns_external_agent_status_without_manager` separately fails expected Running versus actual NotFound before reaching the snapshot path because manager upgrade failure returns unavailable; this pre-existing external/status inconsistency is explicitly outside this tranche. PM accepted the exact 3-file, +1/-4 diff and merged it through Git.
+  commit: owner `2ff6a7cfac4bc7834cb108961930c6d1e56567f5`; canonical merge `694aecceb1`
+  pending_capsule_delivery: canonical `694aecceb1`; currently installed release remains `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6` from source `338431f5edab1a5b30ea1fde1108024ec40881dd`
 
 - id: code-health-218-live-command-submit-surface-discovery
   owner: /self/owner_dev
