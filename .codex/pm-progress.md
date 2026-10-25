@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-198-thread-turns-page-ownership-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `826ab7a40`; follows installed owned cold projection but changes a later pagination boundary
+  files: `thread/turns/list` final typed-turn pagination, cursor generation and direct tests only
+  base_commit: 826ab7a40
+  status: discovery_in_progress
+  objective: Identify at most one deep clone or payload-sized allocation of final page Turns/items after the request already owns the complete projected Turn Vec and before wire response construction; otherwise return NO-GO.
+  constraints: Read-only trace of Asc/Desc and forward/backward pagination after compaction/rollback/items-view projection. Exclude history load/projection, cursor format, protocol/schema, caching, indexing and page-prefetch redesign.
+  go_gate: GO requires proof the selected page payload is cloned solely for the response while the source Vec has no later consumer, with exact cursor-anchor and ordering preservation plus a consuming local implementation.
+  invariants: Cursor parsing/format/stability, invalid-anchor errors, Asc/Desc semantics, forward/backward cursors, page size, items-view projection, compaction/rollback result, errors and wire schema remain exact.
+  forbidden_paths: No cursor/schema/index/cache change, no history projection change, no unsafe/shared mutable page, no extra full sort/reverse, no wall-clock-only evidence.
+  next_action: Owner performs bounded read-only ownership trace and returns one GO candidate with before/after counts and regression matrix, or NO-GO with rejected near-candidates. No implementation/reviewer before PM approval.
+  validation: pending read-only trace
+  commit: none
+
 - id: performance-197-cold-thread-turns-pagination-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
