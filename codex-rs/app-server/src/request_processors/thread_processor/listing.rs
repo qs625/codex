@@ -64,6 +64,11 @@ struct ListedThreadProjection {
     lifecycle_overlay: LiveThreadLifecycleOverlay,
 }
 
+struct ThreadReadView {
+    thread: Thread,
+    persisted_items: Option<Vec<RolloutItem>>,
+}
+
 impl ThreadListQuery {
     fn new(
         requested_page_size: usize,
@@ -286,7 +291,10 @@ impl ThreadRequestProcessor {
                 .await?;
         }
 
-        let mut thread = self
+        let ThreadReadView {
+            mut thread,
+            persisted_items,
+        } = self
             .read_thread_view(thread_uuid, include_turns)
             .await
             .map_err(thread_read_view_error)?;
@@ -294,15 +302,18 @@ impl ThreadRequestProcessor {
             thread.active_command_items = Some(Vec::new());
         }
         let persisted_items = if auto_resume_skipped_for_unknown_agent_role || include_turns {
-            Some(
-                read_thread_history_items(self.thread_store.as_ref(), thread_uuid)
-                    .await
-                    .map_err(|err| {
-                        internal_error(format!(
-                            "failed to read persisted history for thread {thread_uuid}: {err}"
-                        ))
-                    })?,
-            )
+            match persisted_items {
+                Some(items) => Some(items),
+                None => Some(
+                    read_thread_history_items(self.thread_store.as_ref(), thread_uuid)
+                        .await
+                        .map_err(|err| {
+                            internal_error(format!(
+                                "failed to read persisted history for thread {thread_uuid}: {err}"
+                            ))
+                        })?,
+                ),
+            }
         } else {
             None
         };
@@ -526,17 +537,17 @@ impl ThreadRequestProcessor {
     }
 
     /// Builds the API view for `thread/read` from persisted metadata plus optional live state.
-    pub(super) async fn read_thread_view(
+    async fn read_thread_view(
         &self,
         thread_id: ThreadId,
         include_turns: bool,
-    ) -> Result<Thread, ThreadReadViewError> {
+    ) -> Result<ThreadReadView, ThreadReadViewError> {
         let live_snapshot = self
             .live_thread_inspection
             .live_thread_snapshot(thread_id)
             .await
             .ok();
-        let (mut thread, _) = if include_turns {
+        let (mut view, _) = if include_turns {
             if let Some(live_snapshot) = live_snapshot.as_ref() {
                 if live_snapshot.config_snapshot.ephemeral {
                     return Err(ThreadReadViewError::InvalidRequest(
@@ -562,18 +573,21 @@ impl ThreadRequestProcessor {
                     Err(err) => return Err(err),
                 };
                 (
-                    runtime_thread.unwrap_or_else(|| {
-                        build_thread_from_live_snapshot(thread_id, live_snapshot)
-                    }),
+                    ThreadReadView {
+                        thread: runtime_thread.unwrap_or_else(|| {
+                            build_thread_from_live_snapshot(thread_id, live_snapshot)
+                        }),
+                        persisted_items: None,
+                    },
                     false,
                 )
-            } else if let Some(thread) = self
+            } else if let Some(view) = self
                 .load_persisted_thread_for_read(thread_id, include_turns)
                 .await?
             {
                 // Unloaded thread with turns: load metadata and history together
                 // from the ThreadStore.
-                (thread, false)
+                (view, false)
             } else {
                 return Err(ThreadReadViewError::InvalidRequest(format!(
                     "thread not loaded: {thread_id}"
@@ -588,13 +602,19 @@ impl ThreadRequestProcessor {
                 .active_in_progress_turn_snapshot(thread_id)
                 .await
                 .is_some();
-            (thread, has_live_in_progress_turn)
-        } else if let Some(thread) = self
+            (
+                ThreadReadView {
+                    thread,
+                    persisted_items: None,
+                },
+                has_live_in_progress_turn,
+            )
+        } else if let Some(view) = self
             .load_persisted_thread_for_read(thread_id, include_turns)
             .await?
         {
             // Unloaded metadata-only read: recover from persisted durable state.
-            (thread, false)
+            (view, false)
         } else {
             return Err(ThreadReadViewError::InvalidRequest(format!(
                 "thread not loaded: {thread_id}"
@@ -606,10 +626,14 @@ impl ThreadRequestProcessor {
             has_live_in_progress_turn,
             ..
         } = self
-            .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
+            .live_thread_lifecycle_overlay(thread_id, view.thread.lifecycle_status.clone())
             .await;
-        set_thread_status_and_interrupt_stale_turns(&mut thread, status, has_live_in_progress_turn);
-        Ok(thread)
+        set_thread_status_and_interrupt_stale_turns(
+            &mut view.thread,
+            status,
+            has_live_in_progress_turn,
+        );
+        Ok(view)
     }
 
     async fn thread_directory_metadata_by_thread_id(
@@ -709,11 +733,11 @@ impl ThreadRequestProcessor {
         state.active_in_progress_turn_snapshot()
     }
 
-    pub(super) async fn load_persisted_thread_for_read(
+    async fn load_persisted_thread_for_read(
         &self,
         thread_id: ThreadId,
         include_turns: bool,
-    ) -> Result<Option<Thread>, ThreadReadViewError> {
+    ) -> Result<Option<ThreadReadView>, ThreadReadViewError> {
         let fallback_provider = self.config.model_provider_id.as_str();
         match self
             .thread_store
@@ -748,7 +772,7 @@ impl ThreadRequestProcessor {
                 thread.active_subscription_items = Some(
                     active_subscription_items_from_rollout_items(&subscriptions, &[]),
                 );
-                if include_turns && let Some(history) = history {
+                if include_turns && let Some(history) = history.as_ref() {
                     populate_thread_turns_for_persisted_read(&mut thread, &history.items);
                 }
                 set_thread_status_and_interrupt_stale_turns(
@@ -762,7 +786,10 @@ impl ThreadRequestProcessor {
                     &thread.lifecycle_status,
                 )
                 .await;
-                Ok(Some(thread))
+                Ok(Some(ThreadReadView {
+                    thread,
+                    persisted_items: history.map(|history| history.items),
+                }))
             }
             Err(ThreadStoreError::InvalidRequest { message })
                 if message == format!("no rollout found for thread id {thread_id}") =>
