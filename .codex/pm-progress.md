@@ -36,8 +36,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main after performance-210 NO-GO record; evidence from performance-209 pass map; installed performance-207/209
   files: `apply_persisted_thread_lifecycle_status` missing-status fallback and the direct rollout-to-turn/latest-turn helpers it invokes; minimum direct tests only
-  base_commit: pending canonical documentation commit
-  status: pending_dispatch
+  base_commit: 6781b5db3
+  status: discovery_in_progress
   objective: Determine whether missing stored lifecycle status reconstructs and allocates every persisted turn only to inspect the latest turn, and whether an existing or local latest-turn projection can remove O(T/I payload) reconstruction while preserving exact terminal fallback semantics; otherwise return NO-GO.
   constraints: Trace Shutdown, explicit stored status, completed/failed/interrupted/in-progress last-turn states, compacted histories and completion-message lookup. Exclude usage/stats, final includeTurns population, store/schema/query, protocol and broad display/history projector redesign.
   go_gate: GO requires a reachable fallback that builds full turns with only the last consumed, exact grouping/order equivalence for the latest turn, quantified allocation/traversal savings, a local design and deterministic parity matrix. Reviewer must approve before edits.
