@@ -52,6 +52,25 @@ Performance tranches 252 and 253 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-255-freeform-state-key-ownership-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: performance-254 canonical merge `23a853a7c`; canonical main `6859513b4`
+  files: model-service prompt freeform rewrite HashSet call-ID ownership, mutable traversal and direct tests only
+  base_commit: 6859513b4
+  status: discovery_in_progress
+  objective: Determine whether an existing safe ownership boundary can delete supported call-ID clones retained for later output matching without changing items or state semantics; otherwise return NO-GO.
+  design_intent: Reduce call-ID payload copying only if a simple local borrow/move/reuse works with the existing mutable sequential traversal.
+  problem_model: Provider-visible calls and outputs must retain their IDs, while state spans later items and removes keys by string content. The current mutable iterator clones supported call keys into an owned HashSet.
+  invariants: Exact items/bytes/order, supported shapes and LocalShell precedence, duplicate-key collapse, output-before-call, first-match and malformed-first consumption, missing/unrelated behavior, source alignment, Prompt reuse and safe panic/drop semantics remain exact.
+  forbidden_paths: No moving/clearing visible IDs, state policy change, unsafe/self-reference/raw pointers, second O(k) traversal, parallel index/map, intern/cache/dependency/API/schema or increased asymptotic per-item work.
+  next_action: Owner_main completes the ownership/borrow-checker closure and exact cost model; GO requires the simplest local solution plus fixed reviewer pre-edit PASS, otherwise close NO-GO without edits.
+  validation: Pending read-only discovery.
+  commit: none
+
 - id: performance-254-freeform-shell-output-rewrite-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
