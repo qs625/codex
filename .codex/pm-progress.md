@@ -46,6 +46,26 @@ Performance tranches 239–242 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: performance-245-rollout-read-page-ownership-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `ab98b91c4`; independent of pending memory-service optimization and closed transport audit
+  files: rollout/thread-store single history-read page JSONL parsing, canonical-item filtering/projection, page/result handoff and direct tests only
+  base_commit: ab98b91c4
+  status: in_progress_read_only_discovery
+  objective: Identify at most one repeated full-page item Vec clone, deep item projection, serialization or equivalent traversal after a rollout page is parsed and before its authoritative read result is owned by the caller; otherwise return NO-GO.
+  design_intent: Remove one O(page-items or payload-size) cost at an existing read ownership boundary without conflating persisted history with live/model-visible projections.
+  problem_model: JSONL parsing, canonical filtering, reconstruction, pagination/cursor derivation and consumer-specific projection may legitimately be separate. A candidate exists only when the same finalized page facts are copied or traversed twice for the same purpose and representation.
+  invariants: File order, malformed-line/error policy, canonical filtering, compact/reconstruction semantics, page limits/cursors, item bytes/typed values, cold/live authority boundary, cancellation and I/O error timing remain exact.
+  forbidden_paths: No loaded-thread live snapshot work, no persisted/live merge, no schema/format/protocol change, no eager whole-history buffering, no pagination widening, no cache/index/state, no changed malformed-line recovery and no wall-clock-only claim.
+  go_gate: GO requires complete JSONL reader→canonical/reconstruction→page/result consumer closure, exact before/after full-item clone/projection/traversal/allocation counts, proof of same representation/purpose, simplest existing-boundary move/borrow/reuse, fixed reviewer predesign PASS and focused empty/single/full/multi-page, malformed line, compact/reconstruction, cursor/order, cancellation and I/O failure coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-244-transport-error-body-ownership-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
