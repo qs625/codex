@@ -369,9 +369,10 @@ impl WorkflowRunNotifications {
         run: WorkflowRun,
         updates: Box<dyn codex_workflow_api::WorkflowRunUpdateReceiver>,
     ) -> ApiWorkflowRun {
+        let run_id = run.run_id.clone();
         let response_run = run.clone();
-        self.send_run_updated(run.clone()).await;
-        self.spawn_terminal_run_notification(run.run_id, updates);
+        self.send_run_updated(run).await;
+        self.spawn_terminal_run_notification(run_id, updates);
         map_workflow_run(response_run)
     }
 
