@@ -54,6 +54,25 @@ Performance tranches 254 and 255 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-256-turn-session-attempt-preparation-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: installed performance-248 through performance-255; canonical main `f3078bf7b`
+  files: model-service turn-session Responses attempt-local trace/image/error-source/request handoff and direct tests only
+  base_commit: f3078bf7b
+  status: discovery_in_progress
+  objective: Identify at most one duplicate O(n) traversal, full input/source clone or same-purpose temporary collection between a finalized attempt and HTTP/WebSocket transport; otherwise return NO-GO.
+  design_intent: Remove one repeated operation on finalized attempt facts while preserving each consumer's required representation and lifetime.
+  problem_model: Trace, image inspection, provider error-source mapping, transport and retained WebSocket state may legitimately need different views or ownership. A candidate exists only when the same finalized input/source is copied or traversed twice for the same sink and an existing move/borrow/reuse boundary suffices.
+  invariants: Exact outbound items/sources/order, image validation, trace/redaction, provider error-source mapping, HTTP/WS parity, previous-response/last-request, retry/fallback/idempotency/cancellation/stream/error timing remain exact.
+  forbidden_paths: No prompt/history/quarantine/compatibility/suffix/retry/protocol/schema/API change, unsafe cross-await borrow, cross-attempt cache, unsafe/dependency/capacity hint, conflation of distinct representations or wall-clock-only GO.
+  next_action: Owner_main completes the finalized-request-to-all-consumers ownership closure; GO requires exact structural counts, simplest local design and fixed reviewer pre-edit PASS, otherwise close evidence-backed NO-GO.
+  validation: Pending read-only discovery.
+  commit: none
+
 - id: performance-255-freeform-state-key-ownership-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
