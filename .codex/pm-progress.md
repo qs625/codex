@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `47d2b0cb7`; follows installed performance-205 and test-only code-health-206
   files: `thread/turns/list` after authoritative loaded/cold turn acquisition through view filtering, pagination and final response assembly; minimum direct helpers/tests only
   base_commit: 47d2b0cb7
-  status: owner_complete_pending_pm_acceptance
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one reachable O(returned-turn/item payload) clone, reconstruction or redundant traversal in `thread/turns/list` response assembly that has no distinct consumer; otherwise return NO-GO.
   constraints: Trace loaded/running and cold/unloaded authority, `TurnItemsView::Full` and summary/default projection, cursor/limit boundaries and initialization-tools display items. Exclude authority acquisition/history parsing already optimized, `thread/read`, `thread/list`, store queries/schema, protocol/schema and runtime architecture redesign.
   go_gate: GO requires exact ownership/call-site evidence, a local consume/borrow/single-pass repair, quantified before/after work, unchanged pagination/view semantics and deterministic structural regression coverage. Reviewer must approve the design before production edits.
@@ -47,7 +47,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   design: Consume the loaded branch's already-owned items with the existing `build_display_turns_from_owned_rollout_items(items)` helper. Do not change authority acquisition, filtering, prune/view/pagination order, projector APIs or the cold branch.
   before_after: Loaded path removes P deep `RolloutItem` clones and the second payload vector after the authoritative H-item vector has already been acquired; reconstructed T/I and returned R/Ir payloads remain identical. Cold path is unchanged.
   review: Fixed reviewer approved the design before editing and gave exact-diff final PASS on the one-line implementation; no findings. Ownership, predicate/order, source timing, helper visibility and all invariants remain exact.
-  next_action: PM exact-diff acceptance and canonical Git merge.
+  merge: canonical main merge commit `10cd751c1`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `10cd751c1`; installed Runtime Capsule remains `sha256:0a0efd2fb4518c7a92e5f0d3d0404ee9c7a8086f88e03a44b76e65362ed854f4` from source `201da4f2de7d55a51ff7248d39846e57cd30137f`.
+  next_action: Batch this low-risk one-line ownership optimization into the next complete Runtime Capsule.
   validation: Target rustfmt check PASS; pagination units 6/6, items-view projection 7/7, display projection/owned parity 35/35, and five exact loaded/cold/pagination/view/typed-InitializationTools integrations PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Build-induced Cargo.lock ordering churn was restored.
   commit: `982c4db02`
 
