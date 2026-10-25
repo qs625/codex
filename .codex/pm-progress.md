@@ -59,21 +59,22 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 ## Active Work
 
 - id: performance-264-next-bounded-hot-path-discovery
-  owner: /self/owner_main
-  reviewer: /self/owner_main/reviewer
-  checkout: /Users/bytedance/.morpheus/source_workspace
-  branch: main
-  task_type: bounded_read_only_performance_discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_rust_performance_implementation
   depends_on: performance-262/263 installed effective in `sha256:398709c563e46c6a44d17d7952b50e4bc41a805ec2b1cff9731f83de2205bdfe`
-  files: one precisely bounded root-worker frontend/electron or Rust app-server/thread-service function and its direct tests; excludes recent sidebar tree, Electron thread-list pagination and thread projection hotspots
-  base_commit: 0f1b59175
-  status: discovery_in_progress
-  objective: Select at most one high-leverage local optimization that removes a duplicate full traversal, same-sink temporary representation, avoidable deep clone or repeated aggregation with structural benefit; otherwise return NO-GO.
-  design_intent: Preserve all observable contracts while simplifying one ownership/dataflow boundary using the smallest sufficient change.
-  invariants: Existing API/wire/UI/order/error timing/concurrency/lifecycle behavior remains exact; invalid-input behavior is not silently changed.
-  forbidden_paths: No cache, schema, state machine, dependency, unsafe, capacity hint, broad rewrite, speculative abstraction or wall-clock-only claim.
-  next_action: Owner_main completes bounded closure and fixed reviewer pre-edit review, then reports GO/NO-GO with exact implementation outline and regression matrix.
-  validation: Pending.
+  files: codex-rs/app-server/src/request_processors/thread_processor/support.rs and thread_read_activity_projection.rs plus direct tests only
+  base_commit: da45dda23
+  status: go_complete_pending_dev_implementation
+  objective: Remove the full deep clone of cold persisted `thread/read(includeTurns=true)` turns/items before activity-sidecar extraction by reusing the existing owned partition path.
+  design_intent: Consume the freshly built owned persisted turns exactly once into their final ordinary-turn and activity-sidecar sinks; keep the separate borrowed live-restore projection because it has an independent source/target representation.
+  problem_model: `populate_thread_turns_for_persisted_read` owns newly built `thread.turns`, but `apply_runtime_activity_items_from_persisted_turns` clones all turns/items solely to classify activity items and retain ordinary turns. The clone has no independent sink or cross-await lifetime.
+  invariants: Exact ordinary/activity ordering, None versus Some(empty), duplicate-command and exit success/failure reconciliation, aggregated output, compaction pruning, cold persisted authority, includeTurns gating, API/wire/error/lifecycle behavior remain exact; extraction remains before pruning.
+  forbidden_paths: Do not change the borrowed `restore_persisted_display_turns_from_rollout_items` path, listing.rs, API/wire/schema, pruning order, cache/dependency/unsafe/capacity hints or broad projection architecture.
+  next_action: Owner_dev switches the unique cold persisted caller to the existing owned partition helper, narrows visibility to `pub(super)` as needed, deletes the clone-only wrapper, adds focused compaction/order/sidecar regressions, obtains fixed reviewer actual-diff PASS, then runs focused tests and a non-release app-server build.
+  validation: Full call-site closure found the clone wrapper has one production caller and no direct test caller. For T turns, I total items and A activity items, the current path deep-clones all T/I owned payload, performs up to four T classification scans, clones A activity items and retains original turns; the owned helper uses one ownership partition, moving ordinary turns and activity items directly into final response sinks before the same reconcile traversal. Outer Vec allocation is replaced rather than claimed removed. Existing whole-Thread parity tests cover interleaving, duplicate commands and exit reconciliation; absent/empty tests cover None versus Some(empty). Fixed reviewer pre-edit review PASSed with the explicit constraint that the independent borrowed live-restore path and extract-before-prune ordering remain unchanged.
   commit: none
 
 - id: performance-263-electron-thread-list-page-normalization-audit
