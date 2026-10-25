@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `68f27514e`; independent of pending performance-204 delivery
   files: `thread/read` after authoritative loaded/cold snapshot acquisition through final metadata/lifecycle overlay and `ThreadReadResponse` assembly
   base_commit: 68f27514e
-  status: discovery_complete_pending_pre_design_review
+  status: pre_design_review_pass_implementation_pending
   objective: Identify at most one repeated O(thread-payload) clone, metadata reconstruction or complete projection after `thread/read` has acquired its authoritative loaded or cold snapshot and before returning the final wire response; otherwise return NO-GO.
   constraints: Read-only trace of loaded/running and cold/unloaded read, including `includeTurns`/history modes and final live metadata overlays. Exclude snapshot acquisition/history parsing already optimized, thread/list, store schema/query, protocol/schema, Git repository reads and runtime architecture redesign.
   go_gate: GO requires a reachable production request, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact loaded/cold authority preservation and deterministic structural coverage.
@@ -48,7 +48,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   before_after: Loaded + `includeTurns=false` + active turn removes one O(active-turn payload) owned snapshot/clone plus one mutex/await read. Loaded with turns and all cold paths remain unchanged; final overlay retains its required 0/1 active snapshot.
   evidence: The discarded tuple value has no observer, error surface or downstream reuse. Final Thread is moved into `ThreadReadResponse`; run config and restart history still derive from separately retained persisted items where required.
   risk: Removing a semantically empty await narrows only the scheduling window; final overlay still executes after Thread projection and reads the latest runtime facts. Do not expand into final overlay optimization.
-  next_action: Fixed reviewer verifies the discarded-value proof, all branch/error mappings, final lifecycle authority/order, direct-view refactor scope and existing active-loaded metadata-only test seam before implementation.
+  pre_design_review: PASS. Fixed reviewer confirmed the bool is discarded in every branch, the snapshot read has no error or legitimate side-effect contract, all loaded/cold fallback and typed-error paths can remain mechanically identical, and the unified final overlay retains its sole authority. Direct `ThreadReadView` branch results are simpler than preserving a false tuple carrier.
+  next_action: Owner removes the tuple scaffold and dead loaded-summary snapshot await only, runs the three existing authority/lifecycle regressions plus check/debug build, obtains fixed-reviewer exact-diff PASS and commits.
   validation: Complete loaded/cold/includeTurns ownership and await trace; tracked clean; no tests/build required for discovery.
   commit: none
 
