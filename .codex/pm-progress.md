@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `bc92d489d`; follows installed performance-201/203 and excludes their lifecycle/fallback-provider boundaries
   files: post-projection accepted `thread/list` rows through live lifecycle/status reconciliation and final `Vec<Thread>` assembly
   base_commit: bc92d489d
-  status: reviewer_pass_pending_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one repeated O(accepted-page-payload) Thread or metadata clone/reconstruction in the post-projection live-overlay/reconciliation phase before final response assembly; otherwise return NO-GO.
   constraints: Read-only ownership/call trace for cold-only, loaded/running and `useStateDbOnly` paths. Exclude stored-row source/lifecycle/fallback-provider work, generic projector, history/Git lookup, store/page/cursor, protocol/schema and runtime architecture redesign.
   go_gate: GO requires a reachable production page, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact overlay/reconciliation ordering and deterministic structural coverage.
@@ -51,7 +51,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   pre_design_review: PASS. Fixed reviewer confirmed borrowed keys hash/compare by path value, stay entirely inside the synchronous helper, preserve evidence short-circuit and first-seen order, and require no explicit type annotation or new abstraction. The existing exact-cwd test can use two independently allocated equal paths to lock the contract.
   implementation: The helper now stores borrowed cwd keys in its temporary dedup set and clones only first-seen unique cwd values into the owned output. The existing exact-cwd test uses separately allocated equal paths and retains cold exclusion, first-seen order and per-row Git projection coverage.
   review: Fixed reviewer exact-diff final PASS with no blocking findings; value-based Hash/Eq, helper-local lifetime, short-circuit/order, fixture coverage and single-file scope match the approved design.
-  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  merge: canonical main merge commit `b9feee17e`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `b9feee17e`; installed Runtime Capsule remains `sha256:495185c9dbe8eb44efd2a6fb74c39014e161195c64e841b3228a66682415636d` from source `50cdb2943ab82decc4037a208734d935822f8b36`.
+  next_action: Include in the next complete Runtime Capsule; no immediate restart required for this one-line low-risk ownership optimization.
   validation: Direct exact-cwd test, state-db-only live-running overlay and thread-list Git-info integration PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS.
   commit: `5a2b38de2fa1d4122732df504ef8f584bcee2b70`
 
