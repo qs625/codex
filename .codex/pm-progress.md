@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-190-memory-consolidation-input-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `2aa3872a4`; independent of installed transport/plugin batches
+  files: `codex-rs/memory-service` stage1/stage2 consolidation request input/history projection and immediate thread-service caller boundary only
+  base_commit: 2aa3872a4
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization or full prompt/history projection of the same immutable consolidation payload within one normal memory stage request; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude startup claim/lifecycle state, scheduling, persisted memory schema, model/provider behavior, app-server projection and cross-stage/cross-turn caches.
+  go_gate: GO requires a reachable production stage chain, identical O(payload) work repeated before mutation, exact ownership/retry/error evidence, a simplest sufficient existing-boundary fix and focused structural regression coverage.
+  invariants: Stage selection/order, prompt/model-visible bytes, token accounting, retries/cancellation, persisted memory content, claim/release lifecycle and errors remain exact.
+  forbidden_paths: No durable cache, shared mutable buffer, schema/prompt wording change, stage fusion, lifecycle/state-machine change, provider-specific branch or wall-clock-only evidence.
+  next_action: Owner reports one GO candidate with exact before/after ownership and tests, or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: code-health-189-curated-http-helper-duplication-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
