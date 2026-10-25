@@ -67,15 +67,16 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-270 canonical committed pending compatible Capsule delivery
   files: codex-rs/app-server/src/request_processors/thread_processor.rs wrapper and codex-rs/app-server/src/request_processors/thread_processor_tests.rs direct tests only
   base_commit: 527c9dfcc
-  status: implementation_in_progress
+  status: canonical_committed_pending_capsule_delivery
   objective: Delete the full InitialHistory rollout deep clone used only to merge the latest persisted ThreadRunConfig into resume metadata.
   design_intent: Borrow the InitialHistory variant slice inside the existing wrapper and reuse `latest_thread_run_config`, cloning only the final run config required by independent ThreadMetadata ownership.
   problem_model: Three cold native resume/materialization paths call a borrowed wrapper which currently deep-clones N rollout items and B nested payload bytes before an O(N) reverse scan, then clones only the final R-sized run config and drops the complete history copy.
   invariants: Rollout latest config remains authoritative over stale SQLite metadata; no-event metadata fallback, atomic optional-field overwrite, explicit override precedence, InitialHistory ownership, cold-load/config ordering and all runtime boundaries remain exact.
   forbidden_paths: Do not change InitialHistory::get_rollout_items or other callsites, consume history, elevate SQLite authority, reuse a separate start.rs scan across boundaries, reorder fallback, add cache/schema/state/trait/API/dependency/unsafe/capacity tweaks, or touch performance-258–270.
-  next_action: Implement within the two-file bound, obtain fixed reviewer actual-diff PASS, run focused app-server unit tests and non-release app-server build, then report a commit for PM acceptance and compatible Capsule batching with performance-270.
-  validation: Read-only closure identified three production cold-native paths and proved the wrapper's temporary owned Vec has no second sink or await lifetime. The after path borrows Resumed/Forked slices and performs O(N) reverse scan plus O(R) necessary config clone instead of O(N+B) deep clone plus scan. Fixed reviewer explicitly PASSed the performance-271 pre-edit evidence, variant design, rollout-over-SQLite authority and two-file scope. Required tests cover Resumed/Forked latest-wins with unrelated items, New/Cleared/nonempty-no-update fallback and latest optional None overriding stale Some.
-  commit: pending
+  next_action: Build and verify one complete Runtime Capsule from canonical main with performance-270, request full restart, verify installed identities, then mark both installed effective.
+  validation: Read-only closure identified three production cold-native paths and proved the wrapper's temporary owned Vec had no second sink or await lifetime. The implementation matches borrowed InitialHistory variants and reuses `latest_thread_run_config`, preserving rollout-over-SQLite authority, no-event fallback and atomic optional None overwrite. Fixed reviewer pre-edit and actual-diff reviews PASSed with no finding. Owner passed 14/14 focused metadata tests including existing explicit-override cases, target rustfmt, non-release app-server build and diff checks; PM verified the exact two-file diff and ownership shape.
+  delivery: Pending compatible batch with performance-270 from canonical commit `35ab82121d4a174d8494cdc44f7612b161eb2b27`; current installed Runtime Capsule remains `sha256:ef75baa0c32cab6bd10dd9716b5e5189f93a64f3861fb7eeb5dd99aa5831a092` from source `bc19c2f928888099a78f1d30c7e05d800e766207`.
+  commit: canonical `35ab82121d4a174d8494cdc44f7612b161eb2b27`
 
 - id: performance-code-health-270-bounded-boundary-audit
   owner: /self/owner_main
