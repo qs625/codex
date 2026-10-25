@@ -54,6 +54,25 @@ Performance tranches 254 and 255 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-259-thread-list-metadata-batch-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: performance-258 canonical merge `4cd0ebad3`; canonical main `d4437e8fd`
+  files: app-server thread/list post-projection git/directory metadata batches, lifecycle reconcile and final response collection only
+  base_commit: d4437e8fd
+  status: discovery_in_progress
+  objective: Identify at most one same-purpose temporary collection, field deep clone or movable projection between `Vec<ListedThreadProjection>` and final `Vec<Thread>`; otherwise return NO-GO.
+  design_intent: Preserve distinct git and agent-directory batch sinks while removing only a redundant representation for the same final response.
+  problem_model: Git uses unique cwd keys, directory uses thread IDs and lifecycle reconcile needs serialized/live statuses. A candidate exists only when an intermediate collection serves no independent sink or lifetime and can be collapsed through an existing iterator/ownership boundary.
+  invariants: Exact final thread order, lifecycle/git/agent fields, duplicate cwd dedupe, missing metadata, stale active/final reconcile, agent path/tree, response order, error fallback and bounded concurrency remain exact.
+  forbidden_paths: No git/directory API fusion, overlay/reconcile/query/wire/order/concurrency change, added per-thread I/O, cross-request cache, unsafe/dependency/capacity hint, conflation of key domains or wall-clock-only GO.
+  next_action: Owner_main closes projections through both metadata batches, reconcile and final Vec; GO requires exact structural counts, simplest local design and fixed reviewer pre-edit PASS, otherwise evidence-backed NO-GO.
+  validation: Pending read-only discovery.
+  commit: none
+
 - id: performance-258-thread-list-state-db-projection-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
