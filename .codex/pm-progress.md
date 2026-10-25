@@ -35,16 +35,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `807875de7`; independent of installed memory/listing tranches
-  files: `codex-rs/core` normal-turn `ContextManager` to outbound model input assembly and its immediate client/model-service ownership boundary only
+  files: `codex-rs/thread-service/src/session/turn.rs` normal-turn Prompt to model-service request ownership handoff and direct tests only
   base_commit: 807875de7
-  status: discovery_in_progress
+  status: go_pending_pre_design_review
   objective: Identify at most one repeated full-history `Vec<ResponseItem>` deep clone, serialization or equivalent O(history) projection within one normal outbound model request before mutation; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one normal request and, only as needed, the WebSocket incremental suffix branch. Exclude compaction implementation, persisted rollout/display history, provider behavior, transport body serialization already addressed by tranche 185, and cross-turn caches.
   go_gate: GO requires a reachable production chain, the same immutable logical history projected more than once, exact ownership/source-sidecar/error/retry evidence, a simplest sufficient existing-boundary fix and structural regression coverage.
   invariants: Prompt bytes/items and ordering, Responses compatibility filtering/transforms, quarantine atomic call+output exclusion, source-sidecar alignment, `previous_response_id` suffix slicing, token accounting, retry/cancel and errors remain exact.
   forbidden_paths: No shared mutable history, durable/cross-turn cache, schema/prompt change, quarantine heuristic, provider-specific shortcut, compaction/state-machine change or wall-clock-only evidence.
-  next_action: Owner reports one GO candidate with exact before/after ownership and test seam, or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
-  validation: pending
+  discovery: GO. Each outer retry owns a freshly built `Prompt`; `try_run_sampling_request` borrows it only to deep-clone `prompt.input` into an owned `TurnModelRequest`, and the caller never uses the Prompt again. The adapter then moves that request into model-service. Passing Prompt by value removes one full O(history) clone before formatting while retaining the necessary ContextManager snapshot and model-service formatting/retry ownership.
+  rejected: `ContextManager::clone_history` is the required stable snapshot across awaits; model-service formatting clones generate actual outbound items/source sidecars and preserve retry/fallback ownership; WebSocket request cloning preserves the incremental baseline; the defensive compatibility pass lacks a typed prepared-state boundary and is not a local safe deletion.
+  design: Change the try-request input from `&Prompt` to owned Prompt and move input/tools/instructions/schema into the existing request DTO. Do not modify ContextManager, provider formatting, compatibility transforms, source sidecars, WebSocket suffix logic, retry/cancel or transport APIs. Add a large-string pointer-identity test at the narrow Prompt-to-request ownership seam while retaining existing sidecar/quarantine/suffix tests.
+  next_action: Fixed reviewer performs read-only pre-design review of Prompt lifetime, retry/fallback ownership, all moved fields and the structural test seam. No implementation before PASS.
+  validation: read-only production/retry/sidecar trace complete; tracked clean; no tests/build required
   commit: none
 
 - id: performance-191-thread-list-metadata-hotspot-discovery
