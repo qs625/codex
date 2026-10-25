@@ -46,6 +46,26 @@ Performance tranches 239–242 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-248-finalized-responses-request-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_refactor_design
+  depends_on: canonical main `246cc9010`; follows performance-247 duplicate compatibility evidence
+  files: Responses request preparation/finalization types and entrypoints, HTTP/WebSocket low-level client boundaries, direct consumers/tests and no other model/history path
+  base_commit: 246cc9010
+  status: in_progress_read_only_design
+  objective: Determine whether one minimal internal typed finalized-request boundary can prove compatibility/source alignment exactly once per attempt while retaining an explicit unprepared entrypoint for direct low-level consumers, thereby eliminating the second full pass without broad API or state growth; otherwise return NO-GO.
+  design_intent: Make preparation state explicit at the narrow transport boundary so the runtime cannot accidentally re-finalize already compatible input, while keeping raw/unprepared callers safe by construction.
+  problem_model: Turn-session needs actual outbound items before trace/image/error/suffix work, while low-level HTTP/WebSocket clients currently defensively accept raw requests. The safe design must distinguish these states in types or entrypoints and converge both paths on one serialized request implementation.
+  invariants: Exact provider-visible items/order, compatibility transform and source alignment; HTTP/WS parity; previous-response suffix and `last_request`; request JSON/headers/auth; retry/fallback/idempotency; telemetry/error source/redaction; cancellation/streaming/error timing; direct low-level raw-request behavior and tests remain exact.
+  forbidden_paths: No external protocol/schema/provider capability change, no context/history/quarantine change, no compatibility bypass for raw callers, no duplicate serialization implementation, no cross-attempt cache/state machine, no generic marker abstraction beyond this boundary, no unsafe/shared mutable payload and no editing before design review.
+  go_gate: GO requires complete consumer inventory, one simplest sufficient internal API/type design, proof every raw caller still finalizes once and every turn-session prepared caller skips exactly one duplicate pass, exact 2→1 traversal and ~6→~3 nonempty Vec-allocation account for HTTP and WS, no new persisted/runtime state, migration limited to the request/client boundary, fixed reviewer predesign PASS and a concrete focused regression matrix.
+  next_action: Owner performs read-only design closure, compares at least typed wrapper versus split entrypoints, and asks the fixed reviewer for predesign review only if one bounded design meets the gate.
+  validation: pending
+  commit: none
+
 - id: performance-247-model-request-input-ownership-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
