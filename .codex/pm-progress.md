@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `c1dec5a35`; independent of pending memory-service Capsule delivery
   files: `codex-rs/app-server` and immediate state-db/thread-service boundaries used by `thread/list` with `useStateDbOnly: true`
   base_commit: c1dec5a35
-  status: go_pending_pre_design_review
+  status: implementation_in_progress
   objective: Identify at most one reachable per-thread O(history) read/deserialize/projection or avoidable N+1 metadata operation on the metadata-only `thread/list` navigation path; otherwise return NO-GO.
   constraints: Read-only discovery. Trace the exact request flag through handler and storage/runtime boundaries. Exclude `thread/read`, loaded conversation snapshots, UI changes, schema changes, caching, pagination redesign and lifecycle/state-machine work.
   go_gate: GO requires a normal production caller, measured/structural repeated work proportional to history or thread count, exact ordering/filter/error evidence, a simplest sufficient existing-boundary fix and deterministic regression coverage.
@@ -46,8 +46,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   discovery: GO. The StateDbOnly store path does not load or fall back to rollout history, but app-server projection invokes `live_thread_git_info(&thread.cwd)` once for every row with live metadata evidence. For L live rows across U distinct exact cwd values this repeats Git repo discovery/metadata collection L times instead of at most U times. The narrow fix is page-local exact-cwd deduplication before the existing bounded ordered collector, followed by map lookup while applying each row projection.
   rejected: History fallback is already gated off; legacy thread-name lookup is one batch scan and required for wire compatibility; per-thread lifecycle reads represent distinct state and would require a broader runtime API.
   design: Preserve store and projection row order, lifecycle reads, pagination/cursors, overlay gate and wire fields. Plan distinct live cwd values in first-occurrence order, collect Git info once per cwd with the existing concurrency bound, then clone the result into matching live rows. No cache or runtime/schema change.
-  next_action: Fixed reviewer performs read-only pre-design review of snapshot semantics, exact-cwd identity, overlay gating and deterministic structural tests. No implementation before PASS.
-  validation: read-only production-path trace complete; tracked clean; no tests/build required
+  review: Pre-design GO/PASS. Deduplicate only exact normalized/non-canonicalized `AbsolutePathBuf` values, cache both Some and None, retain bounded collection and original row application order, and never plan or overwrite cold-row Git metadata. A shared page-local snapshot for same-cwd live rows is the only intended observable change.
+  next_action: Owner implements the listing.rs-only plan, runs focused app-server tests/check/non-release build, obtains exact-diff/final review and commits in the dev checkout.
+  validation: discovery and pre-design review complete; implementation validation pending
   commit: none
 
 - id: performance-190-memory-consolidation-input-hotspot-discovery
