@@ -126,11 +126,19 @@ impl ContextManager {
     /// include `InputModality::Image`, images are stripped from messages and tool
     /// outputs.
     pub fn for_prompt(mut self, input_modalities: &[InputModality]) -> Vec<ResponseItem> {
-        self.items = self
-            .projected_model_context_items()
-            .into_iter()
-            .map(|(_, item)| item.clone())
-            .collect();
+        let quarantined = self
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                ResponseItem::ModelContextQuarantine { target, .. } => Some(target.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        self.items.retain(|item| {
+            !quarantined
+                .iter()
+                .any(|target| response_item_belongs_to_quarantine_target(item, target))
+        });
         self.normalize_history(input_modalities);
         self.items
     }
