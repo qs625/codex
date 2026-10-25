@@ -139,7 +139,7 @@
         let response = thread_rollback_response_from_live_snapshots(
             thread_id,
             &live_snapshot,
-            &display_snapshot,
+            display_snapshot,
             ThreadLifecycleStatus::Active {
                 active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
             },

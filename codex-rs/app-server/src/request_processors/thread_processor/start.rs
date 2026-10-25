@@ -1267,7 +1267,7 @@ impl ThreadRequestProcessor {
                 let mut thread = project_thread_from_runtime_snapshots(
                     existing_thread_id,
                     &live_snapshot,
-                    &display_snapshot,
+                    display_snapshot,
                     include_turns,
                 );
                 let has_live_in_progress_turn = match self
@@ -1353,7 +1353,7 @@ impl ThreadRequestProcessor {
             let mut thread_summary = project_thread_from_runtime_snapshots(
                 existing_thread_id,
                 &live_snapshot,
-                &display_snapshot,
+                display_snapshot,
                 /*include_turns*/ false,
             );
             thread_summary.session_id = live_snapshot.info.session_id.to_string();

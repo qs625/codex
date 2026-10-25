@@ -97,6 +97,14 @@ pub(crate) fn populate_projected_display_turns_from_rollout_items(
     apply_projected_display_turns(thread, turns);
 }
 
+pub(crate) fn populate_projected_display_turns_from_owned_rollout_items(
+    thread: &mut Thread,
+    rollout_items: Vec<RolloutItem>,
+) {
+    let turns = build_display_turns_from_owned_rollout_items(rollout_items);
+    apply_projected_display_turns(thread, turns);
+}
+
 fn apply_projected_display_turns(thread: &mut Thread, turns: Vec<Turn>) {
     thread.turns = turns;
     apply_runtime_activity_items_from_projected_turns(thread);
