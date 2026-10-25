@@ -32,6 +32,8 @@ Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha
 
 Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0` from canonical `f81c54c108294a876e247fb6308168e95feda3cd`. The schema-v2 manifest and all 293 entries were recomputed and match; the cooperative supervision contract and deep strict codesign passed. Restart `call_7fdc694dbb4f47c3bd24156a61bd38d3` completed `committed_active`; control revision `349056` selects the release as external current and active running launch, with previous `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6`, payload PID/PGID `74759`, app-server PID `74764`, and null `pendingSelection`/`lastFailure`.
 
+Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2` from canonical `f6e40042d1481238e4d195c157c6e8add46a9799`. The schema-v2 manifest and all 293 entries were recomputed and match; the cooperative supervision contract and deep strict codesign passed. Restart `call_7780aae8cdc4467a80ba4bf1e8f735ba` completed `committed_active`; control revision `349495` selects the release as external current and active running launch, with previous `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0`, payload PID/PGID `80148`, app-server PID `80188`, and null `pendingSelection`/`lastFailure`.
+
 ## Active Work
 
 - id: code-health-222-conversation-recovery-runtime-audit
@@ -43,15 +45,15 @@ Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `a2718b26b`; independent of merged code-health-221
   files: `LiveThreadConversationRuntime`, `LiveThreadClientRecoveryRuntime`, their implementations/delegates, production callers and direct mocks/tests
   base_commit: a2718b26b
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Delete `LiveThreadConversationRuntime` and preserve its exact live async-input behavior as a `ThreadService` inherent method; retain `LiveThreadClientRecoveryRuntime`.
   design_intent: Remove a single-method forwarding surface only if consumers already own the concrete service and no trait-object/mock/provider-neutral contract depends on it.
   invariants: Conversation append remains live async input capable of pending work; client recovery remains a typed durable persisted/published fact with duplicate false semantics; lookup/error/order/history behavior remains exact.
   forbidden_paths: No ResponseItem/Event/schema or recovery-state-machine change, history injection substitution, fabricated recovery, concrete handle exposure, helper/facade/state addition, or merging of the two authorities.
-  next_action: Deliver together with code-health-221 in the next complete Runtime Capsule build and restart.
+  next_action: Complete. Remove from Active Work on the next progress refresh.
   validation: Conversation had one State implementation, one pure ThreadService delegate and one production caller whose receiver was already concrete ThreadService; the upper `FileSubscriptionThreadHost` injection boundary remains unchanged. The accepted inherent method preserves `get_thread().await? -> append_message().await`, including submission id, restart permit, pending-input/pending-work and model-visible history behavior. ClientRecovery remains a real `Arc<dyn ...>` durable authority. Fixed reviewer PASSed pre-edit, actual-diff and post-validation review. Target rustfmt, thread-service-api 6/6, append-message, codex-file-subscription and native/missing-thread focused tests, `cargo check -p thread-service`, debug app-server build and diff check passed; Cargo.lock churn was restored. PM accepted the exact three-file +9/-38 diff and merged through Git.
   commit: owner `7570cbe4eaea60c76e015afa5e2b1e223f68794c`; canonical merge `62cb21bc37`
-  pending_capsule_delivery: canonical `62cb21bc37`, batched with code-health-221; currently installed release remains `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0` from source `f81c54c108294a876e247fb6308168e95feda3cd`
+  delivery: Batched with code-health-221 in Runtime Capsule `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2` from canonical `f6e40042d1481238e4d195c157c6e8add46a9799`; schema v2 / 293 entries, release identity, entry hashes, supervision contract and deep strict codesign passed. Restart `call_7780aae8cdc4467a80ba4bf1e8f735ba` completed `committed_active`; control revision `349495` reports running payload/app-server `80148`/`80188`, previous release `e1462776…943a0`, and null pending/failure.
 
 - id: code-health-221-small-live-runtime-boundary-audit
   owner: /self/owner_dev
@@ -62,15 +64,15 @@ Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `4465ca2d6`; independent of completed activity snapshot work
   files: `LiveThreadTerminalRuntime`, `LiveThreadPresentationRuntime`, `LiveThreadStateRuntimeSource`, their implementations, production callers and direct mocks/tests
   base_commit: 4465ca2d6
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Delete the single-method `LiveThreadTerminalRuntime` trait and preserve its exact behavior as a `ThreadService` inherent async method.
   design_intent: Distinguish redundant forwarding from necessary narrow authority. GO must reduce API, clone or lookup complexity without exposing concrete thread/session/state ownership.
   invariants: Terminal update ordering/errors, live-name reads without persisted-history loading, and optional/disabled state-db capability semantics remain exact.
   forbidden_paths: No concrete `ThreadServiceState`/Session dependency at callers, helper/facade/extension trait/schema/state addition, authority merging, full display snapshot substitution for name lookup, or disabled-state-db panic.
-  next_action: Batch this low-risk internal boundary cleanup into the next complete Runtime Capsule delivery.
+  next_action: Complete. Remove from Active Work on the next progress refresh.
   validation: The terminal trait had one `ThreadServiceState` implementation, one pure `ThreadService` delegate, one production caller already holding `Arc<ThreadService>`, no mocks/generic/trait-object consumers, and one object-safety placeholder. The accepted inherent method preserves the exact native lookup, preferred-size write and error ordering; the app-server caller text is unchanged except for its removed trait import. Presentation and StateRuntimeSource remain intact for their distinct authority/consumer contracts. Fixed reviewer PASSed pre-edit, actual-diff and post-validation review. Target rustfmt, thread-service-api 6/6, focused native lookup/missing-thread and terminal-size consumer tests, `cargo check -p thread-service`, debug app-server build and diff check passed; Cargo.lock churn was restored. PM accepted the exact three-file +10/-34 diff and merged through Git.
   commit: owner `6606a4c09f69e9dec1451170c31aa2a3bd5853e7`; canonical merge `d70ac3b8a0`
-  pending_capsule_delivery: canonical `d70ac3b8a0`; currently installed release remains `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0` from source `f81c54c108294a876e247fb6308168e95feda3cd`
+  delivery: Batched with code-health-222 in Runtime Capsule `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2` from canonical `f6e40042d1481238e4d195c157c6e8add46a9799`; schema v2 / 293 entries, release identity, entry hashes, supervision contract and deep strict codesign passed. Restart `call_7780aae8cdc4467a80ba4bf1e8f735ba` completed `committed_active`; control revision `349495` reports running payload/app-server `80148`/`80188`, previous release `e1462776…943a0`, and null pending/failure.
 
 - id: code-health-220-live-activity-snapshot-adjacent-audit
   owner: /self/owner_dev
