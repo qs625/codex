@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-208 NO-GO record; evidence from its cold-history consumer map; independent of pending performance-207 delivery
   files: `thread_from_stored_thread` and the immediate rollout-item projection helpers for usage/context usage, stats and persisted lifecycle fallback; minimum direct tests only
   base_commit: 065cfc5b9
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Determine whether the same cold rollout history is traversed or reconstructed more than once for usage/context usage, stats and lifecycle fallback, and whether at most one pass can be safely removed or fused using existing facts; otherwise return NO-GO.
   constraints: Trace exact iteration counts and shared derived facts for normal, missing-status fallback and includeTurns true/false paths. Exclude history load/parse, resume/restart diagnostics, final turns population, store/schema/query, protocol and broad projector/runtime redesign.
   go_gate: GO requires a reachable O(H) redundant pass or reconstruction, proof that existing outputs can be produced without changing authority/order, a local design with quantified before/after traversals and deterministic parity coverage. Reviewer must approve before edits.
@@ -48,8 +48,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   before_after: Usage projection visits `Kt + Kc` items before, worst-case `2H`; after it visits `max(Kt,Kc)`, worst-case `H`, saving `min(Kt,Kc)` visits with no new collection, vector or turn reconstruction. Stats, lifecycle and final turn population are unchanged.
   review: Fixed reviewer approved the design before edits, gave final exact-diff PASS and confirmed the rustfmt-finalized diff; no findings or abstraction expansion.
   merge: canonical main merge commit `8ee800ca2`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `8ee800ca2`; installed Runtime Capsule remains `sha256:0a0efd2fb4518c7a92e5f0d3d0404ee9c7a8086f88e03a44b76e65362ed854f4` from source `201da4f2de7d55a51ff7248d39846e57cd30137f`.
-  next_action: Batch with pending performance-207 in the next complete Runtime Capsule.
+  capsule_delivery: Installed effective via restart call `call_f58694c91b874af3862b38b0dd70e5c9`. Complete Runtime Capsule `sha256:e4cc649338f9a664d390492b78717b52553e0de58efd3a6dcc96f25e43786b6e` was built from canonical source `bdfa19445de2c5db8ed5abfc67b4b95a5fa1c42f`; schema-v2 manifest, darwin/arm64 target, 293 entries, declared entrypoint/app-server, cooperative supervision contract and deep strict codesign passed. Control revision `347743` records current `e4cc6493...86b6e`, previous `0a0efd2f...854f4`, phase `running`, payload PID/PGID `57980`, no pending selection and no last failure; app-server PID `57991` runs from the same artifact root.
+  next_action: Complete. Installed-effective evidence recorded.
   validation: Combined deterministic parity regression 1/1; token replay 3/3; context replay 10/10; persisted lifecycle 11/11; stored-thread projection 5/5; two exact cold includeTurns/summary integrations PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS. Cargo.lock ordering churn restored.
   commit: `582c62fd2`
 
@@ -86,7 +86,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `47d2b0cb7`; follows installed performance-205 and test-only code-health-206
   files: `thread/turns/list` after authoritative loaded/cold turn acquisition through view filtering, pagination and final response assembly; minimum direct helpers/tests only
   base_commit: 47d2b0cb7
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one reachable O(returned-turn/item payload) clone, reconstruction or redundant traversal in `thread/turns/list` response assembly that has no distinct consumer; otherwise return NO-GO.
   constraints: Trace loaded/running and cold/unloaded authority, `TurnItemsView::Full` and summary/default projection, cursor/limit boundaries and initialization-tools display items. Exclude authority acquisition/history parsing already optimized, `thread/read`, `thread/list`, store queries/schema, protocol/schema and runtime architecture redesign.
   go_gate: GO requires exact ownership/call-site evidence, a local consume/borrow/single-pass repair, quantified before/after work, unchanged pagination/view semantics and deterministic structural regression coverage. Reviewer must approve the design before production edits.
@@ -97,8 +97,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   before_after: Loaded path removes P deep `RolloutItem` clones and the second payload vector after the authoritative H-item vector has already been acquired; reconstructed T/I and returned R/Ir payloads remain identical. Cold path is unchanged.
   review: Fixed reviewer approved the design before editing and gave exact-diff final PASS on the one-line implementation; no findings. Ownership, predicate/order, source timing, helper visibility and all invariants remain exact.
   merge: canonical main merge commit `10cd751c1`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `10cd751c1`; installed Runtime Capsule remains `sha256:0a0efd2fb4518c7a92e5f0d3d0404ee9c7a8086f88e03a44b76e65362ed854f4` from source `201da4f2de7d55a51ff7248d39846e57cd30137f`.
-  next_action: Batch this low-risk one-line ownership optimization into the next complete Runtime Capsule.
+  capsule_delivery: Installed effective via restart call `call_f58694c91b874af3862b38b0dd70e5c9`. Complete Runtime Capsule `sha256:e4cc649338f9a664d390492b78717b52553e0de58efd3a6dcc96f25e43786b6e` was built from canonical source `bdfa19445de2c5db8ed5abfc67b4b95a5fa1c42f`; schema-v2 manifest, darwin/arm64 target, 293 entries, declared entrypoint/app-server, cooperative supervision contract and deep strict codesign passed. Control revision `347743` records current `e4cc6493...86b6e`, previous `0a0efd2f...854f4`, phase `running`, payload PID/PGID `57980`, no pending selection and no last failure; app-server PID `57991` runs from the same artifact root.
+  next_action: Complete. Installed-effective evidence recorded.
   validation: Target rustfmt check PASS; pagination units 6/6, items-view projection 7/7, display projection/owned parity 35/35, and five exact loaded/cold/pagination/view/typed-InitializationTools integrations PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Build-induced Cargo.lock ordering churn was restored.
   commit: `982c4db02`
 
