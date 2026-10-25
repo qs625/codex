@@ -49,7 +49,7 @@ Performance tranches 236 and 238 are installed effective in Runtime Capsule `sha
   reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
-  task_type: bounded_read_only_backend_performance_discovery
+  task_type: bounded_backend_performance_optimization
   depends_on: canonical main `0b106a416`; independent of performance-241 response delivery
   files: app-server MCP refresh latest-config planning, live-thread refresh snapshot projection, per-thread `Op::RefreshMcpServers` submission and direct tests only
   base_commit: 0b106a416
@@ -73,16 +73,16 @@ Performance tranches 236 and 238 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `5670d1aab`; follows performance-240 but targets response delivery rather than notification fan-out
   files: app-server single outbound typed response/error construction, connection send ownership and direct tests only
   base_commit: 5670d1aab
-  status: in_progress_read_only_discovery
+  status: owner_complete_pending_merge
   objective: Identify at most one repeated full-payload clone or byte-identical owned projection after a typed response/error is final and before its single target connection owns it; otherwise return NO-GO.
   design_intent: Remove one O(payload-size) cost at an existing single-recipient ownership boundary without changing request/response correlation or transport behavior.
   problem_model: Analytics, tracing, pending-response reconciliation and connection writer queues may intentionally need separate ownership. A candidate exists only when the same final response is copied for the same sink after all semantic mutation, not because distinct authorities consume it.
   invariants: Request id, result/error JSON, response ordering, exactly-one target, missing/disconnected connection behavior, writer backpressure, send failure reporting, wait/ack semantics, transport framing and shutdown remain exact.
   forbidden_paths: No wire/schema/protocol change, no notification path follow-up, no batching, no retry/reconciliation or pending-map change, no shared mutable buffer across awaits, no cache, no unsafe lifetime trick or wall-clock-only claim.
   go_gate: GO requires complete final response→outgoing envelope→single writer closure, exact before/after clone/allocation counts, proof every retained copy has no distinct authority, simplest existing-boundary move/borrow/reuse, fixed reviewer pre-edit PASS and focused success/error/missing/disconnected/order/wait coverage.
-  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before editing.
-  validation: pending
-  commit: none
+  next_action: PM accepted the single-file direct serialization branch and strict byte-equivalence tests; merge through Git, then rerun app-server-transport and app-server focused suites plus debug app-server build on canonical.
+  validation: Closure found final typed success payload is borrowed into the result Value and moved to the distinct analytics sink; `OutgoingResponse`/`OutgoingError` then move through exactly-one connection routing into one writer queue. The writer previously projected the complete Response/Error `OutgoingMessage` to an intermediate `serde_json::Value` solely to serialize the same single transport sink to String, then dropped that Value. The implementation serializes Response/Error directly to String while Request/Notification retain the legacy Value path. Per Response/Error, full message→Value projections fall 1→0; final String serialization remains 1, upstream typed payload→result Value remains 1 and full payload clones remain 0. Request id/result/error fields, ordering, missing/disconnected target behavior, backpressure, write completion, framing, pending reconciliation and shutdown remain exact. Two strict String-equivalence tests cover string/integer ids, nested arrays/objects, error data, newlines and quote escaping. Fixed reviewer pre-edit, actual-diff and import-fix reviews PASSed. Owner isolated-target validation passed 6 app-server-transport tests, 20 outgoing-message tests, 10 app-server transport tests, debug app-server build and diff check; only the existing macOS linker warning remained.
+  commit: owner `0787cf6a499f3fb07ef8ee8afa338c99ac12d94d`
 
 - id: performance-240-app-server-outbound-notification-payload-audit
   owner: /self/owner_dev
