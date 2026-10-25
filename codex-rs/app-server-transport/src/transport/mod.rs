@@ -238,6 +238,18 @@ async fn enqueue_incoming_message(
 }
 
 fn serialize_outgoing_message(outgoing_message: OutgoingMessage) -> Option<String> {
+    if matches!(
+        &outgoing_message,
+        OutgoingMessage::Response(_) | OutgoingMessage::Error(_)
+    ) {
+        return match serde_json::to_string(&outgoing_message) {
+            Ok(json) => Some(json),
+            Err(err) => {
+                error!("Failed to serialize JSONRPCMessage: {err}");
+                None
+            }
+        };
+    }
     let value = match serde_json::to_value(outgoing_message) {
         Ok(value) => value,
         Err(err) => {
@@ -257,7 +269,9 @@ fn serialize_outgoing_message(outgoing_message: OutgoingMessage) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OutgoingResponse;
     use app_server_protocol::ConfigWarningNotification;
+    use app_server_protocol::JSONRPCErrorError;
     use app_server_protocol::JSONRPCNotification;
     use app_server_protocol::JSONRPCRequest;
     use app_server_protocol::JSONRPCResponse;
@@ -267,6 +281,44 @@ mod tests {
     use serde_json::json;
     use tokio::time::Duration;
     use tokio::time::timeout;
+
+    #[test]
+    fn response_direct_serialization_matches_value_projection_bytes() {
+        let message = OutgoingMessage::Response(OutgoingResponse {
+            id: RequestId::String("request-\"1".to_string()),
+            result: json!({
+                "z": ["large payload", {"beta": 2, "alpha": 1}],
+                "a": {"nested": true},
+            }),
+        });
+        let expected = serde_json::to_string(
+            &serde_json::to_value(message.clone()).expect("response should project to JSON"),
+        )
+        .expect("projected response should serialize");
+
+        assert_eq!(serialize_outgoing_message(message), Some(expected));
+    }
+
+    #[test]
+    fn error_direct_serialization_matches_value_projection_bytes() {
+        let message = OutgoingMessage::Error(OutgoingError {
+            error: JSONRPCErrorError {
+                code: -32_000,
+                data: Some(json!({
+                    "z": "line\nbreak",
+                    "a": ["quote\"", 3],
+                })),
+                message: "failed \"request\"".to_string(),
+            },
+            id: RequestId::Integer(7),
+        });
+        let expected = serde_json::to_string(
+            &serde_json::to_value(message.clone()).expect("error should project to JSON"),
+        )
+        .expect("projected error should serialize");
+
+        assert_eq!(serialize_outgoing_message(message), Some(expected));
+    }
 
     #[test]
     fn listen_off_parses_as_off_transport() {
