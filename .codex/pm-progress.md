@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-200-thread-list-persisted-page-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `ee5d1e275`; independent of pending performance-199 delivery
+  files: persisted/cold `thread/list` page ownership, metadata projection and direct tests only
+  base_commit: ee5d1e275
+  status: discovery_in_progress
+  objective: Identify at most one repeated O(page-payload) deep clone, metadata reconstruction or complete projection after ThreadStore/state-db returns an owned persisted page and before wire response construction; otherwise return NO-GO.
+  constraints: Read-only trace of normal and `useStateDbOnly` persisted listing for one page. Exclude history/rollout fallback, loaded/live overlay redesign, Git metadata lookup already optimized in performance-191, schema, pagination cursor and store query changes.
+  go_gate: GO requires a reachable production page, the same owned metadata payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix and deterministic structural coverage.
+  invariants: Filtering/sort/cursor/page boundaries, cwd/source/model/provider/title/created/updated/status fields, agent tree/lifecycle overlays, `useStateDbOnly`, errors and wire schema remain exact.
+  forbidden_paths: No cache, query/schema/index/cursor change, history load, Git lookup redesign, live/persisted merge restoration, unsafe/shared mutable DTO or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only ownership trace and returns one evidence-backed GO candidate or NO-GO with rejected near-candidates. No implementation/reviewer before PM approval.
+  validation: pending read-only trace
+  commit: none
+
 - id: performance-199-thread-turns-pagination-structure-allocation-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
