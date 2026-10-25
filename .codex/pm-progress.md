@@ -33,7 +33,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: performance-174 confirmed each built-tools pass allocates a full `Vec<String>` user-message projection before scanning
   files: thread-service `built_tools` user-message collection and connector filter/scanner input signatures only
   base_commit: c0b165cb1
-  status: mixed_ownership_implementation_approved
+  status: canonical_committed_pending_capsule_delivery
   objective: Determine whether built-tools can borrow user-message text as `&str` instead of cloning every message into `String`, while retaining fresh mention resolution on every call.
   constraints: Read-only. Exclude scan-result caching, parser/resolver splitting, connector state reuse, history mutation and public API changes beyond private/internal borrowed inputs.
   go_gate: GO requires all message sources to outlive the scan/filter operation, no downstream ownership need, measurable allocation removal and focused large/repeated-input equivalence tests. Otherwise return NO-GO.
@@ -42,9 +42,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Use `std::borrow::Cow<'a, str>` only at the private/internal collector/wrapper boundary, then create borrowed `&str` views for the existing scanner/filter. Do not change parsing/resolution or retain text past the synchronous operation.
   invariants: Exact no-separator multi-fragment concatenation, message boundaries, contextual/summary/warning/image-marker filtering, BrowserAnnotation generated text, mention conflicts and connector exposure remain unchanged.
   forbidden_path: No cache, streaming parser, fragment-wise scan, cross-turn state, connector reuse or broad public generic abstraction.
-  next_action: Fixed canonical owner implements the borrowed-single/owned-multi collector, obtains fixed-reviewer approval and runs pointer/no-copy, boundary-equivalence and existing connector tests plus app-server build.
-  validation: Read-only lifetime/caller/representation/allocation audit completed; implementation validation pending.
-  commit: none
+  implementation: `collect_compaction_user_messages` now returns `Vec<Cow<'a, str>>`: one retained fragment borrows the original text, multiple fragments preserve exact `join("")` ownership, and empty messages remain excluded. Built-tools creates only an ephemeral `Vec<&str>` pointer view for the synchronous borrowed connector filter.
+  independent_review: Fixed reviewer found one blocking ambiguous `Cow::Owned` test inference; explicit `Cow::<str>::Owned` fixed it. Re-review and final post-rustfmt diff review Pass with no remaining findings.
+  next_action: Include `f831ce9bfb4d1abaf29462e690d388a15095cbb6` in the next complete Runtime Capsule.
+  validation: Owner passed collector/app-mention/turn-flow tests, three-crate checks and non-release app-server build. PM independently inspected the five-file diff and reran collector 7/7 plus app-mention 13/13. The 1 MiB test proves borrowed pointer/length identity; multi-fragment plain and linked mentions prove exact owned concatenation. Cargo.lock is clean.
+  commit: f831ce9bfb4d1abaf29462e690d388a15095cbb6
 
 - id: performance-174-app-mention-repeat-scan-audit
   owner: /self/owner_main
