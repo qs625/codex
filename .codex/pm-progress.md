@@ -58,6 +58,24 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-264-next-bounded-hot-path-discovery
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: performance-262/263 installed effective in `sha256:398709c563e46c6a44d17d7952b50e4bc41a805ec2b1cff9731f83de2205bdfe`
+  files: one precisely bounded root-worker frontend/electron or Rust app-server/thread-service function and its direct tests; excludes recent sidebar tree, Electron thread-list pagination and thread projection hotspots
+  base_commit: 0f1b59175
+  status: discovery_in_progress
+  objective: Select at most one high-leverage local optimization that removes a duplicate full traversal, same-sink temporary representation, avoidable deep clone or repeated aggregation with structural benefit; otherwise return NO-GO.
+  design_intent: Preserve all observable contracts while simplifying one ownership/dataflow boundary using the smallest sufficient change.
+  invariants: Existing API/wire/UI/order/error timing/concurrency/lifecycle behavior remains exact; invalid-input behavior is not silently changed.
+  forbidden_paths: No cache, schema, state machine, dependency, unsafe, capacity hint, broad rewrite, speculative abstraction or wall-clock-only claim.
+  next_action: Owner_main completes bounded closure and fixed reviewer pre-edit review, then reports GO/NO-GO with exact implementation outline and regression matrix.
+  validation: Pending.
+  commit: none
+
 - id: performance-263-electron-thread-list-page-normalization-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
