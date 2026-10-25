@@ -1102,14 +1102,13 @@ fn make_responses_input_items_compatible(
     if sources.len() != input.len() {
         *sources = vec![None; input.len()];
     }
-    let prepared = input
+    let (compatible_input, compatible_sources): (Vec<_>, Vec<_>) = input
         .drain(..)
         .zip(sources.drain(..))
         .filter_map(|(item, source)| {
             responses_compatible_input_item(item).map(|item| (item, source))
         })
-        .collect::<Vec<_>>();
-    let (compatible_input, compatible_sources) = prepared.into_iter().unzip();
+        .unzip();
     *input = compatible_input;
     *sources = compatible_sources;
 }
