@@ -39,7 +39,7 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `8f64fdd4c`; independent of installed code-health-213/214 and completed goal-runtime NO-GO
   files: `LiveThreadInspectionRuntime` copied snapshot methods (`live_thread_info`, `live_thread_snapshot`, config/config-refresh snapshot and feature read), their concrete adapters and production callers; direct tests only
   base_commit: 8f64fdd4c
-  status: owner_complete_pending_pm_acceptance
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one inspection capability or payload field that has no distinct production consumer, is always overwritten before observation, or duplicates an existing narrower copied fact at the same authority/observation point; delete or narrow it without changing live inspection semantics, or return NO-GO.
   problem_model: The inspection runtime exposes several overlapping-looking copied snapshots, but callers may intentionally require different locks, freshness, partial-error surfaces or payload owners. The audit must distinguish superficial field overlap from a truly redundant capability.
   design_intent: Keep provider-neutral copied inspection facts narrow and owned by the live runtime. Prefer a local deletion or payload/signature narrowing with no replacement aggregate; do not reintroduce a broad registry or merge observation points.
@@ -49,11 +49,11 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
   discovery: All seven inspection methods have distinct production contracts and remain. `list_live_thread_ids` is a bulk native/external registry set; `is_live_thread_loaded` is a point-in-time freshness gate; `live_thread_info` avoids the config lock; full live/config snapshots serve different identity/config consumers; config-refresh returns cwd plus session layers for MCP; feature-enabled is a narrow per-feature read. Combining them would expand locks/payloads or change unload/partial-error semantics.
   candidate: Delete only `ThreadConfigSnapshot::profile_workspace_roots`. Exact search currently finds the field definition, native/external producers and fixtures but no production read. Same-named fields in `Config` and `CodexThreadTurnContextOverrides` have real consumers and are explicitly out of scope.
   design: Mechanically remove the unused copied DTO field and its producer/fixture initializers. Do not change the snapshot method, config owner, locks, observation timing, external-provider support or any source config/override field.
-  review: Fixed reviewer implementation-before-edit design review PASS. Initial and incremental review confirmed the DTO-only scope and test-only accessor; reviewer caught Cargo.lock ordering churn, which was restored. Final exact-diff sanity review PASS with no findings or test gaps.
+  review: Fixed reviewer implementation-before-edit design review PASS. Initial and incremental review confirmed the DTO-only scope and test-only accessor; reviewer caught Cargo.lock ordering churn, which was restored. Final exact-diff sanity review PASS with no findings or test gaps. PM exact-diff acceptance PASS: seven planned files only; seven inspection methods and all same-named real config/permission/override consumers remain.
   implementation: Removed the unused DTO field from `ThreadConfigSnapshot`, native/external producers and six fixtures. The now test-only `SessionConfiguration::profile_workspace_roots` accessor is gated with `#[cfg(test)]`; all real config, permission-profile and turn-override fields remain.
-  next_action: PM exact-diff acceptance and canonical Git merge.
+  next_action: Batch this low-risk DTO payload cleanup into the next complete Runtime Capsule delivery. Current installed release remains `sha256:d59727380b656cf0772caeb07f6078c927d6d51b6151610dcc086e84ff0f9848` from source `a5df980c56f464028fe4b7c966131ab5f05b68a2`; pending canonical delivery begins at merge `60a0ebbc99`.
   validation: `thread-service-api` tests 6/6 PASS; focused external live-thread feature test 1/1 PASS; debug app-server build and diff check PASS. Broad package fmt check reports only existing repository-wide formatting drift/stable-toolchain warning and made no changes. Cargo.lock churn restored exactly.
-  commit: `53c8be595`
+  commit: owner `53c8be595`; canonical merge `60a0ebbc99`
 
 - id: code-health-215-goal-runtime-surface-discovery
   owner: /self/owner_dev
