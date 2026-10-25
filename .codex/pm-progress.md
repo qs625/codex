@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-192-outbound-history-projection-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `807875de7`; independent of installed memory/listing tranches
+  files: `codex-rs/core` normal-turn `ContextManager` to outbound model input assembly and its immediate client/model-service ownership boundary only
+  base_commit: 807875de7
+  status: discovery_in_progress
+  objective: Identify at most one repeated full-history `Vec<ResponseItem>` deep clone, serialization or equivalent O(history) projection within one normal outbound model request before mutation; otherwise return NO-GO.
+  constraints: Read-only discovery. Trace one normal request and, only as needed, the WebSocket incremental suffix branch. Exclude compaction implementation, persisted rollout/display history, provider behavior, transport body serialization already addressed by tranche 185, and cross-turn caches.
+  go_gate: GO requires a reachable production chain, the same immutable logical history projected more than once, exact ownership/source-sidecar/error/retry evidence, a simplest sufficient existing-boundary fix and structural regression coverage.
+  invariants: Prompt bytes/items and ordering, Responses compatibility filtering/transforms, quarantine atomic call+output exclusion, source-sidecar alignment, `previous_response_id` suffix slicing, token accounting, retry/cancel and errors remain exact.
+  forbidden_paths: No shared mutable history, durable/cross-turn cache, schema/prompt change, quarantine heuristic, provider-specific shortcut, compaction/state-machine change or wall-clock-only evidence.
+  next_action: Owner reports one GO candidate with exact before/after ownership and test seam, or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: performance-191-thread-list-metadata-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
