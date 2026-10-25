@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-205-thread-read-final-overlay-ownership-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `68f27514e`; independent of pending performance-204 delivery
+  files: `thread/read` after authoritative loaded/cold snapshot acquisition through final metadata/lifecycle overlay and `ThreadReadResponse` assembly
+  base_commit: 68f27514e
+  status: discovery_in_progress
+  objective: Identify at most one repeated O(thread-payload) clone, metadata reconstruction or complete projection after `thread/read` has acquired its authoritative loaded or cold snapshot and before returning the final wire response; otherwise return NO-GO.
+  constraints: Read-only trace of loaded/running and cold/unloaded read, including `includeTurns`/history modes and final live metadata overlays. Exclude snapshot acquisition/history parsing already optimized, thread/list, store schema/query, protocol/schema, Git repository reads and runtime architecture redesign.
+  go_gate: GO requires a reachable production request, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact loaded/cold authority preservation and deterministic structural coverage.
+  invariants: Turns/items ordering and completeness, includeTurns behavior, lifecycle/status/usage, cwd/source/provider/model/title/timestamps, agent metadata/tree, errors/diagnostics and wire schema remain exact.
+  forbidden_paths: No cache, store/schema/query change, loaded/persisted merge restoration, unsafe/shared mutable DTO, broad runtime/projector API redesign or wall-clock-only evidence.
+  next_action: Owner performs read-only authoritative-snapshot-to-response ownership trace and returns one GO candidate or NO-GO; no edits/tests/build/reviewer before PM decision.
+  validation: pending discovery
+  commit: none
+
 - id: performance-204-thread-list-live-overlay-ownership-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
