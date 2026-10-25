@@ -36,6 +36,24 @@ Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-226-live-display-snapshot-field-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_dto_field_discovery
+  depends_on: canonical main `2f968e1db`; independent of completed presentation audit
+  files: `LiveThreadDisplaySnapshot`, authoritative live producers, app-server consumers/projection and direct fixtures/tests
+  base_commit: 2f968e1db
+  status: dispatched_read_only
+  objective: Select at most one dead or strictly redundant display snapshot field/wrapper with net simplification, or return NO-GO.
+  design_intent: Remove only a fact with no production use or O(1) exact derivation from the same snapshot, without repeated history, usage or subscription reads.
+  invariants: Ordered items, token/context usage, active-subscription replay cutover, presentation and loaded-thread single-snapshot consistency remain exact.
+  forbidden_paths: No persisted/wire/subscription schema change, multi-read split, raw-marker reconstruction, helper/state addition, presentation subfield change, or persisted/live merge restoration.
+  next_action: Owner builds the field/producer/reader/fixture and subscription-cutover matrix and seeks fixed-reviewer approval before edits.
+  validation: Pending discovery; dev is synchronized to canonical `2f968e1db` and tracked clean except existing untracked artifacts.
+  commit: pending
+
 - id: code-health-225-live-presentation-snapshot-field-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
