@@ -44,6 +44,26 @@ Performance tranches 236 and 238 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-242-mcp-refresh-config-snapshot-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `0b106a416`; independent of performance-241 response delivery
+  files: app-server MCP refresh latest-config planning, live-thread refresh snapshot projection, per-thread `Op::RefreshMcpServers` submission and direct tests only
+  base_commit: 0b106a416
+  status: in_progress_read_only_discovery
+  objective: Identify at most one repeated full `Config`/MCP-server collection clone, rebuild or byte-identical owned projection within one MCP refresh across loaded threads; otherwise return NO-GO.
+  design_intent: Remove one O(config-size × loaded-thread-count) or repeated page-wide cost at an existing refresh ownership boundary without broadening live runtime capabilities.
+  problem_model: Each loaded thread may legitimately require an independent owned refresh command and cwd/project-specific effective config. A candidate exists only when identical immutable refresh facts are cloned or rebuilt more than once for the same thread/sink after effective config selection, not merely because multiple threads have different scoped configs.
+  invariants: Project/cwd config resolution, MCP server selection and ordering, auth/env/transport fields, per-thread command isolation, loaded-thread set snapshot, submission order, partial failure behavior, cancellation, notification and reload semantics remain exact.
+  forbidden_paths: No broad registry/facade restoration, no new cache/state/API, no shared mutable config across threads or awaits, no protocol/schema change, no concurrent submission reorder, no changed config-layer precedence, no lifecycle/listener work and no wall-clock-only claim.
+  go_gate: GO requires complete refresh request→latest config rebuild→per-thread snapshot→command submission closure, exact before/after full-config/server-map clone/rebuild counts, proof candidate threads share the exact effective facts, simplest existing-boundary move/borrow/reuse, fixed reviewer pre-edit PASS and focused zero/one/multiple loaded threads, distinct cwd/project layers, partial failure and ordering coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-241-app-server-outbound-response-payload-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
