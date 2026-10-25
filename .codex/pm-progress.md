@@ -24,23 +24,47 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
-- id: performance-180-model-request-payload-hotspot-discovery
+- id: performance-181-tool-schema-assembly-hotspot-discovery
   owner: /self/owner_main
   reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `4c9a37542`; independent of performance-179 and performance-180
+  files: `codex-rs/tool-service` normal built-in/dynamic tool schema assembly and projection only
+  base_commit: 4c9a37542
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization or full tool-schema projection within a single normal tool assembly, with a narrow tool-service owner and measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude connector/app-mention resolution, model-service request building, protocol/schema shape changes, MCP refresh and cross-turn caches.
+  go_gate: GO requires a reachable production assembly chain, identical immutable schema payload work repeated within one build, exact ordering/collision/ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
+  invariants: Tool names/descriptions/input schemas/order, collision policy, enabled/disabled filtering, dynamic-tool precedence and provider-visible definitions remain exact.
+  forbidden_paths: No schema redesign, persistent cache, connector inventory reuse, protocol changes, broad tool registry refactor or moving serialization work downstream.
+  next_action: Owner performs bounded read-only discovery after the progress commit while performance-179 implementation continues; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
+  validation: pending
+  commit: none
+
+- id: performance-180-model-request-payload-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `bf6138444`; independent of performance-179
   files: `codex-rs/model-service/src` normal sampling request preparation/transport retry path excluding model catalog/cache/provider discovery
   base_commit: bf6138444
-  status: discovery_in_progress
+  status: queued_after_performance_179
   objective: Identify at most one repeated deep clone, serialization or request-body projection of the same immutable model input within one normal sampling attempt or transport retry, with a narrow model-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude thread-service history creation, app-server thread read, model catalog/cache, protocol/schema/provider capability changes and cross-request caches.
   go_gate: GO requires a reachable production request chain, identical payload work repeated without mutation, exact retry/idempotency/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
   invariants: Provider-visible request bytes/order, tool/schema content, retry/backoff/idempotency, streaming behavior, telemetry/redaction and provider-specific compatibility remain exact.
   forbidden_paths: No protocol/provider redesign, durable cache, request reuse across mutated histories, hidden telemetry changes, moving serialization to another layer or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only discovery in parallel with performance-179 review/implementation and reports one GO candidate or NO-GO. No implementation while its fixed reviewer path is unavailable.
-  validation: pending read-only production/caller/test/history inspection
+  audit_decision: GO. When freeform apply_patch is present, `Prompt::get_formatted_responses_input` first deep-clones immutable prompt items into an owned prepared request, then deep-clones every prepared item into a temporary Vec solely to rewrite matching shell outputs before moving them back over the originals.
+  before_after_ownership: Before, each HTTP/WS attempt performs the necessary prompt-to-prepared payload clone plus a second full payload clone and temporary Vec. After, the prepared request remains the sole owned copy and the same sequential rewrite runs directly over mutable item references, reducing full payload clones from two to one while retaining per-attempt rebuild semantics.
+  implementation_shape: In private model-service prompt code, let the shell-output reserializer accept a one-pass mutable ResponseItem iterator or the tuple-item projection, then pass `prepared.iter_mut().map(|(item, _)| item)`. Preserve source sidecar alignment and the existing call-before-output/first-output-only state machine.
+  invariants: Item/source order and cardinality, freeform gating, call type recognition, malformed output passthrough, duplicate-output behavior, structured text bytes, HTTP/WS payload identity, telemetry and retry/idempotency remain exact.
+  blocker_resolution: Discovery ran on owner_main. Implementation is queued for owner_dev after performance-179 because the change requires independent review and owner_main's fixed reviewer path is unavailable.
+  next_action: After performance-179 completes, sync owner_dev to canonical, obtain fixed-reviewer design review, implement focused prompt/HTTP/WS/retry coverage, run model-service tests/check, obtain final review and commit.
+  validation: Read-only production/caller/retry inspection completed on canonical base; no files changed during discovery.
   commit: none
 
 - id: performance-179-live-thread-read-projection-discovery
