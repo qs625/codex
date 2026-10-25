@@ -35,16 +35,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `34caaed6e`; follows installed display-ownership tranche but changes no shared contract
-  files: loaded/running `thread/read` and `thread/turns/list` live snapshot path across thread-service display runtime and immediate app-server projection only
+  files: `codex-rs/app-server/src/request_processors/thread_processor/thread_read_activity_projection.rs` loaded `thread/read` typed-turn activity extraction and direct tests only
   base_commit: 34caaed6e
-  status: discovery_in_progress
+  status: go_pending_pre_design_review
   objective: Identify at most one repeated full-display/history clone or O(items) projection of the same immutable live snapshot within one loaded-thread read request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace authoritative live snapshot acquisition and one projection to each wire response. Exclude cold/persisted restore, lifecycle routing changes, schema, pagination, UI, caching and thread-provider redesign.
   go_gate: GO requires a reachable production request, identical payload-sized work repeated after one stable live snapshot, exact include-turns/active-item/usage/error evidence, a simplest sufficient existing-boundary fix and deterministic structural coverage.
   invariants: Loaded-thread authority, snapshot consistency and ordering, turns/items/active command/subscription state, presentation, token/context usage, includeTurns behavior, errors and wire schema remain exact.
   forbidden_paths: No borrowed response across await, shared mutable snapshot, cache, cold/live merge restoration, schema change, lifecycle/provider branch or wall-clock-only evidence.
-  next_action: Owner reports one GO candidate with ownership/projection counts and test seam, or NO-GO showing why each O(items) pass is semantically distinct. No implementation before fixed-reviewer approval.
-  validation: pending
+  discovery: GO. After the necessary authoritative live snapshot clone and rollout-to-typed-Turn projection, `apply_runtime_activity_items_from_persisted_turns` deep-clones every projected Turn/ThreadItem, scans the clone to extract synthetic activity turns, removes those turns from the original, and discards the ordinary clones. This affects includeTurns true and false.
+  rejected: The mutex-release snapshot clone is required; rollout-to-typed projection and stats/lifecycle/usage/subscription scans derive distinct facts; active command cloning from ordinary turns supplies a distinct response field; `thread/turns/list` has no selected clone and its compaction-aware clone lacks a narrow local seam.
+  design: Keep the borrowed helper for restore/merge callers. On the loaded read path, take ownership of `thread.turns` with `mem::take`, stable-partition in one pass, move ordinary Turns back and synthetic items into their final active fields, then run the same exit reconciliation. Preserve absent-vs-present fields and encounter order.
+  next_action: Fixed reviewer performs read-only pre-design review of aliasing, synthetic-turn classification/order, exit reconciliation and includeTurns behavior. No implementation before PASS.
+  validation: read-only live snapshot/projection trace complete; tracked clean; no tests/build required
   commit: none
 
 - id: performance-193-tool-output-fanout-hotspot-discovery
