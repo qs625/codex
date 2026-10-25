@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `e002c7447`; independent of pending loaded-read delivery
   files: `codex-rs/rollout/src/recorder.rs` ordinary pending-item write path and direct recorder tests only
   base_commit: e002c7447
-  status: implementation_in_progress
+  status: reviewer_pass_pending_merge
   objective: Identify at most one repeated O(batch-payload) JSON serialization, byte copy or full RolloutItem clone of the same append batch before durable flush; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one normal non-empty append batch and flush. Exclude durability policy, fsync/flush frequency, file format/schema, state-db indexing, compaction, recovery and cross-append buffering redesign.
   go_gate: GO requires a reachable production append, identical payload work repeated without serving separate durable/index consumers, exact partial-write/error/retry evidence, a simplest sufficient local fix and structural coverage.
@@ -47,9 +47,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   rejected: The live canonical batch is retained until append success for metadata observation; recorder queue ownership must outlive the borrowed API; JSON String buffering/newline/write_all is the single required async sink path; compact-item cloning supports segment mutation and recovery; flush/index work is distinct.
   design: Add only an ordinary-item fast path that split-borrows writer mutably and the indexed pending item immutably across the existing serialization await, advancing on success. Preserve the existing cloned Compacted path byte-for-byte. Error leaves current item and suffix pending; successful prefix draining/order remain exact.
   pre_design_review: PASS. `writer` and `pending_items` are disjoint fields; ordinary serialization owns its JSON String before async write, so a split borrow across await is safe. Increment only after success and preserve existing prefix drain. Keep the Compacted clone/state machine unchanged. Do not add allocator/pointer hooks.
-  next_action: Owner implements only the ordinary-item split-borrow fast path, reuses existing retry/compact seams for structural regression coverage, runs focused rollout tests/check plus a non-release app-server build, then obtains fixed-reviewer exact-diff PASS before commit.
-  validation: read-only writer/retry/index trace complete; tracked clean; no tests/build required
-  commit: none
+  implementation: Ordinary items now split-borrow the pending Vec and writer for the sole serialization await, advancing only after success. Compacted items retain the original clone/segment/summary/recovery path. Added two direct tests for ordered 2x1 MiB ordinary payload serialization and first-write failure/reopen retry without duplication.
+  review: Fixed reviewer exact-diff PASS; no blocking findings, public API/schema/flush/index behavior unchanged, no test hook or unrelated churn.
+  next_action: PM exact-diff acceptance and Git merge `53570c93b7` into canonical main, then batch Runtime Capsule delivery with pending performance-194.
+  validation: New ordinary tests PASS; three compact/recovery focused regressions PASS; `cargo check -p rollout` PASS; debug app-server build PASS; target rustfmt and diff check PASS. Full rollout suite 89/90 with unrelated pre-existing stale state-DB assertion failure reproduced alone.
+  commit: `53570c93b72ede2bedfc25a0961a60439d248c06`
 
 - id: performance-194-live-thread-read-snapshot-hotspot-discovery
   owner: /self/owner_dev
