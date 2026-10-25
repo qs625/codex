@@ -67,15 +67,15 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-266 canonical merge `bcb11fc26`; failure reproduced on canonical before target rollback logic
   files: codex-rs/thread-service/src/session/tests/runtime_features.rs rollback fixture setup and directly required test helper only
   base_commit: 87641226f
-  status: pending_dev_diagnosis
+  status: owner_complete_pending_canonical_merge
   objective: Restore the exact `thread_rollback_drops_last_turn_from_history` unit test by fixing its stale unique-Arc fixture assumption without weakening assertions or changing production behavior.
   design_intent: Make the fixture establish the ownership/config state the test actually requires using the smallest existing test-helper boundary.
   problem_model: The test panics at `Arc::get_mut(...).expect("session should not have additional references")` before rollback logic because the constructed session now legitimately has additional references.
   invariants: Production session/config/rollback behavior, test assertions, event/history ordering and runtime ownership contracts remain unchanged.
   forbidden_paths: No production semantic change, unsafe, leaked reference, assertion removal/ignore, global serialization or broad fixture rewrite.
-  next_action: Owner_dev identifies the additional reference owner, applies the smallest test-only correction, obtains fixed reviewer PASS, and reruns the exact unit plus rollback integration and non-release app-server build if production files are touched.
-  validation: Canonical exact unit reproducibly fails before rollback logic at runtime_features.rs:313; performance-266 direct/retraction/app-server integration tests all pass.
-  commit: none
+  next_action: Merge the test-only owner commit through Git into canonical main, then independently rerun the exact unit and rollback regression matrix.
+  validation: Root cause is the legitimate `Session::self_weak` and `TurnContext::session` Weak references installed by `make_session_and_context_with_rx`; `Arc::get_mut` requires both unique strong ownership and zero Weak references, so the fixture necessarily failed before rollback. The correction uses the existing owned `make_session_and_context`, installs the event sender and persistence before sharing, then recreates the established Arc/self_weak/context session initialization order. Production code and rollback assertions are unchanged. Fixed reviewer actual-diff review PASSed. Owner passed the exact formerly failing unit, performance-266 direct test, 5/5 retraction tests, app-server rollback integration and diff checks; only test code changed, so no backend build was required.
+  commit: 8208419edd
 
 - id: performance-268-next-payload-boundary-audit
   owner: /self/owner_main
