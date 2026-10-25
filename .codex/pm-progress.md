@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-203-thread-list-fallback-provider-ownership-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `9947ecaf4`; follows performance-201 but excludes lifecycle/source ownership already optimized
+  files: `project_listed_threads` fallback model-provider ownership and the immediate stored-thread projector call only
+  base_commit: 9947ecaf4
+  status: discovery_in_progress
+  objective: Determine whether `project_listed_threads` performs an avoidable fallback-provider String clone per accepted row, whether the value can be safely borrowed across the buffered futures, and whether row-local provider presence permits a still simpler conditional path; otherwise return NO-GO.
+  constraints: Read-only ownership/lifetime trace for normal and `useStateDbOnly` list projection. Exclude stored-row source/lifecycle work, history/Git/live overlays, store query/page/cursor, protocol/schema and generic projector redesign.
+  go_gate: GO requires a reachable O(accepted rows) allocation, proof that no future/consumer requires independent String ownership, a local lifetime-safe borrowing or conditional fix, exact fallback semantics and deterministic structural coverage.
+  invariants: Provider selection/fallback for present, absent and empty values; concurrency/buffering; all wire fields, errors, page/order/cursors, normal/metadata-only behavior and diagnostics remain exact.
+  forbidden_paths: No cache, leaked/static string, unsafe, schema/store/query change, broad projector signature redesign, concurrency reduction or wall-clock-only evidence.
+  next_action: Owner performs read-only ownership/lifetime and provider-selection trace, returning one GO candidate or NO-GO; no edits/tests/build/reviewer before PM decision.
+  validation: pending discovery
+  commit: none
+
 - id: code-health-202-failed-turn-auto-retry-fixture-diagnosis
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
