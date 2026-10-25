@@ -39,14 +39,18 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `40329f472`; independent of code-health-216 pending Capsule delivery
   files: `LiveThreadTurnRuntime` three methods, their request-stage callers, native/external applicability, concrete adapters and direct tests only
   base_commit: 40329f472
-  status: dispatch_pending
+  status: candidate_go_pending_predesign_review
   objective: Identify at most one turn-runtime capability or input payload field that has no distinct production consumer, is duplicated by an existing pre-submit stage, or can be narrowed without changing turn acceptance or resume semantics; delete or narrow it, or return NO-GO.
   problem_model: Run-config update, override validation and persisted-resume metadata reapplication share a trait but may deliberately occur at different request stages with distinct failure-before-enqueue and resume-only ordering. Superficial overlap must not collapse those transitions.
   design_intent: Keep validation before user-input enqueue, keep atomic config persistence/application and resume metadata authority at their current owners. Prefer deletion or payload narrowing only when exact caller/state-stage evidence proves redundancy.
   go_gate: GO requires an exact method/input-field-to-caller/impl/mock/stage matrix, native/external applicability proof, real net surface reduction, and fixed-reviewer approval before edits.
   invariants: Run-config atomicity, validation timing/errors, user-input enqueue ordering, persisted resume cwd/agent metadata, native/external behavior, reload semantics and all external APIs remain exact.
   forbidden_paths: No merging methods into a new enum/DTO, no moving validation after enqueue, no duplicated override application, no persistence/schema change, no external-provider capability claim, no broad turn processor rewrite, cache or compatibility shim. If all three stages are distinct, return NO-GO.
-  next_action: Owner performs read-only caller/stage/payload matrix and requests fixed-reviewer design approval only if the GO gate is met.
+  discovery: All three methods have distinct native-only stages and remain. Run-config mutation validates, durably appends and commits under the settings lock; context override validation is non-mutating and strictly pre-enqueue; persisted resume metadata rebuilds loaded-native config/cwd/root agent metadata before accepting input or returning resume. External root turn/resume is already routed elsewhere. All run-config and resume inputs have real consumers.
+  candidate: Delete only `CodexThreadTurnContextOverrides::windows_sandbox_level`. Exact search finds the DTO field, one destructure/forward into `SessionSettingsUpdate`, and one production constructor that always supplies `None`; `has_any_overrides` and `TurnStartParams` expose no ingress for it.
+  design: Remove the dead override DTO field and its three local definition/forward/construction sites. Preserve the same-named real `SessionSettingsUpdate` and enqueue `Op` field and all Windows sandbox behavior outside this unreachable override path.
+  review: Fixed reviewer implementation-before-edit review in progress; any hidden constructor/ingress, Windows-specific use or alternate provider implementation forces NO-GO.
+  next_action: Await fixed-reviewer design verdict; no production edit before PASS.
   validation: Pending discovery.
   commit: pending
 
