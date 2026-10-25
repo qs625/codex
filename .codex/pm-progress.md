@@ -37,14 +37,18 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ee5d1e275`; independent of pending performance-199 delivery
   files: persisted/cold `thread/list` page ownership, metadata projection and direct tests only
   base_commit: ee5d1e275
-  status: discovery_in_progress
+  status: go_pending_pre_design_review
   objective: Identify at most one repeated O(page-payload) deep clone, metadata reconstruction or complete projection after ThreadStore/state-db returns an owned persisted page and before wire response construction; otherwise return NO-GO.
   constraints: Read-only trace of normal and `useStateDbOnly` persisted listing for one page. Exclude history/rollout fallback, loaded/live overlay redesign, Git metadata lookup already optimized in performance-191, schema, pagination cursor and store query changes.
   go_gate: GO requires a reachable production page, the same owned metadata payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix and deterministic structural coverage.
   invariants: Filtering/sort/cursor/page boundaries, cwd/source/model/provider/title/created/updated/status fields, agent tree/lifecycle overlays, `useStateDbOnly`, errors and wire schema remain exact.
   forbidden_paths: No cache, query/schema/index/cursor change, history load, Git lookup redesign, live/persisted merge restoration, unsafe/shared mutable DTO or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only ownership trace and returns one evidence-backed GO candidate or NO-GO with rejected near-candidates. No implementation/reviewer before PM approval.
-  validation: pending read-only trace
+  discovery: GO. `accepts_post_store_thread` clones `SessionSource` plus nickname/role/path metadata and builds a temporary enriched source for every examined row, but `source_kind_matches` only distinguishes source/subagent variants and never reads ThreadSpawn metadata. Accepted rows later perform the one necessary enriched-source reconstruction for the wire Thread.
+  rejected: Wire source/top-level agent fields may be distinct consumers; lifecycle/id/query/cursor clones have separate consumers; store preview fallback, history and Git paths are outside scope.
+  before_after: Filter-stage source reconstruction accepted rows 1 -> 0 before the unchanged wire reconstruction, rejected rows 1 -> 0; four explicit clone calls per examined row -> 0, with zero query/page/cursor or wire changes.
+  design: In `accepts_post_store_thread`, pass `&thread.source` directly to `source_kind_matches` and retain the cwd predicate. Do not alter the projector or matcher contract.
+  next_action: Fixed reviewer performs read-only pre-design review of matcher metadata independence, all SessionSource/SubAgent variants, cwd predicate order and the narrowest direct/integration coverage. No implementation before PASS.
+  validation: complete production ownership/filter/projection trace; tracked clean; no tests/build required
   commit: none
 
 - id: performance-199-thread-turns-pagination-structure-allocation-discovery
