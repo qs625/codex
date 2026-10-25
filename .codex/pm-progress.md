@@ -41,14 +41,15 @@ Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `793e7c924`; follows code-health-219 but excludes its separate external/status failing test
   files: `LiveThreadActivitySnapshot` remaining four fields, sole producer, two agent/control consumers and direct tests
   base_commit: 793e7c924
-  status: implementation_dispatched_after_pre_edit_review
+  status: merged_pending_capsule_delivery
   objective: Delete the duplicate `LiveThreadActivitySnapshot::thread_found` fact while preserving the higher-level lifecycle input and state machine.
   design_intent: Map each field's producer variation and consumer decision role. GO only when removal avoids duplicate lookup/lock/await work and reduces production surface without moving complexity.
   invariants: Agent lifecycle normalization, thread-found semantics, active-turn/status reads, active event subscription liveness, native/external routing and async observation order remain exact.
   forbidden_paths: No agent-runtime state-machine change, helper/facade/schema/state addition, async-read reordering, presentation/display/history expansion, or repair of the separate external-without-manager status inconsistency.
-  next_action: Owner implements the exact three-file deletion, obtains fixed-reviewer final review, runs the focused lifecycle/API matrix plus debug app-server build, and commits in the dev checkout.
-  validation: The sole producer always emits lookup failure as `status: None` and success as `status: Some(thread.agent_status().await)`, so `thread_found == status.is_some()` for every production snapshot. Both consumers already hold the same snapshot after external and weak-manager routing; deriving their higher-level fact from status adds no lookup, lock or await. Remaining subscription count, active-turn flag, status and the aggregation method all retain independent semantics. Fixed reviewer PASSed the pre-edit GO gate. Scope is limited to the same thread-service-api, manager and agent/control files; agent-runtime inputs/state machine and the separate external/status inconsistency remain untouched.
-  commit: pending
+  next_action: Deliver together with code-health-219 in the next complete Runtime Capsule build and restart.
+  validation: The sole producer always emits lookup failure as `status: None` and success as `status: Some(thread.agent_status().await)`, so `thread_found == status.is_some()` for every production snapshot. Both consumers already hold the same snapshot after external and weak-manager routing; the accepted diff derives the higher-level fact from status without adding lookup, lock or await. Remaining subscription count, active-turn flag, status and the aggregation method retain independent semantics. Fixed reviewer PASSed pre-edit, actual-diff and post-validation review. Target rustfmt, thread-service-api 6/6, two agent-runtime lifecycle tests, three focused thread-service lifecycle tests, `cargo check -p thread-service`, debug app-server build and diff check passed; Cargo.lock churn was restored. PM accepted the exact three-file +3/-5 diff and merged through Git.
+  commit: owner `c759f2e2aa488d255f52cb9381387dcf46decf8b`; canonical merge `6e76a48c00`
+  pending_capsule_delivery: canonical `6e76a48c00`, batched with code-health-219; currently installed release remains `sha256:8775494b7fbc6486b9a18ea50021e1de2d416844696113168c5a580a1c2604d6` from source `338431f5edab1a5b30ea1fde1108024ec40881dd`
 
 - id: code-health-219-narrow-live-runtime-candidate-selection
   owner: /self/owner_dev
