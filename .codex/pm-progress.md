@@ -59,23 +59,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 ## Active Work
 
 - id: performance-263-electron-thread-list-page-normalization-audit
-  owner: /self/owner_main
-  reviewer: /self/owner_main/reviewer
-  checkout: /Users/bytedance/.morpheus/source_workspace
-  branch: main
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_electron_performance_discovery
   depends_on: performance-262 canonical merge `8d77e8e87`; independent of sidebar tree semantics
   files: apps/root-worker-prototype/electron/threadList.cjs pagination normalization, cursor handling and direct tests only
   base_commit: 8d77e8e87
-  status: go_complete_pending_dev_implementation
+  status: owner_complete_pending_canonical_merge
   objective: Determine whether per-page normalized arrays or repeated page traversal can be removed while preserving exact pagination, normalizer and error timing; otherwise return NO-GO.
   design_intent: Append each normalized metadata row once into the final list without an intermediate representation serving the same sink.
   problem_model: Each `thread/list` page is authoritative response data and the aggregate list is required, while cursor detection is independent. The visible `response.data.map(normalizeThread)` array is a candidate only if removing it preserves normalizer call order, index/array callback arguments, synchronous throw timing and partial-result invisibility.
   invariants: Exact request params/page order, normalizer call signature/order/count/this behavior, result order/identity, repeated-cursor detection and request/normalizer error timing remain exact.
   forbidden_paths: No API/request/page size/cursor semantics or normalization behavior change, parallel requests, streaming API, capacity hint, mutation of response arrays, cache/dependency or wall-clock-only GO.
-  next_action: Owner_dev replaces per-page map-plus-spread with one fixed-length index loop that exactly preserves map callback and spread-hole semantics, adds direct mutation/hole/error regressions, obtains fixed reviewer actual-diff PASS and runs focused Electron tests/build.
-  validation: Complete JS closure found a local equivalent within the protocol plain-Array/callable-normalizer contract. Snapshot `page.length` once; for each original index, dynamically test `index in page`; present entries directly push `normalizeThread(page[index], index, page)`, while missing entries push `undefined` because map preserves holes but the subsequent spread iterator materializes them as undefined. Direct identifier invocation preserves map's undefined callback this semantics without observable `.call` lookup. This preserves inherited indices, future-index add/delete, length shrink/grow, callback order/count/arguments/page identity, synchronous kth-item throw and request/cursor timing; cursor read and repeated detection remain after full-page normalization. For P pages, N total page-length slots and A present entries, the current P mapped arrays/N slots, map N scan and spread N scan become zero page arrays and one fixed-length N scan with A calls/N appends. Result identities/order and aggregate/cursor Set remain. Array subclass/Proxy/custom map/species cannot cross JSON-RPC wire decoding and are outside contract; callable normalizer remains required. Fixed reviewer pre-edit PASSed. Implementation tests must cover multi/empty pages, repeated cursor, callback args/order/this/page identity, sparse/inherited slots, future add/delete and length shrink/grow, kth callback throw with no later request, request rejection and result identity.
-  commit: none
+  next_action: Merge owner commit through Git into canonical main, then independently rerun the direct Electron test file, production build and diff checks before batching Capsule delivery with performance-262.
+  validation: Complete JS closure found a local equivalent within the protocol plain-Array/callable-normalizer contract. Snapshot `page.length` once; for each original index, dynamically test `index in page`; present entries directly push `normalizeThread(page[index], index, page)`, while missing entries push `undefined` because map preserves holes but the subsequent spread iterator materializes them as undefined. Direct identifier invocation preserves map's undefined callback this semantics without observable `.call` lookup. This preserves inherited indices, future-index add/delete, length shrink/grow, callback order/count/arguments/page identity, synchronous kth-item throw and request/cursor timing; cursor read and repeated detection remain after full-page normalization. For P pages, N total page-length slots and A present entries, the former P mapped arrays/N slots, map N scan and spread N scan become zero page arrays and one fixed-length N scan with A calls/N appends. Result identities/order and aggregate/cursor Set remain. Array subclass/Proxy/custom map/species cannot cross JSON-RPC wire decoding and are outside contract; callable normalizer remains required. Owner implementation changes only `threadList.cjs` and its direct test, leaves `listLoadedThreadIds` and cursor/request behavior untouched, and adds regressions for callback arguments/order/page identity/strict and sloppy this, sparse/inherited indexes, future add/delete, length shrink/grow, snapshot-external additions, synchronous normalization throw and request rejection. Owner direct tests passed 9/9; production Vite build passed with only the existing chunk-size warning; fixed reviewer actual-diff review PASSed.
+  commit: 18614fe6c3c7781aaab32a63f3e5fa9728241c09
 
 - id: performance-262-sidebar-subtree-discovery-audit
   owner: /self/owner_main
