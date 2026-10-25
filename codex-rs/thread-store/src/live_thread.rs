@@ -145,8 +145,8 @@ impl LiveThread {
         let event_persistence_mode = event_persistence_mode(params.event_persistence_mode);
         let should_load_history = params.history.is_none();
         let include_archived = params.include_archived;
-        thread_store.resume_thread(params.clone()).await?;
-        if should_load_history {
+        let metadata_sync = if should_load_history {
+            thread_store.resume_thread(params.clone()).await?;
             match thread_store
                 .load_history(LoadThreadHistoryParams {
                     thread_id,
@@ -160,8 +160,12 @@ impl LiveThread {
                     return Err(err);
                 }
             }
-        }
-        let metadata_sync = ThreadMetadataSync::for_resume(&params);
+            ThreadMetadataSync::for_resume(&params)
+        } else {
+            let metadata_sync = ThreadMetadataSync::for_resume(&params);
+            thread_store.resume_thread(params).await?;
+            metadata_sync
+        };
         Ok(Self {
             thread_id,
             thread_store,
