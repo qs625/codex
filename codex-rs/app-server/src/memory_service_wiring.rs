@@ -511,12 +511,7 @@ impl MemoryConsolidationAgent for AppServerMemoryConsolidationAgent {
     }
 
     fn total_token_usage<'a>(&'a self) -> MemoryRuntimeFuture<'a, Option<TokenUsage>> {
-        Box::pin(async move {
-            self.thread
-                .token_usage_info()
-                .await
-                .map(|info| info.total_token_usage)
-        })
+        Box::pin(async move { self.thread.total_token_usage().await })
     }
 
     fn shutdown<'a>(self: Box<Self>) -> MemoryRuntimeFuture<'a, anyhow::Result<()>> {
