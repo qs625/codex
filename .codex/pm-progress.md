@@ -37,15 +37,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-208 NO-GO record; evidence from its cold-history consumer map; independent of pending performance-207 delivery
   files: `thread_from_stored_thread` and the immediate rollout-item projection helpers for usage/context usage, stats and persisted lifecycle fallback; minimum direct tests only
   base_commit: 065cfc5b9
-  status: discovery_in_progress
+  status: owner_complete_pending_pm_acceptance
   objective: Determine whether the same cold rollout history is traversed or reconstructed more than once for usage/context usage, stats and lifecycle fallback, and whether at most one pass can be safely removed or fused using existing facts; otherwise return NO-GO.
   constraints: Trace exact iteration counts and shared derived facts for normal, missing-status fallback and includeTurns true/false paths. Exclude history load/parse, resume/restart diagnostics, final turns population, store/schema/query, protocol and broad projector/runtime redesign.
   go_gate: GO requires a reachable O(H) redundant pass or reconstruction, proof that existing outputs can be produced without changing authority/order, a local design with quantified before/after traversals and deterministic parity coverage. Reviewer must approve before edits.
   invariants: Token/context usage, stats, persisted lifecycle/status/last-turn fallback, turn output, loaded/cold authority, corrupt-history errors, response fields and wire schema remain exact.
   forbidden_paths: No new cache/schema/index/state, no history-free metadata shortcut, no duplicated projection logic, no broad aggregate DTO/API unless current local consumers prove it strictly simpler, no unsafe, raw-marker inference or wall-clock-only evidence.
-  next_action: After canonical record/sync, owner performs read-only traversal and derived-fact trace; GO requires fixed-reviewer design approval.
-  validation: Pending.
-  commit: pending
+  discovery: GO. Persisted token and context usage each independently reverse-scan the same H rollout items with distinct early-stop semantics. Stats requires a forward full scan, while persisted lifecycle separately needs terminal-status lookup and sometimes full turn reconstruction; those consumers share no safe local derived fact and remain untouched.
+  design: Extract narrow per-item token and tri-state context projectors, keep the public independent latest-value helpers delegating to them, and make only `apply_thread_usage_from_rollout_items` run one reverse loop with separate resolved flags. TokenCount(None) remains unresolved; zero ContextUsage and Compacted resolve context to none while token scanning may continue.
+  before_after: Usage projection visits `Kt + Kc` items before, worst-case `2H`; after it visits `max(Kt,Kc)`, worst-case `H`, saving `min(Kt,Kc)` visits with no new collection, vector or turn reconstruction. Stats, lifecycle and final turn population are unchanged.
+  review: Fixed reviewer approved the design before edits, gave final exact-diff PASS and confirmed the rustfmt-finalized diff; no findings or abstraction expansion.
+  next_action: PM exact-diff acceptance and canonical Git merge.
+  validation: Combined deterministic parity regression 1/1; token replay 3/3; context replay 10/10; persisted lifecycle 11/11; stored-thread projection 5/5; two exact cold includeTurns/summary integrations PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS. Cargo.lock ordering churn restored.
+  commit: `582c62fd2`
 
 - id: performance-208-cold-thread-read-metadata-authority-discovery
   owner: /self/owner_dev
