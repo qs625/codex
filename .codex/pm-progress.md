@@ -37,13 +37,17 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ef26f187a`; follows performance-208 consumer-map NO-GO and installed performance-207/209
   files: `ensure_persisted_native_thread_loaded`, its exact caller in thread/read, external-root and unknown-agent-role cold fallback into `read_thread_view`; minimum local result/error types and tests only
   base_commit: ef26f187a
-  status: discovery_in_progress
+  status: design_review_in_progress
   objective: Determine whether external-root or unknown-agent-role thread/read paths read and parse the same persisted rollout twice, and whether the first already-owned `StoredThread` can be handed to the cold read locally to remove exactly one O(H+B) load/parse without changing native resume or error semantics; otherwise return NO-GO.
   constraints: Produce an exact branch/state table for native resume success/failure, external root, unknown role, already-loaded and corrupt/missing history. Exclude schema/cache/index changes, store query redesign, general resume API redesign, thread/list/turns-list and provider architecture.
   go_gate: GO requires proof of duplicate same-request history work on reachable branches, an existing-owned value with no competing consumer, a narrow typed handoff that is simpler than current reread, quantified before/after I/O/parse work and deterministic branch-parity coverage. Reviewer must approve design before edits.
   invariants: Native resume side effects and loaded authority; external roots remain cold/readable; unknown-role read-only fallback and restart diagnostics; run config/InitialHistory; typed missing/corrupt/unsupported errors; subscriptions, lifecycle overlays, metadata/turns and wire schema remain exact.
   forbidden_paths: No persisted state/schema/cache, no broad `ThreadService` or provider API, no cloning full history to preserve both paths, no swallowing/retyping errors, no changing resume timing or source authority, no unsafe/raw marker inference/wall-clock-only evidence.
-  next_action: Owner performs read-only ownership/control-flow trace; GO requires fixed-reviewer approval of the typed handoff and full branch matrix before implementation.
+  discovery: Conditional GO. Already-loaded and native resume-success paths read once and then use live authority; ordinary typed failures read once and return. External roots discard a still-owned full `StoredThread` after extracting run config/root facts, then cold read it again. Unknown-role read-only fallback discards the same first read with the original resume error, then rereads persisted history.
+  branch_design: Add only an app-server-private ensure outcome for the thread/read caller: external-cold carries the owned `StoredThread`; unknown-role carries `{stored_thread, original_error}` beside each other. Keep the existing wrapper/result for startup and all other callers, mapping external to the same Ok and unknown-role to the exact original Err. Thread/read may consume the handoff only in its existing external/unknown read-only branches.
+  before_after: Reachable external/unknown thread/read branches change from two full O(H+B) store loads/parses to one, with no full-history clone. Already-loaded, native success, ordinary failures and missing/corrupt history remain one read and unchanged.
+  rejected: Never attach `StoredThread` to `JSONRPCErrorError`, change error classification, turn arbitrary resume errors into read-only success, propagate a new type across crates/traits, duplicate ensure logic, or clone history to preserve two consumers. Any such requirement converts the candidate to NO-GO.
+  next_action: Fixed reviewer must approve the private outcome, wrapper compatibility, branch matrix and simpler-than-reread complexity before implementation.
   validation: Pending.
   commit: pending
 
