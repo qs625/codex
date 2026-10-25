@@ -35,6 +35,7 @@ impl SessionConfiguration {
         self.permission_profile_state.active_permission_profile()
     }
 
+    #[cfg(test)]
     pub(crate) fn profile_workspace_roots(&self) -> &[AbsolutePathBuf] {
         self.permission_profile_state.profile_workspace_roots()
     }
@@ -83,7 +84,6 @@ impl SessionConfiguration {
             active_permission_profile: self.active_permission_profile(),
             cwd: self.cwd.clone(),
             workspace_roots: self.workspace_roots.clone(),
-            profile_workspace_roots: self.profile_workspace_roots().to_vec(),
             ephemeral: self.original_config_do_not_use.ephemeral,
             reasoning_effort: self.collaboration_mode.reasoning_effort(),
             personality: self.personality,

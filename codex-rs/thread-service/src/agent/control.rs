@@ -414,7 +414,6 @@ fn external_live_thread_snapshot_with_source(
             active_permission_profile: config.active_permission_profile.clone(),
             cwd: config.cwd.clone(),
             workspace_roots: config.workspace_roots.clone(),
-            profile_workspace_roots: Vec::new(),
             ephemeral: false,
             reasoning_effort: config.reasoning_effort,
             personality: config.personality,
