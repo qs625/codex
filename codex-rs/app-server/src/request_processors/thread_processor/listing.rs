@@ -352,60 +352,102 @@ impl ThreadRequestProcessor {
         use_state_db_only: bool,
     ) -> Vec<Thread> {
         let fallback_provider = self.config.model_provider_id.as_str();
-        let stored_threads = stored_threads.into_iter();
-        let threads = futures::stream::iter(stored_threads.map(move |mut stored_thread| {
-            async move {
-                let thread_id = stored_thread.thread_id;
-                let stored_lifecycle_status = stored_thread.thread_status.take();
-                if use_state_db_only {
+        let projections = if use_state_db_only {
+            collect_bounded_ordered(
+                stored_threads,
+                THREAD_LIST_READ_CONCURRENCY,
+                |mut stored_thread| async move {
+                    let thread_id = stored_thread.thread_id;
+                    let stored_lifecycle_status = stored_thread.thread_status.take();
                     // Enforce the metadata-only contract even for a store
                     // implementation that unexpectedly attaches history to a
                     // list row.
                     stored_thread.history = None;
+                    let (mut thread, _) = thread_from_stored_thread(
+                        stored_thread,
+                        fallback_provider,
+                        &self.config.cwd,
+                    );
+                    // thread/list lifecycle comes from state DB metadata plus a live
+                    // runtime overlay. Persisted rollout history is not a lifecycle
+                    // authority for list: repairing from it here makes metadata-only
+                    // listing scale with every rollout. thread/read owns the narrow
+                    // compatibility repair for legacy stale terminal metadata.
+                    thread.lifecycle_status = cold_thread_lifecycle_status(
+                        stored_lifecycle_status
+                            .as_ref()
+                            .unwrap_or(&ThreadLifecycleStatus::NotLoaded),
+                    );
+                    let lifecycle_overlay = self
+                        .live_thread_lifecycle_overlay(
+                            thread_id,
+                            thread.lifecycle_status.clone(),
+                        )
+                        .await;
+                    ListedThreadProjection {
+                        thread_id,
+                        thread,
+                        stored_lifecycle_status,
+                        lifecycle_overlay,
+                    }
+                },
+            )
+            .await
+        } else {
+            let stored_threads = stored_threads.into_iter();
+            let threads = futures::stream::iter(stored_threads.map(move |mut stored_thread| {
+                async move {
+                    let thread_id = stored_thread.thread_id;
+                    let stored_lifecycle_status = stored_thread.thread_status.take();
+                    let (mut thread, history) = thread_from_stored_thread(
+                        stored_thread,
+                        fallback_provider,
+                        &self.config.cwd,
+                    );
+                    // thread/list lifecycle comes from state DB metadata plus a live
+                    // runtime overlay. Persisted rollout history is not a lifecycle
+                    // authority for list: repairing from it here makes metadata-only
+                    // listing scale with every rollout. thread/read owns the narrow
+                    // compatibility repair for legacy stale terminal metadata.
+                    thread.lifecycle_status = cold_thread_lifecycle_status(
+                        stored_lifecycle_status
+                            .as_ref()
+                            .unwrap_or(&ThreadLifecycleStatus::NotLoaded),
+                    );
+                    if history.is_none()
+                        && let Ok(history_items) =
+                            read_thread_history_items(self.thread_store.as_ref(), thread_id).await
+                    {
+                        apply_thread_stats_from_rollout_items(&mut thread, &history_items);
+                    }
+                    (thread_id, thread, stored_lifecycle_status)
                 }
-                let (mut thread, history) =
-                    thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
-                // thread/list lifecycle comes from state DB metadata plus a live
-                // runtime overlay. Persisted rollout history is not a lifecycle
-                // authority for list: repairing from it here makes metadata-only
-                // listing scale with every rollout. thread/read owns the narrow
-                // compatibility repair for legacy stale terminal metadata.
-                thread.lifecycle_status = cold_thread_lifecycle_status(
-                    stored_lifecycle_status
-                        .as_ref()
-                        .unwrap_or(&ThreadLifecycleStatus::NotLoaded),
-                );
-                if !use_state_db_only
-                    && history.is_none()
-                    && let Ok(history_items) =
-                        read_thread_history_items(self.thread_store.as_ref(), thread_id).await
-                {
-                    apply_thread_stats_from_rollout_items(&mut thread, &history_items);
-                }
-                (thread_id, thread, stored_lifecycle_status)
-            }
-        }))
-        .buffered(THREAD_LIST_READ_CONCURRENCY)
-        .collect::<Vec<_>>()
-        .await;
+            }))
+            .buffered(THREAD_LIST_READ_CONCURRENCY)
+            .collect::<Vec<_>>()
+            .await;
 
-        let mut projected_threads = Vec::with_capacity(threads.len());
-        let projections = collect_bounded_ordered(
-            threads,
-            THREAD_LIST_READ_CONCURRENCY,
-            |(thread_id, thread, stored_lifecycle_status)| async move {
-                let lifecycle_overlay = self
-                    .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
-                    .await;
-                ListedThreadProjection {
-                    thread_id,
-                    thread,
-                    stored_lifecycle_status,
-                    lifecycle_overlay,
-                }
-            },
-        )
-        .await;
+            collect_bounded_ordered(
+                threads,
+                THREAD_LIST_READ_CONCURRENCY,
+                |(thread_id, thread, stored_lifecycle_status)| async move {
+                    let lifecycle_overlay = self
+                        .live_thread_lifecycle_overlay(
+                            thread_id,
+                            thread.lifecycle_status.clone(),
+                        )
+                        .await;
+                    ListedThreadProjection {
+                        thread_id,
+                        thread,
+                        stored_lifecycle_status,
+                        lifecycle_overlay,
+                    }
+                },
+            )
+            .await
+        };
+        let mut projected_threads = Vec::with_capacity(projections.len());
         let live_git_info_by_cwd = collect_bounded_ordered(
             select_live_metadata_cwds(projections.iter().map(|projection| {
                 (
