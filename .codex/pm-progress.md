@@ -25,22 +25,27 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 ## Active Work
 
 - id: performance-179-live-thread-read-projection-discovery
-  owner: /self/owner_main
-  reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
-  checkout: /Users/bytedance/.morpheus/source_workspace
-  branch: main
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `75eb3be03`; independent of performance-178
   files: app-server loaded/running `thread/read` live snapshot projection and its provider-neutral live-history runtime implementation only
   base_commit: 75eb3be03
-  status: discovery_in_progress
+  status: design_review_pending
   objective: Identify at most one repeated deep clone, serialization or full-turn/item projection within a single loaded-thread read, with a narrow existing live-history owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude cold persisted reads, protocol/schema changes, context-manager, session turn execution, navigation listing, UI and caches.
   go_gate: GO requires a reachable loaded-thread read chain, identical immutable live snapshot payload work repeated within one request, exact snapshot-consistency and lifecycle ownership evidence, a simplest sufficient provider-neutral boundary fix and focused regression coverage.
   invariants: Single-snapshot consistency, turn/item order and content, active state, loaded-vs-cold authority, lifecycle/status semantics, persisted history and client response identity remain exact.
   forbidden_paths: No broad live registry/facade restoration, protocol additions, cold/live merge, durable cache/index, lock held across external awaits, ResponseItem/ThreadItem conflation or UI changes.
-  next_action: Owner performs bounded read-only discovery in parallel with performance-178 implementation and reports one GO candidate or NO-GO. No implementation while its fixed reviewer path is unavailable.
-  validation: pending read-only production/caller/test/history inspection
+  audit_decision: GO. A loaded thread/read obtains one necessary owned `LiveThreadDisplaySnapshot`, then app-server replays the same immutable rollout items twice: once to populate all display turns and again to rebuild all turns solely to retain in-progress command items.
+  before_after_ownership: Before, each loaded read deep-clones Limited rollout payloads and constructs complete display turns twice. After, the first projection remains authoritative; active commands are derived by a borrowed scan of its surviving turns plus the already extracted synthetic active-command items, cloning only the small response set. Full replay and rollout payload clone counts fall from two to one.
+  implementation_shape: Keep provider-neutral runtime and snapshot ownership unchanged. Within app-server projection helpers, replace the second rollout replay with a narrow projected-thread active-command extractor that preserves first-seen item-id order/dedupe, synthetic pre-compaction commands, exit reconciliation and `Some([])` stale clearing.
+  invariants: Single-snapshot consistency, turn/item order/content, compaction pruning, includeTurns response behavior, active command ordering/dedupe, cross-turn exit completion, lifecycle/status overlays, loaded-vs-cold authority and protocol identity remain exact.
+  blocker_resolution: Discovery ran on owner_main; implementation moves to owner_dev because its fixed reviewer is reusable. The performance-178 merge completed before assignment, so app-server files and validation remain independently attributable.
+  next_action: Fixed owner_dev reviewer performs pre-implementation design review; on Pass, owner implements focused projection/count/active-command coverage, runs app-server tests/check/build, obtains final review and commits in dev checkout.
+  validation: Read-only production/caller/history inspection completed on canonical base; no files changed during discovery.
   commit: none
 
 - id: performance-178-context-projection-hotspot-discovery
