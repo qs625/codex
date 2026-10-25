@@ -30,7 +30,6 @@ use protocol::config_types::ReasoningSummary;
 use protocol::error::Result as CodexResult;
 use protocol::models::ActivePermissionProfile;
 use protocol::models::PermissionProfile;
-use protocol::models::ResponseItem;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::AskForApproval;
@@ -332,19 +331,6 @@ pub trait LiveThreadCommandRuntime: Send + Sync {
         thread_id: ThreadId,
         info: AppServerClientInfo,
     ) -> ThreadServiceFuture<'a, CodexResult<()>>;
-}
-
-/// Conversation append surface for live threads without exposing concrete handles.
-///
-/// Implementations enqueue a prebuilt conversation item through the live thread
-/// input path so it can be consumed like other async input.
-pub trait LiveThreadConversationRuntime: Send + Sync {
-    /// Append a single prebuilt conversation item to a specific live thread.
-    fn append_live_thread_conversation_item<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        item: ResponseItem,
-    ) -> ThreadServiceFuture<'a, CodexResult<String>>;
 }
 
 /// Trusted host surface for recording a typed, durable client recovery fact.
@@ -750,7 +736,6 @@ mod tests {
     #[test]
     fn narrow_live_thread_runtime_contracts_remain_object_safe() {
         let _: Option<&dyn LiveThreadCommandRuntime> = None;
-        let _: Option<&dyn LiveThreadConversationRuntime> = None;
         let _: Option<&dyn LiveThreadClientRecoveryRuntime> = None;
         let _: Option<&dyn LiveThreadHistoryRuntime> = None;
         let _: Option<&dyn LiveThreadListenerHandle> = None;

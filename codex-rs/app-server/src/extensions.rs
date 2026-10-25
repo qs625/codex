@@ -13,7 +13,6 @@ use protocol::subscriptions::PersistedSubscription;
 use thread_service::ThreadService;
 use thread_service::config::Config;
 use thread_service_api::ActiveEventSubscriptionTracker;
-use thread_service_api::LiveThreadConversationRuntime;
 use thread_store_api::ThreadMetadataPatch;
 
 use crate::thread_status::ThreadWatchManager;
