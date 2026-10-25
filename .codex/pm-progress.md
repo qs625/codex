@@ -63,19 +63,19 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
-  task_type: bounded_rust_performance_code_health_discovery
+  task_type: bounded_rust_performance_implementation
   depends_on: performance-273 canonical committed pending compatible Capsule delivery
-  files: read-only Rust runtime discovery; final candidate, if any, must identify a minimal exact file set
+  files: codex-rs/app-server/src/request_processors/workflow_processor.rs production and existing inline tests only
   base_commit: c90e3fa3e
-  status: discovery_in_progress
-  objective: Identify at most one new independent evidence-backed performance deletion or redundant ownership/API boundary outside performance-258–273.
-  design_intent: Remove real payload/frequency work or one redundant owner through existing narrow typed boundaries.
-  problem_model: Performance-273 is accepted and pending a compatible Capsule; the next candidate must be independent and separately attributable rather than another ResumeThreadParams micro-adjustment.
-  invariants: Preserve live/persisted/model-visible separation, event/persistence/flush ordering, locks, cancellation/error/recovery and provider boundaries.
-  forbidden_paths: No edits before reviewer GO, no revisit of performance-258–273, speculative abstraction/state/cache/schema, broad refactor, capacity tweak or independent-sink clone deletion.
-  next_action: Owner performs bounded read-only closure and fixed reviewer pre-edit review, then reports one GO candidate or NO-GO.
-  validation: Pending.
-  commit: none; discovery only
+  status: implementation_in_progress
+  objective: Delete one full WorkflowRun deep clone from successful workflow start/resume response and notification handoff.
+  design_intent: Extract the terminal watcher run_id before moving the original full run into the immediate notification, retaining exactly one necessary full clone for the independent RPC response.
+  problem_model: Every successful workflow start/resume currently creates two full O(N+B) clones plus the original: response clone, notification clone and original retained only for its small run_id after await. WorkflowRun includes nested summary, JSON inputs/output, bindings and status payloads.
+  invariants: Immediate notification and response bytes remain exact; notification send remains awaited before terminal watcher spawn; run-id filtering, nonterminal/Lagged handling, updates ownership, cancellation point and direct finish_run_update behavior remain unchanged.
+  forbidden_paths: Do not change workflow-api/protocol/schema/WorkflowRun/OutgoingMessage, workflow persistence/cache/state machine, finish_run_update, response/notification independent sink ownership, or add trait/cache/state/dependency/unsafe/capacity changes; do not touch performance-258–273.
+  next_action: Implement the single-file ownership move, obtain fixed reviewer actual-diff PASS, run focused workflow processor tests and app-server build, then report a commit for PM acceptance and compatible Capsule batching with performance-273.
+  validation: Read-only closure found start and resume share finish_started_run. The terminal watcher consumes only run_id and updates; response and immediate notification require independent full runs. After extracts run_id, clones once for response, moves the original to notification, awaits send, then spawns the watcher. Fixed reviewer explicitly marked performance-274 pre-edit PASS/GO and confirmed ordering, filtering and one-file scope. Existing inline tests cover immediate-before-terminal ordering, terminal run-id/nonterminal/Lagged filtering, and the non-target direct update path.
+  commit: pending
 
 - id: performance-code-health-273-bounded-boundary-audit
   owner: /self/owner_main
