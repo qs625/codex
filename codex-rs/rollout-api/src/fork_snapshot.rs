@@ -131,31 +131,39 @@ pub fn truncate_before_nth_user_message(
     n: usize,
     snapshot_state: &SnapshotTurnState,
 ) -> InitialHistory {
-    let items: Vec<RolloutItem> = history.get_rollout_items();
+    let mut items = match history {
+        InitialHistory::New | InitialHistory::Cleared => Vec::new(),
+        InitialHistory::Resumed(resumed) => resumed.history,
+        InitialHistory::Forked(items) => items,
+    };
     let user_positions = truncation::user_message_positions_in_rollout(&items);
-    let rolled = if snapshot_state.ends_mid_turn && n >= user_positions.len() {
-        if let Some(cut_idx) = snapshot_state
+    let cut_idx = if snapshot_state.ends_mid_turn && n >= user_positions.len() {
+        snapshot_state
             .active_turn_start_index
             .or_else(|| user_positions.last().copied())
-        {
-            items[..cut_idx].to_vec()
-        } else {
-            items
-        }
+    } else if n != usize::MAX && user_positions.len() > n {
+        Some(user_positions[n])
     } else {
-        truncation::truncate_rollout_before_nth_user_message_from_start(&items, n)
+        None
     };
+    if let Some(cut_idx) = cut_idx {
+        items.truncate(cut_idx);
+    }
 
-    if rolled.is_empty() {
+    if items.is_empty() {
         InitialHistory::New
     } else {
-        InitialHistory::Forked(rolled)
+        InitialHistory::Forked(items)
     }
 }
 
 /// Derive whether a rollout history ends inside an unfinished turn.
 pub fn snapshot_turn_state(history: &InitialHistory) -> SnapshotTurnState {
-    let rollout_items = history.get_rollout_items();
+    let rollout_items: &[RolloutItem] = match history {
+        InitialHistory::New | InitialHistory::Cleared => &[],
+        InitialHistory::Resumed(resumed) => resumed.history.as_slice(),
+        InitialHistory::Forked(items) => items.as_slice(),
+    };
 
     let mut finished_explicit_turn_ids = HashSet::new();
     let mut active_explicit_turn: Option<(String, usize)> = None;

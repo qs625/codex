@@ -4,6 +4,7 @@ use protocol::ThreadId;
 use protocol::models::ReasoningItemReasoningSummary;
 use protocol::protocol::AgentMessageEvent;
 use protocol::protocol::ResumedHistory;
+use protocol::protocol::ThreadRolledBackEvent;
 use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
@@ -38,6 +39,16 @@ fn contextual_user_interrupted_marker() -> ResponseItem {
 fn developer_interrupted_marker() -> ResponseItem {
     interrupted_turn_history_marker(InterruptedTurnHistoryMarker::Developer)
         .expect("developer interrupted marker should be enabled")
+}
+
+fn output_text_ptr(item: &RolloutItem) -> *const u8 {
+    let RolloutItem::ResponseItem(ResponseItem::Message { content, .. }) = item else {
+        panic!("expected response message");
+    };
+    let [ContentItem::OutputText { text }] = content.as_slice() else {
+        panic!("expected one output text item");
+    };
+    text.as_ptr()
 }
 
 #[test]
@@ -109,6 +120,126 @@ fn truncates_before_requested_user_message() {
         serde_json::to_value(truncated2.get_rollout_items()).unwrap(),
         serde_json::to_value(initial2).unwrap()
     );
+}
+
+#[test]
+fn full_resumed_truncation_moves_retained_payload() {
+    let retained = "retained payload".repeat(128);
+    let retained_item = RolloutItem::ResponseItem(assistant_msg(&retained));
+    let retained_ptr = output_text_ptr(&retained_item);
+    let history = InitialHistory::Resumed(ResumedHistory {
+        conversation_id: ThreadId::new(),
+        history: vec![retained_item],
+        rollout_path: None,
+    });
+
+    let truncated = truncate_before_nth_user_message(
+        history,
+        usize::MAX,
+        &SnapshotTurnState {
+            ends_mid_turn: false,
+            active_turn_id: None,
+            active_turn_start_index: None,
+        },
+    );
+    let InitialHistory::Forked(items) = truncated else {
+        panic!("expected moved fork history");
+    };
+
+    assert_eq!(output_text_ptr(&items[0]), retained_ptr);
+}
+
+#[test]
+fn prefix_forked_truncation_moves_retained_payload() {
+    let retained = "retained payload".repeat(128);
+    let retained_item = RolloutItem::ResponseItem(assistant_msg(&retained));
+    let retained_ptr = output_text_ptr(&retained_item);
+    let history = InitialHistory::Forked(vec![
+        RolloutItem::ResponseItem(user_msg("u1")),
+        retained_item,
+        RolloutItem::ResponseItem(user_msg("u2")),
+        RolloutItem::ResponseItem(assistant_msg("discarded")),
+    ]);
+
+    let truncated = truncate_before_nth_user_message(
+        history,
+        /*n*/ 1,
+        &SnapshotTurnState {
+            ends_mid_turn: false,
+            active_turn_id: None,
+            active_turn_start_index: None,
+        },
+    );
+    let InitialHistory::Forked(items) = truncated else {
+        panic!("expected moved fork history");
+    };
+
+    assert_eq!(items.len(), 2);
+    assert_eq!(output_text_ptr(&items[1]), retained_ptr);
+}
+
+#[test]
+fn truncation_uses_rollback_adjusted_user_positions() {
+    let items = vec![
+        RolloutItem::ResponseItem(user_msg("u1")),
+        RolloutItem::ResponseItem(assistant_msg("a1")),
+        RolloutItem::ResponseItem(user_msg("rolled back")),
+        RolloutItem::ResponseItem(assistant_msg("rolled back answer")),
+        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(ThreadRolledBackEvent {
+            num_turns: 1,
+        })),
+        RolloutItem::ResponseItem(user_msg("u2")),
+        RolloutItem::ResponseItem(assistant_msg("a2")),
+    ];
+
+    let truncated = truncate_before_nth_user_message(
+        InitialHistory::Forked(items),
+        /*n*/ 1,
+        &SnapshotTurnState {
+            ends_mid_turn: false,
+            active_turn_id: None,
+            active_turn_start_index: None,
+        },
+    );
+    let InitialHistory::Forked(items) = truncated else {
+        panic!("expected fork history");
+    };
+
+    assert_eq!(items.len(), 5);
+    assert!(matches!(
+        items.last(),
+        Some(RolloutItem::EventMsg(EventMsg::ThreadRolledBack(_)))
+    ));
+}
+
+#[test]
+fn empty_truncation_normalizes_new_and_cleared_to_new() {
+    let snapshot_state = SnapshotTurnState {
+        ends_mid_turn: false,
+        active_turn_id: None,
+        active_turn_start_index: None,
+    };
+
+    assert!(matches!(
+        truncate_before_nth_user_message(InitialHistory::New, usize::MAX, &snapshot_state),
+        InitialHistory::New
+    ));
+    assert!(matches!(
+        truncate_before_nth_user_message(InitialHistory::Cleared, usize::MAX, &snapshot_state),
+        InitialHistory::New
+    ));
+}
+
+#[test]
+fn interrupted_cleared_history_remains_cleared() {
+    assert!(matches!(
+        fork_history_from_snapshot(
+            ForkSnapshot::Interrupted,
+            InitialHistory::Cleared,
+            InterruptedTurnHistoryMarker::ContextualUser,
+        ),
+        InitialHistory::Cleared
+    ));
 }
 
 #[test]
