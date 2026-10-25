@@ -46,6 +46,26 @@ Performance tranches 239–242 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: performance-243-memory-consolidation-context-ownership-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `df96e1301`; independent of installed app-server/command-service optimizations
+  files: memory-service consolidation single-run history/context collection, prompt/request assembly, provider handoff and direct tests only
+  base_commit: df96e1301
+  status: in_progress_read_only_discovery
+  objective: Identify at most one repeated full-history/context deep clone, serialization or byte-identical owned projection within one memory consolidation provider request after the selected source facts are final; otherwise return NO-GO.
+  design_intent: Remove one O(history/context-size) cost at an existing ownership boundary without weakening durable memory-stage or provider-input transparency.
+  problem_model: Persisted rollout/history, live thread reads, memory extraction stages and the provider request may intentionally require distinct representations. A candidate exists only when the same finalized selected facts are copied or serialized more than once for the same consumer/format in one consolidation attempt.
+  invariants: Stage claim/startup/shutdown, source ordering and filtering, token budgeting/truncation, prompt bytes/items, provider-visible content, retry/idempotency, durable status/results, cancellation and error classification remain exact.
+  forbidden_paths: No stage/state-machine or claim change, no provider/schema/protocol change, no cross-run cache, no changed truncation/token accounting, no history/display/model-context authority merge, no live runtime capability expansion, no shared mutable buffer across awaits and no wall-clock-only claim.
+  go_gate: GO requires complete selected-history→stage input→provider request closure, proof of the final semantic mutation point and identical repeated work, exact before/after clone/serialization/allocation counts, simplest existing-boundary move/borrow/reuse, fixed reviewer predesign PASS and focused empty/small/large, truncation, retry/failure, cancellation and durable-result coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-242-mcp-refresh-config-snapshot-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
