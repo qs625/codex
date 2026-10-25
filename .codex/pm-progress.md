@@ -49,20 +49,20 @@ Performance tranches 236 and 238 are installed effective in Runtime Capsule `sha
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_backend_performance_discovery
+  task_type: bounded_backend_performance_optimization
   depends_on: canonical main `fb002a401`; independent of performance-239 and current installed release
   files: app-server single outbound typed notification construction, JSON/value serialization, connection send/broadcast ownership and direct tests only
   base_commit: fb002a401
-  status: in_progress_read_only_discovery
+  status: owner_complete_pending_merge
   objective: Identify at most one repeated full-payload clone, identical JSON/value serialization or byte-identical owned projection for one outbound notification after its typed contents are final; otherwise return NO-GO.
   design_intent: Remove one O(payload-size) cost at an existing ownership boundary while preserving the typed notification as the sole semantic authority.
   problem_model: Persisted history, per-client transport framing and subscriber fan-out may intentionally need independent ownership. A candidate exists only when the same finalized notification payload is copied or serialized more than once for the same sink/format during one delivery, not merely because multiple clients or durability/display authorities consume it.
   invariants: Notification method/type and JSON bytes, per-client ordering, subscription/filter semantics, fan-out isolation, slow/disconnected client behavior, backpressure, retry/drop policy, persisted/display/model-visible facts, error reporting and shutdown remain exact.
   forbidden_paths: No wire/schema/protocol change, no batching/coalescing, no shared mutable buffer across awaits, no changed broadcast/backpressure/retry semantics, no cross-notification cache, no history/display authority change, no lifecycle/poll_event work, no unsafe lifetime trick or wall-clock-only claim.
   go_gate: GO requires complete typed-event→serialization→transport-consumer closure, proof of the final mutation point and identical repeated work for one sink/format, exact before/after clone/serialization/allocation counts, the simplest sufficient existing-boundary move/borrow/reuse, fixed reviewer pre-edit PASS and focused single/multi-client, filtered, slow/disconnected, ordering and failure coverage.
-  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
-  validation: pending
-  commit: none
+  next_action: PM accepted the exact one-line ownership move and reviewer evidence; merge through Git, then rerun outgoing-message/transport tests and the debug app-server build on canonical.
+  validation: Call-chain closure found the producer supplies a finalized typed `ServerNotification`; the thread-scoped analytics clone is a distinct sink and remains. `OutgoingMessageSender::send_server_notification_to_connections` only borrows the notification for tracing, then previously cloned it into `OutgoingMessage` even though the parameter was dead. The implementation moves it directly. This send entry's full `ServerNotification` clones fall 1→0. Broadcast N-client and targeted M-client clones remain necessary for isolated writer queues, and every eligible client still performs one JSON Value projection plus one String serialization. Filtering, ordering, opt-out, slow/disconnected client, backpressure/drop/error, stdio/websocket/remote transport and persisted/display/model-visible semantics are unchanged. The same local clone in the distinct wait entry remains outside this one-candidate tranche. Fixed reviewer pre-edit and actual-diff reviews PASSed. Owner isolated-target validation passed 20 outgoing-message tests, 10 transport tests, debug app-server build and commit diff check; only the existing macOS linker warning remained.
+  commit: owner `8d2565e0c5c197dfeb668b969b1095c75d64996b`
 
 - id: performance-239-command-output-chunk-ownership-audit
   owner: /self/owner_dev
