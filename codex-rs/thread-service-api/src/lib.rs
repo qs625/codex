@@ -490,7 +490,7 @@ pub trait LiveThreadInspectionRuntime: Send + Sync {
 /// Feedback collection surface for live thread metadata without exposing handles.
 ///
 /// Implementations own any provider-specific lookup required to gather copied
-/// thread ids, rollout paths, and session metadata used by feedback uploads.
+/// thread ids and rollout paths used by feedback uploads.
 pub trait LiveThreadFeedbackRuntime: Send + Sync {
     /// List `thread_id` plus all known live/persisted descendants in its agent subtree.
     fn list_agent_subtree_thread_ids<'a>(
@@ -512,9 +512,6 @@ pub trait LiveThreadFeedbackRuntime: Send + Sync {
         &'a self,
         thread_id: ThreadId,
     ) -> ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>>;
-
-    /// Return the session source applied to newly created live threads.
-    fn session_source(&self) -> SessionSource;
 }
 
 /// Skill watch path resolution surface without exposing concrete thread handles.

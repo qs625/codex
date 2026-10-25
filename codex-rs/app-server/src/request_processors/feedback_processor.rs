@@ -1,6 +1,7 @@
 use super::*;
 use codex_feedback::FeedbackAttachment;
 use futures::StreamExt;
+use protocol::protocol::SessionSource;
 use std::collections::BTreeMap;
 use std::future::Future;
 use thread_service_api::LiveThreadFeedbackRuntime;
@@ -11,6 +12,7 @@ const FEEDBACK_ROLLOUT_LOOKUP_CONCURRENCY: usize = 8;
 pub(crate) struct FeedbackRequestProcessor {
     auth_manager: Arc<AuthManager>,
     thread_runtime: Arc<dyn LiveThreadFeedbackRuntime>,
+    session_source: SessionSource,
     config: Arc<Config>,
     feedback: CodexFeedback,
     log_db: Option<LogDbLayer>,
@@ -21,6 +23,7 @@ impl FeedbackRequestProcessor {
     pub(crate) fn new<R>(
         auth_manager: Arc<AuthManager>,
         thread_runtime: Arc<R>,
+        session_source: SessionSource,
         config: Arc<Config>,
         feedback: CodexFeedback,
         log_db: Option<LogDbLayer>,
@@ -33,6 +36,7 @@ impl FeedbackRequestProcessor {
         Self {
             auth_manager,
             thread_runtime,
+            session_source,
             config,
             feedback,
             log_db,
@@ -108,7 +112,7 @@ impl FeedbackRequestProcessor {
             .feedback_extra_attachments(include_logs, &mut upload_tags)
             .await;
 
-        let session_source = self.thread_runtime.session_source();
+        let session_source = self.session_source.clone();
 
         let upload_result = tokio::task::spawn_blocking(move || {
             let tags = (!upload_tags.is_empty()).then_some(&upload_tags);
