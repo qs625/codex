@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `53c4f899a`; follows installed performance-200 but excludes its source-filter boundary
   files: accepted persisted/cold `thread/list` rows from post-store acceptance through wire Thread projection and live status/metadata overlay, plus direct tests only
   base_commit: 53c4f899a
-  status: pre_design_review_pass_implementation_pending
+  status: reviewer_pass_pending_merge
   objective: Identify at most one repeated O(accepted-page-payload) deep clone, metadata reconstruction or complete projection after a stored row passes post-store filtering and before the final `Thread` response page is returned; otherwise return NO-GO.
   constraints: Trace normal and `useStateDbOnly` accepted-row paths. Exclude the performance-200 source-filter fix, ThreadStore/state-db query and page ownership, history/rollout fallback, Git metadata lookup, pagination/cursor, protocol/schema and loaded/live architecture redesign.
   go_gate: GO requires a reachable production page, the same owned accepted-row payload cloned or reconstructed more than once without distinct consumers, a local consuming/borrowing fix, exact field/overlay preservation and deterministic structural coverage.
@@ -49,9 +49,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   evidence: `project_listed_threads` owns `mut StoredThread`; the generic projected lifecycle is unconditionally replaced by `cold_thread_lifecycle_status(stored_lifecycle_status.clone())` before normal-only stats handling, async live overlays, reconciliation or response serialization. All later lifecycle decisions use the retained status and the overwritten cold wire value.
   risk: Normal history projection may transiently start from NotLoaded rather than the persisted lifecycle, but that value is already unobservable and unconditionally overwritten. Direct coverage must lock conflicting history lifecycle plus normal/`useStateDbOnly` equality so a future read inserted before overwrite cannot silently invalidate the proof.
   pre_design_review: PASS. Fixed reviewer confirmed the generic projected lifecycle is unconditionally overwritten before every await/observer/overlay, all non-lifecycle fields and history stats remain unchanged, retained reconciliation and final overlay inputs/order remain exact, and `take()` is the simplest sufficient solution. No production helper is justified.
-  next_action: Owner applies only `thread_status.take()`, adds a minimal payload-bearing persisted lifecycle versus conflicting normal-history regression plus `useStateDbOnly` coverage, runs focused app-server tests/check/debug build, then obtains fixed-reviewer exact-diff PASS before commit.
-  validation: Complete normal/`useStateDbOnly` ownership and overlay trace; tracked clean; no tests/build required for discovery.
-  commit: none
+  implementation: Accepted rows now move persisted `thread_status` into the retained reconciliation owner with `take()`. The generic projector receives `None`; its unobservable placeholder is still overwritten immediately by the unchanged list-specific cold lifecycle projection. The existing state-db-only integration now covers payload-bearing metadata SystemError against conflicting normal rollout lifecycle and the matching metadata-only path.
+  review: Fixed reviewer exact-diff final PASS with no blocking findings; ownership, overwrite timing, live overlay/reconciliation authority, regression scope and unrelated churn all conform to the approved design.
+  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  validation: New focused regression and live-running overlay integration PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Existing `thread_list_reports_system_error_idle_flag_after_failed_turn` reproducibly fails because durable auto-retry requests a second mock response that the unchanged single-response fixture does not provide; reviewer confirmed it is unrelated and should be repaired separately.
+  commit: `2811f810e954ea7f2b7e86652e5d4b0d95df332c`
 
 - id: performance-200-thread-list-persisted-page-hotspot-discovery
   owner: /self/owner_dev
