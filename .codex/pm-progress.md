@@ -37,14 +37,18 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ae1be6529`; semantically separate from installed loaded/live projection optimization
   files: cold/unloaded `thread/read` persisted rollout load, typed projection and direct tests only
   base_commit: ae1be6529
-  status: discovery_in_progress
+  status: go_pending_pre_design_review
   objective: Identify at most one repeated O(history-payload) deep clone, parse or full projection of the same immutable persisted history within one cold/unloaded `thread/read(includeTurns=true|false)` request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one authoritative cold request from persisted rollout/state facts to the wire response. Exclude loaded/live routing, lifecycle/provider redesign, schema, pagination, caching, state-db freshness policy, rollout format and recovery changes.
   go_gate: GO requires a reachable production cold request, identical payload-sized work repeated without serving separate audit/model/display consumers, exact includeTurns/error/recovery evidence, a simplest sufficient local fix and deterministic structural coverage.
   invariants: Persisted authority, rollout parse/recovery behavior, typed Turn/item ordering, active-item reconstruction, includeTurns absent-vs-present behavior, usage/errors and wire schema remain exact.
   forbidden_paths: No cache, borrowed response across await, shared mutable history, rollout/schema/index/recovery change, loaded/cold merge restoration, lifecycle/provider branch or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only trace and returns one evidence-backed GO candidate with before/after ownership and regression matrix, or NO-GO with rejected near-candidates. No implementation or reviewer before PM approval.
-  validation: pending read-only trace
+  discovery: GO. The cold persisted view already performs one authoritative full history load/rollout parse and retains the owned `StoredThreadHistory.items` through typed turns/usage/lifecycle/stats projection, but drops it. `thread_read_response_inner` then calls `read_thread_history_items` and performs a second full load/parse solely to borrow the same items for run-config/restart-history projection.
+  rejected: The upstream ensure/resume load serves independent materialization/config semantics; usage/lifecycle/stats scans produce distinct final facts; recorder-internal Value clones participate in summary/legacy/Compacted recovery.
+  design: Return a private non-wire cold-view envelope carrying the first owned persisted items. Reuse its slice for response projections; loaded/live or unavailable-item paths retain the existing fallback. Do not borrow across await or change ThreadStore/protocol/schema/recovery APIs.
+  before_after: Cold response-local full history loads/parses 2 -> 1; external cold includeTurns=true total including independent ensure path typically 3 -> 2. No deep clone added.
+  next_action: Fixed reviewer performs read-only pre-design review of ownership across awaits, live/cold fallback isolation, includeTurns/unknown-role behavior, first-load error/recovery semantics and the narrowest deterministic read-count tests. No implementation before PASS.
+  validation: production call chain and ownership trace complete; tracked clean; no tests/build required
   commit: none
 
 - id: performance-195-rollout-writer-serialization-hotspot-discovery
