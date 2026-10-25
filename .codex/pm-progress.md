@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `9947ecaf4`; follows performance-201 but excludes lifecycle/source ownership already optimized
   files: `project_listed_threads` fallback model-provider ownership and the immediate stored-thread projector call only
   base_commit: 9947ecaf4
-  status: reviewer_pass_pending_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether `project_listed_threads` performs an avoidable fallback-provider String clone per accepted row, whether the value can be safely borrowed across the buffered futures, and whether row-local provider presence permits a still simpler conditional path; otherwise return NO-GO.
   constraints: Read-only ownership/lifetime trace for normal and `useStateDbOnly` list projection. Exclude stored-row source/lifecycle work, history/Git/live overlays, store query/page/cursor, protocol/schema and generic projector redesign.
   go_gate: GO requires a reachable O(accepted rows) allocation, proof that no future/consumer requires independent String ownership, a local lifetime-safe borrowing or conditional fix, exact fallback semantics and deterministic structural coverage.
@@ -51,7 +51,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   pre_design_review: PASS. Fixed reviewer confirmed `buffered(...).collect().await` has no `Send`/`'static` requirement, all captures remain shared borrows, `move` can explicitly copy the `&str` and `&self`, and the projector should remain the sole provider authority. Exact-empty triggers fallback; whitespace counts as present. A single helper-level four-case table is sufficient.
   implementation: `project_listed_threads` now borrows the configured fallback provider as `&str` and explicitly captures the shared reference in the local async map, removing the outer and per-row owned String clones without changing buffering or projector authority. One direct four-case table locks stored-wins, whitespace, fallback and both-empty behavior.
   review: Fixed reviewer exact-diff final PASS with no blocking findings; borrow lifetime, shared `self` access, iterator laziness/concurrency, wire/error/diagnostic semantics and the truth table match the approved design.
-  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  merge: canonical main merge commit `08ae35060`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `08ae35060`; installed Runtime Capsule remains `sha256:505315ab184aa572c85d83dd147007cd735cc8d18c46c9704159ecac10c285d1` from source `f6a8ece199156a930f6449699a492aacf98c9297`.
+  next_action: Batch with performance-201 in the next complete Runtime Capsule.
   validation: Direct provider truth-table test, normal provider-filter integration and state-db-only integration PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS.
   commit: `3029dc83042bc838a7e7dcac01861f5a7f9ed1dd`
 
