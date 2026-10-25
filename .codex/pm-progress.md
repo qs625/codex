@@ -52,6 +52,25 @@ Performance tranches 252 and 253 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-254-freeform-shell-output-rewrite-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: installed performance-252 and performance-253; canonical main `28afc9f65`
+  files: model-service prompt freeform apply-patch gate, `reserialize_shell_outputs` state machine/helpers and direct tests only
+  base_commit: 28afc9f65
+  status: discovery_in_progress
+  objective: Identify at most one repeated JSON parse/serialize, temporary owned payload, clone or full traversal in the post-format freeform shell-output rewrite; otherwise return NO-GO.
+  design_intent: Delete only a same-purpose transient representation or duplicate operation while preserving exact stateful call/output matching and provider bytes.
+  problem_model: The rewrite runs after format/filter and direct unzip, walks retained items in order, recognizes supported call shapes and rewrites only matched outputs. A candidate exists only if the same item or payload is parsed, cloned, serialized or materialized twice for the same sink.
+  invariants: Freeform gate, supported call shapes, sequential consumption, duplicate/missing/out-of-order behavior, exact rewritten text/JSON bytes, untouched payload contents, source alignment, Prompt retry reuse and panic/error timing remain exact.
+  forbidden_paths: No state-machine/match policy change, cross-request cache, transport deferral, ResponseItem/API/schema change, unsafe, dependency, small-vector/capacity hint, wall-clock-only evidence or duplicate 252/253 credit.
+  next_action: Owner_main completes the full gate-to-state-to-payload conversion closure and obtains fixed reviewer pre-edit PASS for any GO; otherwise returns evidence-backed NO-GO without edits.
+  validation: Pending read-only discovery.
+  commit: none
+
 - id: performance-252-prompt-format-collection-allocation-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
