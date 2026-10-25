@@ -55,23 +55,23 @@ Performance tranches 254 and 255 are installed effective in Runtime Capsule `sha
 ## Active Work
 
 - id: performance-259-thread-list-metadata-batch-audit
-  owner: /self/owner_main
-  reviewer: /self/owner_main/reviewer
-  checkout: /Users/bytedance/.morpheus/source_workspace
-  branch: main
-  task_type: bounded_read_only_backend_performance_discovery
-  depends_on: performance-258 canonical merge `4cd0ebad3`; canonical main `d4437e8fd`
-  files: app-server thread/list post-projection git/directory metadata batches, lifecycle reconcile and final response collection only
-  base_commit: d4437e8fd
-  status: go_complete_pending_dev_implementation
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_backend_performance_implementation
+  depends_on: performance-258 canonical merge `4cd0ebad3`; canonical main `990aaff3e5`
+  files: codex-rs/app-server/src/request_processors/thread_processor/listing.rs only
+  base_commit: 990aaff3e5
+  status: owner_complete_pending_canonical_merge
   objective: Identify at most one same-purpose temporary collection, field deep clone or movable projection between `Vec<ListedThreadProjection>` and final `Vec<Thread>`; otherwise return NO-GO.
   design_intent: Preserve distinct git and agent-directory batch sinks while removing only a redundant representation for the same final response.
   problem_model: Git uses unique cwd keys, directory uses thread IDs and lifecycle reconcile needs serialized/live statuses. A candidate exists only when an intermediate collection serves no independent sink or lifetime and can be collapsed through an existing iterator/ownership boundary.
   invariants: Exact final thread order, lifecycle/git/agent fields, duplicate cwd dedupe, missing metadata, stale active/final reconcile, agent path/tree, response order, error fallback and bounded concurrency remain exact.
   forbidden_paths: No git/directory API fusion, overlay/reconcile/query/wire/order/concurrency change, added per-thread I/O, cross-request cache, unsafe/dependency/capacity hint, conflation of key domains or wall-clock-only GO.
-  next_action: Owner_dev consumes unique directory metadata entries with `HashMap::remove`, UTF-8-safely trims the owned optional preview in place and moves nonempty text into the final Thread, obtains fixed reviewer actual-diff PASS, and runs focused listing tests plus debug app-server build.
-  validation: Complete closure confirmed the unique-cwd HashSet/Vec and git result HashMap support an independent bounded batch and duplicate-cwd sharing; the thread-ID Vec and directory HashMap support a distinct batch; projections must survive ordered async lifecycle reconcile before final `Vec<Thread>`. These collections remain. The sole same-metadata copy is directory `last_task_message`: each contract-valid unique ThreadId is looked up once, then borrowed text is trimmed and deep-copied into `thread.preview`. The accepted local change makes the directory map mutable, removes the unique entry, extracts owned `Option<String>`, computes standard `str::trim` byte boundaries in a narrow immutable scope, then truncates/drains in place and moves nonempty content. For k rows and l applied nonempty previews, k map `get` operations become k average-O(1) removes while up to l String deep copies/allocations fall to zero; batch buffers/traversals/concurrency remain. Missing/None/empty/whitespace still do not overwrite, Unicode boundaries and text remain exact, cold rows remain unoverlaid, and order/lifecycle/git/agent fields and error fallback remain unchanged. Fixed reviewer pre-edit PASSed. Discovery made no edits and ran no commands.
-  commit: none
+  next_action: Merge owner commit `6104bf5e0` by Git into canonical main, then independently rerun focused listing/state-db tests, debug app-server build and diff check before batching with performance-258 into the next Runtime Capsule.
+  validation: Complete closure confirmed the unique-cwd HashSet/Vec and git result HashMap support an independent bounded batch and duplicate-cwd sharing; the thread-ID Vec and directory HashMap support a distinct batch; projections must survive ordered async lifecycle reconcile before final `Vec<Thread>`. These collections remain. The implemented local change makes the directory map mutable, removes entries only inside the live-metadata evidence gate, extracts owned `Option<String>`, computes standard `str::trim_start`/`trim_end` UTF-8 byte boundaries, then truncates/drains in place and moves nonempty content. For k rows and l applied nonempty previews, up to m live-evidence map gets become average-O(1) removes while up to l String deep copies/additional allocations fall to zero; batch buffers/traversals/concurrency remain. Missing/None/empty/whitespace still do not overwrite, Unicode boundaries and text remain exact, cold rows do not consume entries, and order/lifecycle/git/agent fields and error fallback remain unchanged. A debug-only HashSet/assertion records the unique projected ThreadId contract without adding release allocations or panic behavior. Fixed reviewer actual-diff PASSed. Owner passed 20 listing tests with 1 ignored, both state-db-only integration tests, debug app-server build and diff check; Cargo.lock ordering noise was restored and the pre-existing untracked artifacts directory was untouched.
+  commit: owner `6104bf5e0`
 
 - id: performance-258-thread-list-state-db-projection-audit
   owner: /self/owner_main
