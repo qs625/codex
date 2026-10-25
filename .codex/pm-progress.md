@@ -35,7 +35,7 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `1cb642937`; independent of installed performance-185 request-body optimization
   files: `codex-rs/plugin-service/src/remote/curated_startup_sync.rs` HTTP archive response byte ownership and direct startup-sync tests only
   base_commit: 1cb642937
-  status: go_pending_predesign_review
+  status: predesign_pass_pending_implementation
   objective: Identify at most one repeated full response-body clone, UTF-8 conversion, serialization or owned projection within a single execute/stream success or error path, with measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude request preparation, retry state machines, stream framing/backpressure redesign, telemetry/redaction changes, protocol/schema changes and cross-attempt caches.
   go_gate: GO requires a reachable production path, byte-identical immutable response payload work repeated within one attempt, exact error/status/stream/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -45,8 +45,9 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   before_after_ownership: Before, every successful curated archive response performs the necessary Bytes-to-Vec ownership conversion plus a second byte-identical full Vec clone. After, the existing Vec moves directly to the caller with `Ok(body)`, reducing full body copies from two to one without changing the response or archive boundary.
   implementation_shape: Mechanically replace only the two successful `Ok(body.to_vec())` returns with `Ok(body)`; keep status checks, error-body decoding, response aggregation and archive extraction unchanged.
   scope_resolution: The duplicate is in the immediate plugin-service consumer rather than transport-client itself. This remains within the original direct-consumer discovery boundary, but implementation scope is explicitly narrowed to the two startup-sync helpers and their existing tests.
-  next_action: Obtain fixed-reviewer pre-design approval for the two-line move-only change and focused ownership/equivalence coverage before implementation.
-  validation: Read-only production/caller/test inspection completed on clean checkout; no files changed and no commands beyond inspection were run.
+  predesign_review: Production change PASS. Existing success/error behavior tests are insufficient to detect a reintroduced second Vec clone; implementation must add a test-only synchronous observer at the first Bytes-to-Vec ownership boundary and prove the returned success Vec retains that allocation. Do not compare against the original Bytes pointer or use regex, timing or a global allocator.
+  next_action: Implement the two move-only returns plus narrow per-helper ownership observers/tests; cover GitHub/public success and fallback, UTF-8/invalid-lossy errors, empty/large archives and extraction failure; then run plugin-service validation, final review and commit.
+  validation: Read-only production/caller/test inspection completed on clean checkout; fixed reviewer pre-design conditional PASS; no implementation files changed yet.
   commit: none
 
 - id: performance-185-transport-request-body-hotspot-discovery
