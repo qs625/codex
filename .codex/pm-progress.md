@@ -67,15 +67,16 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-269 installed effective in `sha256:ef75baa0c32cab6bd10dd9716b5e5189f93a64f3861fb7eeb5dd99aa5831a092`
   files: codex-rs/thread-service/src/thread_skills.rs production helper and direct tests only
   base_commit: 84cc30748ccb0900f9d4f46b5973c74ed0e42927
-  status: implementation_in_progress
+  status: canonical_committed_pending_capsule_delivery
   objective: Delete the full InitialHistory rollout deep clone used only to extract the latest ThreadSkillsUpdated snapshot during every Session bootstrap.
   design_intent: Borrow the Resumed/Forked rollout slice, reverse-scan it and clone only the final matched skills Vec required by independent SessionState ownership.
   problem_model: Session::new unconditionally calls initial_thread_skills; the helper currently materializes an owned rollout Vec through get_rollout_items, deep-cloning N items and B nested payload bytes before one reverse scan. InitialHistory itself must remain owned for later display, event and reconstruction consumers, but this extractor has no independent history lifetime.
   invariants: Latest update wins, a latest empty update overrides older nonempty skills, New/Cleared/no-update remain empty, InitialHistory remains intact, and bootstrap/display/event/model/persistence ordering and runtime boundaries remain unchanged.
   forbidden_paths: Do not change InitialHistory::get_rollout_items, consume initial_history, cache skills, reorder bootstrap, touch other callsites/files, add API/state/dependency/unsafe/capacity tweaks, or revisit performance-258–269.
-  next_action: Implement the single-file borrowed reverse scan and focused contract tests, obtain fixed reviewer actual-diff PASS, run focused tests and non-release app-server build, then report commit for PM acceptance.
-  validation: Read-only closure found one production caller in Session::new and direct tests only. Resumed/Forked get_rollout_items deep-clones the complete history, while only the final ThreadSkillsUpdated.event.skills survives. The after path is O(N) borrowed scan plus O(S) necessary final skills clone instead of O(N+B) deep clone plus scan. Fixed reviewer pre-edit review PASSed with no blocking finding and confirmed no hidden independent lifetime. Required regression matrix covers Resumed/Forked latest-wins, New/Cleared, nonempty history without update, latest empty override, and interspersed unrelated rollout items.
-  commit: pending
+  next_action: Batch this low-risk runtime optimization into the next compatible complete Runtime Capsule; current installed source remains `bc19c2f928888099a78f1d30c7e05d800e766207`.
+  validation: Read-only closure found one production caller in Session::new and direct tests only. Resumed/Forked get_rollout_items deep-cloned the complete history, while only the final ThreadSkillsUpdated.event.skills survived. The implementation now borrows the variant-specific rollout slice, reverse-scans it and clones only the matched skills Vec, changing O(N+B) deep clone plus scan to O(N) borrowed scan plus O(S) necessary ownership. Direct tests cover Resumed/Forked latest-wins, New/Cleared, nonempty history without update, latest empty override and interspersed ResponseItem/Compacted items. Fixed reviewer pre-edit and actual-diff reviews PASSed with no finding. Owner passed 8/8 focused thread_skills tests, target rustfmt, non-release app-server build and diff checks; PM verified the one-file diff and exact ownership/invariant shape.
+  delivery: Pending low-risk batch delivery after canonical commit `4fe2d40e16d8d167ae70c3995d46518287ace218`; current installed Runtime Capsule remains `sha256:ef75baa0c32cab6bd10dd9716b5e5189f93a64f3861fb7eeb5dd99aa5831a092` from source `bc19c2f928888099a78f1d30c7e05d800e766207`.
+  commit: canonical `4fe2d40e16d8d167ae70c3995d46518287ace218`
 
 - id: performance-269-high-leverage-boundary-audit
   owner: /self/owner_main
