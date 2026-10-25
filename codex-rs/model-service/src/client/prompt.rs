@@ -120,14 +120,7 @@ impl Prompt {
             _ => false,
         });
         if is_freeform_apply_patch_tool_present {
-            let mut items = prepared
-                .iter()
-                .map(|(item, _)| item.clone())
-                .collect::<Vec<_>>();
-            reserialize_shell_outputs(&mut items);
-            for ((item, _), serialized) in prepared.iter_mut().zip(items) {
-                *item = serialized;
-            }
+            reserialize_shell_outputs(prepared.iter_mut().map(|(item, _)| item));
         }
 
         let (items, sources) = prepared.into_iter().unzip();
@@ -247,47 +240,49 @@ fn model_call_identity(item: &ResponseItem) -> Option<(&str, ModelInputItemKind)
     }
 }
 
-fn reserialize_shell_outputs(items: &mut [ResponseItem]) {
+pub(super) fn reserialize_shell_outputs<'a>(items: impl IntoIterator<Item = &'a mut ResponseItem>) {
     let mut shell_call_ids: HashSet<String> = HashSet::new();
 
-    items.iter_mut().for_each(|item| match item {
-        ResponseItem::LocalShellCall { call_id, id, .. } => {
-            if let Some(identifier) = call_id.clone().or_else(|| id.clone()) {
-                shell_call_ids.insert(identifier);
+    for item in items {
+        match item {
+            ResponseItem::LocalShellCall { call_id, id, .. } => {
+                if let Some(identifier) = call_id.clone().or_else(|| id.clone()) {
+                    shell_call_ids.insert(identifier);
+                }
             }
-        }
-        ResponseItem::CustomToolCall {
-            id: _,
-            status: _,
-            call_id,
-            name,
-            input: _,
-        } => {
-            if name == "apply_patch" {
+            ResponseItem::CustomToolCall {
+                id: _,
+                status: _,
+                call_id,
+                name,
+                input: _,
+            } => {
+                if name == "apply_patch" {
+                    shell_call_ids.insert(call_id.clone());
+                }
+            }
+            ResponseItem::FunctionCall { name, call_id, .. }
+                if is_shell_tool_name(name) || name == "apply_patch" =>
+            {
                 shell_call_ids.insert(call_id.clone());
             }
-        }
-        ResponseItem::FunctionCall { name, call_id, .. }
-            if is_shell_tool_name(name) || name == "apply_patch" =>
-        {
-            shell_call_ids.insert(call_id.clone());
-        }
-        ResponseItem::FunctionCallOutput {
-            call_id, output, ..
-        }
-        | ResponseItem::CustomToolCallOutput {
-            call_id, output, ..
-        } => {
-            if shell_call_ids.remove(call_id)
-                && let Some(structured) = output
-                    .text_content()
-                    .and_then(parse_structured_shell_output)
-            {
-                output.body = FunctionCallOutputBody::Text(structured);
+            ResponseItem::FunctionCallOutput {
+                call_id, output, ..
             }
+            | ResponseItem::CustomToolCallOutput {
+                call_id, output, ..
+            } => {
+                if shell_call_ids.remove(call_id)
+                    && let Some(structured) = output
+                        .text_content()
+                        .and_then(parse_structured_shell_output)
+                {
+                    output.body = FunctionCallOutputBody::Text(structured);
+                }
+            }
+            _ => {}
         }
-        _ => {}
-    })
+    }
 }
 
 fn is_shell_tool_name(name: &str) -> bool {

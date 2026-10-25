@@ -146,11 +146,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_performance_discovery
-  depends_on: canonical main `bf6138444`; independent of performance-179
+  task_type: bounded_performance_implementation
+  depends_on: canonical main `f292b92a6`; independent of performance-179
   files: `codex-rs/model-service/src` normal sampling request preparation/transport retry path excluding model catalog/cache/provider discovery
-  base_commit: bf6138444
-  status: queued_after_performance_179
+  base_commit: f292b92a6
+  status: completed_on_dev
   objective: Identify at most one repeated deep clone, serialization or request-body projection of the same immutable model input within one normal sampling attempt or transport retry, with a narrow model-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude thread-service history creation, app-server thread read, model catalog/cache, protocol/schema/provider capability changes and cross-request caches.
   go_gate: GO requires a reachable production request chain, identical payload work repeated without mutation, exact retry/idempotency/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -160,10 +160,10 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before, each HTTP/WS attempt performs the necessary prompt-to-prepared payload clone plus a second full payload clone and temporary Vec. After, the prepared request remains the sole owned copy and the same sequential rewrite runs directly over mutable item references, reducing full payload clones from two to one while retaining per-attempt rebuild semantics.
   implementation_shape: In private model-service prompt code, let the shell-output reserializer accept a one-pass mutable ResponseItem iterator or the tuple-item projection, then pass `prepared.iter_mut().map(|(item, _)| item)`. Preserve source sidecar alignment and the existing call-before-output/first-output-only state machine.
   invariants: Item/source order and cardinality, freeform gating, call type recognition, malformed output passthrough, duplicate-output behavior, structured text bytes, HTTP/WS payload identity, telemetry and retry/idempotency remain exact.
-  blocker_resolution: Discovery ran on owner_main. Implementation is queued for owner_dev after performance-179 because the change requires independent review and owner_main's fixed reviewer path is unavailable.
-  next_action: After performance-179 completes, sync owner_dev to canonical, obtain fixed-reviewer design review, implement focused prompt/HTTP/WS/retry coverage, run model-service tests/check, obtain final review and commit.
-  validation: Read-only production/caller/retry inspection completed on canonical base; no files changed during discovery.
-  commit: none
+  blocker_resolution: Discovery ran on owner_main. Owner_dev fast-forwarded to `f292b92a6`, reused fixed reviewer `/self/owner_dev/reviewer`, and retained request rebuilding on every attempt.
+  next_action: Merge the single performance-180 dev commit to canonical main.
+  validation: Initial and final exact-diff static reviews PASS. `rustfmt --edition 2024` on both changed Rust files (stable-only imports_granularity warning); focused reserializer tests 6/6; formatted gate/source tests 2/2; `cargo test -p model-service --test clients` 9/9; `cargo test -p model-service --test responses_websocket_stale_retry` 16/16; `cargo check -p model-service` PASS; `git diff --check` PASS. Cargo.lock restored clean.
+  commit: single dev commit recorded in branch history
 
 - id: performance-179-live-thread-read-projection-discovery
   owner: /self/owner_dev
