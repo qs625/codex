@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-197-cold-thread-turns-pagination-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `ba02d5157`; independent of pending performance-196 delivery
+  files: cold/unloaded `thread/turns/list` persisted history acquisition, compaction-aware page projection and direct tests only
+  base_commit: ba02d5157
+  status: discovery_in_progress
+  objective: Identify at most one repeated O(history-payload) full load, deep clone or complete projection of the same persisted history within one cold `thread/turns/list` request; otherwise return NO-GO.
+  constraints: Read-only trace of one cold request, including cursor/page-size and compaction semantics. Exclude `thread/read`, loaded/live routing changes, protocol/schema, state-db freshness, rollout parser/recovery, caching and pagination redesign.
+  go_gate: GO requires a reachable production request, identical payload work repeated without serving distinct page/compaction/error consumers, exact cursor and compact-boundary evidence, a simplest sufficient local fix and deterministic structural coverage.
+  invariants: Persisted authority, rollout recovery/errors, chronological ordering, cursor stability, page size, compaction pruning/checkpoint semantics, absent/empty behavior and wire schema remain exact.
+  forbidden_paths: No cache, borrowed response across await, parser/schema/index/recovery change, cursor format change, page prefetch, loaded/cold merge restoration or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only trace and returns one GO candidate with before/after ownership and regression matrix, or NO-GO with rejected near-candidates. No implementation/reviewer before PM approval.
+  validation: pending read-only trace
+  commit: none
+
 - id: performance-196-cold-thread-read-history-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
