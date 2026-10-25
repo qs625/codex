@@ -1,4 +1,5 @@
 use super::*;
+use std::fmt;
 
 #[derive(Default)]
 pub(super) struct WebsocketSession {
@@ -74,15 +75,11 @@ impl ModelClientSession {
         Vec<Option<protocol::error::ModelInputItemReference>>,
     )> {
         let previous_request = self.websocket_session.last_request.as_ref()?;
-        let mut previous_without_input = previous_request.clone();
-        previous_without_input.input.clear();
-        previous_without_input.input_sources.clear();
-        let mut request_without_input = request.clone();
-        request_without_input.input.clear();
-        request_without_input.input_sources.clear();
-        if previous_without_input != request_without_input {
+        if !responses_requests_match_for_incremental(previous_request, request) {
             trace!(
-                "incremental request failed, properties didn't match {previous_without_input:?} != {request_without_input:?}"
+                "incremental request failed, properties didn't match {:?} != {:?}",
+                ResponsesRequestWithoutInput(previous_request),
+                ResponsesRequestWithoutInput(request),
             );
             return None;
         }
@@ -219,6 +216,95 @@ impl ModelClientSession {
     }
 }
 
+fn responses_requests_match_for_incremental(
+    previous: &ResponsesApiRequest,
+    current: &ResponsesApiRequest,
+) -> bool {
+    let ResponsesApiRequest {
+        model: previous_model,
+        instructions: previous_instructions,
+        input: _,
+        input_sources: _,
+        tools: previous_tools,
+        tool_choice: previous_tool_choice,
+        parallel_tool_calls: previous_parallel_tool_calls,
+        reasoning: previous_reasoning,
+        store: previous_store,
+        stream: previous_stream,
+        include: previous_include,
+        service_tier: previous_service_tier,
+        prompt_cache_key: previous_prompt_cache_key,
+        text: previous_text,
+        client_metadata: previous_client_metadata,
+        chat_completions_max_tokens: previous_chat_completions_max_tokens,
+    } = previous;
+    let ResponsesApiRequest {
+        model: current_model,
+        instructions: current_instructions,
+        input: _,
+        input_sources: _,
+        tools: current_tools,
+        tool_choice: current_tool_choice,
+        parallel_tool_calls: current_parallel_tool_calls,
+        reasoning: current_reasoning,
+        store: current_store,
+        stream: current_stream,
+        include: current_include,
+        service_tier: current_service_tier,
+        prompt_cache_key: current_prompt_cache_key,
+        text: current_text,
+        client_metadata: current_client_metadata,
+        chat_completions_max_tokens: current_chat_completions_max_tokens,
+    } = current;
+
+    previous_model == current_model
+        && previous_instructions == current_instructions
+        && previous_tools == current_tools
+        && previous_tool_choice == current_tool_choice
+        && previous_parallel_tool_calls == current_parallel_tool_calls
+        && previous_reasoning == current_reasoning
+        && previous_store == current_store
+        && previous_stream == current_stream
+        && previous_include == current_include
+        && previous_service_tier == current_service_tier
+        && previous_prompt_cache_key == current_prompt_cache_key
+        && previous_text == current_text
+        && previous_client_metadata == current_client_metadata
+        && previous_chat_completions_max_tokens == current_chat_completions_max_tokens
+}
+
+struct ResponsesRequestWithoutInput<'a>(&'a ResponsesApiRequest);
+
+impl fmt::Debug for ResponsesRequestWithoutInput<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let request = self.0;
+        let empty_input: &[ResponseItem] = &[];
+        let empty_input_sources: &[Option<protocol::error::ModelInputItemReference>] = &[];
+        formatter
+            .debug_struct("ResponsesApiRequest")
+            .field("model", &request.model)
+            .field("instructions", &request.instructions)
+            .field("input", &empty_input)
+            .field("input_sources", &empty_input_sources)
+            .field("tools", &request.tools)
+            .field("tool_choice", &request.tool_choice)
+            .field("parallel_tool_calls", &request.parallel_tool_calls)
+            .field("reasoning", &request.reasoning)
+            .field("store", &request.store)
+            .field("stream", &request.stream)
+            .field("include", &request.include)
+            .field("service_tier", &request.service_tier)
+            .field("prompt_cache_key", &request.prompt_cache_key)
+            .field("text", &request.text)
+            .field("client_metadata", &request.client_metadata)
+            .field(
+                "chat_completions_max_tokens",
+                &request.chat_completions_max_tokens,
+            )
+            .finish()
+    }
+}
+
 fn incremental_input_and_sources(
     request: &ResponsesApiRequest,
     baseline: &[ResponseItem],
@@ -243,9 +329,130 @@ fn incremental_input_and_sources(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use model_service_api::Reasoning;
+    use model_service_api::TextControls;
     use protocol::error::ModelInputItemKind;
     use protocol::error::ModelInputItemReference;
     use protocol::models::ContentItem;
+    use serde_json::json;
+
+    fn incremental_request() -> ResponsesApiRequest {
+        ResponsesApiRequest {
+            model: "gpt-test".to_string(),
+            instructions: "instructions".to_string(),
+            input: Vec::new(),
+            input_sources: Vec::new(),
+            tools: Vec::new(),
+            tool_choice: "auto".to_string(),
+            parallel_tool_calls: false,
+            reasoning: None,
+            store: false,
+            stream: true,
+            include: Vec::new(),
+            service_tier: None,
+            prompt_cache_key: None,
+            text: None,
+            client_metadata: None,
+            chat_completions_max_tokens: None,
+        }
+    }
+
+    #[test]
+    fn websocket_incremental_request_match_ignores_only_input_and_sources() {
+        let previous = incremental_request();
+        let mut current = previous.clone();
+        current.input.push(ResponseItem::Other);
+        current.input_sources.push(None);
+
+        assert!(responses_requests_match_for_incremental(
+            &previous, &current
+        ));
+    }
+
+    #[test]
+    fn websocket_incremental_request_match_covers_every_non_input_field() {
+        let previous = incremental_request();
+        let mut variants = Vec::new();
+
+        let mut request = previous.clone();
+        request.model = "gpt-other".to_string();
+        variants.push(request);
+        let mut request = previous.clone();
+        request.instructions = "other".to_string();
+        variants.push(request);
+        let mut request = previous.clone();
+        request.tools = vec![json!({"type": "function"})];
+        variants.push(request);
+        let mut request = previous.clone();
+        request.tool_choice = "none".to_string();
+        variants.push(request);
+        let mut request = previous.clone();
+        request.parallel_tool_calls = true;
+        variants.push(request);
+        let mut request = previous.clone();
+        request.reasoning = Some(Reasoning {
+            effort: None,
+            summary: None,
+        });
+        variants.push(request);
+        let mut request = previous.clone();
+        request.store = true;
+        variants.push(request);
+        let mut request = previous.clone();
+        request.stream = false;
+        variants.push(request);
+        let mut request = previous.clone();
+        request.include = vec!["reasoning.encrypted_content".to_string()];
+        variants.push(request);
+        let mut request = previous.clone();
+        request.service_tier = Some("priority".to_string());
+        variants.push(request);
+        let mut request = previous.clone();
+        request.prompt_cache_key = Some("cache-key".to_string());
+        variants.push(request);
+        let mut request = previous.clone();
+        request.text = Some(TextControls::default());
+        variants.push(request);
+        let mut request = previous.clone();
+        request.client_metadata = Some(HashMap::from([(
+            "installation_id".to_string(),
+            "test".to_string(),
+        )]));
+        variants.push(request);
+        let mut request = previous.clone();
+        request.chat_completions_max_tokens = Some(42);
+        variants.push(request);
+
+        for current in variants {
+            assert!(!responses_requests_match_for_incremental(
+                &previous, &current
+            ));
+        }
+    }
+
+    #[test]
+    fn websocket_incremental_mismatch_debug_redacts_input_and_sources() {
+        let mut request = incremental_request();
+        request.input.push(ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![ContentItem::InputText {
+                text: "secret input".to_string(),
+            }],
+            phase: None,
+        });
+        request.input_sources.push(Some(ModelInputItemReference {
+            kind: ModelInputItemKind::FunctionCall,
+            call_id: "secret-source".to_string(),
+        }));
+
+        let debug = format!("{:?}", ResponsesRequestWithoutInput(&request));
+
+        assert!(debug.contains("input: []"));
+        assert!(debug.contains("input_sources: []"));
+        assert!(!debug.contains("secret input"));
+        assert!(!debug.contains("secret-source"));
+    }
 
     #[test]
     fn websocket_incremental_suffix_slices_sources_with_actual_sent_items() {
