@@ -60,7 +60,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `6a4808c84`; independent of code-health-213 pending Capsule delivery
   files: `LiveThreadFeedbackRuntime` / `AppServerLiveThreadFeedbackRuntime`, their copied metadata methods, concrete adapters and production callers; minimum direct tests only
   base_commit: 6a4808c84
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_capsule_delivery_in_progress
   objective: Identify at most one feedback-only runtime capability or payload field that has no distinct production consumer, duplicates an existing retained copied fact, or can be narrowed at the existing observation point; delete or narrow it without changing feedback upload behavior, or return NO-GO.
   constraints: Build an exact trait-method-to-production-caller/implementation/mock matrix and distinguish test-only helpers. Exclude feedback policy/content, upload transport, persistence/schema, rollout mutation, general thread inspection, lifecycle state machines and public protocol changes.
   go_gate: GO requires a real surface or payload reduction, complete caller/impl/mock evidence, a local deletion or signature narrowing with no replacement abstraction, and focused compile/behavior coverage. Fixed reviewer approval required before edits.
@@ -71,7 +71,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   before_after: Feedback runtime surface 4 methods -> 3 true feedback live-metadata methods. Delete two forwarding implementations and one indirect read; preserve the same copied value, owner lifetime and sole consumer.
   review: Fixed reviewer implementation-before-edit design review PASS. Initial exact-diff review PASS; after the missing import repair and exact restoration of build/format churn, incremental review and final sanity review PASS with no blocking findings. PM exact-diff acceptance PASS: the canonical merge contains only the approved four files and preserves the retained inherent `ThreadService::session_source` API and sole feedback constructor path.
   implementation: Removed the process-scoped immutable `session_source` capability from the feedback live runtime and both forwarding implementations. `FeedbackRequestProcessor` now receives the same existing composition-root value directly; the other three per-thread metadata methods are unchanged.
-  next_action: Batch this low-risk narrowing with code-health-213 in the next complete Runtime Capsule delivery. Current installed release remains `sha256:e4cc649338f9a664d390492b78717b52553e0de58efd3a6dcc96f25e43786b6e` from source `bdfa19445de2c5db8ed5abfc67b4b95a5fa1c42f`; pending canonical delivery now includes merge `022d77e65a`.
+  next_action: Complete Runtime Capsule production/restart from canonical `ae2470a36`, batched with code-health-213. Current installed release before delivery is `sha256:e4cc649338f9a664d390492b78717b52553e0de58efd3a6dcc96f25e43786b6e` from source `bdfa19445de2c5db8ed5abfc67b4b95a5fa1c42f`.
   validation: Target rustfmt completed with only the known nightly-config warning; app-server feedback processor tests 9/9 PASS; focused thread-service native/external feedback rollout path test PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Cargo.lock and recursive-rustfmt noise restored exactly.
   commit: owner `6930fde1f`; canonical merge `022d77e65a`
 
@@ -84,7 +84,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-212 NO-GO record; independent of installed thread read/history tranches
   files: `AppServerMemoryConsolidationThreadHandle` and its concrete adapter/callers for submit input, status, wait, token usage and shutdown; minimum direct tests only
   base_commit: c5ed4cba1
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_capsule_delivery_in_progress
   objective: Identify at most one capability exposed by the memory-consolidation-specific live handle that has no production consumer, is duplicated by another retained capability, or can be replaced by an existing narrower copied fact; delete or narrow it without changing memory startup/shutdown behavior, or return NO-GO.
   constraints: Build an exact trait-method-to-production-caller matrix and distinguish test-only helpers. Exclude memory policy, prompts, persistence/schema, general ThreadProvider/runtime APIs, lifecycle state machines and feature behavior.
   go_gate: GO requires a real surface reduction, complete caller/impl/mock evidence, a local deletion or signature narrowing with no replacement abstraction, and focused compile/behavior coverage. Reviewer approval required before edits.
@@ -94,7 +94,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   design: Rename/narrow only that memory-specific capability to `total_token_usage() -> Option<TokenUsage>`. The existing blanket adapter keeps the same `usage_snapshot(Exclude)` observation and moves out `total_token_usage`; `MemoryConsolidationAgent` directly forwards the narrow fact. No new trait, DTO, facade, compatibility shim or general runtime method.
   before_after: The object-safe memory handle no longer exposes unused last-token/model-context fields. Remove the wide `TokenUsageInfo` dependency and the caller's five-line map/extraction; retain identical None/Some and observation semantics. Mock surface remains zero.
   review: Fixed reviewer implementation-before-edit design review PASS and final exact-diff code review PASS with no findings. PM exact-diff acceptance PASS: the canonical merge contains only the two expected app-server files and preserves object safety, owned field move, observation point and all retained capabilities.
-  next_action: Batch this low-risk narrowing into the next complete Runtime Capsule delivery. Current installed release remains `sha256:e4cc649338f9a664d390492b78717b52553e0de58efd3a6dcc96f25e43786b6e` from source `bdfa19445de2c5db8ed5abfc67b4b95a5fa1c42f`; pending canonical delivery starts at merge `8891556d20`.
+  next_action: Complete Runtime Capsule production/restart from canonical `ae2470a36`, batched with code-health-214. Current installed release before delivery is `sha256:e4cc649338f9a664d390492b78717b52553e0de58efd3a6dcc96f25e43786b6e` from source `bdfa19445de2c5db8ed5abfc67b4b95a5fa1c42f`.
   validation: Target rustfmt completed with only the known stable/nightly config warning and no diff change; focused adapter test 1/1 PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Build-induced Cargo.lock ordering churn restored.
   commit: owner `f5afcaf9d`; canonical merge `8891556d20`
 
