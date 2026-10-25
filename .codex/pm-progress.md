@@ -37,14 +37,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `bc92d489d`; follows installed performance-201/203 and excludes their lifecycle/fallback-provider boundaries
   files: post-projection accepted `thread/list` rows through live lifecycle/status reconciliation and final `Vec<Thread>` assembly
   base_commit: bc92d489d
-  status: discovery_in_progress
+  status: discovery_complete_pending_pre_design_review
   objective: Identify at most one repeated O(accepted-page-payload) Thread or metadata clone/reconstruction in the post-projection live-overlay/reconciliation phase before final response assembly; otherwise return NO-GO.
   constraints: Read-only ownership/call trace for cold-only, loaded/running and `useStateDbOnly` paths. Exclude stored-row source/lifecycle/fallback-provider work, generic projector, history/Git lookup, store/page/cursor, protocol/schema and runtime architecture redesign.
   go_gate: GO requires a reachable production page, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact overlay/reconciliation ordering and deterministic structural coverage.
   invariants: Lifecycle/status authority, stale-turn handling, agent tree/metadata, notification/reconciliation order, page order/cursors, normal/metadata-only behavior, errors and wire schema remain exact.
   forbidden_paths: No cache, query/schema/store change, unsafe/shared mutable DTO, concurrency reduction, broad overlay API redesign or wall-clock-only evidence.
-  next_action: Owner performs read-only post-projection ownership trace and returns one GO candidate or NO-GO; no edits/tests/build/reviewer before PM decision.
-  validation: pending discovery
+  discovery: GO. Final Threads are moved, not cloned. The one repeated payload is live-metadata cwd dedup: every evidence-bearing row clones its cwd into `seen`, including duplicates that are immediately dropped, then every unique cwd is cloned again into the owned result used across awaits.
+  design: Change the helper-local dedup set to borrowed cwd keys with `seen.insert(cwd)`, retaining only the unique output `cwd.clone()` required across the later Git-read await. References remain helper-local and borrow from the still-live projections slice.
+  before_after: Let L be rows with live metadata evidence and U their distinct cwd count. Cwd payload clones `L + U -> U`; cold-only rows remain zero. Do not claim whole-Thread clone savings.
+  evidence: `Hash`/equality for references delegates to pointee value, so distinct `AbsolutePathBuf` allocations with equal paths still deduplicate by path. Final first-seen order and one Git read per unique cwd remain exact.
+  rejected: Final Thread is moved; per-row GitInfo, preview Strings, notification lifecycle and later status clones each have independent owned consumers or belong to already excluded lifecycle semantics.
+  next_action: Fixed reviewer verifies borrowed-key HashSet semantics/lifetime, clone accounting, first-seen order, three-path behavior and minimal existing-test enhancement before implementation.
+  validation: Complete projection/live-overlay/reconciliation ownership and await trace; tracked clean; no tests/build required for discovery.
   commit: none
 
 - id: performance-203-thread-list-fallback-provider-ownership-discovery
