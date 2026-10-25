@@ -5,7 +5,6 @@ use std::process::Output;
 use std::process::Stdio;
 use std::time::Duration;
 
-use transport_client_types::Request;
 use metrics_api::CURATED_PLUGINS_STARTUP_SYNC_FINAL_METRIC;
 use metrics_api::CURATED_PLUGINS_STARTUP_SYNC_METRIC;
 use model_service_api::HttpClientApi;
@@ -13,6 +12,8 @@ use model_service_api::SharedHttpClientApi;
 use serde::Deserialize;
 use tempfile::TempDir;
 use tracing::warn;
+use transport_client_types::Request;
+use transport_client_types::Response;
 use zip::ZipArchive;
 
 const GITHUB_API_BASE_URL: &str = "https://api.github.com";
@@ -779,18 +780,8 @@ async fn fetch_github_text(
     url: &str,
     context: &str,
 ) -> Result<String, String> {
-    let response = http_client
-        .execute(github_request(url))
-        .await
-        .map_err(|err| format!("failed to {context} from {url}: {err}"))?;
-    let status = response.status;
-    let body = String::from_utf8_lossy(&response.body).to_string();
-    if !status.is_success() {
-        return Err(format!(
-            "{context} from {url} failed with status {status}: {body}"
-        ));
-    }
-    Ok(body)
+    let response = execute_fetch_response(http_client, github_request(url), url, context).await?;
+    Ok(String::from_utf8_lossy(&response.body).to_string())
 }
 
 async fn fetch_github_bytes(
@@ -798,13 +789,9 @@ async fn fetch_github_bytes(
     url: &str,
     context: &str,
 ) -> Result<Vec<u8>, String> {
-    let response = http_client
-        .execute(github_request(url))
-        .await
-        .map_err(|err| format!("failed to {context} from {url}: {err}"))?;
-    let status = response.status;
+    let response = execute_fetch_response(http_client, github_request(url), url, context).await?;
     let body = response.body.to_vec();
-    finish_bytes_response(status, body, url, context, |_| {})
+    Ok(finish_success_bytes(body, |_| {}))
 }
 
 async fn fetch_public_text(
@@ -812,18 +799,8 @@ async fn fetch_public_text(
     url: &str,
     context: &str,
 ) -> Result<String, String> {
-    let response = http_client
-        .execute(public_request(url))
-        .await
-        .map_err(|err| format!("failed to {context} from {url}: {err}"))?;
-    let status = response.status;
-    let body = String::from_utf8_lossy(&response.body).to_string();
-    if !status.is_success() {
-        return Err(format!(
-            "{context} from {url} failed with status {status}: {body}"
-        ));
-    }
-    Ok(body)
+    let response = execute_fetch_response(http_client, public_request(url), url, context).await?;
+    Ok(String::from_utf8_lossy(&response.body).to_string())
 }
 
 async fn fetch_public_bytes(
@@ -831,30 +808,34 @@ async fn fetch_public_bytes(
     url: &str,
     context: &str,
 ) -> Result<Vec<u8>, String> {
+    let response = execute_fetch_response(http_client, public_request(url), url, context).await?;
+    let body = response.body.to_vec();
+    Ok(finish_success_bytes(body, |_| {}))
+}
+
+async fn execute_fetch_response(
+    http_client: &dyn HttpClientApi,
+    request: Request,
+    url: &str,
+    context: &str,
+) -> Result<Response, String> {
     let response = http_client
-        .execute(public_request(url))
+        .execute(request)
         .await
         .map_err(|err| format!("failed to {context} from {url}: {err}"))?;
     let status = response.status;
-    let body = response.body.to_vec();
-    finish_bytes_response(status, body, url, context, |_| {})
-}
-
-fn finish_bytes_response(
-    status: http::StatusCode,
-    body: Vec<u8>,
-    url: &str,
-    context: &str,
-    observe_success_body: impl FnOnce(*const u8),
-) -> Result<Vec<u8>, String> {
     if !status.is_success() {
-        let body_text = String::from_utf8_lossy(&body);
+        let body_text = String::from_utf8_lossy(&response.body);
         return Err(format!(
             "{context} from {url} failed with status {status}: {body_text}"
         ));
     }
+    Ok(response)
+}
+
+fn finish_success_bytes(body: Vec<u8>, observe_success_body: impl FnOnce(*const u8)) -> Vec<u8> {
     observe_success_body(body.as_ptr());
-    Ok(body)
+    body
 }
 
 fn github_request(url: &str) -> Request {
