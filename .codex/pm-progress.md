@@ -37,15 +37,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `47d2b0cb7`; follows installed performance-205 and test-only code-health-206
   files: `thread/turns/list` after authoritative loaded/cold turn acquisition through view filtering, pagination and final response assembly; minimum direct helpers/tests only
   base_commit: 47d2b0cb7
-  status: discovery_in_progress
+  status: owner_complete_pending_pm_acceptance
   objective: Identify at most one reachable O(returned-turn/item payload) clone, reconstruction or redundant traversal in `thread/turns/list` response assembly that has no distinct consumer; otherwise return NO-GO.
   constraints: Trace loaded/running and cold/unloaded authority, `TurnItemsView::Full` and summary/default projection, cursor/limit boundaries and initialization-tools display items. Exclude authority acquisition/history parsing already optimized, `thread/read`, `thread/list`, store queries/schema, protocol/schema and runtime architecture redesign.
   go_gate: GO requires exact ownership/call-site evidence, a local consume/borrow/single-pass repair, quantified before/after work, unchanged pagination/view semantics and deterministic structural regression coverage. Reviewer must approve the design before production edits.
   invariants: Turn order, cursor and nextCursor behavior, limit handling, full/summary item projection, typed InitializationTools visibility, loaded/cold parity, errors and wire schema remain exact.
   forbidden_paths: No cache, unsafe/shared mutable DTO, store/query/schema change, loaded-to-persisted fallback, broad projector/runtime API redesign, concurrency reduction, raw marker/tool-name filtering or wall-clock-only evidence.
-  next_action: Owner performs read-only trace and returns GO/NO-GO with evidence; on GO obtain fixed-reviewer design approval before editing.
-  validation: Pending.
-  commit: pending
+  discovery: GO. Both live and cold authority return an owned `Vec<RolloutItem>`. In the loaded branch `items` has no later consumer, but the borrowed projector scans H items, deep-clones the P display-eligible payloads into a second vector, and only then reconstructs turns. The cold branch already uses the owned projector. All later prune, view, pagination and response stages move their payloads.
+  design: Consume the loaded branch's already-owned items with the existing `build_display_turns_from_owned_rollout_items(items)` helper. Do not change authority acquisition, filtering, prune/view/pagination order, projector APIs or the cold branch.
+  before_after: Loaded path removes P deep `RolloutItem` clones and the second payload vector after the authoritative H-item vector has already been acquired; reconstructed T/I and returned R/Ir payloads remain identical. Cold path is unchanged.
+  review: Fixed reviewer approved the design before editing and gave exact-diff final PASS on the one-line implementation; no findings. Ownership, predicate/order, source timing, helper visibility and all invariants remain exact.
+  next_action: PM exact-diff acceptance and canonical Git merge.
+  validation: Target rustfmt check PASS; pagination units 6/6, items-view projection 7/7, display projection/owned parity 35/35, and five exact loaded/cold/pagination/view/typed-InitializationTools integrations PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Build-induced Cargo.lock ordering churn was restored.
+  commit: `982c4db02`
 
 - id: code-health-206-fresh-loaded-init-tools-display-contract-diagnosis
   owner: /self/owner_dev
