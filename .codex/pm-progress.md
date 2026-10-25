@@ -26,6 +26,25 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
 
 ## Active Work
 
+- id: code-health-188-transport-execute-stream-duplication-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: canonical main `beb52d84a`; performance-185 fixed request-body serialization without changing execute/stream response contracts
+  files: `codex-rs/transport-client/src/transport.rs` execute/stream request dispatch and response metadata/error mapping only
+  base_commit: beb52d84a
+  status: discovery_in_progress
+  objective: Determine whether execute and stream duplicate one coherent request-dispatch or response-metadata/error-mapping boundary that can be shared without obscuring their buffered-versus-streaming distinction; return one GO candidate or NO-GO.
+  constraints: Read-only discovery. Exclude request JSON preparation already optimized by performance-185, stream body buffering, retry ownership, protocol/schema changes, telemetry/redaction changes and public transport trait redesign.
+  go_gate: GO requires materially duplicated production logic with identical ordering/error semantics, a private single-purpose helper that reduces drift and code without new state/abstraction layers, and focused execute/stream parity coverage.
+  invariants: Trace timing/content, builder/send timing, URL/status/header/body handling, error mapping, streaming chunk order/backpressure, cancellation and public API remain exact.
+  forbidden_paths: No generic transport framework, trait expansion, response buffering, retry movement, async callback abstraction, macro or speculative reusable layer.
+  next_action: Owner performs bounded read-only discovery and reports one simplest-sufficient GO refactor with deleted duplication or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: performance-187-curated-archive-extraction-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
