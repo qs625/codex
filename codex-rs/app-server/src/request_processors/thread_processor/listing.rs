@@ -1203,7 +1203,7 @@ fn select_live_metadata_cwds<'a>(
     let mut seen = HashSet::new();
     rows.into_iter()
         .filter_map(|(cwd, has_live_metadata_evidence)| {
-            (has_live_metadata_evidence && seen.insert(cwd.clone())).then(|| cwd.clone())
+            (has_live_metadata_evidence && seen.insert(cwd)).then(|| cwd.clone())
         })
         .collect()
 }
@@ -1697,18 +1697,20 @@ mod tests {
 
     #[test]
     fn live_metadata_git_info_is_planned_once_per_exact_cwd() {
-        let cwd_a = test_path_buf("/workspace/a").abs();
+        let cwd_cold = test_path_buf("/workspace/cold").abs();
+        let cwd_a_first = test_path_buf("/workspace/a").abs();
         let cwd_b = test_path_buf("/workspace/b").abs();
+        let cwd_a_duplicate = test_path_buf("/workspace/a").abs();
         let rows = [
-            (&cwd_a, true),
-            (&cwd_a, true),
-            (&cwd_a, false),
+            (&cwd_cold, false),
+            (&cwd_a_first, true),
             (&cwd_b, true),
+            (&cwd_a_duplicate, true),
         ];
 
         assert_eq!(
             select_live_metadata_cwds(rows),
-            vec![cwd_a.clone(), cwd_b.clone()]
+            vec![cwd_a_first.clone(), cwd_b.clone()]
         );
 
         let git_a = ApiGitInfo {
@@ -1716,8 +1718,10 @@ mod tests {
             branch: Some("main".to_string()),
             origin_url: Some("https://example.com/a.git".to_string()),
         };
-        let live_git_info_by_cwd =
-            HashMap::from([(cwd_a.clone(), Some(git_a.clone())), (cwd_b.clone(), None)]);
+        let live_git_info_by_cwd = HashMap::from([
+            (cwd_a_first.clone(), Some(git_a.clone())),
+            (cwd_b.clone(), None),
+        ]);
         assert!(live_git_info_by_cwd.contains_key(&cwd_b));
 
         let projected = rows
@@ -1728,7 +1732,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             projected,
-            vec![Some(git_a.clone()), Some(git_a), None, None]
+            vec![None, Some(git_a.clone()), None, Some(git_a)]
         );
     }
 
