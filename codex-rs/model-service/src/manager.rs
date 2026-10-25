@@ -377,12 +377,14 @@ impl OpenAiModelsManager {
                 return false;
             }
         };
-        let models = cache.models.clone();
-        *self.etag.write().await = cache.etag.clone();
-        self.apply_remote_models(models.clone()).await;
+        let models_count = cache.models.len();
+        let etag = cache.etag;
+        let models = cache.models;
+        *self.etag.write().await = etag.clone();
+        self.apply_remote_models(models).await;
         info!(
-            models_count = models.len(),
-            etag = ?cache.etag,
+            models_count,
+            etag = ?etag,
             "models cache: cache entry applied"
         );
         true

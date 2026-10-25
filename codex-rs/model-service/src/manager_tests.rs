@@ -671,11 +671,34 @@ async fn refresh_available_models_uses_remote_only_catalog_for_chatgpt_auth() {
 
 #[tokio::test]
 async fn refresh_available_models_uses_cached_remote_only_catalog_for_chatgpt_auth() {
-    let remote_models = vec![remote_model(
+    let mut first = remote_model(
         "chatgpt-cached-source-of-truth",
         "ChatGPT Cached",
         /*priority*/ 0,
-    )];
+    );
+    first.base_instructions = "cached base instructions ".repeat(512);
+    first.additional_speed_tiers = vec!["priority".repeat(128)];
+    first.service_tiers = vec![protocol::openai_models::ModelServiceTier {
+        id: "priority".to_string(),
+        name: "Priority".repeat(64),
+        description: "priority tier ".repeat(256),
+    }];
+    first.model_messages = Some(protocol::openai_models::ModelMessages {
+        instructions_template: Some("Use {{ personality }} ".repeat(256)),
+        instructions_variables: Some(protocol::openai_models::ModelInstructionsVariables {
+            personality_default: Some("default".repeat(128)),
+            personality_friendly: Some("friendly".repeat(128)),
+            personality_pragmatic: Some("pragmatic".repeat(128)),
+        }),
+    });
+    let mut second = remote_model(
+        "chatgpt-cached-second",
+        "ChatGPT Cached Second",
+        /*priority*/ 1,
+    );
+    second.base_instructions = "second cached instructions ".repeat(256);
+    second.experimental_supported_tools = vec!["tool".repeat(256)];
+    let remote_models = vec![first, second];
     let codex_home = tempdir().expect("temp dir");
     let fetch_endpoint = TestModelsEndpoint::new(vec![remote_models.clone()]);
     let fetch_manager =
@@ -685,6 +708,11 @@ async fn refresh_available_models_uses_cached_remote_only_catalog_for_chatgpt_au
         .refresh_available_models(RefreshStrategy::OnlineIfUncached)
         .await
         .expect("initial refresh succeeds");
+    fetch_manager
+        .cache_manager
+        .mutate_cache_for_test(|cache| cache.etag = Some("cached-etag".to_string()))
+        .await
+        .expect("cache etag should update");
 
     let cache_endpoint = TestModelsEndpoint::new(Vec::new());
     let cache_manager =
@@ -696,6 +724,10 @@ async fn refresh_available_models_uses_cached_remote_only_catalog_for_chatgpt_au
         .expect("cached refresh succeeds");
 
     assert_eq!(cache_manager.get_remote_models().await, remote_models);
+    assert_eq!(
+        cache_manager.get_etag().await.as_deref(),
+        Some("cached-etag")
+    );
     assert_eq!(
         cache_endpoint.fetch_count(),
         0,
