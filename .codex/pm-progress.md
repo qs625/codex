@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-212 NO-GO record; independent of installed thread read/history tranches
   files: `AppServerMemoryConsolidationThreadHandle` and its concrete adapter/callers for submit input, status, wait, token usage and shutdown; minimum direct tests only
   base_commit: c5ed4cba1
-  status: implementation_in_progress
+  status: owner_complete_pending_pm_acceptance
   objective: Identify at most one capability exposed by the memory-consolidation-specific live handle that has no production consumer, is duplicated by another retained capability, or can be replaced by an existing narrower copied fact; delete or narrow it without changing memory startup/shutdown behavior, or return NO-GO.
   constraints: Build an exact trait-method-to-production-caller matrix and distinguish test-only helpers. Exclude memory policy, prompts, persistence/schema, general ThreadProvider/runtime APIs, lifecycle state machines and feature behavior.
   go_gate: GO requires a real surface reduction, complete caller/impl/mock evidence, a local deletion or signature narrowing with no replacement abstraction, and focused compile/behavior coverage. Reviewer approval required before edits.
@@ -46,10 +46,10 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   discovery: GO. Submit, agent status, passive termination wait and shutdown-and-wait each have distinct production consumers and semantics. The sole `token_usage_info() -> Option<TokenUsageInfo>` consumer immediately extracts only `total_token_usage`; no memory-handle mock or alternate implementation consumes the wider payload.
   design: Rename/narrow only that memory-specific capability to `total_token_usage() -> Option<TokenUsage>`. The existing blanket adapter keeps the same `usage_snapshot(Exclude)` observation and moves out `total_token_usage`; `MemoryConsolidationAgent` directly forwards the narrow fact. No new trait, DTO, facade, compatibility shim or general runtime method.
   before_after: The object-safe memory handle no longer exposes unused last-token/model-context fields. Remove the wide `TokenUsageInfo` dependency and the caller's five-line map/extraction; retain identical None/Some and observation semantics. Mock surface remains zero.
-  review: Fixed reviewer implementation-before-edit design review PASS. Final exact-diff review pending.
-  next_action: Owner obtains fixed-reviewer code review, then focused validation and commit.
-  validation: Pending.
-  commit: pending
+  review: Fixed reviewer implementation-before-edit design review PASS and final exact-diff code review PASS with no findings. Object safety, owned field move, observation point and all retained capabilities remain exact.
+  next_action: PM exact-diff acceptance and canonical Git merge.
+  validation: Target rustfmt completed with only the known stable/nightly config warning and no diff change; focused adapter test 1/1 PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Build-induced Cargo.lock ordering churn restored.
+  commit: `f5afcaf9d`
 
 - id: performance-212-thread-read-live-overlay-roundtrip-discovery
   owner: /self/owner_dev
