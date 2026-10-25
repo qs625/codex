@@ -24,23 +24,47 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
-- id: performance-183-plugin-metadata-assembly-hotspot-discovery
+- id: performance-184-agent-event-projection-hotspot-discovery
   owner: /self/owner_main
   reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `df3754c87`; independent of performance-180 through 183
+  files: `codex-rs/agent-runtime` pending-input/event projection and delivery preparation only
+  base_commit: df3754c87
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization or full event payload projection within a single pending-input delivery, with a narrow agent-runtime owner and measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude lifecycle/state-machine changes, app-server thread read, command output construction, protocol/schema changes and durable event semantics.
+  go_gate: GO requires a reachable production delivery chain, identical immutable payload work repeated within one delivery, exact ordering/durability/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
+  invariants: Pending-input ordering, typed source metadata, wake behavior, persisted/model-visible content, cancellation and child/command/event semantics remain exact.
+  forbidden_paths: No event schema redesign, lifecycle mutation, durable cache, delivery coalescing, dropping/reordering events or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only discovery after the progress commit while performance-180 review/implementation proceeds; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
+  validation: pending
+  commit: none
+
+- id: performance-183-plugin-metadata-assembly-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `07f17e047`; independent of performance-179 through 182
   files: `codex-rs/plugin-service` normal plugin inventory/metadata projection only
   base_commit: 07f17e047
-  status: discovery_in_progress
+  status: queued_after_performance_182
   objective: Identify at most one repeated deep clone, serialization or full plugin metadata projection within one normal inventory/load request, with a narrow plugin-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude tool schema assembly, connector resolution, filesystem watch/reload semantics, protocol/schema changes and cross-request caches.
   go_gate: GO requires a reachable production inventory/load chain, identical immutable plugin metadata work repeated in one request, exact ordering/error/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
   invariants: Plugin discovery order, enabled state, metadata/content identity, validation/errors, refresh behavior and consumer-visible results remain exact.
   forbidden_paths: No persistent cache/index, watcher redesign, protocol changes, broad plugin-service refactor, lazy behavior change or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only discovery after the progress commit while performance-179 implementation continues; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
-  validation: pending
+  audit_decision: GO. Local `read_plugin_for_config` resolves one marketplace entry by loading and fully normalizing its plugin manifest, then materializes the identical local path and loads/normalizes the same manifest again for authoritative detail output. Most first-pass metadata is discarded or overwritten.
+  before_after_ownership: Before, one local plugin read performs two file reads, JSON deserializations and normalized metadata/path projections. After, the read-specific marketplace resolution skips local manifest loading while preserving entry/category/state facts; the existing detail-stage authoritative read remains, reducing all manifest work from two to one without caching a stale snapshot.
+  implementation_shape: Add a private/read-specific marketplace resolution mode that does not load local manifests but still carries marketplace category. Keep the existing rich resolver for listing/install and keep Git behavior unchanged. Use the no-load mode only from `read_plugin_for_config`.
+  invariants: First-match discovery order, plugin identity/source/policy/products/category, enabled/installed state, final rich metadata/assets/prompts, missing/invalid manifest error, product restriction, skills/hooks/apps/MCP order, Git InstallRequired/cached behavior and per-request freshness remain exact.
+  blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-182 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
+  next_action: After performance-182 completes, sync owner_dev, obtain fixed-reviewer design review, implement local/Git/list/install/error/state coverage, run plugin-service tests/check and affected app-server build, obtain final review and commit.
+  validation: Read-only production/caller/filesystem inspection completed; no files changed during discovery.
   commit: none
 
 - id: performance-182-command-output-projection-hotspot-discovery
