@@ -42,6 +42,26 @@ Performance tranches 232–234 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: performance-238-post-append-metadata-pass-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `37d70fd79`; follows performance-237 NO-GO but remains strictly after the JSONL success barrier
+  files: LiveThread post-append metadata relevance classification, `ThreadMetadataSync` observation loop and direct tests only
+  base_commit: 37d70fd79
+  status: dispatching
+  objective: Identify whether the post-JSONL-success metadata relevance `.any()` scan and subsequent stateful observation scan can be fused into one existing observer-owned traversal without changing irrelevant-item touch/coalescing semantics; otherwise return NO-GO.
+  design_intent: Remove only a duplicate successful-append traversal, keeping all metadata mutation and clock reads after the durability barrier.
+  problem_model: Metadata-affecting appends currently scan until the first relevant item, then the observer scans the complete item slice; all-irrelevant appends scan once and take a distinct touch/coalescing path. A candidate must preserve both branches and every state transition while letting one observer report whether it handled relevant facts.
+  invariants: JSONL-before-metadata barrier, relevant classifiers, item order/precedence, seen/defer/root-mode/pending/generation transitions, `Utc::now` and `Instant::now` timing, irrelevant touch coalescing, SQLite retry, failure/no-observation, replay and cancellation remain exact.
+  forbidden_paths: No pre-append derive, no retained-payload change from performance-237, no new state/API outside the private observer boundary, no extra full traversal, no changed clock count/timing, no merged relevant/irrelevant semantics, no schema/recovery refactor or wall-clock-only claim.
+  go_gate: GO requires exact classifier/observer closure, before/after worst/common-case traversal counts, proof the observer can return the existing relevance fact during its one pass, fixed reviewer pre-edit PASS and focused all-irrelevant, first/middle/last relevant, mixed precedence, clocks/coalescing, failure and retry coverage.
+  next_action: Owner obtains fixed reviewer GO/NO-GO before editing.
+  validation: pending
+  commit: none
+
 - id: performance-237-post-append-metadata-retention-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
