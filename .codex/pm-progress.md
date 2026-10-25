@@ -58,6 +58,24 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-265-next-bounded-dataflow-discovery
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: performance-264 canonical merge `8c69a4129`; independent candidate required
+  files: one precisely bounded frontend/electron or Rust function and direct tests; excludes recent sidebar-tree, thread-list pagination, listing projection and persisted activity extraction hotspots
+  base_commit: 166ca1210
+  status: discovery_in_progress
+  objective: Select at most one structural optimization that removes a same-sink temporary representation, redundant traversal/aggregation or avoidable deep clone with a locally provable contract; otherwise return NO-GO.
+  design_intent: Improve one ownership/dataflow boundary without expanding API, state or architecture.
+  invariants: Existing API/wire/UI/order/error timing/concurrency/lifecycle behavior remains exact; each retained representation must have a distinct consumer or lifetime.
+  forbidden_paths: No cache, schema/state machine, dependency, unsafe, capacity hint, broad rewrite, speculative abstraction, invalid-input behavior change or wall-clock-only claim.
+  next_action: Owner_main completes bounded closure and fixed reviewer pre-edit review, then reports one GO/NO-GO candidate with exact before/after, file scope and regression matrix.
+  validation: Pending.
+  commit: none
+
 - id: performance-264-next-bounded-hot-path-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
