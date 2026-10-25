@@ -36,8 +36,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   task_type: bounded_read_only_test_contract_diagnosis
   depends_on: canonical main after performance-205 merge; stable pre-existing failure observed during performance-205 validation
   files: `thread_read_include_turns_omits_initial_context_for_fresh_loaded_thread`, loaded display snapshot/history projection and initial-context display filtering only
-  base_commit: pending current canonical sync
-  status: pending_dispatch
+  base_commit: 0c345688a
+  status: diagnosis_in_progress
   objective: Determine whether a fresh loaded `thread/read(includeTurns=true)` exposing initialization-tools display turns is a production contract regression or a stale test expectation, identify the authoritative display/history rule, and propose the smallest correct repair or return NO-GO.
   constraints: Read-only diagnosis first. Reproduce the exact test path and distinguish persisted history, live display snapshot and model-visible context. Do not conflate init-only model context with typed display turns.
   go_gate: GO requires evidence of the intended current contract, a deterministic local production or test-only repair, and coverage that preserves loaded authoritative history, reload visibility and transparency invariants.
