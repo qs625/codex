@@ -34,6 +34,24 @@ Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-222-conversation-recovery-runtime-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_boundary_discovery
+  depends_on: canonical main `a2718b26b`; independent of merged code-health-221
+  files: `LiveThreadConversationRuntime`, `LiveThreadClientRecoveryRuntime`, their implementations/delegates, production callers and direct mocks/tests
+  base_commit: a2718b26b
+  status: dispatched_read_only
+  objective: Select at most one real production boundary deletion/narrowing candidate between the conversation-append and durable-client-recovery runtimes, or return NO-GO.
+  design_intent: Remove a single-method forwarding surface only if consumers already own the concrete service and no trait-object/mock/provider-neutral contract depends on it.
+  invariants: Conversation append remains live async input capable of pending work; client recovery remains a typed durable persisted/published fact with duplicate false semantics; lookup/error/order/history behavior remains exact.
+  forbidden_paths: No ResponseItem/Event/schema or recovery-state-machine change, history injection substitution, fabricated recovery, concrete handle exposure, helper/facade/state addition, or merging of the two authorities.
+  next_action: Owner performs exact caller/implementation/mock/behavior/complexity matrices and seeks fixed-reviewer approval before edits.
+  validation: Pending discovery; dev checkout was synchronized to canonical `a2718b26b` and tracked clean except existing untracked artifacts.
+  commit: pending
+
 - id: code-health-221-small-live-runtime-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
