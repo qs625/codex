@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `9947ecaf4`; follows performance-201 but excludes lifecycle/source ownership already optimized
   files: `project_listed_threads` fallback model-provider ownership and the immediate stored-thread projector call only
   base_commit: 9947ecaf4
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Determine whether `project_listed_threads` performs an avoidable fallback-provider String clone per accepted row, whether the value can be safely borrowed across the buffered futures, and whether row-local provider presence permits a still simpler conditional path; otherwise return NO-GO.
   constraints: Read-only ownership/lifetime trace for normal and `useStateDbOnly` list projection. Exclude stored-row source/lifecycle work, history/Git/live overlays, store query/page/cursor, protocol/schema and generic projector redesign.
   go_gate: GO requires a reachable O(accepted rows) allocation, proof that no future/consumer requires independent String ownership, a local lifetime-safe borrowing or conditional fix, exact fallback semantics and deterministic structural coverage.
@@ -52,8 +52,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: `project_listed_threads` now borrows the configured fallback provider as `&str` and explicitly captures the shared reference in the local async map, removing the outer and per-row owned String clones without changing buffering or projector authority. One direct four-case table locks stored-wins, whitespace, fallback and both-empty behavior.
   review: Fixed reviewer exact-diff final PASS with no blocking findings; borrow lifetime, shared `self` access, iterator laziness/concurrency, wire/error/diagnostic semantics and the truth table match the approved design.
   merge: canonical main merge commit `08ae35060`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `08ae35060`; installed Runtime Capsule remains `sha256:505315ab184aa572c85d83dd147007cd735cc8d18c46c9704159ecac10c285d1` from source `f6a8ece199156a930f6449699a492aacf98c9297`.
-  next_action: Batch with performance-201 in the next complete Runtime Capsule.
+  delivery: Batched with performance-201 in schema-v2/293-entry Runtime Capsule `sha256:495185c9dbe8eb44efd2a6fb74c39014e161195c64e841b3228a66682415636d`, built from canonical source `50cdb2943ab82decc4037a208734d935822f8b36`. Restart request `call_a4c74fd4a307438597128deb1e99e964` completed `committed_active`; control revision `347015` selects it as externalCurrent and active running launch, previous `sha256:505315ab184aa572c85d83dd147007cd735cc8d18c46c9704159ecac10c285d1`, payload PID/PGID `43017`, app-server PID `43025`, and null pendingSelection/lastFailure. Deep strict codesign PASS. Historical supervision remains degraded independently.
+  next_action: None; installed effective.
   validation: Direct provider truth-table test, normal provider-filter integration and state-db-only integration PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS.
   commit: `3029dc83042bc838a7e7dcac01861f5a7f9ed1dd`
 
@@ -93,7 +93,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `53c4f899a`; follows installed performance-200 but excludes its source-filter boundary
   files: accepted persisted/cold `thread/list` rows from post-store acceptance through wire Thread projection and live status/metadata overlay, plus direct tests only
   base_commit: 53c4f899a
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one repeated O(accepted-page-payload) deep clone, metadata reconstruction or complete projection after a stored row passes post-store filtering and before the final `Thread` response page is returned; otherwise return NO-GO.
   constraints: Trace normal and `useStateDbOnly` accepted-row paths. Exclude the performance-200 source-filter fix, ThreadStore/state-db query and page ownership, history/rollout fallback, Git metadata lookup, pagination/cursor, protocol/schema and loaded/live architecture redesign.
   go_gate: GO requires a reachable production page, the same owned accepted-row payload cloned or reconstructed more than once without distinct consumers, a local consuming/borrowing fix, exact field/overlay preservation and deterministic structural coverage.
@@ -108,8 +108,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: Accepted rows now move persisted `thread_status` into the retained reconciliation owner with `take()`. The generic projector receives `None`; its unobservable placeholder is still overwritten immediately by the unchanged list-specific cold lifecycle projection. The existing state-db-only integration now covers payload-bearing metadata SystemError against conflicting normal rollout lifecycle and the matching metadata-only path.
   review: Fixed reviewer exact-diff final PASS with no blocking findings; ownership, overwrite timing, live overlay/reconciliation authority, regression scope and unrelated churn all conform to the approved design.
   merge: canonical main merge commit `2df79b732`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `2df79b732`; installed Runtime Capsule remains `sha256:505315ab184aa572c85d83dd147007cd735cc8d18c46c9704159ecac10c285d1` from source `f6a8ece199156a930f6449699a492aacf98c9297`.
-  next_action: Include in the next complete Runtime Capsule; no immediate restart required for this low-risk ownership optimization.
+  delivery: Batched with performance-203 in schema-v2/293-entry Runtime Capsule `sha256:495185c9dbe8eb44efd2a6fb74c39014e161195c64e841b3228a66682415636d`, built from canonical source `50cdb2943ab82decc4037a208734d935822f8b36`. Restart request `call_a4c74fd4a307438597128deb1e99e964` completed `committed_active`; control revision `347015` selects it as externalCurrent and active running launch, previous `sha256:505315ab184aa572c85d83dd147007cd735cc8d18c46c9704159ecac10c285d1`, payload PID/PGID `43017`, app-server PID `43025`, and null pendingSelection/lastFailure. Deep strict codesign PASS. Historical supervision remains degraded independently.
+  next_action: None; installed effective.
   validation: New focused regression and live-running overlay integration PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Existing `thread_list_reports_system_error_idle_flag_after_failed_turn` reproducibly fails because durable auto-retry requests a second mock response that the unchanged single-response fixture does not provide; reviewer confirmed it is unrelated and should be repaired separately.
   commit: `2811f810e954ea7f2b7e86652e5d4b0d95df332c`
 
