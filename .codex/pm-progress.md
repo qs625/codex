@@ -42,6 +42,26 @@ Performance tranches 232–234 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: performance-235-listing-metadata-overlay-lookup-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `7a4ef5b23`; follows installed performance-234 but targets only the non-state-only compatibility overlay branch
+  files: thread-store `apply_listing_metadata_overlays`, existing state DB metadata read APIs/implementations and direct listing tests only
+  base_commit: 7a4ef5b23
+  status: dispatching
+  objective: Determine whether the non-state-only listing path's per-thread state DB metadata lookups can be replaced by an already-existing batch read boundary, reducing one page from O(n) DB calls to O(1) without changing compatibility semantics; otherwise return NO-GO.
+  design_intent: Reuse an existing narrow batch API only if it returns the exact needed metadata and preserves best-effort per-row overlay behavior; do not invent a new database abstraction for this tranche.
+  problem_model: Rollout-backed listing gathers a page of thread IDs, then reads state DB metadata for compatibility overlays. Per-ID reads may be necessary to preserve partial failures or may be redundant if a batch owner already exists. The audit must close transaction/snapshot, ordering, missing-row, duplicate-ID and error semantics.
+  invariants: Rollout listing order/filter/cursor, state DB optionality, missing rows, per-row read failure tolerance, metadata fields and precedence, legacy name merge, final ordered application, state-only fast path and no-rollout guarantee remain exact.
+  forbidden_paths: No new query/API/schema/index/cache, no state-only path change, no all-history/rollout read change, no stricter all-or-nothing error behavior, no lost partial overlays, no ordering reliance on HashMap iteration, no broad listing refactor or wall-clock-only claim.
+  go_gate: GO requires a reachable production path, an existing batch API with exact field/error/snapshot semantics, exact before/after DB call and page-pass counts, the simplest sufficient caller change, fixed reviewer pre-edit PASS and focused empty/single/multi-page, missing/duplicate/failure/precedence/order coverage.
+  next_action: Owner obtains fixed reviewer GO/NO-GO before editing.
+  validation: pending
+  commit: none
+
 - id: performance-234-state-db-thread-list-page-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
