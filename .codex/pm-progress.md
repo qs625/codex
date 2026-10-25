@@ -49,20 +49,20 @@ Performance tranches 236 and 238 are installed effective in Runtime Capsule `sha
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_backend_performance_discovery
+  task_type: bounded_backend_performance_optimization
   depends_on: canonical main `5003d03dd`; independent of installed durable-write and model-service optimizations
   files: command-service/process stdout-stderr chunk read, typed command output event construction, pending/display handoff and direct tests only
   base_commit: 5003d03dd
-  status: in_progress_read_only_discovery
+  status: owner_complete_pending_merge
   objective: Identify at most one repeated full-chunk byte clone, UTF-8/lossy conversion or byte-identical owned string projection within one command output delivery after the chunk's final framing/truncation; otherwise return NO-GO.
   design_intent: Remove one O(chunk-size) cost at an existing ownership boundary without changing the bytes or text visible to any consumer.
   problem_model: Raw capture, bounded buffering, terminal/display text and model-visible pending input may intentionally require different representations. A candidate exists only when the same finalized chunk is copied or decoded more than once for the same encoding/consumer contract in one delivery.
   invariants: stdout/stderr identity, chunk order and boundaries, UTF-8 replacement behavior, ANSI/raw bytes policy, truncation/tail limits, command exit ordering, pending-input wake, persisted/display/model-visible content, cancellation and retry remain exact.
   forbidden_paths: No buffering/coalescing timing change, no stream merge, no truncation limit change, no lossy/raw policy change, no event/schema/wire change, no lifecycle or poll_event work, no cross-chunk cache, no shared mutable buffer across awaits or wall-clock-only claim.
   go_gate: GO requires complete reader→event→consumer closure, proof of final framing point and identical repeated work, exact before/after clone/conversion/allocation counts, simplest sufficient existing-boundary move/borrow/reuse, fixed reviewer pre-edit PASS and focused stdout/stderr, split multibyte, invalid UTF-8, truncation, interleaving and exit-order coverage.
-  next_action: Owner obtains fixed reviewer GO/NO-GO before editing; dispatched at canonical `e3e1c10d4`.
-  validation: pending
-  commit: none
+  next_action: PM accepted the bounded one-file implementation and reviewer correction; record this acceptance, merge the owner commit through Git, then rerun the focused command-service suite and debug app-server build on canonical.
+  validation: Ownership closure found the finalized raw chunk was cloned into the typed delta event even when no background notification could consume the original. The one-file implementation moves the original Vec into `ExecCommandOutputDeltaEvent` and creates a retained clone only when `generates_notification` is true. Non-notification full-chunk Vec clones fall 2→1; the notification path remains unchanged. Transcript ownership, incremental UTF-8 decoding, event contents, emit-before-notification, flush-before-wake, truncation and exit ordering remain exact. The fixed reviewer initially found that moving conditional allocation ahead of event field evaluation changed timestamp/allocation order; the owner corrected the sequence to call-id allocation, process-id allocation, timestamp read, conditional notification clone, then event construction/move, and the reviewer PASSed the final diff. Owner validation passed 26 `command-service` unified-exec tests, debug app-server build and commit diff check; only existing linker/future-incompat warnings remained.
+  commit: owner `114daafddae66b378c060115b1a293bf3100f32a`
 
 - id: performance-238-post-append-metadata-pass-audit
   owner: /self/owner_dev
