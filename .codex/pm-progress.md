@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ee5d1e275`; independent of pending performance-199 delivery
   files: persisted/cold `thread/list` page ownership, metadata projection and direct tests only
   base_commit: ee5d1e275
-  status: implementation_in_progress
+  status: reviewer_pass_pending_merge
   objective: Identify at most one repeated O(page-payload) deep clone, metadata reconstruction or complete projection after ThreadStore/state-db returns an owned persisted page and before wire response construction; otherwise return NO-GO.
   constraints: Read-only trace of normal and `useStateDbOnly` persisted listing for one page. Exclude history/rollout fallback, loaded/live overlay redesign, Git metadata lookup already optimized in performance-191, schema, pagination cursor and store query changes.
   go_gate: GO requires a reachable production page, the same owned metadata payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix and deterministic structural coverage.
@@ -48,9 +48,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   before_after: Filter-stage source reconstruction accepted rows 1 -> 0 before the unchanged wire reconstruction, rejected rows 1 -> 0; four explicit clone calls per examined row -> 0, with zero query/page/cursor or wire changes.
   design: In `accepts_post_store_thread`, pass `&thread.source` directly to `source_kind_matches` and retain the cwd predicate. Do not alter the projector or matcher contract.
   pre_design_review: PASS. Enrichment changes only ThreadSpawn payload fields while the matcher is variant-only, so direct borrowing is exact for filter results. Preserve source→cwd predicate order and the real wire enrichment. The only removed side effect is a warning from constructing a discarded enriched source for a rejected invalid-path row; accepted-row/wire diagnostics remain.
-  next_action: Owner applies only the direct-borrow filter change, adds variant/cwd contract coverage, runs focused app-server tests/check/debug build, then obtains fixed-reviewer exact-diff PASS before commit.
-  validation: complete production ownership/filter/projection trace; tracked clean; no tests/build required
-  commit: none
+  implementation: `accepts_post_store_thread` now borrows `thread.source` directly for variant-only matching, removing the discarded enriched source and its source/nickname/role/path clones while retaining source→cwd short-circuit order and the accepted-row wire enrichment.
+  review: Fixed reviewer exact-diff final PASS with no blocking findings. The variant-only matcher contract, ThreadSpawn payload independence, predicate order and retained wire enrichment are covered.
+  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  validation: Three direct post-store filter tests and eight related thread-list integrations PASS; `cargo check -p app-server`, debug app-server build, target rustfmt and diff check PASS. Dev tracked clean apart from the existing untracked artifacts directory.
+  commit: `685adec6498079d732a91f09a2cdc85c908cc5b6`
 
 - id: performance-199-thread-turns-pagination-structure-allocation-discovery
   owner: /self/owner_dev
