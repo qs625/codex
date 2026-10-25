@@ -405,14 +405,18 @@ async fn process_chunk(
     let generates_notification =
         matches!(notify_on, CommandNotificationFilter::Output) && background_session_active;
     let delta = decode_utf8_incremental(display_pending, &chunk);
+    let event_call_id = call_id.to_string();
+    let event_process_id = Some(process_id.to_string());
+    let event_created_at_ms = now_unix_timestamp_ms();
+    let notification_chunk = generates_notification.then(|| chunk.clone());
     let event = ExecCommandOutputDeltaEvent {
-        call_id: call_id.to_string(),
-        process_id: Some(process_id.to_string()),
+        call_id: event_call_id,
+        process_id: event_process_id,
         sequence: Some(sequence),
         generates_notification,
-        created_at_ms: now_unix_timestamp_ms(),
+        created_at_ms: event_created_at_ms,
         stream: ExecOutputStream::Stdout,
-        chunk: chunk.clone(),
+        chunk,
         delta: Some(delta),
     };
     if *emitted_deltas < MAX_EXEC_OUTPUT_DELTAS_PER_CALL {
@@ -426,9 +430,9 @@ async fn process_chunk(
             .await;
     }
 
-    if !generates_notification {
+    let Some(chunk) = notification_chunk else {
         return;
-    }
+    };
 
     {
         let mut guard = exit_notification_output.lock().await;
