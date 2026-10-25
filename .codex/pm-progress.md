@@ -61,14 +61,14 @@ Performance tranches 252 and 253 are installed effective in Runtime Capsule `sha
   depends_on: performance-254 canonical merge `23a853a7c`; canonical main `6859513b4`
   files: model-service prompt freeform rewrite HashSet call-ID ownership, mutable traversal and direct tests only
   base_commit: 6859513b4
-  status: discovery_in_progress
+  status: go_complete_pending_dev_implementation
   objective: Determine whether an existing safe ownership boundary can delete supported call-ID clones retained for later output matching without changing items or state semantics; otherwise return NO-GO.
   design_intent: Reduce call-ID payload copying only if a simple local borrow/move/reuse works with the existing mutable sequential traversal.
   problem_model: Provider-visible calls and outputs must retain their IDs, while state spans later items and removes keys by string content. The current mutable iterator clones supported call keys into an owned HashSet.
   invariants: Exact items/bytes/order, supported shapes and LocalShell precedence, duplicate-key collapse, output-before-call, first-match and malformed-first consumption, missing/unrelated behavior, source alignment, Prompt reuse and safe panic/drop semantics remain exact.
   forbidden_paths: No moving/clearing visible IDs, state policy change, unsafe/self-reference/raw pointers, second O(k) traversal, parallel index/map, intern/cache/dependency/API/schema or increased asymptotic per-item work.
-  next_action: Owner_main completes the ownership/borrow-checker closure and exact cost model; GO requires the simplest local solution plus fixed reviewer pre-edit PASS, otherwise close NO-GO without edits.
-  validation: Pending read-only discovery.
+  next_action: Owner_dev changes only the local state to `HashSet<&'a str>`, inserts supported borrowed IDs with exact LocalShell precedence, removes outputs via explicit `call_id.as_str()` lookup, fills the smallest direct state-test gaps, obtains fixed reviewer actual-diff PASS, and runs focused model-service tests plus debug app-server build. If the lifetime does not compile, stop as NO-GO rather than expanding the design.
+  validation: Complete ownership closure confirmed the generic safe iterator yields disjoint `&'a mut ResponseItem` values, so a supported call field can be reborrowed as `&'a str` and retained while later non-overlapping output items are mutated. Recorded call IDs are never moved or changed; the set is local and drops before borrowed items become unavailable. The accepted local change uses `HashSet<&'a str>`, exact `call_id.as_deref().or(id.as_deref())` LocalShell precedence, `call_id.as_str()` for supported Function/Custom calls, and explicit `remove(call_id.as_str())`. For k items, q supported call occurrences, r output remove attempts and peak d_out outstanding distinct IDs, traversal remains one k pass, q insert/r remove hashes and d_out nodes remain, while owned call-ID clones fall q→0 and borrowed references peak at d_out. Content Hash/Eq preserves duplicate collapse, consume/reinsert, cross-output shape, malformed-first, output-before-call, missing/unrelated and empty-ID behavior. Provider-visible IDs/items/bytes, sources, Prompt reuse and safe drop semantics remain exact. Fixed reviewer pre-edit PASSed and confirmed the iterator lifetime contract. No allocator-call, capacity or wall-clock claim is made; discovery made no edits and ran no commands.
   commit: none
 
 - id: performance-254-freeform-shell-output-rewrite-audit
