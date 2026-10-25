@@ -24,6 +24,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-179-live-thread-read-projection-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `75eb3be03`; independent of performance-178
+  files: app-server loaded/running `thread/read` live snapshot projection and its provider-neutral live-history runtime implementation only
+  base_commit: 75eb3be03
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization or full-turn/item projection within a single loaded-thread read, with a narrow existing live-history owner and measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude cold persisted reads, protocol/schema changes, context-manager, session turn execution, navigation listing, UI and caches.
+  go_gate: GO requires a reachable loaded-thread read chain, identical immutable live snapshot payload work repeated within one request, exact snapshot-consistency and lifecycle ownership evidence, a simplest sufficient provider-neutral boundary fix and focused regression coverage.
+  invariants: Single-snapshot consistency, turn/item order and content, active state, loaded-vs-cold authority, lifecycle/status semantics, persisted history and client response identity remain exact.
+  forbidden_paths: No broad live registry/facade restoration, protocol additions, cold/live merge, durable cache/index, lock held across external awaits, ResponseItem/ThreadItem conflation or UI changes.
+  next_action: Owner performs bounded read-only discovery in parallel with performance-178 implementation and reports one GO candidate or NO-GO. No implementation while its fixed reviewer path is unavailable.
+  validation: pending read-only production/caller/test/history inspection
+  commit: none
+
 - id: performance-178-context-projection-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
