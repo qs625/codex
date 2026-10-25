@@ -40,6 +40,26 @@ Performance tranche 229 is installed effective in Runtime Capsule `sha256:816efe
 
 ## Active Work
 
+- id: performance-232-model-request-payload-ownership-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `f99ea1c9b`; independent of installed performance-185 transport-internal TRACE serialization optimization
+  files: model-service Responses request construction/compatibility projection, HTTP and WebSocket transport handoff, and direct fixtures/tests only
+  base_commit: f99ea1c9b
+  status: dispatching
+  objective: Identify at most one repeated full-payload clone, serialization or byte-identical owned projection of the same immutable model request within one provider attempt before transport ownership; otherwise return NO-GO.
+  design_intent: Remove one measurable O(payload) preparation cost at an existing ownership boundary without changing the provider-visible request or moving work across retry attempts.
+  problem_model: Prompt/tool construction and provider compatibility transforms may legitimately create distinct semantic representations. A candidate exists only if the final same-attempt payload is copied or serialized more than once after its last semantic mutation and before HTTP/WS transport takes ownership.
+  invariants: Provider-visible JSON and field ordering where observable, Responses compatibility filtering/transforms, source sidecars and incremental suffix alignment, tool schemas, telemetry/redaction, HTTP/WS parity, compression, retry/idempotency, cancellation and error timing remain exact.
+  forbidden_paths: No protocol/schema/provider behavior change, cross-attempt cache, retained mutable alias, hidden telemetry reduction, compatibility-transform bypass, prompt/tool rebuilding redesign, transport-client performance-185 rework, broad API abstraction or wall-clock-only claim.
+  go_gate: GO requires a reachable production chain, proof of the last semantic mutation, exact before/after full-payload traversal/allocation counts for one attempt, HTTP/WS and retry ownership closure, the simplest sufficient existing-boundary edit, fixed reviewer pre-edit PASS and focused structural plus semantic coverage.
+  next_action: Owner closes the producer/transform/handoff graph and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-231-renderer-bootstrap-ipc-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
