@@ -24,23 +24,47 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
-- id: performance-181-tool-schema-assembly-hotspot-discovery
+- id: performance-182-command-output-projection-hotspot-discovery
   owner: /self/owner_main
   reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `38bca7ffb`; independent of performance-179 through 181
+  files: `codex-rs/command-service` normal command output/event assembly and bounded projection only
+  base_commit: 38bca7ffb
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization or full command-output projection within a single normal command lifecycle update, with a narrow command-service owner and measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude app-server thread read, model/tool schema construction, PTY process semantics, protocol/schema changes and output truncation policy redesign.
+  go_gate: GO requires a reachable production output chain, identical immutable output work repeated within one update, exact ordering/truncation/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
+  invariants: stdout/stderr ordering, chunk boundaries, truncation, exit status, live event/history visibility, cancellation and terminal semantics remain exact.
+  forbidden_paths: No PTY/process state redesign, protocol changes, durable cache, output-dropping policy change, background buffering or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only discovery after the progress commit while performance-179 implementation continues; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
+  validation: pending
+  commit: none
+
+- id: performance-181-tool-schema-assembly-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `4c9a37542`; independent of performance-179 and performance-180
   files: `codex-rs/tool-service` normal built-in/dynamic tool schema assembly and projection only
   base_commit: 4c9a37542
-  status: discovery_in_progress
+  status: queued_after_performance_180
   objective: Identify at most one repeated deep clone, serialization or full tool-schema projection within a single normal tool assembly, with a narrow tool-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude connector/app-mention resolution, model-service request building, protocol/schema shape changes, MCP refresh and cross-turn caches.
   go_gate: GO requires a reachable production assembly chain, identical immutable schema payload work repeated within one build, exact ordering/collision/ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
   invariants: Tool names/descriptions/input schemas/order, collision policy, enabled/disabled filtering, dynamic-tool precedence and provider-visible definitions remain exact.
   forbidden_paths: No schema redesign, persistent cache, connector inventory reuse, protocol changes, broad tool registry refactor or moving serialization work downstream.
-  next_action: Owner performs bounded read-only discovery after the progress commit while performance-179 implementation continues; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
-  validation: pending
+  audit_decision: GO. During one tool build, discovery converts every immutable dynamic tool into a complete owned provider schema/search entry only to derive a fixed source description, then function domain converts the same tools again for the actual model-visible specs.
+  before_after_ownership: Before, valid dynamic schemas/name/description are parsed and deeply projected twice; the discovery copy is discarded. After, function domain builds owned specs once and reports whether any conversion succeeded; discovery consumes only that fact while function specs are moved into their original domain position. Dynamic schema projection falls from two to one.
+  implementation_shape: Add an internal function-domain build result containing existing specs plus `has_valid_dynamic_specs`; let assembly temporarily hold it, append discovery in the original domain position using the validity fact, then move function specs at the original function position. Keep runtime `search_infos_from_parts` unchanged.
+  invariants: Validity uses the exact current projector, all-invalid behavior, source wording/order, provider-visible tool order/schema, namespace collision/sort, builtin/dynamic precedence, defer_loading, code mode and runtime search output remain exact.
+  blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-180 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
+  next_action: After performance-180 completes, sync owner_dev, obtain fixed-reviewer design review, implement focused dynamic/discovery/code-mode/search coverage, run tool-service tests/check and affected thread-service build, obtain final review and commit.
+  validation: Read-only production/caller/assembly inspection completed; no files changed during discovery.
   commit: none
 
 - id: performance-180-model-request-payload-hotspot-discovery
