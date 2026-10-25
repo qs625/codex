@@ -63,19 +63,19 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
-  task_type: bounded_rust_performance_code_health_discovery
+  task_type: bounded_rust_performance_implementation
   depends_on: performance-270/271 installed effective in `sha256:b85a3702f9d2dcf44206989177f608280632bc8ae13a1d3613b22cc98d408b78`
-  files: read-only Rust runtime/thread-service/app-server discovery; final candidate, if any, must identify a minimal exact file set
+  files: codex-rs/rollout-api/src/fork_snapshot.rs and codex-rs/rollout-api/src/fork_snapshot_tests.rs only
   base_commit: c79aff8eb
-  status: discovery_in_progress
-  objective: Identify at most one new evidence-backed simplification, duplicate-owner deletion, boundary narrowing or measurable performance deletion outside performance-258–271.
-  design_intent: Remove real work or redundant ownership through existing narrow typed boundaries while preserving all runtime contracts.
-  problem_model: Performance-270/271 history-clone boundaries are installed; the next candidate must be independent and must not fragment the same helpers into marginal follow-ups.
-  invariants: Preserve live/persisted/model-visible separation, event/persistence/flush ordering, locks, cancellation/error/recovery and provider boundaries.
-  forbidden_paths: No edits before reviewer GO, no revisit of performance-258–271, speculative abstraction/state/cache/schema, broad refactor, capacity tweak or independent-sink clone deletion.
-  next_action: Owner performs bounded read-only closure and fixed reviewer pre-edit review, then reports one GO candidate or NO-GO.
-  validation: Pending.
-  commit: none; discovery only
+  status: implementation_in_progress
+  objective: Remove fork-snapshot state/truncation deep clones, duplicate user-position scan and prefix clone by borrowing for state derivation and truncating the already-owned history Vec in place.
+  design_intent: Exploit the unified fork boundary where InitialHistory is first read and then consumed: borrow variant slices for snapshot state, move Resumed/Forked Vec ownership into truncation, compute positions once, truncate and move the resulting Vec.
+  problem_model: Interrupted forks clone the full N-item/B-byte history once for state derivation. Truncate forks clone it for state, clone it again for owned truncation, may rescan positions, and clone the retained P-prefix. These copies have no independent sink or await lifetime.
+  invariants: Preserve 0-based strictly-before nth semantics, completed out-of-range/full behavior, mid-turn out-of-range and usize::MAX unfinished-suffix removal, rollback-adjusted positions, active-turn-start precedence, New/Cleared normalization, Resumed/Forked output variants, Interrupted marker/TurnAborted order and Cleared semantics.
+  forbidden_paths: Do not change InitialHistory::get_rollout_items, public truncation APIs/callers, fork policy, event/display/model/persistence sinks, schema/state/trait/dependency/unsafe/capacity, or performance-258–271.
+  next_action: Implement within the two-file bound, obtain fixed reviewer actual-diff PASS, run focused rollout-api and relevant thread-service manager fork tests/build checks, then report a commit for PM acceptance.
+  validation: Read-only closure established the unified borrow-then-consume boundary and three production fork paths. Interrupted can delete one O(N+B) clone; Truncate can delete two full clones, one P-prefix clone and a duplicate user-position scan, retaining only one position scan, suffix drop and final owned fork Vec. Fixed reviewer explicitly PASSed the performance-272 evidence and locked mid-turn usize::MAX, rollback cut, active-start priority, variant normalization and Interrupted Cleared invariants. Tests must include retained nested String pointer identity by destructuring output without calling cloning helpers.
+  commit: pending
 
 - id: performance-code-health-271-bounded-boundary-audit
   owner: /self/owner_main
