@@ -38,21 +38,21 @@ Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha
 
 - id: code-health-225-live-presentation-snapshot-field-audit
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_dto_field_discovery
   depends_on: canonical main `727c82980`; independent of completed live identity audit
   files: `LiveThreadPresentationSnapshot`, all native/external producers and mutators, production display/listing/read consumers and direct fixtures/tests
   base_commit: 727c82980
-  status: dispatched_read_only
+  status: completed_read_only_no_go
   objective: Select at most one dead or strictly redundant live presentation field for deletion, or return NO-GO.
   design_intent: Remove only a copied presentation fact with no production use or exact same-snapshot derivation, without reintroducing persisted-history/config reads.
   invariants: Name updates, preview, timestamps, fork ancestry, CLI/git metadata, skills projection, reload, listing and live display behavior remain exact.
   forbidden_paths: No persisted rollout/Thread/wire schema change, helper/facade/state addition, test-only shuffle, full display/history authority rewrite, or persisted/live merge restoration.
-  next_action: Owner builds the exact field/producer/mutator/reader/fixture matrix and seeks fixed-reviewer approval before edits.
-  validation: Pending discovery; dev is synchronized to canonical `727c82980` and tracked clean except existing untracked artifacts.
-  commit: pending
+  next_action: None. Preserve all eight presentation fields; remove this item from Active Work on the next progress refresh.
+  validation: Stored, native bootstrap and external registration producers initialize the eight fields; native/external append, rollback/retraction, metadata/name and skill updates maintain them. Every field is read by the wire-facing Thread projection, while fork/name also gate trusted recovery and skills synchronize native session state. Preview and skills are rollback-aware cached facts whose removal would require repeated item scans and duplicated state logic; the remaining metadata cannot be reconstructed from other snapshot fields without persisted/config reads. Fixed reviewer PASSed the NO-GO. No edits/tests/build/format were performed; tracked dev remained clean at `727c82980` except existing untracked artifacts and diff check was clean.
+  commit: none
 
 - id: code-health-224-live-identity-snapshot-audit
   owner: /self/owner_dev
