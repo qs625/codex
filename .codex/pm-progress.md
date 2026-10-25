@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: code-health-206-fresh-loaded-init-tools-display-contract-diagnosis
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_test_contract_diagnosis
+  depends_on: canonical main after performance-205 merge; stable pre-existing failure observed during performance-205 validation
+  files: `thread_read_include_turns_omits_initial_context_for_fresh_loaded_thread`, loaded display snapshot/history projection and initial-context display filtering only
+  base_commit: pending current canonical sync
+  status: pending_dispatch
+  objective: Determine whether a fresh loaded `thread/read(includeTurns=true)` exposing initialization-tools display turns is a production contract regression or a stale test expectation, identify the authoritative display/history rule, and propose the smallest correct repair or return NO-GO.
+  constraints: Read-only diagnosis first. Reproduce the exact test path and distinguish persisted history, live display snapshot and model-visible context. Do not conflate init-only model context with typed display turns.
+  go_gate: GO requires evidence of the intended current contract, a deterministic local production or test-only repair, and coverage that preserves loaded authoritative history, reload visibility and transparency invariants.
+  invariants: Loaded `thread/read` remains provider-neutral, complete and single-snapshot consistent; actual provider-visible inputs and typed display items remain auditable; no raw-marker filtering or persisted-history rewrite.
+  forbidden_paths: No hiding real provider-visible content, raw string/tool-name special cases, loaded-to-persisted fallback, broad history projector rewrite, schema change, timing sleeps or weakening assertions without a replacement contract.
+  next_action: Sync owner checkout to canonical, perform read-only reproduction/call trace and return GO/NO-GO with authoritative contract evidence; no edits/reviewer before PM decision.
+  validation: pending diagnosis
+  commit: none
+
 - id: performance-205-thread-read-final-overlay-ownership-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
@@ -37,7 +56,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `68f27514e`; independent of pending performance-204 delivery
   files: `thread/read` after authoritative loaded/cold snapshot acquisition through final metadata/lifecycle overlay and `ThreadReadResponse` assembly
   base_commit: 68f27514e
-  status: reviewer_pass_pending_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one repeated O(thread-payload) clone, metadata reconstruction or complete projection after `thread/read` has acquired its authoritative loaded or cold snapshot and before returning the final wire response; otherwise return NO-GO.
   constraints: Read-only trace of loaded/running and cold/unloaded read, including `includeTurns`/history modes and final live metadata overlays. Exclude snapshot acquisition/history parsing already optimized, thread/list, store schema/query, protocol/schema, Git repository reads and runtime architecture redesign.
   go_gate: GO requires a reachable production request, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact loaded/cold authority preservation and deterministic structural coverage.
@@ -51,7 +70,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   pre_design_review: PASS. Fixed reviewer confirmed the bool is discarded in every branch, the snapshot read has no error or legitimate side-effect contract, all loaded/cold fallback and typed-error paths can remain mechanically identical, and the unified final overlay retains its sole authority. Direct `ThreadReadView` branch results are simpler than preserving a false tuple carrier.
   implementation: `read_thread_view` now returns direct `ThreadReadView` values from every loaded/cold and includeTurns branch. The discarded tuple scaffold and loaded metadata-only active-Turn snapshot await are removed; the unified final lifecycle overlay is unchanged.
   review: Fixed reviewer exact-diff final PASS with no blocking findings; all typed errors, before-first-user fallback, cold store/subscription/reconcile paths and final lifecycle authority remain exact.
-  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  merge: canonical main merge commit `cc6e4e682`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `cc6e4e682`; installed Runtime Capsule remains `sha256:495185c9dbe8eb44efd2a6fb74c39014e161195c64e841b3228a66682415636d` from source `50cdb2943ab82decc4037a208734d935822f8b36`.
+  next_action: Batch with performance-204 in the next complete Runtime Capsule.
   validation: Loaded metadata-only active lifecycle, loaded includeTurns authority, cold includeTurns authority and summary-without-turns tests PASS; target rustfmt check, `cargo check -p app-server`, debug app-server build, static dead-call/final-overlay check and diff check PASS. An unrelated fresh-loaded initialization-tools display assertion remains reproducibly failing and is queued for separate diagnosis.
   commit: `5e97e8fed1335bc51b6610ddbacdfed15401593b`
 
