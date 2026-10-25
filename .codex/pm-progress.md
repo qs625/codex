@@ -37,14 +37,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `9947ecaf4`; follows performance-201 but excludes lifecycle/source ownership already optimized
   files: `project_listed_threads` fallback model-provider ownership and the immediate stored-thread projector call only
   base_commit: 9947ecaf4
-  status: discovery_in_progress
+  status: discovery_complete_pending_pre_design_review
   objective: Determine whether `project_listed_threads` performs an avoidable fallback-provider String clone per accepted row, whether the value can be safely borrowed across the buffered futures, and whether row-local provider presence permits a still simpler conditional path; otherwise return NO-GO.
   constraints: Read-only ownership/lifetime trace for normal and `useStateDbOnly` list projection. Exclude stored-row source/lifecycle work, history/Git/live overlays, store query/page/cursor, protocol/schema and generic projector redesign.
   go_gate: GO requires a reachable O(accepted rows) allocation, proof that no future/consumer requires independent String ownership, a local lifetime-safe borrowing or conditional fix, exact fallback semantics and deterministic structural coverage.
   invariants: Provider selection/fallback for present, absent and empty values; concurrency/buffering; all wire fields, errors, page/order/cursors, normal/metadata-only behavior and diagnostics remain exact.
   forbidden_paths: No cache, leaked/static string, unsafe, schema/store/query change, broad projector signature redesign, concurrency reduction or wall-clock-only evidence.
-  next_action: Owner performs read-only ownership/lifetime and provider-selection trace, returning one GO candidate or NO-GO; no edits/tests/build/reviewer before PM decision.
-  validation: pending discovery
+  discovery: GO. `project_listed_threads` clones the configured fallback String once at method entry and again into every accepted-row async future. The projector only borrows it during its synchronous call; all later awaits/overlays ignore it. The buffered stream is collected locally and never spawned, while each future already borrows `self`.
+  design: Borrow `self.config.model_provider_id.as_str()` for the method lifetime and copy that `&str` into each future; remove both the method-owned String clone and the per-row clone. Keep the generic projector signature and provider-selection logic unchanged. Do not duplicate a row-presence conditional in listing.
+  before_after: Unconditional fallback String clone work `1 + N -> 0`; for reachable nonempty fallback values, temporary heap allocations/copies `1 + N -> 0`. Rows with empty stored provider still perform the one required `to_string()` for the wire-owned provider; rows with present provider still move it directly.
+  truth_table: Nonempty stored provider always wins regardless of fallback; empty stored provider uses the fallback, including preserving empty fallback as empty. Normal and `useStateDbOnly` share this exact path.
+  risk: Borrow is valid only because futures remain inside the local buffered collect and do not require `'static`; any future spawn/escape would require re-evaluation. Keep concurrency and helper ownership unchanged.
+  next_action: Fixed reviewer verifies borrow capture/lifetime, allocation accounting, provider truth table, concurrency preservation and the minimal direct-test seam before implementation.
+  validation: Complete normal/metadata-only ownership and lifetime trace; tracked clean; no tests/build required for discovery.
   commit: none
 
 - id: code-health-202-failed-turn-auto-retry-fixture-diagnosis
