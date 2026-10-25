@@ -84,11 +84,15 @@ impl ModelClientSession {
             return None;
         }
 
-        let mut baseline = previous_request.input.clone();
-        if let Some(last_response) = last_response {
-            baseline.extend(last_response.items_added.clone());
-        }
-        let incremental = incremental_input_and_sources(request, &baseline, allow_empty_delta);
+        let response_items = last_response
+            .map(|response| response.items_added.as_slice())
+            .unwrap_or_default();
+        let incremental = incremental_input_and_sources(
+            request,
+            &previous_request.input,
+            response_items,
+            allow_empty_delta,
+        );
         if incremental.is_none() {
             trace!("incremental request failed, items didn't match");
         }
@@ -307,21 +311,26 @@ impl fmt::Debug for ResponsesRequestWithoutInput<'_> {
 
 fn incremental_input_and_sources(
     request: &ResponsesApiRequest,
-    baseline: &[ResponseItem],
+    previous_input: &[ResponseItem],
+    response_items: &[ResponseItem],
     allow_empty_delta: bool,
 ) -> Option<(
     Vec<ResponseItem>,
     Vec<Option<protocol::error::ModelInputItemReference>>,
 )> {
-    let baseline_len = baseline.len();
-    if request.input_sources.len() != request.input.len()
-        || !request.input.starts_with(baseline)
-        || (!allow_empty_delta && baseline_len == request.input.len())
-    {
+    if request.input_sources.len() != request.input.len() {
         return None;
     }
+    let incremental = request
+        .input
+        .strip_prefix(previous_input)?
+        .strip_prefix(response_items)?;
+    if !allow_empty_delta && incremental.is_empty() {
+        return None;
+    }
+    let baseline_len = request.input.len() - incremental.len();
     Some((
-        request.input[baseline_len..].to_vec(),
+        incremental.to_vec(),
         request.input_sources[baseline_len..].to_vec(),
     ))
 }
@@ -354,6 +363,17 @@ mod tests {
             text: None,
             client_metadata: None,
             chat_completions_max_tokens: None,
+        }
+    }
+
+    fn input_text(text: &str) -> ResponseItem {
+        ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![ContentItem::InputText {
+                text: text.to_string(),
+            }],
+            phase: None,
         }
     }
 
@@ -456,14 +476,8 @@ mod tests {
 
     #[test]
     fn websocket_incremental_suffix_slices_sources_with_actual_sent_items() {
-        let baseline = vec![ResponseItem::Message {
-            id: None,
-            role: "user".to_string(),
-            content: vec![ContentItem::InputText {
-                text: "before".to_string(),
-            }],
-            phase: None,
-        }];
+        let previous_input = vec![input_text("before")];
+        let response_items = vec![input_text("response")];
         let call = ResponseItem::FunctionCall {
             id: None,
             name: "lookup".to_string(),
@@ -478,8 +492,12 @@ mod tests {
         let request = ResponsesApiRequest {
             model: "gpt-test".to_string(),
             instructions: String::new(),
-            input: vec![baseline[0].clone(), call.clone()],
-            input_sources: vec![None, Some(target.clone())],
+            input: vec![
+                previous_input[0].clone(),
+                response_items[0].clone(),
+                call.clone(),
+            ],
+            input_sources: vec![None, None, Some(target.clone())],
             tools: Vec::new(),
             tool_choice: "auto".to_string(),
             parallel_tool_calls: false,
@@ -495,9 +513,82 @@ mod tests {
         };
 
         let (items, sources) =
-            incremental_input_and_sources(&request, &baseline, true).expect("valid suffix");
+            incremental_input_and_sources(&request, &previous_input, &response_items, true)
+                .expect("valid suffix");
 
         assert_eq!(items, vec![call]);
         assert_eq!(sources, vec![Some(target)]);
+    }
+
+    #[test]
+    fn websocket_incremental_segmented_prefix_rejects_mismatches_and_short_inputs() {
+        let previous_input = vec![input_text("previous-1"), input_text("previous-2")];
+        let response_items = vec![input_text("response-1"), input_text("response-2")];
+        let cases = [
+            vec![input_text("wrong")],
+            vec![input_text("previous-1")],
+            vec![
+                input_text("previous-1"),
+                input_text("previous-2"),
+                input_text("wrong"),
+            ],
+            vec![
+                input_text("previous-1"),
+                input_text("previous-2"),
+                input_text("response-1"),
+            ],
+        ];
+
+        for input in cases {
+            let mut request = incremental_request();
+            request.input_sources = vec![None; input.len()];
+            request.input = input;
+            assert!(
+                incremental_input_and_sources(&request, &previous_input, &response_items, true,)
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn websocket_incremental_segmented_prefix_preserves_empty_delta_policy() {
+        let previous_input = vec![input_text("previous")];
+        let response_items = vec![input_text("response")];
+        let mut request = incremental_request();
+        request.input = vec![previous_input[0].clone(), response_items[0].clone()];
+        request.input_sources = vec![None, None];
+
+        assert_eq!(
+            incremental_input_and_sources(&request, &previous_input, &response_items, true),
+            Some((Vec::new(), Vec::new()))
+        );
+        assert!(
+            incremental_input_and_sources(&request, &previous_input, &response_items, false)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn websocket_incremental_segmented_prefix_validates_source_alignment() {
+        let previous_input = vec![input_text("previous")];
+        let mut request = incremental_request();
+        request.input = vec![previous_input[0].clone(), input_text("suffix")];
+        request.input_sources = vec![None];
+
+        assert!(incremental_input_and_sources(&request, &previous_input, &[], true).is_none());
+    }
+
+    #[test]
+    fn websocket_incremental_segmented_prefix_accepts_empty_response_segment() {
+        let previous_input = vec![input_text("previous")];
+        let suffix = input_text("suffix");
+        let mut request = incremental_request();
+        request.input = vec![previous_input[0].clone(), suffix.clone()];
+        request.input_sources = vec![None, None];
+
+        assert_eq!(
+            incremental_input_and_sources(&request, &previous_input, &[], true),
+            Some((vec![suffix], vec![None]))
+        );
     }
 }
