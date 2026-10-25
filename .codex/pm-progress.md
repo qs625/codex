@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-201 merge; test failure observed during performance-201 validation
   files: `thread_list_reports_system_error_idle_flag_after_failed_turn`, its mock response setup and the minimum retry/lifecycle contract helpers only
   base_commit: 85ffb8b3f
-  status: pre_design_review_pass_implementation_pending
+  status: reviewer_pass_pending_merge
   objective: Determine whether the failed-turn thread-list integration is stale under durable retry semantics, whether it still protects a valid observable contract, and the smallest correct fixture/assertion repair; otherwise return NO-GO.
   constraints: Read-only diagnosis first. Distinguish production regression from single-response mock exhaustion. Trace the exact retry lifecycle and when persisted/list-visible SystemError or idle flags are observable.
   go_gate: GO requires a deterministic test-only repair that preserves the current durable auto-retry liveness contract and still validates a meaningful thread-list lifecycle invariant.
@@ -48,9 +48,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   preserved_contract: Retryable failure never becomes terminal; the runtime retries without user resend; thread/list exposes the live in-flight state and then the recovered terminal result. Genuine persisted SystemError projection remains covered by direct lifecycle and performance-201 metadata tests.
   rejected: Finite repeated failures eventually exhaust or imply a retry cap; sleeps race recovery; changing to non-retryable bypasses the liveness contract; changing production retry semantics is forbidden; broad repeat-last mock behavior cannot terminate deterministically.
   pre_design_review: PASS. Fixed reviewer confirmed retryable classification cannot emit the old terminal error, the streaming helper counts only Responses POSTs, the third response is causally in-flight while its body gate is closed, and Active/Running then Final/Completed is the correct replacement contract. Explicitly set `supports_websockets=false` in the fixture to lock the three-call assumption.
-  next_action: Owner implements only the single-test gated streaming SSE rewrite, runs the exact test plus relevant lifecycle/list regression tests and target formatting/diff checks, obtains fixed-reviewer exact-diff PASS, and commits.
-  validation: Complete response/mock, sampling retry, app-server lifecycle and list overlay trace; tracked clean; no tests/build required for diagnosis.
-  commit: none
+  implementation: The single integration now uses seed success, retryable failed response and oneshot-gated recovery success. It waits for the third Responses POST, asserts Active/Running while recovery is in flight, releases the response, awaits TurnComplete and asserts Final/Completed with the recovered message. The fixture explicitly disables WebSocket transport.
+  review: Fixed reviewer exact-diff final PASS; request-count/gate ordering, list observation timing, sender/shutdown lifecycle, explicit transport config and single-file scope have no blocking findings.
+  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  validation: Target test PASS once during implementation and twice consecutively in final import state; performance-201 state-db-only metadata regression and live-running overlay integration PASS; target rustfmt and diff check PASS.
+  commit: `27c20bb3b152bc918b84d3806305c6e49d599ee6`
 
 - id: performance-201-thread-list-wire-projection-hotspot-discovery
   owner: /self/owner_dev
