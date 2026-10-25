@@ -25,17 +25,11 @@ pub(super) fn parse_turn_metadata_header(
 ///
 /// Meant to be called just before sending the request over the socket, to capture realistic
 /// transport timing.
-pub(super) fn stamp_ws_stream_request_start_ms(request: &mut ResponsesWsRequest) {
-    let ResponsesWsRequest::ResponseCreate(payload) = request else {
-        return;
-    };
-    payload
-        .client_metadata
-        .get_or_insert_with(HashMap::new)
-        .insert(
-            X_CODEX_WS_STREAM_REQUEST_START_MS_CLIENT_METADATA_KEY.to_string(),
-            now_unix_timestamp_ms().to_string(),
-        );
+pub(super) fn stamp_ws_stream_request_start_ms(request: &mut FinalizedResponsesWsRequest) {
+    request.insert_client_metadata(
+        X_CODEX_WS_STREAM_REQUEST_START_MS_CLIENT_METADATA_KEY.to_string(),
+        now_unix_timestamp_ms().to_string(),
+    );
 }
 
 fn now_unix_timestamp_ms() -> i64 {

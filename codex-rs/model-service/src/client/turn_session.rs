@@ -497,7 +497,7 @@ impl ModelClientSession {
                 .build_responses_options(turn_metadata_header, compression)
                 .await;
 
-            let mut request = self.client.build_responses_request(
+            let request = self.client.build_responses_request(
                 &client_setup.api_provider,
                 prompt,
                 model_info,
@@ -505,12 +505,9 @@ impl ModelClientSession {
                 summary,
                 service_tier.clone(),
             )?;
-            crate::responses_requests::make_responses_input_items_compatible(
-                &mut request.input,
-                &mut request.input_sources,
-            );
-            let visible_images = model_visible_image_index(&request.input);
-            let input_sources = request.input_sources.clone();
+            let request = FinalizedResponsesApiRequest::finalize(request);
+            let visible_images = model_visible_image_index(request.input());
+            let input_sources = request.input_sources().to_vec();
             let inference_trace_attempt = inference_trace.start_attempt();
             inference_trace_attempt.add_request_headers(&mut options.extra_headers);
             inference_trace_attempt.record_started(&request);
@@ -640,7 +637,7 @@ impl ModelClientSession {
             let options = self
                 .build_responses_options(turn_metadata_header, compression)
                 .await;
-            let mut request = self.client.build_responses_request(
+            let request = self.client.build_responses_request(
                 &client_setup.api_provider,
                 prompt,
                 model_info,
@@ -648,21 +645,15 @@ impl ModelClientSession {
                 summary,
                 service_tier.clone(),
             )?;
-            crate::responses_requests::make_responses_input_items_compatible(
-                &mut request.input,
-                &mut request.input_sources,
-            );
-            let visible_images = model_visible_image_index(&request.input);
-            let mut ws_payload = ResponseCreateWsRequest {
-                client_metadata: response_create_client_metadata(
+            let request = FinalizedResponsesApiRequest::finalize(request);
+            let visible_images = model_visible_image_index(request.input());
+            let ws_payload = request.to_websocket_request(
+                response_create_client_metadata(
                     Some(self.client.build_ws_client_metadata(turn_metadata_header)),
                     request_trace.as_ref(),
                 ),
-                ..ResponseCreateWsRequest::from(&request)
-            };
-            if warmup {
-                ws_payload.generate = Some(false);
-            }
+                warmup.then_some(false),
+            );
 
             match self
                 .websocket_connection(WebsocketConnectParams {
@@ -713,10 +704,7 @@ impl ModelClientSession {
             };
             stamp_ws_stream_request_start_ms(&mut ws_request);
             inference_trace_attempt.record_started(&ws_request);
-            let input_sources = match &ws_request {
-                ResponsesWsRequest::ResponseCreate(payload) => payload.input_sources.clone(),
-                ResponsesWsRequest::ResponseProcessed(_) => Vec::new(),
-            };
+            let input_sources = ws_request.input_sources().to_vec();
             if self.websocket_session.connection.is_none() {
                 return Err(map_api_error(ApiError::Stream(
                     "websocket connection is unavailable".to_string(),

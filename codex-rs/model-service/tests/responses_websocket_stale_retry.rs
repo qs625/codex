@@ -20,6 +20,7 @@ use model_service_api::ArcMonitorClientRuntime;
 use model_service_api::ChatCompletionsClientRuntime;
 use model_service_api::CompactClientRuntime;
 use model_service_api::DisabledApiRuntimeFactory;
+use model_service_api::FinalizedResponsesWsRequest;
 use model_service_api::ImageGenerationClientRuntime;
 use model_service_api::MemoriesClientRuntime;
 use model_service_api::ModelProviderAuthFuture;
@@ -39,7 +40,6 @@ use model_service_api::ResponsesStreamRuntimeRequest;
 use model_service_api::ResponsesWebsocketConnectRequest;
 use model_service_api::ResponsesWebsocketConnectionRuntime;
 use model_service_api::ResponsesWebsocketConnectorRuntime;
-use model_service_api::ResponsesWsRequest;
 use model_service_api::SharedAuthProvider;
 use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::WireApi;
@@ -499,15 +499,12 @@ impl ResponsesWebsocketConnectionRuntime for FakeWebsocketConnection {
 
     fn stream_request(
         &self,
-        request: ResponsesWsRequest,
+        request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
     ) -> model_service_api::ApiRuntimeFuture<'_, Result<ApiResponseStream, ApiError>> {
         Box::pin(async move {
-            let previous_response_id = match request {
-                ResponsesWsRequest::ResponseCreate(request) => request.previous_response_id,
-                ResponsesWsRequest::ResponseProcessed(_) => None,
-            };
+            let previous_response_id = request.previous_response_id().map(str::to_owned);
             self.state.record_request(
                 self.connection_id,
                 connection_reused,

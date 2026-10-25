@@ -1,8 +1,6 @@
 use model_service_api::ApiError;
-use model_service_api::ResponsesWsRequest;
 use protocol::error::InvalidModelInputError;
 use protocol::error::ModelInputItemReference;
-use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use serde_json::Value;
 
@@ -16,58 +14,6 @@ use serde_json::Value;
 // preflight is never wider than either interpretation of the provider's 256-length contract.
 const MAX_STRUCTURED_JSON_PROPERTY_NAME_LENGTH: usize = 256;
 const INVALID_PROPERTY_NAME_CODE: &str = "property_name_above_max_length";
-
-pub(crate) fn make_responses_input_items_compatible(
-    input: &mut Vec<ResponseItem>,
-    sources: &mut Vec<Option<ModelInputItemReference>>,
-) {
-    if sources.len() != input.len() {
-        *sources = vec![None; input.len()];
-    }
-    let prepared = input
-        .drain(..)
-        .zip(sources.drain(..))
-        .filter_map(|(item, source)| {
-            responses_compatible_input_item(item).map(|item| (item, source))
-        })
-        .collect::<Vec<_>>();
-    let (compatible_input, compatible_sources) = prepared.into_iter().unzip();
-    *input = compatible_input;
-    *sources = compatible_sources;
-}
-
-pub(crate) fn make_responses_ws_input_items_compatible(request: &mut ResponsesWsRequest) {
-    let ResponsesWsRequest::ResponseCreate(payload) = request else {
-        return;
-    };
-    make_responses_input_items_compatible(&mut payload.input, &mut payload.input_sources);
-}
-
-fn responses_compatible_input_item(item: ResponseItem) -> Option<ResponseItem> {
-    match item {
-        ResponseItem::CommandWait { .. }
-        | ResponseItem::CommandWriteStdin { .. }
-        | ResponseItem::CommandExecutionNotification { .. }
-        | ResponseItem::WorkflowRunProgress { .. }
-        | ResponseItem::EventCommandEvent { .. }
-        | ResponseItem::EventDrivenTool { .. }
-        | ResponseItem::InterAgentCommunication { .. }
-        | ResponseItem::ThreadGoalUpdate { .. } => Some(internal_event_message(item)),
-        ResponseItem::ModelContextQuarantine {
-            target,
-            reason,
-            error_code,
-            error_param,
-        } => Some(protocol::models::model_context_quarantine_notice(
-            &target,
-            &reason,
-            error_code.as_deref(),
-            error_param.as_deref(),
-        )),
-        ResponseItem::ContextCompaction { .. } | ResponseItem::Other => None,
-        item => Some(item),
-    }
-}
 
 pub(crate) fn validate_responses_input_items(
     input: &[ResponseItem],
@@ -138,20 +84,6 @@ fn contains_oversized_property_name(value: &Value) -> bool {
     visit(value)
 }
 
-fn internal_event_message(item: ResponseItem) -> ResponseItem {
-    let item_json = serde_json::to_string(&item).unwrap_or_else(|_| format!("{item:?}"));
-    ResponseItem::Message {
-        id: None,
-        role: "user".to_string(),
-        content: vec![ContentItem::InputText {
-            text: format!(
-                "Codex recorded this internal event in conversation history:\n{item_json}"
-            ),
-        }],
-        phase: None,
-    }
-}
-
 pub(crate) fn attach_item_ids(payload_json: &mut Value, original_items: &[ResponseItem]) {
     let Some(input_value) = payload_json.get_mut("input") else {
         return;
@@ -184,39 +116,13 @@ pub(crate) fn attach_item_ids(payload_json: &mut Value, original_items: &[Respon
 mod tests {
     use super::*;
     use protocol::error::ModelInputItemKind;
-    use protocol::models::FunctionCallOutputPayload;
+    use protocol::models::ContentItem;
 
     fn target() -> ModelInputItemReference {
         ModelInputItemReference {
             kind: ModelInputItemKind::FunctionCall,
             call_id: "call-1".to_string(),
         }
-    }
-
-    #[test]
-    fn compatibility_filter_keeps_sources_aligned() {
-        let mut input = vec![
-            ResponseItem::ContextCompaction {
-                encrypted_content: None,
-            },
-            ResponseItem::FunctionCall {
-                id: None,
-                name: "lookup".to_string(),
-                namespace: None,
-                arguments: "{}".to_string(),
-                call_id: "call-1".to_string(),
-            },
-            ResponseItem::FunctionCallOutput {
-                call_id: "call-1".to_string(),
-                output: FunctionCallOutputPayload::from_text("done".to_string()),
-            },
-        ];
-        let mut sources = vec![None, Some(target()), Some(target())];
-
-        make_responses_input_items_compatible(&mut input, &mut sources);
-
-        assert_eq!(input.len(), 2);
-        assert_eq!(sources, vec![Some(target()), Some(target())]);
     }
 
     #[test]
