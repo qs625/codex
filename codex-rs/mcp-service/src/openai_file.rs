@@ -44,10 +44,11 @@ pub async fn rewrite_mcp_tool_arguments_for_openai_files(
     let Some(arguments_value) = arguments_value else {
         return Ok(None);
     };
-    let Some(arguments) = arguments_value.as_object() else {
-        return Ok(Some(arguments_value));
+    let mut arguments = match arguments_value {
+        JsonValue::Object(arguments) => arguments,
+        other => return Ok(Some(other)),
     };
-    let mut rewritten_arguments = arguments.clone();
+    let mut pending_replacements = Vec::new();
 
     for field_name in openai_file_input_params {
         let Some(value) = arguments.get(field_name) else {
@@ -65,14 +66,14 @@ pub async fn rewrite_mcp_tool_arguments_for_openai_files(
         else {
             continue;
         };
-        rewritten_arguments.insert(field_name.clone(), uploaded_value);
+        pending_replacements.push((field_name.as_str(), uploaded_value));
     }
 
-    if rewritten_arguments == *arguments {
-        return Ok(Some(arguments_value));
+    for (field_name, uploaded_value) in pending_replacements {
+        arguments.insert(field_name.to_string(), uploaded_value);
     }
 
-    Ok(Some(JsonValue::Object(rewritten_arguments)))
+    Ok(Some(JsonValue::Object(arguments)))
 }
 
 async fn rewrite_argument_value_for_openai_files(
@@ -182,10 +183,13 @@ impl OpenAiFileUploadAuth for ApiProviderOpenAiFileUploadAuth<'_> {
 mod tests {
     use std::path::Path;
     use std::path::PathBuf;
+    use std::sync::Mutex;
 
     use codex_auth_types::AuthMode;
     use codex_auth_types::BearerRequestAuthSnapshot;
     use codex_auth_types::RequestAuthSnapshot;
+    use codex_openai_files_api::OpenAiFileUploadFuture;
+    use codex_openai_files_api::UploadedOpenAiFile;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
     use tempfile::tempdir;
@@ -227,6 +231,57 @@ mod tests {
 
     fn reqwest_uploader() -> codex_openai_files::ReqwestOpenAiFileUploader {
         codex_openai_files::ReqwestOpenAiFileUploader
+    }
+
+    struct RecordingUploader {
+        attempts: Mutex<Vec<PathBuf>>,
+        fail_on_attempt: Option<usize>,
+    }
+
+    impl RecordingUploader {
+        fn new(fail_on_attempt: Option<usize>) -> Self {
+            Self {
+                attempts: Mutex::new(Vec::new()),
+                fail_on_attempt,
+            }
+        }
+
+        fn attempts(&self) -> Vec<PathBuf> {
+            self.attempts.lock().expect("attempts lock").clone()
+        }
+    }
+
+    impl OpenAiFileUploader for RecordingUploader {
+        fn upload_local_file<'a>(
+            &'a self,
+            _base_url: &'a str,
+            _auth: &'a dyn OpenAiFileUploadAuth,
+            path: &'a Path,
+        ) -> OpenAiFileUploadFuture<'a> {
+            Box::pin(async move {
+                let attempt = {
+                    let mut attempts = self.attempts.lock().expect("attempts lock");
+                    attempts.push(path.to_path_buf());
+                    attempts.len()
+                };
+                if self.fail_on_attempt == Some(attempt) {
+                    return Err(format!("upload failed on attempt {attempt}"));
+                }
+                Ok(UploadedOpenAiFile {
+                    file_id: format!("file_{attempt}"),
+                    uri: format!("sediment://file_{attempt}"),
+                    download_url: format!("https://files.test/file_{attempt}"),
+                    file_name: path
+                        .file_name()
+                        .expect("file name")
+                        .to_string_lossy()
+                        .into_owned(),
+                    file_size_bytes: attempt as u64,
+                    mime_type: Some("application/octet-stream".to_string()),
+                    path: path.to_path_buf(),
+                })
+            })
+        }
     }
 
     async fn mount_upload_mocks(
@@ -438,5 +493,193 @@ mod tests {
 
         assert!(error.contains("failed to upload"));
         assert!(error.contains("file"));
+    }
+
+    #[tokio::test]
+    async fn rewrite_mcp_tool_arguments_preserves_unrelated_payload_and_key_order() {
+        let dir = tempdir().expect("temp dir");
+        let resolver = CwdPathResolver::new(dir.path());
+        let auth = chatgpt_auth();
+        let uploader = RecordingUploader::new(None);
+        let arguments = serde_json::json!({
+            "attachment": "one.bin",
+            "files": ["two.bin", "three.bin"],
+            "nested": {
+                "large": "x".repeat(4096),
+                "values": [1, 2, 3],
+            },
+            "title": "keep me",
+        });
+        let original_keys = arguments
+            .as_object()
+            .expect("arguments object")
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+
+        let rewritten = rewrite_mcp_tool_arguments_for_openai_files(
+            &uploader,
+            Some(&auth),
+            "https://chatgpt.com/backend-api",
+            &resolver,
+            Some(arguments.clone()),
+            Some(&["attachment".to_string(), "files".to_string()]),
+        )
+        .await
+        .expect("rewrite should succeed")
+        .expect("rewritten arguments");
+
+        assert_eq!(
+            rewritten["nested"], arguments["nested"],
+            "unrelated nested payload must remain exact"
+        );
+        assert_eq!(rewritten["title"], arguments["title"]);
+        assert_eq!(
+            rewritten
+                .as_object()
+                .expect("rewritten object")
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>(),
+            original_keys
+        );
+        assert_eq!(
+            rewritten,
+            serde_json::json!({
+                "attachment": {
+                    "download_url": "https://files.test/file_1",
+                    "file_id": "file_1",
+                    "file_name": "one.bin",
+                    "file_size_bytes": 1,
+                    "mime_type": "application/octet-stream",
+                    "uri": "sediment://file_1",
+                },
+                "files": [
+                    {
+                        "download_url": "https://files.test/file_2",
+                        "file_id": "file_2",
+                        "file_name": "two.bin",
+                        "file_size_bytes": 2,
+                        "mime_type": "application/octet-stream",
+                        "uri": "sediment://file_2",
+                    },
+                    {
+                        "download_url": "https://files.test/file_3",
+                        "file_id": "file_3",
+                        "file_name": "three.bin",
+                        "file_size_bytes": 3,
+                        "mime_type": "application/octet-stream",
+                        "uri": "sediment://file_3",
+                    },
+                ],
+                "nested": {
+                    "large": "x".repeat(4096),
+                    "values": [1, 2, 3],
+                },
+                "title": "keep me",
+            })
+        );
+        assert_eq!(
+            uploader.attempts(),
+            vec![
+                dir.path().join("one.bin"),
+                dir.path().join("two.bin"),
+                dir.path().join("three.bin"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn rewrite_mcp_tool_arguments_keeps_missing_and_unsupported_fields() {
+        let dir = tempdir().expect("temp dir");
+        let resolver = CwdPathResolver::new(dir.path());
+        let auth = chatgpt_auth();
+        let uploader = RecordingUploader::new(None);
+        let arguments = serde_json::json!({
+            "empty": [],
+            "mixed": ["uploaded-before-unsupported.bin", 7],
+            "object": {"path": "not-a-scalar-path"},
+        });
+
+        let rewritten = rewrite_mcp_tool_arguments_for_openai_files(
+            &uploader,
+            Some(&auth),
+            "https://chatgpt.com/backend-api",
+            &resolver,
+            Some(arguments.clone()),
+            Some(&[
+                "missing".to_string(),
+                "object".to_string(),
+                "empty".to_string(),
+                "mixed".to_string(),
+            ]),
+        )
+        .await
+        .expect("rewrite should succeed");
+
+        assert_eq!(rewritten, Some(arguments));
+        assert_eq!(
+            uploader.attempts(),
+            vec![dir.path().join("uploaded-before-unsupported.bin")]
+        );
+    }
+
+    #[tokio::test]
+    async fn rewrite_mcp_tool_arguments_repeats_duplicate_declared_field() {
+        let dir = tempdir().expect("temp dir");
+        let resolver = CwdPathResolver::new(dir.path());
+        let auth = chatgpt_auth();
+        let uploader = RecordingUploader::new(None);
+
+        let rewritten = rewrite_mcp_tool_arguments_for_openai_files(
+            &uploader,
+            Some(&auth),
+            "https://chatgpt.com/backend-api",
+            &resolver,
+            Some(serde_json::json!({"attachment": "agenda.pdf"})),
+            Some(&["attachment".to_string(), "attachment".to_string()]),
+        )
+        .await
+        .expect("rewrite should succeed")
+        .expect("rewritten arguments");
+
+        assert_eq!(
+            uploader.attempts(),
+            vec![dir.path().join("agenda.pdf"), dir.path().join("agenda.pdf")]
+        );
+        assert_eq!(
+            rewritten["attachment"]["file_id"],
+            serde_json::json!("file_2"),
+            "later duplicate replacement must win"
+        );
+    }
+
+    #[tokio::test]
+    async fn rewrite_mcp_tool_arguments_discards_pending_replacements_on_later_failure() {
+        let dir = tempdir().expect("temp dir");
+        let resolver = CwdPathResolver::new(dir.path());
+        let auth = chatgpt_auth();
+        let uploader = RecordingUploader::new(Some(2));
+
+        let error = rewrite_mcp_tool_arguments_for_openai_files(
+            &uploader,
+            Some(&auth),
+            "https://chatgpt.com/backend-api",
+            &resolver,
+            Some(serde_json::json!({
+                "first": "one.bin",
+                "second": "two.bin",
+            })),
+            Some(&["first".to_string(), "second".to_string()]),
+        )
+        .await
+        .expect_err("second upload should fail");
+
+        assert_eq!(
+            uploader.attempts(),
+            vec![dir.path().join("one.bin"), dir.path().join("two.bin")]
+        );
+        assert!(error.contains("failed to upload `two.bin` for `second`"));
+        assert!(error.contains("upload failed on attempt 2"));
     }
 }
