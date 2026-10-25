@@ -208,7 +208,7 @@ fn finish_thread_turns_list_reconstruction(
 
 pub(super) fn populate_thread_turns_for_persisted_read(thread: &mut Thread, items: &[RolloutItem]) {
     thread.turns = build_display_turns_from_rollout_items(items);
-    apply_runtime_activity_items_from_persisted_turns(thread);
+    apply_runtime_activity_items_from_projected_turns(thread);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
 }
 
