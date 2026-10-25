@@ -3338,17 +3338,15 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
     > {
         Box::pin(async move {
             if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                let active_subscription_snapshot = record
+                let active_subscription_events_start = record
                     .display_items
                     .iter()
                     .enumerate()
                     .rev()
                     .find_map(|(index, item)| match item {
-                        RolloutItem::SessionMeta(meta) => meta
-                            .meta
-                            .subscriptions
-                            .clone()
-                            .map(|subscriptions| (subscriptions, index + 1)),
+                        RolloutItem::SessionMeta(meta) if meta.meta.subscriptions.is_some() => {
+                            Some(index + 1)
+                        }
                         _ => None,
                     })
                     .unwrap_or_default();
@@ -3356,8 +3354,7 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
                     items: record.display_items.clone(),
                     token_usage: None,
                     context_usage: None,
-                    active_subscriptions: active_subscription_snapshot.0,
-                    active_subscription_events_start: active_subscription_snapshot.1,
+                    active_subscription_events_start,
                     presentation: record.presentation.clone(),
                 });
             }

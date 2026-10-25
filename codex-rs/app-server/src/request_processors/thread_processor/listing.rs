@@ -1140,12 +1140,22 @@ pub(crate) fn project_thread_from_runtime_snapshots(
     apply_thread_stats_from_rollout_items(&mut thread, &display_snapshot.items);
     thread.active_command_items = None;
     populate_projected_display_turns_from_rollout_items(&mut thread, &display_snapshot.items);
+    let active_subscriptions = display_snapshot
+        .active_subscription_events_start
+        .checked_sub(1)
+        .and_then(|index| display_snapshot.items.get(index))
+        .and_then(|item| match item {
+            RolloutItem::SessionMeta(meta) => meta.meta.subscriptions.as_deref(),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let subscription_events = display_snapshot
+        .items
+        .get(display_snapshot.active_subscription_events_start..)
+        .unwrap_or_default();
     thread.active_subscription_items = Some(active_subscription_items_from_rollout_items(
-        &display_snapshot.active_subscriptions,
-        display_snapshot
-            .items
-            .get(display_snapshot.active_subscription_events_start..)
-            .unwrap_or_default(),
+        active_subscriptions,
+        subscription_events,
     ));
     apply_active_command_items_from_projected_thread(&mut thread);
     if let Some(token_usage) = display_snapshot.token_usage.clone().map(Into::into) {
@@ -1432,6 +1442,216 @@ mod tests {
             search_term: None,
             use_state_db_only: false,
         }
+    }
+
+    fn completed_schedule_event(
+        thread_id: ThreadId,
+        id: &str,
+        tool: &str,
+        subscription_id: &str,
+        unsubscribed: Option<bool>,
+    ) -> RolloutItem {
+        let output = match unsubscribed {
+            Some(unsubscribed) => serde_json::json!({
+                "subscription_id": subscription_id,
+                "unsubscribed": unsubscribed,
+            }),
+            None => serde_json::json!({
+                "subscription_id": subscription_id,
+            }),
+        };
+        RolloutItem::EventMsg(EventMsg::BuiltinToolCallCompleted(
+            protocol::protocol::BuiltinToolCallDisplayEvent {
+                thread_id,
+                turn_id: "turn-1".to_string(),
+                id: id.to_string(),
+                tool: tool.to_string(),
+                arguments: serde_json::json!({}),
+                status: protocol::protocol::BuiltinToolCallStatus::Completed,
+                output: Some(output),
+                lifecycle_at_ms: 1,
+            },
+        ))
+    }
+
+    fn schedule_subscription(
+        subscription_id: &str,
+    ) -> protocol::subscriptions::PersistedSubscription {
+        protocol::subscriptions::PersistedSubscription::Schedule {
+            subscription_id: subscription_id.to_string(),
+            schedule: protocol::subscriptions::ScheduleSpec::EveryInterval {
+                interval_ms: 60_000,
+            },
+            label: Some(subscription_id.to_string()),
+            message: None,
+        }
+    }
+
+    fn live_snapshot_for_projection(thread_id: ThreadId) -> LiveThreadSnapshot {
+        LiveThreadSnapshot {
+            info: thread_service_api::LiveThreadInfo {
+                session_id: thread_id.into(),
+                rollout_path: None,
+            },
+            config_snapshot: ThreadConfigSnapshot {
+                model: "gpt-5".to_string(),
+                model_provider_id: "openai".to_string(),
+                service_tier: None,
+                approval_policy: protocol::protocol::AskForApproval::OnRequest,
+                approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+                permission_profile: protocol::models::PermissionProfile::Disabled,
+                active_permission_profile: None,
+                cwd: test_path_buf("/tmp").abs(),
+                workspace_roots: Vec::new(),
+                ephemeral: false,
+                reasoning_effort: None,
+                personality: None,
+                session_source: protocol::protocol::SessionSource::Cli,
+                root_agent_path: None,
+                root_agent_role: None,
+                thread_source: None,
+            },
+        }
+    }
+
+    #[test]
+    fn display_projection_uses_subscription_baseline_and_only_replays_suffix_events() {
+        let thread_id = ThreadId::new();
+        let items = vec![
+            completed_schedule_event(
+                thread_id,
+                "old-unsubscribe",
+                "schedule_unsubscribe",
+                "keep",
+                Some(true),
+            ),
+            RolloutItem::SessionMeta(protocol::protocol::SessionMetaLine {
+                meta: protocol::protocol::SessionMeta {
+                    subscriptions: Some(vec![
+                        schedule_subscription("keep"),
+                        schedule_subscription("remove"),
+                    ]),
+                    ..Default::default()
+                },
+                git: None,
+            }),
+            completed_schedule_event(
+                thread_id,
+                "new-subscribe",
+                "schedule_subscribe",
+                "new",
+                None,
+            ),
+            completed_schedule_event(
+                thread_id,
+                "new-unsubscribe",
+                "schedule_unsubscribe",
+                "remove",
+                Some(true),
+            ),
+        ];
+        let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
+            items,
+            active_subscription_events_start: 2,
+            ..Default::default()
+        };
+
+        let thread = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot_for_projection(thread_id),
+            &display_snapshot,
+            false,
+        );
+        let active_ids = thread
+            .active_subscription_items
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|item| match item {
+                ThreadItem::BuiltinToolCall { output, .. } => output
+                    .as_ref()
+                    .and_then(|output| output.get("subscription_id"))
+                    .and_then(serde_json::Value::as_str),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(active_ids, vec!["keep", "new"]);
+    }
+
+    #[test]
+    fn display_projection_replays_all_subscription_events_without_a_baseline() {
+        let thread_id = ThreadId::new();
+        let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
+            items: vec![completed_schedule_event(
+                thread_id,
+                "new-subscribe",
+                "schedule_subscribe",
+                "new",
+                None,
+            )],
+            active_subscription_events_start: 0,
+            ..Default::default()
+        };
+
+        let thread = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot_for_projection(thread_id),
+            &display_snapshot,
+            false,
+        );
+
+        assert_eq!(
+            thread
+                .active_subscription_items
+                .as_deref()
+                .unwrap_or_default()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn display_projection_does_not_replay_from_start_for_invalid_cutover_baseline() {
+        let thread_id = ThreadId::new();
+        let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
+            items: vec![
+                completed_schedule_event(
+                    thread_id,
+                    "old-subscribe",
+                    "schedule_subscribe",
+                    "old",
+                    None,
+                ),
+                completed_schedule_event(
+                    thread_id,
+                    "new-subscribe",
+                    "schedule_subscribe",
+                    "new",
+                    None,
+                ),
+            ],
+            active_subscription_events_start: 1,
+            ..Default::default()
+        };
+
+        let thread = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot_for_projection(thread_id),
+            &display_snapshot,
+            false,
+        );
+        let active_items = thread
+            .active_subscription_items
+            .as_deref()
+            .unwrap_or_default();
+
+        assert_eq!(active_items.len(), 1);
+        assert!(matches!(
+            &active_items[0],
+            ThreadItem::BuiltinToolCall { output: Some(output), .. }
+                if output["subscription_id"] == "new"
+        ));
     }
 
     #[test]
