@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `6a4808c84`; independent of code-health-213 pending Capsule delivery
   files: `LiveThreadFeedbackRuntime` / `AppServerLiveThreadFeedbackRuntime`, their copied metadata methods, concrete adapters and production callers; minimum direct tests only
   base_commit: 6a4808c84
-  status: owner_complete_pending_pm_acceptance
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one feedback-only runtime capability or payload field that has no distinct production consumer, duplicates an existing retained copied fact, or can be narrowed at the existing observation point; delete or narrow it without changing feedback upload behavior, or return NO-GO.
   constraints: Build an exact trait-method-to-production-caller/implementation/mock matrix and distinguish test-only helpers. Exclude feedback policy/content, upload transport, persistence/schema, rollout mutation, general thread inspection, lifecycle state machines and public protocol changes.
   go_gate: GO requires a real surface or payload reduction, complete caller/impl/mock evidence, a local deletion or signature narrowing with no replacement abstraction, and focused compile/behavior coverage. Fixed reviewer approval required before edits.
@@ -46,11 +46,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   discovery: Candidate GO. Subtree ids, live rollout path and guardian trunk rollout path each have distinct per-thread production consumers and are retained. `session_source` has one consumer in feedback upload, but is process-scoped immutable composition data rather than a live-thread fact; the same `MessageProcessorArgs.session_source` already seeds `ThreadService` at the shared composition root.
   design: Remove only `session_source` from `LiveThreadFeedbackRuntime` and its State/Service forwarding implementations. Inject the existing immutable `SessionSource` directly into the private `FeedbackRequestProcessor` at its sole construction point and clone that field into upload options. No new trait, DTO, facade, cache, compatibility shim or schema/state.
   before_after: Feedback runtime surface 4 methods -> 3 true feedback live-metadata methods. Delete two forwarding implementations and one indirect read; preserve the same copied value, owner lifetime and sole consumer.
-  review: Fixed reviewer implementation-before-edit design review PASS. Initial exact-diff review PASS; after the missing import repair and exact restoration of build/format churn, incremental review and final sanity review PASS with no blocking findings.
+  review: Fixed reviewer implementation-before-edit design review PASS. Initial exact-diff review PASS; after the missing import repair and exact restoration of build/format churn, incremental review and final sanity review PASS with no blocking findings. PM exact-diff acceptance PASS: the canonical merge contains only the approved four files and preserves the retained inherent `ThreadService::session_source` API and sole feedback constructor path.
   implementation: Removed the process-scoped immutable `session_source` capability from the feedback live runtime and both forwarding implementations. `FeedbackRequestProcessor` now receives the same existing composition-root value directly; the other three per-thread metadata methods are unchanged.
-  next_action: PM exact-diff acceptance and canonical Git merge.
+  next_action: Batch this low-risk narrowing with code-health-213 in the next complete Runtime Capsule delivery. Current installed release remains `sha256:e4cc649338f9a664d390492b78717b52553e0de58efd3a6dcc96f25e43786b6e` from source `bdfa19445de2c5db8ed5abfc67b4b95a5fa1c42f`; pending canonical delivery now includes merge `022d77e65a`.
   validation: Target rustfmt completed with only the known nightly-config warning; app-server feedback processor tests 9/9 PASS; focused thread-service native/external feedback rollout path test PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Cargo.lock and recursive-rustfmt noise restored exactly.
-  commit: `6930fde1f`
+  commit: owner `6930fde1f`; canonical merge `022d77e65a`
 
 - id: code-health-213-memory-consolidation-handle-surface-discovery
   owner: /self/owner_dev
