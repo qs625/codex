@@ -111,30 +111,38 @@ impl ModelClientSession {
 
     pub(super) fn prepare_websocket_request(
         &mut self,
-        request: FinalizedResponsesWsRequest,
         full_request: &FinalizedResponsesApiRequest,
+        client_metadata: Option<HashMap<String, String>>,
+        generate: Option<bool>,
     ) -> FinalizedResponsesWsRequest {
         let Some(last_response) = self.get_last_response() else {
-            return request;
+            return full_request.to_websocket_request(client_metadata, generate);
         };
         let Some(incremental_start) = self.get_incremental_items(
             full_request,
             Some(&last_response),
             /*allow_empty_delta*/ true,
         ) else {
-            return request;
+            return full_request.to_websocket_request(client_metadata, generate);
         };
 
         if last_response.response_id.is_empty() {
             trace!("incremental request failed, no previous response id");
-            return request;
+            return full_request.to_websocket_request(client_metadata, generate);
         }
 
-        let Some(suffix) = full_request.input_suffix(incremental_start) else {
-            trace!("incremental request failed, suffix was out of bounds");
-            return request;
-        };
-        request.set_previous_response(last_response.response_id, suffix)
+        match full_request.to_websocket_request_with_previous_response(
+            client_metadata,
+            generate,
+            last_response.response_id,
+            incremental_start,
+        ) {
+            Ok(request) => request,
+            Err(error) => {
+                trace!("incremental request failed, suffix was out of bounds");
+                full_request.to_websocket_request(error.into_client_metadata(), generate)
+            }
+        }
     }
 
     #[instrument(

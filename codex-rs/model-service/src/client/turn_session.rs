@@ -647,13 +647,11 @@ impl ModelClientSession {
             )?;
             let request = FinalizedResponsesApiRequest::finalize(request);
             let visible_images = model_visible_image_index(request.input());
-            let ws_payload = request.to_websocket_request(
-                response_create_client_metadata(
-                    Some(self.client.build_ws_client_metadata(turn_metadata_header)),
-                    request_trace.as_ref(),
-                ),
-                warmup.then_some(false),
+            let client_metadata = response_create_client_metadata(
+                Some(self.client.build_ws_client_metadata(turn_metadata_header)),
+                request_trace.as_ref(),
             );
+            let generate = warmup.then_some(false);
 
             match self
                 .websocket_connection(WebsocketConnectParams {
@@ -695,7 +693,8 @@ impl ModelClientSession {
                 }
             }
 
-            let mut ws_request = self.prepare_websocket_request(ws_payload, &request);
+            let mut ws_request =
+                self.prepare_websocket_request(&request, client_metadata, generate);
             self.websocket_session.last_request = Some(request);
             let inference_trace_attempt = if warmup {
                 InferenceTraceAttempt::disabled()
