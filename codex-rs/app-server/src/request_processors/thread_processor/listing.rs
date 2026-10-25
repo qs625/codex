@@ -1020,7 +1020,6 @@ impl ThreadRequestProcessor {
             );
         }
     }
-
 }
 
 fn runtime_restart_history(
@@ -1115,6 +1114,7 @@ pub(crate) fn project_thread_from_runtime_snapshots(
         .map(Into::into)
         .collect();
     apply_thread_stats_from_rollout_items(&mut thread, &display_snapshot.items);
+    thread.active_command_items = None;
     populate_projected_display_turns_from_rollout_items(&mut thread, &display_snapshot.items);
     thread.active_subscription_items = Some(active_subscription_items_from_rollout_items(
         &display_snapshot.active_subscriptions,
@@ -1123,7 +1123,7 @@ pub(crate) fn project_thread_from_runtime_snapshots(
             .get(display_snapshot.active_subscription_events_start..)
             .unwrap_or_default(),
     ));
-    apply_active_command_items_from_rollout_items(&mut thread, &display_snapshot.items);
+    apply_active_command_items_from_projected_thread(&mut thread);
     if let Some(token_usage) = display_snapshot.token_usage.clone().map(Into::into) {
         thread.token_usage = Some(token_usage);
     }
@@ -1321,11 +1321,94 @@ fn is_terminal_agent_status(status: &AgentStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codex_utils_absolute_path::test_support::PathBufExt;
+    use codex_utils_absolute_path::test_support::test_path_buf;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
     use thread_service_api::ThreadRuntimeStatus;
     use tokio::sync::Barrier;
+
+    #[test]
+    fn projected_active_commands_are_identical_with_and_without_turns() {
+        let thread_id = ThreadId::new();
+        let live_snapshot = LiveThreadSnapshot {
+            info: thread_service_api::LiveThreadInfo {
+                session_id: thread_id.into(),
+                rollout_path: None,
+            },
+            config_snapshot: ThreadConfigSnapshot {
+                model: "gpt-5".to_string(),
+                model_provider_id: "openai".to_string(),
+                service_tier: None,
+                approval_policy: protocol::protocol::AskForApproval::OnRequest,
+                approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+                permission_profile: protocol::models::PermissionProfile::Disabled,
+                active_permission_profile: None,
+                cwd: test_path_buf("/tmp").abs(),
+                workspace_roots: Vec::new(),
+                profile_workspace_roots: Vec::new(),
+                ephemeral: false,
+                reasoning_effort: None,
+                personality: None,
+                session_source: protocol::protocol::SessionSource::Cli,
+                root_agent_path: None,
+                root_agent_role: None,
+                thread_source: None,
+            },
+        };
+        let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
+            items: vec![RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
+                protocol::protocol::ExecCommandBeginEvent {
+                    call_id: "exec-running".to_string(),
+                    started_at_ms: 1_000,
+                    process_id: Some("process-1".to_string()),
+                    turn_id: "turn-1".to_string(),
+                    command: vec!["cargo".to_string(), "test".to_string()],
+                    cwd: test_path_buf("/tmp").abs(),
+                    parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
+                        cmd: "cargo test".to_string(),
+                    }],
+                    source: protocol::protocol::ExecCommandSource::Agent,
+                    interaction_input: None,
+                    initial_wait_ms: Some(1_000),
+                    notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
+                },
+            ))],
+            presentation: thread_service_api::LiveThreadPresentationSnapshot {
+                preview: "running command".to_string(),
+                name: Some("Thread".to_string()),
+                created_at: 1,
+                updated_at: 2,
+                cli_version: "0.0.0".to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let with_turns = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot,
+            &display_snapshot,
+            true,
+        );
+        let without_turns = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot,
+            &display_snapshot,
+            false,
+        );
+        let mut expected_without_turns = with_turns.clone();
+        expected_without_turns.turns.clear();
+
+        assert_eq!(
+            without_turns.active_command_items,
+            with_turns.active_command_items
+        );
+        assert_eq!(without_turns, expected_without_turns);
+        assert!(!with_turns.turns.is_empty());
+        assert!(without_turns.turns.is_empty());
+    }
 
     #[tokio::test]
     async fn bounded_collection_runs_concurrently_and_preserves_row_order() {

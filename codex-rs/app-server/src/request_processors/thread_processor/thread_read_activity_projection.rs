@@ -331,24 +331,32 @@ pub(super) fn apply_runtime_activity_items_from_persisted_turns(thread: &mut Thr
     apply_runtime_activity_items_from_turns(thread, &persisted_turns);
 }
 
-pub(super) fn apply_active_command_items_from_rollout_items(
-    thread: &mut Thread,
-    rollout_items: &[RolloutItem],
-) {
+pub(super) fn apply_active_command_items_from_projected_thread(thread: &mut Thread) {
     let mut seen = HashSet::new();
-    let active_command_items = build_display_turns_from_rollout_items(rollout_items)
-        .into_iter()
-        .flat_map(|turn| turn.items)
-        .filter(|item| {
-            matches!(
+    let active_command_items = thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .chain(
+            thread
+                .active_command_items
+                .iter()
+                .flat_map(|items| items.iter()),
+        )
+        .filter_map(|item| {
+            if matches!(
                 item,
                 ThreadItem::CommandExecution {
                     status: CommandExecutionStatus::InProgress,
                     ..
                 }
-            )
+            ) && seen.insert(item.id().to_string())
+            {
+                Some(item.clone())
+            } else {
+                None
+            }
         })
-        .filter(|item| seen.insert(item.id().to_string()))
         .collect();
     thread.active_command_items = Some(active_command_items);
     reconcile_command_execution_exit_notifications(thread);
@@ -912,23 +920,22 @@ mod restore_persisted_injected_context_turns_tests {
         RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: ThreadId::new(),
             turn_id: turn_id.to_string(),
-            item: protocol::items::TurnItem::AgentMessage(
-                protocol::items::AgentMessageItem {
-                    id: id.to_string(),
-                    content: vec![protocol::items::AgentMessageContent::Text {
-                        text: text.to_string(),
-                    }],
-                    phase: None,
-                    memory_citation: None,
-                },
-            ),
+            item: protocol::items::TurnItem::AgentMessage(protocol::items::AgentMessageItem {
+                id: id.to_string(),
+                content: vec![protocol::items::AgentMessageContent::Text {
+                    text: text.to_string(),
+                }],
+                phase: None,
+                memory_citation: None,
+            }),
             completed_at_ms: 3_002,
         }))
     }
 
     fn apply_rollout_command_projection(thread: &mut Thread, rollout_items: &[RolloutItem]) {
+        thread.active_command_items = None;
         populate_projected_display_turns_from_rollout_items(thread, rollout_items);
-        apply_active_command_items_from_rollout_items(thread, rollout_items);
+        apply_active_command_items_from_projected_thread(thread);
     }
 
     fn turn(id: &str, items: Vec<ThreadItem>) -> Turn {
@@ -1574,7 +1581,10 @@ mod restore_persisted_injected_context_turns_tests {
         let turns = vec![
             turn(
                 "turn-old",
-                vec![agent_message_item("old-message", "old output")],
+                vec![command_execution_item(
+                    "exec-before-compact",
+                    CommandExecutionStatus::InProgress,
+                )],
             ),
             turn("turn-compact", vec![context_compaction_item("compact-1")]),
             turn("active-subscriptions", vec![subscription.clone()]),
@@ -1582,6 +1592,7 @@ mod restore_persisted_injected_context_turns_tests {
         ];
 
         apply_projected_display_turns(&mut thread, turns);
+        apply_active_command_items_from_projected_thread(&mut thread);
 
         assert_eq!(
             thread
@@ -1593,6 +1604,38 @@ mod restore_persisted_injected_context_turns_tests {
         );
         assert_eq!(thread.active_subscription_items, Some(vec![subscription]));
         assert_eq!(thread.active_command_items, Some(vec![command]));
+    }
+
+    #[test]
+    fn projected_active_commands_keep_turn_then_sidecar_first_seen_order() {
+        let turn_first =
+            command_execution_item("exec-turn-first", CommandExecutionStatus::InProgress);
+        let turn_second =
+            command_execution_item("exec-turn-second", CommandExecutionStatus::InProgress);
+        let sidecar_last =
+            command_execution_item("exec-sidecar-last", CommandExecutionStatus::InProgress);
+        let mut thread = thread_with_turns(vec![
+            turn(
+                "turn-1",
+                vec![
+                    turn_first.clone(),
+                    command_execution_item("exec-completed", CommandExecutionStatus::Completed),
+                ],
+            ),
+            turn("turn-2", vec![turn_second.clone()]),
+        ]);
+        thread.active_command_items = Some(vec![
+            turn_first.clone(),
+            sidecar_last.clone(),
+            turn_second.clone(),
+        ]);
+
+        apply_active_command_items_from_projected_thread(&mut thread);
+
+        assert_eq!(
+            thread.active_command_items,
+            Some(vec![turn_first, turn_second, sidecar_last])
+        );
     }
 
     #[test]
