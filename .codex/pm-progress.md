@@ -150,7 +150,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `f292b92a6`; independent of performance-179
   files: `codex-rs/model-service/src` normal sampling request preparation/transport retry path excluding model catalog/cache/provider discovery
   base_commit: f292b92a6
-  status: completed_on_dev
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one repeated deep clone, serialization or request-body projection of the same immutable model input within one normal sampling attempt or transport retry, with a narrow model-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude thread-service history creation, app-server thread read, model catalog/cache, protocol/schema/provider capability changes and cross-request caches.
   go_gate: GO requires a reachable production request chain, identical payload work repeated without mutation, exact retry/idempotency/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -161,9 +161,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: In private model-service prompt code, let the shell-output reserializer accept a one-pass mutable ResponseItem iterator or the tuple-item projection, then pass `prepared.iter_mut().map(|(item, _)| item)`. Preserve source sidecar alignment and the existing call-before-output/first-output-only state machine.
   invariants: Item/source order and cardinality, freeform gating, call type recognition, malformed output passthrough, duplicate-output behavior, structured text bytes, HTTP/WS payload identity, telemetry and retry/idempotency remain exact.
   blocker_resolution: Discovery ran on owner_main. Owner_dev fast-forwarded to `f292b92a6`, reused fixed reviewer `/self/owner_dev/reviewer`, and retained request rebuilding on every attempt.
-  next_action: Merge the single performance-180 dev commit to canonical main.
+  next_action: Include canonical merge `c1990a8cf0f2be350aaaf8e0d5907f0101b76039` in the next batched Runtime Capsule delivery and verify installed release identity.
   validation: Initial and final exact-diff static reviews PASS. `rustfmt --edition 2024` on both changed Rust files (stable-only imports_granularity warning); focused reserializer tests 6/6; formatted gate/source tests 2/2; `cargo test -p model-service --test clients` 9/9; `cargo test -p model-service --test responses_websocket_stale_retry` 16/16; `cargo check -p model-service` PASS; `git diff --check` PASS. Cargo.lock restored clean.
-  commit: single dev commit recorded in branch history
+  commit: dev `5f30d959339d3c6d5fa4f09b2a335e6e3f90d17e`; canonical merge `c1990a8cf0f2be350aaaf8e0d5907f0101b76039`; pending_capsule_delivery
 
 - id: performance-179-live-thread-read-projection-discovery
   owner: /self/owner_dev
