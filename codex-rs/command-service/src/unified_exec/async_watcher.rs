@@ -198,19 +198,6 @@ pub(crate) fn spawn_exit_watcher(
             )
             .await;
             let completed_at_ms = now_unix_timestamp_ms();
-            let event = exec_end_event_for_unified_exec(
-                call_id.clone(),
-                turn_ref.runtime_turn_id_str().to_string(),
-                command.clone(),
-                cwd.clone(),
-                process_id_for_event.clone(),
-                output.clone(),
-                duration,
-                initial_wait_ms,
-                command_notification_filter_to_protocol(notify_on),
-                status,
-                completed_at_ms,
-            );
             let notification_output = resolve_exit_notification_output(
                 &transcript,
                 &exit_notification_output,
@@ -218,10 +205,23 @@ pub(crate) fn spawn_exit_watcher(
                 failure_message.as_deref(),
             )
             .await;
+            let exit_code = output.exit_code;
             let item = command_exit_notification_item(
                 &call_id,
                 notification_output,
-                output.exit_code,
+                exit_code,
+                completed_at_ms,
+            );
+            let event = exec_end_event_for_unified_exec(
+                call_id.clone(),
+                turn_ref.runtime_turn_id_str().to_string(),
+                command.clone(),
+                cwd.clone(),
+                process_id_for_event.clone(),
+                output,
+                initial_wait_ms,
+                command_notification_filter_to_protocol(notify_on),
+                status,
                 completed_at_ms,
             );
             let _ = session_ref
@@ -300,12 +300,20 @@ fn exec_end_event_for_unified_exec(
     cwd: AbsolutePathBuf,
     process_id: Option<String>,
     output: ExecToolCallOutput,
-    duration: Duration,
     initial_wait_ms: u64,
     notify_on: ExecCommandNotifyOn,
     status: ExecCommandStatus,
     completed_at_ms: i64,
 ) -> EventMsg {
+    let ExecToolCallOutput {
+        exit_code,
+        stdout,
+        stderr,
+        aggregated_output,
+        duration,
+        timed_out: _,
+    } = output;
+    let formatted_output = aggregated_output.text;
     EventMsg::ExecCommandEnd(ExecCommandEndEvent {
         call_id,
         process_id,
@@ -318,12 +326,12 @@ fn exec_end_event_for_unified_exec(
         interaction_input: None,
         initial_wait_ms: Some(initial_wait_ms),
         notify_on: Some(notify_on),
-        stdout: output.stdout.text.clone(),
-        stderr: output.stderr.text.clone(),
-        aggregated_output: output.aggregated_output.text.clone(),
-        exit_code: output.exit_code,
+        stdout: stdout.text,
+        stderr: stderr.text,
+        aggregated_output: formatted_output.clone(),
+        exit_code,
         duration,
-        formatted_output: output.aggregated_output.text,
+        formatted_output,
         status,
     })
 }
