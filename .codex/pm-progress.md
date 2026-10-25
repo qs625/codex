@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `34caaed6e`; follows installed display-ownership tranche but changes no shared contract
   files: `codex-rs/app-server/src/request_processors/thread_processor/thread_read_activity_projection.rs` loaded `thread/read` typed-turn activity extraction and direct tests only
   base_commit: 34caaed6e
-  status: implementation_in_progress
+  status: merged_pending_capsule_delivery
   objective: Identify at most one repeated full-display/history clone or O(items) projection of the same immutable live snapshot within one loaded-thread read request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace authoritative live snapshot acquisition and one projection to each wire response. Exclude cold/persisted restore, lifecycle routing changes, schema, pagination, UI, caching and thread-provider redesign.
   go_gate: GO requires a reachable production request, identical payload-sized work repeated after one stable live snapshot, exact include-turns/active-item/usage/error evidence, a simplest sufficient existing-boundary fix and deterministic structural coverage.
@@ -47,9 +47,12 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   rejected: The mutex-release snapshot clone is required; rollout-to-typed projection and stats/lifecycle/usage/subscription scans derive distinct facts; active command cloning from ordinary turns supplies a distinct response field; `thread/turns/list` has no selected clone and its compaction-aware clone lacks a narrow local seam.
   design: Keep the borrowed helper for restore/merge callers. On the loaded read path, take ownership of `thread.turns` with `mem::take`, stable-partition in one pass, move ordinary Turns back and synthetic items into their final active fields, then run the same exit reconciliation. Preserve absent-vs-present fields and encounter order.
   review: Pre-design GO/PASS. Use stable owned partition with separate presence flags, then preserve exit reconciliation order. The existing similarly named helper also has a cold persisted-read caller; that caller must remain on the borrowed path, and only the loaded/projected entry may use the new owned extraction.
-  next_action: Owner implements the loaded-only owned extraction, runs focused/full app-server checks and build, obtains exact-diff/final review and commits in the dev checkout.
-  validation: discovery and pre-design review complete; implementation validation pending
-  commit: none
+  implementation: The loaded typed-display path now takes ownership of projected turns, stably partitions ordinary and synthetic activity turns, moves payloads into their final fields, and then runs the existing exit reconciliation. The cold persisted-read caller remains on the borrowed helper.
+  review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
+  next_action: Batch into the next complete Runtime Capsule delivery; current installed release is `sha256:a50a725aa62307e737121894dfbc063ce0b5a03fd9573f009c406e2ece7be544`.
+  validation: owned partition tests 3 PASS; includeTurns regression PASS; `cargo check -p app-server` PASS; non-release app-server build PASS; target rustfmt and diff check PASS. Full app-server reported 539 PASS, 6 unrelated baseline failures and 1 ignored.
+  commit: dev `7a21e2050038eb5713ce9cf2ac6dbf387f9cd36d`; canonical merge `0de2d7014`
+  pending_capsule_delivery: canonical `0de2d7014`; installed source remains `c8c229eed83cedec7e19805fc12aeedd5e9a4f27`
 
 - id: performance-193-tool-output-fanout-hotspot-discovery
   owner: /self/owner_dev
