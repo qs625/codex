@@ -873,6 +873,239 @@ mod thread_processor_behavior_tests {
             .collect()
     }
 
+    fn pagination_turns(ids: &[&str]) -> Vec<Turn> {
+        ids.iter()
+            .map(|id| completed_turn(id, Vec::new()))
+            .collect()
+    }
+
+    fn pagination_turn_ids(page: &ThreadTurnsPage) -> Vec<&str> {
+        page.turns.iter().map(|turn| turn.id.as_str()).collect()
+    }
+
+    fn pagination_cursor(turn_id: &str, include_anchor: bool) -> String {
+        serialize_thread_turns_cursor(turn_id, include_anchor).expect("cursor should serialize")
+    }
+
+    fn assert_pagination_cursor(
+        cursor: Option<&str>,
+        expected_turn_id: &str,
+        expected_include_anchor: bool,
+    ) {
+        let cursor = cursor.expect("expected cursor");
+        parse_thread_turns_cursor(cursor).expect("cursor should parse");
+        let parsed: serde_json::Value =
+            serde_json::from_str(cursor).expect("cursor JSON should parse");
+        assert_eq!(parsed["turnId"], expected_turn_id);
+        assert_eq!(parsed["includeAnchor"], expected_include_anchor);
+    }
+
+    #[test]
+    fn paginate_thread_turns_empty_input_precedes_cursor_validation() {
+        let page =
+            paginate_thread_turns(Vec::new(), Some("not-json"), Some(0), SortDirection::Desc)
+                .expect("empty input should return before cursor validation");
+
+        assert!(page.turns.is_empty());
+        assert_eq!(page.next_cursor, None);
+        assert_eq!(page.backwards_cursor, None);
+    }
+
+    #[test]
+    fn paginate_thread_turns_single_turn_preserves_anchor_semantics() {
+        for sort_direction in [SortDirection::Asc, SortDirection::Desc] {
+            let first_page =
+                paginate_thread_turns(pagination_turns(&["only"]), None, Some(1), sort_direction)
+                    .expect("first page");
+            assert_eq!(pagination_turn_ids(&first_page), vec!["only"]);
+            assert_eq!(first_page.next_cursor, None);
+            assert_pagination_cursor(first_page.backwards_cursor.as_deref(), "only", true);
+
+            let included = paginate_thread_turns(
+                pagination_turns(&["only"]),
+                Some(&pagination_cursor("only", true)),
+                Some(1),
+                sort_direction,
+            )
+            .expect("included anchor page");
+            assert_eq!(pagination_turn_ids(&included), vec!["only"]);
+            assert_eq!(included.next_cursor, None);
+            assert_pagination_cursor(included.backwards_cursor.as_deref(), "only", true);
+
+            let excluded = paginate_thread_turns(
+                pagination_turns(&["only"]),
+                Some(&pagination_cursor("only", false)),
+                Some(1),
+                sort_direction,
+            )
+            .expect("excluded anchor page");
+            assert!(excluded.turns.is_empty());
+            assert_eq!(excluded.next_cursor, None);
+            assert_eq!(excluded.backwards_cursor, None);
+        }
+    }
+
+    #[test]
+    fn paginate_thread_turns_pages_ascending_and_round_trips_backwards() {
+        let ids = ["0", "1", "2", "3", "4"];
+        let first =
+            paginate_thread_turns(pagination_turns(&ids), None, Some(2), SortDirection::Asc)
+                .expect("ascending first page");
+        assert_eq!(pagination_turn_ids(&first), vec!["0", "1"]);
+        assert_pagination_cursor(first.backwards_cursor.as_deref(), "0", true);
+        assert_pagination_cursor(first.next_cursor.as_deref(), "1", false);
+
+        let middle = paginate_thread_turns(
+            pagination_turns(&ids),
+            first.next_cursor.as_deref(),
+            Some(2),
+            SortDirection::Asc,
+        )
+        .expect("ascending middle page");
+        assert_eq!(pagination_turn_ids(&middle), vec!["2", "3"]);
+        assert_pagination_cursor(middle.backwards_cursor.as_deref(), "2", true);
+        assert_pagination_cursor(middle.next_cursor.as_deref(), "3", false);
+
+        let last = paginate_thread_turns(
+            pagination_turns(&ids),
+            middle.next_cursor.as_deref(),
+            Some(2),
+            SortDirection::Asc,
+        )
+        .expect("ascending last page");
+        assert_eq!(pagination_turn_ids(&last), vec!["4"]);
+        assert_eq!(last.next_cursor, None);
+        assert_pagination_cursor(last.backwards_cursor.as_deref(), "4", true);
+
+        let backwards = paginate_thread_turns(
+            pagination_turns(&ids),
+            middle.backwards_cursor.as_deref(),
+            Some(2),
+            SortDirection::Desc,
+        )
+        .expect("descending backwards page");
+        assert_eq!(pagination_turn_ids(&backwards), vec!["2", "1"]);
+    }
+
+    #[test]
+    fn paginate_thread_turns_pages_descending_and_round_trips_backwards() {
+        let ids = ["0", "1", "2", "3", "4"];
+        let first =
+            paginate_thread_turns(pagination_turns(&ids), None, Some(2), SortDirection::Desc)
+                .expect("descending first page");
+        assert_eq!(pagination_turn_ids(&first), vec!["4", "3"]);
+        assert_pagination_cursor(first.backwards_cursor.as_deref(), "4", true);
+        assert_pagination_cursor(first.next_cursor.as_deref(), "3", false);
+
+        let middle = paginate_thread_turns(
+            pagination_turns(&ids),
+            first.next_cursor.as_deref(),
+            Some(2),
+            SortDirection::Desc,
+        )
+        .expect("descending middle page");
+        assert_eq!(pagination_turn_ids(&middle), vec!["2", "1"]);
+        assert_pagination_cursor(middle.backwards_cursor.as_deref(), "2", true);
+        assert_pagination_cursor(middle.next_cursor.as_deref(), "1", false);
+
+        let last = paginate_thread_turns(
+            pagination_turns(&ids),
+            middle.next_cursor.as_deref(),
+            Some(2),
+            SortDirection::Desc,
+        )
+        .expect("descending last page");
+        assert_eq!(pagination_turn_ids(&last), vec!["0"]);
+        assert_eq!(last.next_cursor, None);
+        assert_pagination_cursor(last.backwards_cursor.as_deref(), "0", true);
+
+        let backwards = paginate_thread_turns(
+            pagination_turns(&ids),
+            middle.backwards_cursor.as_deref(),
+            Some(2),
+            SortDirection::Asc,
+        )
+        .expect("ascending backwards page");
+        assert_eq!(pagination_turn_ids(&backwards), vec!["2", "3"]);
+    }
+
+    #[test]
+    fn paginate_thread_turns_preserves_cursor_errors_and_first_duplicate_anchor() {
+        let malformed = match paginate_thread_turns(
+            pagination_turns(&["0"]),
+            Some("not-json"),
+            Some(1),
+            SortDirection::Asc,
+        ) {
+            Ok(_) => panic!("malformed cursor should fail"),
+            Err(err) => err,
+        };
+        assert_eq!(malformed.message, "invalid cursor: not-json");
+
+        let missing_cursor = pagination_cursor("missing", false);
+        let missing = match paginate_thread_turns(
+            pagination_turns(&["0"]),
+            Some(&missing_cursor),
+            Some(1),
+            SortDirection::Asc,
+        ) {
+            Ok(_) => panic!("missing anchor should fail"),
+            Err(err) => err,
+        };
+        assert_eq!(
+            missing.message,
+            "invalid cursor: anchor turn is no longer present"
+        );
+
+        let duplicate_cursor = pagination_cursor("duplicate", false);
+        let duplicate = paginate_thread_turns(
+            pagination_turns(&["duplicate", "1", "duplicate", "3"]),
+            Some(&duplicate_cursor),
+            Some(3),
+            SortDirection::Asc,
+        )
+        .expect("duplicate anchor page");
+        assert_eq!(pagination_turn_ids(&duplicate), vec!["1", "duplicate", "3"]);
+    }
+
+    #[test]
+    fn paginate_thread_turns_clamps_limits_and_preserves_cursor_bytes() {
+        let ids = (0..105).map(|index| index.to_string()).collect::<Vec<_>>();
+        let id_refs = ids.iter().map(String::as_str).collect::<Vec<_>>();
+
+        let zero = paginate_thread_turns(
+            pagination_turns(&id_refs),
+            None,
+            Some(0),
+            SortDirection::Asc,
+        )
+        .expect("zero limit page");
+        assert_eq!(pagination_turn_ids(&zero), vec!["0"]);
+
+        let default =
+            paginate_thread_turns(pagination_turns(&id_refs), None, None, SortDirection::Asc)
+                .expect("default limit page");
+        assert_eq!(default.turns.len(), THREAD_TURNS_DEFAULT_LIMIT);
+        assert_eq!(
+            default.next_cursor.as_deref(),
+            Some(r#"{"turnId":"24","includeAnchor":false}"#)
+        );
+        assert_eq!(
+            default.backwards_cursor.as_deref(),
+            Some(r#"{"turnId":"0","includeAnchor":true}"#)
+        );
+
+        let maximum = paginate_thread_turns(
+            pagination_turns(&id_refs),
+            None,
+            Some(101),
+            SortDirection::Asc,
+        )
+        .expect("maximum limit page");
+        assert_eq!(maximum.turns.len(), THREAD_TURNS_MAX_LIMIT);
+        assert_pagination_cursor(maximum.next_cursor.as_deref(), "99", false);
+    }
+
     #[test]
     fn populate_thread_turns_from_history_keeps_persisted_completed_command_when_no_live_turn() {
         let mut thread = completed_thread();

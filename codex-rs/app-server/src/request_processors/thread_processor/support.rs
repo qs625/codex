@@ -78,51 +78,65 @@ pub(super) fn paginate_thread_turns(
         ));
     }
 
-    let mut keyed_turns: Vec<_> = turns.into_iter().enumerate().collect();
-    match sort_direction {
+    let turn_count = turns.len();
+    let (start, end, reverse_page) = match sort_direction {
         SortDirection::Asc => {
-            if let (Some(anchor), Some(anchor_index)) = (anchor.as_ref(), anchor_index) {
-                keyed_turns.retain(|(index, _)| {
-                    if anchor.include_anchor {
-                        *index >= anchor_index
-                    } else {
-                        *index > anchor_index
-                    }
-                });
-            }
+            let start = match (anchor.as_ref(), anchor_index) {
+                (Some(anchor), Some(anchor_index)) if anchor.include_anchor => anchor_index,
+                (Some(_), Some(anchor_index)) => anchor_index + 1,
+                _ => 0,
+            };
+            let end = turn_count.min(start.saturating_add(page_size));
+            (start, end, false)
         }
         SortDirection::Desc => {
-            keyed_turns.reverse();
-            if let (Some(anchor), Some(anchor_index)) = (anchor.as_ref(), anchor_index) {
-                keyed_turns.retain(|(index, _)| {
-                    if anchor.include_anchor {
-                        *index <= anchor_index
-                    } else {
-                        *index < anchor_index
-                    }
-                });
-            }
+            let end = match (anchor.as_ref(), anchor_index) {
+                (Some(anchor), Some(anchor_index)) if anchor.include_anchor => anchor_index + 1,
+                (Some(_), Some(anchor_index)) => anchor_index,
+                _ => turn_count,
+            };
+            (end.saturating_sub(page_size), end, true)
         }
+    };
+
+    let page_len = end - start;
+    let more_turns_available = match sort_direction {
+        SortDirection::Asc => end < turn_count,
+        SortDirection::Desc => start > 0,
+    };
+    let (backwards_index, next_index) = if page_len == 0 {
+        (None, None)
+    } else {
+        match sort_direction {
+            SortDirection::Asc => (
+                Some(start),
+                more_turns_available.then_some(end.saturating_sub(1)),
+            ),
+            SortDirection::Desc => (
+                Some(end.saturating_sub(1)),
+                more_turns_available.then_some(start),
+            ),
+        }
+    };
+    let backwards_cursor = backwards_index
+        .map(|index| {
+            serialize_thread_turns_cursor(&turns[index].id, /*include_anchor*/ true)
+        })
+        .transpose()?;
+    let next_cursor = next_index
+        .map(|index| {
+            serialize_thread_turns_cursor(&turns[index].id, /*include_anchor*/ false)
+        })
+        .transpose()?;
+
+    let mut page_turns = Vec::with_capacity(page_len);
+    page_turns.extend(turns.into_iter().skip(start).take(page_len));
+    if reverse_page {
+        page_turns.reverse();
     }
 
-    let more_turns_available = keyed_turns.len() > page_size;
-    keyed_turns.truncate(page_size);
-    let backwards_cursor = keyed_turns
-        .first()
-        .map(|(_, turn)| serialize_thread_turns_cursor(&turn.id, /*include_anchor*/ true))
-        .transpose()?;
-    let next_cursor = if more_turns_available {
-        keyed_turns
-            .last()
-            .map(|(_, turn)| serialize_thread_turns_cursor(&turn.id, /*include_anchor*/ false))
-            .transpose()?
-    } else {
-        None
-    };
-    let turns = keyed_turns.into_iter().map(|(_, turn)| turn).collect();
-
     Ok(ThreadTurnsPage {
-        turns,
+        turns: page_turns,
         next_cursor,
         backwards_cursor,
     })
