@@ -1907,6 +1907,25 @@ impl RolloutWriterState {
         let mut written_count = 0usize;
         let mut write_result = Ok(());
         while written_count < self.pending_items.len() {
+            if !matches!(
+                &self.pending_items[written_count],
+                RolloutItem::Compacted(_)
+            ) {
+                let (pending_items, writer) = (&self.pending_items, &mut self.writer);
+                let Some(writer) = writer.as_mut() else {
+                    return Err(IoError::other("rollout writer is not open"));
+                };
+                if let Err(err) = writer
+                    .write_rollout_item(&pending_items[written_count])
+                    .await
+                {
+                    write_result = Err(err);
+                    break;
+                }
+                written_count += 1;
+                continue;
+            }
+
             let item = self.pending_items[written_count].clone();
             let compacted_item = match &item {
                 RolloutItem::Compacted(compacted) => Some(compacted.clone()),

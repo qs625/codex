@@ -1253,6 +1253,107 @@ async fn writer_state_retries_write_error_before_reporting_flush_success() -> st
 }
 
 #[tokio::test]
+async fn ordinary_pending_items_preserve_payload_order_and_single_lines() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("rollout.jsonl");
+    let append_file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&rollout_path)?;
+    let thread_id = ThreadId::new();
+    let mut state = RolloutWriterState::new(
+        Some(tokio::fs::File::from_std(append_file)),
+        /*deferred_log_file_info*/ None,
+        /*meta*/ None,
+        home.path().to_path_buf(),
+        rollout_path.clone(),
+        std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
+        SegmentChain::new(rollout_path.clone(), thread_id),
+    );
+    let first_message = format!("first-{}", "a".repeat(1024 * 1024));
+    let second_message = format!("second-{}", "b".repeat(1024 * 1024));
+    state.add_items(vec![
+        RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
+            message: first_message.clone(),
+            phase: None,
+            memory_citation: None,
+        })),
+        RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
+            message: second_message.clone(),
+            phase: None,
+            memory_citation: None,
+        })),
+    ]);
+
+    state.write_pending_items_once().await?;
+
+    assert!(state.pending_items.is_empty());
+    let bytes = std::fs::read(&rollout_path)?;
+    assert_eq!(bytes.last(), Some(&b'\n'));
+    assert_eq!(bytes.iter().filter(|byte| **byte == b'\n').count(), 2);
+    let (items, _, parse_errors) = RolloutRecorder::load_rollout_items(&rollout_path).await?;
+    assert_eq!(parse_errors, 0);
+    assert!(matches!(
+        items.as_slice(),
+        [
+            RolloutItem::EventMsg(EventMsg::AgentMessage(first)),
+            RolloutItem::EventMsg(EventMsg::AgentMessage(second)),
+        ] if first.message == first_message && second.message == second_message
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn ordinary_write_failure_retains_current_item_and_suffix_for_retry() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("rollout.jsonl");
+    File::create(&rollout_path)?;
+    let read_only_file = std::fs::OpenOptions::new().read(true).open(&rollout_path)?;
+    let thread_id = ThreadId::new();
+    let mut state = RolloutWriterState::new(
+        Some(tokio::fs::File::from_std(read_only_file)),
+        /*deferred_log_file_info*/ None,
+        /*meta*/ None,
+        home.path().to_path_buf(),
+        rollout_path.clone(),
+        std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
+        SegmentChain::new(rollout_path.clone(), thread_id),
+    );
+    state.add_items(vec![
+        RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
+            message: "first-after-retry".to_string(),
+            phase: None,
+            memory_citation: None,
+        })),
+        RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
+            message: "second-after-retry".to_string(),
+            phase: None,
+            memory_citation: None,
+        })),
+    ]);
+
+    state
+        .write_pending_items_once()
+        .await
+        .expect_err("read-only writer should reject the first item");
+    assert_eq!(state.pending_items.len(), 2);
+    state.writer = None;
+
+    state.write_pending_once().await?;
+
+    assert!(state.pending_items.is_empty());
+    let text = std::fs::read_to_string(&rollout_path)?;
+    assert_eq!(text.matches("first-after-retry").count(), 1);
+    assert_eq!(text.matches("second-after-retry").count(), 1);
+    assert!(
+        text.find("first-after-retry")
+            .zip(text.find("second-after-retry"))
+            .is_some_and(|(first, second)| first < second)
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn list_threads_db_disabled_does_not_skip_paginated_items() -> std::io::Result<()> {
     let home = TempDir::new().expect("temp dir");
     let config = test_config(home.path());
