@@ -46,6 +46,26 @@ Performance tranches 239–242 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: performance-246-thread-list-metadata-page-ownership-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `d5a07f0b7`; independent of pending memory-service optimization and closed rollout-history audit
+  files: state-db-only `thread/list` metadata query, row decoding/filtering/sorting, cursor/page construction, response handoff and direct tests only
+  base_commit: d5a07f0b7
+  status: in_progress_read_only_discovery
+  objective: Identify at most one repeated full metadata-page Vec clone, deep row projection, serialization or equivalent traversal after authoritative state-db rows are selected and before the `thread/list` result is owned by the caller; otherwise return NO-GO.
+  design_intent: Remove one O(page rows or metadata payload-size) cost at an existing navigation-read ownership boundary while preserving the metadata-only startup contract.
+  problem_model: SQL row decoding, filtering, deterministic ordering, lifecycle/agent-tree enrichment, cursor derivation and API projection may legitimately be distinct. A candidate exists only when the same finalized metadata facts are copied or traversed twice for the same purpose and representation.
+  invariants: `useStateDbOnly: true` remains history-free; query predicates, archived/source/provider filters, deterministic ordering, page limit/cursor, cwd/project grouping, agent hierarchy/lifecycle fields, typed values, cold/live authority, cancellation and DB error timing remain exact.
+  forbidden_paths: No rollout/history read, no loaded conversation snapshot, no persisted/live merge, no schema/query-index migration, no pagination widening, no cache/state, no protocol change, no eager all-thread materialization and no wall-clock-only claim.
+  go_gate: GO requires complete state-db query→row decode/filter/order/enrichment→page/cursor→result consumer closure, exact before/after full-row clone/projection/traversal/allocation counts, proof of same representation/purpose, simplest existing-boundary move/borrow/reuse, fixed reviewer predesign PASS and focused empty/single/full/multi-page, filter combinations, stable cursor/order, agent hierarchy/lifecycle, cancellation and DB failure coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-245-rollout-read-page-ownership-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
