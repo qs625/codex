@@ -46,7 +46,6 @@ use protocol::protocol::ThreadSkill;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TokenUsageInfo;
 use protocol::protocol::W3cTraceContext;
-use protocol::subscriptions::PersistedSubscription;
 use skill_service_api::SkillWatchPath;
 use state_api::ExternalGoalSet;
 use state_api::SharedStateDbRuntime;
@@ -196,7 +195,6 @@ pub struct LiveThreadDisplaySnapshot {
     pub items: Vec<RolloutItem>,
     pub token_usage: Option<TokenUsageInfo>,
     pub context_usage: Option<ThreadContextUsage>,
-    pub active_subscriptions: Vec<PersistedSubscription>,
     pub active_subscription_events_start: usize,
     pub presentation: LiveThreadPresentationSnapshot,
 }

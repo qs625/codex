@@ -2409,16 +2409,14 @@ impl Session {
             let presentation = self.display_presentation.lock().await;
             (display_items.clone(), presentation.clone())
         };
-        let active_subscription_snapshot = items
+        let active_subscription_events_start = items
             .iter()
             .enumerate()
             .rev()
             .find_map(|(index, item)| match item {
-                RolloutItem::SessionMeta(meta) => meta
-                    .meta
-                    .subscriptions
-                    .clone()
-                    .map(|subscriptions| (subscriptions, index + 1)),
+                RolloutItem::SessionMeta(meta) if meta.meta.subscriptions.is_some() => {
+                    Some(index + 1)
+                }
                 _ => None,
             })
             .unwrap_or_default();
@@ -2429,8 +2427,7 @@ impl Session {
             items,
             token_usage: usage.token_usage,
             context_usage: usage.context_usage,
-            active_subscriptions: active_subscription_snapshot.0,
-            active_subscription_events_start: active_subscription_snapshot.1,
+            active_subscription_events_start,
             presentation,
         }
     }
