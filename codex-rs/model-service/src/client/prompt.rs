@@ -307,27 +307,21 @@ struct ExecOutputMetadataJson {
 
 fn parse_structured_shell_output(raw: &str) -> Option<String> {
     let parsed: ExecOutputJson = serde_json::from_str(raw).ok()?;
-    Some(build_structured_output(&parsed))
+    Some(build_structured_output(parsed))
 }
 
-fn build_structured_output(parsed: &ExecOutputJson) -> String {
-    let mut sections = Vec::new();
-    sections.push(format!("Exit code: {}", parsed.metadata.exit_code));
-    sections.push(format!(
-        "Wall time: {} seconds",
-        parsed.metadata.duration_seconds
-    ));
-
-    let mut output = parsed.output.clone();
-    if let Some((stripped, total_lines)) = strip_total_output_header(&parsed.output) {
-        sections.push(format!("Total output lines: {total_lines}"));
-        output = stripped.to_string();
+fn build_structured_output(parsed: ExecOutputJson) -> String {
+    if let Some((output, total_lines)) = strip_total_output_header(&parsed.output) {
+        format!(
+            "Exit code: {}\nWall time: {} seconds\nTotal output lines: {total_lines}\nOutput:\n{output}",
+            parsed.metadata.exit_code, parsed.metadata.duration_seconds
+        )
+    } else {
+        format!(
+            "Exit code: {}\nWall time: {} seconds\nOutput:\n{}",
+            parsed.metadata.exit_code, parsed.metadata.duration_seconds, parsed.output
+        )
     }
-
-    sections.push("Output:".to_string());
-    sections.push(output);
-
-    sections.join("\n")
 }
 
 fn strip_total_output_header(output: &str) -> Option<(&str, u32)> {
