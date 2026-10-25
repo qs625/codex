@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `34caaed6e`; follows installed display-ownership tranche but changes no shared contract
   files: `codex-rs/app-server/src/request_processors/thread_processor/thread_read_activity_projection.rs` loaded `thread/read` typed-turn activity extraction and direct tests only
   base_commit: 34caaed6e
-  status: go_pending_pre_design_review
+  status: implementation_in_progress
   objective: Identify at most one repeated full-display/history clone or O(items) projection of the same immutable live snapshot within one loaded-thread read request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace authoritative live snapshot acquisition and one projection to each wire response. Exclude cold/persisted restore, lifecycle routing changes, schema, pagination, UI, caching and thread-provider redesign.
   go_gate: GO requires a reachable production request, identical payload-sized work repeated after one stable live snapshot, exact include-turns/active-item/usage/error evidence, a simplest sufficient existing-boundary fix and deterministic structural coverage.
@@ -46,8 +46,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   discovery: GO. After the necessary authoritative live snapshot clone and rollout-to-typed-Turn projection, `apply_runtime_activity_items_from_persisted_turns` deep-clones every projected Turn/ThreadItem, scans the clone to extract synthetic activity turns, removes those turns from the original, and discards the ordinary clones. This affects includeTurns true and false.
   rejected: The mutex-release snapshot clone is required; rollout-to-typed projection and stats/lifecycle/usage/subscription scans derive distinct facts; active command cloning from ordinary turns supplies a distinct response field; `thread/turns/list` has no selected clone and its compaction-aware clone lacks a narrow local seam.
   design: Keep the borrowed helper for restore/merge callers. On the loaded read path, take ownership of `thread.turns` with `mem::take`, stable-partition in one pass, move ordinary Turns back and synthetic items into their final active fields, then run the same exit reconciliation. Preserve absent-vs-present fields and encounter order.
-  next_action: Fixed reviewer performs read-only pre-design review of aliasing, synthetic-turn classification/order, exit reconciliation and includeTurns behavior. No implementation before PASS.
-  validation: read-only live snapshot/projection trace complete; tracked clean; no tests/build required
+  review: Pre-design GO/PASS. Use stable owned partition with separate presence flags, then preserve exit reconciliation order. The existing similarly named helper also has a cold persisted-read caller; that caller must remain on the borrowed path, and only the loaded/projected entry may use the new owned extraction.
+  next_action: Owner implements the loaded-only owned extraction, runs focused/full app-server checks and build, obtains exact-diff/final review and commits in the dev checkout.
+  validation: discovery and pre-design review complete; implementation validation pending
   commit: none
 
 - id: performance-193-tool-output-fanout-hotspot-discovery
