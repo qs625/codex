@@ -24,6 +24,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-177-thread-turn-projection-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: pending only if implementation is approved; fixed `/self/owner_dev/reviewer`
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `61f541dd3`; independent of blocked performance-176
+  files: `codex-rs/thread-service/src/session` normal-turn production path excluding app-mention collection/resolution, compact/recovery state machines and already optimized active-turn usage identity
+  base_commit: 61f541dd3
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization, full-history projection or equivalent O(payload) CPU/allocation hotspot executed more than once during a normal turn, with a narrow existing owner and a simplest sufficient behavior-preserving fix; otherwise return NO-GO.
+  constraints: Read-only discovery. No product edits, no protocol/schema/provider/state-machine changes, no caching across turns, no background tasks, and no overlap with performance-176 app-mention files or semantics.
+  go_gate: GO requires a reachable production call chain, proof that the same immutable payload work repeats, exact consumer ownership and lifetime evidence, measurable structural before/after, and focused tests that cover normal, tool-follow-up, cancellation/error and large-payload paths.
+  invariants: Model-visible input/order/content, persisted history, live event ordering, retry/cancel/compact/recovery semantics, tool side effects and provider request construction remain exact.
+  forbidden_paths: No broad session refactor, durable cache, history authority change, response-item/display conflation, speculative public abstraction or moving cost without removing it.
+  next_action: Owner performs bounded read-only discovery and reports one GO candidate with full design evidence or NO-GO. No implementation until PM acceptance and fixed-reviewer design review.
+  validation: pending read-only production/caller/test/history inspection
+  commit: none
+
 - id: performance-176-app-mention-lexical-scan-reuse
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
