@@ -24,6 +24,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-178-context-projection-hotspot-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved; fixed `/self/owner_main/reviewer`
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `1f1ed7960`; independent of performance-176 and performance-177
+  files: `codex-rs/context-manager/src` production paths outside compact/quarantine, plus direct read-only callers needed to prove ownership
+  base_commit: 1f1ed7960
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization or full-history projection in normal non-compact context preparation with a narrow context-manager owner and measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude compact/quarantine/recovery semantics, thread-service `session/turn.rs`, app mentions, protocol/schema/state changes and cross-turn caches.
+  go_gate: GO requires a reachable normal production path, identical immutable payload work repeated more than once, exact consumer field/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
+  invariants: Model-visible content/order, visibility filtering, token accounting, history persistence, retry/compact/quarantine behavior and provider request identity remain exact.
+  forbidden_paths: No broad ContextManager redesign, durable cache/index, history authority move, ResponseItem/ThreadItem conflation, speculative public abstraction or shifting clone work to another layer.
+  next_action: Owner performs bounded read-only discovery in parallel with performance-177 validation and reports one GO candidate or NO-GO. No implementation without PM acceptance and fixed-reviewer design review.
+  validation: pending read-only production/caller/test/history inspection
+  commit: none
+
 - id: performance-177-thread-turn-projection-hotspot-discovery
   owner: /self/owner_dev
   reviewer: pending only if implementation is approved; fixed `/self/owner_dev/reviewer`

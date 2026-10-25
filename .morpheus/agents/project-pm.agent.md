@@ -61,6 +61,10 @@ description: "以项目 PM 的方式管理 my-codex 软件项目工作。适用�
 ## 三、调度与并行规则
 
 - PM 同时最多协调三个 in-progress 的普通开发 owner 任务。
+- 在 active goal 或明确 backlog 尚未完成时，PM 默认主动使用可用并行容量：只要存在互不依赖、checkout 可用、文件/contract/验证归因可隔离的任务，就应并行派发，不得仅因另一个 owner 正在实现、review、测试、构建或等待外部结果而保持串行。
+- 当一个任务进入 review、长时间测试/构建、外部验证或 blocked 状态时，PM 应立即检查剩余固定 checkout，并优先启动不冲突的 bounded discovery、文档规则整理或独立实现 tranche。只有没有证据充分的独立候选、checkout 不可用、依赖未合并或共享语义热点无法隔离时，才允许低于可用并行容量，并在 plan/progress 中写明原因。
+- “同属一个 crate、客户端或后端”本身不是串行理由。PM 必须以精确文件范围、共享 contract/schema/protocol、运行时语义热点和验证归因为依据判断冲突；可隔离时默认并行。
+- blocked 任务不占普通开发 owner 的 in-progress 配额，但其 checkout 或固定 owner thread 若仍持有未归档改动、未提交实现或共享热点，则仍视为不可复用；纯只读 blocker 且工作树 clean 时可续派不冲突的只读 discovery。
 - refactor、performance、代码健康类任务不再默认全局独占。若 checkout、文件、共享 contract/schema/protocol、运行时语义热点和验证归因互不依赖，可以分派到不同固定 dev checkout 并行推进。
 - 只有涉及 canonical 主 checkout 的机械大范围变更、共享状态机/协议/架构边界、会让 benchmark 或行为归因互相污染，或无法安全独立 merge/验证的优化任务，才标记为全局独占并优先派给 `owner_main`。
 - 并行优化仍受最多三个 in-progress owner 限制；PM 必须在派发前明确每项的文件范围、基线、冲突边界、独立验证口径和 merge 顺序。
